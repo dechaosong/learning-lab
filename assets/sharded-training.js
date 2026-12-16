@@ -1,0 +1,188 @@
+(function (root) {
+  'use strict';
+  function ledger(world = 2) {
+    if (![1, 2, 3, 5, 6].includes(world)) throw Error('本账本要求30参数均匀分片');
+    return { DDP: 480, ZeRO1: 240 + 240 / world, ZeRO2: 120 + 360 / world, ZeRO3: 480 / world };
+  }
+  if (typeof module !== 'undefined') module.exports = { ledger };
+  if (typeof document === 'undefined') return;
+  const $ = id => document.getElementById(id);
+  const next = $('shardNext');
+  if (!next) return;
+  const esc = (root.Lesson && root.Lesson.escape) || (s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+  const STAGE_TITLES = [
+    '1. 初始化各卡状态分片',
+    '2. 前向 All-Gather 第1层',
+    '3. 前向 All-Gather 第2层',
+    '4. 前向后重分片释放',
+    '5. 反向 Reduce-Scatter 梯度',
+    '6. 本地优化器分片更新'
+  ];
+  let step = 0, shardPlayer = null;
+
+  function busInfo(mode, phaseIdx, world) {
+    if (mode === 'ZeRO3') {
+      return [
+        { cls: '', pkt: '静默 · 无集体通信', text: '双卡各持 50% 参数分片（60B）与本地 AdamW 状态（136B），准备进入前向。' },
+        { cls: 'gather anim-pulse', pkt: '⇄ All-Gather (Layer 0)', text: 'Rank 0 ⇄ Rank 1 互传 40B 分片，拼出第 1 层完整参数 80B；第 2 层仍保持分片 20B。' },
+        { cls: 'gather anim-pulse', pkt: '↘ 释放 L0 · ⇄ All-Gather (L2)', text: '第 1 层释放回 40B 分片，同时聚集第 2 层完整参数 40B（当前参数暴露合计 80B）。' },
+        { cls: '', pkt: '↙ Reshard 释放完整参数', text: 'reshard_after_forward=true 释放第 2 层完整参数，可见参数回到 60B（保留激活）。' },
+        { cls: 'reduce anim-pulse', pkt: '⇄ 反向再聚集 + ⇢ Reduce-Scatter', text: '反向再次 All-Gather 计算局部梯度，经 2 次 Reduce-Scatter 归约，各卡仅留存 60B 己方梯度分片。' },
+        { cls: 'local anim-pulse', pkt: '✓ 本地 AdamW 分片更新', text: '零跨卡通信：各卡用 60B 归约梯度直接更新自己的 60B 参数分片与 136B 优化器状态。' }
+      ][phaseIdx];
+    }
+    if (mode === 'ZeRO2') {
+      return [
+        { cls: '', pkt: '静默 · P 复制 / G+Opt 分片', text: `理论对照（W=${world}）：每卡持有完整参数 120B，优化器状态按 1/${world} 分片（${240 / world}B）。` },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: 'ZeRO-2 每卡都有完整第 1 层参数 80B，前向无需 All-Gather 参数。' },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: '第 2 层参数 40B 同样本地完整可读，前向直接计算输出。' },
+        { cls: '', pkt: '前向结束 · 参数保持完整', text: 'ZeRO-2 不对参数重分片，可见参数始终为 120B。' },
+        { cls: 'reduce anim-pulse', pkt: '⇢ Reduce-Scatter 梯度分片', text: `反向归约梯度并切分，每卡只保留己方归约梯度分片 ${120 / world}B（不再全卡复制梯度）。` },
+        { cls: 'gather anim-pulse', pkt: '本地更新 + ⇄ All-Gather 新参数', text: `各卡只更新本地分片的参数与优化器状态（${240 / world}B），再 All-Gather 同步最新完整参数。` }
+      ][phaseIdx];
+    }
+    if (mode === 'ZeRO1') {
+      return [
+        { cls: '', pkt: '静默 · 仅 Opt 分片', text: `理论对照（W=${world}）：每卡持有完整参数 120B，优化器状态按 1/${world} 分片（${240 / world}B）。` },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: '每卡持有完整第 1 层参数 80B，直接执行前向。' },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: '每卡持有完整第 2 层参数 40B，直接执行前向。' },
+        { cls: '', pkt: '前向结束 · 参数保持完整', text: '参数保持完整 120B，等待反向。' },
+        { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 完整梯度', text: '反向对全部梯度做 All-Reduce，每卡保留完整归约梯度 120B。' },
+        { cls: 'gather anim-pulse', pkt: '分片 Opt 更新 + ⇄ All-Gather', text: `各卡仅更新归属自己的 ${240 / world}B 优化器状态与对应参数片，随后 All-Gather 同步更新后的完整参数。` }
+      ][phaseIdx];
+    }
+    return [
+      { cls: '', pkt: 'DDP · 全部状态全量复制', text: `基线对照（W=${world}）：每卡独立保存完整参数 120B 与完整 Adam m/v 240B，不随卡数分摊。` },
+      { cls: '', pkt: '前向零通信（本地完整）', text: '各卡在各自样本上使用完整第 1 层参数 80B 前向计算。' },
+      { cls: '', pkt: '前向零通信（本地完整）', text: '各卡使用完整第 2 层参数 40B 完成前向。' },
+      { cls: '', pkt: '前向结束 · 参数不变', text: '各卡均保留完整参数 120B 与前向激活。' },
+      { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 全局平均梯度', text: '反向通过 All-Reduce 汇总各卡梯度，每卡都拿到相同完整梯度 120B。' },
+      { cls: 'local anim-pulse', pkt: '✓ 各卡重复全量 AdamW 更新', text: '每卡各自执行相同的完整 30 参数优化器更新（持久状态合计 480B/卡）。' }
+    ][phaseIdx];
+  }
+
+  function rankCardHtml(rankIdx, mode, phaseIdx, world, realRow, peakBytes) {
+    let l0Text, l0Full, l2Text, l2Full, pBytes, gBytes, oBytes, totalBytes, scopeNote;
+    if (mode === 'ZeRO3' && realRow) {
+      const p0 = realRow.parameters['0.weight'], p2 = realRow.parameters['2.weight'];
+      l0Full = !p0.sharded;
+      l2Full = !p2.sharded;
+      l0Text = l0Full ? '完整 80B（All-Gather）' : '本地分片 40B';
+      l2Text = l2Full ? '完整 40B（All-Gather）' : '本地分片 20B';
+      pBytes = realRow.parameter_storage_bytes;
+      gBytes = realRow.gradient_storage_bytes;
+      oBytes = realRow.optimizer_storage_bytes;
+      totalBytes = realRow.tracked_persistent_storage_bytes;
+      scopeNote = `实测可见 ${totalBytes}B / 整步 CPU 峰值 ${peakBytes}B`;
+    } else {
+      const div = world;
+      l0Full = true; l2Full = true;
+      l0Text = '完整复制 80B'; l2Text = '完整复制 40B';
+      pBytes = 120;
+      gBytes = phaseIdx >= 4 ? (mode === 'ZeRO2' ? 120 / div : 120) : 0;
+      oBytes = mode === 'DDP' ? 240 : 240 / div;
+      totalBytes = pBytes + gBytes + oBytes;
+      scopeNote = `理论账本 ${totalBytes}B（不含 step 标量与临时缓冲）`;
+    }
+    const denom = Math.max(516, totalBytes);
+    const pPct = (pBytes / denom * 100).toFixed(1), gPct = (gBytes / denom * 100).toFixed(1), oPct = (oBytes / denom * 100).toFixed(1);
+    const optGlow = phaseIdx === 5 ? ' opt-active anim-pulse' : '';
+    const gradGlow = phaseIdx === 4 && gBytes > 0 ? ' full anim-pulse' : '';
+    return `<div class="shard-rank-card">
+      <h5><span>Rank ${rankIdx}</span><span>${mode === 'ZeRO3' ? 'FSDP2 实测 (W=2)' : esc(mode) + ' (W=' + world + ')'}</span></h5>
+      <div class="shard-layer-row${l0Full && mode === 'ZeRO3' ? ' full anim-pulse' : ''}"><span>Layer 0 (4→4)</span><span>${esc(l0Text)}</span></div>
+      <div class="shard-layer-row${l2Full && mode === 'ZeRO3' ? ' full anim-pulse' : ''}"><span>Layer 2 (4→2)</span><span>${esc(l2Text)}</span></div>
+      <div class="shard-layer-row${gradGlow}"><span>梯度 G</span><span>${gBytes} B</span></div>
+      <div class="shard-layer-row${optGlow}"><span>优化器状态</span><span>${oBytes} B${phaseIdx === 5 ? ' · 更新中' : ''}</span></div>
+      <div class="shard-stack-track" title="参数 ${pBytes}B + 梯度 ${gBytes}B + 优化器 ${oBytes}B"><div class="shard-seg-p" style="width:${pPct}%"></div><div class="shard-seg-g" style="width:${gPct}%"></div><div class="shard-seg-o" style="width:${oPct}%"></div></div>
+      <div class="small muted">${esc(scopeNote)}</div>
+    </div>`;
+  }
+
+  function renderVisual(r0, r1, world) {
+    const stagesEl = $('shardAnimStages'), visEl = $('shardRankVisual');
+    if (!stagesEl || !visEl) return;
+    const mode = $('shardZeroMode') ? $('shardZeroMode').value : 'ZeRO3';
+    stagesEl.innerHTML = '';
+    STAGE_TITLES.forEach((title, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'anim-stage-pill' + (step === idx ? ' active' : step > idx ? ' done' : '');
+      btn.textContent = title;
+      if (typeof btn.setAttribute === 'function') btn.setAttribute('role', 'listitem');
+      btn.addEventListener('click', () => {
+        if (shardPlayer) shardPlayer.stop();
+        step = idx;
+        render();
+      });
+      stagesEl.append(btn);
+    });
+    const row0 = r0.rows[step], row1 = r1 ? r1.rows[step] : row0;
+    const bus = busInfo(mode, step, world);
+    const est = ledger(world);
+    const ledgerRows = [
+      ['DDP', 'DDP', 120, 120, 240, est.DDP],
+      ['ZeRO1', 'ZeRO-1', 120, 120, 240 / world, est.ZeRO1],
+      ['ZeRO2', 'ZeRO-2', 120, 120 / world, 240 / world, est.ZeRO2],
+      ['ZeRO3', 'ZeRO-3', 120 / world, 120 / world, 240 / world, est.ZeRO3]
+    ].map(([key, label, p, g, o, tot]) => {
+      const active = mode === key ? ' active' : '';
+      return `<div class="shard-ledger-row${active}"><span>${label}</span><div class="shard-stack-track" style="margin:0"><div class="shard-seg-p" style="width:${(p / 480 * 100).toFixed(1)}%"></div><div class="shard-seg-g" style="width:${(g / 480 * 100).toFixed(1)}%"></div><div class="shard-seg-o" style="width:${(o / 480 * 100).toFixed(1)}%"></div></div><span>${tot} B/卡</span></div>`;
+    }).join('');
+    const extraRanksNote = mode !== 'ZeRO3' && world > 2 ? `<p class="small muted">当前估算 world size = ${world}（上方并排展示 Rank 0 与 Rank 1，其余 ${world - 2} 个 Rank 结构完全对称）。</p>` : '';
+    visEl.innerHTML = `<div class="shard-rank-grid">
+      ${rankCardHtml(0, mode, step, world, row0, r0.profiler_tracked_cpu_peak_bytes)}
+      <div class="shard-bus ${bus.cls}"><span class="shard-packet">${esc(bus.pkt)}</span><div>${esc(bus.text)}</div><div class="small muted">实测 2-rank 整步集体通信：4× All-Gather · 2× Reduce-Scatter</div></div>
+      ${rankCardHtml(1, mode, step, world, row1, r1 ? r1.profiler_tracked_cpu_peak_bytes : r0.profiler_tracked_cpu_peak_bytes)}
+    </div>${extraRanksNote}
+    <div class="shard-ledger-box"><h5>理想持久状态账本对比（world size = ${world}，FP32 30 参数）</h5>${ledgerRows}
+      <div class="shard-legend"><span><i class="shard-dot" style="background:#3866d9"></i>参数 P</span><span><i class="shard-dot" style="background:#c9733c"></i>梯度 G</span><span><i class="shard-dot" style="background:#188778"></i>优化器 m/v</span></div>
+    </div>`;
+  }
+
+  function render() {
+    const reports = root.ShardedEvidence.rank_reports;
+    const r = reports[0], r1 = reports[1] || r, row = r.rows[step];
+    const world = Number($('shardWorld').value);
+    $('shardOutput').textContent = JSON.stringify({ 实际CPU记录_rank: 0, world: 2, 阶段: step + 1, 总阶段: r.rows.length, ...row, 整步CPU追踪峰值: r.profiler_tracked_cpu_peak_bytes }, null, 2);
+    $('shardEstimate').textContent = JSON.stringify({ 仅FP32持久P_G_m_v估算: ledger(world), 不含: 'Adam步数标量、激活、聚集缓冲、工作区；不是上方实测峰值' }, null, 2);
+    next.disabled = step === r.rows.length - 1;
+    renderVisual(r, r1, world);
+    if (shardPlayer) shardPlayer.sync();
+  }
+
+  next.addEventListener('click', () => {
+    const maxIdx = root.ShardedEvidence.rank_reports[0].rows.length - 1;
+    if (step < maxIdx) { step++; render(); }
+  });
+  $('shardWorld').addEventListener('change', render);
+  if ($('shardZeroMode')) $('shardZeroMode').addEventListener('change', render);
+  $('shardReset').addEventListener('click', () => {
+    if (shardPlayer) shardPlayer.stop();
+    step = 0;
+    $('shardWorld').value = '2';
+    if ($('shardZeroMode')) $('shardZeroMode').value = 'ZeRO3';
+    render();
+  });
+  render();
+
+  if (globalThis.Lesson && typeof globalThis.Lesson.attachPlayer === 'function' && $('shardPlayerMount')) {
+    shardPlayer = globalThis.Lesson.attachPlayer({
+      mount: $('shardPlayerMount'),
+      label: 'ZeRO 与 FSDP2 分片训练生命周期播放控制',
+      total: () => root.ShardedEvidence.rank_reports[0].rows.length - 1,
+      current: () => step,
+      intervalMs: 1100,
+      stopOnContainer: $('shardLab'),
+      reset: () => { step = 0; render(); },
+      step: () => {
+        const maxIdx = root.ShardedEvidence.rank_reports[0].rows.length - 1;
+        if (step >= maxIdx) return false;
+        step++;
+        render();
+        return step < maxIdx;
+      },
+      describe: (idx, max) => `阶段 ${idx + 1}/${max + 1} · ${STAGE_TITLES[Math.min(idx, STAGE_TITLES.length - 1)]}`
+    });
+  }
+})(globalThis);

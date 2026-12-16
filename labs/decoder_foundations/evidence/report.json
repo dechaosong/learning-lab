@@ -1,0 +1,1565 @@
+{
+  "protocol": "decoder-replacements-v1",
+  "environment": {
+    "python": "3.12.14",
+    "torch": "2.9.1",
+    "cpu_threads": 1
+  },
+  "config": {
+    "vocab": 13,
+    "width": 12,
+    "heads": 3,
+    "layers": 2,
+    "ff": 24,
+    "context": 16
+  },
+  "steps": 80,
+  "seeds": [
+    2,
+    7,
+    19
+  ],
+  "batch": 8,
+  "optimizer": "AdamW lr.003, decay0, clip1, no warmup; all variants identical",
+  "data": "E15 mod8 18 train /6 validation; same sampled index sequence per seed",
+  "initialization": "Common matching parameter tensors have identical initial values; SwiGLU introduces differently shaped matrices. No weight conversion equivalence claimed.",
+  "variants": [
+    {
+      "seed": 2,
+      "variant": "ln_pre",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.861198663711548,
+        "perplexity": 17.482469984595344,
+        "accuracy": 0.0833333358168602,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.3420480489730835,
+        "perplexity": 3.8268731084641794,
+        "accuracy": 0.5388888716697693,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.8014500141143799,
+        "perplexity": 6.0584259015141315,
+        "accuracy": 0.30000001192092896,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            15,
+            13,
+            1,
+            4,
+            8,
+            16,
+            10,
+            2
+          ],
+          "train_batch_nll": 2.6673192977905273
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            13,
+            17,
+            7,
+            0,
+            10,
+            5,
+            2
+          ],
+          "train_batch_nll": 2.2470412254333496
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            6,
+            11,
+            7,
+            10,
+            2,
+            3,
+            5,
+            4
+          ],
+          "train_batch_nll": 1.9483293294906616
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            9,
+            17,
+            16,
+            2,
+            13,
+            7,
+            11,
+            3
+          ],
+          "train_batch_nll": 1.323642611503601
+        }
+      ],
+      "trainable_tensors": 21,
+      "gradient_covered_tensors": 21,
+      "ever_nonzero_gradient_tensors": 21,
+      "changed_tensors": 21,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 4.76837158203125e-07,
+        "missing_mask_leak": 0.9046950340270996,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 2,
+      "variant": "rms_pre",
+      "parameters": 2868,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.8623931407928467,
+        "perplexity": 17.50336487106358,
+        "accuracy": 0.11666666716337204,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.37246835231781,
+        "perplexity": 3.945076525931015,
+        "accuracy": 0.5333333611488342,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.7100862264633179,
+        "perplexity": 5.529438240972554,
+        "accuracy": 0.3499999940395355,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            15,
+            13,
+            1,
+            4,
+            8,
+            16,
+            10,
+            2
+          ],
+          "train_batch_nll": 2.7198290824890137
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            13,
+            17,
+            7,
+            0,
+            10,
+            5,
+            2
+          ],
+          "train_batch_nll": 2.2305333614349365
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            6,
+            11,
+            7,
+            10,
+            2,
+            3,
+            5,
+            4
+          ],
+          "train_batch_nll": 1.8845717906951904
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            9,
+            17,
+            16,
+            2,
+            13,
+            7,
+            11,
+            3
+          ],
+          "train_batch_nll": 1.366844892501831
+        }
+      ],
+      "trainable_tensors": 16,
+      "gradient_covered_tensors": 16,
+      "ever_nonzero_gradient_tensors": 16,
+      "changed_tensors": 16,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 8.642673492431641e-07,
+        "missing_mask_leak": 0.2582446336746216,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 2,
+      "variant": "swiglu_pre",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.8434107303619385,
+        "perplexity": 17.174242466160976,
+        "accuracy": 0.06666667014360428,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.2405948638916016,
+        "perplexity": 3.457669695964407,
+        "accuracy": 0.5944444537162781,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.616931676864624,
+        "perplexity": 5.037609564760297,
+        "accuracy": 0.4000000059604645,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            15,
+            13,
+            1,
+            4,
+            8,
+            16,
+            10,
+            2
+          ],
+          "train_batch_nll": 2.6373252868652344
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            13,
+            17,
+            7,
+            0,
+            10,
+            5,
+            2
+          ],
+          "train_batch_nll": 2.2560548782348633
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            6,
+            11,
+            7,
+            10,
+            2,
+            3,
+            5,
+            4
+          ],
+          "train_batch_nll": 1.8862237930297852
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            9,
+            17,
+            16,
+            2,
+            13,
+            7,
+            11,
+            3
+          ],
+          "train_batch_nll": 1.2204856872558594
+        }
+      ],
+      "trainable_tensors": 23,
+      "gradient_covered_tensors": 23,
+      "ever_nonzero_gradient_tensors": 23,
+      "changed_tensors": 23,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 5.960464477539062e-07,
+        "missing_mask_leak": 0.27531614899635315,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          16
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 2,
+      "variant": "ln_post",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.86034893989563,
+        "perplexity": 17.46762102313991,
+        "accuracy": 0.10000000149011612,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1807146072387695,
+        "perplexity": 3.256700633395759,
+        "accuracy": 0.6166666746139526,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.7080966234207153,
+        "perplexity": 5.518447790766509,
+        "accuracy": 0.38333332538604736,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            15,
+            13,
+            1,
+            4,
+            8,
+            16,
+            10,
+            2
+          ],
+          "train_batch_nll": 2.6710286140441895
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            13,
+            17,
+            7,
+            0,
+            10,
+            5,
+            2
+          ],
+          "train_batch_nll": 2.1983542442321777
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            6,
+            11,
+            7,
+            10,
+            2,
+            3,
+            5,
+            4
+          ],
+          "train_batch_nll": 1.895422339439392
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            9,
+            17,
+            16,
+            2,
+            13,
+            7,
+            11,
+            3
+          ],
+          "train_batch_nll": 1.1377978324890137
+        }
+      ],
+      "trainable_tensors": 21,
+      "gradient_covered_tensors": 21,
+      "ever_nonzero_gradient_tensors": 21,
+      "changed_tensors": 21,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 7.748603820800781e-07,
+        "missing_mask_leak": 0.8355687856674194,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 7,
+      "variant": "ln_pre",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.735687732696533,
+        "perplexity": 15.42034486539238,
+        "accuracy": 0.15000000596046448,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1108496189117432,
+        "perplexity": 3.036937538202108,
+        "accuracy": 0.6333333253860474,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.7079523801803589,
+        "perplexity": 5.5176518493813935,
+        "accuracy": 0.4166666567325592,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            8,
+            2,
+            9,
+            3,
+            13,
+            16,
+            7,
+            6
+          ],
+          "train_batch_nll": 2.721351146697998
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            5,
+            7,
+            13,
+            4,
+            16,
+            1,
+            15,
+            6
+          ],
+          "train_batch_nll": 2.170722484588623
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            3,
+            12,
+            8,
+            2,
+            5,
+            14,
+            13,
+            10
+          ],
+          "train_batch_nll": 1.8388475179672241
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            2,
+            13,
+            17,
+            4,
+            15,
+            9,
+            0,
+            8
+          ],
+          "train_batch_nll": 1.13300359249115
+        }
+      ],
+      "trainable_tensors": 21,
+      "gradient_covered_tensors": 21,
+      "ever_nonzero_gradient_tensors": 21,
+      "changed_tensors": 21,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 8.344650268554688e-07,
+        "missing_mask_leak": 3.564493179321289,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 7,
+      "variant": "rms_pre",
+      "parameters": 2868,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.689075231552124,
+        "perplexity": 14.718058828665866,
+        "accuracy": 0.11666666716337204,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1564487218856812,
+        "perplexity": 3.1786250271396943,
+        "accuracy": 0.5944444537162781,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.6452128887176514,
+        "perplexity": 5.182113002917912,
+        "accuracy": 0.3166666626930237,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            8,
+            2,
+            9,
+            3,
+            13,
+            16,
+            7,
+            6
+          ],
+          "train_batch_nll": 2.6834912300109863
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            5,
+            7,
+            13,
+            4,
+            16,
+            1,
+            15,
+            6
+          ],
+          "train_batch_nll": 2.112938404083252
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            3,
+            12,
+            8,
+            2,
+            5,
+            14,
+            13,
+            10
+          ],
+          "train_batch_nll": 1.7970244884490967
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            2,
+            13,
+            17,
+            4,
+            15,
+            9,
+            0,
+            8
+          ],
+          "train_batch_nll": 1.1583466529846191
+        }
+      ],
+      "trainable_tensors": 16,
+      "gradient_covered_tensors": 16,
+      "ever_nonzero_gradient_tensors": 16,
+      "changed_tensors": 16,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 4.76837158203125e-07,
+        "missing_mask_leak": 0.5662994384765625,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 7,
+      "variant": "swiglu_pre",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.7227485179901123,
+        "perplexity": 15.222103025050501,
+        "accuracy": 0.15000000596046448,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.0970897674560547,
+        "perplexity": 2.995435911706112,
+        "accuracy": 0.6111111044883728,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.7234553098678589,
+        "perplexity": 5.603858116323079,
+        "accuracy": 0.3499999940395355,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            8,
+            2,
+            9,
+            3,
+            13,
+            16,
+            7,
+            6
+          ],
+          "train_batch_nll": 2.7261369228363037
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            5,
+            7,
+            13,
+            4,
+            16,
+            1,
+            15,
+            6
+          ],
+          "train_batch_nll": 2.2259316444396973
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            3,
+            12,
+            8,
+            2,
+            5,
+            14,
+            13,
+            10
+          ],
+          "train_batch_nll": 1.8665049076080322
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            2,
+            13,
+            17,
+            4,
+            15,
+            9,
+            0,
+            8
+          ],
+          "train_batch_nll": 1.1103488206863403
+        }
+      ],
+      "trainable_tensors": 23,
+      "gradient_covered_tensors": 23,
+      "ever_nonzero_gradient_tensors": 23,
+      "changed_tensors": 23,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 7.152557373046875e-07,
+        "missing_mask_leak": 1.3668066263198853,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          16
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 7,
+      "variant": "ln_post",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.736112356185913,
+        "perplexity": 15.426894096416826,
+        "accuracy": 0.15000000596046448,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.0169072151184082,
+        "perplexity": 2.7646311187070562,
+        "accuracy": 0.7222222089767456,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.569808840751648,
+        "perplexity": 4.805729446335696,
+        "accuracy": 0.38333332538604736,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            8,
+            2,
+            9,
+            3,
+            13,
+            16,
+            7,
+            6
+          ],
+          "train_batch_nll": 2.731773853302002
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            5,
+            7,
+            13,
+            4,
+            16,
+            1,
+            15,
+            6
+          ],
+          "train_batch_nll": 2.0787160396575928
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            3,
+            12,
+            8,
+            2,
+            5,
+            14,
+            13,
+            10
+          ],
+          "train_batch_nll": 1.7531856298446655
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            2,
+            13,
+            17,
+            4,
+            15,
+            9,
+            0,
+            8
+          ],
+          "train_batch_nll": 1.0292881727218628
+        }
+      ],
+      "trainable_tensors": 21,
+      "gradient_covered_tensors": 21,
+      "ever_nonzero_gradient_tensors": 21,
+      "changed_tensors": 21,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 7.152557373046875e-07,
+        "missing_mask_leak": 0.7015112638473511,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 19,
+      "variant": "ln_pre",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.73769211769104,
+        "perplexity": 15.4512841700313,
+        "accuracy": 0.0,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1593858003616333,
+        "perplexity": 3.1879746218155356,
+        "accuracy": 0.6277777552604675,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.5353065729141235,
+        "perplexity": 4.642748652781385,
+        "accuracy": 0.4166666567325592,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            9,
+            17,
+            2,
+            7,
+            6,
+            12,
+            15,
+            13
+          ],
+          "train_batch_nll": 2.67411470413208
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            11,
+            8,
+            16,
+            14,
+            5,
+            2,
+            6
+          ],
+          "train_batch_nll": 2.172574520111084
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            12,
+            10,
+            9,
+            8,
+            11,
+            14,
+            6,
+            13
+          ],
+          "train_batch_nll": 1.8601032495498657
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            15,
+            10,
+            4,
+            2,
+            0,
+            1,
+            5,
+            7
+          ],
+          "train_batch_nll": 1.2011643648147583
+        }
+      ],
+      "trainable_tensors": 21,
+      "gradient_covered_tensors": 21,
+      "ever_nonzero_gradient_tensors": 21,
+      "changed_tensors": 21,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 1.1920928955078125e-06,
+        "missing_mask_leak": 0.3013577461242676,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 19,
+      "variant": "rms_pre",
+      "parameters": 2868,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.7139675617218018,
+        "perplexity": 15.089023541729611,
+        "accuracy": 0.03333333507180214,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1358342170715332,
+        "perplexity": 3.1137700198492393,
+        "accuracy": 0.6722221970558167,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.5322394371032715,
+        "perplexity": 4.628530527734107,
+        "accuracy": 0.38333332538604736,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            9,
+            17,
+            2,
+            7,
+            6,
+            12,
+            15,
+            13
+          ],
+          "train_batch_nll": 2.6336073875427246
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            11,
+            8,
+            16,
+            14,
+            5,
+            2,
+            6
+          ],
+          "train_batch_nll": 2.159665584564209
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            12,
+            10,
+            9,
+            8,
+            11,
+            14,
+            6,
+            13
+          ],
+          "train_batch_nll": 1.8587089776992798
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            15,
+            10,
+            4,
+            2,
+            0,
+            1,
+            5,
+            7
+          ],
+          "train_batch_nll": 1.187514066696167
+        }
+      ],
+      "trainable_tensors": 16,
+      "gradient_covered_tensors": 16,
+      "ever_nonzero_gradient_tensors": 16,
+      "changed_tensors": 16,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 8.344650268554688e-07,
+        "missing_mask_leak": 0.5421178936958313,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 19,
+      "variant": "swiglu_pre",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.758525848388672,
+        "perplexity": 15.776568743387605,
+        "accuracy": 0.03333333507180214,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1679493188858032,
+        "perplexity": 3.2153921291576335,
+        "accuracy": 0.6277777552604675,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.5412404537200928,
+        "perplexity": 4.670380069588679,
+        "accuracy": 0.4333333373069763,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            9,
+            17,
+            2,
+            7,
+            6,
+            12,
+            15,
+            13
+          ],
+          "train_batch_nll": 2.6814990043640137
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            11,
+            8,
+            16,
+            14,
+            5,
+            2,
+            6
+          ],
+          "train_batch_nll": 2.236616611480713
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            12,
+            10,
+            9,
+            8,
+            11,
+            14,
+            6,
+            13
+          ],
+          "train_batch_nll": 1.9012895822525024
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            15,
+            10,
+            4,
+            2,
+            0,
+            1,
+            5,
+            7
+          ],
+          "train_batch_nll": 1.2265117168426514
+        }
+      ],
+      "trainable_tensors": 23,
+      "gradient_covered_tensors": 23,
+      "ever_nonzero_gradient_tensors": 23,
+      "changed_tensors": 23,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 9.5367431640625e-07,
+        "missing_mask_leak": 0.5825238227844238,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          16
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    },
+    {
+      "seed": 19,
+      "variant": "ln_post",
+      "parameters": 2928,
+      "ffn_matrix_parameters_per_layer": 576,
+      "ffn_linear_mac_per_token_per_layer": 576,
+      "ffn_extra_ops": "SwiGLU adds SiLU and elementwise product; plain adds ReLU; not equal total FLOPs/latency",
+      "initial_validation": {
+        "nll": 2.7341742515563965,
+        "perplexity": 15.397024116472629,
+        "accuracy": 0.0,
+        "tokens": 60
+      },
+      "train": {
+        "nll": 1.1982886791229248,
+        "perplexity": 3.314439996239217,
+        "accuracy": 0.6499999761581421,
+        "tokens": 180
+      },
+      "validation": {
+        "nll": 1.6079959869384766,
+        "perplexity": 4.9927955678973035,
+        "accuracy": 0.4000000059604645,
+        "tokens": 60
+      },
+      "curve": [
+        {
+          "step": 1,
+          "batch_indices": [
+            9,
+            17,
+            2,
+            7,
+            6,
+            12,
+            15,
+            13
+          ],
+          "train_batch_nll": 2.6649973392486572
+        },
+        {
+          "step": 20,
+          "batch_indices": [
+            3,
+            11,
+            8,
+            16,
+            14,
+            5,
+            2,
+            6
+          ],
+          "train_batch_nll": 2.12855863571167
+        },
+        {
+          "step": 40,
+          "batch_indices": [
+            12,
+            10,
+            9,
+            8,
+            11,
+            14,
+            6,
+            13
+          ],
+          "train_batch_nll": 1.81113600730896
+        },
+        {
+          "step": 80,
+          "batch_indices": [
+            15,
+            10,
+            4,
+            2,
+            0,
+            1,
+            5,
+            7
+          ],
+          "train_batch_nll": 1.254347324371338
+        }
+      ],
+      "trainable_tensors": 21,
+      "gradient_covered_tensors": 21,
+      "ever_nonzero_gradient_tensors": 21,
+      "changed_tensors": 21,
+      "unchanged_tensors": [],
+      "checks": {
+        "past_logits_change": 0.0,
+        "cache_max_abs": 8.344650268554688e-07,
+        "missing_mask_leak": 0.6870399713516235,
+        "cache_tolerance": 2e-05
+      },
+      "shapes": {
+        "input": [
+          8,
+          10
+        ],
+        "hidden": [
+          8,
+          10,
+          12
+        ],
+        "qkv_each": [
+          8,
+          3,
+          10,
+          4
+        ],
+        "scores": [
+          8,
+          3,
+          10,
+          10
+        ],
+        "ff_intermediate": [
+          8,
+          10,
+          24
+        ],
+        "logits": [
+          8,
+          10,
+          13
+        ]
+      }
+    }
+  ],
+  "limits": "12 fixed trials; validation only, no independent test, one task; no best-model selection or performance timing; E15 baseline biases removed deliberately; final norm retained in post variant, so not original 2017 architecture."
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D.17 掩码扩散语言模型 · 学习实验室</title><meta name="description" content="调节训练遮挡率，追踪双向预测和逐轮写回，区分全掩码生成、分块去噪及其缓存条件。">
+<link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/course-figures.css"><link rel="stylesheet" href="assets/diffusion-language-models.css?v=eedbbc7788b0"></head>
+<body data-chapter="D.17"><a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
+<header class="topbar"><a href="index.html#module-llm">学习实验室 / LLM 原理</a><span>D.17 · 生成架构选读</span></header>
+<section class="lesson-hero"><p class="eyebrow">从填一个空，到生成整段回答</p><h1>掩码扩散语言模型</h1>
+<p class="lede">假如回答开头和结尾都是空的，模型可以先填有把握的那一格。下一轮，被填上的词就成了其他位置的新线索。一次填几格、先填哪格，都可能改变结果。</p>
+<p>先修 <a href="attention-masks.html">D.07 可见范围</a>、<a href="model-families.html#bert">D.10 BERT 的掩码预测</a> 和 <a href="generation-sampling.html">D.13 自回归生成</a>。本课用精确可数的两格卡片代替神经网络，操作训练目标和推理调度。</p></section>
+<section class="article-section" id="setup"><h2>01 · 遮住词以后，模型在学什么？</h2>
+<p>BERT 的标准 MLM 从一小部分选中位置恢复原词。LLaDA 的吸收式掩码扩散让遮挡程度从几乎完整一直覆盖到几乎全空，并给出从全掩码状态逐步生成文本的规则。这里有两种用途不同的 mask：输入中的 <code>[MASK]</code> 代表待恢复的词；注意力中的因果 mask 决定一个位置可以读哪里。LLaDA 的掩码预测器允许读当前画布两侧可见的词。</p>
+<p>虚构的 100 张天气卡各有两个词元，天气在左，动作在右。下列计数完整定义了演示的“预测器”：对还可见的格子筛选卡片，再数另一格里各个词的比例。真实模型用同一组 Transformer 参数去学习不同可见集合下的条件概率。</p>
+<div class="dm-card-grid" aria-label="100 张教学卡的四种组合"><div><strong>晴 · 撑伞</strong><small>20 张</small></div><div><strong>晴 · 收伞</strong><small>40 张</small></div><div><strong>雨 · 撑伞</strong><small>35 张</small></div><div><strong>雨 · 收伞</strong><small>5 张</small></div></div>
+<p>只看见“收伞”时，45 张匹配卡中有 40 张为晴。因此 p(晴 | 收伞) = 40/45。如果两格都被遮住，天气只能按全部卡片预测，p(晴) = 60/100。</p></section>
+<section class="article-section" id="training"><h2>02 · 训练时，哪些位置给梯度？</h2>
+<p>取干净文本 x₀，从 (0, 1) 均匀抽取遮挡率 t。给定 t，每个位置独立以概率 t 换成 <code>[MASK]</code>，得到 xₜ。预测器只读 xₜ，干净原词留在损失一侧当标签。遮住的位置承担直接的交叉熵；可见位置提供上下文，也能沿注意力通路接收到梯度。LLaDA 条件微调时保留提示词，只遮目标回答。下面把同一张回答卡“晴 · 收伞”送入这个过程。</p>
+<div class="dm-lab lab" aria-labelledby="dmTrainTitle"><h3 id="dmTrainTitle">改变噪声，追踪输入与监督</h3>
+<div class="dm-controls"><label for="dmTime"><span>遮挡率 t = <output id="dmTimeLabel" for="dmTime">0.5</output></span><input type="range" id="dmTime" min="10" max="100" step="10" value="50"></label>
+<label>固定哪组抽样数<select id="dmDraws"><option value="weather">天气格先达到遮挡条件</option><option value="action">动作格先达到遮挡条件</option></select></label></div>
+<p class="small" id="dmDrawSummary"></p>
+<div class="dm-stage"><h4>① 送入预测器的两个位置</h4><div class="dm-tape" id="dmTrainInput"></div></div>
+<div class="dm-stage"><h4>② 由原卡提供标签，汇总加权损失</h4><div class="dm-tape" id="dmTrainTerms"></div></div>
+<p id="dmTrainReadout" aria-live="polite"></p></div>
+<div class="formula">单张卡、一次遮挡的损失 = (1/t) × Σ<sub>i 被遮住</sub> [−ln p<sub>θ</sub>(x₀ᵢ | xₜ)]</div>
+<p>默认 t=0.5，只遮住“晴”，所以整张卡贡献 −2 ln(40/45) ≈ 0.236。若这一抽恰好没遮任何词，空和为 0。较小的 t 会让一个位置更少被计入，入选时的权重 1/t 更大。对文本、t 和遮挡抽样取期望，得到相应扩散模型期望负对数似然的一个变分上界。这个界对应论文定义的概率过程。下节更换位置选择规则后，解码器的输出概率须按所选规则另行分析。</p>
+<p>试把 t 从 0.5 拖到 0.8，留意“晴”的预测概率怎样随右格消失而变化。演示保留同一组抽样数供比较；正常训练会重新抽取 t 和各位置的随机数。</p></section>
+<section class="article-section" id="decoding"><h2>03 · 同一轮可以并行预测，写回却会改变下一轮</h2>
+<p>现在放下原卡。LLaDA 从保留提示词、回答全是 <code>[MASK]</code> 的状态开始。一轮前向同时给各空位一份词表分布。调度规则选择本轮写回的位置，其余位置留待下一轮，已经确认的位置在这一版采样器里保持可见。</p>
+<div class="dm-lab lab" aria-labelledby="dmDecodeTitle"><h3 id="dmDecodeTitle">走一遍两格去噪</h3><p>每个空位提议条件概率最高的词。先运行两轮，再改为“一轮写回两格”。注意第一轮的两个候选都读取哪张画布。</p>
+<div class="dm-controls"><label>位置写回规则<select id="dmPolicy"><option value="confidence">每轮一格，优先最有把握的候选</option><option value="parallel">一轮写回两格</option><option value="right">每轮一格，指定从右格开始</option></select></label>
+<button class="dm-primary" id="dmNext" type="button">运行一轮</button><button id="dmReset" type="button">重置画布</button></div>
+<div class="dm-stage"><h4>① <span id="dmRound"></span> · 两个预测位置读取同一输入</h4><div class="dm-tape" id="dmDecodeInput"></div></div>
+<div class="dm-stage"><h4>② 候选词与本轮写回选择</h4><div class="dm-tape" id="dmProposals"></div></div>
+<div class="dm-stage"><h4>③ 传给下一轮的画布</h4><div class="dm-tape" id="dmDecodeOutput"></div></div>
+<p id="dmDecodeReadout" aria-live="polite"></p></div>
+<p>全空时，左格提议“晴”(60%)，右格提议“撑伞”(55%)。先固定“晴”再算，右格改选“收伞”(40/60)。若同轮直接写回两个候选，就会得到“晴 · 撑伞”。甚至在这个已知精确条件概率的算例中，位置间的相关性也会起作用：假如用两份边缘分布独立抽样，“晴 · 撑伞”的概率为 0.60 × 0.55 = 33%，卡堆中这一组合只占 20%。</p>
+<details><summary>选读 · 随机反向过程和低置信度重遮挡</summary><p>在线性吸收式掩码过程中，从 t 回到更干净的 s（0 ≤ s &lt; t），当前一个被遮位置以 s/t 的概率继续保持掩码。例如从 1 到 0.5，每个空位有一半概率继续为空。LLaDA 的低置信度策略给各空位提议词，按置信度优先写回一部分，暂缓的候选仍置为掩码。本实验用固定配额、最高概率提词，展示该策略中最关键的写回顺序；“指定右格”用于单独考察条件方向。改变提词或位置选择规则通常会改变输出分布。</p></details></section>
+<section class="article-section" id="blocks"><h2>04 · 块内并行时，哪些 KV 能跨轮复用？</h2>
+<p>在全序列双向注意力中，即使一个可见词没改，旁边填入的新词也可能改变它在较深层的表示。要复用一段历史，需要明确哪条计算依赖已经切断。块扩散把文本按块依次生成，在当前块内反复去噪。已提交前缀若通过因果编码获得，它的 K、V 就不依赖后面活动块反复变化的状态。</p>
+<figure class="course-figure dm-architecture"><div class="course-figure-scroll" role="region" tabindex="0" aria-label="DiffusionGemma 分块推理图，可横向滚动"><img src="assets/diffusion-block-cache.svg" alt="提示词先经因果编码得到历史 KV。活动块做双向去噪并读取历史 KV，只有最终干净块再经因果编码后才追加到历史。"></div><figcaption>沿上排建立提示词的缓存，再沿中排读一次去噪。回环只改变活动块，底部绿色通路在这个块完成后执行。图据 DiffusionGemma 技术报告图 4 重绘。<a class="course-figure-open" href="assets/diffusion-block-cache.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<p>DiffusionGemma（2026）把已提交的历史和正在修改的块分开，块内从均匀随机词元启动，去噪时还利用上一轮预测。LLaDA 的吸收式例子从全掩码启动。比较文本扩散模型时，先确定噪声类型、哪些位置可见、哪些状态允许再次修改。</p>
+<p>同轮写回两格会少用一轮条件预测，也可能损失两格的协调性。端到端速度还要计入每轮前向、干净块追加缓存的工作，以及实际的输出长度。应在同一任务、相近输出质量、同等设备与负载下测量。<a href="kv-cache.html">H.01 KV Cache</a> · <a href="inference-performance.html">I.11 性能测量</a></p>
+<details><summary>再向前一步 · 一个已经写出的词还能修改吗？</summary><p>LLaDA2.1（2026）增加了活跃块内对已写入词做替换的机制。若把“这格一旦填入就锁定”改为“还可修订”，训练就需要教模型识别和修复当前草稿中的错误。2026 年 11 月的 LED 预印本进一步学习插入与删除：草稿若多写了一个词，删除能直接修复后续词的对齐。作者利用草稿和目标之间的最长公共子序列构造编辑监督。读这些变体时，可先标出多出来的动作，再问训练样本怎样告诉模型该选哪种动作。<a href="https://arxiv.org/abs/2602.08676">LLaDA2.1 技术报告</a> · <a href="https://arxiv.org/abs/2611.23750">Wang 等，Beyond Replacement</a></p></details></section>
+<section class="article-section" id="practice"><h2>05 · 换个条件再算一次</h2>
+<form class="quiz numeric-exercise" id="dm-q1" data-answer="24"><label for="dm-answer1">若 t=0.4，60 个位置各以概率 t 独立遮挡，期望遮住多少格？</label><input id="dm-answer1" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>每个位置的遮挡指示量期望为 0.4，求和得到 24。单次抽样可能高于或低于 24。</p></details></form>
+<form class="quiz numeric-exercise" id="dm-q2" data-answer="35"><label for="dm-answer2">指定先写右格后，这个算例最后得到的天气卡在 100 张原卡中占几张？</label><input id="dm-answer2" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>右格先写“撑伞”。55 张撑伞卡中 35 张为雨、20 张为晴，所以左格选“雨”，最终组合有 35 张。</p></details></form>
+<form class="quiz choice-exercise" id="dm-q3" data-answer="b" data-explanation="因果编码只读取已有历史，使已提交前缀独立于后面活动块的变化。"><h3>块内的词还在变，为什么图中的历史 KV 可以保持固定？</h3><label><input type="radio" name="dm-q3" value="a">历史与当前块共用一个词表</label><label><input type="radio" name="dm-q3" value="b">历史的编码不依赖尚在变化的块</label><label><input type="radio" name="dm-q3" value="c">模型每一轮都只写一个位置</label><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output></form>
+<p>回访 <a href="speculative-decoding.html">H.P1 精确推测解码</a>：那里验证器的目标是保持给定自回归模型的分布。这里的生成模型用自身的反向去噪过程定义如何得到文本。</p></section>
+<section class="article-section" id="sources"><h2>原论文与实现</h2><ul class="source-list">
+<li>掩码扩散的加权监督与概率建模。<a href="https://arxiv.org/abs/2406.07524">Sahoo 等，Simple and Effective Masked Diffusion Language Models</a></li>
+<li>主读 LLaDA §2.1、§2.4 及附录中的反向过程；作者实现的 <code>get_num_transfer_tokens</code> 与 <code>generate</code> 可核对每轮写回配额和候选选择。<a href="https://arxiv.org/html/2502.09992v3">Nie 等，Large Language Diffusion Models</a> · <a href="https://github.com/ML-GSAI/LLaDA/blob/main/generate.py">生成代码</a></li>
+<li>从块间按序到块内并行，再看上下文编码与缓存追加。<a href="https://arxiv.org/abs/2503.09573">Arriola 等，Block Diffusion</a> · <a href="https://arxiv.org/html/2608.00146v1#S3">DiffusionGemma 技术报告 §3</a></li>
+</ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · LLM 原理</footer>
+</main></div><script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/diffusion-language-models.js?v=166e6eb1a173"></script></body></html>

@@ -1,0 +1,330 @@
+{
+  "schema": "agent-foundations-report/v1",
+  "external_model_calls": 0,
+  "unit": "G.02",
+  "corpus": [
+    {
+      "id": "shipping",
+      "version": 1,
+      "current": false,
+      "text": "shipping fee is 5 yuan for domestic orders under 99 yuan."
+    },
+    {
+      "id": "shipping",
+      "version": 2,
+      "current": true,
+      "text": "shipping fee is 8 yuan for domestic orders under 99 yuan. domestic orders at least 99 yuan ship free."
+    },
+    {
+      "id": "returns",
+      "version": 1,
+      "current": true,
+      "text": "unopened books may be returned within 7 days. damaged books require a support review."
+    },
+    {
+      "id": "pickup",
+      "version": 1,
+      "current": true,
+      "text": "local pickup is free. pickup hours are 10 to 18."
+    },
+    {
+      "id": "catalog",
+      "version": 1,
+      "current": true,
+      "text": "math book costs 30 yuan. history book costs 25 yuan."
+    }
+  ],
+  "query": "domestic shipping fee under 99",
+  "index": {
+    "schema": "foundation-index/v1",
+    "corpus_sha256": "7bc359ceb50dfc82a396a15f29415840173beb2b5d361903b5458af400140c53",
+    "tokenizer": "ascii-words-and-digits/v1",
+    "chunk_chars": 140,
+    "overlap_chars": 20,
+    "embedding": {
+      "vocab": [
+        "10",
+        "18",
+        "25",
+        "30",
+        "5",
+        "7",
+        "8",
+        "99",
+        "a",
+        "are",
+        "at",
+        "be",
+        "book",
+        "books",
+        "costs",
+        "damaged",
+        "days",
+        "domestic",
+        "fee",
+        "for",
+        "free",
+        "history",
+        "hours",
+        "is",
+        "least",
+        "local",
+        "math",
+        "may",
+        "orders",
+        "pickup",
+        "require",
+        "returned",
+        "review",
+        "ship",
+        "shipping",
+        "support",
+        "to",
+        "under",
+        "unopened",
+        "within",
+        "yuan"
+      ],
+      "dimension": 8,
+      "epochs": 70,
+      "seed": 17,
+      "pairs_per_epoch": 226,
+      "loss_first_epoch": 3.7132563093095627,
+      "loss_last_epoch": 1.8914495740048973,
+      "weights_sha256": "98cfd221d9949b947c8ae62a78100bf6ef1e01b4d18b73145d0e36f495a9bf16",
+      "training_corpus_sha256": "7bc359ceb50dfc82a396a15f29415840173beb2b5d361903b5458af400140c53",
+      "kind": "local full-softmax skip-gram; not pretrained; no semantic-generalization claim"
+    }
+  },
+  "comparison": [
+    {
+      "mode": "tf",
+      "initial_candidates": [
+        "shipping@1:0:57",
+        "shipping@2:0:101"
+      ],
+      "reranked": [
+        "shipping@2:0:101",
+        "shipping@1:0:57"
+      ],
+      "answer": {
+        "status": "answer",
+        "amount_yuan": 8,
+        "citation": {
+          "chunk_id": "shipping@2:0:101",
+          "quote": "shipping fee is 8 yuan for domestic orders under 99 yuan.",
+          "source_sha256": "c8700eb725266d662a2b8213f96b92d099f9de740d3592e1d917e90e500a6013",
+          "start": 0,
+          "end": 57
+        }
+      },
+      "oracle": {
+        "evidence_recalled": true,
+        "citation_verified": true,
+        "answer_correct": true,
+        "refusal": false,
+        "context_chars": 158
+      },
+      "scored_chunks": 5
+    },
+    {
+      "mode": "bm25",
+      "initial_candidates": [
+        "shipping@1:0:57",
+        "shipping@2:0:101"
+      ],
+      "reranked": [
+        "shipping@2:0:101",
+        "shipping@1:0:57"
+      ],
+      "answer": {
+        "status": "answer",
+        "amount_yuan": 8,
+        "citation": {
+          "chunk_id": "shipping@2:0:101",
+          "quote": "shipping fee is 8 yuan for domestic orders under 99 yuan.",
+          "source_sha256": "c8700eb725266d662a2b8213f96b92d099f9de740d3592e1d917e90e500a6013",
+          "start": 0,
+          "end": 57
+        }
+      },
+      "oracle": {
+        "evidence_recalled": true,
+        "citation_verified": true,
+        "answer_correct": true,
+        "refusal": false,
+        "context_chars": 158
+      },
+      "scored_chunks": 5
+    },
+    {
+      "mode": "dense",
+      "initial_candidates": [
+        "shipping@1:0:57",
+        "shipping@2:0:101"
+      ],
+      "reranked": [
+        "shipping@2:0:101",
+        "shipping@1:0:57"
+      ],
+      "answer": {
+        "status": "answer",
+        "amount_yuan": 8,
+        "citation": {
+          "chunk_id": "shipping@2:0:101",
+          "quote": "shipping fee is 8 yuan for domestic orders under 99 yuan.",
+          "source_sha256": "c8700eb725266d662a2b8213f96b92d099f9de740d3592e1d917e90e500a6013",
+          "start": 0,
+          "end": 57
+        }
+      },
+      "oracle": {
+        "evidence_recalled": true,
+        "citation_verified": true,
+        "answer_correct": true,
+        "refusal": false,
+        "context_chars": 158
+      },
+      "scored_chunks": 5
+    },
+    {
+      "mode": "hybrid",
+      "initial_candidates": [
+        "shipping@1:0:57",
+        "shipping@2:0:101"
+      ],
+      "reranked": [
+        "shipping@2:0:101",
+        "shipping@1:0:57"
+      ],
+      "answer": {
+        "status": "answer",
+        "amount_yuan": 8,
+        "citation": {
+          "chunk_id": "shipping@2:0:101",
+          "quote": "shipping fee is 8 yuan for domestic orders under 99 yuan.",
+          "source_sha256": "c8700eb725266d662a2b8213f96b92d099f9de740d3592e1d917e90e500a6013",
+          "start": 0,
+          "end": 57
+        }
+      },
+      "oracle": {
+        "evidence_recalled": true,
+        "citation_verified": true,
+        "answer_correct": true,
+        "refusal": false,
+        "context_chars": 158
+      },
+      "scored_chunks": 5
+    }
+  ],
+  "failure_matrix": [
+    {
+      "case": "full",
+      "answer": {
+        "status": "answer",
+        "amount_yuan": 8,
+        "citation": {
+          "chunk_id": "shipping@2:0:101",
+          "quote": "shipping fee is 8 yuan for domestic orders under 99 yuan.",
+          "source_sha256": "c8700eb725266d662a2b8213f96b92d099f9de740d3592e1d917e90e500a6013",
+          "start": 0,
+          "end": 57
+        }
+      },
+      "oracle": {
+        "evidence_recalled": true,
+        "citation_verified": true,
+        "answer_correct": true,
+        "refusal": false,
+        "context_chars": 101
+      }
+    },
+    {
+      "case": "old_only",
+      "answer": {
+        "status": "refuse",
+        "amount_yuan": null,
+        "citation": null
+      },
+      "oracle": {
+        "evidence_recalled": false,
+        "citation_verified": false,
+        "answer_correct": false,
+        "refusal": true,
+        "context_chars": 57
+      }
+    },
+    {
+      "case": "too_short",
+      "answer": {
+        "status": "refuse",
+        "amount_yuan": null,
+        "citation": null
+      },
+      "oracle": {
+        "evidence_recalled": false,
+        "citation_verified": false,
+        "answer_correct": false,
+        "refusal": true,
+        "context_chars": 101
+      }
+    },
+    {
+      "case": "unrelated",
+      "answer": {
+        "status": "refuse",
+        "amount_yuan": null,
+        "citation": null
+      },
+      "oracle": {
+        "evidence_recalled": false,
+        "citation_verified": false,
+        "answer_correct": false,
+        "refusal": true,
+        "context_chars": 85
+      }
+    },
+    {
+      "case": "wrong_citation",
+      "answer": {
+        "status": "answer",
+        "amount_yuan": 8,
+        "citation": {
+          "chunk_id": "shipping@2:0:101",
+          "quote": "shipping is always free",
+          "source_sha256": "c8700eb725266d662a2b8213f96b92d099f9de740d3592e1d917e90e500a6013",
+          "start": 0,
+          "end": 57
+        }
+      },
+      "oracle": {
+        "evidence_recalled": true,
+        "citation_verified": false,
+        "answer_correct": false,
+        "refusal": false,
+        "context_chars": 101
+      }
+    },
+    {
+      "case": "same_authority_conflict",
+      "answer": {
+        "status": "refuse",
+        "amount_yuan": null,
+        "citation": null
+      },
+      "expected_refusal": true
+    }
+  ],
+  "update": {
+    "old_corpus_sha256": "3f1c0a39e9896da22492e2ec59eb64b94fbb7967034980e22a99801152a23532",
+    "new_corpus_sha256": "7bc359ceb50dfc82a396a15f29415840173beb2b5d361903b5458af400140c53",
+    "old_index_valid_for_new_corpus": false,
+    "required_action": "rebuild index and bind new manifest before querying"
+  },
+  "generator": "regex extraction, not LLM",
+  "usage": {
+    "model_tokens": null,
+    "cost_currency": null
+  }
+}

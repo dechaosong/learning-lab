@@ -1,0 +1,63 @@
+'use strict';
+const assert=require('node:assert/strict');const t=require('../assets/two-tower-retrieval.js');let n=0;
+function test(name,f){f();n++;console.log('✓ '+name);}function near(a,b,tol=1e-9){assert.ok(Math.abs(a-b)<tol,`${a} != ${b}`);}const copy=x=>JSON.parse(JSON.stringify(x));
+function referenceLoss(m){let sum=0;for(const u of t.USERS){const q=[m.user[0][0]*u.x[0]+m.user[0][1]*u.x[1],m.user[1][0]*u.x[0]+m.user[1][1]*u.x[1]];const s=t.ITEMS.map(i=>q[0]*(m.item[0][0]*i.x[0]+m.item[0][1]*i.x[1])+q[1]*(m.item[1][0]*i.x[0]+m.item[1][1]*i.x[1]));const target=t.ITEMS.findIndex(i=>i.id===u.positive);sum+=Math.log(s.reduce((a,v)=>a+Math.exp(v),0))-s[target];}return sum/3;}
+test('default forward and mean loss match scalar reference',()=>{const r=t.training(t.initialModel());near(r.loss,referenceLoss(t.initialModel()));near(r.loss,1.6433168546692496);assert.deepEqual(r.rows[0].scores,[1,.1,1.1,.62,.28,2.02]);});
+test('all eight gradients pass independent central finite differences across three states',()=>{let m=t.initialModel();for(let run=0;run<3;run++){const g=t.training(m).g;for(const key of ['user','item'])for(let a=0;a<2;a++)for(let b=0;b<2;b++){const plus=copy(m),minus=copy(m);plus[key][a][b]+=1e-5;minus[key][a][b]-=1e-5;near(g[key][a][b],(referenceLoss(plus)-referenceLoss(minus))/2e-5,1e-8);}m=t.update(m,.1).model;}});
+test('both towers update simultaneously from old gradients without mutating input',()=>{const m=t.initialModel(),snapshot=copy(m),g=t.training(m).g,r=t.update(m,.1);assert.deepEqual(m,snapshot);for(const key of ['user','item'])for(let a=0;a<2;a++)for(let b=0;b<2;b++)near(r.model[key][a][b],m[key][a][b]-.1*g[key][a][b]);near(r.model.user[0][0],.9902159264943083);near(r.after.loss,1.6210076663538344);});
+test('probability and score gradient have proper user mean reduction',()=>{t.training(t.initialModel()).rows.forEach(r=>{near(r.p.reduce((a,b)=>a+b,0),1);near(r.ds.reduce((a,b)=>a+b,0),0);near(r.ds[r.target],(r.p[r.target]-1)/3);});});
+test('stable logsumexp handles large finite scores',()=>{const m={user:[[100,0],[0,100]],item:[[100,0],[0,100]]};assert.ok(Number.isFinite(t.training(m).loss));});
+test('dot versus cosine hand example reverses order',()=>{near(t.score([1,0],[.8,.2]),.8);near(t.score([1,0],[2,2]),2);near(t.score([1,0],[.8,.2],'cosine'),.9701425001453318);near(t.score([1,0],[2,2],'cosine'),Math.SQRT1_2);});
+test('zero norms are undefined for cosine and finite for dot',()=>{assert.equal(t.normalize([0,0]),null);assert.equal(t.score([0,0],[1,0],'cosine'),null);assert.equal(t.score([0,0],[1,0],'dot'),0);});
+test('default partition comes from actual deterministic clustering',()=>{const idx=t.buildIndex(t.initialModel(),t.ITEMS,'dot');assert.deepEqual(idx.rows.map(r=>r.cell),[0,1,0,0,1,2]);near(idx.centroids[0][0],13/15);near(idx.centroids[0][1],.4);assert.deepEqual(t.buildIndex(t.initialModel(),t.ITEMS,'dot'),idx);});
+test('one probe misses F, two probes restore it with explicit work counts',()=>{const i=t.buildIndex(t.initialModel(),t.ITEMS,'dot'),q=t.encode(t.initialModel().user,[1,0]),a=t.search(i,q,2,1,['A']),b=t.search(i,q,2,2,['A']);assert.deepEqual(a.approx.map(r=>r.id),['C','D']);assert.deepEqual(a.exact.map(r=>r.id),['F','C']);near(a.recall,.5);assert.equal(a.coarseCost,3);assert.equal(a.vectorCost,2);assert.equal(a.exactCost,5);near(b.recall,1);assert.equal(b.vectorCost,3);});
+test('full probe equals independent brute force for users, metrics, K and seen policies',()=>{for(const metric of ['dot','cosine'])for(const u of t.USERS)for(const k of [1,2,7])for(const seen of [[],[u.positive]]){const m=t.initialModel(),idx=t.buildIndex(m,t.ITEMS,metric),q=t.encode(m.user,u.x),r=t.search(idx,q,k,3,seen),ref=t.ITEMS.filter(i=>!seen.includes(i.id)).map(i=>{let a=q,b=t.encode(m.item,i.x);let s=a.reduce((sum,v,j)=>sum+v*b[j],0);if(metric==='cosine')s/=Math.hypot(...a)*Math.hypot(...b);return {id:i.id,s};}).sort((a,b)=>b.s-a.s||a.id.localeCompare(b.id)).slice(0,k);assert.deepEqual(r.approx.map(x=>x.id),ref.map(x=>x.id));near(r.recall,1);}});
+test('K larger than pool uses actual exact length; short approximate list not padded',()=>{const i=t.buildIndex(t.initialModel(),t.ITEMS,'dot'),r=t.search(i,[1,.1],7,1,['A']);assert.equal(r.exact.length,5);assert.equal(r.approx.length,2);near(r.recall,.4);});
+test('empty candidates have empty lists and undefined overlap ratio',()=>{const i=t.buildIndex(t.initialModel(),t.ITEMS,'dot'),r=t.search(i,[1,.1],2,1,t.ITEMS.map(x=>x.id));assert.deepEqual(r.exact,[]);assert.deepEqual(r.approx,[]);assert.equal(r.recall,null);const empty=t.buildIndex(t.initialModel(),[],'dot');assert.equal(t.search(empty,[1,0],2,1).recall,null);});
+test('zero item vectors excluded only for cosine, zero query rejected for cosine',()=>{const m={user:[[0,0],[0,0]],item:[[0,0],[0,0]]},i=t.buildIndex(m,t.ITEMS,'cosine');assert.equal(i.rows.length,0);assert.equal(i.omitted.length,6);assert.throws(()=>t.search(i,[0,0],2,1),/零查询/);assert.equal(t.buildIndex(m,t.ITEMS,'dot').rows.length,6);});
+test('ID tie ordering is deterministic',()=>{const i=t.buildIndex(t.initialModel(),[{id:'B',x:[1,0]},{id:'A',x:[1,0]}],'dot');assert.deepEqual(t.search(i,[1,0],2,3).exact.map(x=>x.id),['A','B']);});
+test('index snapshots do not mutate with later training',()=>{const s=t.makeState();s.index=t.buildIndex(s.model,s.items,'dot');const old=copy(s.index);s.result={old:true};s.stage=4;t.trainState(s,.1);assert.deepEqual(s.index,old);assert.equal(s.modelVersion,1);assert.equal(s.result,null);assert.equal(s.stage,0);assert.throws(()=>t.search(s.index,[1,.1],2,1,[],{model:s.modelVersion,catalog:s.catalogVersion}),/过期/);});
+test('adding a new item invalidates catalog, not model or training examples',()=>{const s=t.makeState();s.index=t.buildIndex(s.model,s.items,'dot');const loss=t.training(s.model).loss;assert.equal(t.addItem(s),true);assert.equal(t.addItem(s),false);assert.equal(s.catalogVersion,1);assert.equal(s.modelVersion,0);near(t.training(s.model).loss,loss);assert.equal(s.index.rows.length,6);assert.throws(()=>t.search(s.index,[1,.1],2,1,[],{model:0,catalog:1}),/过期/);const fresh=t.buildIndex(s.model,s.items,'dot',0,1);assert.equal(fresh.rows.length,7);assert.ok(t.search(fresh,[1,.1],7,3,[],{model:0,catalog:1}).exact.some(i=>i.id==='N'));});
+test('batch of eight equals eight sequential updates',()=>{const s=t.makeState();t.trainState(s,.1,8);let m=t.initialModel();for(let k=0;k<8;k++)m=t.update(m,.1).model;assert.deepEqual(s.model,m);assert.equal(s.steps,8);assert.equal(s.modelVersion,8);});
+test('invalid training and search inputs fail clearly',()=>{for(const x of [NaN,0,-1,.6])assert.throws(()=>t.update(t.initialModel(),x));assert.throws(()=>t.training(t.initialModel(),[]));assert.throws(()=>t.training(t.initialModel(),[{id:'u',x:[1,0],positive:'Z'}]));const i=t.buildIndex(t.initialModel(),t.ITEMS,'dot');for(const k of [0,1.5,NaN,8])assert.throws(()=>t.search(i,[1,0],k,1));assert.throws(()=>t.search(i,[1,0],2,4));assert.throws(()=>t.encode([[1,0]],[1,0]));assert.throws(()=>t.buildIndex(t.initialModel(),[t.ITEMS[0],t.ITEMS[0]],'dot'));});
+test('cosine normalization preserves tiny and huge nonzero directions',()=>{near(t.score([1e-13,0],[1e-13,0],'cosine'),1);near(t.score([1.7e308,1.7e308],[1.7e308,1.7e308],'cosine'),1);assert.equal(t.normalize([0,0]),null);});
+test('clusters always returns assignments consistent with final centroids',()=>{const pts=Array.from({length:30},(_,i)=>[i*i*0.03,Math.sin(i)*2]);const c=t.clusters(pts,3);const dist2=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2;pts.forEach((v,i)=>{let best=0;c.centroids.forEach((ctr,j)=>{if(dist2(v,ctr)<dist2(v,c.centroids[best]))best=j;});assert.equal(c.assignments[i],best);});});
+test('player animates 4 retrieval stages and syncs live visual including missed exact neighbor',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const html=fs.readFileSync(path.join(__dirname,'../two-tower-retrieval.html'),'utf8');
+  const source=fs.readFileSync(path.join(__dirname,'../assets/two-tower-retrieval.js'),'utf8');
+  assert.doesNotMatch(source,/setTimeout|setInterval/);
+  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(new Set(ids).size,ids.length);
+  const makeClassList=()=>{const s=new Set();return {add:c=>s.add(c),remove:c=>s.delete(c),toggle:(c,f)=>f?s.add(c):s.delete(c),contains:c=>s.has(c)};};
+  class E{constructor(tag='div'){this.tagName=tag;this.value='';this.checked=false;this.disabled=false;this.hidden=false;this.dataset={};this.attrs={};this.children=[];this.listeners={};this.classList=makeClassList();this.namespaceURI='http://www.w3.org/2000/svg';this._text='';}set textContent(v){this._text=String(v);this.children=[];}get textContent(){return this._text+this.children.map(c=>c.textContent).join(' ');}append(...x){this.children.push(...x);}replaceChildren(...x){this._text='';this.children=x;}setAttribute(k,v){this.attrs[k]=String(v);}addEventListener(k,f){this.listeners[k]=f;}fire(k){this.listeners[k]?.({target:this});}}
+  const nodes={};for(const id of ids)nodes[id]=new E();
+  nodes.ttUser.value='U1';nodes.ttMetric.value='dot';nodes.ttK.value='2';nodes.ttK.dataset.label='K';nodes.ttProbe.value='1';nodes.ttProbe.dataset.label='探测分区数';nodes.ttEta.value='0.1';nodes.ttEta.dataset.label='学习率';nodes.ttSeen.checked=true;
+  const lab=new E('div'),bar=new E('div');bar.parentNode=lab;nodes.ttNext.parentNode=bar;
+  const pills=[1,2,3,4].map(k=>{const p=new E('span');p.dataset.ttPill=String(k);return p;});
+  nodes.ttStageStrip.querySelectorAll=()=>pills;
+  let attached=null;
+  const sandbox={console,document:{getElementById:id=>nodes[id]||null,createElement:tag=>new E(tag),createElementNS:(_,tag)=>new E(tag)},Lesson:{attachPlayer(opts){attached=opts;return {play(){},stop(){},sync(){},isPlaying:()=>false};}}};
+  sandbox.globalThis=sandbox;vm.runInNewContext(source,sandbox);
+  assert.ok(attached,'Lesson.attachPlayer should attach');
+  assert.equal(attached.total,4);assert.equal(attached.current(),0);
+  assert.equal(nodes.ttLiveVisual.hidden,true);assert.equal(nodes.ttEncodingPanel.hidden,true);
+  for(let st=1;st<=4;st++){
+    assert.equal(attached.step(),st<4);
+    assert.equal(attached.current(),st);
+    assert.equal(nodes.ttLiveVisual.hidden,false);
+    assert.equal(pills[st-1].classList.contains('active'),true);
+  }
+  const svg=nodes.ttLivePlot.children[0];
+  assert.equal(svg.attrs.role,'img');
+  assert.ok(nodes.ttLiveCaption.textContent.includes('漏召回精确近邻 [F]'));
+  assert.ok(svg.textContent.includes('✗漏召回'));
+  assert.ok(svg.children.every(el=>Object.values(el.attrs).every(v=>!String(v).includes('NaN'))),'no NaN SVG coordinates');
+  nodes.ttProbe.value='2';nodes.ttProbe.fire('input');
+  assert.equal(attached.current(),0);assert.equal(nodes.ttLiveVisual.hidden,true);
+  for(let st=1;st<=4;st++)attached.step();
+  assert.ok(nodes.ttLiveCaption.textContent.includes('漏召回精确近邻 [无]'));
+  assert.ok(nodes.ttLiveCaption.textContent.includes('2/2 = 1'));
+  attached.reset();assert.equal(attached.current(),0);assert.equal(nodes.ttLiveVisual.hidden,true);
+});
+console.log(`${n} tests passed`);

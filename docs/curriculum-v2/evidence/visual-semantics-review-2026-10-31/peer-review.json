@@ -1,0 +1,170 @@
+{
+  "reviewer": "/root/review_systems_figures",
+  "baseline": "9893af255816cdc2e5e8c21dfd6cf31b477ce02d",
+  "reviewedAt": "2026-10-31T15:15:16.345618+00:00",
+  "scope": "Independent source-level peer review of current D/E figures, interaction renderers and corresponding prose. No source modifications and no full test rerun.",
+  "confirmedOpenFindings": [],
+  "resolvedFindings": [
+    {
+      "file": "pretraining.html",
+      "line": 11,
+      "issue": "Previous figure caption said residuals/Norm were omitted and parameter grids represented blocks, contradicting the newly expanded graphic.",
+      "resolution": "Current caption now explicitly describes both residual additions, all three LayerNorms, abstract backward dependency rail and optimizer timing. Reread after parent update."
+    },
+    {
+      "file": "assets/nlp-history-bridges.js",
+      "line": 43,
+      "issue": "Fixed-summary mode inherited the additive-score/normalized-attention title and split-path heading even though it reads h3 directly.",
+      "resolution": "Current title and heading are conditional on fixed mode. State label now says previous state. Reread after parent update."
+    }
+  ],
+  "clarificationsSuggested": [
+    {
+      "file": "assets/course-figures/cf-e17-token-probabilities.svg",
+      "line": 1,
+      "status": "suggested_not_confirmed_computational_bug",
+      "issue": "Reference comparison currently says current/ref, while the actual page estimator is d=log(ref)-log(current); k3=exp(d)-d-1. Two probability columns have no explicit target headers; their displayed numbers happen to sum to one although columns refer to different generated positions.",
+      "recommendation": "Label the target columns token1 and EOS with their own prefixes; use the actual reference estimator or explicitly name the generic comparison. Communicated to parent."
+    }
+  ],
+  "reviews": [
+    {
+      "files": [
+        "assets/course-figures/cf-d06-head-concat.svg",
+        "multi-head-attention.html"
+      ],
+      "conclusion": "No remaining technical discrepancy found.",
+      "checked": [
+        "Each head receives X and has distinct Q/K/V projections.",
+        "Q,K yield [T,T] row-softmax weights; separate V branch reaches Z=AV with [T,2].",
+        "Concat is feature-axis [T,4], then WO[4,4]; prose declares original T=3,d=4 shape example."
+      ]
+    },
+    {
+      "files": [
+        "assets/course-figures/cf-d13-sampling-intervals.svg",
+        "generation-sampling.html"
+      ],
+      "conclusion": "No remaining numerical or path discrepancy found.",
+      "checked": [
+        "First cumulative cat interval has width 0.4; u=0.5 selects dog.",
+        "Top2 retained mass is 0.7; [4/7,3/7] places u=0.5 in cat interval.",
+        "EOS label is separate from its narrow terminal interval."
+      ]
+    },
+    {
+      "files": [
+        "assets/course-figures/cf-d16-dispatch-combine.svg",
+        "moe-routing.html"
+      ],
+      "conclusion": "No remaining technical discrepancy found within declared single-token no-capacity-overflow scope.",
+      "checked": [
+        "x directly supplies selected experts; router supplies selection indices to dispatch and gate values to combine.",
+        "Only experts0,2 execute; output formula 0.7E0(x)+0.3E2(x) agrees with edges.",
+        "Caption scopes normalized selected gates and distinguishes this example from full page capacity experiment."
+      ]
+    },
+    {
+      "files": [
+        "assets/course-figures/cf-e02-full-backprop.svg",
+        "pretraining.html",
+        "assets/pretraining-core.js"
+      ],
+      "conclusion": "Architecture now matches implemented small model; stale caption is resolved.",
+      "checked": [
+        "Implementation parameters include embedding,QKV,WO,FFN,LM head and gamma/beta for norm1,norm2,finalNorm.",
+        "Forward is embedding+fixed positional encoding -> LN1/attention -> residual -> LN2/FFN -> residual -> finalNorm -> LM head -> mean valid CE.",
+        "Diagram labels orange horizontal rail as an abstraction of graph backprop, and separates gradient computation from optimizer updates."
+      ]
+    },
+    {
+      "files": [
+        "assets/course-figures/cf-e06-prompt-gradient.svg",
+        "sft-loss.html"
+      ],
+      "conclusion": "Shift and gradient semantics are consistent.",
+      "checked": [
+        "Mask identifies predicted prompt targets, not all logits at prompt input positions.",
+        "Last prompt input position predicts first answer and remains supervised.",
+        "Context-to-answer dependency survives loss masking; parameter trainability and possibly zero gradients are distinguished in caption."
+      ]
+    },
+    {
+      "files": [
+        "assets/course-figures/cf-e12-ppo-clip-curves.svg"
+      ],
+      "conclusion": "Curve coordinates match min(rho*A,clip(rho,.8,1.2)*A) and axis labels.",
+      "checked": [
+        "For A=+1, unclipped curve rises with rho and clipped target plateaus only above1.2.",
+        "For A=-1, clipped target plateaus only below.8 and falls with rho above.8.",
+        "Coordinates at rho=.4,.8,1,1.2,1.6 correspond to declared vertical scales; objective is explicitly maximized.",
+        "Caption does not conflate PPO objective clipping with a hard parameter or ratio bound."
+      ]
+    },
+    {
+      "files": [
+        "assets/course-figures/cf-e17-token-probabilities.svg",
+        "generative-rlvr.html"
+      ],
+      "conclusion": "No confirmed numerical error; reference-estimator and target-column labeling clarification suggested.",
+      "checked": [
+        "Prompt-last logits predict response token1; response-token1 logits predict EOS.",
+        "Actor ratios are .6/.5=1.2 and .4/.5=.8. Both current and old enter ratio box.",
+        "Current and frozen reference both enter separate reference comparison.",
+        "EOS validity, old rollout snapshot, fixed reference and padding exclusion agree with prose."
+      ]
+    },
+    {
+      "files": [
+        "assets/nlp-history-bridges.js",
+        "attention.html"
+      ],
+      "conclusion": "Computation and split paths agree; fixed-mode title mismatch resolved.",
+      "checked": [
+        "Scores use v^T tanh(s+h) with declared identity projections and v=[1,1].",
+        "Masked source is excluded from softmax denominator; content path uses original h, not scalar score.",
+        "All visible scores feed shared source-axis softmax; alpha and original content independently enter each vector contribution.",
+        "Contributions sum to context; fixed mode bypasses scoring and uses h3.",
+        "State is previous decoder state; provided states are independent examples, not a simulated recurrence."
+      ]
+    },
+    {
+      "files": [
+        "assets/moe-paper-ui.js",
+        "assets/moe-paper-core.js",
+        "moe-paper.html"
+      ],
+      "conclusion": "Current static and dynamic routing paths are technically consistent with declared teaching scope.",
+      "checked": [
+        "Reread new static x bypass into selected expert/merge group.",
+        "Dynamic graph separates x dispatch, router-selected indices, gate weights and selected expert outputs.",
+        "Fixed expert scalar outputs are explicitly labeled; this renderer does not imply experts are trained here.",
+        "Default normalized top1 gives y=2 and zero gate gradient; original-probability top1 gives y=1 and [0.5,-1/3,-1/6].",
+        "Normalized top2 gives gates[.6,.4,0], output.8 and gradient[.576,-.576,0].",
+        "Derivatives are local to fixed support; tie boundaries and fixed perturbations are disclosed."
+      ]
+    },
+    {
+      "files": [
+        "assets/reasoning-paths-ui.js",
+        "assets/reasoning-paths-core.js"
+      ],
+      "conclusion": "Remaining-budget correction is consistent with event costs and displayed progress.",
+      "checked": [
+        "Displayed consumed cost uses visible event prefix, so current remaining is12-currentCost.",
+        "Full-plan cost stays separately labeled.",
+        "Generated/revised/scored eligibility gates final answer selection; truth15 is only used after completion for evaluation.",
+        "Fixed candidates are openly disclosed rather than presented as generated model behavior."
+      ]
+    }
+  ],
+  "validationLimits": [
+    "This peer pass is source inspection and independent algebra/coordinate tracing; it does not claim new browser rendering or whole-suite execution. Parent owns final browser screenshots and consolidated tests.",
+    "No source file was changed by this peer pass. Only this review evidence file was written."
+  ],
+  "parentFollowup": {
+    "resolvedSuggestion": "E.17 now uses the implemented k3 formula and states the distinct prefixes of the two target columns; caption updated.",
+    "verification": "e17-final/report.json and integration-followup/report.json passed; root inspected final screenshot.",
+    "scope": "Follow-up performed by root, not attributed to the independent reviewer."
+  }
+}

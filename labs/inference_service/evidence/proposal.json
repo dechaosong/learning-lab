@@ -1,0 +1,7737 @@
+{
+  "protocol": "architecture-capstone-v1",
+  "training_budget": {
+    "steps": 200,
+    "examples_read": 1600,
+    "batch": 8,
+    "seed": 73,
+    "sampling_seed": 2026,
+    "optimizer": "E15 AdamW .003 warmup10; matrix decay.01,1D no decay,clip1",
+    "selection": "single predeclared config and200updates; no validation tuning or final independent test"
+  },
+  "data": "E15 mod8 templates:18 train /6 validation held out by start;180/60 next-token targets",
+  "initial_validation": {
+    "nll": 2.8764829635620117,
+    "perplexity": 17.751729779900533,
+    "accuracy": 0.0833333358168602,
+    "tokens": 60
+  },
+  "bigram_validation": {
+    "nll": 1.8694693299556921,
+    "perplexity": 6.484854168174269,
+    "tokens": 60,
+    "smoothing": 1.0
+  },
+  "trained_train": {
+    "nll": 0.3055722415447235,
+    "perplexity": 1.357401542356403,
+    "accuracy": 0.8500000238418579,
+    "tokens": 180
+  },
+  "trained_validation": {
+    "nll": 1.1423306465148926,
+    "perplexity": 3.134064255747755,
+    "accuracy": 0.7666666507720947,
+    "tokens": 60
+  },
+  "training_curve": [
+    {
+      "step": 1,
+      "training_batch_loss": 2.8844523429870605,
+      "lr": 0.00030000000000000003
+    },
+    {
+      "step": 50,
+      "training_batch_loss": 1.0730245113372803,
+      "lr": 0.003
+    },
+    {
+      "step": 100,
+      "training_batch_loss": 0.34399908781051636,
+      "lr": 0.003
+    },
+    {
+      "step": 200,
+      "training_batch_loss": 0.29771095514297485,
+      "lr": 0.003
+    }
+  ],
+  "changed_parameter_tensors": [
+    "embedding.weight",
+    "position.weight",
+    "blocks.0.n1.weight",
+    "blocks.0.n1.bias",
+    "blocks.0.n2.weight",
+    "blocks.0.n2.bias",
+    "blocks.0.attn.qkv.weight",
+    "blocks.0.attn.out.weight",
+    "blocks.0.ff.0.weight",
+    "blocks.0.ff.0.bias",
+    "blocks.0.ff.2.weight",
+    "blocks.0.ff.2.bias",
+    "norm.weight",
+    "norm.bias",
+    "head.weight"
+  ],
+  "checks": {
+    "past_logits_change": 0.0,
+    "cache_max_abs": 2.0563602447509766e-06,
+    "missing_mask_leak": 1.9085801839828491,
+    "cache_tolerance": 2e-05
+  },
+  "budget": {
+    "parameters": 10336,
+    "parameter_tensor_count": 15,
+    "weight_logical_bytes": 41344,
+    "gradient_logical_bytes_after_training": 41344,
+    "optimizer_logical_bytes_after_training": 82748,
+    "per_cached_token_bytes": 256,
+    "reserved_token_capacity": 64,
+    "reserved_kv_logical_bytes": 16384,
+    "weights_plus_reserved_kv": 57728
+  },
+  "service_runs": [
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1383041,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 26029.597097989143,
+      "all_emitted_throughput_per_s": 26029.597097989143,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 291,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            51875,
+            134208,
+            211416,
+            285583
+          ],
+          "model_ns": 149833,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 9333,
+          "end_ns": 286958,
+          "ttft_ns": 51584,
+          "queue_ns": 9042,
+          "e2e_ns": 286667,
+          "tpot_ns": 77902.66666666667
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 1958,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            93833,
+            173708,
+            248625,
+            323916,
+            362208,
+            438583
+          ],
+          "model_ns": 219834,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 10166,
+          "end_ns": 440041,
+          "ttft_ns": 91875,
+          "queue_ns": 8208,
+          "e2e_ns": 438083,
+          "tpot_ns": 68950.0
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 3208,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            400791,
+            478125,
+            515625,
+            591791,
+            666416,
+            739833,
+            814958,
+            891208
+          ],
+          "model_ns": 284749,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 325583,
+          "end_ns": 892625,
+          "ttft_ns": 397583,
+          "queue_ns": 322375,
+          "e2e_ns": 889417,
+          "tpot_ns": 70059.57142857143
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 3916,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            554625,
+            629750,
+            703250,
+            776458
+          ],
+          "model_ns": 143918,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 479750,
+          "end_ns": 777833,
+          "ttft_ns": 550709,
+          "queue_ns": 475834,
+          "e2e_ns": 773917,
+          "tpot_ns": 73944.33333333333
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 4708,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            853916,
+            930416,
+            968291,
+            1047083,
+            1122250,
+            1195500
+          ],
+          "model_ns": 214875,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 778958,
+          "end_ns": 1196875,
+          "ttft_ns": 849208,
+          "queue_ns": 774250,
+          "e2e_ns": 1192167,
+          "tpot_ns": 68316.8
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 5458,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            1009916,
+            1085416,
+            1158833,
+            1232916,
+            1269833,
+            1306541,
+            1343125,
+            1379541
+          ],
+          "model_ns": 286832,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 932000,
+          "end_ns": 1380708,
+          "ttft_ns": 1004458,
+          "queue_ns": 926542,
+          "e2e_ns": 1375250,
+          "tpot_ns": 52803.57142857143
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 1750,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 3083,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 3791,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 4625,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 5333,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 6416,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 9666,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 10375,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 10875,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 53583,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 54250,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 95291,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 95958,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 135500,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 136041,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 174875,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 175500,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 212583,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 213041,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 249791,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 250291,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 286666,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 287625,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 288041,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 324833,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 325833,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 326208,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 363375,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 363875,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 402000,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 402583,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 439708,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 440666,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 441125,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 479083,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 479958,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 480333,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 516666,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 517166,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 555708,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 556250,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 592875,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 593333,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 630833,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 631333,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 667500,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 667916,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 704333,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 704833,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 740875,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 741333,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 777541,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 778375,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 779125,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 779458,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 816000,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 816500,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 855166,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 855666,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 892333,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 893208,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 893541,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 931291,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 932250,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 932583,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 969375,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 969875,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1011083,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1011625,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1048166,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1048666,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1086541,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1087166,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1123416,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1123875,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1160000,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1160500,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1196583,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1197458,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1197791,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1233791,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1234333,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1270708,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1271250,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1307416,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1307916,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1344041,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1344541,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1380416,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1381333,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1382833,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    },
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1365791,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 26358.35204654299,
+      "all_emitted_throughput_per_s": 26358.35204654299,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 208,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            48375,
+            127583,
+            203041,
+            276416
+          ],
+          "model_ns": 145874,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 8125,
+          "end_ns": 277875,
+          "ttft_ns": 48167,
+          "queue_ns": 7917,
+          "e2e_ns": 277667,
+          "tpot_ns": 76013.66666666667
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 1666,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            88833,
+            165833,
+            239750,
+            313958,
+            351166,
+            426458
+          ],
+          "model_ns": 215375,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 8916,
+          "end_ns": 427875,
+          "ttft_ns": 87167,
+          "queue_ns": 7250,
+          "e2e_ns": 426209,
+          "tpot_ns": 67525.0
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 2833,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            389250,
+            465166,
+            502708,
+            578416,
+            652750,
+            725416,
+            799666,
+            874541
+          ],
+          "model_ns": 281750,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 315416,
+          "end_ns": 875958,
+          "ttft_ns": 386417,
+          "queue_ns": 312583,
+          "e2e_ns": 873125,
+          "tpot_ns": 69327.28571428571
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 3500,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            541541,
+            616333,
+            689000,
+            761666
+          ],
+          "model_ns": 142792,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 466625,
+          "end_ns": 763041,
+          "ttft_ns": 538041,
+          "queue_ns": 463125,
+          "e2e_ns": 759541,
+          "tpot_ns": 73375.0
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 4333,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            837916,
+            913416,
+            951125,
+            1029416,
+            1104000,
+            1177916
+          ],
+          "model_ns": 214250,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 764125,
+          "end_ns": 1179291,
+          "ttft_ns": 833583,
+          "queue_ns": 759792,
+          "e2e_ns": 1174958,
+          "tpot_ns": 68000.0
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 5083,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            992041,
+            1067416,
+            1140958,
+            1215125,
+            1253333,
+            1290041,
+            1326583,
+            1362791
+          ],
+          "model_ns": 287290,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 914916,
+          "end_ns": 1363916,
+          "ttft_ns": 986958,
+          "queue_ns": 909833,
+          "e2e_ns": 1358833,
+          "tpot_ns": 52964.28571428572
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 1458,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 2708,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 3375,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 4208,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 4958,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 6041,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 8458,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 9166,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 9583,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 49708,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 50250,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 90000,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 90625,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 128708,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 129166,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 167000,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 167541,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 204125,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 204583,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 240833,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 241375,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 277583,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 278458,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 278833,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 314833,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 315666,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 316041,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 352291,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 352791,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 390416,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 391000,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 427583,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 428416,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 428750,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 466041,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 467333,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 467708,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 503708,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 504208,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 542625,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 543166,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 579458,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 579916,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 617416,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 617916,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 653833,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 654291,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 690083,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 690583,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 726458,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 726916,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 762750,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 763583,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 764291,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 764666,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 800666,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 801125,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 839041,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 839541,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 875666,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 876500,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 876875,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 914291,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 915166,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 915500,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 952166,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 952666,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 993166,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 993750,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1030500,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1030958,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1068541,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1069041,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1105125,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1105583,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1142083,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1142583,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1179000,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1179833,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1180208,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1216083,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1216583,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1254208,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1254750,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1290916,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1291416,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1327458,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1327958,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1363666,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1364416,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1365583,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    },
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1370167,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 26274.169499046468,
+      "all_emitted_throughput_per_s": 26274.169499046468,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 209,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            47334,
+            126375,
+            201584,
+            274292
+          ],
+          "model_ns": 145334,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 7292,
+          "end_ns": 275667,
+          "ttft_ns": 47125,
+          "queue_ns": 7083,
+          "e2e_ns": 275458,
+          "tpot_ns": 75652.66666666667
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 1459,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            87667,
+            164542,
+            238000,
+            311542,
+            348792,
+            424875
+          ],
+          "model_ns": 215790,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 7875,
+          "end_ns": 426292,
+          "ttft_ns": 86208,
+          "queue_ns": 6416,
+          "e2e_ns": 424833,
+          "tpot_ns": 67441.6
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 2584,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            386917,
+            463667,
+            501417,
+            577167,
+            656709,
+            729917,
+            804084,
+            879250
+          ],
+          "model_ns": 288501,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 313000,
+          "end_ns": 880750,
+          "ttft_ns": 384333,
+          "queue_ns": 310416,
+          "e2e_ns": 878166,
+          "tpot_ns": 70333.28571428571
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 3209,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            540375,
+            614959,
+            693334,
+            766084
+          ],
+          "model_ns": 142999,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 465084,
+          "end_ns": 767500,
+          "ttft_ns": 537166,
+          "queue_ns": 461875,
+          "e2e_ns": 764291,
+          "tpot_ns": 75236.33333333333
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 3959,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            842292,
+            917875,
+            955375,
+            1034417,
+            1109417,
+            1182584
+          ],
+          "model_ns": 213999,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 768542,
+          "end_ns": 1183959,
+          "ttft_ns": 838333,
+          "queue_ns": 764583,
+          "e2e_ns": 1180000,
+          "tpot_ns": 68058.4
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 4750,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            996792,
+            1072459,
+            1145917,
+            1220000,
+            1258375,
+            1294667,
+            1330917,
+            1367250
+          ],
+          "model_ns": 285874,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 919292,
+          "end_ns": 1368417,
+          "ttft_ns": 992042,
+          "queue_ns": 914542,
+          "e2e_ns": 1363667,
+          "tpot_ns": 52922.57142857143
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 1292,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 2417,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 3042,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 3834,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 4584,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 5542,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 7542,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 8084,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 8459,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 48542,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 49084,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 88834,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 89417,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 127500,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 127959,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 165667,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 166167,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 202709,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 203125,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 239125,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 239625,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 275375,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 276209,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 276584,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 312417,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 313209,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 313542,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 349834,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 350334,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 388042,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 388542,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 426000,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 426834,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 427209,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 464500,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 465292,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 465625,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 502542,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 503000,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 541500,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 542000,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 578209,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 578667,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 616000,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 616542,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 657834,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 658292,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 694417,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 694917,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 731000,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 731417,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 767209,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 768000,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 768750,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 769084,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 805042,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 805500,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 843375,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 843834,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 880417,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 881292,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 881667,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 918750,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 919500,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 919834,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 956417,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 956875,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 997959,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 998584,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1035500,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1035917,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1073542,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1074167,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1110542,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1110959,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1147000,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1147500,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1183667,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1184500,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1184834,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1220917,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1222792,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1259250,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1259792,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1295542,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1296042,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1331834,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1332334,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1368125,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1368959,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1370000,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    },
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1370333,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 26270.986687177494,
+      "all_emitted_throughput_per_s": 26270.986687177494,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 250,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            45708,
+            123708,
+            198833,
+            271417
+          ],
+          "model_ns": 143958,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 6958,
+          "end_ns": 272792,
+          "ttft_ns": 45458,
+          "queue_ns": 6708,
+          "e2e_ns": 272542,
+          "tpot_ns": 75236.33333333333
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 1375,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            85208,
+            161917,
+            235083,
+            308542,
+            346000,
+            430125
+          ],
+          "model_ns": 216833,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 7583,
+          "end_ns": 431458,
+          "ttft_ns": 83833,
+          "queue_ns": 6208,
+          "e2e_ns": 430083,
+          "tpot_ns": 68983.4
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 2333,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            390208,
+            468750,
+            505625,
+            581083,
+            655542,
+            730042,
+            804583,
+            879625
+          ],
+          "model_ns": 288375,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 310042,
+          "end_ns": 881042,
+          "ttft_ns": 387875,
+          "queue_ns": 307709,
+          "e2e_ns": 878709,
+          "tpot_ns": 69916.71428571429
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 3042,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            544333,
+            618958,
+            693583,
+            766542
+          ],
+          "model_ns": 144666,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 470167,
+          "end_ns": 767917,
+          "ttft_ns": 541291,
+          "queue_ns": 467125,
+          "e2e_ns": 764875,
+          "tpot_ns": 74069.66666666667
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 3792,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            842708,
+            918292,
+            955833,
+            1035625,
+            1111208,
+            1184875
+          ],
+          "model_ns": 215958,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 769000,
+          "end_ns": 1186250,
+          "ttft_ns": 838916,
+          "queue_ns": 765208,
+          "e2e_ns": 1182458,
+          "tpot_ns": 68433.4
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 4500,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            996708,
+            1074083,
+            1147875,
+            1222125,
+            1258375,
+            1294875,
+            1331208,
+            1367542
+          ],
+          "model_ns": 285375,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 919708,
+          "end_ns": 1368667,
+          "ttft_ns": 992208,
+          "queue_ns": 915208,
+          "e2e_ns": 1364167,
+          "tpot_ns": 52976.28571428572
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 1167,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 2250,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 2917,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 3667,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 4333,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 5292,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 7208,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 7750,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 8167,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 46875,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 47375,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 86333,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 86917,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 124833,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 125292,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 163042,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 163542,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 199917,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 200333,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 236167,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 236667,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 272500,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 273292,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 273667,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 309417,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 310292,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 310667,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 347042,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 347542,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 391417,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 391958,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 431208,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 432000,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 432375,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 469625,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 470375,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 470667,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 506625,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 507083,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 545417,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 545958,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 582208,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 582667,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 620000,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 620500,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 656583,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 657042,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 694667,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 695167,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 731167,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 731583,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 767625,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 768500,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 769208,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 769500,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 805583,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 806042,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 843792,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 844292,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 880750,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 881500,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 881833,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 919167,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 919917,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 920250,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 956833,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 957292,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 997833,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 998375,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1036750,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1037208,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1075167,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1075708,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1112292,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1112750,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1149000,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1149542,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1185958,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1186750,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1187083,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1223000,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1223542,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1259250,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1259792,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1295750,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1296250,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1332083,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1332542,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1368375,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1369208,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1370167,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    },
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1362959,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 26413.120277279068,
+      "all_emitted_throughput_per_s": 26413.120277279068,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 209,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            45250,
+            125042,
+            199667,
+            277417
+          ],
+          "model_ns": 143457,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 6542,
+          "end_ns": 278875,
+          "ttft_ns": 45041,
+          "queue_ns": 6333,
+          "e2e_ns": 278666,
+          "tpot_ns": 77389.0
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 1292,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            86625,
+            162917,
+            241000,
+            314667,
+            352375,
+            428167
+          ],
+          "model_ns": 215375,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 7167,
+          "end_ns": 429667,
+          "ttft_ns": 85333,
+          "queue_ns": 5875,
+          "e2e_ns": 428375,
+          "tpot_ns": 68308.4
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 2250,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            390667,
+            467542,
+            504625,
+            579875,
+            654292,
+            727292,
+            802084,
+            876792
+          ],
+          "model_ns": 283001,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 316167,
+          "end_ns": 878167,
+          "ttft_ns": 388417,
+          "queue_ns": 313917,
+          "e2e_ns": 875917,
+          "tpot_ns": 69446.42857142857
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 2834,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            543250,
+            617709,
+            690750,
+            764042
+          ],
+          "model_ns": 143207,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 469000,
+          "end_ns": 765417,
+          "ttft_ns": 540416,
+          "queue_ns": 466166,
+          "e2e_ns": 762583,
+          "tpot_ns": 73597.33333333333
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 3542,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            840125,
+            915209,
+            952084,
+            1029459,
+            1103542,
+            1176959
+          ],
+          "model_ns": 212000,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 766375,
+          "end_ns": 1178334,
+          "ttft_ns": 836583,
+          "queue_ns": 762833,
+          "e2e_ns": 1174792,
+          "tpot_ns": 67366.8
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 4250,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            992709,
+            1067167,
+            1140125,
+            1214500,
+            1251125,
+            1287625,
+            1323834,
+            1360167
+          ],
+          "model_ns": 284999,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 916625,
+          "end_ns": 1361334,
+          "ttft_ns": 988459,
+          "queue_ns": 912375,
+          "e2e_ns": 1357084,
+          "tpot_ns": 52494.0
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 1125,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 2125,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 2709,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 3417,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 4084,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 5042,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 6792,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 7334,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 7667,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 47709,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 48209,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 87875,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 88417,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 126209,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 126667,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 164000,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 164584,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 205292,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 205792,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 242167,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 242709,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 278584,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 279375,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 279709,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 315542,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 316334,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 316709,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 353500,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 354000,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 391875,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 392417,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 429334,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 430209,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 430625,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 468459,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 469209,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 469542,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 505625,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 506125,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 544334,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 544875,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 580959,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 581375,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 618792,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 619250,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 655417,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 655834,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 691792,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 692250,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 728375,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 728834,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 765125,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 765875,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 766584,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 766917,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 803084,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 803584,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 841209,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 841709,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 877834,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 878625,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 878917,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 916084,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 916834,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 917167,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 953084,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 953542,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 993917,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 994417,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1030584,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1031000,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1068250,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1068750,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1104625,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1105084,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1141209,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1141709,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1178042,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1178792,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1179125,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1215417,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1215917,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1252042,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1252500,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1288500,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1289000,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1324709,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1325209,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1361042,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1361875,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1362792,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    },
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1495959,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 24064.830653781286,
+      "all_emitted_throughput_per_s": 24064.830653781286,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 167,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            45792,
+            125209,
+            199834,
+            272417
+          ],
+          "model_ns": 144000,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 6542,
+          "end_ns": 273792,
+          "ttft_ns": 45625,
+          "queue_ns": 6375,
+          "e2e_ns": 273625,
+          "tpot_ns": 75541.66666666667
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 1292,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            86917,
+            163167,
+            236125,
+            309459,
+            346625,
+            436042
+          ],
+          "model_ns": 228666,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 7125,
+          "end_ns": 437667,
+          "ttft_ns": 85625,
+          "queue_ns": 5833,
+          "e2e_ns": 436375,
+          "tpot_ns": 69825.0
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 2250,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            384292,
+            476000,
+            536000,
+            643375,
+            728875,
+            813000,
+            894209,
+            975625
+          ],
+          "model_ns": 327876,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 310917,
+          "end_ns": 977250,
+          "ttft_ns": 382042,
+          "queue_ns": 308667,
+          "e2e_ns": 975000,
+          "tpot_ns": 84476.14285714286
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 2834,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            594334,
+            687750,
+            773459,
+            851542
+          ],
+          "model_ns": 171167,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 477500,
+          "end_ns": 853084,
+          "ttft_ns": 591500,
+          "queue_ns": 474666,
+          "e2e_ns": 850250,
+          "tpot_ns": 85736.0
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 3542,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            935792,
+            1017167,
+            1057125,
+            1139584,
+            1218084,
+            1295834
+          ],
+          "model_ns": 225918,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 855834,
+          "end_ns": 1297250,
+          "ttft_ns": 932250,
+          "queue_ns": 852292,
+          "e2e_ns": 1293708,
+          "tpot_ns": 72008.4
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 4250,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            1100542,
+            1179334,
+            1256000,
+            1335125,
+            1373084,
+            1410959,
+            1448625,
+            1492125
+          ],
+          "model_ns": 302583,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 1019000,
+          "end_ns": 1493292,
+          "ttft_ns": 1096292,
+          "queue_ns": 1014750,
+          "e2e_ns": 1489042,
+          "tpot_ns": 55940.42857142857
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 1125,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 2084,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 2709,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 3459,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 4125,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 5042,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 6792,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 7334,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 7667,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 48167,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 48709,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 88042,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 88625,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 126334,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 126750,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 164292,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 164792,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 200917,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 201334,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 237209,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 237709,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 273500,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 274292,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 274625,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 310375,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 311125,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 311459,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 347709,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 348167,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 385417,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 385917,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 437334,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 438209,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 438584,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 476959,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 477709,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 478042,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 539500,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 540750,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 596250,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 597417,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 644834,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 645459,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 689000,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 689750,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 734000,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 734542,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 774667,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 775250,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 814167,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 814625,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 852667,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 854417,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 856334,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 856792,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 895375,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 895959,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 937042,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 937625,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 976875,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 978042,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 978500,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1018084,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 1019292,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 1019709,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1058250,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1058792,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1101750,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1102334,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1140709,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1141167,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1180459,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1181000,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1219250,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1219709,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1258709,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1259250,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1296917,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1298000,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1298459,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1336292,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1336875,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1374125,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1374625,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1411917,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1412459,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1449625,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1450125,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1493000,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1494042,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1495709,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    },
+    {
+      "config": {
+        "vocab": 13,
+        "width": 32,
+        "heads": 4,
+        "layers": 1,
+        "ff": 64,
+        "context": 32
+      },
+      "slots": 2,
+      "incremental_kv": true,
+      "exact_prompt_cache": false,
+      "offered": 6,
+      "counts": {
+        "completed": 6,
+        "cancelled": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "duration_ns": 1408750,
+      "dispatches": 36,
+      "all_emitted_tokens": 36,
+      "completed_request_tokens": 36,
+      "completed_token_throughput_per_s": 25554.569653948536,
+      "all_emitted_throughput_per_s": 25554.569653948536,
+      "requests": [
+        {
+          "id": "R0",
+          "arrival_ns": 291,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "token_times_ns": [
+            53916,
+            136916,
+            213833,
+            288916
+          ],
+          "model_ns": 151500,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 10791,
+          "end_ns": 290291,
+          "ttft_ns": 53625,
+          "queue_ns": 10500,
+          "e2e_ns": 290000,
+          "tpot_ns": 78333.33333333333
+        },
+        {
+          "id": "R1",
+          "arrival_ns": 2625,
+          "status": "completed",
+          "outputs": [
+            9,
+            3,
+            5,
+            7,
+            9,
+            1
+          ],
+          "token_times_ns": [
+            96083,
+            176125,
+            251416,
+            327166,
+            365833,
+            443500
+          ],
+          "model_ns": 221207,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            11,
+            3,
+            5,
+            7
+          ],
+          "admit_ns": 11666,
+          "end_ns": 445000,
+          "ttft_ns": 93458,
+          "queue_ns": 9041,
+          "e2e_ns": 442375,
+          "tpot_ns": 69483.4
+        },
+        {
+          "id": "R2",
+          "arrival_ns": 4250,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            9,
+            2,
+            4,
+            7
+          ],
+          "token_times_ns": [
+            405291,
+            484125,
+            522166,
+            599583,
+            677791,
+            753083,
+            829500,
+            905791
+          ],
+          "model_ns": 290458,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            4
+          ],
+          "admit_ns": 328833,
+          "end_ns": 907250,
+          "ttft_ns": 401041,
+          "queue_ns": 324583,
+          "e2e_ns": 903000,
+          "tpot_ns": 71500.0
+        },
+        {
+          "id": "R3",
+          "arrival_ns": 5041,
+          "status": "completed",
+          "outputs": [
+            8,
+            3,
+            6,
+            9
+          ],
+          "token_times_ns": [
+            561916,
+            638291,
+            715458,
+            790208
+          ],
+          "model_ns": 146540,
+          "cancel_after": null,
+          "max_new": 4,
+          "prompt_ids": [
+            0,
+            12,
+            2,
+            5
+          ],
+          "admit_ns": 485666,
+          "end_ns": 791666,
+          "ttft_ns": 556875,
+          "queue_ns": 480625,
+          "e2e_ns": 786625,
+          "tpot_ns": 76097.33333333333
+        },
+        {
+          "id": "R4",
+          "arrival_ns": 6041,
+          "status": "completed",
+          "outputs": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "token_times_ns": [
+            868458,
+            945166,
+            982958,
+            1062666,
+            1139125,
+            1213666
+          ],
+          "model_ns": 217542,
+          "cancel_after": null,
+          "max_new": 6,
+          "prompt_ids": [
+            0,
+            10,
+            2
+          ],
+          "admit_ns": 792875,
+          "end_ns": 1215083,
+          "ttft_ns": 862417,
+          "queue_ns": 786834,
+          "e2e_ns": 1209042,
+          "tpot_ns": 69041.6
+        },
+        {
+          "id": "R5",
+          "arrival_ns": 7000,
+          "status": "completed",
+          "outputs": [
+            2,
+            4,
+            6,
+            8,
+            1,
+            6,
+            8,
+            2
+          ],
+          "token_times_ns": [
+            1024458,
+            1101583,
+            1176125,
+            1251875,
+            1289125,
+            1328291,
+            1365875,
+            1404791
+          ],
+          "model_ns": 294544,
+          "cancel_after": null,
+          "max_new": 8,
+          "prompt_ids": [
+            0,
+            11,
+            2,
+            4,
+            6,
+            8
+          ],
+          "admit_ns": 946708,
+          "end_ns": 1406333,
+          "ttft_ns": 1017458,
+          "queue_ns": 939708,
+          "e2e_ns": 1399333,
+          "tpot_ns": 54333.28571428572
+        }
+      ],
+      "events": [
+        {
+          "time_ns": 2416,
+          "event": "enqueue",
+          "request": "R0",
+          "prompt_tokens": 3,
+          "max_new": 4
+        },
+        {
+          "time_ns": 4125,
+          "event": "enqueue",
+          "request": "R1",
+          "prompt_tokens": 5,
+          "max_new": 6
+        },
+        {
+          "time_ns": 4875,
+          "event": "enqueue",
+          "request": "R2",
+          "prompt_tokens": 2,
+          "max_new": 8
+        },
+        {
+          "time_ns": 5916,
+          "event": "enqueue",
+          "request": "R3",
+          "prompt_tokens": 4,
+          "max_new": 4
+        },
+        {
+          "time_ns": 6791,
+          "event": "enqueue",
+          "request": "R4",
+          "prompt_tokens": 3,
+          "max_new": 6
+        },
+        {
+          "time_ns": 8041,
+          "event": "enqueue",
+          "request": "R5",
+          "prompt_tokens": 6,
+          "max_new": 8
+        },
+        {
+          "time_ns": 11166,
+          "event": "admit",
+          "request": "R0",
+          "reserved_blocks": [
+            0,
+            1
+          ],
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 11875,
+          "event": "admit",
+          "request": "R1",
+          "reserved_blocks": [
+            2,
+            3,
+            4
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 12416,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 55583,
+          "event": "token",
+          "request": "R0",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 56208,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 97541,
+          "event": "token",
+          "request": "R1",
+          "phase": "prefill",
+          "token": 9,
+          "generated": 1,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 98166,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 138166,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 138625,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 177291,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 177791,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 215000,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 215416,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 252583,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 253083,
+          "event": "execute_start",
+          "request": "R0",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 290000,
+          "event": "token",
+          "request": "R0",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 290958,
+          "event": "release",
+          "request": "R0",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 291291,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 328083,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 7,
+          "generated": 4,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 329041,
+          "event": "admit",
+          "request": "R2",
+          "reserved_blocks": [
+            0,
+            1,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 329458,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 367000,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 367500,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 406541,
+          "event": "token",
+          "request": "R2",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 2,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 407125,
+          "event": "execute_start",
+          "request": "R1",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 444666,
+          "event": "token",
+          "request": "R1",
+          "phase": "decode",
+          "token": 1,
+          "generated": 6,
+          "cache_tokens": 10,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 445625,
+          "event": "release",
+          "request": "R1",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 446041,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 485000,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 3,
+          "live_kv_bytes": 768,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 3
+        },
+        {
+          "time_ns": 485916,
+          "event": "admit",
+          "request": "R3",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 486291,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 523208,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 523666,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 563083,
+          "event": "token",
+          "request": "R3",
+          "phase": "prefill",
+          "token": 8,
+          "generated": 1,
+          "cache_tokens": 4,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 563625,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 600666,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 601125,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 639375,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 3,
+          "generated": 2,
+          "cache_tokens": 5,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 639875,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 678875,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 9,
+          "generated": 5,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 679375,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 716750,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 717291,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 754291,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 2,
+          "generated": 6,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 754750,
+          "event": "execute_start",
+          "request": "R3",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 791375,
+          "event": "token",
+          "request": "R3",
+          "phase": "decode",
+          "token": 9,
+          "generated": 4,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 792250,
+          "event": "release",
+          "request": "R3",
+          "status": "completed",
+          "free_blocks": 13
+        },
+        {
+          "time_ns": 793083,
+          "event": "admit",
+          "request": "R4",
+          "reserved_blocks": [
+            2,
+            3
+          ],
+          "free_blocks": 11
+        },
+        {
+          "time_ns": 793458,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 830500,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 4,
+          "generated": 7,
+          "cache_tokens": 8,
+          "live_kv_bytes": 2048,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 831000,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 869583,
+          "event": "token",
+          "request": "R4",
+          "phase": "prefill",
+          "token": 3,
+          "generated": 1,
+          "cache_tokens": 3,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 870083,
+          "event": "execute_start",
+          "request": "R2",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 906916,
+          "event": "token",
+          "request": "R2",
+          "phase": "decode",
+          "token": 7,
+          "generated": 8,
+          "cache_tokens": 9,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 5
+        },
+        {
+          "time_ns": 907791,
+          "event": "release",
+          "request": "R2",
+          "status": "completed",
+          "free_blocks": 14
+        },
+        {
+          "time_ns": 908208,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 946041,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 4,
+          "live_kv_bytes": 1024,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 2
+        },
+        {
+          "time_ns": 946916,
+          "event": "admit",
+          "request": "R5",
+          "reserved_blocks": [
+            0,
+            1,
+            4,
+            5
+          ],
+          "free_blocks": 10
+        },
+        {
+          "time_ns": 947250,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 984041,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 5,
+          "generated": 3,
+          "cache_tokens": 5,
+          "live_kv_bytes": 1280,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 984500,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "prefill",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1025583,
+          "event": "token",
+          "request": "R5",
+          "phase": "prefill",
+          "token": 2,
+          "generated": 1,
+          "cache_tokens": 6,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1026208,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1063875,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 6,
+          "generated": 4,
+          "cache_tokens": 6,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1064291,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1102750,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 4,
+          "generated": 2,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1103250,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1140208,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 7,
+          "generated": 5,
+          "cache_tokens": 7,
+          "live_kv_bytes": 3584,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1140666,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1177291,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 3,
+          "cache_tokens": 8,
+          "live_kv_bytes": 3840,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1177791,
+          "event": "execute_start",
+          "request": "R4",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1214791,
+          "event": "token",
+          "request": "R4",
+          "phase": "decode",
+          "token": 8,
+          "generated": 6,
+          "cache_tokens": 8,
+          "live_kv_bytes": 4096,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 6
+        },
+        {
+          "time_ns": 1215666,
+          "event": "release",
+          "request": "R4",
+          "status": "completed",
+          "free_blocks": 12
+        },
+        {
+          "time_ns": 1216041,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1252875,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 4,
+          "cache_tokens": 9,
+          "live_kv_bytes": 2304,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1253375,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1290208,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 1,
+          "generated": 5,
+          "cache_tokens": 10,
+          "live_kv_bytes": 2560,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1290750,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1329208,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 6,
+          "generated": 6,
+          "cache_tokens": 11,
+          "live_kv_bytes": 2816,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1329708,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1366791,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 8,
+          "generated": 7,
+          "cache_tokens": 12,
+          "live_kv_bytes": 3072,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1367291,
+          "event": "execute_start",
+          "request": "R5",
+          "phase": "decode",
+          "prefix_hit": false
+        },
+        {
+          "time_ns": 1406000,
+          "event": "token",
+          "request": "R5",
+          "phase": "decode",
+          "token": 2,
+          "generated": 8,
+          "cache_tokens": 13,
+          "live_kv_bytes": 3328,
+          "prefix_kv_bytes": 0,
+          "reserved_blocks": 4
+        },
+        {
+          "time_ns": 1407041,
+          "event": "release",
+          "request": "R5",
+          "status": "completed",
+          "free_blocks": 16
+        },
+        {
+          "time_ns": 1408500,
+          "event": "shutdown",
+          "request": null,
+          "free_blocks": 16,
+          "prefix_entries": 0
+        }
+      ],
+      "peak_live_kv_logical_bytes": 4096,
+      "peak_prefix_kv_logical_bytes": 0,
+      "peak_reserved_blocks": 6,
+      "final_free_blocks": 16,
+      "block_scope": "logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel",
+      "boundary": "in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals"
+    }
+  ],
+  "service_pooled42_p95_e2e_ns": 1375250,
+  "service_median_tokens_per_s": 26270.986687177494,
+  "gates": {
+    "validation_accuracy_at_least_half": true,
+    "validation_nll_below_bigram": true,
+    "pooled42_request_p95_under_5ms": true,
+    "weights_plus_reserved_kv_at_most_64KiB": true,
+    "all_requests_complete": true
+  },
+  "accepted_for_declared_toy_contract": true,
+  "limits": "synthetic tokens only; service fixed length ignoresEOS; no tokenizer language quality, HTTP, vLLM, GPU, allocator/RSS peak or independent final test; training optimizer remains in this benchmark process so payload ledger is not process RSS",
+  "weights_sha256": "129a5e0106384094dc06a71d9e1c788feb5236706bde3a7014bb8c0959984fc2"
+}

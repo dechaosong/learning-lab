@@ -1,0 +1,5 @@
+const test=require('node:test'),assert=require('node:assert/strict'),C=require('../assets/agent-foundations-review.js');
+test('revision net change retains regression denominator',()=>{assert.deepEqual(C.revision('self'),{wrongWrong:3,wrongCorrect:1,correctWrong:1,correctCorrect:1,n:6,before:2,after:2,gain:0});assert.equal(C.revision('current').gain,4);assert.equal(C.revision('stale').gain,-1);});
+test('same HTTP code can accompany different commit facts; cancel is not rollback',()=>{assert.equal(C.recovery('commit503').status,'unknown');assert.equal(C.recovery('pre503').status,'failed');assert.equal(C.recovery('cancel').effects,1);});
+test('failure filtering changes displayed denominator but is explicitly invalid',()=>{assert.equal(C.evaluation(false).denominator,18);assert.equal(C.evaluation(true).displayedRate,1);assert.equal(C.evaluation(true).valid,false);});
+test('missing duplicate or stale evidence blocks collaboration merge',()=>{assert.equal(C.collaboration('normal').total,6200);for(const x of ['omitted','stale','duplicate'])assert.equal(C.collaboration(x).total,null);});

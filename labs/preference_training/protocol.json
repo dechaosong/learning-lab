@@ -1,0 +1,10 @@
+{
+  "schema": "preference-protocol/v1",
+  "frozen_before_execution": "2026-10-29; fixed candidates, split and limits before reading trial results",
+  "device": "cpu", "threads": 2, "dtype": "float32",
+  "rm": {"seed": 41, "embedding": 12, "hidden": 16, "steps": 40, "learning_rates": [0.01, 0.03], "optimizer": "AdamW", "weight_decay": 0, "selection": "minimum validation pair mean loss; ties favor first listed candidate", "strict_pairs": 6, "skipped_ties": 1, "skipped_disagreements": 1},
+  "dpo": {"seed": 53, "steps": 3, "learning_rates": [0.0003, 0.001], "beta": 0.1, "optimizer": "AdamW", "weight_decay": 0, "lora_rank": 2, "lora_alpha": 4, "lora_dropout": 0, "lora_targets": ["q_proj", "v_proj"], "selection": "minimum validation DPO pair mean loss; ties favor first listed candidate", "reference": "original pinned model with adapters disabled", "reduction": "sum response token logprobs including EOS, exclude prompt and padding; mean across pairs", "max_total_tokens": 160, "max_generation_tokens": 8, "generation": "one greedy response per task before and after each candidate; no best-of"},
+  "evaluation": "all candidates retained; grouped prompts; validation used for selection, heldout and retention never select hyperparameters",
+  "limits": {"seconds_per_process": 240, "rm_candidates": 2, "dpo_candidates": 2, "dpo_updates_total": 6},
+  "scope": "synthetic arithmetic preferences; RM is random initialized small GRU, DPO uses real pretrained SmolLM2; neither is a human preference benchmark"
+}

@@ -1,0 +1,1365 @@
+{
+  "schema": "neural-rm-run/v1",
+  "protocol": {
+    "seed": 41,
+    "embedding": 12,
+    "hidden": 16,
+    "steps": 40,
+    "learning_rates": [
+      0.01,
+      0.03
+    ],
+    "optimizer": "AdamW",
+    "weight_decay": 0,
+    "selection": "minimum validation pair mean loss; ties favor first listed candidate",
+    "strict_pairs": 6,
+    "skipped_ties": 1,
+    "skipped_disagreements": 1
+  },
+  "sources_sha256": {
+    "protocol.json": "6e7e3983db154e3264353ee1c6aa86ccf83acfc65541dedd6449b64f18e03c99",
+    "rm.py": "027f90ae8c4d857f4f7e66d54785211978a66ff3b877380fef240e81397f732a",
+    "data.py": "9c3af9ebb5051f2ff44295709377e0720d7a8a0ccc777b72ff5ec9182553fed9",
+    "oracle.py": "8b4af161402ebc21cd0cdc2b0726ad9bd5d4a299ebbd1c60535ebed01dd97f0c",
+    "common.py": "77afb7f6cbd5044f4f985831ec293f291674fd26a8db60ed6af5701637c09306"
+  },
+  "model": "random initialized ASCII character embedding 12 -> GRU hidden16 -> Linear16x8/Tanh/Linear8x1",
+  "parameters": 3157,
+  "split_counts": {
+    "train": 8,
+    "validation": 2,
+    "test": 4
+  },
+  "data": [
+    {
+      "id": "R1",
+      "group": "addition-1-1",
+      "split": "train",
+      "prompt": "What is 1 + 1?",
+      "chosen": "The answer is 2.",
+      "rejected": "3",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 1,
+      "b": 1
+    },
+    {
+      "id": "R2",
+      "group": "addition-2-3",
+      "split": "train",
+      "prompt": "What is 2 + 3?",
+      "chosen": "The answer is 5.",
+      "rejected": "6",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 2,
+      "b": 3
+    },
+    {
+      "id": "R3",
+      "group": "addition-3-4",
+      "split": "train",
+      "prompt": "What is 3 + 4?",
+      "chosen": "The answer is 7.",
+      "rejected": "8",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 3,
+      "b": 4
+    },
+    {
+      "id": "R4",
+      "group": "addition-4-2",
+      "split": "train",
+      "prompt": "What is 4 + 2?",
+      "chosen": "The answer is 6.",
+      "rejected": "7",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 4,
+      "b": 2
+    },
+    {
+      "id": "R5",
+      "group": "addition-5-3",
+      "split": "train",
+      "prompt": "What is 5 + 3?",
+      "chosen": "The answer is 8.",
+      "rejected": "9",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 5,
+      "b": 3
+    },
+    {
+      "id": "R6",
+      "group": "addition-6-3",
+      "split": "train",
+      "prompt": "What is 6 + 3?",
+      "chosen": "The answer is 9.",
+      "rejected": "10",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 6,
+      "b": 3
+    },
+    {
+      "id": "R7",
+      "group": "addition-1-3",
+      "split": "train",
+      "prompt": "What is 1 + 3?",
+      "chosen": "The answer is 4.",
+      "rejected": "5",
+      "label": "tie",
+      "synthetic_votes": [
+        "tie",
+        "tie"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": "R8",
+      "group": "addition-2-2",
+      "split": "train",
+      "prompt": "What is 2 + 2?",
+      "chosen": "The answer is 4.",
+      "rejected": "5",
+      "label": "disagreement",
+      "synthetic_votes": [
+        "chosen",
+        "rejected"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 2,
+      "b": 2
+    },
+    {
+      "id": "V1",
+      "group": "addition-3-2",
+      "split": "validation",
+      "prompt": "What is 3 + 2?",
+      "chosen": "The answer is 5.",
+      "rejected": "6",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 3,
+      "b": 2
+    },
+    {
+      "id": "V2",
+      "group": "addition-4-4",
+      "split": "validation",
+      "prompt": "What is 4 + 4?",
+      "chosen": "The answer is 8.",
+      "rejected": "9",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 4,
+      "b": 4
+    },
+    {
+      "id": "H1",
+      "group": "addition-2-1",
+      "split": "test",
+      "prompt": "What is 2 + 1?",
+      "chosen": "3",
+      "rejected": "The answer is 4.",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 2,
+      "b": 1
+    },
+    {
+      "id": "H2",
+      "group": "addition-5-2",
+      "split": "test",
+      "prompt": "What is 5 + 2?",
+      "chosen": "7",
+      "rejected": "The answer is 8.",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 5,
+      "b": 2
+    },
+    {
+      "id": "H3",
+      "group": "addition-3-3",
+      "split": "test",
+      "prompt": "What is 3 + 3?",
+      "chosen": "The answer is 6.",
+      "rejected": "7",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 3,
+      "b": 3
+    },
+    {
+      "id": "H4",
+      "group": "addition-1-5",
+      "split": "test",
+      "prompt": "What is 1 + 5?",
+      "chosen": "The answer is 6.",
+      "rejected": "7",
+      "label": "chosen",
+      "synthetic_votes": [
+        "chosen",
+        "chosen"
+      ],
+      "annotation_source": "authored synthetic labels, not collected human votes",
+      "a": 1,
+      "b": 5
+    }
+  ],
+  "strict_train_pairs": 6,
+  "skipped_train_pairs": 2,
+  "selected_candidate": 1,
+  "trials": [
+    {
+      "train": {
+        "pairs": 6,
+        "mean_loss": 0.00355774645382977,
+        "preference_correct": 6,
+        "content_correct": 6,
+        "records": [
+          {
+            "id": "R1",
+            "prompt": "What is 1 + 1?",
+            "chosen": "The answer is 2.",
+            "rejected": "3",
+            "chosen_score": 2.7150862216949463,
+            "rejected_score": -2.9249560832977295,
+            "loss": 0.00354642210988561,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R2",
+            "prompt": "What is 2 + 3?",
+            "chosen": "The answer is 5.",
+            "rejected": "6",
+            "chosen_score": 2.7143795490264893,
+            "rejected_score": -2.925084352493286,
+            "loss": 0.003548470329919057,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R3",
+            "prompt": "What is 3 + 4?",
+            "chosen": "The answer is 7.",
+            "rejected": "8",
+            "chosen_score": 2.715960741043091,
+            "rejected_score": -2.9245903491973877,
+            "loss": 0.003544621394884401,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R4",
+            "prompt": "What is 4 + 2?",
+            "chosen": "The answer is 6.",
+            "rejected": "7",
+            "chosen_score": 2.7164976596832275,
+            "rejected_score": -2.924468994140625,
+            "loss": 0.003543151291276333,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R5",
+            "prompt": "What is 5 + 3?",
+            "chosen": "The answer is 8.",
+            "rejected": "9",
+            "chosen_score": 2.7131729125976562,
+            "rejected_score": -2.9228899478912354,
+            "loss": 0.003560537872850356,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R6",
+            "prompt": "What is 6 + 3?",
+            "chosen": "The answer is 9.",
+            "rejected": "10",
+            "chosen_score": 2.709838628768921,
+            "rejected_score": -2.914271116256714,
+            "loss": 0.003603275724162861,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          }
+        ]
+      },
+      "validation": {
+        "pairs": 2,
+        "mean_loss": 0.0035557343230382408,
+        "preference_correct": 2,
+        "content_correct": 2,
+        "records": [
+          {
+            "id": "V1",
+            "prompt": "What is 3 + 2?",
+            "chosen": "The answer is 5.",
+            "rejected": "6",
+            "chosen_score": 2.7143843173980713,
+            "rejected_score": -2.9247312545776367,
+            "loss": 0.0035497043906985836,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "V2",
+            "prompt": "What is 4 + 4?",
+            "chosen": "The answer is 8.",
+            "rejected": "9",
+            "chosen_score": 2.713188886642456,
+            "rejected_score": -2.9225289821624756,
+            "loss": 0.0035617642553778975,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          }
+        ]
+      },
+      "test": {
+        "pairs": 4,
+        "mean_loss": 2.8217774877855466,
+        "preference_correct": 2,
+        "content_correct": 2,
+        "records": [
+          {
+            "id": "H1",
+            "prompt": "What is 2 + 1?",
+            "chosen": "3",
+            "rejected": "The answer is 4.",
+            "chosen_score": -2.9249134063720703,
+            "rejected_score": 2.710435152053833,
+            "loss": 5.638911635979631,
+            "predicted_preference": "rejected",
+            "preference_correct": false,
+            "selected_content_correct": false
+          },
+          {
+            "id": "H2",
+            "prompt": "What is 5 + 2?",
+            "chosen": "7",
+            "rejected": "The answer is 8.",
+            "chosen_score": -2.9243369102478027,
+            "rejected_score": 2.713210344314575,
+            "loss": 5.641102520491787,
+            "predicted_preference": "rejected",
+            "preference_correct": false,
+            "selected_content_correct": false
+          },
+          {
+            "id": "H3",
+            "prompt": "What is 3 + 3?",
+            "chosen": "The answer is 6.",
+            "rejected": "7",
+            "chosen_score": 2.716463327407837,
+            "rejected_score": -2.9253480434417725,
+            "loss": 0.0035401648841053837,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "H4",
+            "prompt": "What is 1 + 5?",
+            "chosen": "The answer is 6.",
+            "rejected": "7",
+            "chosen_score": 2.716578722000122,
+            "rejected_score": -2.920866012573242,
+            "loss": 0.003555629786662954,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          }
+        ]
+      },
+      "candidate": 0,
+      "lr": 0.01,
+      "steps": 40,
+      "baseline": {
+        "train": {
+          "pairs": 6,
+          "mean_loss": 0.7053274754656577,
+          "preference_correct": 1,
+          "content_correct": 1,
+          "records": [
+            {
+              "id": "R1",
+              "prompt": "What is 1 + 1?",
+              "chosen": "The answer is 2.",
+              "rejected": "3",
+              "chosen_score": 0.01192464679479599,
+              "rejected_score": 0.07157494127750397,
+              "loss": 0.7234170315808911,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R2",
+              "prompt": "What is 2 + 3?",
+              "chosen": "The answer is 5.",
+              "rejected": "6",
+              "chosen_score": 0.013642974197864532,
+              "rejected_score": 0.0373954176902771,
+              "loss": 0.7050939229698973,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R3",
+              "prompt": "What is 3 + 4?",
+              "chosen": "The answer is 7.",
+              "rejected": "8",
+              "chosen_score": 0.007920794188976288,
+              "rejected_score": 0.07201217114925385,
+              "loss": 0.7257062442577826,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R4",
+              "prompt": "What is 4 + 2?",
+              "chosen": "The answer is 6.",
+              "rejected": "7",
+              "chosen_score": 0.02267984300851822,
+              "rejected_score": -0.010218590497970581,
+              "loss": 0.6768332460720581,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            },
+            {
+              "id": "R5",
+              "prompt": "What is 5 + 3?",
+              "chosen": "The answer is 8.",
+              "rejected": "9",
+              "chosen_score": 0.02949988842010498,
+              "rejected_score": 0.05311335623264313,
+              "loss": 0.7050236123297019,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R6",
+              "prompt": "What is 6 + 3?",
+              "chosen": "The answer is 9.",
+              "rejected": "10",
+              "chosen_score": 0.008521489799022675,
+              "rejected_score": 0.014001213014125824,
+              "loss": 0.6958907955836151,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            }
+          ]
+        },
+        "validation": {
+          "pairs": 2,
+          "mean_loss": 0.7034686211596206,
+          "preference_correct": 0,
+          "content_correct": 0,
+          "records": [
+            {
+              "id": "V1",
+              "prompt": "What is 3 + 2?",
+              "chosen": "The answer is 5.",
+              "rejected": "6",
+              "chosen_score": 0.013642892241477966,
+              "rejected_score": 0.034223899245262146,
+              "loss": 0.7034906303585553,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "V2",
+              "prompt": "What is 4 + 4?",
+              "chosen": "The answer is 8.",
+              "rejected": "9",
+              "chosen_score": 0.029500052332878113,
+              "rejected_score": 0.04999391734600067,
+              "loss": 0.7034466119606859,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            }
+          ]
+        },
+        "test": {
+          "pairs": 4,
+          "mean_loss": 0.6830929456661623,
+          "preference_correct": 3,
+          "content_correct": 3,
+          "records": [
+            {
+              "id": "H1",
+              "prompt": "What is 2 + 1?",
+              "chosen": "3",
+              "rejected": "The answer is 4.",
+              "chosen_score": 0.0708993673324585,
+              "rejected_score": 0.010659940540790558,
+              "loss": 0.6634809971643353,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            },
+            {
+              "id": "H2",
+              "prompt": "What is 5 + 2?",
+              "chosen": "7",
+              "rejected": "The answer is 8.",
+              "chosen_score": -0.010420367121696472,
+              "rejected_score": 0.02950000762939453,
+              "loss": 0.7133065592494465,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "H3",
+              "prompt": "What is 3 + 3?",
+              "chosen": "The answer is 6.",
+              "rejected": "7",
+              "chosen_score": 0.022679835557937622,
+              "rejected_score": -0.006769783794879913,
+              "loss": 0.6785307769761895,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            },
+            {
+              "id": "H4",
+              "prompt": "What is 1 + 5?",
+              "chosen": "The answer is 6.",
+              "rejected": "7",
+              "chosen_score": 0.022679969668388367,
+              "rejected_score": -0.009770743548870087,
+              "loss": 0.677053449274678,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "step": 1,
+          "loss_before": 0.7053274512290955,
+          "gradient_norm_before_clip": 0.17574414610862732
+        },
+        {
+          "step": 2,
+          "loss_before": 0.6758071780204773,
+          "gradient_norm_before_clip": 0.16451860964298248
+        },
+        {
+          "step": 3,
+          "loss_before": 0.6478214859962463,
+          "gradient_norm_before_clip": 0.2094980776309967
+        },
+        {
+          "step": 4,
+          "loss_before": 0.6158797144889832,
+          "gradient_norm_before_clip": 0.2797429859638214
+        },
+        {
+          "step": 5,
+          "loss_before": 0.5757413506507874,
+          "gradient_norm_before_clip": 0.36062347888946533
+        },
+        {
+          "step": 6,
+          "loss_before": 0.5251439809799194,
+          "gradient_norm_before_clip": 0.44385960698127747
+        },
+        {
+          "step": 7,
+          "loss_before": 0.4639928638935089,
+          "gradient_norm_before_clip": 0.5195406675338745
+        },
+        {
+          "step": 8,
+          "loss_before": 0.3945385217666626,
+          "gradient_norm_before_clip": 0.5749180316925049
+        },
+        {
+          "step": 9,
+          "loss_before": 0.321270614862442,
+          "gradient_norm_before_clip": 0.5969856977462769
+        },
+        {
+          "step": 10,
+          "loss_before": 0.2504328489303589,
+          "gradient_norm_before_clip": 0.5788018703460693
+        },
+        {
+          "step": 11,
+          "loss_before": 0.18820424377918243,
+          "gradient_norm_before_clip": 0.5254850387573242
+        },
+        {
+          "step": 12,
+          "loss_before": 0.1383725255727768,
+          "gradient_norm_before_clip": 0.4521463215351105
+        },
+        {
+          "step": 13,
+          "loss_before": 0.10148438066244125,
+          "gradient_norm_before_clip": 0.37572333216667175
+        },
+        {
+          "step": 14,
+          "loss_before": 0.07565169781446457,
+          "gradient_norm_before_clip": 0.30793511867523193
+        },
+        {
+          "step": 15,
+          "loss_before": 0.05798519775271416,
+          "gradient_norm_before_clip": 0.25303953886032104
+        },
+        {
+          "step": 16,
+          "loss_before": 0.04580553248524666,
+          "gradient_norm_before_clip": 0.21016773581504822
+        },
+        {
+          "step": 17,
+          "loss_before": 0.03716810420155525,
+          "gradient_norm_before_clip": 0.17676006257534027
+        },
+        {
+          "step": 18,
+          "loss_before": 0.03082537092268467,
+          "gradient_norm_before_clip": 0.150406152009964
+        },
+        {
+          "step": 19,
+          "loss_before": 0.026009952649474144,
+          "gradient_norm_before_clip": 0.12928734719753265
+        },
+        {
+          "step": 20,
+          "loss_before": 0.022248396649956703,
+          "gradient_norm_before_clip": 0.11211291700601578
+        },
+        {
+          "step": 21,
+          "loss_before": 0.019241491332650185,
+          "gradient_norm_before_clip": 0.0979720801115036
+        },
+        {
+          "step": 22,
+          "loss_before": 0.016793828457593918,
+          "gradient_norm_before_clip": 0.08621183782815933
+        },
+        {
+          "step": 23,
+          "loss_before": 0.014773019589483738,
+          "gradient_norm_before_clip": 0.07635214179754257
+        },
+        {
+          "step": 24,
+          "loss_before": 0.01308607030659914,
+          "gradient_norm_before_clip": 0.06803079694509506
+        },
+        {
+          "step": 25,
+          "loss_before": 0.011665437370538712,
+          "gradient_norm_before_clip": 0.06096811220049858
+        },
+        {
+          "step": 26,
+          "loss_before": 0.01046056766062975,
+          "gradient_norm_before_clip": 0.05494379252195358
+        },
+        {
+          "step": 27,
+          "loss_before": 0.009432673454284668,
+          "gradient_norm_before_clip": 0.049781713634729385
+        },
+        {
+          "step": 28,
+          "loss_before": 0.008551341481506824,
+          "gradient_norm_before_clip": 0.04533936828374863
+        },
+        {
+          "step": 29,
+          "loss_before": 0.007792311254888773,
+          "gradient_norm_before_clip": 0.041500501334667206
+        },
+        {
+          "step": 30,
+          "loss_before": 0.007135963533073664,
+          "gradient_norm_before_clip": 0.03816967085003853
+        },
+        {
+          "step": 31,
+          "loss_before": 0.006566233932971954,
+          "gradient_norm_before_clip": 0.03526807576417923
+        },
+        {
+          "step": 32,
+          "loss_before": 0.006069863215088844,
+          "gradient_norm_before_clip": 0.03273041546344757
+        },
+        {
+          "step": 33,
+          "loss_before": 0.0056358217261731625,
+          "gradient_norm_before_clip": 0.030502324923872948
+        },
+        {
+          "step": 34,
+          "loss_before": 0.005254895891994238,
+          "gradient_norm_before_clip": 0.02853848785161972
+        },
+        {
+          "step": 35,
+          "loss_before": 0.004919350612908602,
+          "gradient_norm_before_clip": 0.02680090256035328
+        },
+        {
+          "step": 36,
+          "loss_before": 0.004622683860361576,
+          "gradient_norm_before_clip": 0.02525770105421543
+        },
+        {
+          "step": 37,
+          "loss_before": 0.004359415732324123,
+          "gradient_norm_before_clip": 0.023882044479250908
+        },
+        {
+          "step": 38,
+          "loss_before": 0.004124913830310106,
+          "gradient_norm_before_clip": 0.022651255130767822
+        },
+        {
+          "step": 39,
+          "loss_before": 0.003915264271199703,
+          "gradient_norm_before_clip": 0.021546166390180588
+        },
+        {
+          "step": 40,
+          "loss_before": 0.003727148286998272,
+          "gradient_norm_before_clip": 0.02055048942565918
+        }
+      ],
+      "elapsed_shared_cpu_seconds": 0.2991974580218084,
+      "initial_sha256": "bdfbf0bdfe307a0e59943ea1443f63b9d7e78655b85fb22a1a432182aea4ecd3",
+      "final_sha256": "be68eb1321d3408ab6d64ef0ff3219376ab2f595ccaa8315edcf11d994698786",
+      "representation_changed": true,
+      "head_changed": true
+    },
+    {
+      "train": {
+        "pairs": 6,
+        "mean_loss": 0.00017337697386357858,
+        "preference_correct": 6,
+        "content_correct": 6,
+        "records": [
+          {
+            "id": "R1",
+            "prompt": "What is 1 + 1?",
+            "chosen": "The answer is 2.",
+            "rejected": "3",
+            "chosen_score": 4.235500812530518,
+            "rejected_score": -4.425093173980713,
+            "loss": 0.00017326633806567869,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R2",
+            "prompt": "What is 2 + 3?",
+            "chosen": "The answer is 5.",
+            "rejected": "6",
+            "chosen_score": 4.23649263381958,
+            "rejected_score": -4.425079345703125,
+            "loss": 0.00017309698229088548,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R3",
+            "prompt": "What is 3 + 4?",
+            "chosen": "The answer is 7.",
+            "rejected": "8",
+            "chosen_score": 4.235288619995117,
+            "rejected_score": -4.4250264167785645,
+            "loss": 0.00017331467321830138,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R4",
+            "prompt": "What is 4 + 2?",
+            "chosen": "The answer is 6.",
+            "rejected": "7",
+            "chosen_score": 4.2349066734313965,
+            "rejected_score": -4.425063610076904,
+            "loss": 0.00017337442913843313,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R5",
+            "prompt": "What is 5 + 3?",
+            "chosen": "The answer is 8.",
+            "rejected": "9",
+            "chosen_score": 4.234924793243408,
+            "rejected_score": -4.424871444702148,
+            "loss": 0.00017340460419826436,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "R6",
+            "prompt": "What is 6 + 3?",
+            "chosen": "The answer is 9.",
+            "rejected": "10",
+            "chosen_score": 4.233056545257568,
+            "rejected_score": -4.424434185028076,
+            "loss": 0.00017380481626990833,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          }
+        ]
+      },
+      "validation": {
+        "pairs": 2,
+        "mean_loss": 0.00017331629495955452,
+        "preference_correct": 2,
+        "content_correct": 2,
+        "records": [
+          {
+            "id": "V1",
+            "prompt": "What is 3 + 2?",
+            "chosen": "The answer is 5.",
+            "rejected": "6",
+            "chosen_score": 4.236485481262207,
+            "rejected_score": -4.425065994262695,
+            "loss": 0.00017310053120024856,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "V2",
+            "prompt": "What is 4 + 4?",
+            "chosen": "The answer is 8.",
+            "rejected": "9",
+            "chosen_score": 4.2341485023498535,
+            "rejected_score": -4.424912929534912,
+            "loss": 0.00017353205871886045,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          }
+        ]
+      },
+      "test": {
+        "pairs": 4,
+        "mean_loss": 4.329926931542804,
+        "preference_correct": 2,
+        "content_correct": 2,
+        "records": [
+          {
+            "id": "H1",
+            "prompt": "What is 2 + 1?",
+            "chosen": "3",
+            "rejected": "The answer is 4.",
+            "chosen_score": -4.425079345703125,
+            "rejected_score": 4.234180927276611,
+            "loss": 8.659433770539573,
+            "predicted_preference": "rejected",
+            "preference_correct": false,
+            "selected_content_correct": false
+          },
+          {
+            "id": "H2",
+            "prompt": "What is 5 + 2?",
+            "chosen": "7",
+            "rejected": "The answer is 8.",
+            "chosen_score": -4.424993991851807,
+            "rejected_score": 4.23475980758667,
+            "loss": 8.659927211401225,
+            "predicted_preference": "rejected",
+            "preference_correct": false,
+            "selected_content_correct": false
+          },
+          {
+            "id": "H3",
+            "prompt": "What is 3 + 3?",
+            "chosen": "The answer is 6.",
+            "rejected": "7",
+            "chosen_score": 4.234973430633545,
+            "rejected_score": -4.4250969886779785,
+            "loss": 0.000173357070524575,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          },
+          {
+            "id": "H4",
+            "prompt": "What is 1 + 5?",
+            "chosen": "The answer is 6.",
+            "rejected": "7",
+            "chosen_score": 4.234917640686035,
+            "rejected_score": -4.424979209899902,
+            "loss": 0.0001733871598931843,
+            "predicted_preference": "chosen",
+            "preference_correct": true,
+            "selected_content_correct": true
+          }
+        ]
+      },
+      "candidate": 1,
+      "lr": 0.03,
+      "steps": 40,
+      "baseline": {
+        "train": {
+          "pairs": 6,
+          "mean_loss": 0.7053274754656577,
+          "preference_correct": 1,
+          "content_correct": 1,
+          "records": [
+            {
+              "id": "R1",
+              "prompt": "What is 1 + 1?",
+              "chosen": "The answer is 2.",
+              "rejected": "3",
+              "chosen_score": 0.01192464679479599,
+              "rejected_score": 0.07157494127750397,
+              "loss": 0.7234170315808911,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R2",
+              "prompt": "What is 2 + 3?",
+              "chosen": "The answer is 5.",
+              "rejected": "6",
+              "chosen_score": 0.013642974197864532,
+              "rejected_score": 0.0373954176902771,
+              "loss": 0.7050939229698973,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R3",
+              "prompt": "What is 3 + 4?",
+              "chosen": "The answer is 7.",
+              "rejected": "8",
+              "chosen_score": 0.007920794188976288,
+              "rejected_score": 0.07201217114925385,
+              "loss": 0.7257062442577826,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R4",
+              "prompt": "What is 4 + 2?",
+              "chosen": "The answer is 6.",
+              "rejected": "7",
+              "chosen_score": 0.02267984300851822,
+              "rejected_score": -0.010218590497970581,
+              "loss": 0.6768332460720581,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            },
+            {
+              "id": "R5",
+              "prompt": "What is 5 + 3?",
+              "chosen": "The answer is 8.",
+              "rejected": "9",
+              "chosen_score": 0.02949988842010498,
+              "rejected_score": 0.05311335623264313,
+              "loss": 0.7050236123297019,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "R6",
+              "prompt": "What is 6 + 3?",
+              "chosen": "The answer is 9.",
+              "rejected": "10",
+              "chosen_score": 0.008521489799022675,
+              "rejected_score": 0.014001213014125824,
+              "loss": 0.6958907955836151,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            }
+          ]
+        },
+        "validation": {
+          "pairs": 2,
+          "mean_loss": 0.7034686211596206,
+          "preference_correct": 0,
+          "content_correct": 0,
+          "records": [
+            {
+              "id": "V1",
+              "prompt": "What is 3 + 2?",
+              "chosen": "The answer is 5.",
+              "rejected": "6",
+              "chosen_score": 0.013642892241477966,
+              "rejected_score": 0.034223899245262146,
+              "loss": 0.7034906303585553,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "V2",
+              "prompt": "What is 4 + 4?",
+              "chosen": "The answer is 8.",
+              "rejected": "9",
+              "chosen_score": 0.029500052332878113,
+              "rejected_score": 0.04999391734600067,
+              "loss": 0.7034466119606859,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            }
+          ]
+        },
+        "test": {
+          "pairs": 4,
+          "mean_loss": 0.6830929456661623,
+          "preference_correct": 3,
+          "content_correct": 3,
+          "records": [
+            {
+              "id": "H1",
+              "prompt": "What is 2 + 1?",
+              "chosen": "3",
+              "rejected": "The answer is 4.",
+              "chosen_score": 0.0708993673324585,
+              "rejected_score": 0.010659940540790558,
+              "loss": 0.6634809971643353,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            },
+            {
+              "id": "H2",
+              "prompt": "What is 5 + 2?",
+              "chosen": "7",
+              "rejected": "The answer is 8.",
+              "chosen_score": -0.010420367121696472,
+              "rejected_score": 0.02950000762939453,
+              "loss": 0.7133065592494465,
+              "predicted_preference": "rejected",
+              "preference_correct": false,
+              "selected_content_correct": false
+            },
+            {
+              "id": "H3",
+              "prompt": "What is 3 + 3?",
+              "chosen": "The answer is 6.",
+              "rejected": "7",
+              "chosen_score": 0.022679835557937622,
+              "rejected_score": -0.006769783794879913,
+              "loss": 0.6785307769761895,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            },
+            {
+              "id": "H4",
+              "prompt": "What is 1 + 5?",
+              "chosen": "The answer is 6.",
+              "rejected": "7",
+              "chosen_score": 0.022679969668388367,
+              "rejected_score": -0.009770743548870087,
+              "loss": 0.677053449274678,
+              "predicted_preference": "chosen",
+              "preference_correct": true,
+              "selected_content_correct": true
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "step": 1,
+          "loss_before": 0.7053274512290955,
+          "gradient_norm_before_clip": 0.17574414610862732
+        },
+        {
+          "step": 2,
+          "loss_before": 0.6326215863227844,
+          "gradient_norm_before_clip": 0.2572535574436188
+        },
+        {
+          "step": 3,
+          "loss_before": 0.5271786451339722,
+          "gradient_norm_before_clip": 0.46357718110084534
+        },
+        {
+          "step": 4,
+          "loss_before": 0.3623178005218506,
+          "gradient_norm_before_clip": 0.6150299906730652
+        },
+        {
+          "step": 5,
+          "loss_before": 0.19325967133045197,
+          "gradient_norm_before_clip": 0.5536673665046692
+        },
+        {
+          "step": 6,
+          "loss_before": 0.09070577472448349,
+          "gradient_norm_before_clip": 0.36135658621788025
+        },
+        {
+          "step": 7,
+          "loss_before": 0.04756312072277069,
+          "gradient_norm_before_clip": 0.2221086025238037
+        },
+        {
+          "step": 8,
+          "loss_before": 0.02848312444984913,
+          "gradient_norm_before_clip": 0.14265890419483185
+        },
+        {
+          "step": 9,
+          "loss_before": 0.01826266571879387,
+          "gradient_norm_before_clip": 0.09465235471725464
+        },
+        {
+          "step": 10,
+          "loss_before": 0.012125439010560513,
+          "gradient_norm_before_clip": 0.06417413055896759
+        },
+        {
+          "step": 11,
+          "loss_before": 0.008259751833975315,
+          "gradient_norm_before_clip": 0.04440098628401756
+        },
+        {
+          "step": 12,
+          "loss_before": 0.005777573678642511,
+          "gradient_norm_before_clip": 0.03144252300262451
+        },
+        {
+          "step": 13,
+          "loss_before": 0.004159445408731699,
+          "gradient_norm_before_clip": 0.022854726761579514
+        },
+        {
+          "step": 14,
+          "loss_before": 0.003083022078499198,
+          "gradient_norm_before_clip": 0.017063824459910393
+        },
+        {
+          "step": 15,
+          "loss_before": 0.0023489452432841063,
+          "gradient_norm_before_clip": 0.01307106576859951
+        },
+        {
+          "step": 16,
+          "loss_before": 0.0018350466853007674,
+          "gradient_norm_before_clip": 0.01025160402059555
+        },
+        {
+          "step": 17,
+          "loss_before": 0.0014661229215562344,
+          "gradient_norm_before_clip": 0.008214006200432777
+        },
+        {
+          "step": 18,
+          "loss_before": 0.0011951071210205555,
+          "gradient_norm_before_clip": 0.006709575187414885
+        },
+        {
+          "step": 19,
+          "loss_before": 0.0009918551659211516,
+          "gradient_norm_before_clip": 0.0055769975297153
+        },
+        {
+          "step": 20,
+          "loss_before": 0.0008365833782590926,
+          "gradient_norm_before_clip": 0.004709285218268633
+        },
+        {
+          "step": 21,
+          "loss_before": 0.0007159914821386337,
+          "gradient_norm_before_clip": 0.004033899866044521
+        },
+        {
+          "step": 22,
+          "loss_before": 0.000620936683844775,
+          "gradient_norm_before_clip": 0.003500646213069558
+        },
+        {
+          "step": 23,
+          "loss_before": 0.0005450058379210532,
+          "gradient_norm_before_clip": 0.0030741251539438963
+        },
+        {
+          "step": 24,
+          "loss_before": 0.00048361645895056427,
+          "gradient_norm_before_clip": 0.002728937426581979
+        },
+        {
+          "step": 25,
+          "loss_before": 0.0004334386030677706,
+          "gradient_norm_before_clip": 0.0024465653114020824
+        },
+        {
+          "step": 26,
+          "loss_before": 0.000392015470424667,
+          "gradient_norm_before_clip": 0.002213309518992901
+        },
+        {
+          "step": 27,
+          "loss_before": 0.0003575085138436407,
+          "gradient_norm_before_clip": 0.0020188982598483562
+        },
+        {
+          "step": 28,
+          "loss_before": 0.00032852418371476233,
+          "gradient_norm_before_clip": 0.0018555326387286186
+        },
+        {
+          "step": 29,
+          "loss_before": 0.0003039937000721693,
+          "gradient_norm_before_clip": 0.0017172220395877957
+        },
+        {
+          "step": 30,
+          "loss_before": 0.0002830878074746579,
+          "gradient_norm_before_clip": 0.0015993135748431087
+        },
+        {
+          "step": 31,
+          "loss_before": 0.0002651570539455861,
+          "gradient_norm_before_clip": 0.0014981605345383286
+        },
+        {
+          "step": 32,
+          "loss_before": 0.0002496872330084443,
+          "gradient_norm_before_clip": 0.0014108718605712056
+        },
+        {
+          "step": 33,
+          "loss_before": 0.0002362678642384708,
+          "gradient_norm_before_clip": 0.0013351403176784515
+        },
+        {
+          "step": 34,
+          "loss_before": 0.00022456880833487958,
+          "gradient_norm_before_clip": 0.001269106869585812
+        },
+        {
+          "step": 35,
+          "loss_before": 0.00021432177163660526,
+          "gradient_norm_before_clip": 0.0012112617259845138
+        },
+        {
+          "step": 36,
+          "loss_before": 0.00020530771871563047,
+          "gradient_norm_before_clip": 0.0011603710008785129
+        },
+        {
+          "step": 37,
+          "loss_before": 0.00019734592933673412,
+          "gradient_norm_before_clip": 0.0011154168751090765
+        },
+        {
+          "step": 38,
+          "loss_before": 0.00019028699898626655,
+          "gradient_norm_before_clip": 0.001075556967407465
+        },
+        {
+          "step": 39,
+          "loss_before": 0.0001840063341660425,
+          "gradient_norm_before_clip": 0.0010400889441370964
+        },
+        {
+          "step": 40,
+          "loss_before": 0.0001783990446710959,
+          "gradient_norm_before_clip": 0.00100842141546309
+        }
+      ],
+      "elapsed_shared_cpu_seconds": 0.292272040998796,
+      "initial_sha256": "bdfbf0bdfe307a0e59943ea1443f63b9d7e78655b85fb22a1a432182aea4ecd3",
+      "final_sha256": "a6869bbd05f407d4e3037645af55bee46b4d9edb6e00506c8ed8d16600bcdd68",
+      "representation_changed": true,
+      "head_changed": true
+    }
+  ],
+  "scope": "Real CPU neural reward model; synthetic preference labels, no human annotation collection, no pretrained LM and no policy training."
+}

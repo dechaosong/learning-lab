@@ -1,0 +1,5 @@
+const test=require('node:test'),assert=require('node:assert/strict'),{schedule,hand,groups}=require('../assets/hybrid-parallelism.js');
+test('独立TP手算与漏归约反例',()=>{assert.deepEqual(hand().output,[2,4]);assert.deepEqual(hand(true).output,[1,2]);});
+test('GPipe理想日程和全局batch',()=>{assert.equal(schedule().makespan,10);assert.equal(schedule().utilization,.8);assert.equal(schedule().globalBatch,16);assert.equal(schedule(1).utilization,.5);assert.equal(schedule(8).globalBatch,32);});
+test('阶段无重叠、数据依赖满足',()=>{for(const m of [1,4,8]){const r=schedule(m),events=r.events;for(let s=0;s<2;s++){const es=events.filter(e=>e.stage===s).sort((a,b)=>a.start-b.start);for(let i=1;i<es.length;i++)assert.ok(es[i].start>=es[i-1].end);}for(let i=0;i<m;i++){const e=(s,k)=>events.find(e=>e.stage===s&&e.microbatch===i&&e.kind===k);assert.ok(e(0,'F').end<=e(1,'F').start);assert.ok(e(1,'B').end<=e(0,'B').start);}}});
+test('EP重用组不虚增world',()=>{const r=groups();assert.equal(r.world,8);for(const key of ['DP','TP','PP'])assert.deepEqual(r[key].flat().sort((a,b)=>a-b),[0,1,2,3,4,5,6,7]);});

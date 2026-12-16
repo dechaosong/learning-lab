@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#edf2f7">
+<title>两参数线性回归 · 学习实验室</title>
+<style>
+:root{--paper:#edf2f7;--white:#fff;--ink:#23364b;--muted:#65788c;--line:#dae3ed;--blue:#3866d9;--blue-soft:#edf2ff;--teal:#188778;--teal-soft:#eaf6f2;--orange:#b96532;--orange-soft:#fff3e9;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--body:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--display:"Iowan Old Style","Songti SC","STSong",serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.65}button,input,select{font:inherit}button,select{cursor:pointer}button{transition:background .16s,transform .16s}button:active{transform:translateY(1px)}button:disabled{cursor:not-allowed;opacity:.45}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid #90adef;outline-offset:4px}button{color:inherit}input[type=checkbox]{accent-color:var(--blue)}.wrap{max-width:1328px;margin:0 auto;padding:0 36px}.topbar{display:flex;align-items:center;justify-content:space-between;height:78px;border-bottom:1px solid #d4deea}.brand{display:flex;align-items:center;gap:12px;font-weight:650;letter-spacing:.04em}.brandmark{width:32px;height:32px;display:grid;place-items:center;background:var(--blue);border-radius:9px;color:white;font-family:var(--display);font-size:25px;line-height:1}.breadcrumb{color:var(--muted);font-size:12px}.breadcrumb span{padding:0 10px;color:#a0afbf}.edition{font-family:var(--mono);color:var(--muted);font-size:11px;letter-spacing:.08em}.hero{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:34px 0 28px}.eyebrow{font-size:11px;letter-spacing:.13em;color:var(--blue);font-weight:650;margin-bottom:7px}.hero h1{font-family:var(--display);font-weight:600;letter-spacing:.025em;font-size:36px;line-height:1.25;margin:0 0 10px}.hero p{margin:0;color:var(--muted);font-size:14px}.hero-equation{border-left:1px solid #cfdbe8;padding-left:30px;min-width:250px}.hero-equation .formula{font-family:var(--display);font-size:29px;font-style:italic;letter-spacing:.025em}.hero-equation p{font-size:11px;margin-top:5px}.w-color{color:var(--blue)}.b-color{color:var(--teal)}.board{background:var(--white);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 8px 30px #253e6110}.board-top{padding:17px 24px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line)}.board-title{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:650}.state-tag{font-size:11px;font-weight:500;display:inline-flex;align-items:center;gap:6px;color:var(--teal);padding:3px 9px;background:var(--teal-soft);border-radius:20px}.state-tag:before{content:"";width:5px;height:5px;background:currentColor;border-radius:50%}.state-tag.warn{color:var(--orange);background:var(--orange-soft)}.step-counter{font:12px var(--mono);color:var(--muted)}.plots{display:grid;grid-template-columns:1fr 1fr}.plot-panel{padding:21px 24px 12px;min-width:0}.plot-panel+.plot-panel{border-left:1px solid var(--line)}.plot-heading{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.plot-heading h2{font-size:15px;margin:0;font-weight:650}.plot-heading p{font-size:11px;color:var(--muted);margin:3px 0 0}.live-equation{font:12px var(--mono);background:var(--blue-soft);padding:5px 9px;border-radius:6px;color:var(--blue);white-space:nowrap}.live-loss{font:16px var(--mono);text-align:right}.live-loss small{font:10px var(--body);color:var(--muted);display:block;letter-spacing:.04em}.chart{display:block;width:100%;height:auto;aspect-ratio:560/300;margin-top:11px;overflow:visible}.legend{display:flex;flex-wrap:wrap;gap:17px;align-items:center;font-size:10px;color:var(--muted);min-height:26px}.legend-item{display:inline-flex;align-items:center;gap:6px}.legend-dot{width:7px;height:7px;border-radius:50%;background:var(--ink)}.legend-line{width:16px;height:2px;background:var(--blue)}.legend-dash{width:15px;border-top:2px dashed #b9c8dd}.legend-cross{color:var(--teal);font-size:15px;line-height:1;font-weight:700}.plot-note{font-size:10px;min-height:18px;color:var(--muted);margin-top:4px}.control-desk{display:grid;grid-template-columns:1.02fr 1.13fr .9fr;gap:27px;padding:23px 24px;background:#f7f9fc;border-top:1px solid var(--line)}.button-row{display:flex;gap:8px;align-items:center}.btn{border:1px solid #cad6e5;background:white;border-radius:8px;padding:9px 13px;font-size:12px;font-weight:600;white-space:nowrap;min-height:40px}.btn:hover:not(:disabled){background:#f1f5fc}.btn-primary{background:var(--blue);border-color:var(--blue);color:white;min-width:116px}.btn-primary:hover:not(:disabled){background:#2856c8}.icon-button{display:grid;place-items:center;width:40px;padding:0;font-size:18px}.play-symbol{display:inline-block;width:18px;font-size:11px}.control-caption{display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--muted);font-size:11px}.speed-select{border:0;background:transparent;font-size:11px;color:var(--ink);padding:1px 3px}.control-label{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;font-size:12px;font-weight:600}.eta-field{width:75px;border:1px solid #c7d6ed;background:white;color:var(--blue);padding:3px 6px;border-radius:5px;font:13px var(--mono);text-align:center}.range{width:100%;height:5px;appearance:none;background:#d9e3f3;border-radius:9px;cursor:pointer;display:block;margin:17px 0 11px}.range::-webkit-slider-thumb{appearance:none;width:17px;height:17px;border:3px solid white;border-radius:50%;background:var(--blue);box-shadow:0 0 0 1px #a6bde9,0 2px 5px #18325730}.range::-moz-range-thumb{width:12px;height:12px;border:3px solid white;border-radius:50%;background:var(--blue);box-shadow:0 0 0 1px #a6bde9}.range-labels{display:flex;justify-content:space-between;color:var(--muted);font:10px var(--mono)}.presets-label{font-size:11px;color:var(--muted);margin-bottom:8px}.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.preset{border:1px solid #d3deeb;border-radius:6px;background:white;padding:5px 2px;font-size:11px;text-align:center}.preset small{display:block;font:9px var(--mono);color:var(--muted);margin-top:1px}.preset.active{border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}.preset.active small{color:var(--blue)}.eta-feedback{font-size:10px;color:var(--muted);line-height:1.5;margin:9px 0 0}.eta-feedback.warn{color:var(--orange)}.status-line{border-top:1px solid var(--line);padding:10px 24px;font-size:11px;display:flex;gap:9px;align-items:flex-start;min-height:40px;color:var(--muted)}.status-line .status-icon{color:var(--blue);font-family:var(--mono)}.status-line.warning{color:var(--orange);background:var(--orange-soft)}.details-grid{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:24px;margin-top:30px}.section-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 15px}.section-top h2{font-size:18px;letter-spacing:.015em;margin:0;font-weight:650}.section-top p{font-size:11px;color:var(--muted);margin:3px 0 0}.mode-toggle{display:flex;background:#dfe7f1;padding:3px;border-radius:7px;flex-shrink:0}.mode-toggle button{border:0;background:transparent;font-size:11px;padding:5px 9px;border-radius:5px;color:var(--muted)}.mode-toggle button.active{background:white;color:var(--ink);box-shadow:0 1px 4px #1f3b5c12}.math-cards{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:12px}.math-card{padding:17px 16px;background:#fff;border:1px solid var(--line);border-radius:10px;min-width:0}.math-card h3{font-size:12px;font-weight:600;margin:0 0 12px;display:flex;align-items:center;gap:7px}.step-badge{width:19px;height:19px;background:var(--blue-soft);color:var(--blue);border-radius:5px;display:inline-grid;place-items:center;font:10px var(--mono)}.math-card p{font-size:11px;color:var(--muted);margin:8px 0 0;line-height:1.6}.math-formula{font-family:var(--mono);font-size:12px;line-height:1.9;white-space:normal;overflow-wrap:anywhere}.math-result{font:15px var(--mono);color:var(--blue);margin-top:10px}.math-result.teal{color:var(--teal)}.math-muted{color:var(--muted);font-size:10px}.math-row+.math-row{margin-top:12px}.calc-scope{font-size:11px;color:var(--muted);margin:11px 0}.sample-details{border:1px solid var(--line);background:#fff;border-radius:10px;overflow:hidden}.sample-details summary{padding:12px 15px;font-size:12px;cursor:pointer}.table-scroll{overflow-x:auto;padding:0 15px 12px}table{border-collapse:collapse;width:100%;font:11px var(--mono);text-align:right;white-space:nowrap}th{font:10px var(--body);color:var(--muted);font-weight:500;background:#f6f8fb}td,th{padding:8px 8px;border-bottom:1px solid #edf1f7}td:first-child,th:first-child{text-align:left}tr.selected td{background:var(--blue-soft)}.sample-button{border:0;background:transparent;font:inherit;padding:2px;color:var(--blue)}.table-foot{font-size:10px;color:var(--muted);padding:0 15px 12px}.history-card{background:white;border:1px solid var(--line);border-radius:10px;padding:18px;height:fit-content}.history-card h3{font-size:12px;margin:0 0 5px;font-weight:600}.history-card p{font-size:10px;color:var(--muted);margin:0}.history-chart{display:block;width:100%;height:auto;margin-top:12px;aspect-ratio:260/130}.history-stats{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;margin-top:7px}.history-stats strong{display:block;font:14px var(--mono);color:var(--ink);margin-top:4px}.history-stats .target{color:var(--teal)}.insight{font-size:11px;color:var(--muted);line-height:1.8;margin-top:15px;border-top:1px solid var(--line);padding-top:13px}.insight strong{color:var(--ink);font-weight:600}.practice{margin-top:19px;border:1px solid var(--line);border-radius:10px;background:#f8fafc;overflow:hidden}.practice summary{padding:13px 16px;font-size:12px;cursor:pointer}.practice-body{padding:0 16px 16px;font-size:12px;color:var(--muted)}.practice-fields{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}.practice-fields label{font-family:var(--mono);font-size:12px;color:var(--ink)}.practice-fields input{width:96px;padding:7px 8px;border:1px solid #cbd6e4;border-radius:6px;font:12px var(--mono);background:white;color:var(--ink)}.practice-result{margin-top:9px;min-height:20px;font-size:11px}.practice-result.correct{color:var(--teal)}.practice-result.incorrect{color:var(--orange)}.concepts{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding:29px 0 26px;margin-top:5px;border-bottom:1px solid #d4deea}.concepts h3{font-size:12px;margin:0 0 6px;font-weight:600}.concepts p{font-size:11px;line-height:1.85;color:var(--muted);margin:0}.footer{display:flex;justify-content:space-between;gap:16px;padding:18px 0 28px;color:var(--muted);font-size:10px}.footer strong{font-weight:500;color:var(--ink)}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}svg text{font-family:var(--mono)}.chart [data-sample]{cursor:pointer}.axis-label{fill:var(--muted);font-size:10px}.math-formula sub{font-size:9px}.reset-note{color:var(--muted);font-size:10px;margin-top:8px}.inline-toggle{display:flex;align-items:center;gap:4px;cursor:pointer}.inline-toggle input{margin:0}
+.topbar{height:64px}.hero{padding:22px 0 21px}.hero h1{font-size:32px}.plot-panel{padding-top:15px;padding-bottom:8px}.plot-heading p{margin-top:2px}.chart{margin-top:6px}.control-desk{padding-top:18px;padding-bottom:18px}
+@media(min-width:741px) and (max-height:820px){.chart{height:225px;aspect-ratio:auto}.plot-note{display:none}.hero{padding:17px 0}.hero h1{font-size:30px;margin-bottom:6px}.eyebrow{margin-bottom:4px}.topbar{height:56px}.board-top{padding-top:12px;padding-bottom:12px}.plot-panel{padding-top:14px}.control-desk{padding-top:15px;padding-bottom:15px}.legend{min-height:22px}}
+@media(min-width:1450px){.wrap{max-width:1390px}.chart{aspect-ratio:560/305}.hero{padding-top:39px;padding-bottom:32px}}
+@media(max-width:1080px){.wrap{padding:0 24px}.control-desk{grid-template-columns:1fr 1.1fr;gap:22px}.preset-control{grid-column:1/-1;display:grid;grid-template-columns:140px 1fr 1fr;align-items:center;gap:12px}.presets-label,.eta-feedback{margin:0}.details-grid{grid-template-columns:minmax(0,1fr) 240px;gap:18px}.math-cards{grid-template-columns:1fr}.math-card{display:grid;grid-template-columns:150px 1fr;gap:5px 15px;padding:14px}.math-card h3{grid-column:1;margin:0}.math-card .math-content{grid-column:2;grid-row:1 / span 2}.math-result{margin-top:5px}.hero-equation{min-width:220px;padding-left:22px}}
+@media(max-width:740px){.wrap{padding:0 16px}.topbar{height:64px}.breadcrumb{display:none}.edition{font-size:9px}.hero{padding:26px 0 22px;align-items:flex-start}.hero h1{font-size:27px}.hero p{font-size:12px}.hero-equation{display:none}.eyebrow{font-size:10px}.board-top{padding:13px 16px}.board-title{font-size:12px;gap:8px}.state-tag{font-size:10px}.step-counter{font-size:10px}.plots{grid-template-columns:1fr}.plot-panel{padding:17px 17px 10px}.plot-panel+.plot-panel{border-left:0;border-top:1px solid var(--line)}.chart{aspect-ratio:560/290}.control-desk{grid-template-columns:1fr;padding:18px 17px;gap:20px}.button-row .btn-primary{flex:1}.button-row .btn:not(.icon-button){flex:1}.control-caption{justify-content:space-between}.preset-control{grid-column:auto;display:block}.presets-label{margin-bottom:7px}.eta-feedback{margin-top:9px}.preset{padding:7px 3px}.status-line{padding:10px 17px}.details-grid{grid-template-columns:1fr;margin-top:25px}.section-top h2{font-size:17px}.math-card{grid-template-columns:115px 1fr;padding:15px}.math-card h3{font-size:11px}.history-card{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}.history-chart{grid-column:1;grid-row:2 / span 3}.history-card>h3,.history-card>p{grid-column:1/-1}.history-stats{grid-column:2;grid-row:2;display:block;border:0;padding-top:8px;margin:0}.history-stats>div+div{margin-top:11px}.insight{grid-column:1/-1}.concepts{grid-template-columns:1fr;gap:17px}.footer{display:block}.footer>span{display:block;margin:4px 0}.live-equation{font-size:11px}.plot-heading h2{font-size:14px}.practice-fields input{width:83px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar"><div class="brand"><span class="brandmark" aria-hidden="true">ŷ</span><span>学习实验室</span><div class="breadcrumb"><span>/</span>机器学习<span>/</span>优化</div></div><span class="edition">LAB 01 · 交互原型</span></header>
+  <main>
+    <section class="hero" aria-labelledby="title"><div><div class="eyebrow">从一条直线，理解模型怎样学习</div><h1 id="title">两参数线性回归</h1><p>调节学习率，走出一步，再看看这一小步改变了什么。</p></div><div class="hero-equation"><div class="formula">ŷ = <span class="w-color">w</span> · x + <span class="b-color">b</span></div><p><span class="w-color">w 决定斜率</span>　<span class="b-color">b 决定截距</span></p></div></section>
+    <section class="board" aria-label="线性回归交互实验">
+      <div class="board-top"><div class="board-title">训练现场 <span class="state-tag" id="stateTag">准备就绪</span></div><div class="step-counter" id="stepCounter">STEP 000</div></div>
+      <div class="plots">
+        <section class="plot-panel"><div class="plot-heading"><div><h2>一条直线，靠近五个样本</h2><p>数据空间 · 虚线长度就是预测误差</p></div><span class="live-equation" id="liveEquation">ŷ = −0.600x + 2.800</span></div><svg id="fitChart" class="chart" viewBox="0 0 560 300" role="img" aria-label="五个数据点、当前拟合直线与预测残差"></svg><div class="legend"><span class="legend-item"><i class="legend-dot"></i>真实样本</span><span class="legend-item"><i class="legend-line"></i>当前预测</span><label class="inline-toggle"><input id="showResiduals" type="checkbox" checked>显示误差</label></div><div class="plot-note" id="fitNote">点击样本点，可以在下方查看它的计算。</div></section>
+        <section class="plot-panel"><div class="plot-heading"><div><h2>两个参数，走向低处</h2><p>参数空间 · 越靠近中心，损失越小</p></div><div class="live-loss"><small>均方误差 MSE</small><span id="liveLoss">11.4060</span></div></div><svg id="landscape" class="chart" viewBox="0 0 560 300" role="img" aria-label="以斜率 w 和截距 b 为坐标的损失等高线与优化轨迹"></svg><div class="legend"><span class="legend-item"><i class="legend-dot" style="background:var(--blue)"></i>当前参数</span><span class="legend-item"><i class="legend-dash"></i>更新方向</span><span class="legend-item"><i class="legend-cross">+</i>最优解</span></div><div class="plot-note" id="landscapeNote">每一个点，都对应左侧的一条直线。</div></section>
+      </div>
+      <div class="control-desk">
+        <div><div class="button-row"><button id="playButton" class="btn btn-primary"><span class="play-symbol" aria-hidden="true">▶</span><span id="playLabel">开始训练</span></button><button id="stepButton" class="btn">走一步 →</button><button id="resetButton" class="btn icon-button" aria-label="重置参数和训练记录" title="重置参数和训练记录">↺</button></div><div class="control-caption"><span>自动播放速度 <select id="speed" class="speed-select" aria-label="自动播放速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></span><span>重置保留学习率</span></div></div>
+        <div><div class="control-label"><label for="etaRange">学习率 <span style="font-family:var(--display);font-style:italic">η</span></label><input id="etaNumber" class="eta-field" type="number" min="0.005" max="0.8" step="0.005" value="0.1" aria-label="学习率数值"></div><input id="etaRange" class="range" type="range" min="0.005" max="0.8" step="0.005" value="0.1" aria-label="调节学习率"><div class="range-labels"><span>0.005 · 小步</span><span>0.800 · 大步</span></div></div>
+        <div class="preset-control"><div class="presets-label">试试看：同一个起点，不同的步长</div><div class="presets" aria-label="学习率预设"><button class="preset" data-eta="0.02">慢慢走<small>0.02</small></button><button class="preset active" data-eta="0.1">平稳<small>0.10</small></button><button class="preset" data-eta="0.45">震荡收敛<small>0.45</small></button><button class="preset" data-eta="0.6">发散<small>0.60</small></button></div><p class="eta-feedback" id="etaFeedback">当前步长会收敛。预设仅改变步长，重置可回到同一起点。</p></div>
+      </div>
+      <div class="status-line" id="statusLine"><span class="status-icon" aria-hidden="true">↳</span><span id="statusText">先点击「走一步」，观察直线、参数和损失如何同时变化。</span></div>
+    </section>
+    <div class="details-grid">
+      <section aria-labelledby="calcTitle"><div class="section-top"><div><h2 id="calcTitle">把一步，拆成三个计算</h2><p id="calcSubtitle">下一步预演 · 第 0 → 1 步 · η = 0.100</p></div><div class="mode-toggle" aria-label="计算展示模式"><button id="previewMode" class="active" aria-pressed="true">下一步</button><button id="lastMode" disabled aria-pressed="false">刚刚一步</button></div></div>
+        <div class="math-cards">
+          <article class="math-card"><h3><span class="step-badge">1</span>预测与误差</h3><div class="math-content"><div class="math-formula" id="predictionMath"></div><p id="sampleHint"></p></div></article>
+          <article class="math-card"><h3><span class="step-badge">2</span>求两个梯度</h3><div class="math-content"><div class="math-formula">∂L/∂w = ⅖ Σ(eᵢxᵢ)<br>∂L/∂b = ⅖ Σeᵢ</div><div class="math-result" id="gradientW"></div><div class="math-result teal" id="gradientB"></div><p>对全部 5 个样本取平均。</p></div></article>
+          <article class="math-card"><h3><span class="step-badge">3</span>同时更新参数</h3><div class="math-content"><div class="math-row"><div class="math-formula">w′ = w − η · ∂L/∂w</div><div class="math-formula math-muted" id="updateW"></div><div class="math-result" id="nextW"></div></div><div class="math-row"><div class="math-formula">b′ = b − η · ∂L/∂b</div><div class="math-formula math-muted" id="updateB"></div><div class="math-result teal" id="nextB"></div></div></div></article>
+        </div>
+        <p class="calc-scope" id="calcScope"></p>
+        <details class="sample-details"><summary>展开 5 个样本的计算明细</summary><div class="table-scroll"><table><thead><tr><th>样本</th><th>x</th><th>y</th><th>预测 ŷ</th><th>误差 e = ŷ − y</th><th>e²</th><th>e · x</th></tr></thead><tbody id="sampleRows"></tbody><tfoot id="sampleTotals"></tfoot></table></div><div class="table-foot">L = ⅕ Σeᵢ²。这里使用 MSE，不含 ½，因此梯度中保留系数 2。</div></details>
+        <details class="practice" id="practice"><summary>手算挑战：你能算出下一步的参数吗？</summary><div class="practice-body"><div id="practiceQuestion"></div><div class="practice-fields"><label for="answerW">w′ <input id="answerW" inputmode="decimal" type="number" step="any" placeholder="你的答案"></label><label for="answerB">b′ <input id="answerB" inputmode="decimal" type="number" step="any" placeholder="你的答案"></label><button id="checkAnswer" class="btn">检查答案</button><button id="refreshPractice" class="btn">用当前状态出题</button></div><div class="practice-result" id="practiceResult" role="status"></div></div></details>
+      </section>
+      <aside class="history-card" aria-label="训练损失历史"><h3>损失有没有变小？</h3><p>每完成一次更新，记录一个点。</p><svg id="historyChart" class="history-chart" viewBox="0 0 260 130" role="img" aria-label="均方误差随训练步数变化的曲线"></svg><div class="history-stats"><div>开始时<strong id="initialLoss">11.4060</strong></div><div>理论最低<strong class="target">0.0022</strong></div></div><div class="insight" id="historyInsight"><strong>最低损失为什么不是 0？</strong><br>这 5 个点不完全共线。最优直线也会留下少量误差。</div></aside>
+    </div>
+    <section class="concepts" aria-label="实验中的三个关键概念"><article><h3>为什么要沿着负梯度走？</h3><p>梯度指向局部增长最快的方向。沿反方向迈出足够小的一步，可以降低损失；步子太大则可能越过低处。</p></article><article><h3>两张图，描述同一个模型</h3><p>左图的坐标是数据 x、y；右图的坐标是参数 w、b。右图移动一个点，左图就得到一条新的直线。</p></article><article><h3>这次实验的边界</h3><p>这里用固定的 5 个样本做全批量梯度下降。损失是凸二次函数；复杂神经网络不一定有这样的曲面，训练误差也不能代替泛化评估。</p></article></section>
+  </main>
+  <footer class="footer"><span><strong>学习实验室 / 01</strong>　看见 · 计算 · 验证</span><span>浏览器实时计算 · 无外部依赖 · 数值显示经过四舍五入</span></footer>
+</div>
+<div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+<script id="math-core">
+const LinearMath = (() => {
+  const data = Object.freeze([-2,-1,0,1,2].map((x,i) => Object.freeze({x,y:[-1.8,-0.6,0.7,1.9,3.3][i]})));
+  function evaluate(w,b) {
+    const rows=data.map(({x,y})=>{const prediction=w*x+b,error=prediction-y;return {x,y,prediction,error,squared:error*error,weighted:error*x};});
+    return {w,b,rows,loss:rows.reduce((s,r)=>s+r.squared,0)/data.length,dw:2*rows.reduce((s,r)=>s+r.weighted,0)/data.length,db:2*rows.reduce((s,r)=>s+r.error,0)/data.length};
+  }
+  function next(w,b,eta) {const before=evaluate(w,b);return {before,after:evaluate(w-eta*before.dw,b-eta*before.db),eta};}
+  const meanX=data.reduce((s,p)=>s+p.x,0)/data.length,meanY=data.reduce((s,p)=>s+p.y,0)/data.length;
+  const optimumW=data.reduce((s,p)=>s+(p.x-meanX)*(p.y-meanY),0)/data.reduce((s,p)=>s+(p.x-meanX)**2,0);
+  const optimum=evaluate(optimumW,meanY-optimumW*meanX);
+  return Object.freeze({data,evaluate,next,optimum});
+})();
+</script>
+<script id="lab-ui">
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const C={ink:'#23364b',muted:'#65788c',line:'#e2e9f2',blue:'#3866d9',teal:'#188778',orange:'#b96532'};
+  const initial={w:-0.6,b:2.8};
+  const state={...initial,eta:.1,step:0,running:false,animating:false,raf:null,timer:null,generation:0,last:null,mode:'preview',selected:2,history:[{...LinearMath.evaluate(initial.w,initial.b),step:0}],domain:{w:[-2.5,4.5],b:[-2,4.5]},message:'先点击「走一步」，观察直线、参数和损失如何同时变化。',warning:false,reason:'ready',pending:null};
+  let practice=null;
+  const fmt=(v,d=4)=>{if(Math.abs(v)<.5*10**(-d))v=0;return Math.abs(v)>=100000?v.toExponential(2):v.toFixed(d);};
+  const signed=(v,d=3)=>v<0?'− '+fmt(-v,d):'+ '+fmt(v,d);
+  const fmath=(v,d=3)=>fmt(v,d).replace('-','−');
+  const paren=v=>v<0?'('+fmath(v,4)+')':fmath(v,4);
+  const sx=(v,min,max,left,width)=>left+(v-min)/(max-min)*width;
+  const sy=(v,min,max,top,height)=>top+(max-v)/(max-min)*height;
+  const line=(x1,y1,x2,y2,color,width=1,extra='')=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+width+'" '+extra+'/>';
+  const txt=(x,y,t,extra='')=>'<text x="'+x+'" y="'+y+'" fill="'+C.muted+'" font-size="10" '+extra+'>'+t+'</text>';
+  function frame(xLabel,yLabel){return '<rect x="44" y="14" width="494" height="246" rx="5" fill="#fbfcfe"/>'+txt(548,278,xLabel,'text-anchor="end"')+txt(21,17,yLabel,'text-anchor="middle"');}
+  function drawFit(w,b){
+    const X=v=>sx(v,-2.7,2.7,44,494),Y=v=>sy(v,-3.3,4.8,14,246);let s='<defs><clipPath id="fitClip"><rect x="44" y="14" width="494" height="246" rx="5"/></clipPath></defs>'+frame('x','y');
+    for(let x=-2;x<=2;x++){s+=line(X(x),14,X(x),260,C.line)+txt(X(x),278,x,'text-anchor="middle"');}
+    for(let y=-3;y<=4;y++){s+=line(44,Y(y),538,Y(y),C.line)+txt(33,Y(y)+3,y,'text-anchor="end"');}
+    s+=line(44,Y(0),538,Y(0),'#c3cfde')+line(X(0),14,X(0),260,'#c3cfde');
+    s+='<g clip-path="url(#fitClip)">';
+    if($('showResiduals').checked)LinearMath.data.forEach(({x,y},i)=>{s+=line(X(x),Y(y),X(x),Y(w*x+b),i===state.selected?'#99afe4':'#c1cee1',1.5,'stroke-dasharray="4 4"')+'<circle cx="'+X(x)+'" cy="'+Y(w*x+b)+'" r="3" fill="white" stroke="'+C.blue+'" stroke-width="1.4"/>';});
+    s+=line(X(-2.7),Y(w*-2.7+b),X(2.7),Y(w*2.7+b),C.blue,2.8);
+    LinearMath.data.forEach(({x,y},i)=>{s+='<g data-sample="'+i+'" tabindex="0" role="button" aria-label="查看样本 '+(i+1)+'：x='+x+'，y='+y+'">';if(i===state.selected)s+='<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="12" fill="#e5ecfc"/>';s+='<circle cx="'+X(x)+'" cy="'+Y(y)+'" r="5" fill="'+C.ink+'" stroke="white" stroke-width="2"/><circle cx="'+X(x)+'" cy="'+Y(y)+'" r="15" fill="transparent"/>'+txt(X(x)+11,Y(y)-10,'P'+(i+1))+'</g>';});
+    s+='</g>';$('fitChart').innerHTML=s;
+    $('fitNote').textContent=LinearMath.data.every(p=>w*p.x+b>4.8)||LinearMath.data.every(p=>w*p.x+b<-3.3)?'当前拟合线已超出图中范围；可以重置后尝试更小的学习率。':'点击样本点，可以在下方查看它的计算。';
+  }
+  function expandDomain(point){let changed=false;for(const key of ['w','b']){const d=state.domain[key],span=d[1]-d[0];if(point[key]<d[0]+span*.06){d[0]=point[key]-span*.18;changed=true;}if(point[key]>d[1]-span*.06){d[1]=point[key]+span*.18;changed=true;}}return changed;}
+  function niceTicks(min,max){const rough=(max-min)/6,m=10**Math.floor(Math.log10(rough)),r=rough/m,step=(r>5?10:r>2?5:r>1?2:1)*m;const out=[];for(let v=Math.ceil(min/step)*step;v<=max+step*.001;v+=step)out.push(Math.abs(v)<1e-9?0:v);return out;}
+  function drawLandscape(w,b){
+    const dw=state.domain.w,db=state.domain.b,X=v=>sx(v,dw[0],dw[1],44,494),Y=v=>sy(v,db[0],db[1],14,246),o=LinearMath.optimum;
+    let s='<defs><clipPath id="lossClip"><rect x="44" y="14" width="494" height="246" rx="5"/></clipPath><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#8ea7d9"/></marker></defs>'+frame('w','b');
+    const maxLoss=Math.max(...dw.flatMap(a=>db.map(c=>LinearMath.evaluate(a,c).loss)))-o.loss;
+    s+='<g clip-path="url(#lossClip)">';
+    const levels=[.003,.008,.02,.045,.085,.15,.25,.4,.62,1.0].map(f=>maxLoss*f);
+    levels.slice().reverse().forEach((level,i)=>{const rx=Math.sqrt(level/2)*494/(dw[1]-dw[0]),ry=Math.sqrt(level)*246/(db[1]-db[0]);s+='<ellipse cx="'+X(o.w)+'" cy="'+Y(o.b)+'" rx="'+rx+'" ry="'+ry+'" fill="'+(i%2===0?'#f1f5fd':'#f7f9fe')+'" stroke="#dbe5f6" stroke-width="1"/>';});
+    for(const v of niceTicks(dw[0],dw[1]))s+=line(X(v),14,X(v),260,'#dce5f080',1);
+    for(const v of niceTicks(db[0],db[1]))s+=line(44,Y(v),538,Y(v),'#dce5f080',1);
+    const points=state.history.map(h=>X(h.w)+','+Y(h.b));if(state.animating)points.push(X(w)+','+Y(b));
+    if(points.length>1)s+='<polyline points="'+points.join(' ')+'" fill="none" stroke="'+C.blue+'" stroke-width="1.8" stroke-opacity=".75" stroke-linejoin="round"/>';
+    state.history.forEach((h,i)=>{if(i%Math.max(1,Math.floor(state.history.length/60))===0)s+='<circle cx="'+X(h.w)+'" cy="'+Y(h.b)+'" r="2" fill="'+C.blue+'" opacity=".48"/>';});
+    const next=LinearMath.next(w,b,state.eta).after;
+    if(!state.animating&&Math.hypot(next.w-w,next.b-b)>.0001){s+=line(X(w),Y(b),X(next.w),Y(next.b),'#8ea7d9',1.6,'stroke-dasharray="4 4" marker-end="url(#arrow)"');s+='<circle cx="'+X(next.w)+'" cy="'+Y(next.b)+'" r="4" fill="white" stroke="#8ea7d9" stroke-width="1.4"/>';}
+    s+=line(X(o.w)-5,Y(o.b),X(o.w)+5,Y(o.b),C.teal,2)+line(X(o.w),Y(o.b)-5,X(o.w),Y(o.b)+5,C.teal,2);
+    const start=state.history[0];s+='<rect x="'+(X(start.w)-3)+'" y="'+(Y(start.b)-3)+'" width="6" height="6" rx="1" fill="white" stroke="'+C.blue+'"/>';
+    s+='<circle cx="'+X(w)+'" cy="'+Y(b)+'" r="10" fill="'+C.blue+'" opacity=".12"/><circle cx="'+X(w)+'" cy="'+Y(b)+'" r="5" fill="'+C.blue+'" stroke="white" stroke-width="2"/></g>';
+    for(const v of niceTicks(dw[0],dw[1]))s+=txt(X(v),278,Number(v.toFixed(2)),'text-anchor="middle"');
+    for(const v of niceTicks(db[0],db[1]))s+=txt(34,Y(v)+3,Number(v.toFixed(2)),'text-anchor="end"');
+    if(Math.abs(X(w)-X(o.w))>35||Math.abs(Y(b)-Y(o.b))>25)s+=txt(X(o.w)+9,Y(o.b)-10,'最优解','style="fill:'+C.teal+';font-family:inherit"');
+    $('landscape').innerHTML=s;
+    $('landscapeNote').textContent=dw[0]<-2.5||dw[1]>4.5||db[0]<-2||db[1]>4.5?'为容纳轨迹，坐标范围已扩大；等高线仍表示同一损失函数。':'每一个点，都对应左侧的一条直线。';
+  }
+  function drawHistory(){
+    const hs=state.history,max=Math.max(0.01,...hs.map(h=>h.loss))*1.08,X=i=>34+i/Math.max(1,hs.length-1)*214,Y=v=>107-v/max*89;let s='';
+    for(const fraction of [0,.5,1]){const v=max*fraction;s+=line(34,Y(v),248,Y(v),C.line)+txt(28,Y(v)+3,v>=100?fmt(v,0):fmt(v,1),'text-anchor="end" font-size="8"');}
+    const points=hs.map((h,i)=>X(i)+','+Y(h.loss));s+='<path d="M '+X(0)+' 107 L '+points.join(' L ')+' L '+X(hs.length-1)+' 107 Z" fill="#edf2ff"/>';
+    s+='<polyline points="'+points.join(' ')+'" fill="none" stroke="'+(state.warning?C.orange:C.blue)+'" stroke-width="2" stroke-linejoin="round"/>';
+    const last=hs[hs.length-1];s+='<circle cx="'+X(hs.length-1)+'" cy="'+Y(last.loss)+'" r="3" fill="'+(state.warning?C.orange:C.blue)+'"/>'+txt(34,124,'0','font-size="8"')+txt(248,124,'第 '+state.step+' 步','text-anchor="end" font-size="8"');
+    $('historyChart').innerHTML=s;
+  }
+  function snapshot(){if(state.pending)return state.pending;if(state.mode==='last'&&state.last)return state.last;return {...LinearMath.next(state.w,state.b,state.eta),fromStep:state.step};}
+  function renderCalculation(){
+    const q=snapshot(),r=q.before.rows[state.selected];
+    $('calcSubtitle').textContent=(state.pending?'正在执行':state.mode==='last'&&state.last?'刚刚完成':'下一步预演')+' · 第 '+q.fromStep+' → '+(q.fromStep+1)+' 步 · η = '+fmt(q.eta,3);
+    $('predictionMath').innerHTML='ŷ = '+paren(q.before.w)+' × '+paren(r.x)+'<br>　 '+signed(q.before.b,4)+' = '+fmath(r.prediction,4)+'<br>e = ŷ − y = '+fmath(r.error,4);
+    $('sampleHint').textContent='以 P'+(state.selected+1)+' 为例：x = '+r.x+'，y = '+r.y+'。';
+    $('gradientW').textContent='∂L/∂w = '+fmath(q.before.dw,4);$('gradientB').textContent='∂L/∂b = '+fmath(q.before.db,4);
+    $('updateW').textContent=fmath(q.before.w,4)+' − '+fmt(q.eta,3)+' × '+paren(q.before.dw);$('updateB').textContent=fmath(q.before.b,4)+' − '+fmt(q.eta,3)+' × '+paren(q.before.db);
+    $('nextW').textContent='= '+fmath(q.after.w,4);$('nextB').textContent='= '+fmath(q.after.b,4);
+    $('calcScope').textContent='本步 MSE：'+fmt(q.before.loss,6)+' → '+fmt(q.after.loss,6)+'。两个梯度都用更新前的参数计算。';
+    $('sampleRows').innerHTML=q.before.rows.map((p,i)=>'<tr class="'+(i===state.selected?'selected':'')+'"><td><button class="sample-button" data-sample="'+i+'" aria-label="查看样本 P'+(i+1)+'">P'+(i+1)+'</button></td><td>'+p.x+'</td><td>'+p.y+'</td><td>'+fmath(p.prediction,4)+'</td><td>'+fmath(p.error,4)+'</td><td>'+fmt(p.squared,4)+'</td><td>'+fmath(p.weighted,4)+'</td></tr>').join('');
+    const sum=key=>q.before.rows.reduce((s,p)=>s+p[key],0);
+    $('sampleTotals').innerHTML='<tr><th>合计 Σ</th><td>—</td><td>—</td><td>—</td><td>'+fmath(sum('error'),4)+'</td><td>'+fmt(sum('squared'),4)+'</td><td>'+fmath(sum('weighted'),4)+'</td></tr>';
+    $('previewMode').classList.toggle('active',state.mode==='preview');$('lastMode').classList.toggle('active',state.mode==='last');$('previewMode').setAttribute('aria-pressed',String(state.mode==='preview'));$('lastMode').setAttribute('aria-pressed',String(state.mode==='last'));$('lastMode').disabled=!state.last||state.animating;$('previewMode').disabled=state.animating;
+  }
+  function renderView(w=state.w,b=state.b){const e=LinearMath.evaluate(w,b);$('liveEquation').textContent='ŷ = '+fmath(w,3)+'x '+signed(b,3);$('liveLoss').textContent=fmt(e.loss,4);drawFit(w,b);drawLandscape(w,b);$('stepCounter').textContent=state.animating?'STEP '+String(state.step).padStart(3,'0')+' → '+String(state.step+1).padStart(3,'0'):'STEP '+String(state.step).padStart(3,'0');}
+  function renderControls(){
+    $('playLabel').textContent=state.running?'暂停训练':state.step>0?'继续训练':'开始训练';$('playButton').querySelector('.play-symbol').textContent=state.running?'Ⅱ':'▶';
+    $('stepButton').disabled=state.running||state.animating||state.reason==='limit'||state.reason==='diverged';$('playButton').disabled=(!state.running&&state.animating)||state.reason==='limit'||state.reason==='diverged';
+    const tag=state.running?'训练中':state.animating?'正在更新':state.reason==='converged'?'已收敛':state.reason==='diverged'?'发散 · 已暂停':state.reason==='limit'?'已到演示上限':state.step>0?'已暂停':'准备就绪';
+    $('stateTag').textContent=tag;$('stateTag').classList.toggle('warn',state.warning);$('statusText').textContent=state.message;$('statusLine').classList.toggle('warning',state.warning);
+    $('etaRange').value=state.eta;$('etaNumber').value=fmt(state.eta,3);
+    document.querySelectorAll('[data-eta]').forEach(el=>el.classList.toggle('active',Math.abs(Number(el.dataset.eta)-state.eta)<1e-9));
+    let feedback='当前步长会收敛。预设仅改变步长，重置可回到同一起点。';if(state.eta>=.5)feedback=state.eta===.5?'η = 0.5：斜率会等幅震荡。这组数据的收敛条件是 0 < η < 0.5。':'η > 0.5：从默认起点会发散。点击重置，可比较同一起点。';else if(state.eta>.25)feedback='斜率会在最优值两侧往返，但振幅逐渐缩小。';else if(state.eta<.04)feedback='每次只走一小步；方向正确，但需要更多次更新。';
+    $('etaFeedback').textContent=feedback;$('etaFeedback').classList.toggle('warn',state.eta>=.5);
+  }
+  function render(){renderView();renderControls();renderCalculation();drawHistory();}
+  function cancelMotion(){state.generation++;if(state.raf!==null)cancelAnimationFrame(state.raf);if(state.timer!==null)clearTimeout(state.timer);state.raf=null;state.timer=null;state.running=false;state.animating=false;state.pending=null;}
+  function reset(){cancelMotion();state.w=initial.w;state.b=initial.b;state.step=0;state.last=null;state.mode='preview';state.reason='ready';state.warning=false;state.history=[{...LinearMath.evaluate(initial.w,initial.b),step:0}];state.domain={w:[-2.5,4.5],b:[-2,4.5]};state.message='已回到相同起点，学习率为 '+fmt(state.eta,3)+'。点击「走一步」或开始训练。';render();if($('practice').open)makePractice();announce('参数和记录已重置，保留当前学习率。');}
+  function announce(message){$('announcement').textContent=message;}
+  function stop(){state.running=false;if(state.timer!==null)clearTimeout(state.timer);state.timer=null;state.message=state.animating?'将在当前这一步完成后暂停。':'训练已暂停。可以查看计算、调整学习率，或继续走一步。';renderControls();}
+  function step(){
+    if(state.animating||state.reason==='limit'||state.reason==='diverged')return;
+    const q={...LinearMath.next(state.w,state.b,state.eta),fromStep:state.step};
+    if(!Number.isFinite(q.after.loss)||q.after.loss>10000){state.running=false;state.reason='diverged';state.warning=true;state.message='下一步损失将超过演示上限 10000，已暂停。减小学习率可从当前点继续，或重置回到起点。';render();announce(state.message);return;}
+    state.pending=q;state.animating=true;state.reason='working';state.warning=false;state.message='两个梯度都已算出，正在同时更新 w 和 b。';expandDomain(q.after);renderControls();renderCalculation();
+    const gen=state.generation,speed=Number($('speed').value),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:650/speed;let start=null;
+    function tick(now){if(gen!==state.generation)return;if(start===null)start=now;const t=duration===0?1:Math.min(1,(now-start)/duration),ease=t*t*(3-2*t);renderView(q.before.w+(q.after.w-q.before.w)*ease,q.before.b+(q.after.b-q.before.b)*ease);if(t<1){state.raf=requestAnimationFrame(tick);return;}
+      state.w=q.after.w;state.b=q.after.b;state.step++;state.last=q;state.mode='last';state.animating=false;state.pending=null;state.raf=null;state.history.push({...q.after,step:state.step});
+      const change=q.after.loss-q.before.loss,converged=q.after.loss-LinearMath.optimum.loss<1e-7;
+      state.reason=converged?'converged':'paused';state.warning=change>1e-9;
+      state.message='第 '+state.step+' 步完成：MSE '+fmt(q.before.loss,6)+' → '+fmt(q.after.loss,6)+(change>1e-9?'，这一大步让损失上升了。':'，损失降低了 '+fmt(-change,6)+'。');
+      if(converged){state.running=false;state.warning=false;state.message='已接近最优解：w ≈ 1.27，b ≈ 0.70，MSE ≈ 0.0022。自动训练已暂停。';}
+      if(state.step>=600){state.running=false;state.reason='limit';state.message='已完成 600 步，达到本次演示上限。可以查看记录，或重置后开始新的实验。';}
+      render();if(!state.running)announce(state.message);if(state.running)state.timer=setTimeout(()=>{state.timer=null;step();},350/Number($('speed').value));
+    }
+    state.raf=requestAnimationFrame(tick);
+  }
+  function play(){if(state.running){stop();return;}if(state.animating)return;state.running=true;step();}
+  function setEta(value){
+    if(!Number.isFinite(value)){renderControls();return;}
+    const eta=Math.round(Math.max(.005,Math.min(.8,value))/.005)*.005;
+    if(state.animating){cancelMotion();state.message='已取消尚未完成的一步，保留第 '+state.step+' 步的参数。新学习率从下一步生效。';}
+    else {if(state.running)stop();state.message='学习率改为 '+fmt(eta,3)+'，从当前参数继续。要比较同一起点，请点击重置。';}
+    state.eta=eta;state.mode='preview';state.warning=false;if(state.reason!=='limit')state.reason='paused';render();
+  }
+  function selectSample(index){if(!Number.isInteger(index)||index<0||index>=5)return;state.selected=index;if(!state.animating)renderView();renderCalculation();}
+  function makePractice(){practice={...LinearMath.next(state.w,state.b,state.eta),fromStep:state.step};practice.expected={w:Number(fmt(practice.before.w,4))-practice.eta*Number(fmt(practice.before.dw,4)),b:Number(fmt(practice.before.b,4))-practice.eta*Number(fmt(practice.before.db,4))};$('practiceQuestion').textContent='题目已固定在第 '+state.step+' 步：w = '+fmt(practice.before.w,4)+'，b = '+fmt(practice.before.b,4)+'，η = '+fmt(practice.eta,3)+'；∂L/∂w = '+fmt(practice.before.dw,4)+'，∂L/∂b = '+fmt(practice.before.db,4)+'。计算更新后的 w′、b′（按题面数值计算，保留 3 位小数即可）。';$('answerW').value='';$('answerB').value='';$('practiceResult').textContent='';$('practiceResult').className='practice-result';}
+  function checkAnswer(){if(!practice)makePractice();const a=$('answerW').value,b=$('answerB').value;if(a.trim()===''||b.trim()===''){$('practiceResult').textContent='先填写两个参数的答案。';$('practiceResult').className='practice-result incorrect';return;}
+    const goodW=Math.abs(Number(a)-practice.expected.w)<=.00051,goodB=Math.abs(Number(b)-practice.expected.b)<=.00051;
+    $('practiceResult').textContent=goodW&&goodB?'算对了。两个参数分别减去「学习率 × 对应梯度」，并同时更新。':(goodW?'w′ 已正确；请再检查 b′。':goodB?'b′ 已正确；请再检查 w′。':'再检查一下：新参数 = 旧参数 − 学习率 × 梯度。负梯度乘以减号后会变成加法。');$('practiceResult').className='practice-result '+(goodW&&goodB?'correct':'incorrect');
+  }
+  $('playButton').addEventListener('click',play);$('stepButton').addEventListener('click',step);$('resetButton').addEventListener('click',reset);
+  $('etaRange').addEventListener('input',e=>setEta(Number(e.target.value)));$('etaNumber').addEventListener('change',e=>setEta(e.target.value.trim()===''?NaN:Number(e.target.value)));
+  $('etaNumber').addEventListener('focus',()=>{if(state.running||state.animating){cancelMotion();state.reason='paused';state.mode='preview';state.message='已暂停在最近完成的一步。输入学习率后，按回车或点击其他位置生效。';render();}});
+  $('etaNumber').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.target.blur();}});
+  document.querySelectorAll('[data-eta]').forEach(el=>el.addEventListener('click',()=>setEta(Number(el.dataset.eta))));
+  $('showResiduals').addEventListener('change',()=>{if(!state.animating)renderView();});
+  $('previewMode').addEventListener('click',()=>{state.mode='preview';renderCalculation();});$('lastMode').addEventListener('click',()=>{if(state.last){state.mode='last';renderCalculation();}});
+  $('fitChart').addEventListener('click',e=>{const t=e.target.closest('[data-sample]');if(t)selectSample(Number(t.dataset.sample));});
+  $('fitChart').addEventListener('keydown',e=>{const t=e.target.closest('[data-sample]');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();selectSample(Number(t.dataset.sample));const replacement=$('fitChart').querySelector('[data-sample="'+t.dataset.sample+'"]');if(replacement)replacement.focus();}});
+  $('sampleRows').addEventListener('click',e=>{const t=e.target.closest('[data-sample]');if(t){selectSample(Number(t.dataset.sample));const replacement=$('sampleRows').querySelector('[data-sample="'+t.dataset.sample+'"]');if(replacement)replacement.focus();}});
+  $('practice').addEventListener('toggle',()=>{if($('practice').open)makePractice();});$('refreshPractice').addEventListener('click',makePractice);$('checkAnswer').addEventListener('click',checkAnswer);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.running)stop();});
+  render();
+})();
+</script>
+</body>
+</html>

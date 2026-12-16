@@ -1,0 +1,75 @@
+{
+  "provenance": {
+    "model": "Qwen/Qwen2.5-0.5B",
+    "revision": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+    "retrieved": "2026-10-29",
+    "license": "Apache-2.0",
+    "config_source": "https://huggingface.co/Qwen/Qwen2.5-0.5B/raw/060db6499f32faf8b98477b0a26969ef7d8b9987/config.json",
+    "revision_source": "https://huggingface.co/Qwen/Qwen2.5-0.5B/commit/060db6499f32faf8b98477b0a26969ef7d8b9987",
+    "implementation_source": "https://github.com/huggingface/transformers/blob/v4.40.1/src/transformers/models/qwen2/modeling_qwen2.py",
+    "local_config_sha256": "3412509794538be2d5dcb1226e295946e862883edf69a6c88aa9b130ca14d32f",
+    "snapshot_note": "All fields transcribed from the pinned raw config; local formatting normalized. SHA256 identifies this local snapshot, not downloaded weights.",
+    "implementation_contract": {
+      "qkv_bias": true,
+      "output_projection_bias": false,
+      "ffn_bias": false,
+      "ffn": "silu(gate)*up then down",
+      "rms_norm_parameters": "scale only",
+      "learned_position_parameters": 0,
+      "head_bias": false
+    },
+    "not_downloaded": [
+      "model weights",
+      "tokenizer files"
+    ],
+    "framework_validation": "Custom PyTorch meta layout from documented structure; not transformers AutoModel and not pretrained inference"
+  },
+  "derived": {
+    "per_layer": {
+      "q_weight": 802816,
+      "q_bias": 896,
+      "k_weight": 114688,
+      "k_bias": 128,
+      "v_weight": 114688,
+      "v_bias": 128,
+      "o_weight": 802816,
+      "gate_weight": 4358144,
+      "up_weight": 4358144,
+      "down_weight": 4358144,
+      "input_rms_scale": 896,
+      "post_attention_rms_scale": 896
+    },
+    "layer_total": 14912384,
+    "embedding": 136134656,
+    "final_norm": 896,
+    "extra_head": 0,
+    "unique_parameters": 494032768,
+    "q_shape": [
+      1,
+      14,
+      128,
+      64
+    ],
+    "kv_shape": [
+      1,
+      2,
+      128,
+      64
+    ],
+    "score_shape": [
+      1,
+      14,
+      128,
+      128
+    ],
+    "logits_shape": [
+      1,
+      128,
+      151936
+    ],
+    "kv_cache_bytes": 1572864,
+    "weight_payload_bytes": 988065536,
+    "assumptions": "QKV biases only; O/FFN/head no bias; RMSNorm scale only; RoPE has no learned parameters; BF16 payload is 2 bytes, not measured memory"
+  },
+  "verification": "formula only; no framework/weights loaded"
+}

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D.P2 MoE论文精读 · Learning Lab</title><meta name="description" content="从2017稀疏MoE的noisy top-k、路由梯度与两项均衡损失，到Switch、Mixtral、DeepSeekMoE和专家通信。"><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/moe-paper.css"></head>
+<body data-chapter="D.P2"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside id="lessonNav" class="lesson-nav" aria-label="章节导航"></aside><main id="main-content" class="lesson-main">
+<header class="lesson-hero"><p class="eyebrow">D.P2 · 穿插论文精读</p><h1>MoE：参数可以很多，<br>每次只用其中一部分</h1><p class="lede">从2017年的稀疏门控论文出发，沿着“选择谁、怎样学、怎样保持负载、怎样送到设备”读懂后续演进。</p><div class="objectives"><span>推导 noisy top-k</span><span>区分两种 top-1 梯度</span><span>复算均衡损失反例</span><span>连接模型与通信账本</span></div></header>
+
+<section class="article-section" id="problem"><h2>01 · 论文解决的问题：容量增长，计算也必须同比增长吗？</h2>
+<p>先修：<a href="moe-routing.html">D.16 MoE路由与容量</a>、<a href="softmax-classification.html">A.05 Softmax</a>；梯度推导回补<a href="backpropagation.html">B.02</a>。基础阅读先完成本页01–03和05；04的条件概率推导可在<a href="probability-bayes.html">M.06 概率</a>后回访。随后去<a href="moe-systems.html">I.04</a>追踪同一条专家请求如何跨设备。</p>
+<p>Dense FFN让每个token使用同一组参数。稀疏MoE保留N个专家，只执行路由选中的k个，通常k远小于N。它把<strong>可存储的模型容量</strong>和<strong>每个token执行的专家计算</strong>部分解耦；路由、共享层、权重存放与通信仍需付出成本。</p>
+<p>本页主读Shazeer等人的2017年稀疏门控论文。MoE思想早于这篇论文；它的重要推进是把可训练的稀疏选择、专家利用率和大规模运行问题放进同一个方案。原文主要在堆叠LSTM之间使用MoE，研究语言建模和翻译，不能倒写成最早的Transformer MoE。我们用今天熟悉的FFN子层理解其接口，年代与实际结构分开。</p>
+<div class="mp-contract"><strong>本页计算范围：</strong>浏览器实时计算原创标量例、解析梯度和四组负载反例；没有训练、模型下载、真实LLM调用或性能测试。噪声面板使用明确给定的扰动，未进行高斯抽样。D.16已有CPU小路由训练，I.04已有张量打包与合并记录；本页回链这些实操，保留原结果。</div></section>
+
+<section class="article-section" id="routing"><h2>02 · 从 noisy logits 到稀疏门值</h2>
+<p>单个token表示为行向量x∈ℝᵈ，专家Eᵢ把d维映射回d维；Wg、Wnoise均为[d,N]。先给每位专家一个干净分数，再加入尺度可学习的噪声。KeepTopK只留下最大的k项，其余置为负无穷，之后做softmax。</p>
+<div class="formula" tabindex="0">zᵢ=(xWg)ᵢ；σᵢ=softplus((xWnoise)ᵢ)；Hᵢ=zᵢ+εᵢσᵢ，εᵢ∼N(0,1)。<br>G=softmax(KeepTopK(H,k))；y=Σᵢ GᵢEᵢ(x)。<br>若S为入选集合：Gᵢ=exp(Hᵢ)/Σⱼ∈S exp(Hⱼ)，i∈S；否则为0。</div>
+<figure class="mp-figure" tabindex="0"><svg viewBox="0 0 820 240" role="img" aria-label="分数加噪声后选top-k，仅运行选中专家，再按稀疏门值合并"><title>稀疏选择与可微门值是两步</title><defs><marker id="mp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#527a8f"/></marker></defs><g fill="#eff7fa" stroke="#7b9bab"><rect x="15" y="45" width="130" height="100" rx="9"/><rect x="175" y="45" width="180" height="100" rx="9"/><rect x="385" y="45" width="180" height="100" rx="9"/><rect x="595" y="45" width="210" height="100" rx="9"/></g><g fill="#244b62" text-anchor="middle" font-size="17"><text x="80" y="80">x [d]</text><text x="80" y="113">Wg / Wnoise</text><text x="265" y="80">H=z+εσ [N]</text><text x="265" y="113">选择分数</text><text x="475" y="80">top-k → softmax</text><text x="475" y="113">稀疏门值 G [N]</text><text x="700" y="80">仅计算选中的 Eᵢ(x)</text><text x="700" y="113">带权合并 y [d]</text></g><g stroke="#527a8f" stroke-width="2" marker-end="url(#mp-arrow)"><path d="M80 45V12H700V43" fill="none"/><path d="M145 95H173"/><path d="M355 95H383"/><path d="M565 95H593"/></g><text x="400" y="35" text-anchor="middle" fill="#244b62" font-size="14">同一 x 直接供给专家；门值另用于选择与合并</text><text x="20" y="188" fill="#244b62" font-size="17">前向：硬选择决定执行哪些专家；固定选择区域内，门值仍可随分数改变。</text><text x="20" y="218" fill="#244b62" font-size="17">本页不对离散选择索引求普通导数；越过路由边界时需重新判断支持集。</text></svg><figcaption>原创机制图，对应原论文§2.1。噪声加在logits上；它不是在合并后的输出上加噪声。</figcaption></figure>
+<p>噪声让某些尚未被偏好的专家也有机会收到输入，并为后面的平滑负载估计提供概率模型。它不保证专家自动形成“数学、写作、代码”这些语义分工，也不是“给路由加随机数就解决训练”。图中的硬选择、选中门值及辅助损失分别承担不同作用。</p></section>
+
+<section class="article-section" id="gradient"><h2>03 · top-1为什么有时没有门控梯度，有时却有？</h2>
+<p>固定当前入选集合，记专家标量输出为eᵢ。在选中集合内归一化时，∂y/∂Hⱼ=Gⱼ(eⱼ−y)，未入选项为0。若k=1，G恒为1且y=eᵢ，所以这一条<strong>主任务经门值到路由分数</strong>的梯度为0；专家本身仍可能获得梯度，其他辅助项也可能训练路由器。</p>
+<p>Switch（2021预印本，2022 JMLR正式版）使用另一种门值：先对全部专家做p=softmax(z)，选择i*=argmax p，再令y=pᵢ*eᵢ*。它保留选中项的原概率，不把它重新归一成1。此时∂y/∂zⱼ=pⱼ(1[j=i*]eⱼ−y)，未选中的logit也可通过softmax分母获得梯度；未选中专家的权重则没有本token经该专家前向产生的主任务梯度。</p>
+<p><strong>先猜再算：</strong>z=[ln3,ln2,0]，全概率p=[1/2,1/3,1/6]，e=[2,−1,4]，目标0、L=y²/2。top-1重归一得到y=2、L=2、路由梯度全0；保留原概率得到y=1、L=.5、∂L/∂z=[.5,−1/3,−1/6]。top-2重归一时G=[.6,.4,0]，y=.8，梯度为[.576,−.576,0]。这些差别来自公式，不是训练出来的成绩。</p>
+<div class="lab mp-lab"><div class="lab-head"><h3>同一组专家，只换门值约定</h3><p>实时标量计算；梯度针对当前支持集，未计辅助项。固定扰动ε=[0,1,−1]、统一尺度s，仅用于观察H=z+sε。</p></div>
+<div class="mp-controls"><label for="mpK">每token专家数<select id="mpK"><option value="1">top-1</option><option value="2">top-2</option></select></label><label for="mpGate">门值约定<select id="mpGate"><option value="normalized">选中集合内归一化</option><option value="probability">保留全softmax原概率</option></select></label><label for="mpNoise">固定扰动尺度s<select id="mpNoise"><option value="0">0</option><option value="0.5">0.5</option><option value="1">1</option></select></label><label for="mpOffset">E0分数偏移<select id="mpOffset"><option value="-1">−1</option><option value="0" selected>0</option><option value="1">1</option></select></label></div>
+<figure class="mp-figure mp-diagram" tabindex="0" aria-label="核对分数、门值与贡献的路径图，可横向滚动"><svg id="mpRouteDiagram" viewBox="0 0 780 515" role="img" aria-label="核对分数、门值与贡献的路径图"></svg><figcaption>实线传递输入和专家输出，输出线宽随门值改变；虚线传递索引和门值。专家下方显示对应的<strong>路由 logit 梯度</strong>，不是专家参数梯度：未选中不总等于其 logit 梯度为零。专家输出固定，用来隔离门控机制。</figcaption></figure><details><summary>核对分数、门值与贡献</summary><div class="table-scroll" tabindex="0" aria-label="各专家分数、门值和贡献"><table class="mp-table"><thead><tr><th>专家</th><th>z</th><th>H</th><th>全概率p</th><th>入选</th><th>门值</th><th>专家输出</th><th>贡献</th></tr></thead><tbody id="mpRouteTable"></tbody></table></div></details><div id="mpRouteSummary" class="mp-summary" aria-live="polite"></div><pre id="mpGradient" class="mp-gradient" tabindex="0"></pre><p>“保留原概率”只有top-1且不加本页扰动时对应这里的Switch门控公式；top-2为教学对照。固定扰动模式没有实现2017论文的可训练Wnoise或负载训练。</p></div>
+<details><summary>梯度进阶：为什么不能对top-k索引直接求普通导数？</summary><p>分数严格分开时，小扰动不改变集合，才能使用上面的局部表达式。遇到第k与第k+1项交换时，执行路径变化，不能跨边界把中心差分当作同一光滑函数的导数。演示并列按专家编号升序，这是可重复的实现约定，不是原论文给出的语义分工。若选择保持不变，归一化top-1的门值一直是1；仅改变这个分数无法沿门值路径改进主任务损失。</p></details></section>
+
+<section class="article-section" id="original-balance"><h2>04 · 原论文为什么分开 importance 和 load？</h2>
+<p>专家拿到的<strong>门值总量</strong>，与它收到的<strong>请求数量</strong>不同。原论文§4定义Iᵢ=ΣₓGᵢ(x)，再用Limportance=wI·CV²(I)抑制重要性失衡。这里CV²(v)=总体方差(v)/均值(v)²；均值为0时不定义。它比较各专家的相对分散程度，没有准确率单位。</p>
+<p>原创反例：四个token的稀疏门值依次为[1/3,2/3,0]、[1/3,2/3,0]、[1/3,0,2/3]、[1/3,0,2/3]。三个专家的I都为4/3，CV²(I)=0；实际请求数却为[4,2,2]，硬负载CV²=1/8。E0每次贡献小一些但每次都忙，门值总量均衡不能解决设备热点。</p>
+<p>硬计数不随分数平滑变化。Appendix A因此利用高斯噪声，构造可微的入选概率估计，再对估计负载使用另一项CV²惩罚。它不是把整数计数直接送进反向传播，也不是Switch后来的f·P公式。</p>
+<details><summary>进阶推导：条件入选概率与两个不同的“负载”</summary>
+<div class="formula" tabindex="0">τᵢ=其余N−1个含噪分数中的第k大项（本式要求k&lt;N、σᵢ&gt;0）。<br>qᵢ(x)=Pr[zᵢ+εᵢσᵢ&gt;τᵢ]=Φ((zᵢ−τᵢ)/σᵢ)。<br>估计负载 L̂ᵢ=Σₓqᵢ(x)；Lload=wL·CV²(L̂)。</div>
+<p>Φ是标准正态分布的累积分布函数。计算qᵢ时固定其他专家已经抽到的噪声，只重新考虑第i个噪声的分布。这是条件概率估计，不是本次实际执行的0/1指示。</p>
+<p>独立例子：z=[2,1,0]、σ=[1,1,1]、给定ε=[−2,0,2]，于是H=[0,1,2]，top-2实际选E1/E2。分别排除自身后的阈值为[1,0,0]，因此q=[Φ(1),Φ(1),Φ(0)]≈[.841345,.841345,.5]，和约2.182689，不是2。硬 top-k 在每次采样中都恰好选 k 个专家。计算每个 qᵢ 时固定的是各自其余专家的噪声，因此同一次算出的 qᵢ 之和可以偏离 k。对所有噪声取期望后，Σᵢ E[qᵢ] 等于各专家入选指示量之和的期望，也就等于 k。</p>
+</details><p>读实验时同时看任务损失、重要性、实际负载、容量拒绝以及专家得到多少训练输入。两个正则项提供优化方向，不能单靠其中一个下降就宣布路由正确或专家已经专业化。</p></section>
+
+<section class="article-section" id="switch-balance"><h2>05 · Switch简化了什么，辅助loss又不能证明什么？</h2>
+<p>Switch每个token选一位专家，减少分派分支；论文§2.2使用容量因子控制专家接纳量，超量请求跳过专家分支，经残差继续。D.16的top-2容量乘k和FIFO排队是声明过的教学扩展。这里先在容量截断前计数，令T为本批token数、N为专家数：</p>
+<div class="formula" tabindex="0">fᵢ=(1/T)Σₜ1[argmax pₜ=i]；Pᵢ=(1/T)Σₜpₜᵢ。<br>Laux=αNΣᵢfᵢPᵢ。f是硬选择占比，P是全专家softmax的平均概率。<br>当fᵢ=Pᵢ=1/N时，Laux/α=1；它不是“均衡已达标”的证书。</div>
+<p>辅助项的梯度经过P，普通反向传播不穿过argmax形成的f。所有token都给两位专家[.5,.5]时，若并列都选E0，f=[1,0]、P=[.5,.5]，仍得到1。更强的无并列反例是三行[.51,.49]和一行[.01,.99]：f=[.75,.25]、P=[.385,.615]，Laux/α=.885，低于均匀情形的1。因此“均匀时为1”不能推成所有合法batch的全局下界；这项限制来自本页独立代数反例。</p>
+<div class="lab mp-lab"><div class="lab-head"><h3>相同的辅助标量，可能对应不同的硬负载</h3><p>四token、两专家、top-1；本面板显示Laux/α，不预设α或进行训练。</p></div><label for="mpBalanceCase">概率与选择场景<select id="mpBalanceCase"><option value="balanced">交替选择：硬负载均衡</option><option value="tied">全是并列：全部落到E0</option><option value="collapsed">明显热点：全部落到E0</option><option value="below-uniform">无并列反例：标量低于1</option></select></label>
+<figure class="mp-figure mp-diagram" tabindex="0" aria-label="核对四个 token 的概率的路径图，可横向滚动"><svg id="mpBalanceDiagram" viewBox="0 0 780 350" role="img" aria-label="核对四个 token 的概率的路径图"></svg><figcaption>箭头显示 top-1 硬选路；右侧分别画硬分配比例 f 与平均软概率 P。先选“并列”观察：概率均匀，硬请求却可能全部挤向同一专家。</figcaption></figure><details><summary>核对四个 token 的概率</summary><div class="table-scroll" tabindex="0" aria-label="逐token概率与硬选择"><table class="mp-table mp-balance-table"><thead><tr><th>token</th><th>p(E0)</th><th>p(E1)</th><th>选中专家</th></tr></thead><tbody id="mpBalanceTable"></tbody></table></div></details><div id="mpBalanceSummary" class="mp-summary" aria-live="polite"></div><button id="mpReset" type="button" class="btn">恢复两组交互默认值</button></div>
+<p>这里的全概率总量Σp和2017论文的稀疏importance ΣG不是同一个量。增大α会改变辅助目标与任务目标的权衡；专家平均忙碌也不意味着每个专家处理的任务同样困难、输出同样准确。</p></section>
+
+<section class="article-section" id="systems"><h2>06 · 论文里的效率，必须经过设备账本才能落地</h2>
+<p>设共享参数为S、每位专家参数为Pe、路由参数为R。只看这一层且无共享专家时，总参数为S+R+NPe，每token拟触及S+R+kPe。它们是参数槽数，不是FLOPs或设备驻留字节；整批token可以覆盖全部N位专家。细粒度专家、共享专家、复制与分片会继续改变这些账目。</p>
+<p>2017论文§3指出一个实际矛盾：专家越多，每位拿到的微批可能越小，矩阵运算利用率会下降；输入还要发送到专家所在设备。增加总参数、减少激活分支、改善吞吐是三个需要分别验证的陈述。<a href="scaling-compute-budget.html#moe-budget">E.03</a>解释为什么不能把MoE总参数机械代入Dense的6ND；<a href="moe-systems.html#training-bridge">I.04</a>补前向派发与反向回传；<a href="hybrid-parallelism.html#moe-groups">I.09</a>区分专家分片与专家副本同步。</p>
+<p>读一张MoE结果表至少核对：是固定激活计算还是固定总参数，训练数据/步数是否一致，质量指标是什么，是否计入通信和容量丢弃，专家批大小与设备拓扑如何。页面上相同的门值不能证明集群更快，CPU小例也不能复现论文的硬件性能结论。</p></section>
+
+<section class="article-section" id="evolution"><h2>07 · 沿着设计问题读后续演进</h2>
+<div class="table-scroll" tabindex="0" aria-label="MoE论文演进及各自的变化"><table class="mp-table mp-reading-table"><thead><tr><th>论文与时间</th><th>这一站关注什么</th><th>阅读时保留的差别</th></tr></thead><tbody>
+<tr><td>稀疏门控MoE，2017</td><td>noisy top-k、importance和可微负载估计</td><td>支持集内归一化；原实验主要结合LSTM，MoE思想并非始于此文。</td></tr>
+<tr><td>Switch，2021 / 2022</td><td>top-1、容量及简化的负载辅助项</td><td>选中原softmax概率保留；不等于把2017门函数的k改成1。</td></tr>
+<tr><td>Mixtral，2024</td><td>Decoder中每层8个FFN专家选2个</td><td>共享其他模块，并非8个完整独立语言模型；采用稀疏集合内softmax。</td></tr>
+<tr><td>DeepSeekMoE，2024</td><td>更细粒度的专家与始终参与的共享专家</td><td>减少单专家宽度后增加组合空间；共享分支也要计入激活预算，仍有均衡辅助项。</td></tr>
+<tr><td>DeepSeek-V3，2024报告 / 2025 v2</td><td>动态选择偏置、细粒度/共享专家、节点与通信约束</td><td>主要负载策略不依赖辅助loss，但仍保留很小的序列级均衡项，不能写成“完全没有辅助损失”。</td></tr>
+</tbody></table></div>
+<p>V3的一个有用区别是<strong>选择分数和输出门值分开</strong>：sigmoid亲和度s加动态偏置b用于选专家，输出权重仍由选中的原s归一化。若s=[.8,.6,.3]、b=[−.4,0,.2]，top-2按[.4,.6,.5]选E1/E2，输出门值为[2/3,1/3]，不是按[.6,.5]归一化。这个小例只说明偏置作用位置，未实现节点约束或完整V3。</p>
+<p><a href="architecture-evolution.html#moe-axis">I.03</a>把MoE与GQA、MLA、状态空间并排定位：MoE主要改变FFN的条件计算，后几者主要改变读取和保存历史的方式。它们可以组合；单个名称无法概括整台模型，更不能仅凭“激活参数较少”给模型质量排序。</p></section>
+
+<section class="article-section" id="practice"><h2>08 · 独立练习：把论文、数值与边界连起来</h2>
+<form class="numeric-exercise quiz" id="mp-q-gate" data-answer="0.8"><label for="mp-a-gate">默认z、e下，top-2在选中集合内归一化，标量输出y是多少？</label><input id="mp-a-gate" type="text" inputmode="decimal"><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>推导</summary><p>3/(3+2)×2+2/(3+2)×(−1)=.8；未选中E2的输出4不参与。</p></details></form>
+<form class="numeric-exercise quiz" id="mp-q-balance" data-answer="0.885"><label for="mp-a-balance">三行[.51,.49]加一行[.01,.99]，Laux/α是多少？</label><input id="mp-a-balance" type="text" inputmode="decimal"><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>推导</summary><p>2×(.75×.385+.25×.615)=.885；硬负载仍为3比1。</p></details></form>
+<form class="numeric-exercise quiz" id="mp-q-cv" data-answer="0.125"><label for="mp-a-cv">04节请求数[4,2,2]的总体CV²是多少？</label><input id="mp-a-cv" type="text" inputmode="decimal"><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>推导</summary><p>均值8/3，总体方差8/9，CV²=(8/9)/(64/9)=1/8。</p></details></form>
+<form class="choice-exercise quiz" id="mp-q-gradient" data-answer="b"><h3>“top-1的router没有梯度”该怎样判断？</h3><label><input type="radio" name="mp-q-gradient" value="a">任何top-1模型都不能训练router。</label><label><input type="radio" name="mp-q-gradient" value="b">先看门值定义与梯度路径；支持集重归一化的主任务门控路径为零，不适用于Switch原概率门或其他辅助项。</label><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output></form>
+<form class="choice-exercise quiz" id="mp-q-cost" data-answer="b"><h3>一个MoE激活参数较少，可以直接推出什么？</h3><label><input type="radio" name="mp-q-cost" value="a">所有设备的驻留内存、训练时间和延迟同比下降。</label><label><input type="radio" name="mp-q-cost" value="b">在声明口径下每token触及的参数较少；总存储、通信、微批利用率和最终质量需另算或实测。</label><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output></form>
+<details><summary>迁移作业与完成标准</summary><p>将03节目标改为1，固定默认输入：先手算Switch路径的任务梯度为0，再解释“存在梯度路径”为什么不等于“每个样本梯度都非零”。将04节门值反例画成四token到三专家的图，分别标门值总量与请求数；最后选I.04同一路由的一种设备放置，说明哪部分是公式、哪部分是CPU记录、哪部分是未测的网络假设。按计算、口径、证据边界分别判卷，不按某个loss越小越好判完成。</p></details>
+<p>可复算代码：<a href="assets/moe-paper-core.js">本页计算核</a>。已有真实训练与设备流转入口为<a href="moe-routing.html#if-foundation">D.16 CPU路由训练</a>、<a href="labs/inference_foundations/README.md">实操说明</a>、<a href="labs/architecture_variants/README.md">I.04打包/合并实操</a>。无需为阅读新论文重跑旧实验。</p></section>
+
+<section class="article-section" id="sources"><h2>原论文阅读顺序与来源</h2><ol class="source-list">
+<li><a href="https://arxiv.org/html/1701.06538v1">Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer（2017，v1）</a>：先读§2.1式1–5，再读§4与Appendix A式6–11；§3对应微批与网络问题，§5的任务/模型/算力条件另列。正文图解、反例和练习为原创推导，不复用论文性能成绩。</li>
+<li><a href="https://jmlr.org/papers/v23/21-0998.html">Switch Transformers（JMLR，2022）</a>：对照§2.1门值、§2.2容量与辅助项；原预印本发表于2021年。</li>
+<li><a href="https://arxiv.org/html/2401.04088v1">Mixtral of Experts（2024，v1）</a>：§2.1看FFN专家与top-2；不要把8×7B按八套完整模型相加。</li>
+<li><a href="https://arxiv.org/html/2401.06066v1">DeepSeekMoE（2024，v1）</a>：§3看细粒度、共享专家及当时的辅助损失；与V3门值细节分别读。</li>
+<li><a href="https://arxiv.org/html/2412.19437v2">DeepSeek-V3 Technical Report（v2，2025）</a>：§2.1.2区分选择偏置、输出权重、序列辅助项与节点限制；§3的系统实现不能由本页算术验证。</li>
+</ol></section>
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 公式、可运行算术、模型训练与真实读者理解分别验收。</footer></main></div><script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/moe-paper-core.js"></script><script src="assets/moe-paper-ui.js"></script></body></html>

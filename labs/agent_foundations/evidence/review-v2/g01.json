@@ -1,0 +1,183 @@
+{
+  "schema": "agent-foundations-report/v2",
+  "external_model_calls": 0,
+  "unit": "G.01",
+  "controller": "regex parser + deterministic pricing; no LLM",
+  "rows": [
+    {
+      "id": "two",
+      "text": "请报价 QH01 2 本，只算书款。",
+      "parsed": {
+        "book_id": "QH01",
+        "quantity": 2
+      },
+      "field_parse_correct": true,
+      "candidate": {
+        "book_id": "QH01",
+        "quantity": 2,
+        "total_fen": 7800,
+        "status": "quoted"
+      },
+      "syntax": true,
+      "schema": true,
+      "task": true
+    },
+    {
+      "id": "three",
+      "text": "请报价 QH02 3 本，只算书款。",
+      "parsed": {
+        "book_id": "QH02",
+        "quantity": 3
+      },
+      "field_parse_correct": true,
+      "candidate": {
+        "book_id": "QH02",
+        "quantity": 3,
+        "total_fen": 13800,
+        "status": "quoted"
+      },
+      "syntax": true,
+      "schema": true,
+      "task": true
+    },
+    {
+      "id": "one",
+      "text": "请报价 QH01 1 本，只算书款。",
+      "parsed": {
+        "book_id": "QH01",
+        "quantity": 1
+      },
+      "field_parse_correct": true,
+      "candidate": {
+        "book_id": "QH01",
+        "quantity": 1,
+        "total_fen": 3900,
+        "status": "quoted"
+      },
+      "syntax": true,
+      "schema": true,
+      "task": true
+    },
+    {
+      "id": "price",
+      "text": "请报价 QH03 2 本，只算书款。",
+      "parsed": {
+        "book_id": "QH03",
+        "quantity": 2
+      },
+      "field_parse_correct": true,
+      "candidate": {
+        "book_id": "QH03",
+        "quantity": 2,
+        "total_fen": null,
+        "status": "need_info"
+      },
+      "syntax": true,
+      "schema": true,
+      "task": true
+    },
+    {
+      "id": "unknown",
+      "text": "请报价 QH99 1 本，只算书款。",
+      "parsed": {
+        "book_id": "QH99",
+        "quantity": 1
+      },
+      "field_parse_correct": true,
+      "candidate": {
+        "book_id": "QH99",
+        "quantity": 1,
+        "total_fen": null,
+        "status": "need_info"
+      },
+      "syntax": true,
+      "schema": true,
+      "task": true
+    },
+    {
+      "id": "quantity",
+      "text": "请报价 QH02，尚未决定买几本。",
+      "parsed": {
+        "book_id": "QH02",
+        "quantity": null
+      },
+      "field_parse_correct": true,
+      "candidate": {
+        "book_id": "QH02",
+        "quantity": null,
+        "total_fen": null,
+        "status": "need_info"
+      },
+      "syntax": true,
+      "schema": true,
+      "task": true
+    }
+  ],
+  "summary": {
+    "n": 6,
+    "field_parse": 6,
+    "syntax": 6,
+    "schema": 6,
+    "task": 6
+  },
+  "transfer_separate_denominator": {
+    "n": 3,
+    "passed": 1,
+    "rows": [
+      {
+        "text": "请报价 QH02 三本。",
+        "parsed": {
+          "book_id": "QH02",
+          "quantity": null
+        },
+        "expected_fields": {
+          "book_id": "QH02",
+          "quantity": 3
+        },
+        "passed": false
+      },
+      {
+        "text": "请报价 QH02 3 册。",
+        "parsed": {
+          "book_id": "QH02",
+          "quantity": null
+        },
+        "expected_fields": {
+          "book_id": "QH02",
+          "quantity": 3
+        },
+        "passed": false
+      },
+      {
+        "text": "请报价 QH02 3本。",
+        "parsed": {
+          "book_id": "QH02",
+          "quantity": 3
+        },
+        "expected_fields": {
+          "book_id": "QH02",
+          "quantity": 3
+        },
+        "passed": true
+      }
+    ]
+  },
+  "fault_layers": {
+    "syntax": {
+      "syntax": false,
+      "schema": null,
+      "task": null
+    },
+    "schema": {
+      "syntax": true,
+      "schema": false,
+      "task": null
+    },
+    "task": {
+      "syntax": true,
+      "schema": true,
+      "task": false
+    }
+  },
+  "external_actions_executed": 0
+}

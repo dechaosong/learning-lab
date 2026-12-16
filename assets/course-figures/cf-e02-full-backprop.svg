@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 510" role="img" aria-labelledby="title desc">
+<title id="title">全参数训练：沿前向依赖，把损失梯度送回每个参数块</title><desc id="desc">本页单层Pre-Norm模型中，Embedding加固定位置编码，经两个带残差的子层、最终LayerNorm和输出头得到CE损失；所有可训练模块均接收反向梯度。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;fill:#243f55}path,line,rect,circle{vector-effect:non-scaling-stroke}</style>
+<rect width="940" height="510" fill="white"/>
+<text x="28" y="35" font-size="23" text-anchor="start">全参数训练：沿前向依赖，把损失梯度送回每个参数块</text>
+<text x="30" y="78" font-size="18" text-anchor="start">对应本页 212 参数小模型；蓝色为前向，橙色为反向梯度，灰线为残差。</text>
+<rect x="20" y="150" width="122" height="80" rx="9" fill="#edf4fc" stroke="#31689b" stroke-width="1.5"/><text x="81.0" y="184.0" font-size="14" text-anchor="middle">Embedding</text><text x="81.0" y="208.0" font-size="14" text-anchor="middle">+ 固定位置编码</text>
+<path d="M142 190H174" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="176" y="150" width="164" height="80" rx="9" fill="#edf4fc" stroke="#31689b" stroke-width="1.5"/><text x="258.0" y="184.0" font-size="15" text-anchor="middle">LN₁ → Attention</text><text x="258.0" y="208.0" font-size="15" text-anchor="middle">Norm / QKV / Wᴼ</text>
+<path d="M158 190V112H376V175" fill="none" stroke="#73879a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M340 190H361" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<circle cx="376" cy="190" r="13" fill="white" stroke="#31689b" stroke-width="2"/><text x="376" y="196" font-size="19" text-anchor="middle">+</text>
+<path d="M389 190H420" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="422" y="150" width="168" height="80" rx="9" fill="#edf4fc" stroke="#31689b" stroke-width="1.5"/><text x="506.0" y="184.0" font-size="15" text-anchor="middle">LN₂ → FFN</text><text x="506.0" y="208.0" font-size="15" text-anchor="middle">Norm / W₁,b₁,W₂,b₂</text>
+<path d="M405 190V112H626V175" fill="none" stroke="#73879a" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M590 190H611" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<circle cx="626" cy="190" r="13" fill="white" stroke="#31689b" stroke-width="2"/><text x="626" y="196" font-size="19" text-anchor="middle">+</text>
+<path d="M639 190H663" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="665" y="150" width="102" height="80" rx="9" fill="#edf4fc" stroke="#31689b" stroke-width="1.5"/><text x="716.0" y="184.0" font-size="15" text-anchor="middle">最终 LN</text><text x="716.0" y="208.0" font-size="15" text-anchor="middle">γ、β</text>
+<path d="M767 190H794" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="796" y="150" width="124" height="80" rx="9" fill="#edf4fc" stroke="#31689b" stroke-width="1.5"/><text x="858.0" y="184.0" font-size="15" text-anchor="middle">LM head</text><text x="858.0" y="208.0" font-size="15" text-anchor="middle">词表 logits</text>
+<path d="M888 230V298" fill="none" stroke="#31689b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="796" y="300" width="124" height="65" rx="9" fill="#fff3e8" stroke="#b76b2c" stroke-width="1.5"/><text x="858.0" y="326.5" font-size="16" text-anchor="middle">有效目标</text><text x="858.0" y="350.5" font-size="16" text-anchor="middle">CE mean</text>
+<path d="M828 300V232" fill="none" stroke="#b76b2c" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M796 335H81V233" fill="none" stroke="#b76b2c" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M258 335V233" fill="none" stroke="#b76b2c" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M506 335V233" fill="none" stroke="#b76b2c" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M716 335V233" fill="none" stroke="#b76b2c" stroke-width="2.5" marker-end="url(#arrow)"/>
+<text x="30" y="385" font-size="17" text-anchor="start">橙色横线概括沿计算图回传的梯度；残差处分流相加，Norm 参数也参与训练。</text>
+<rect x="45" y="410" width="850" height="65" rx="9" fill="#f2f5f7" stroke="#73879a" stroke-width="1.5"/><text x="470.0" y="448.5" font-size="17" text-anchor="middle">求出梯度后，再由优化器更新 θ 与其状态；固定位置编码不在可训练参数中。</text>
+</svg>

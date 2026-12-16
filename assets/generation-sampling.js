@@ -1,0 +1,104 @@
+(function(root){
+'use strict';
+const vocabulary=['猫','狗','睡','跑','。','EOS'],EOS=5;
+const rows={start:[.4,.3,.15,.1,.04,.01],0:[.02,.02,.6,.25,.08,.03],1:[.02,.03,.2,.6,.1,.05],2:[.02,.01,.15,.02,.7,.1],3:[.01,.02,.02,.2,.65,.1],4:[.03,.02,.01,.01,.03,.9],loop:[.05,.05,.8,.05,.04,.01]};
+function normalize(values){
+ if(!Array.isArray(values)||!values.length||values.some(x=>!Number.isFinite(x)||x<0))throw Error('概率权重必须为非负有限数值');
+ const sum=values.reduce((s,x)=>s+x,0);if(!Number.isFinite(sum)||sum<=0)throw Error('至少需要一个正权重');
+ return values.map(x=>x/sum);
+}
+function softmax(logits,temperature=1){
+ if(!Array.isArray(logits)||!logits.length||logits.some(x=>typeof x!=='number'||Number.isNaN(x)||x===Infinity)||!logits.some(Number.isFinite))throw Error('Logits 需要至少一个有限值，且不能包含 NaN 或正无穷');
+ if(!Number.isFinite(temperature)||temperature<=0)throw Error('Softmax 温度必须大于 0；T=0 使用 greedy 分支');
+ const max=Math.max(...logits);return normalize(logits.map(x=>Math.exp((x-max)/temperature)));
+}
+function policy(logits,options={}){
+ const mode=options.mode??'sample',temperature=options.temperature??1,topK=options.topK??0,topP=options.topP??1;
+ if(!['sample','greedy'].includes(mode)||!Number.isFinite(temperature)||temperature<0||!Number.isInteger(topK)||topK<0||!Number.isFinite(topP)||topP<=0||topP>1)throw Error('策略参数无效：T≥0，k 为非负整数，0<p≤1');
+ const base=softmax(logits),order=logits.map((_,i)=>i).sort((a,b)=>logits[b]-logits[a]||a-b),greedy=mode==='greedy'||temperature===0;
+ if(greedy){const final=logits.map((_,i)=>i===order[0]?1:0);return {base,tempered:final.slice(),afterK:final.slice(),final,keptK:[order[0]],keptP:[order[0]],kMass:1,pMass:1,greedy:true,chosen:order[0]};}
+ const tempered=softmax(logits,temperature),rank=order.filter(i=>tempered[i]>0),keptK=topK?rank.slice(0,topK):rank;
+ const kMass=keptK.reduce((s,i)=>s+tempered[i],0),afterK=normalize(tempered.map((p,i)=>keptK.includes(i)?p:0));
+ const keptP=[];let pMass=0;
+ for(const i of keptK){keptP.push(i);pMass+=afterK[i];if(topP<1&&pMass+1e-12>=topP)break;}
+ const final=normalize(afterK.map((p,i)=>keptP.includes(i)?p:0));
+ return {base,tempered,afterK,final,keptK,keptP,kMass,pMass,greedy:false,chosen:null};
+}
+function sample(probabilities,u){
+ if(!Number.isFinite(u)||u<0||u>=1)throw Error('抽样值 u 必须满足 0≤u<1');
+ if(!Array.isArray(probabilities)||!probabilities.length||probabilities.some(p=>!Number.isFinite(p)||p<0)||Math.abs(probabilities.reduce((s,p)=>s+p,0)-1)>1e-10)throw Error('抽样分布必须非负且归一化');
+ let cumulative=0,last=-1;
+ for(let i=0;i<probabilities.length;i++){if(probabilities[i]===0)continue;last=i;cumulative+=probabilities[i];if(u<cumulative)return i;}
+ return last; // Floating-point rounding near 1 stays on the last positive interval.
+}
+function seededRandom(seed){
+ if(!Number.isInteger(seed)||seed<0||seed>4294967295)throw Error('种子必须是 0 至 4294967295 的整数');
+ let state=seed>>>0;return ()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296;};
+}
+function conditional(tokens=[],scenario='normal'){
+ if(!Array.isArray(tokens)||tokens.some(x=>!Number.isInteger(x)||x<0||x>=vocabulary.length)||tokens.includes(EOS))throw Error('前缀 Token 无效，EOS 后不再预测');
+ if(!['normal','loop'].includes(scenario))throw Error('未知教学场景');
+ const probabilities=(scenario==='loop'?rows.loop:rows[tokens.length?tokens[tokens.length-1]:'start']).slice();
+ return {probabilities,logits:probabilities.map(Math.log)};
+}
+function validateRun(options){
+ seededRandom(options.seed);if(!Number.isInteger(options.maxNewTokens)||options.maxNewTokens<1||options.maxNewTokens>12)throw Error('max_new_tokens 必须是 1 至 12 的整数');
+ const c=conditional([],options.scenario);policy(c.logits,options);
+}
+function generate(options){
+ validateRun(options);const next=seededRandom(options.seed),tokens=[],trace=[];let reason='max_new_tokens';
+ for(let n=0;n<options.maxNewTokens;n++){
+  const dist=policy(conditional(tokens,options.scenario).logits,options),u=dist.greedy?null:next(),id=dist.greedy?dist.chosen:sample(dist.final,u);
+  trace.push({prefix:tokens.slice(),id,u,baseProbability:dist.base[id],samplingProbability:dist.final[id]});tokens.push(id);
+  if(id===EOS){reason='EOS';break;}
+ }
+ return {tokens,trace,reason,modelLogProbability:trace.reduce((s,r)=>s+Math.log(r.baseProbability),0),samplingLogProbability:trace.reduce((s,r)=>s+Math.log(r.samplingProbability),0)};
+}
+function beamExample(width=2){
+ if(![1,2].includes(width))throw Error('这个两层例子仅展示 beam width 1 或 2');
+ const first=[{path:['A'],probability:.6},{path:['B'],probability:.4}].slice(0,width);
+ const branches={A:[['X',.5],['Y',.5]],B:[['X',.9],['Y',.1]]};
+ const expanded=first.flatMap(b=>branches[b.path[0]].map(([token,p])=>({path:[...b.path,token],probability:b.probability*p,logProbability:Math.log(b.probability)+Math.log(p)}))).sort((a,b)=>b.probability-a.probability||a.path.join('').localeCompare(b.path.join('')));
+ return {first,expanded,survivors:expanded.slice(0,width)};
+}
+const api={vocabulary,EOS,normalize,softmax,policy,sample,seededRandom,conditional,generate,beamExample};root.GenerationLab=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+if(typeof document==='undefined')return;const $=id=>document.getElementById(id);if(!$('genMode'))return;
+const fmt=x=>Number(x.toFixed(6)).toString(),word=id=>vocabulary[id];let tokens=[],trace=[],reason=null,rng=null,active=null;
+function readOptions(){const seedRaw=$('genSeed').value.trim(),maxRaw=$('genMax').value.trim();return {mode:$('genMode').value,temperature:Number($('genTemperature').value),topK:Number($('genTopK').value),topP:Number($('genTopP').value),seed:/^\d+$/.test(seedRaw)?Number(seedRaw):NaN,maxNewTokens:/^\d+$/.test(maxRaw)?Number(maxRaw):NaN,scenario:$('genScenario').value};}
+function prefixText(ids){return ($('genScenario').value==='loop'?'重复':'看')+(ids.length?' / '+ids.map(word).join(' / '):'');}
+function drawTable(dist){let sum=0;return '<table class="matrix-table"><caption>下一 Token：词表顺序固定为 ID 0–5；抽样区间左闭右开</caption><thead><tr><th>Token</th><th>原始概率</th><th>温度后</th><th>Top-k 后</th><th>最终概率</th><th>u 区间</th></tr></thead><tbody>'+dist.final.map((p,i)=>{const start=sum;sum+=p;return '<tr'+(p===0?' class="removed"':'')+'><th scope="row">'+i+' · '+word(i)+'</th><td>'+fmt(dist.base[i])+'</td><td>'+fmt(dist.tempered[i])+'</td><td>'+fmt(dist.afterK[i])+'</td><td>'+fmt(p)+'</td><td>'+(p?'['+fmt(start)+', '+fmt(sum)+')':'不入选')+'</td></tr>';}).join('')+'</tbody></table>';}
+function render(){
+ $('genTValue').textContent=$('genTemperature').value;$('genPValue').textContent=$('genTopP').value;
+ $('genTokens').innerHTML='<span class="token">提示：'+($('genScenario').value==='loop'?'重复':'看')+'</span>'+tokens.map(id=>'<span class="token'+(id===EOS?' active':'')+'">'+word(id)+'</span>').join('');
+ const disabled=!active||Boolean(reason);['genNext','genRun','genManual'].forEach(id=>{$(id).disabled=disabled;});$('genCompare').disabled=!active;
+ $('genManual').disabled=disabled||(active&&(active.mode==='greedy'||active.temperature===0));
+ $('genTemperature').disabled=$('genMode').value==='greedy';$('genTopK').disabled=$('genMode').value==='greedy'||Number($('genTemperature').value)===0;$('genTopP').disabled=$('genTopK').disabled;
+ if(!active){$('genDistribution').innerHTML='';$('genPolicy').textContent='先修正参数。';$('genStatus').textContent='参数无效，生成未开始。';return;}
+ $('genStatus').textContent=reason?'已停止：'+(reason==='EOS'?'抽到了 EOS（序列结束符）':'达到 max_new_tokens 上限；本轨迹没有自然结束')+'。共生成 '+tokens.length+' 个 Token（含 EOS，不含提示）。':'已生成 '+tokens.length+' / '+active.maxNewTokens+' 个 Token。下一次读取前缀：'+prefixText(tokens)+'。';
+ if(!reason){const d=policy(conditional(tokens,active.scenario).logits,active);$('genDistribution').innerHTML=drawTable(d);$('genPolicy').textContent=d.greedy?'当前为 greedy 分支：不除以 0、不抽随机数；并列最大选较小 Token ID。表中“温度后”起显示这一确定性选择。':'顺序：温度 → top-k → 归一化 → top-p → 归一化。k 阶段保留质量 '+fmt(d.kMass)+'；p 阶段相对 k 后分布保留质量 '+fmt(d.pMass)+'；最终概率和 '+fmt(d.final.reduce((s,x)=>s+x,0))+'。';}
+ else{$('genDistribution').innerHTML='<p class="note">此轨迹已结束，不再计算下一 Token 分布。下面保留逐步抽样记录；点击“按当前参数重开”可重新生成。</p>';$('genPolicy').textContent='停止后不再消费随机数。EOS 与预算上限若同一步触发，本实验优先记录 EOS。';}
+ $('genTrace').innerHTML='<table class="matrix-table"><caption>已发生的选择；概率来自当时的前缀，未使用显示舍入值回算</caption><thead><tr><th>步</th><th>旧前缀</th><th>实际 u / 来源</th><th>选择</th><th>原模型 p</th><th>策略 q</th></tr></thead><tbody>'+trace.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+prefixText(r.prefix)+'</td><td>'+(r.u===null?'— / greedy':r.u.toFixed(9)+' / '+r.source)+'</td><td>'+word(r.id)+'</td><td>'+fmt(r.baseProbability)+'</td><td>'+fmt(r.samplingProbability)+'</td></tr>').join('')+'</tbody></table>';
+ $('genLast').textContent=trace.length?(()=>{const r=trace[trace.length-1];return '刚完成第 '+trace.length+' 步：'+(r.u===null?'取最大值':('u='+r.u.toFixed(9)+' 落在所选 Token 的累计区间'))+'，得到「'+word(r.id)+'」。新 Token 已加入前缀。';})():'还没有抽样。可以用种子随机数逐步生成，也可以手动指定一个 u。';
+ if(trace.length){const lp=trace.reduce((s,r)=>s+Math.log(r.baseProbability),0),lq=trace.reduce((s,r)=>s+Math.log(r.samplingProbability),0);$('genPath').textContent='已生成前缀的原模型概率乘积 = '+Math.exp(lp).toPrecision(6)+'，log P = '+fmt(lp)+'；策略选择概率乘积 = '+Math.exp(lq).toPrecision(6)+'，log Q = '+fmt(lq)+'。'+(trace.some(r=>r.source==='手动')?'含手动指定 u：Q 只是该轨迹在策略分布下的概率，不是手动实验的发生频率。':'这些概率不表示事实正确率。');}else $('genPath').textContent='尚未生成；空续写的概率乘积约定为 1。';
+}
+function restart(message='已按当前参数重开；随机数状态回到种子起点。'){
+ tokens=[];trace=[];reason=null;$('genError').textContent='';$('genRepeats').innerHTML='';
+ try{const o=readOptions();validateRun(o);active=o;rng=seededRandom(o.seed);$('genNotice').textContent=message;}catch(e){active=null;rng=null;$('genError').textContent=e.message;$('genTrace').innerHTML='';$('genLast').textContent='';$('genPath').textContent='';}
+ render();
+}
+function step(manual=false){
+ if(!active||reason)return;
+ try{const d=policy(conditional(tokens,active.scenario).logits,active);let u=null,source='greedy';
+ if(!d.greedy){if(manual){const raw=$('genU').value.trim();if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error('请填写 0≤u<1 的有限十进制数');u=Number(raw);if(!Number.isFinite(u)||u<0||u>=1)throw Error('抽样值 u 必须满足 0≤u<1');source='手动';}else{u=rng();source='种子';}}
+ const id=d.greedy?d.chosen:sample(d.final,u);trace.push({prefix:tokens.slice(),id,u,source,baseProbability:d.base[id],samplingProbability:d.final[id]});tokens.push(id);reason=id===EOS?'EOS':tokens.length>=active.maxNewTokens?'max_new_tokens':null;$('genError').textContent='';render();
+ }catch(e){$('genError').textContent=e.message;}
+}
+function parametersChanged(){restart('参数已改变，旧轨迹已清空；现在从同一提示和新参数重新开始。');}
+['genSeed','genMax','genTemperature','genTopP'].forEach(id=>$(id).addEventListener('input',parametersChanged));
+['genMode','genTopK','genScenario'].forEach(id=>$(id).addEventListener('change',parametersChanged));
+ $('genNext').addEventListener('click',()=>step());$('genManual').addEventListener('click',()=>step(true));$('genRun').addEventListener('click',()=>{while(active&&!reason)step();});$('genRestart').addEventListener('click',()=>restart());
+ $('genReset').addEventListener('click',()=>{$('genMode').value='sample';$('genTemperature').value='1';$('genTopK').value='0';$('genTopP').value='1';$('genSeed').value='42';$('genMax').value='6';$('genScenario').value='normal';$('genU').value='0.72';restart('已恢复所有默认值。');});
+ $('genCompare').addEventListener('click',()=>{if(!active)return;const list=Array.from({length:5},(_,i)=>{const seed=(active.seed+i)>>>0,r=generate({...active,seed});return {seed,...r};});$('genRepeats').innerHTML='<table class="matrix-table"><caption>独立新轨迹：同策略、同上限，连续 5 个种子；不会消耗主轨迹的随机数</caption><thead><tr><th>种子</th><th>续写</th><th>停止原因</th></tr></thead><tbody>'+list.map(r=>'<tr><td>'+r.seed+'</td><td>'+r.tokens.map(word).join(' / ')+'</td><td>'+r.reason+'</td></tr>').join('')+'</tbody></table><p class="small">不同种子可能得到相同序列；相邻种子不是独立性的证明，这 5 次只用于观察轨迹，不能估计质量。</p>';});
+ $('genBeam').addEventListener('change',()=>{const r=beamExample(Number($('genBeam').value));$('genBeamResult').textContent='第一层保留：'+r.first.map(x=>x.path.join('')+' ('+fmt(x.probability)+')').join('、')+'。第二层候选：'+r.expanded.map(x=>x.path.join('→')+'='+fmt(x.probability)).join('；')+'。最终保留：'+r.survivors.map(x=>x.path.join('→')).join('、')+'。';});
+ $('genBeam').dispatchEvent(new Event('change'));restart('默认：采样，T=1，k=0（不截断），p=1，种子42，最多6个新Token。');
+})(typeof globalThis!=='undefined'?globalThis:this);

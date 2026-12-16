@@ -1,0 +1,90 @@
+PASS initial state is random step zero while the textarea holds the shipped 60-step snapshot
+PASS four phases reveal batch, forward, gradient, then one committed update
+PASS all partial phases lock saving, import, config changes and automatic runs
+PASS only-evaluate preserves weights, optimizer, sampler, step and update history
+PASS configuration edits are staged until apply creates a new session
+PASS valid imported fractional momentum and non-preset warmup remain visible and reusable
+PASS editing checkpoint invalidates its old comparison but does not load its contents
+PASS full restore preserves the checkpoint and weights-only resets training state
+PASS malformed checkpoint and invalid staged configuration leave the current session intact
+PASS continuous run performs exactly twenty completed updates and stops scheduling
+PASS pause cancels the pending tick at an update boundary; resumed run starts one timer chain
+PASS 120-step ceiling stops further UI updates and permits saving
+PASS generation is read-only and any subsequent update invalidates its displayed result
+pretraining-ui: 13 VM UI contract checks passed; real browser rendering and native validity are not simulated.
+✔ tests/pretraining-ui.test.cjs (110.402209ms)
+{
+  "test": "pretraining",
+  "parameters": 212,
+  "gradientEntries": 424,
+  "maxGradientError": 3.286159885873552e-11,
+  "maxForwardError": 1.1102230246251565e-16,
+  "checkpointBoundaries": 7,
+  "checkpoint60": {
+    "train": 0.5728172222353582,
+    "valid": 0.8169258488016956
+  },
+  "resume": {
+    "restoredError": 0,
+    "resetMomentumError": 0.021269708931241693,
+    "indices": [
+      0,
+      2
+    ],
+    "rate": 0.03,
+    "continuedLoss": 0.5711372801232458,
+    "resetLoss": 0.5775349216443564
+  }
+}
+✔ tests/pretraining.test.cjs (135.830625ms)
+ok 1 - default fits actual means, deterministic stage freeze, hand-computed errors and work
+ok 2 - exhaustive all 127 binary partitions independently certify both fitted default optima
+ok 3 - A hand computation matches each distance, selected vector, residual and reconstructed sum
+ok 4 - grid of independent greedy references checks all RVQ reconstructions and residual identities
+ok 5 - encoding step performs exactly one level, freezes model, and rejects changed version
+ok 6 - holdout and new items never enter fit or mapping; actual leave-out error can increase across levels
+ok 7 - same-stage assignment/update objective is non-increasing on fixed residuals, including variants
+ok 8 - first stage centers and trajectory do not change when adding residual stage
+ok 9 - mapping exposes real four collisions, deterministic version-bound suffixes and no-match separately
+ok 10 - all-identical actual training has zero reconstruction, empty clusters retaining previous centers, eight-way collision
+ok 11 - point error can rise with extra nonzero codeword; no false monotonic guarantee
+ok 12 - updates are synchronous means; empty centers are preserved and distance ties choose low index
+ok 13 - round budget freezes after a fresh assignment and no mutation leaks through immutable snapshots
+ok 14 - configuration edits invalidate old model and every downstream consumer rejects it
+ok 15 - parsing, source identity, bounded numeric and finite-dimensional guards reject malformed settings
+ok 16 - external coordinates reject nonzero raw tiny values while preserving zero, boundaries and smaller internal residuals
+ok 17 - 10 public exercises use valid answer contracts, hints, unique IDs and shared numeric validation
+ok 18 - UI state machine fits then enables actual level-by-level encoding, invalidates edited training and resets
+ok 19 - UI failure preset executes real fit with empty clusters and local scroll styling avoids global clipping
+ok 20 - geometry uses equal pixel lengths per coordinate unit and explicitly labels both axes
+20 semantic ID checks passed
+✔ tests/semantic-id-quantization.test.cjs (49.954959ms)
+✓ 公开默认均值、近期、候选聚合符合独立标量参考
+✓ 稳定 softmax、常量平移、全屏蔽与空行
+✓ 六种顺序的均值和内容候选摘要不变，相同书籍权重随行移动
+✓ 近期权重随位置移动，rho=1退化均值，较低rho更偏末项
+✓ 换候选只改变候选条件分支，温度不伪造顺序
+✓ 候选条件全目录排名为每个候选独立重算，不复用目标摘要
+✓ 单层因果和双向输出均符合独立注意力参考
+✓ 只改未来不改变任何过去因果状态，双向对照确有变化
+✓ 固定末项无位置的单层最终状态对早期置换不变，有位置时可区分
+✓ padding Key/Query 均被屏蔽，增加左PAD不移动有效位置定义
+✓ 空历史、全PAD、重复历史有明确契约而无NaN
+✓ 非法参数在空输入时也拒绝；维度/类型/数值范围均检查
+✓ 纯状态会单步、完整运行、配置失效、错误清理与恢复默认
+✓ 真实DOM绑定：单步仅揭示当前阶段，设置改变清除所有旧输出
+✓ 真实DOM绑定：反转、清空、非法输入与恢复默认无陈旧结果
+✓ 章身份、8题公共判题契约与独立来源链接存在
+✓ 公共数值判题接受四道答案，拒绝空值、非数值和错误答案
+✓ 最大有效历史坐标加位置后依然有限
+
+18 sequence recommendation checks passed.
+✔ tests/sequence-recommendation.test.cjs (42.333042ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 141.160625

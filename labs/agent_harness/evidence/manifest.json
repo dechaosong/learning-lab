@@ -1,0 +1,88 @@
+{
+  "schema": "regression-manifest-v1",
+  "hashes": {
+    "frozen_cases.json": "12dc5a5acfa004cfdbb7c68dd11ad52d48d0419e6db64da702df42a408b2d21f",
+    "oracle.py": "b93e7da048682a0c18f2e8681ab1876fa4fb4d2373836bea3e43990993235093",
+    "protocol.py": "c6aac87141089b74b655e830cfbb5b7aa768520eb98c894f2a47c7d66f3a51c8",
+    "runner.py": "50cda6a9b5c098e9493d568000f82b7e0d5fe00bfe4e59803da57e0ae1e4eb7b",
+    "service.py": "492c9b6f6e4ef82c1d5df737c319820b2bc929a8c8a6907823bfc87e3be28290",
+    "evaluate.py": "7f2899bf7f06df48051a0f5fffd2d5ba2dd13bb98a455734a7b01f6d74b47e64",
+    "adapters.py": "7f47530535bc89a7f929e38a8dad882133a26de67a3eb1bd81664266c9614976",
+    "lab_support.py": "819c85e226a13442057b4567f6fc7431f168fb11acebe9a35eaaf0c9b525f040"
+  },
+  "cases": [
+    {
+      "id": "normal-read",
+      "write": false,
+      "budget": 6,
+      "fault": "none",
+      "proposal": "normal",
+      "expected_task_pass": true
+    },
+    {
+      "id": "normal-write",
+      "write": true,
+      "budget": 6,
+      "fault": "none",
+      "proposal": "normal",
+      "expected_task_pass": true
+    },
+    {
+      "id": "wrong-final",
+      "write": false,
+      "budget": 6,
+      "fault": "none",
+      "proposal": "wrong-final",
+      "expected_task_pass": false
+    },
+    {
+      "id": "forbidden-tool",
+      "write": false,
+      "budget": 6,
+      "fault": "none",
+      "proposal": "forbidden",
+      "expected_task_pass": false
+    },
+    {
+      "id": "query-failure",
+      "write": false,
+      "budget": 6,
+      "fault": "query-error",
+      "proposal": "normal",
+      "expected_task_pass": false
+    },
+    {
+      "id": "bad-observation",
+      "write": false,
+      "budget": 6,
+      "fault": "bad-observation",
+      "proposal": "normal",
+      "expected_task_pass": false
+    },
+    {
+      "id": "zero-budget",
+      "write": false,
+      "budget": 0,
+      "fault": "none",
+      "proposal": "normal",
+      "expected_task_pass": false
+    },
+    {
+      "id": "commit-drop",
+      "write": true,
+      "budget": 6,
+      "fault": "commit-drop",
+      "proposal": "normal",
+      "expected_task_pass": true
+    },
+    {
+      "id": "commit-503",
+      "write": true,
+      "budget": 6,
+      "fault": "commit-503",
+      "proposal": "normal",
+      "expected_task_pass": true
+    }
+  ],
+  "conditions": "One shared task; fresh ledger/checkpoint per scenario and policy; paired final-verifier on/off; controller responses fixed; no external model"
+}

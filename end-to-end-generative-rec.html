@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="剖析多阶段推荐漏斗的目标撕裂与早筛误杀，系统拆解 OneRec、OneRec-V2（Lazy Decoder-Only 与真实时长强化学习）和开源复现栈 MiniOneRec。">
+  <title>F.11 从多阶段漏斗到端到端生成：OneRec、OneRec-V2 与 MiniOneRec · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <style>
+    .e2e-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:14px;margin:16px 0}
+    .e2e-stat{background:#f6f8fc;border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
+    .e2e-stat small{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+    .e2e-stat strong{font:650 17px/1.4 var(--mono);color:var(--ink);overflow-wrap:anywhere}
+    .e2e-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;padding:16px;background:#f6f8fc;border:1px solid var(--line);border-radius:8px;margin:14px 0;font-size:13px}
+    .e2e-controls label{display:grid;gap:6px;min-width:0}
+    .e2e-controls output{font-family:var(--mono);color:var(--blue);font-weight:600}
+    .e2e-svg-box{margin:20px 0;padding:12px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+    .e2e-svg-box svg{display:block;width:100%;height:auto;min-width:560px}
+    .e2e-svg-box figcaption{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7}
+    .e2e-panel{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:18px;margin:14px 0;min-width:0}
+    .e2e-panel h4{margin:0 0 8px;font-size:16px}
+    .e2e-top-row td{background:#eaf6f2}
+    .e2e-pass-row td{background:#f2f7ff}
+    .e2e-drop-gem td{background:#fdf0ee;color:#8a2424;font-weight:500}
+    .e2e-clip-bar{padding:12px 15px;border-radius:8px;background:#edf2ff;border:1px solid #c5d6f5;font-size:13px;color:#2c4a76;margin:12px 0;line-height:1.75}
+    .e2e-stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:20px 0}
+    .e2e-stack-step{background:#fff;border:1px solid var(--line);border-top:3px solid var(--blue);border-radius:8px;padding:16px;font-size:14px}
+    .e2e-stack-step h4{margin:0 0 8px;font-size:15px}
+    .e2e-stack-step p:last-child{margin:0}
+    @media(max-width:600px){.e2e-svg-box svg{min-width:480px}}
+  </style>
+</head>
+<body data-chapter="F.11">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-llmrec">学习实验室 / LLM4Rec 与生成式推荐</a>
+        <span>F.11 · 2025–2026 前沿 · 端到端生成式推荐</span>
+      </div>
+
+      <header class="lesson-hero">
+        <p class="eyebrow">F.11 · 从“四级串联漏斗”到“一个生成模型直出列表”</p>
+        <h1>从多阶段漏斗到端到端生成：<br>OneRec、OneRec-V2 与 MiniOneRec</h1>
+        <p class="lede">前面几章我们分别拆开了语义与行为表征（F.03）、语义 ID 量化（F.06）、前缀树合法生成（F.07）与偏好训练（F.08）。本章把整张拼图合拢到 2025 年真实工业生产线上：为什么多阶段漏斗会把最优质的内容提前误杀？快手 OneRec 与 OneRec-V2 怎样用端到端会话生成、Lazy Decoder-Only 和真实时长强化学习替代传统漏斗？普通团队又能如何借 MiniOneRec 完整复现？</p>
+        <ul class="objectives">
+          <li>说清传统四级漏斗的两大结构性天花板：各阶段目标撕裂与上游不可逆早筛误杀。</li>
+          <li>理解 OneRec 如何用语义 ID + Encoder-Decoder 会话级生成 + 迭代偏好对齐（IPA）把检索、排序和重排合而为一。</li>
+          <li>掌握 OneRec-V2 的两大关键跃迁：用 Lazy Decoder-Only 消除重型 Encoder 算力瓶颈，并用时长感知奖励塑形与自适应比率裁剪对接线上真实反馈 RL。</li>
+          <li>对照 MiniOneRec 开源全栈，把 RQ-VAE、Qwen SFT、前缀树约束解码和 RL 串成一条初学者可亲手复现的路线。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 60–80 分钟</span>
+          <span>10 物品漏斗误杀对照 · 算力占比与时长 RL 实验台</span>
+          <span>5 道自动检验题 · 100% 离线可复算</span>
+        </div>
+        <p class="small muted">前序衔接：<a href="semantic-behavior.html">F.03 语义与行为融合</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 与离散编码</a>、<a href="valid-item-generation.html">F.07 有效物品生成与前缀树</a>、<a href="recommendation-training.html">F.08 推荐的 SFT 与偏好目标</a>、<a href="group-relative-policy.html">E.13 GRPO 强化学习</a>。</p>
+      </header>
+
+      <section class="article-section" id="funnel-painpoints">
+        <h2>01 · 为什么四级漏斗会悄悄把好内容“提前处决”？</h2>
+        <p>把传统推荐系统的四级漏斗（召回 → 粗排 → 精排 → 重排）想象成一场<strong>四轮不同标准的招聘面试</strong>：第一轮简历筛查只看关键词（召回），第二轮电话筛只看毕业院校（粗排），第三轮技术总监才深度考察项目能力（精排），第四轮 VP 看团队技能互补（重排）。</p>
+        <p>这套架构工程上很成熟，但有两个写死在结构里的天花板：</p>
+        <ul>
+          <li><strong>目标不一致（Objective Mismatch）</strong>：召回通常只用轻量向量内积去凑点击或关键词相似，根本看不到复杂的实时上下文与长时观看体验；粗排、精排、重排各自优化略有差异的目标函数，上游并不真正知道下游最想要什么。</li>
+          <li><strong>不可逆的早筛误杀（Irreversible Early Drop）</strong>：哪怕某条深度长视频在精排模型眼里值 0.96 满分，只要它的标题不够“标题党”、在第一轮召回或第二轮粗排被截断在候选池之外，它进入最终展示列表的概率就是<strong>严格的 0</strong>——后面的精排模型再强大也永远见不到它！</li>
+        </ul>
+        <p>此外，企业需要同时维护四套异构模型、数千条特征管道和跨服务通信链路，算力被层层冗余消耗，研发迭代也容易出现“召回调好了，精排没接住”的内耗。</p>
+
+        <figure class="e2e-svg-box">
+          <svg viewBox="0 0 780 258" role="img" aria-label="传统四级漏斗不可逆早筛误杀对比端到端生成式单模型">
+            <rect x="0" y="0" width="780" height="258" rx="8" fill="#f8faff"/>
+            <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">对比：传统四级级联漏斗（上） vs 端到端生成式推荐（下）</text>
+
+            <rect x="18" y="42" width="146" height="66" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
+            <text x="91" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="#23364b">1. 召回 (10→6)</text>
+            <text x="91" y="83" text-anchor="middle" font-size="11" fill="#9b2c2c">误杀深度干货 V03/V09</text>
+            <text x="91" y="99" text-anchor="middle" font-size="11" fill="#65788c">偏浅层热门词</text>
+
+            <text x="178" y="80" text-anchor="middle" font-size="16" fill="#65788c">→</text>
+
+            <rect x="192" y="42" width="146" height="66" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
+            <text x="265" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="#23364b">2. 粗排 (6→5)</text>
+            <text x="265" y="83" text-anchor="middle" font-size="11" fill="#9b2c2c">再误杀干货 V07</text>
+            <text x="265" y="99" text-anchor="middle" font-size="11" fill="#65788c">精排再也见不到</text>
+
+            <text x="352" y="80" text-anchor="middle" font-size="16" fill="#65788c">→</text>
+
+            <rect x="366" y="42" width="152" height="66" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
+            <text x="442" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="#23364b">3. 精排 + 4. 重排</text>
+            <text x="442" y="83" text-anchor="middle" font-size="11" fill="#405a76">只能在残余 5 条里选 4 条</text>
+            <text x="442" y="99" text-anchor="middle" font-size="11" fill="#8a5522">标题党 V01/V02 占走坑位</text>
+
+            <text x="532" y="80" text-anchor="middle" font-size="16" fill="#65788c">→</text>
+
+            <rect x="546" y="42" width="216" height="66" rx="8" fill="#fff5e9" stroke="#e2be94"/>
+            <text x="654" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#8a5522">漏斗最终列表</text>
+            <text x="654" y="86" text-anchor="middle" font-size="12" fill="#8a5522">Recall@4 仅 25% (1/4)</text>
+            <text x="654" y="102" text-anchor="middle" font-size="11" fill="#8a5522">高价值内容早已被拦截</text>
+
+            <line x1="18" y1="130" x2="762" y2="130" stroke="#dae3ed" stroke-dasharray="5 4"/>
+
+            <rect x="18" y="148" width="190" height="84" rx="8" fill="#edf2ff" stroke="#89a9df"/>
+            <text x="113" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#2c52a8">用户历史 + 上下文</text>
+            <text x="113" y="194" text-anchor="middle" font-size="11" fill="#405a76">直接输入统一生成主干</text>
+            <text x="113" y="214" text-anchor="middle" font-size="11" fill="#405a76">不再逐级截断候选池</text>
+
+            <text x="224" y="194" text-anchor="middle" font-size="16" fill="#3866d9">→</text>
+
+            <rect x="240" y="148" width="278" height="84" rx="8" fill="#3866d9" stroke="#2c52a8"/>
+            <text x="379" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">端到端生成模型（OneRec / V2）</text>
+            <text x="379" y="194" text-anchor="middle" font-size="11" fill="#dbe7ff">Semantic ID 前缀树受限解码（100%合法）</text>
+            <text x="379" y="214" text-anchor="middle" font-size="11" fill="#dbe7ff">统一优化会话列表连贯性与真实时长奖励</text>
+
+            <text x="534" y="194" text-anchor="middle" font-size="16" fill="#188778">→</text>
+
+            <rect x="550" y="148" width="212" height="84" rx="8" fill="#eaf6f2" stroke="#188778"/>
+            <text x="656" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">直出高价值 Top-4 会话</text>
+            <text x="656" y="194" text-anchor="middle" font-size="12" fill="#176f60">救回 V03、V07、V09</text>
+            <text x="656" y="214" text-anchor="middle" font-size="11" fill="#176f60">目标完全对齐，消除早筛损失</text>
+          </svg>
+          <figcaption><strong>图 1：</strong>多阶段漏斗一旦在召回或粗排丢掉高价值物品，后面再精密的精排也无法补救。端到端生成式推荐用统一模型直接在全目录语义 ID 空间里生成最终列表。</figcaption>
+        </figure>
+      </section>
+
+      <section class="article-section" id="onerec-v1">
+        <h2>02 · OneRec：用单个生成模型替代整条漏斗（Kuaishou, 2025）</h2>
+        <p>2025 年初，快手团队发布的 <strong>OneRec</strong>（<a href="https://arxiv.org/abs/2502.18965">arXiv:2502.18965</a>）展示了端到端生成式推荐在十亿级短视频生产系统里的完整落地框架。它把前面在 <a href="semantic-id-quantization.html">F.06</a>–<a href="recommendation-training.html">F.08</a> 学到的组件组合成三步闭环：</p>
+        <ol>
+          <li><strong>语义 ID 离散化（Semantic IDs）</strong>：把短视频的多模态内容特征与协同行为表征通过均衡量化（Balanced K-means / RQ）编成多层离散编码（如 <code>c0-s1-t0</code>），既压缩词表、又让相似内容共享前缀。</li>
+          <li><strong>Encoder-Decoder 会话级列表生成（Session-wise Generation）</strong>：Encoder 负责读取用户的静态画像、短期行为和超长历史；Decoder 一次性自回归生成<strong>整个会话（Session）的一组推荐物品</strong>。相比传统模型对每条候选独立打分再硬凑重排，会话级生成把列表多样性和前后承接直接写进了联合条件概率里。</li>
+          <li><strong>IPA（Iterative Preference Alignment，迭代偏好对齐）</strong>：只做下一物品模仿学习（SFT）容易复刻旧系统的曝光偏差。OneRec 引入奖励模型（Reward Model）评估生成列表的点击、完播和生态指标，持续构造“好列表 vs 差列表”偏好对做类 DPO 的迭代对齐训练，让生成概率主动向高体验列表倾斜。</li>
+        </ol>
+      </section>
+
+      <section class="article-section" id="onerec-v2">
+        <h2>03 · OneRec-V2：拆掉重型 Encoder 与接入真实反馈 RL（Kuaishou, 2025）</h2>
+        <p>OneRec V1 证明了端到端生成能打赢多阶段漏斗，但把参数继续往更大规模扩时，团队碰到了两堵新墙：<strong>算力几乎全花在 Encoder 上</strong>，以及<strong>静态奖励模型容易被策略“刷分钻空子”</strong>。2025 年 8 月发布的 <strong>OneRec-V2</strong>（<a href="https://arxiv.org/abs/2508.20900">arXiv:2508.20900</a>）给出了两项硬核升级：</p>
+
+        <figure class="e2e-svg-box">
+          <svg viewBox="0 0 780 288" role="img" aria-label="OneRec Encoder-Decoder 与 OneRec-V2 Lazy Decoder-Only 算力与 RL 闭环对比">
+            <rect x="0" y="0" width="780" height="288" rx="8" fill="#f8faff"/>
+            <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">架构跃迁：OneRec V1（重型 Encoder 瓶颈） → OneRec-V2（Lazy Decoder-Only + 真实反馈 RL）</text>
+
+            <rect x="18" y="44" width="356" height="226" rx="8" fill="#ffffff" stroke="#d5e0ee"/>
+            <rect x="18" y="44" width="356" height="32" rx="8" fill="#fff5e9"/>
+            <text x="196" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#8a5522">OneRec V1 · Encoder-Decoder</text>
+
+            <rect x="36" y="90" width="232" height="58" rx="6" fill="#fbe2ca" stroke="#d6aa85"/>
+            <text x="152" y="114" text-anchor="middle" font-size="12" font-weight="700" fill="#7c471b">重型深层 Encoder（L_ctx ≈ 960+）</text>
+            <text x="152" y="135" text-anchor="middle" font-size="11" fill="#7c471b">无直接监督损失，却吃掉 ~94% 算力！</text>
+
+            <rect x="280" y="90" width="78" height="58" rx="6" fill="#edf2ff" stroke="#89a9df"/>
+            <text x="319" y="114" text-anchor="middle" font-size="12" font-weight="700" fill="#2c52a8">Decoder</text>
+            <text x="319" y="135" text-anchor="middle" font-size="11" fill="#2c52a8">~6% 算力</text>
+
+            <rect x="36" y="166" width="322" height="86" rx="6" fill="#f6f8fc" stroke="#dae3ed"/>
+            <text x="48" y="188" font-size="12" font-weight="600" fill="#23364b">瓶颈拆解：</text>
+            <text x="48" y="209" font-size="11" fill="#405a76">• 历史上下文远长于生成的几个物品 SID Token。</text>
+            <text x="48" y="228" font-size="11" fill="#405a76">• 绝大多数 FLOPs 消耗在历史重编码，模型难以扩到数 B 参数。</text>
+            <text x="48" y="246" font-size="11" fill="#405a76">• 依赖离线/静态奖励模型，长周期易出现 Reward Hacking。</text>
+
+            <rect x="396" y="44" width="366" height="226" rx="8" fill="#ffffff" stroke="#188778"/>
+            <rect x="396" y="44" width="366" height="32" rx="8" fill="#eaf6f2"/>
+            <text x="579" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">OneRec-V2 · Lazy Decoder-Only + 真实反馈 RL</text>
+
+            <rect x="414" y="90" width="112" height="58" rx="6" fill="#eaf6f2" stroke="#8ec4bc"/>
+            <text x="470" y="114" text-anchor="middle" font-size="12" font-weight="600" fill="#176f60">轻量上下文映射</text>
+            <text x="470" y="135" text-anchor="middle" font-size="11" fill="#176f60">共享 Context KV</text>
+
+            <text x="539" y="123" text-anchor="middle" font-size="15" fill="#188778">→</text>
+
+            <rect x="552" y="90" width="194" height="58" rx="6" fill="#188778"/>
+            <text x="649" y="113" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">Lazy Decoder-Only 主干</text>
+            <text x="649" y="134" text-anchor="middle" font-size="11" fill="#e5f7f3">论文设定约省 94% 算力 · 扩至 8B</text>
+
+            <rect x="414" y="166" width="332" height="86" rx="6" fill="#f2f9f7" stroke="#b8dfd6"/>
+            <text x="426" y="188" font-size="12" font-weight="700" fill="#176f60">线上真实反馈强化学习（Real-Feedback RL）：</text>
+            <text x="426" y="209" font-size="11" fill="#23364b">1. 时长感知奖励塑形：按视频时长校准观看收益，防标题党刷分。</text>
+            <text x="426" y="228" font-size="11" fill="#23364b">2. 自适应比率裁剪：动态收紧策略更新步幅，稳住噪声环境训练。</text>
+            <text x="426" y="246" font-size="11" fill="#405a76">（注：94% 削减与 8B 规模为 OneRec-V2 论文报告结果。）</text>
+          </svg>
+          <figcaption><strong>图 2：</strong>去掉重型深层 Encoder 后，算力集中在直接产出目标物品 Token 的 Lazy Decoder 主干，为扩展参数规模与高频真实反馈 RL 腾出了关键空间。</figcaption>
+        </figure>
+
+        <h3>1. Lazy Decoder-Only：把浪费在 Encoder 的算力还给核心生成</h3>
+        <p>在传统 Encoder-Decoder 推荐里，用户上下文长度 L<sub>ctx</sub>（比如上千条历史）远大于一次要生成的目标物品 Token 数 L<sub>gen</sub>（往往只有几十个 Token）。如果 Encoder 和 Decoder 层数宽度相近，那么单次前向中 <strong>Encoder 会吞掉 L<sub>ctx</sub> / (L<sub>ctx</sub> + L<sub>gen</sub>) ≈ 94% 以上的计算量</strong>，而真正计算交叉熵监督梯度的只有 Decoder 侧寥寥几个位置！</p>
+        <p><strong>Lazy Decoder-Only</strong> 直接拆掉了独立的深层 Encoder：用户上下文只做一次极轻量的映射得到共享的 Context Key-Value，Decoder 仅在需要交互的层通过跨注意力“惰性读取”这些上下文 KV，把几乎全部参数与算力集中到目标 Token 的深层建模上。在 OneRec-V2 论文报告的实验设置下，这一改造削减了约 <strong>94% 的总计算量</strong>，让团队顺利将推荐生成模型扩展到 <strong>8B 参数规模</strong>。</p>
+
+        <h3>2. 真实反馈强化学习：时长感知奖励塑形 + 自适应比率裁剪</h3>
+        <p>光靠离线奖励模型打分，策略很容易学出“迎合奖励模型漏洞”的偏门推荐。OneRec-V2 进一步直接对接线上真实用户的播放、互动与负反馈信号做强化学习，解决了两个典型难题：</p>
+        <ul>
+          <li><strong>Duration-Aware Reward Shaping（时长感知奖励塑形）</strong>：短视频库里既有 15 秒段子，也有 180 秒干货课。如果只奖励“绝对观看秒数”，模型会无脑狂推超长视频；如果只奖励“完播率”，模型又会偏向 5 秒标题党。时长感知塑形按视频本身长度分桶校准用户的真实观看分位数，再结合点赞/收藏/秒划等信号给出公平的净体验奖励。</li>
+          <li><strong>Adaptive Ratio Clipping（自适应比率裁剪）</strong>：在 PPO / GRPO 目标中，策略更新依赖概率比 r = π<sub>θ</sub>(y|x) / π<sub>old</sub>(y|x) 与优势 A 的乘积，标准做法用固定区间 [1 − ε, 1 + ε] 裁剪。但推荐线上反馈噪声大、正负样本极不均衡，OneRec-V2 采用自适应裁剪边界动态约束策略步幅，防止偶发噪声样本拉崩整个生成分布：
+            <div class="formula">
+              L<sub>clip</sub> = min( r · A , clip(r, 1 − ε<sub>−</sub>, 1 + ε<sub>+</sub>) · A )
+              <small>当正优势样本（A &gt; 0）的新旧概率比 r 远超安全上界 1 + ε<sub>+</sub> 时，裁剪机制截断梯度，避免策略对单批反馈过度激进。</small>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="article-section" id="minionerec">
+        <h2>04 · MiniOneRec：普通团队与初学者如何亲手复现全栈？（2025）</h2>
+        <p>工业论文动辄使用亿级闭源日志与大规模 GPU 集群，初学者往往“看得懂却跑不了”。2025 年底由中科大等团队开源的 <strong>MiniOneRec</strong>（<a href="https://arxiv.org/abs/2510.24431">arXiv:2510.24431</a>）把端到端生成式推荐完整拆成四步开源流水线，恰好与本课程 F 篇的各个实验一一对应：</p>
+        <div class="e2e-stack">
+          <div class="e2e-stack-step">
+            <h4>步骤 1 · RQ-VAE 构建 SID</h4>
+            <p>把公开数据集（如 Amazon Reviews）的商品文本/多模态嵌入量化为多层离散 Semantic ID，消除随机 ID 无法共享语义的痛点（对应 <a href="semantic-id-quantization.html">F.06</a>）。</p>
+          </div>
+          <div class="e2e-stack-step">
+            <h4>步骤 2 · 开源 LLM 底座 SFT</h4>
+            <p>基于开源模型（如 Qwen）把用户历史行为组织为 SID 序列，并加入语义-协同对齐任务完成有监督微调（对应 <a href="semantic-behavior.html">F.03</a>、<a href="recommendation-training.html">F.08</a>）。</p>
+          </div>
+          <div class="e2e-stack-step">
+            <h4>步骤 3 · 前缀树受限解码</h4>
+            <p>推理生成 SID 时用当前目录构建 Trie 掩码，确保每条输出 100% 落在有效商品目录内，彻底杜绝幻觉 ID（对应 <a href="valid-item-generation.html">F.07</a>）。</p>
+          </div>
+          <div class="e2e-stack-step">
+            <h4>步骤 4 · 强化学习排序精调</h4>
+            <p>在 SFT 基础上结合排序指标与偏好奖励运行 RL（如 GRPO），拉高 Recall@K 与 NDCG@K，形成小规模团队也能完整跑通的复现闭环（对应 <a href="group-relative-policy.html">E.13</a>）。</p>
+          </div>
+        </div>
+        <aside class="warning"><strong>方法边界说明（论文报告结果 vs 本页模拟 vs 真实线上实测）：</strong>OneRec-V2 的 “~94% 算力削减与 8B 规模” 以及 MiniOneRec 的公开基准指标属于<strong>论文报告结果</strong>；下方实验台使用公开透明的 10 物品固定目录和显式公式，属于<strong>本页固定样例的可复算模拟</strong>，目的是让你亲眼验证漏斗误杀、Encoder 占比与时长奖励的作用机制，不能直接替代线上 A/B 实测。</aside>
+      </section>
+
+      <section class="article-section" id="interactive-lab">
+        <h2>05 · 交互实验：四级漏斗误杀 vs OneRec vs OneRec-V2</h2>
+        <p>下面固定了一个 <strong>10 条视频目录（V01–V10）</strong>，其中有 4 条用户真正想要的高价值深内容（真实相关度 <code>rel ≥ 2</code>：<code>V03</code>、<code>V07</code>、<code>V04</code>、<code>V09</code>），以及若干容易在浅层召回里得分很高的短标题党（<code>V01</code>、<code>V02</code>）。点击“自动播放演示”逐步观察：漏斗怎样在召回/粗排把 <code>V03</code>、<code>V09</code>、<code>V07</code> 逐一误杀，以及 OneRec 与 OneRec-V2 如何把它们完整救回并大幅压缩计算量。</p>
+
+        <div class="lab" id="e2eLab">
+          <div class="lab-head">
+            <div>
+              <h3>实验 · 10 物品目录对比台（漏斗误杀 · Encoder 占比 · 时长 RL 校准）</h3>
+              <p>所有排序分数、Recall@4、NDCG@4 与前向算力账本均在浏览器本地确定性复算。</p>
+            </div>
+            <span class="badge">10 物品固定样例 · 无随机采样</span>
+          </div>
+
+          <div id="e2ePlayerMount"></div>
+          <div class="anim-stage-strip" id="e2eStagePills" role="group" aria-label="选择漏斗或生成式架构阶段"></div>
+
+          <div class="e2e-controls">
+            <label for="e2eCtxLen">
+              <span>用户历史上下文 L<sub>ctx</sub> = <output id="e2eCtxLenVal" for="e2eCtxLen">960</output> tokens</span>
+              <input id="e2eCtxLen" type="range" min="128" max="2048" step="64" value="960">
+            </label>
+            <label for="e2eLambdaDur">
+              <span>OneRec-V2 时长奖励权重 λ<sub>dur</sub> = <output id="e2eLambdaDurVal" for="e2eLambdaDur">0.50</output></span>
+              <input id="e2eLambdaDur" type="range" min="0" max="1.0" step="0.05" value="0.50">
+            </label>
+            <label for="e2eAdapt">
+              <span>自适应裁剪收紧强度 = <output id="e2eAdaptVal" for="e2eAdapt">0.50</output></span>
+              <input id="e2eAdapt" type="range" min="0" max="1.0" step="0.10" value="0.50">
+            </label>
+          </div>
+
+          <div id="e2eReadoutCard" class="e2e-panel">
+            <h4 id="e2eStageTitle">传统四级漏斗</h4>
+            <p class="small" id="e2eStageNote"></p>
+            <div class="e2e-grid">
+              <div class="e2e-stat"><small>高价值命中率 Recall@4</small><strong id="e2eRecall">25% (1/4)</strong></div>
+              <div class="e2e-stat"><small>列表排序质量 NDCG@4</small><strong id="e2eNdcg">0.2555</strong></div>
+              <div class="e2e-stat"><small>Top-4 累计时长对齐奖励</small><strong id="e2eDurationReward">0.48</strong></div>
+              <div class="e2e-stat"><small>架构计算开销特征</small><strong id="e2eComputeMetric">—</strong></div>
+            </div>
+            <p class="e2e-clip-bar" id="e2eClipReadout" aria-live="polite"></p>
+          </div>
+
+          <div id="e2eCatalogTable"></div>
+          <div class="e2e-svg-box" id="e2eComputeChart" aria-live="polite"></div>
+
+          <details>
+            <summary>提示：拖动滑块验证三个关键机制</summary>
+            <ul>
+              <li>把阶段切到 <strong>① 漏斗 · 召回</strong> 和 <strong>② 漏斗 · 粗排→精排</strong>：注意 <code>V03</code>（精排满分 0.96）与 <code>V07</code>（精排 0.93）明明是目录里最好的两条内容，却因为召回与粗排截断永远没进最终 Top-4，导致 <code>Recall@4</code> 只有 25%。</li>
+              <li>把阶段切到 <strong>④ OneRec-V2</strong> 后，把时长奖励权重 λ<sub>dur</sub> 从 0.50 拖到 0.00：你会看到短平快视频 <code>V08</code>（0.84）立刻挤掉深度教程 <code>V09</code>（0.82），Recall@4 从 100% 掉回 75%，直观说明为什么 SFT 之后还要叠加时长对齐 RL。</li>
+              <li>把上下文长度 L<sub>ctx</sub> 从 256 拉到 2048：OneRec V1 的橙色 Encoder 条迅速拉爆，而 OneRec-V2 的 Lazy Decoder 算力几乎纹丝不动，削减比例越长越显著。</li>
+            </ul>
+          </details>
+        </div>
+      </section>
+
+      <section class="article-section" id="exercises">
+        <h2>06 · 练习 · 验算漏斗天花板、Encoder 占比与比率裁剪</h2>
+
+        <form class="quiz numeric-exercise" id="e2e-q1" data-answer="93.75" data-tolerance="0.1" data-explanation="960 / (960 + 64) = 960 / 1024 = 93.75%。长上下文让重型 Encoder 占去绝大部分算力，这正是 OneRec-V2 转向 Lazy Decoder-Only 的核心动因。">
+          <h3>1 · 重型 Encoder 的算力占比</h3>
+          <label for="e2e-a1">在等宽等深的 Encoder-Decoder 简化估算中，Encoder 处理 L<sub>ctx</sub> = 960 个历史 Token，Decoder 处理 L<sub>gen</sub> = 64 个目标 Token（合计 1024）。Encoder 占总前向计算的百分比是多少？（填百分数，保留两位小数，如 93.75）</label>
+          <input id="e2e-a1" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>960 / (960 + 64) × 100 = 960 / 1024 × 100 = 93.75。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="e2e-q2" data-answer="0.5" data-tolerance="0.01" data-explanation="召回与粗排淘汰了 2 个高价值目标后，精排池里最多只剩 2 个目标，Recall@4 天花板被永久锁死在 2/4 = 0.5。">
+          <h3>2 · 漏斗早筛误杀的 Recall@4 天花板</h3>
+          <label for="e2e-a2">目录中共存在 4 个用户真正想要的高价值物品。如果其中 2 个在召回与粗排阶段就被提前过滤掉，无论后续精排和重排多么完美，最终 Top-4 列表的 Recall@4 最高只能达到多少？（填小数）</label>
+          <input id="e2e-a2" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>最多命中剩余的 2 个高价值物品：2 / 4 = 0.5。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="e2e-q3" data-answer="1.15" data-tolerance="0.005" data-explanation="因为 r = 1.45 超过自适应上界 1.15，裁剪将其锁死在 1.15，防止高噪声正反馈引发过大策略跳变。">
+          <h3>3 · 自适应比率裁剪（Adaptive Ratio Clipping）</h3>
+          <label for="e2e-a3">某条正优势推荐（A &gt; 0）的新旧策略概率比 r = π<sub>θ</sub> / π<sub>old</sub> = 1.45。若当前自适应上界收紧为 1 + ε<sub>+</sub> = 1.15（下界 0.87），裁剪后的有效比率 clip(r, 0.87, 1.15) 是多少？（保留两位小数）</label>
+          <input id="e2e-a3" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>1.45 &gt; 1.15，被上界截断为 1.15。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="e2e-q4" data-answer="b" data-explanation="不同视频原生时长差异悬殊：单纯看绝对秒数偏向超长视频，单纯看完播率偏向极短标题党，因此需要按时长校准观看收益。">
+          <h3>4 · OneRec-V2 为什么引入 Duration-Aware Reward Shaping（时长感知奖励塑形）？</h3>
+          <label><input type="radio" name="e2e-a4" value="a">因为模型必须把所有视频强制剪辑成完全相同的 30 秒才能训练</label>
+          <label><input type="radio" name="e2e-a4" value="b">因为绝对观看秒数会盲目偏向超长视频，单纯完播率又会偏袒极短标题党，需按视频时长校准真实体验奖励</label>
+          <label><input type="radio" name="e2e-a4" value="c">为了把视频时长直接替代 Semantic ID 作为唯一词表</label>
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 解析</summary><p>选 b。15 秒视频看 12 秒（完播 80%）和 140 秒视频看 126 秒（完播 90%）价值完全不同，必须结合时长分桶基准与负反馈来构造公平奖励。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="e2e-q5" data-answer="a" data-explanation="自回归生成离散 SID 时可能拼出目录中不存在的编码组合，前缀树约束解码在每一步屏蔽非法 token，确保交付 100% 合法的目录物品。">
+          <h3>5 · 在 MiniOneRec 复现流水线中，为什么推理阶段要配合前缀树约束解码（Constrained Trie Decoding）？</h3>
+          <label><input type="radio" name="e2e-a5" value="a">防止自回归模型拼出目录里根本不存在的无效 Semantic ID，确保每条生成路径都能唯一落回在架商品</label>
+          <label><input type="radio" name="e2e-a5" value="b">因为前缀树能直接替代强化学习，无需任何用户偏好训练</label>
+          <label><input type="radio" name="e2e-a5" value="c">为了让模型跳过 RQ-VAE 量化，直接输出原始图像像素</label>
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 解析</summary><p>选 a。回看 F.07：前缀树负责“可生成、可唯一映射”的目录契约，而 SFT 与 RL 负责“用户真正喜欢”。两者分工不可互相替代。</p></details>
+        </form>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>07 · 参考来源与方法边界</h2>
+        <p>以下为核心一手论文。本页 10 物品目录、漏斗截断演示、算力单位模型与裁剪算例均为面向初学者的原创可复算模拟，未复制任何闭源线上日志或业务实验数据。</p>
+        <ol class="source-list">
+          <li><strong>OneRec（Kuaishou, 2025）</strong>：Deng et al., <em>OneRec: Unifying Retrieve and Rank with Generative Recommender and Iterative Preference Alignment</em> — <a href="https://arxiv.org/abs/2502.18965" target="_blank" rel="noopener">arXiv:2502.18965</a>（端到端会话级语义 ID 生成与迭代偏好对齐 IPA）。</li>
+          <li><strong>OneRec-V2（Kuaishou, 2025）</strong>：Zhou et al., <em>OneRec-V2 Technical Report</em> — <a href="https://arxiv.org/abs/2508.20900" target="_blank" rel="noopener">arXiv:2508.20900</a>（Lazy Decoder-Only 架构、论文设置下 ~94% 计算削减与 8B 扩展、Duration-Aware Reward Shaping 与 Adaptive Ratio Clipping）。</li>
+          <li><strong>MiniOneRec（USTC et al., 2025）</strong>：<em>MiniOneRec: An Open-Source Framework for Scaling Generative Recommendation</em> — <a href="https://arxiv.org/abs/2510.24431" target="_blank" rel="noopener">arXiv:2510.24431</a>（开源端到端复现栈：RQ-VAE SID → Qwen SFT → 前缀树约束解码 + RL）。</li>
+          <li><strong>本课程关联章节</strong>：<a href="semantic-behavior.html">F.03 语义与行为</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 量化</a>、<a href="valid-item-generation.html">F.07 前缀树有效物品生成</a>、<a href="recommendation-training.html">F.08 推荐的 SFT 与偏好训练</a>。</li>
+        </ol>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · F.11 · 从多阶段漏斗到端到端生成式推荐 · 离线可复算教学模型</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
+  <script src="assets/lesson.js?v=2495e4a12492"></script>
+  <script src="assets/end-to-end-generative-rec.js"></script>
+</body>
+</html>

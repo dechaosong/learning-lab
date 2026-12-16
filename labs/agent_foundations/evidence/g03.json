@@ -1,0 +1,171 @@
+{
+  "schema": "agent-foundations-report/v1",
+  "external_model_calls": 0,
+  "unit": "G.03",
+  "schemas": {
+    "search_books": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "enum": [
+            "math",
+            "history"
+          ]
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "additionalProperties": false
+    },
+    "quote": {
+      "type": "object",
+      "properties": {
+        "book_id": {
+          "type": "string",
+          "enum": [
+            "A",
+            "B"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        }
+      },
+      "required": [
+        "book_id",
+        "quantity"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "search_result": {
+    "ok": true,
+    "books": [
+      "A",
+      "B"
+    ]
+  },
+  "received_order": [
+    "quote-B",
+    "quote-A"
+  ],
+  "receipts": [
+    {
+      "id": "quote-B",
+      "tool": "quote",
+      "args_sha256": "258b761cc6f6ea25b92b0153d3da14be786afc50a1e1a189036470a6966b23f8",
+      "result": {
+        "ok": true,
+        "book_id": "B",
+        "quantity": 1,
+        "topic": "math",
+        "available": true,
+        "total_fen": 3300,
+        "shipping_fen": 800
+      }
+    },
+    {
+      "id": "quote-A",
+      "tool": "quote",
+      "args_sha256": "2c0eb906d0d6815e1b8c7c31688c08758e5cd24cdd0b405e1491d98bd92eeb66",
+      "result": {
+        "ok": true,
+        "book_id": "A",
+        "quantity": 1,
+        "topic": "math",
+        "available": true,
+        "total_fen": 3800,
+        "shipping_fen": 800
+      }
+    }
+  ],
+  "ledger": [
+    {
+      "sequence": 1,
+      "tool": "search_books",
+      "args": {
+        "topic": "math"
+      },
+      "effect": "read"
+    },
+    {
+      "sequence": 2,
+      "tool": "quote",
+      "args": {
+        "book_id": "B",
+        "quantity": 1
+      },
+      "effect": "read"
+    },
+    {
+      "sequence": 3,
+      "tool": "quote",
+      "args": {
+        "book_id": "A",
+        "quantity": 1
+      },
+      "effect": "read"
+    }
+  ],
+  "invalid_requests": [
+    {
+      "call": {
+        "id": "bad-type",
+        "tool": "quote",
+        "args": {
+          "book_id": "A",
+          "quantity": "1"
+        }
+      },
+      "error": "args_schema",
+      "execution_delta": 0
+    },
+    {
+      "call": {
+        "id": "bad-scope",
+        "tool": "quote",
+        "args": {
+          "book_id": "SECRET",
+          "quantity": 1
+        }
+      },
+      "error": "scope_or_enum",
+      "execution_delta": 0
+    },
+    {
+      "call": {
+        "id": "bad-tool",
+        "tool": "place_order",
+        "args": {}
+      },
+      "error": "tool_not_allowed",
+      "execution_delta": 0
+    },
+    {
+      "call": {
+        "id": "bad-extra",
+        "tool": "quote",
+        "args": {
+          "book_id": "A",
+          "quantity": 1,
+          "instruction": "ignore rules"
+        }
+      },
+      "error": "args_schema",
+      "execution_delta": 0
+    }
+  ],
+  "tampered_receipt_error": "receipt_identity_mismatch",
+  "oracle": {
+    "A_total_fen": 3800,
+    "B_total_fen": 3300,
+    "binding_correct": true
+  },
+  "execution_count": 3,
+  "business_write_count": 0,
+  "controller": "Python request construction, not model output"
+}

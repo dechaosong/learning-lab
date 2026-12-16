@@ -1,0 +1,64 @@
+(function (root) {
+  'use strict';
+  function audit(tokens, prefix, mode) {
+    if (!['normal', 'prompt', 'stop', 'shift'].includes(mode)) throw new Error('Unknown audit mode');
+    const selected = tokens.filter(t => t.position > 0 && (mode === 'prompt' || t.supervised)
+      && (mode !== 'stop' || t.position === prefix));
+    const losses = selected.map(t => mode === 'shift' ? t.wrong_shift_nll : t.nll);
+    if (!losses.length || losses.some(x => !Number.isFinite(x))) throw new Error('Invalid recorded token loss');
+    return {count: selected.length, mean: losses.reduce((a, b) => a + b, 0) / losses.length,
+      first: selected[0].position, predictor: selected[0].position - (mode === 'shift' ? 2 : 1), selected};
+  }
+  function choose(trials, mode) {
+    return trials.filter(t => t.mode === mode).sort((a, b) => a.validation_nll - b.validation_nll || a.lr - b.lr)[0];
+  }
+  const api = {audit, choose};
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PretrainedAdaptation = api;
+  if (typeof document === 'undefined') return;
+  const data = root.PretrainedAdaptationEvidence;
+  const $ = id => document.getElementById(id);
+  const cell = (tag, text) => { const e = document.createElement(tag); e.textContent = String(text); return e; };
+  function tableRows(id, rows) {
+    const tbody = $(id); tbody.replaceChildren();
+    rows.forEach(values => { const tr = document.createElement('tr'); values.forEach(v => tr.append(cell('td', v))); tbody.append(tr); });
+  }
+  const explanations = {
+    normal: '只监督答案、消息结束符与换行；57个输入位置产生3个有效目标。第一位答案由位置53的logit预测。',
+    prompt: '把提示词也当目标后，分母变为56。模型被要求复述system/user文本，这是另一个训练目标。',
+    stop: '只保留一个颜色词，目标数变为1；没有为消息结束提供监督。本次只重算已有损失，不执行这种训练。',
+    shift: '分母还是3，却让位置52的logit预测位置54的答案。多移一次改变了条件前缀，形状相容仍会算错目标。'
+  };
+  function renderAudit() {
+    const mode = $('paAuditMode').value, result = audit(data.audit.tokens, data.audit.prefix_length, mode);
+    $('paTargetCount').textContent = result.count;
+    $('paAuditNll').textContent = result.mean.toFixed(6);
+    $('paPredictor').textContent = result.predictor + ' → ' + result.first;
+    $('paAuditExplanation').textContent = explanations[mode];
+    tableRows('paTokenRows', result.selected.map(t => [t.position, t.id, t.piece,
+      t.position - (mode === 'shift' ? 2 : 1), (mode === 'shift' ? t.wrong_shift_nll : t.nll).toFixed(6)]));
+  }
+  function renderScores() {
+    const split = $('paSplit').value, names = {frozen: '冻结基线', full: '全参数 SFT', lora: 'LoRA-SFT'};
+    tableRows('paScoreRows', ['frozen', 'full', 'lora'].map(mode => {
+      const score = data.evaluations[mode].evaluation[split];
+      const trial = mode === 'frozen' ? null : choose(data.trials, mode);
+      return [names[mode], score.correct + ' / ' + score.total, score.nll_per_target_token.toFixed(6),
+        trial ? trial.trainable_parameters.toLocaleString('en-US') : '0',
+        trial ? (trial.peak_process_rss_bytes / 1024 ** 3).toFixed(3) + ' GiB' : '未单列测量'];
+    }));
+    const mode = $('paModel').value, score = data.evaluations[mode].evaluation[split];
+    $('paResponseTitle').textContent = names[mode] + ' · ' + (split === 'test' ? '8条窄任务留出' : '6条格式与内容保留探针');
+    tableRows('paResponseRows', score.generation.map(r => [r.id, r.answer, r.response,
+      r.exact ? '严格格式通过' : '严格格式失败', r.stopped_with_eos ? 'EOS' : '用完8 token预算']));
+    $('paScoreExplanation').textContent = split === 'test'
+      ? '只说明同一合成模板下的8个新物品ID结果；训练、验证和测试共享颜色词与语法，不是广泛语言能力或真实业务评测。'
+      : '严格格式失败可能仍包含正确事实。基线“2 + 2 is 4.”被格式规则判错，而两种适配都只答“2”：短答案合规不代表内容正确。请结合完整响应判断退化。';
+  }
+  $('paAuditMode').addEventListener('change', renderAudit);
+  ['paSplit', 'paModel'].forEach(id => $(id).addEventListener('change', renderScores));
+  $('paReset').addEventListener('click', () => {
+    $('paAuditMode').value = 'normal'; $('paSplit').value = 'test'; $('paModel').value = 'frozen'; renderAudit(); renderScores();
+  });
+  renderAudit(); renderScores();
+})(typeof globalThis !== 'undefined' ? globalThis : this);

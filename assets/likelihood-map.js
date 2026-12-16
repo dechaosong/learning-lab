@@ -1,0 +1,43 @@
+(function(root){
+  'use strict';
+  if(typeof document==='undefined')return;
+  const C=root.LikelihoodMap,$=id=>document.getElementById(id),inputIds=['lmS','lmF','lmAlpha','lmBeta'];
+  let frozen=null,stage=0;
+  // Exact shortest-roundtrip θ text distinguishes representable interior points
+  // from exact endpoints; ordinary quantities get an explicit approximation.
+  function scalar(x){if(x===null)return '未定义';if(x===Infinity)return '+∞';if(x===-Infinity)return '−∞';if(x===0)return '0';return '≈'+Number(x.toPrecision(10)).toString();}
+  function likelihood(p){return scalar(p.likelihood)+(p.underflow?'（浮点下溢，数学似然仍为正）':'');}
+  function density(x){return x===Infinity?'+∞（该端密度无界）':scalar(x);}
+  function position(m){
+    if(m.kind==='uniform')return '[0,1]处处并列（密度1）';
+    if(m.kind==='unbounded')return m.sides.map(x=>'θ→'+x).join('、')+' 时密度无界；无唯一有限MAP';
+    if(m.kind==='boundary')return 'θ='+m.value+'（有限边界峰）';
+    if(m.roundedToBoundary)return '唯一内部峰：θ'+(m.value===1?'≈1，1−θ':'≈0，θ')+'='+String(m.value===1?m.distanceTo1:m.distanceTo0)+'；位置的Double舍入落在端点，仍非精确端点';
+    return '唯一内部峰：θ='+String(m.value)+'；1−θ='+String(m.distanceTo1);
+  }
+  function clearProbe(){ $('lmProbeResult').hidden=true;$('lmProbeResult').textContent='';$('lmProbeError').textContent=''; }
+  function invalidate(){frozen=null;stage=0;$('lmResults').hidden=true;$('lmError').textContent='';$('lmStatus').textContent='0/4 · 输入未冻结或已编辑，请重新揭示；旧估计和探针已隐藏。';clearProbe();}
+  function read(){return {s:$('lmS').value,f:$('lmF').value,alpha:$('lmAlpha').value,beta:$('lmBeta').value};}
+  function plot(q){const pts=C.curve(q),line=pts.map(p=>(50+660*p.theta).toFixed(3)+','+(225-180*p.relative).toFixed(3)).join(' ');return '<svg viewBox="0 0 760 280" role="img" aria-label="横轴参数θ从0到1，纵轴相对似然L除以解析最大L从0到1；蓝色曲线，虚线为解析MLE"><path d="M50 45V225H710" fill="none" stroke="#65788c"/><path d="M50 45H710" stroke="#d2dce8" stroke-dasharray="4 4"/><polyline points="'+line+'" fill="none" stroke="#3866d9" stroke-width="3"/>'+(q.mle.value===null?'':'<path d="M'+(50+660*q.mle.value)+' 35V225" stroke="#188778" stroke-dasharray="5 4"/><circle cx="'+(50+660*q.mle.value)+'" cy="45" r="5" fill="#188778"/>')+'<text x="12" y="49">1</text><text x="12" y="230">0</text><text x="46" y="247">0</text><text x="370" y="247">0.5</text><text x="704" y="247">1</text><text x="52" y="24">相对似然 · 蓝线；绿色虚线/圆点：解析MLE</text><text x="330" y="272">参数θ（无单位）</text></svg>';}
+  function render(){const q=frozen,{s,f,alpha,beta}=q.input,best=C.probe(q,q.mle.value===null?.5:q.mle.value);$('lmResults').hidden=false;for(let i=1;i<=4;i++)$('lmStage'+i).hidden=i>stage;
+    $('lmFrozen').textContent='冻结输入：s='+s+'、f='+f+'、n='+q.n+'；先验Beta('+alpha+','+beta+')。'+(s===3&&f===1?'默认记录D=(1,1,1,0)。':'这里只给出充分计数；对应任一固定顺序记录的似然，不额外乘组合数。');
+    $('lmLikelihood').textContent='L(θ;D)=θ^'+s+'(1−θ)^'+f+'；logL='+s+' lnθ+'+f+' ln(1−θ)。零计数对应项为0，空数据乘积为1。';
+    $('lmMLE').textContent='MLE：'+(q.mle.kind==='tied'?'[0,1]全部并列':String(q.mle.value)+(q.mle.kind==='boundary'?'（精确边界）':'（内部解析解）'))+'；最大logL='+scalar(q.bestLogLikelihood)+'，最大L='+likelihood(best)+'；sum NLL='+scalar(q.sumNLL)+' nat，mean NLL='+scalar(q.meanNLL)+(q.n?' nat/条。':'（n=0，不能除以0）。');
+    $('lmCurve').innerHTML=plot(q);
+    const values=[...new Set([0,.25,.5,.75,1,...(q.mle.value===null?[]:[q.mle.value])])].sort((a,b)=>a-b);
+    $('lmRows').innerHTML='<table class="matrix-table"><caption>固定顺序数据的似然及连续θ密度；两类量不能相加比较</caption><thead><tr><th>θ（精确Double）</th><th>L</th><th>log L</th><th>先验密度</th><th>后验密度</th></tr></thead><tbody>'+values.map(theta=>{const p=C.probe(q,theta);return '<tr><th>'+String(theta)+'</th><td>'+likelihood(p)+'</td><td>'+scalar(p.logL)+'</td><td>'+density(p.priorDensity)+'</td><td>'+density(p.posteriorDensity)+'</td></tr>';}).join('')+'</tbody></table>';
+    $('lmPosterior').textContent='后验Beta(a,b)，a=s+α='+String(q.a)+'，b=f+β='+String(q.b)+'；保留指数u=s+(α−1)='+String(q.u)+'，v=f+(β−1)='+String(q.v)+'。log B(a,b)='+scalar(q.logBeta)+'。形状显示与计算均以Double近似，分类依据u、v符号。';
+    $('lmMAP').textContent='θ坐标MAP：'+position(q.map)+'。峰密度='+density(q.map.density)+'；后验均值 E[θ|D]='+scalar(q.posteriorMean)+'。'+(q.map.kind==='interior'&&q.map.roundedToBoundary?' 峰密度用保留的logθ/log(1−θ)计算，不把舍入位置当端点。':'');
+    $('lmPrediction').textContent='同一独立Bernoulli模型下，下条为1的后验预测 P(y新=1|D)=E[θ|D]='+scalar(q.predictive)+'。z=logitθ坐标的密度峰映回θ='+String(q.logitMode.value)+'，z='+scalar(q.logitMode.z)+'；θ坐标峰、均值、预测的定义不同，即使有时数值相同。';
+    $('lmStatus').textContent=stage+'/4 · 已冻结本轮输入；这是解析步骤揭示，不是迭代训练。';
+  }
+  function reveal(all){try{if(!frozen)frozen=C.analyze(read());$('lmError').textContent='';stage=all?4:Math.min(4,stage+1);render();}catch(e){invalidate();$('lmError').textContent=e.message;}}
+  function setPreset(v){inputIds.forEach((id,i)=>$(id).value=String(v[i]));invalidate();reveal(true);}
+  inputIds.forEach(id=>$(id).addEventListener('input',invalidate));
+  $('lmTheta').addEventListener('input',clearProbe);
+  $('lmNext').addEventListener('click',()=>reveal(false));$('lmAll').addEventListener('click',()=>reveal(true));
+  $('lmReset').addEventListener('click',()=>{inputIds.forEach((id,i)=>$(id).value=String([3,1,2,2][i]));$('lmTheta').value='0.75';invalidate();});
+  for(const [id,v]of Object.entries({lmEmpty:[0,0,2,2],lmUniform:[0,0,1,1],lmEnds:[4,0,1,1],lmUnbounded:[0,0,.5,.5],lmSingle:[0,3,.5,2],lmFinite:[0,3,1,2],lmNear:[0,0,1.0000000000000002,1.0000000000000004],lmRounded:[100000,0,2,1.0000000000000002]}))$(id).addEventListener('click',()=>setPreset(v));
+  $('lmProbe').addEventListener('click',()=>{try{clearProbe();if(!frozen)throw Error('请先冻结数据与先验（下一步或完整揭示），再计算独立探针');const p=C.probe(frozen,$('lmTheta').value);$('lmProbeResult').textContent='探针θ='+String(p.theta)+(p.theta===0||p.theta===1?'（精确端点）':'（内部可表示值；不是端点）')+'；L='+likelihood(p)+'，logL='+scalar(p.logL)+'；sum NLL='+scalar(p.sumNLL)+' nat，mean NLL='+scalar(p.meanNLL)+'；先验密度='+density(p.priorDensity)+'，后验密度='+density(p.posteriorDensity)+'。MLE/MAP与揭示步数未改变。';$('lmProbeResult').hidden=false;}catch(e){$('lmProbeError').textContent=e.message;}});
+  invalidate();
+})(typeof globalThis!=='undefined'?globalThis:window);

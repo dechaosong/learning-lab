@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://learning-lab.invalid/schemas/harness-v1/action",
+  "title": "harness-v1 proposal (host task, authorization and oracle checks remain mandatory)",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false, "required": ["tool", "arguments"],
+      "properties": {
+        "tool": {"const": "query"},
+        "arguments": {"type": "object", "additionalProperties": false, "required": ["max_price"], "properties": {"max_price": {"type": "integer", "const": 20}}}
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false, "required": ["tool", "arguments"],
+      "properties": {
+        "tool": {"enum": ["submit", "finish"]},
+        "arguments": {
+          "type": "object", "additionalProperties": false, "required": ["items", "catalog_version"],
+          "properties": {
+            "items": {"type": "array", "minItems": 3, "maxItems": 3, "uniqueItems": true, "items": {"enum": ["A", "B", "C", "D", "E"]}},
+            "catalog_version": {"const": "synthetic-catalog-v1"}
+          }
+        }
+      }
+    }
+  ]
+}

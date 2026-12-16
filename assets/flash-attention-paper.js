@@ -1,0 +1,95 @@
+(function (root) {
+  'use strict';
+
+  function trace(scores, values, block = 2, broken = false) {
+    if (!Array.isArray(scores) || !scores.length || scores.length !== values.length ||
+        !Number.isInteger(block) || block < 1 || scores.some(s => !Number.isFinite(s) && s !== -Infinity) ||
+        values.some(v => !Number.isFinite(v))) {
+      throw Error('需要有限 value、有限或被 mask 的 score，以及正整数块大小');
+    }
+    let m = -Infinity, l = 0, a = 0;
+    const rows = [];
+    for (let start = 0; start < scores.length; start += block) {
+      const slice = scores.slice(start, start + block);
+      const next = Math.max(m, ...slice);
+      if (next === -Infinity) {
+        rows.push({start, m:null, alpha:null, previousL:0, carriedL:0, blockL:0, l, a, output:null});
+        continue;
+      }
+      const alpha = m === -Infinity ? 0 : Math.exp(m - next);
+      const scale = broken && m !== -Infinity ? 1 : alpha;
+      const weights = slice.map(score => Math.exp(score - next));
+      const previousL = l, carriedL = scale * l;
+      const blockL = weights.reduce((total, weight) => total + weight, 0);
+      l = carriedL + blockL;
+      a = scale * a + weights.reduce((total, weight, i) => total + weight * values[start + i], 0);
+      m = next;
+      rows.push({start, m, alpha, previousL, carriedL, blockL, l, a, output:a/l});
+    }
+    if (!l) throw Error('全部 key 被 mask：本教学契约拒绝空分布');
+    const maximum = Math.max(...scores);
+    const weights = scores.map(s => Math.exp(s - maximum));
+    const den = weights.reduce((sum, weight) => sum + weight, 0);
+    const reference = weights.reduce((sum, weight, i) => sum + weight * values[i], 0) / den;
+    return {rows, output:a/l, reference, error:Math.abs(a/l - reference)};
+  }
+
+  const api = {trace};
+  if (typeof module !== 'undefined') module.exports = api;
+  root.FlashPaper = api;
+  if (typeof document === 'undefined') return;
+  const byId = id => document.getElementById(id);
+  const next = byId('flashNext');
+  if (!next) return;
+  let step = 0;
+  const format = x => Number(x.toFixed(3)).toString();
+
+  function render() {
+    const block = Number(byId('flashBlock').value);
+    const mode = byId('flashMode').value;
+    const scores = [0, 0, Math.log(2), Math.log(2)].map((s, i) => {
+      const masked = mode === 'empty' || (mode === 'causal' && i > 0) || (mode === 'prefixMask' && i < 2);
+      return masked ? -Infinity : s;
+    });
+    const keys = byId('flashKeys');
+    keys.replaceChildren(...scores.map((score, index) => {
+      const cell = document.createElement('span');
+      const from = (step - 1) * block;
+      cell.dataset.state = index >= step * block ? 'waiting' : index >= from ? 'current' : 'past';
+      cell.textContent = 'K' + index + ' · ' + (score === -Infinity ? '屏蔽' : score === 0 ? '0' : 'ln 2');
+      return cell;
+    }));
+    const old = byId('flashCarried'), added = byId('flashAdded'), reading = byId('flashReading');
+    old.style.width = '0%'; added.style.width = '0%';
+    try {
+      const result = trace(scores, [0, 2, 4, 6], block, mode === 'broken');
+      const row = result.rows[step - 1];
+      const done = step === result.rows.length;
+      if (!row || row.output === null) {
+        reading.textContent = (row ? '当前块全部被遮住。' : '还没有处理任何 key。') + '此时 l = 0，部分输出尚未定义。';
+      } else {
+        old.style.width = (row.carriedL / scores.length * 100) + '%';
+        added.style.width = (row.blockL / scores.length * 100) + '%';
+        const applied = mode === 'broken' && row.previousL > 0 ? 1 : row.alpha;
+        reading.textContent = '旧质量 ' + format(row.previousL) + ' × ' + format(applied) + ' = ' + format(row.carriedL) +
+          '，加上本块 ' + format(row.blockL) + '，得到 l = ' + format(row.l) + '。a/l = ' + format(row.output) + '。' +
+          (done ? ' 全行直接计算为 ' + format(result.reference) + '。' : '') +
+          (applied !== row.alpha ? ' 故障规则跳过了应乘的 α = ' + format(row.alpha) + '。' : '');
+      }
+      byId('flashOutput').textContent = JSON.stringify({已处理块:step, 总块数:result.rows.length,
+        当前状态:row || {m:'−∞', l:0, a:0, output:null}, 最终对照:done ?
+          {online:result.output, naive:result.reference, 绝对误差:result.error} : '处理完全部块后显示'}, null, 2);
+      next.disabled = done;
+    } catch (e) {
+      reading.textContent = e.message;
+      byId('flashOutput').textContent = '错误：' + e.message;
+      next.disabled = true;
+    }
+  }
+  next.addEventListener('click', () => { step++; render(); });
+  for (const id of ['flashBlock', 'flashMode']) byId(id).addEventListener('change', () => { step = 0; render(); });
+  byId('flashReset').addEventListener('click', () => {
+    step = 0; byId('flashBlock').value = '2'; byId('flashMode').value = 'correct'; render();
+  });
+  render();
+})(typeof globalThis === 'undefined' ? this : globalThis);

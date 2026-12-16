@@ -1,0 +1,62 @@
+{
+  "schema": "harness-report-v1",
+  "python": "3.9.6",
+  "sqlite": "3.54.0",
+  "task": "demo-001",
+  "environment": "synthetic-catalog-v1",
+  "external_model_calls": 0,
+  "controller_scope": "fixture/rule/replay only; not LLM evaluation",
+  "cases": [
+    {
+      "case": "read",
+      "controller": "fixture",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": null
+      },
+      "attempts": 1
+    },
+    {
+      "case": "rule",
+      "controller": "rule",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": null
+      },
+      "attempts": 1
+    },
+    {
+      "case": "commit-drop-restart-both",
+      "controller": "fixture",
+      "service_exit": 82,
+      "client_exit": 72,
+      "effects_before_recovery": 1,
+      "attempts": 3,
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      }
+    },
+    {
+      "case": "recorded-response-execution-replay",
+      "controller": "replay",
+      "raw_responses_equal": true,
+      "observations_equal": true,
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      }
+    }
+  ],
+  "all_oracles_passed": true,
+  "not_verified": [
+    "real model/provider compatibility",
+    "power loss or disk corruption",
+    "distributed replicas",
+    "reader learning outcomes"
+  ]
+}

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 332" role="img" aria-labelledby="title desc">
+<title id="title">DiffusionGemma 的历史缓存和活动块</title>
+<desc id="desc">先对提示词做因果编码生成历史 KV。活动块从随机词元开始，去噪时做块内双向注意力并读历史 KV。未完成可继续去噪，完成后将干净块因果编码并只追加新 KV。</desc>
+<defs>
+  <marker id="blue" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="6" orient="auto"><path d="M0 0L10 4L0 8z" fill="#315d70"/></marker>
+  <marker id="green" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="6" orient="auto"><path d="M0 0L10 4L0 8z" fill="#287362"/></marker>
+</defs>
+<rect width="850" height="332" rx="12" fill="#fafcfc"/>
+<g fill="none" stroke="#315d70" stroke-width="2" marker-end="url(#blue)" stroke-linejoin="round">
+  <path d="M213 47H300"/><path d="M510 47H601"/>
+  <path d="M704 77V103H463V134"/>
+  <path d="M213 166H300"/><path d="M510 166H601"/>
+  <path d="M704 197V234H118V197"/>
+</g>
+<g fill="none" stroke="#287362" stroke-width="2.5" marker-end="url(#green)" stroke-linejoin="round">
+  <path d="M805 166H827V290H737"/>
+  <path d="M504 290H429"/>
+</g>
+<g stroke-width="1.6">
+  <rect x="22" y="18" width="191" height="58" rx="8" fill="#edf2f8" stroke="#91aabd"/>
+  <rect x="301" y="18" width="209" height="58" rx="8" fill="#edf2f8" stroke="#91aabd"/>
+  <rect x="602" y="18" width="203" height="58" rx="8" fill="#e6f3ed" stroke="#73a892"/>
+  <rect x="22" y="136" width="191" height="60" rx="8" fill="#f4eff8" stroke="#ad98be"/>
+  <rect x="301" y="136" width="209" height="60" rx="8" fill="#f8ecd9" stroke="#bd9867"/>
+  <rect x="602" y="136" width="203" height="60" rx="8" fill="#f4eff8" stroke="#ad98be"/>
+  <rect x="505" y="262" width="229" height="56" rx="8" fill="#e6f3ed" stroke="#73a892"/>
+  <rect x="135" y="262" width="292" height="56" rx="8" fill="#e6f3ed" stroke="#73a892"/>
+</g>
+<g text-anchor="middle" font-family="system-ui,sans-serif" fill="#243f4c">
+  <g font-size="18" font-weight="650">
+    <text x="118" y="43">提示词</text><text x="405" y="43">因果编码</text><text x="704" y="43">历史缓存 H</text>
+    <text x="118" y="161">当前活动块</text><text x="405" y="161">块内双向去噪</text><text x="704" y="161">更新后的活动块</text>
+    <text x="620" y="286">干净块再做因果编码</text><text x="281" y="286">只把这块的新 KV 追加到 H</text>
+  </g>
+  <g font-size="14">
+    <text x="118" y="64">首次建立历史</text><text x="405" y="64">每个位置可读自身和左侧</text><text x="704" y="64">本块去噪期间保持固定</text>
+    <text x="584" y="96">交叉注意力读取 K、V</text>
+    <text x="118" y="183">初始为均匀随机词元</text><text x="405" y="183">各位置相互可见</text><text x="704" y="183">检查本块停止条件</text>
+    <text x="409" y="226">继续 · 新一轮读取更新后的块与上一轮预测信号</text>
+    <text x="769" y="280" fill="#27624f">已完成</text>
+    <text x="620" y="306">复用同一组主干权重</text><text x="281" y="306">下一块以扩展后的历史为条件</text>
+  </g>
+</g>
+</svg>

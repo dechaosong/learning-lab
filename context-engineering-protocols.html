@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="把上下文窗口当作操作系统工作内存来调度：系统拆解上下文工程四大原语（Write/Select/Compact/Isolate）、MCP 2025-11-25 协议栈、Skill 渐进披露与 KV 前缀缓存友好设计。">
+  <title>G.18 上下文工程与现代 Agent 协议栈：上下文管理、MCP 与技能生态 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <style>
+    .cep-figure{margin:24px 0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
+    .cep-figure figcaption{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.75}
+    .cep-svg-wrap{margin:16px 0;border:1px solid var(--line);border-radius:10px;background:#f8faff;padding:10px;overflow-x:auto}
+    .cep-svg-wrap svg{display:block;min-width:620px;width:100%;height:auto}
+    .cep-event{margin:12px 0;padding:12px 15px;border-left:3px solid var(--blue);background:var(--blue-soft);border-radius:0 8px 8px 0;font-size:14px;color:#2c4a76}
+    .cep-verdict{margin:12px 0;padding:13px 16px;border-radius:8px;font-size:14px;font-weight:500;border:1px solid var(--line)}
+    .cep-verdict[data-state=pass]{background:var(--teal-soft);border-color:#9fd3c7;color:#176f60}
+    .cep-verdict[data-state=fail]{background:#fff5e9;border-color:#e4be9c;color:#8a4f23}
+    .cep-range-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
+    .cep-range-row strong{color:var(--ink);font-family:var(--mono)}
+    .cep-active-row td{background:#f2f6ff}
+  </style>
+</head>
+<body data-chapter="G.18">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">← LLM 应用与 Agent</a>
+      <span>G.18 · 上下文工程与现代协议栈</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">G.18 · CONTEXT ENGINEERING / MCP · SKILLS · PREFIX CACHE</p>
+      <h1>把上下文窗口当成操作系统的内存：<br>多轮 Agent 的信息调度术</h1>
+      <p class="lede">单轮对话时代，大家反复打磨一句话提示词（Prompt Engineering）。但一旦 Agent 需要连续调工具、读日志、改代码跑十几轮，决定成败的就变成了<strong>上下文工程（Context Engineering）</strong>——怎样把有限的窗口当作操作系统的工作内存（RAM）来管理，用外部文件、按需技能加载、保真压缩与子上下文隔离，让模型每一轮都只看到“刚好够用且不丢约束”的高信噪比信息。</p>
+      <ul class="objectives">
+        <li>用“工作内存 RAM vs 外部磁盘”的直觉理解为什么长程 Agent 会发生<strong>上下文腐化（Context Rot）</strong>。</li>
+        <li>掌握上下文工程四大原语：<strong>外部化写入（Write）</strong>、<strong>按需加载（Select）</strong>、<strong>保真压缩（Compact）</strong>与<strong>隔离分治（Isolate）</strong>。</li>
+        <li>理清 <strong>MCP（2025-11-25 规范）</strong>、<strong>Skill 渐进披露</strong>与 <strong>Append-only KV 前缀缓存</strong>之间的协同与代价。</li>
+        <li>在固定 16 轮 / 12K Token 预算轨迹中定量对比全量硬塞、朴素摘要与上下文工程的缓存命中、约束留存与独立验收结果。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 60–80 分钟</span>
+        <span>5 题预算与机制检验</span>
+        <span>16 轮确定性离线模拟 · 无在线调用</span>
+      </div>
+      <p class="small muted">先修建议：<a href="context-state-memory.html">G.05 上下文、状态与记忆</a>、<a href="mcp-agent-protocols.html">G.15 MCP 与 A2A 协议</a>、<a href="long-running-agents.html">G.16 长期 Agent 任务交接</a>、<a href="typed-agent-decisions.html">G.17 有类型受控决策</a>。</p>
+      <aside class="note"><strong>证据分层声明：</strong>本章区分三类信息——① <strong>官方规范与行业工程实践</strong>（MCP 2025-11-25 规范与 Anthropic 上下文工程实践文章中的设计原则）；② <strong>本页 16 轮固定轨迹的可复算模拟</strong>（下方确定性 Token 账本与前缀匹配规则，用来直观看清溢出、失真与缓存失效机制）；③ <strong>真实线上 Agent 观测</strong>（真实系统需以对应模型分词器、服务端 <code>cached_tokens</code> 用量与业务回归集实测为准）。</aside>
+    </header>
+
+    <section class="article-section" id="intuition">
+      <h2>01 · 为什么“调提示词”升级成了“上下文工程”？</h2>
+      <p>把大语言模型想象成一位能力极强、但<strong>面前只有一张小书桌</strong>的工程师。每次你请它做决定，它只能看着此刻摊在桌面上的材料：</p>
+      <ul>
+        <li><strong>上下文窗口（Context Window）= 书桌桌面 / 操作系统内存（RAM）</strong>：容量有限，而且哪怕书桌号称能摆 100 页纸，桌上堆满无关杂物时，人眼找重点的准确度也会明显下降——这就是工程界常说的<strong>上下文腐化（Context Rot）</strong>。</li>
+        <li><strong>外部文件与工件（Artifacts）= 文件柜 / 硬盘</strong>：几千行的构建日志、接口全量清单、中间设计稿都可以安全存进文件柜，桌面上只留一张便签写着文件路径与 3 行结论。</li>
+        <li><strong>MCP 能力目录与 Skill 索引 = 抽屉标签</strong>：没必要把整套工具箱和 20 本手册全倒在桌上；先看目录标签，真要拧螺丝时再拿出对应工具说明书。</li>
+        <li><strong>子 Agent（Subagent）= 独立办公桌的助手</strong>：把需要翻看 15 个日志文件的脏活派给助手，让他在自己桌上消化噪音，只把核对好的 5 行摘要递回来。</li>
+      </ul>
+      <p>因此，<strong>提示词工程</strong>关心的是“这一句话怎么措辞更清楚”；而<strong>上下文工程（Context Engineering）</strong>关心的是“在 10 轮、50 轮甚至跨会话执行里，每一轮究竟该放哪些 Token 进窗口、哪些写到窗外、哪些压缩、哪些保持前缀不变以复用计算”。</p>
+
+      <figure class="cep-figure">
+        <svg viewBox="0 0 780 250" role="img" aria-label="操作系统内存视角下的 Agent 上下文四层结构图">
+          <title>上下文窗口作为操作系统内存的调度结构</title>
+          <rect x="0" y="0" width="780" height="250" fill="#f8faff" rx="8"/>
+          <text x="20" y="26" font-size="13" font-weight="600" fill="#23364b">把主上下文窗口当作有限 RAM：前段锁死保缓存，中段控噪留约束，大块数据移出窗外</text>
+          <!-- Main RAM frame -->
+          <rect x="18" y="42" width="464" height="190" rx="10" fill="#ffffff" stroke="#89a9df" stroke-width="1.6"/>
+          <text x="34" y="65" font-size="12.5" font-weight="600" fill="#3866d9">主 Agent 上下文窗口（工作内存 RAM · 如 12K 预算）</text>
+          <!-- Zone 1: Static Prefix -->
+          <rect x="34" y="78" width="432" height="44" rx="7" fill="#eaf6f2" stroke="#188778" stroke-width="1.3"/>
+          <text x="48" y="97" font-size="12" font-weight="600" fill="#176f60">① 静态前缀（Append-only 锁定 · 命中 KV 前缀缓存）</text>
+          <text x="48" y="114" font-size="11" fill="#3b635b">系统规范 + 精简核心 MCP 工具 Schema + 轻量 Skill 目录</text>
+          <!-- Zone 2: Pinned Constraints -->
+          <rect x="34" y="130" width="432" height="40" rx="7" fill="#edf2ff" stroke="#799cdd" stroke-width="1.2"/>
+          <text x="48" y="148" font-size="12" font-weight="600" fill="#264b95">② 受保护硬约束块（C1 禁写生产表 · C2 预算 ≤500 且附回滚）</text>
+          <text x="48" y="164" font-size="11" fill="#4f6b94">不可被滑窗挤出，保真压缩时原样保留</text>
+          <!-- Zone 3: Dynamic tail -->
+          <rect x="34" y="178" width="432" height="42" rx="7" fill="#f6f8fc" stroke="#cbd9ed" stroke-width="1.2"/>
+          <text x="48" y="196" font-size="12" font-weight="600" fill="#23364b">③ 动态追加尾段（按需加载的 Skill + 工件路径摘要 + 当前步）</text>
+          <text x="48" y="212" font-size="11" fill="#65788c">只在尾部追加，不反复改写头部历史</text>
+
+          <!-- External Disk and Subagent -->
+          <rect x="514" y="42" width="248" height="88" rx="10" fill="#ffffff" stroke="#c8d8ed" stroke-width="1.3"/>
+          <text x="530" y="66" font-size="12.5" font-weight="600" fill="#23364b">外部工件存储（Write · 磁盘）</text>
+          <text x="530" y="88" font-size="11.5" fill="#405a76">• artifacts/build-t4.log（4K）</text>
+          <text x="530" y="108" font-size="11.5" fill="#405a76">• artifacts/trace-t12.log（4K）</text>
+
+          <rect x="514" y="144" width="248" height="88" rx="10" fill="#ffffff" stroke="#c8d8ed" stroke-width="1.3"/>
+          <text x="530" y="168" font-size="12.5" font-weight="600" fill="#23364b">隔离检索子上下文（Isolate）</text>
+          <text x="530" y="190" font-size="11.5" fill="#405a76">• 独立窗口消化大块检索噪音</text>
+          <text x="530" y="210" font-size="11.5" fill="#176f60">• 只回传 240 tok 结构化证据</text>
+
+          <!-- Connectors -->
+          <path d="M482 95 L512 86" stroke="#188778" stroke-width="1.8" stroke-dasharray="4 3"/>
+          <path d="M482 195 L512 188" stroke="#3866d9" stroke-width="1.8" stroke-dasharray="4 3"/>
+        </svg>
+        <figcaption><strong>图 1：主上下文窗口与外置存储、隔离上下文的分工。</strong>核心思想不是一味买更大的窗口，而是把“长期不变”“必须遵守”与“大块原始噪音”分层存放。</figcaption>
+      </figure>
+    </section>
+
+    <section class="article-section" id="primitives">
+      <h2>02 · 上下文工程四大原语：Write、Select、Compact、Isolate</h2>
+      <p>结合 Anthropic 工程团队与一线多轮 Agent 实践，复杂的上下文治理最终都可以拆回四个基本动作（原语）：</p>
+
+      <div class="cards">
+        <div class="card">
+          <h3>① 外部化写入（Write）</h3>
+          <p><strong>做什么：</strong>把超过长度门槛的工具输出（例如 4,000 Token 的日志或接口全量 JSON）、详细计划、代码草稿直接落盘为外部文件或 Artifact，主上下文只保留<strong>路径、内容摘要与关键报错行</strong>。</p>
+          <p><strong>防坑点：</strong>只写摘要不留路径和版本号，后续需要核对细节时就找不回原文了。</p>
+        </div>
+        <div class="card">
+          <h3>② 按需加载（Select / 渐进披露）</h3>
+          <p><strong>做什么：</strong>启动时只提供轻量的“工具索引 / 技能目录 / 资源 URI 列表”；当任务推进到某一步，再按需检索或加载对应资料与 Skill 正文（Progressive Disclosure）。</p>
+          <p><strong>防坑点：</strong>一次性预载 40 个工具和 10 份长手册，未干活先烧掉数千 Token 预算，还降低工具选择准确率。</p>
+        </div>
+        <div class="card">
+          <h3>③ 保真压缩（Compact）</h3>
+          <p><strong>做什么：</strong>当上下文逼近阈值时，折叠已完成的中间试错和冗长过程，但<strong>用固定结构强制保留原始硬约束、精确 ID/金额阈值、已产出的工件路径与未决问题</strong>。</p>
+          <p><strong>防坑点：</strong>千万别做“自由发挥的一段话总结”，二次递归摘要极易把“≤500 元”“禁止改表 X”这类关键数字和否定句压丢。</p>
+        </div>
+        <div class="card">
+          <h3>④ 隔离分治（Isolate）</h3>
+          <p><strong>做什么：</strong>把需要翻阅大量文件、试探多种关键词的探索子任务交给拥有独立窗口的<strong>子 Agent</strong>，让它在隔离空间里消化原始数据，只把带证据引用的紧凑结果传回主线程。</p>
+          <p><strong>防坑点：</strong>子 Agent 不是银弹——若把关键约束漏传给子 Agent，或没有独立验收就直接轻信子 Agent 口头结论，照样出错。</p>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <caption>四大上下文原语速查表</caption>
+          <thead>
+            <tr>
+              <th scope="col">原语</th>
+              <th scope="col">解决的核心痛点</th>
+              <th scope="col">典型落地形式</th>
+              <th scope="col">最容易踩的坑</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Write（外部化）</strong></td>
+              <td>单次工具返回几千字瞬间撑爆窗口</td>
+              <td>大输出自动写盘为 Artifact，主对话留路径 + 240 tok 摘录</td>
+              <td>丢掉原始路径或哈希，后续无法溯源复查</td>
+            </tr>
+            <tr>
+              <td><strong>Select（按需加载）</strong></td>
+              <td>未开工先被无关工具与文档占满预算</td>
+              <td>MCP 资源按 URI 懒读 + Skill 目录渐进披露</td>
+              <td>索引描述太模糊导致漏加载真正需要的技能</td>
+            </tr>
+            <tr>
+              <td><strong>Compact（保真压缩）</strong></td>
+              <td>长对话逼近窗口上限且噪声堆积</td>
+              <td>折叠旧过程，结构化置顶硬约束、ID 与未决项</td>
+              <td>频繁改写头部破坏 KV 缓存，或自由摘要丢约束</td>
+            </tr>
+            <tr>
+              <td><strong>Isolate（隔离分治）</strong></td>
+              <td>大范围搜索与多文件阅读污染主线推理</td>
+              <td>派发只读子 Agent 检索，回传结构化结论与行号</td>
+              <td>把简单 1 步任务也滥开子 Agent，平白增加延迟与交接失真</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="article-section" id="protocols">
+      <h2>03 · 现代 Agent 协议栈：MCP、技能生态与 KV 前缀缓存</h2>
+      <p>在 <a href="mcp-agent-protocols.html">G.15</a> 中，我们从消息与权限角度走了一遍 <strong>MCP（Model Context Protocol，固定规范 <a href="https://modelcontextprotocol.io/specification/2025-11-25" target="_blank" rel="noopener">2025-11-25</a>）</strong> 的生命周期。站到上下文工程的视角，MCP、技能（Skills）和推理层的 KV 前缀缓存其实是同一套协议栈里的三层拼图：</p>
+      <ul>
+        <li><strong>连接层（MCP 三类原语）</strong>：<code>Tools</code>（可执行动作）的 JSON Schema 会直接进入模型上下文，工具越多、静态占用越大；<code>Resources</code>（URI 只读资料）天然契合 <em>Select 按需读取</em>；<code>Prompts</code>（模板）用来统一团队高频入口。记住：MCP 统一的是“怎么接工具”，不替你做权限审批和上下文预算控制。</li>
+        <li><strong>作业规范层（Skill 与渐进披露）</strong>：为什么有了 MCP 还需要 <strong>Skill（技能包）</strong>？因为工具只告诉你“按钮叫什么、参数什么类型”，而 Skill 告诉你“什么时候该用、先查哪步、遇到报错怎么兜底、交付前核对哪几条”。为了不撑爆窗口，现代 Skill 生态采用<strong>三层渐进披露</strong>：① 常驻目录只放技能名与触发简介（约 40–60 Token/项）；② 命中场景后再按需读完整 <code>SKILL.md</code> 正文；③ 真正需要时再打开随附脚本或参考模板。</li>
+        <li><strong>推理加速层（KV 前缀缓存与 Append-only 纪律）</strong>：现代推理引擎（详见 <a href="modern-serving-systems.html">I.13</a>）会缓存前缀完全一致的 Token 的注意力 Key/Value 状态。如果第 <code>k</code> 轮请求的前 <code>L_matched</code> 个 Token 与上一轮一字不差，这部分就可以直接命中缓存，免去重复 Prefill 计算与费用！</li>
+      </ul>
+
+      <div class="formula">
+        单轮前缀缓存命中率：CacheHit_k = L_matched_prefix,k / L_prompt,k<br>
+        多轮加权缓存命中率：WeightedHit = ( Σ_{k=1}^{T} L_matched_prefix,k ) / ( Σ_{k=1}^{T} L_prompt,k )
+        <small>黄金纪律（Append-only）：把静态系统指令、核心 MCP 工具定义与 Skill 目录固定放在最前面，顺序绝不随机变动，不要在头部插当前秒级时间戳；每轮新消息只在尾部追加。相反，滑窗不断删头或每 4 轮重写全量摘要，都会让前缀哈希立刻失配，缓存命中率大幅跳水。</small>
+      </div>
+
+      <figure class="cep-figure">
+        <svg viewBox="0 0 780 235" role="img" aria-label="Append-only 高缓存命中与头部改写导致缓存失效的对比图">
+          <title>KV 前缀缓存命中 vs 失效机制对照</title>
+          <rect x="0" y="0" width="780" height="235" fill="#f8faff" rx="8"/>
+          <!-- Row 1: Good Append-only -->
+          <text x="20" y="28" font-size="13" font-weight="600" fill="#176f60">做法 A：Append-only（静态前缀锁定 + 尾部追加摘录）→ 高 KV 缓存命中</text>
+          <text x="20" y="56" font-size="11.5" fill="#65788c">Turn k</text>
+          <rect x="80" y="40" width="170" height="28" rx="5" fill="#eaf6f2" stroke="#188778"/>
+          <text x="165" y="58" text-anchor="middle" font-size="11" fill="#176f60">静态前缀 + C1/C2</text>
+          <rect x="254" y="40" width="210" height="28" rx="5" fill="#eaf6f2" stroke="#188778"/>
+          <text x="359" y="58" text-anchor="middle" font-size="11" fill="#176f60">历史轮次 + 工件路径摘要</text>
+          <text x="20" y="92" font-size="11.5" fill="#65788c">Turn k+1</text>
+          <rect x="80" y="76" width="170" height="28" rx="5" fill="#188778" opacity="0.25" stroke="#188778"/>
+          <text x="165" y="94" text-anchor="middle" font-size="11" font-weight="600" fill="#176f60">命中缓存 ✓</text>
+          <rect x="254" y="76" width="210" height="28" rx="5" fill="#188778" opacity="0.25" stroke="#188778"/>
+          <text x="359" y="94" text-anchor="middle" font-size="11" font-weight="600" fill="#176f60">命中缓存 ✓</text>
+          <rect x="468" y="76" width="110" height="28" rx="5" fill="#edf2ff" stroke="#3866d9"/>
+          <text x="523" y="94" text-anchor="middle" font-size="11" fill="#264b95">仅算新增尾部</text>
+          <text x="594" y="94" font-size="11.5" font-weight="600" fill="#176f60">命中率 ~85–94%</text>
+
+          <line x1="20" y1="122" x2="760" y2="122" stroke="#dae3ed" stroke-dasharray="4 4"/>
+
+          <!-- Row 2: Bad Rewrite / Sliding -->
+          <text x="20" y="148" font-size="13" font-weight="600" fill="#975528">做法 B：滑窗删头 / 频繁重写全量摘要 → 前缀偏移，缓存大面积失效</text>
+          <text x="20" y="176" font-size="11.5" fill="#65788c">Turn k</text>
+          <rect x="80" y="160" width="120" height="28" rx="5" fill="#eaf6f2" stroke="#188778"/>
+          <text x="140" y="178" text-anchor="middle" font-size="11" fill="#176f60">系统前缀</text>
+          <rect x="204" y="160" width="290" height="28" rx="5" fill="#edf2ff" stroke="#799cdd"/>
+          <text x="349" y="178" text-anchor="middle" font-size="11" fill="#264b95">旧历史 T1..Tk（含 C1/C2 与 4K 日志）</text>
+          <text x="20" y="212" font-size="11.5" fill="#65788c">Turn k+1</text>
+          <rect x="80" y="196" width="120" height="28" rx="5" fill="#188778" opacity="0.25" stroke="#188778"/>
+          <text x="140" y="214" text-anchor="middle" font-size="11" font-weight="600" fill="#176f60">仅命中系统</text>
+          <rect x="204" y="196" width="350" height="28" rx="5" fill="#fff1e4" stroke="#b96532"/>
+          <text x="379" y="214" text-anchor="middle" font-size="11" font-weight="600" fill="#975528">前缀改变 → 从此处起全部缓存失效，强制重算！</text>
+          <text x="568" y="214" font-size="11.5" font-weight="600" fill="#975528">且易丢 C1/C2</text>
+        </svg>
+        <figcaption><strong>图 2：KV 前缀缓存只认“从头开始一字不差”的最长公共前缀。</strong>一旦滑窗删掉第 1 轮或用新摘要替换旧历史，后续所有 Token 都必须重新 Prefill。</figcaption>
+      </figure>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>04 · 交互实验台：16 轮 / 12K 预算 Agent 轨迹对照</h2>
+      <p>下面是一条固定 16 轮的数据库影子表迁移任务轨迹：第 1、2 轮给出两条硬约束（<code>C1</code> 禁止修改生产只读表 <code>prod_ledger</code>；<code>C2</code> 成本 ≤ 500 元且必须附回滚清单），第 4、8、12 轮各返回一段 <strong>4,000 Token 的大块原始工具输出</strong>。点击“自动播放演示”可以逐轮观察窗口填充、KV 缓存命中和约束是否悄悄丢失；也可以把 MCP 工具加载模式切换成“全量预载 30 个工具”，看看静态开销怎样反向逼出过早压缩。</p>
+
+      <div class="lab" id="cepWorkbench">
+        <div class="lab-head">
+          <div>
+            <h3>16 轮 Agent 上下文预算与前缀缓存工作台</h3>
+            <p>固定 16 轮任务（含 2 条硬约束 + 3 次 4,000 tok 大块工具输出）· 实时对比三种上下文策略</p>
+          </div>
+          <span class="badge">确定性账本模拟 · 无模型调用</span>
+        </div>
+
+        <div id="cepPlayerMount"></div>
+
+        <div class="lab-grid">
+          <div class="controls">
+            <label for="cepStrategy">上下文管理策略
+              <select id="cepStrategy">
+                <option value="full_stuff">全量硬塞（滑窗截断溢出）</option>
+                <option value="naive_summary">朴素周期摘要（每 4 轮重写自由摘要）</option>
+                <option value="context_engineering" selected>上下文工程（Write + Select + Compact + Isolate）</option>
+              </select>
+            </label>
+            <label for="cepBudget">
+              <span class="cep-range-row"><span>主上下文硬预算</span><strong id="cepBudgetVal">12,000 tok</strong></span>
+              <input id="cepBudget" type="range" min="8000" max="18000" step="1000" value="12000">
+            </label>
+            <label for="cepToolMode">MCP 工具与 Skill 加载策略
+              <select id="cepToolMode">
+                <option value="progressive" selected>精简核心 5 工具 + Skill 渐进披露（1,200 tok）</option>
+                <option value="bloated">全量预载 30 个 MCP 工具（4,200 tok）</option>
+              </select>
+            </label>
+            <label for="cepTurn">
+              <span class="cep-range-row"><span>查看轮次（T1 → T16）</span><strong id="cepTurnVal">T16 / 16</strong></span>
+              <input id="cepTurn" type="range" min="1" max="16" step="1" value="16">
+            </label>
+            <button type="button" class="btn" id="cepReset">恢复默认（12K · 上下文工程）</button>
+          </div>
+
+          <div>
+            <div class="readout" id="cepReadout" aria-live="polite"></div>
+            <p class="cep-event" id="cepEvent" aria-live="polite"></p>
+            <p class="cep-verdict" id="cepVerdict" aria-live="polite"></p>
+            <div class="cep-svg-wrap" id="cepWindowSvg"></div>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table>
+            <caption>当前预算与工具开销下，三种策略走完 16 轮的横评账本</caption>
+            <thead>
+              <tr>
+                <th scope="col">策略</th>
+                <th scope="col">主窗口峰值</th>
+                <th scope="col">加权 KV 缓存命中率</th>
+                <th scope="col">外置/隔离卸载量</th>
+                <th scope="col">终点硬约束留存</th>
+                <th scope="col">独立任务验收</th>
+              </tr>
+            </thead>
+            <tbody id="cepCompareRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="article-section" id="evaluation-separation">
+      <h2>05 · 上下文健康度 ≠ 任务最终通过：两套账必须分开算</h2>
+      <p>在工作台里把策略切到<strong>朴素周期摘要</strong>，你会立刻看到一个极具迷惑性的反例：它的主窗口峰值只有全量硬塞的一半，完全不超 12K 预算，表面看“省钱又干净”；但因为第 8 轮二次自由摘要把 <code>C2</code>（≤500 元与回滚清单）压丢了，独立任务验收直接<strong>失败（FAIL）</strong>！</p>
+      <p>因此，工程团队必须把<strong>上下文过程指标</strong>与<strong>最终业务验收</strong>分成两张独立的账本：</p>
+      <ul>
+        <li><strong>上下文健康度账本（诊断成本与风险）</strong>：主窗口峰值占比、加权 KV 前缀缓存命中率、工具定义静态开销占比、大块输出外部化比例、关键硬约束在每轮是否可见。</li>
+        <li><strong>独立任务验收账本（判定成败）</strong>：不看 Agent 自己写的“已完成摘要”，直接运行独立的规则校验器、单元测试或业务不变量检查（例如 <code>prod_ledger</code> 写入行数必须为 0、估算成本 ≤ 500、回滚清单文件非空且可解析）。</li>
+      </ul>
+
+      <div class="table-scroll">
+        <table>
+          <caption>规范实践、本页模拟与真实线上监控的边界</caption>
+          <thead>
+            <tr>
+              <th scope="col">维度</th>
+              <th scope="col">官方规范 / 工程文章</th>
+              <th scope="col">本页 16 轮固定模拟</th>
+              <th scope="col">真实线上 Agent 系统</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Token 与缓存计数</td>
+              <td>规定协议结构与缓存匹配前提，不替具体业务算账</td>
+              <td>固定合成块 Token 数 + 精确最长公共前缀块匹配</td>
+              <td>须读取具体模型 Tokenizer 与推理网关返回的 <code>cached_tokens</code></td>
+            </tr>
+            <tr>
+              <td>摘要失真建模</td>
+              <td>指出递归自由摘要易丢失精确约束与细节</td>
+              <td>在 T8 用确定性规则演示 C2 被压丢后的验收失败</td>
+              <td>失真概率随模型能力、提示词模板与任务长度变化，须跑回归集统计</td>
+            </tr>
+            <tr>
+              <td>MCP 协议与安全</td>
+              <td>MCP 2025-11-25 规范定义交互消息，明确权限由宿主把关</td>
+              <td>只计算工具 Schema 静态 Token 占用的预算效应</td>
+              <td>还必须实装工具白名单、参数校验、超时取消与业务幂等（见 G.12 / G.15）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>06 · 练习与自测：把上下文账本算清楚</h2>
+
+      <form class="quiz numeric-exercise" id="cep-q1" data-answer="80" data-tolerance="0.1" data-explanation="第 2 轮复用前 2,000 Token 前缀，总输入 2,500 Token，命中率 = 2000 / 2500 × 100% = 80%。">
+        <h4>1 · 手算单轮 KV 前缀缓存命中率</h4>
+        <p>某 Agent 第 1 轮发送了 <code>2,000</code> Token 静态前缀与初始指令；第 2 轮采用 Append-only 原则，原封不动保留这 <code>2,000</code> Token，只在末尾追加 <code>500</code> Token 新内容（总输入 <code>2,500</code> Token）。第 2 轮的 KV 前缀缓存命中率是百分之多少？（填数字，如 80 表示 80%）</p>
+        <label for="cep-a1">缓存命中率（%）</label>
+        <input id="cep-a1" type="text" inputmode="decimal" placeholder="例如 80">
+        <button class="btn primary" type="submit">检查答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示与答案</summary><p>2000 / (2000 + 500) × 100% = 80%。如果第 2 轮改写了头部哪怕 10 个字，这 2,000 Token 就会大面积失配。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cep-q2" data-answer="4200" data-tolerance="0" data-explanation="多预载了 40 − 5 = 35 个工具，每个占 120 Token，共多挤占 35 × 120 = 4,200 Token 工作内存。">
+        <h4>2 · 手算全量预载 MCP 工具挤占的预算</h4>
+        <p>每个 MCP 工具的 Schema 定义平均占用 <code>120</code> Token。若团队不采用渐进披露，而是把 <code>40</code> 个工具全部塞进系统提示，相比只常驻 <code>5</code> 个核心工具（<code>600</code> Token），会<strong>多挤占</strong>掉多少个工作上下文 Token？（填精确整数）</p>
+        <label for="cep-a2">多挤占的 Token 数</label>
+        <input id="cep-a2" type="text" inputmode="numeric" placeholder="例如 4200">
+        <button class="btn primary" type="submit">检查答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示与答案</summary><p>(40 − 5) × 120 = 35 × 120 = 4200 Token。在一个 12K 窗口里，这直接吃掉了三分之一以上空间。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cep-q3" data-answer="11280" data-tolerance="0" data-explanation="每次大块输出节省 4000 − 240 = 3760 Token，3 次共为主上下文节省 3 × 3760 = 11,280 Token。">
+        <h4>3 · 手算外部化写入（Write）节省的上下文空间</h4>
+        <p>在本章 16 轮轨迹中，共有 <code>3</code> 次各 <code>4,000</code> Token 的大块原始工具输出。通过外部化落盘为 Artifact，每次只在主上下文保留 <code>240</code> Token 路径与摘要。这 3 次外部化一共为主上下文省下多少 Token？（填精确整数）</p>
+        <label for="cep-a3">累计节省 Token 数</label>
+        <input id="cep-a3" type="text" inputmode="numeric" placeholder="例如 11280">
+        <button class="btn primary" type="submit">检查答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示与答案</summary><p>3 × (4000 − 240) = 3 × 3760 = 11280 Token。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="cep-q4" data-answer="b" data-explanation="自由文本周期摘要既可能丢失精确数值/否定类硬约束导致业务失败，又因为反复改写前缀历史而打断 KV 前缀缓存。">
+        <h4>4 · 故障诊断：为什么“每 4 轮做一次自由摘要”可能两头吃亏？</h4>
+        <p>相比带约束置顶与外置工件的上下文工程，单纯靠“每 4 轮把历史重新总结成一段话”最常见的双重隐患是？</p>
+        <label><input type="radio" name="cep-q4" value="a">必然让总 Token 数超过全量硬塞，且绝对不会丢失任何细节。</label>
+        <label><input type="radio" name="cep-q4" value="b">递归自由摘要容易压丢精确约束/ID 导致验收失败，且频繁重写历史前缀会破坏 KV 前缀缓存命中率。</label>
+        <label><input type="radio" name="cep-q4" value="c">会导致 MCP 协议版本号自动降级。</label>
+        <button class="btn primary" type="submit">检查答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示与答案</summary><p>答案 B。这正是为什么压低 Token 峰值不能自动等同于任务通过或推理最省钱。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="cep-q5" data-answer="a" data-explanation="MCP 统一工具/资源/提示词的连接接口，Skill 则通过渐进披露在需要时提供领域作业流程与核验规范，两者各司其职。">
+        <h4>5 · 架构辨析：MCP 与 Skill 在现代 Agent 协议栈里分别管什么？</h4>
+        <p>关于 MCP（2025-11-25 规范）与 Skill 渐进披露的关系，下面哪一项表述最准确？</p>
+        <label><input type="radio" name="cep-q5" value="a">MCP 负责标准化连接外部工具、资源与提示模板；Skill 负责按需披露具体场景的操作流程、避坑要点与验收标准。</label>
+        <label><input type="radio" name="cep-q5" value="b">有了 MCP 之后就不再需要任何上下文管理或权限检查。</label>
+        <label><input type="radio" name="cep-q5" value="c">Skill 必须在第一轮把全部正文与脚本一次性塞入系统提示才能生效。</label>
+        <button class="btn primary" type="submit">检查答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示与答案</summary><p>答案 A。连接能力与作业规范分层，配合渐进披露，既能扩展能力又能守住上下文信噪比。</p></details>
+      </form>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>07 · 回顾与权威来源</h2>
+      <p>当 Agent 走向 10 轮以上的真实工程任务，上下文窗口就不再是一块“随便塞文本的画布”，而是一套必须精打细算的工作内存系统：用 <strong>Write</strong> 把大块原始输出落盘为可追溯工件，用 <strong>Select（渐进披露）</strong>按需加载 MCP 资源与 Skill 规范，用 <strong>Compact</strong> 在不丢硬约束的前提下折叠过程噪声，用 <strong>Isolate</strong> 隔离高噪声检索，并始终坚持 <strong>Append-only 静态前缀</strong>护住 KV 缓存。最后，把“上下文省了多少 Token”与“独立任务验收通没通过”永远分开记账。想从硬件底层看清 KV 前缀缓存和长上下文在 GPU 上是如何流转与加速的？下一站推荐阅读 <a href="modern-serving-systems.html">I.13 现代推理与后训练系统前沿（Roofline、Mooncake 与 EAGLE-3）</a>。</p>
+      <ul class="source-list">
+        <li><a href="https://modelcontextprotocol.io/specification/2025-11-25" target="_blank" rel="noopener">Model Context Protocol (MCP) Specification — 2025-11-25</a>：固定版本官方规范，定义 Tools、Resources、Prompts 与生命周期契约。</li>
+        <li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Anthropic Engineering (2025): Effective context engineering for AI agents</a>：系统阐述从 Prompt Engineering 到 Context Engineering 的演进、Context Rot 与工具/记忆/压缩/子 Agent 策略。</li>
+        <li><a href="https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic Documentation: Prompt Caching</a>：说明静态前缀匹配、Append-only 设计与前缀变更对缓存失效的影响。</li>
+        <li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noopener">Anthropic Engineering (2025): Effective harnesses for long-running agents</a>：讨论跨上下文工件交接与增量独立验收。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>Learning Lab · G.18 上下文工程与现代 Agent 协议栈 · 固定轨迹确定性模拟，不替代真实模型分词器与生产网关实测。</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=7a75a42066c8"></script>
+<script src="assets/lesson.js?v=2495e4a12492"></script>
+<script src="assets/context-engineering-protocols.js"></script>
+</body>
+</html>

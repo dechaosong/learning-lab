@@ -1,0 +1,258 @@
+TAP version 13
+# ✓ 公开训练与时点、类别频率、留出正例逐行核对
+# ✓ shift只做一次、BOS不入目标、EOS必含，目标前缀不偷看当前位置
+# ✓ 逐样本真实累计，不改旧状态，拒绝重复和未来数据
+# ✓ 所有拟合前缀的计数与条件概率符合按物品频率独立边缘化的参考
+# ✓ 训练NLL独立从手工计数矩阵计算；固定token分母78/13且没有拟合留出
+# ✓ 初始均匀预测与真实曲线，第7条训练NLL可回升，计数拟合不伪称单调
+# ✓ 每条完整叶子含EOS，与独立参考一致；未见上下文平滑而不造训练计数
+# ✓ 完整未约束空间枚举15条停止串+16条未停止分支；质量守恒且合法质量小于1
+# ✓ 约束只mask不重归一；贪心确实漏C，beam2恢复，足够宽度符合完整搜索
+# ✓ 提前EOS是真实未约束失败，格式、未映射、池外与碰撞分别拒绝
+# ✓ 候选检索用同一AR分数，仅改变集合；完整正例分母4与空池正确
+# ✓ 一步分类是独立五类分布，和AR不混分布；等长编码重新拟合
+# ✓ 严格输入拒绝空、非有限、越界、重复候选和非整数beam
+# ✓ 纯状态从未运行到5阶段；单步真实增加计数，编辑使模型和曲线失效
+# ✓ DOM状态实际绑定：run、输入失效、错误、碰撞、EOS故障、恢复与逐条拟合
+# ✓ 10题答案与公共自动判题：正确、错误、空值、非数值与容差
+# ✓ 章节骨架、链接、无依赖DOM guard与独立资源内容哈希
+# 17 generative recommendation checks passed.
+# Subtest: tests/generative-recommendation.test.cjs
+ok 1 - tests/generative-recommendation.test.cjs
+  ---
+  duration_ms: 78.240917
+  type: 'test'
+  ...
+# PASS 四组各两道独立判题，数值题和结构题的答案不从生产配置推导
+# PASS 未答、非数值、有限性、科学计数法及容差与公共判题契约一致
+# PASS 当前统计独立区分正确、错误、未答和跳过，四组分母固定为2
+# PASS 公开深度规则：概念不限、前三组通过可手算、代码也通过可实现
+# PASS 正文变式从概率1/2+代码跳过到概率2/2时，只提升建议深度不修改目标路线
+# PASS 概念层仍按当前薄弱组给可选回补入口；没有通过门槛也保留完整目标路线
+# PASS 预览链接保留锚点、已有查询和相对位置，不修改外部URL或纯锚点
+# PASS 8份公共quiz和专用当前状态判题的答案逐项一致，HTML没有重复ID
+# PASS 真实UI未答可推荐；提交后摘要更新并隐藏旧建议，修改输入再次失效
+# PASS 真实UI全部提交后按深度重算，改变目标/单选答案都会清掉旧推荐
+# PASS 真实UI空答/跳过分开计数；跳过后可重答；重置清当前状态和结果
+# PASS 实际UI静态和动态导学链接均携带preview，普通模式不额外添加参数
+# PASS 回补先对应两道基础题，求导和SVD属于后续扩展
+# PASS 基础清单把训练诊断放在数值回补之后，未作答也保留实现层入口
+# 14 learning-guide tests passed
+# Subtest: tests/learning-guide.test.cjs
+ok 2 - tests/learning-guide.test.cjs
+  ---
+  duration_ms: 42.502125
+  type: 'test'
+  ...
+# ✓ default SVD agrees with independent exact hand calculation
+# ✓ negative nonsymmetric matrix has different left/right bases and exact known spectrum
+# ✓ rank one, zero, reflection and repeated values preserve valid orthonormal decompositions
+# ✓ 625 integer matrices satisfy reconstruction, energy and ordering without preselected vectors
+# ✓ tolerance changes only numerical rank, not singular values or reconstruction
+# ✓ scaled extreme allowed matrices retain tiny positive singular values
+# ✓ probe follows Vt, scale, U independently and leaves decomposition untouched
+# ✓ paired sign flips preserve both exact and truncated reconstruction
+# ✓ projection matches exact independent horizontal and oblique examples
+# ✓ arbitrary projection is no better than truncated SVD and rank at most one
+# ✓ factor products are actual independent outer products and merged matrix can be full rank
+# ✓ valid factors support derived products beyond original matrix input range
+# ✓ malformed, blank, underflowed and out-of-domain inputs reject rather than coerce
+# ✓ page has ten independently checked exercises, unique IDs, canonical shape and local resources
+# ✓ browser global works without document and exposes pure API
+# ✓ main UI steps, complete run, k changes, comparison and reset preserve contracts
+# ✓ main invalidation hides stale results; invalid apply stays disabled; valid apply recovers
+# ✓ probe edits do not invalidate completed decomposition, and malformed probes clear old output
+# ✓ zero and repeated presets never invent a unique direction or divide by zero
+# ✓ independent projection UI steps, compare, valid direction, failure and reset do not alter main lab
+# ✓ factor UI accepts full legal scale and zero update without stale main changes
+# ✓ completed reveal stages disable both advance actions and reset re-enables them
+# 22 low rank SVD core and UI checks passed.
+# Subtest: tests/low-rank-svd.test.cjs
+ok 3 - tests/low-rank-svd.test.cjs
+  ---
+  duration_ms: 53.69475
+  type: 'test'
+  ...
+# Subtest: UMD exposes immutable API without DOM, storage or CommonJS
+ok 4 - UMD exposes immutable API without DOM, storage or CommonJS
+  ---
+  duration_ms: 2.246125
+  type: 'test'
+  ...
+# Subtest: default stages compute only their own data and completion is idempotent
+ok 5 - default stages compute only their own data and completion is idempotent
+  ---
+  duration_ms: 1.315
+  type: 'test'
+  ...
+# Subtest: default hand arithmetic: centering, scatter, sample covariance and eigensystem
+ok 6 - default hand arithmetic: centering, scatter, sample covariance and eigensystem
+  ---
+  duration_ms: 0.200875
+  type: 'test'
+  ...
+# Subtest: manual, optimal and orthogonal directions match independent exact fractions
+ok 7 - manual, optimal and orthogonal directions match independent exact fractions
+  ---
+  duration_ms: 0.718875
+  type: 'test'
+  ...
+# Subtest: orthogonal reconstruction, Gram identities and dense angle sweep verify the optimum
+ok 8 - orthogonal reconstruction, Gram identities and dense angle sweep verify the optimum
+  ---
+  duration_ms: 9.686375
+  type: 'test'
+  ...
+# Subtest: axis sign reverses scores but preserves reconstruction; dimensions 0 and 2 are exact baselines
+ok 9 - axis sign reverses scores but preserves reconstruction; dimensions 0 and 2 are exact baselines
+  ---
+  duration_ms: 0.4035
+  type: 'test'
+  ...
+# Subtest: scale and fitted standardization use sample std and reconstruct original units
+ok 10 - scale and fitted standardization use sample std and reconstruct original units
+  ---
+  duration_ms: 0.206875
+  type: 'test'
+  ...
+# Subtest: uncentered second moment retains origin energy, not sample variance
+ok 11 - uncentered second moment retains origin energy, not sample variance
+  ---
+  duration_ms: 0.139625
+  type: 'test'
+  ...
+# Subtest: rank-one, isotropic, constant and one-constant-column diagnostics are explicit
+ok 12 - rank-one, isotropic, constant and one-constant-column diagnostics are explicit
+  ---
+  duration_ms: 0.328083
+  type: 'test'
+  ...
+# Subtest: added outlier changes fitted mean and rotates the leading direction
+ok 13 - added outlier changes fitted mean and rotates the leading direction
+  ---
+  duration_ms: 0.136375
+  type: 'test'
+  ...
+# Subtest: probe uses the fitted training transform only and has no state or input effects
+ok 14 - probe uses the fitted training transform only and has no state or input effects
+  ---
+  duration_ms: 0.248208
+  type: 'test'
+  ...
+# Subtest: configuration is copied and frozen without freezing or sharing caller arrays
+ok 15 - configuration is copied and frozen without freezing or sharing caller arrays
+  ---
+  duration_ms: 0.097416
+  type: 'test'
+  ...
+# Subtest: text parsing accepts explicit pairs and rejects missing, malformed or excess coordinates
+ok 16 - text parsing accepts explicit pairs and rejects missing, malformed or excess coordinates
+  ---
+  duration_ms: 0.508667
+  type: 'test'
+  ...
+# Subtest: decimal source tokens distinguish nonzero underflow from genuine zero in text and JSON
+ok 17 - decimal source tokens distinguish nonzero underflow from genuine zero in text and JSON
+  ---
+  duration_ms: 0.17275
+  type: 'test'
+  ...
+# Subtest: input domain and forged states are rejected strictly
+ok 18 - input domain and forged states are rejected strictly
+  ---
+  duration_ms: 0.371833
+  type: 'test'
+  ...
+# Subtest: stable PSD eigen solver preserves tiny positive eigenvalues and diagnoses degeneracy
+ok 19 - stable PSD eigen solver preserves tiny positive eigenvalues and diagnoses degeneracy
+  ---
+  duration_ms: 0.145584
+  type: 'test'
+  ...
+# Subtest: real UI isolates four fitted stages, angular views and independent probe with invalid recovery
+ok 20 - real UI isolates four fitted stages, angular views and independent probe with invalid recovery
+  ---
+  duration_ms: 6.249042
+  type: 'test'
+  ...
+# Subtest: chapter ten answers, structural landmarks and resource hashes match delivered files
+ok 21 - chapter ten answers, structural landmarks and resource hashes match delivered files
+  ---
+  duration_ms: 1.964667
+  type: 'test'
+  ...
+# Subtest: publication validates files, preserves all existing units and generates stable expansion references
+ok 22 - publication validates files, preserves all existing units and generates stable expansion references
+  ---
+  duration_ms: 207.133125
+  type: 'test'
+  ...
+# Subtest: RNN scalar forward and BPTT product agree with independent difference
+ok 23 - RNN scalar forward and BPTT product agree with independent difference
+  ---
+  duration_ms: 0.478625
+  type: 'test'
+  ...
+# Subtest: zero states can have vanishing or exploding initial-state sensitivity
+ok 24 - zero states can have vanishing or exploding initial-state sensitivity
+  ---
+  duration_ms: 0.075042
+  type: 'test'
+  ...
+# Subtest: gate values are computed and candidate conventions match independent expressions
+ok 25 - gate values are computed and candidate conventions match independent expressions
+  ---
+  duration_ms: 0.111958
+  type: 'test'
+  ...
+# Subtest: invalid inputs reject and stable sigmoid avoids overflow
+ok 26 - invalid inputs reject and stable sigmoid avoids overflow
+  ---
+  duration_ms: 0.142125
+  type: 'test'
+  ...
+# Subtest: independent hand calculation and all coordinates finite differences
+ok 27 - independent hand calculation and all coordinates finite differences
+  ---
+  duration_ms: 0.566083
+  type: 'test'
+  ...
+# Subtest: microbatch weighted identity and wrong reduction produce a real mismatch
+ok 28 - microbatch weighted identity and wrong reduction produce a real mismatch
+  ---
+  duration_ms: 0.231333
+  type: 'test'
+  ...
+# Subtest: zero-grad failure begins on second step and is identified from vector evidence
+ok 29 - zero-grad failure begins on second step and is identified from vector evidence
+  ---
+  duration_ms: 0.103542
+  type: 'test'
+  ...
+# Subtest: label identity and nonfinite input failures preserve independently inspectable evidence
+ok 30 - label identity and nonfinite input failures preserve independently inspectable evidence
+  ---
+  duration_ms: 0.92675
+  type: 'test'
+  ...
+# Subtest: actual UI steps, staged accumulation evidence, rejected attempt and complete reset
+ok 31 - actual UI steps, staged accumulation evidence, rejected attempt and complete reset
+  ---
+  duration_ms: 1.5765
+  type: 'test'
+  ...
+# Subtest: chapter standalone structure, hash and exercise arithmetic; deepened pages retain original forms
+ok 32 - chapter standalone structure, hash and exercise arithmetic; deepened pages retain original forms
+  ---
+  duration_ms: 1.457167
+  type: 'test'
+  ...
+1..32
+# tests 32
+# suites 0
+# pass 32
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 246.519375

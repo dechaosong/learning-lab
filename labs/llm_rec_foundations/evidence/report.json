@@ -1,0 +1,2590 @@
+{
+  "protocol": {
+    "schema": "llm-rec-foundations-v1",
+    "backend": "rules-and-tfidf-only",
+    "train_cutoff": 30,
+    "alpha_grid": [
+      0,
+      0.5,
+      1
+    ],
+    "k": 2,
+    "score_missing": "renormalize_positive_available_weight_then_popularity_fallback",
+    "invalid_output_score": 0,
+    "permutation_policy": "all_720_six_item_orders",
+    "injected_modes": [
+      "grounded",
+      "position",
+      "length"
+    ],
+    "real_model_run": false
+  },
+  "environment": {
+    "python": "3.12.14",
+    "numpy": "2.3.5"
+  },
+  "routes": [
+    {
+      "id": "baseline",
+      "usesModel": "no",
+      "generatesId": "no",
+      "role": "传统召回/排序",
+      "scenario": "只用本店行为日志训练协同过滤向量，在固定目录中算相似度并查表返回物品。没有任何预训练文本编码器或语言模型。",
+      "flow": [
+        "行为日志",
+        "协同过滤向量",
+        "近邻打分",
+        "目录查表"
+      ],
+      "updates": "离线训练更新推荐向量；本次查询只读取固定参数。",
+      "evidence": [
+        "架构明确没有预训练语言模型。",
+        "物品来自向量匹配与查表，没有预测物品编码序列。"
+      ]
+    },
+    {
+      "id": "feature",
+      "usesModel": "yes",
+      "generatesId": "no",
+      "role": "离线特征增强",
+      "scenario": "冻结预训练语言模型，离线从有来源的物品描述抽取主题与适读场景；人工核查后交给普通排序模型。本次请求不在线调用语言模型，也不预测物品编码。",
+      "flow": [
+        "描述与来源",
+        "离线语言特征",
+        "普通排序器",
+        "候选列表"
+      ],
+      "updates": "补充描述会更新特征缓存；下游排序模型可离线训练，冻结的语言模型参数不变。",
+      "evidence": [
+        "离线也使用了预训练语言模型，不等于每次在线调用。",
+        "输出特征交给排序器，物品不是通过编码序列预测找回。"
+      ]
+    },
+    {
+      "id": "representation",
+      "usesModel": "yes",
+      "generatesId": "no",
+      "role": "表示增强/向量召回",
+      "scenario": "用冻结的预训练文本编码器把物品描述变成向量，再用请求向量执行近邻搜索。不运行自回归物品编码预测器。",
+      "flow": [
+        "物品与请求文本",
+        "预训练文本编码器",
+        "向量相似度",
+        "索引中取候选"
+      ],
+      "updates": "目录文本变化后需重新编码/更新索引；本情境不微调编码器。",
+      "evidence": [
+        "预训练文本编码器也属于本题所说的预训练语言模型。",
+        "检索通过向量匹配完成，未把物品编码序列作为预测目标。"
+      ]
+    },
+    {
+      "id": "rerank",
+      "usesModel": "yes",
+      "generatesId": "no",
+      "role": "候选重排",
+      "scenario": "上游先提供五个候选。冻结的预训练语言模型逐项读取历史与候选描述，输出经校验的标量评分；普通排序代码按这些分数重排。它不产生候选池外的物品，也不预测ID序列。",
+      "flow": [
+        "上游五候选",
+        "语言模型逐项评分",
+        "校验/排序",
+        "候选内列表"
+      ],
+      "updates": "改变历史或提示会改变上下文与打分，当前情境没有参数训练。",
+      "evidence": [
+        "评分器使用预训练语言模型，即使其参数冻结。",
+        "此处生成的是候选评分，不是用于召回物品的编码序列。"
+      ]
+    },
+    {
+      "id": "dialogue",
+      "usesModel": "yes",
+      "generatesId": "no",
+      "role": "对话推荐/工具编排",
+      "scenario": "预训练对话模型先澄清厚度与主题，再调用目录/推荐工具。最终物品ID只来自工具真实回执，语言模型组织有引用的解释，不自由生成物品编码。",
+      "flow": [
+        "用户对话",
+        "澄清/工具建议",
+        "目录工具实际执行",
+        "有引用的解释"
+      ],
+      "updates": "多轮改变用户需求与任务状态；模型权重没有因此自动更新。",
+      "evidence": [
+        "对话接口使用了预训练语言模型。",
+        "物品标识来自工具查表，语言生成解释不等同于编码检索。"
+      ]
+    },
+    {
+      "id": "scratch",
+      "usesModel": "no",
+      "generatesId": "yes",
+      "role": "从零训练的生成式检索",
+      "scenario": "目录ID完全由人工分配。一个随机初始化、只用本店行为序列训练的解码器，逐位预测下一物品编码，再查表还原。整个情境没有预训练语言模型或文本编码器。",
+      "flow": [
+        "历史人工ID",
+        "从零训练的序列模型",
+        "预测下一编码",
+        "目录还原物品"
+      ],
+      "updates": "离线更新ID序列模型参数；人工编码与目录映射需单独维护。",
+      "evidence": [
+        "题目明确排除了预训练语言模型与文本编码器。",
+        "检索目标是下一物品编码序列，属于本章定义的生成式检索。"
+      ]
+    },
+    {
+      "id": "adapted",
+      "usesModel": "yes",
+      "generatesId": "yes",
+      "role": "语言模型适配后的生成式检索",
+      "scenario": "给目录建立固定物品编码与词表，将预训练语言模型适配为编码序列预测器；输入历史，按条件分布预测下一物品编码，再核对目录。这里没有实际运行该训练。",
+      "flow": [
+        "历史/目录编码",
+        "适配预训练语言模型",
+        "预测物品编码",
+        "核对目录映射"
+      ],
+      "updates": "离线适配会更新指定模型/适配器参数；推理时读取固定版本。",
+      "evidence": [
+        "核心预测器从预训练语言模型适配而来。",
+        "输出目标是物品编码序列，因此两个判断都成立。"
+      ]
+    }
+  ],
+  "method_cards": [
+    {
+      "method": "TIGER",
+      "source": "https://arxiv.org/html/2305.05065v3",
+      "input": "物品内容向量生成语义ID；用户历史ID序列",
+      "output": "下一物品语义ID，再经目录映射",
+      "language_component": "用于内容向量的预训练文本编码器，与下一ID生成器区分",
+      "trained": "量化器及推荐序列生成器",
+      "candidate_space": "版本化ID目录；无效或碰撞ID另计",
+      "baseline": "同候选/行为截止的序列推荐及向量召回",
+      "validation": "编码有效性和完整目录Recall分别计"
+    },
+    {
+      "method": "HSTU",
+      "source": "https://arxiv.org/html/2402.17152v3",
+      "input": "高基数异构行为与动作序列",
+      "output": "检索/排序的序列转导表示和预测",
+      "language_component": "不能因借鉴Transformer就判定用了预训练语言生成器",
+      "trained": "推荐序列转导模型",
+      "candidate_space": "依检索/排序任务声明，不能一概视为文本ID解码",
+      "baseline": "同信息和算力预算的序列模型",
+      "validation": "按具体任务测排序/召回，不从架构名字推断指标"
+    },
+    {
+      "method": "OneRec-v1",
+      "source": "https://arxiv.org/abs/2502.18965",
+      "input": "用户行为序列",
+      "output": "session级推荐视频序列",
+      "language_component": "推荐生成框架；不能把DPO方法名当自然语言模型来源证明",
+      "trained": "encoder-decoder/MoE与迭代偏好对齐",
+      "candidate_space": "视频及离散ID合法空间",
+      "baseline": "同协议检索排序与生成式基线",
+      "validation": "生成合法率、列表质量和奖励代理缺口"
+    },
+    {
+      "method": "OneRec-v2",
+      "source": "https://arxiv.org/html/2508.20900v4",
+      "input": "上下文行为与用户反馈",
+      "output": "自回归推荐结果",
+      "language_component": "Lazy Decoder-Only是架构，不单独证明语言预训练",
+      "trained": "生成模型及用户反馈对齐",
+      "candidate_space": "版本化物品空间",
+      "baseline": "对齐资源与反馈可见性的v1及传统基线",
+      "validation": "上下文成本/生成成本与质量分开；不移植论文收益"
+    }
+  ],
+  "semantic": {
+    "fit": {
+      "vocabulary": [
+        "代码",
+        "入门",
+        "夜行",
+        "实践",
+        "推导",
+        "散步",
+        "星空",
+        "植物",
+        "漫步",
+        "理论",
+        "算法",
+        "花草",
+        "观星",
+        "轻读"
+      ],
+      "documents": 7,
+      "df": [
+        1,
+        2,
+        1,
+        1,
+        2,
+        2,
+        2,
+        1,
+        1,
+        2,
+        1,
+        2,
+        1,
+        2
+      ],
+      "idf": [
+        2.386294361119891,
+        1.9808292530117262,
+        2.386294361119891,
+        2.386294361119891,
+        1.9808292530117262,
+        1.9808292530117262,
+        1.9808292530117262,
+        2.386294361119891,
+        2.386294361119891,
+        1.9808292530117262,
+        2.386294361119891,
+        1.9808292530117262,
+        2.386294361119891,
+        1.9808292530117262
+      ]
+    },
+    "accepted_events": [
+      {
+        "id": "s01",
+        "user": "u0",
+        "item": "A",
+        "at": 10,
+        "visible": 10,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s02",
+        "user": "u0",
+        "item": "F",
+        "at": 20,
+        "visible": 20,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s03",
+        "user": "u0",
+        "item": "A",
+        "at": 21,
+        "visible": 21,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s04",
+        "user": "p1",
+        "item": "A",
+        "at": 10,
+        "visible": 10,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s05",
+        "user": "p2",
+        "item": "A",
+        "at": 11,
+        "visible": 11,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s06",
+        "user": "p1",
+        "item": "F",
+        "at": 12,
+        "visible": 12,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s07",
+        "user": "p2",
+        "item": "F",
+        "at": 13,
+        "visible": 13,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s08",
+        "user": "p1",
+        "item": "C",
+        "at": 14,
+        "visible": 14,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s09",
+        "user": "p2",
+        "item": "C",
+        "at": 15,
+        "visible": 15,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s10",
+        "user": "p1",
+        "item": "D",
+        "at": 16,
+        "visible": 16,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s11",
+        "user": "p2",
+        "item": "D",
+        "at": 17,
+        "visible": 17,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s12",
+        "user": "p3",
+        "item": "B",
+        "at": 10,
+        "visible": 10,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s13",
+        "user": "p4",
+        "item": "B",
+        "at": 11,
+        "visible": 11,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s14",
+        "user": "p3",
+        "item": "E",
+        "at": 12,
+        "visible": 12,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s15",
+        "user": "p4",
+        "item": "E",
+        "at": 13,
+        "visible": 13,
+        "type": "save",
+        "reasons": []
+      },
+      {
+        "id": "s16",
+        "user": "p3",
+        "item": "G",
+        "at": 14,
+        "visible": 14,
+        "type": "save",
+        "reasons": []
+      }
+    ],
+    "rejected_events": [
+      {
+        "id": "late",
+        "user": "u0",
+        "item": "E",
+        "at": 35,
+        "visible": 42,
+        "type": "save",
+        "reasons": [
+          "event_after_cutoff",
+          "not_known_at_cutoff"
+        ]
+      },
+      {
+        "id": "future",
+        "user": "u0",
+        "item": "G",
+        "at": 45,
+        "visible": 46,
+        "type": "save",
+        "reasons": [
+          "event_after_cutoff",
+          "not_known_at_cutoff"
+        ]
+      }
+    ],
+    "text_audit": [
+      {
+        "id": "future-description",
+        "event": 38,
+        "known": 55,
+        "request": 40,
+        "text": "观星 轻读，后续购买偏好摘要",
+        "accepted": false
+      }
+    ],
+    "model_pretraining_contamination": "not_applicable_no_pretrained_model; external encoder must record unknown if unavailable",
+    "validation": [
+      {
+        "alpha": 0,
+        "ndcg": 0.6666666666666666,
+        "queries": [
+          {
+            "query": "v1",
+            "hits": 2,
+            "positive_denominator": 2,
+            "recall": 1.0,
+            "dcg": 1.6309297535714575,
+            "idcg": 1.6309297535714575,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v2",
+            "hits": 1,
+            "positive_denominator": 1,
+            "recall": 1.0,
+            "dcg": 1.0,
+            "idcg": 1.0,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v3",
+            "hits": 0,
+            "positive_denominator": 1,
+            "recall": 0.0,
+            "dcg": 0.0,
+            "idcg": 1.0,
+            "ndcg": 0.0
+          },
+          {
+            "query": "v4",
+            "hits": 0,
+            "positive_denominator": 0,
+            "recall": null,
+            "dcg": 0.0,
+            "idcg": 0,
+            "ndcg": null
+          }
+        ],
+        "total": 4,
+        "defined": 3
+      },
+      {
+        "alpha": 0.5,
+        "ndcg": 1.0,
+        "queries": [
+          {
+            "query": "v1",
+            "hits": 2,
+            "positive_denominator": 2,
+            "recall": 1.0,
+            "dcg": 1.6309297535714575,
+            "idcg": 1.6309297535714575,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v2",
+            "hits": 1,
+            "positive_denominator": 1,
+            "recall": 1.0,
+            "dcg": 1.0,
+            "idcg": 1.0,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v3",
+            "hits": 1,
+            "positive_denominator": 1,
+            "recall": 1.0,
+            "dcg": 1.0,
+            "idcg": 1.0,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v4",
+            "hits": 0,
+            "positive_denominator": 0,
+            "recall": null,
+            "dcg": 0.0,
+            "idcg": 0,
+            "ndcg": null
+          }
+        ],
+        "total": 4,
+        "defined": 3
+      },
+      {
+        "alpha": 1,
+        "ndcg": 0.6666666666666666,
+        "queries": [
+          {
+            "query": "v1",
+            "hits": 0,
+            "positive_denominator": 2,
+            "recall": 0.0,
+            "dcg": 0.0,
+            "idcg": 1.6309297535714575,
+            "ndcg": 0.0
+          },
+          {
+            "query": "v2",
+            "hits": 1,
+            "positive_denominator": 1,
+            "recall": 1.0,
+            "dcg": 1.0,
+            "idcg": 1.0,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v3",
+            "hits": 1,
+            "positive_denominator": 1,
+            "recall": 1.0,
+            "dcg": 1.0,
+            "idcg": 1.0,
+            "ndcg": 1.0
+          },
+          {
+            "query": "v4",
+            "hits": 0,
+            "positive_denominator": 0,
+            "recall": null,
+            "dcg": 0.0,
+            "idcg": 0,
+            "ndcg": null
+          }
+        ],
+        "total": 4,
+        "defined": 3
+      }
+    ],
+    "frozen_before_test": {
+      "selection_time": 35,
+      "alpha": 0.5,
+      "fit_sha": "befe17fa86ca6fe7ca461b7c8f338ff58a6fdc4493a9300e68349352450af44c",
+      "validation_sha": "6d9b11e507ce252f2040daa9aaa6e33f4f70801740a219e57c48e24e3f9012d6",
+      "protocol_sha": "ed207564277e8ec8a894dee70c5e4505e9bd4492fc8057e09a02b0a7b5ee2389"
+    },
+    "tests": [
+      {
+        "query": {
+          "id": "t1",
+          "split": "test",
+          "at": 40,
+          "history": [
+            "A",
+            "F"
+          ],
+          "explicit": "星空 花草",
+          "positives": [
+            "C",
+            "D"
+          ],
+          "slice": "warm",
+          "labels_known_at": 41
+        },
+        "method": "text",
+        "alpha": 1,
+        "rows": [
+          {
+            "id": "B",
+            "text": 0.18257418583505539,
+            "behavior": 0.0,
+            "mixed": 0.18257418583505539,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": 0.0,
+            "behavior": 0.8164965809277259,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.0,
+            "behavior": 0.8164965809277259,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.18257418583505539,
+            "behavior": 0.0,
+            "mixed": 0.18257418583505539,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "B",
+          "E",
+          "C",
+          "D",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 2,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.6309297535714575,
+          "ndcg": 0.0
+        },
+        "query_ms": 0.052666
+      },
+      {
+        "query": {
+          "id": "t1",
+          "split": "test",
+          "at": 40,
+          "history": [
+            "A",
+            "F"
+          ],
+          "explicit": "星空 花草",
+          "positives": [
+            "C",
+            "D"
+          ],
+          "slice": "warm",
+          "labels_known_at": 41
+        },
+        "method": "behavior",
+        "alpha": 0,
+        "rows": [
+          {
+            "id": "B",
+            "text": 0.18257418583505539,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": 0.0,
+            "behavior": 0.8164965809277259,
+            "mixed": 0.8164965809277259,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.0,
+            "behavior": 0.8164965809277259,
+            "mixed": 0.8164965809277259,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.18257418583505539,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "C",
+          "D",
+          "B",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 2,
+          "positive_denominator": 2,
+          "recall": 1.0,
+          "dcg": 1.6309297535714575,
+          "idcg": 1.6309297535714575,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.047625
+      },
+      {
+        "query": {
+          "id": "t1",
+          "split": "test",
+          "at": 40,
+          "history": [
+            "A",
+            "F"
+          ],
+          "explicit": "星空 花草",
+          "positives": [
+            "C",
+            "D"
+          ],
+          "slice": "warm",
+          "labels_known_at": 41
+        },
+        "method": "fusion",
+        "alpha": 0.5,
+        "rows": [
+          {
+            "id": "B",
+            "text": 0.18257418583505539,
+            "behavior": 0.0,
+            "mixed": 0.09128709291752769,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": 0.0,
+            "behavior": 0.8164965809277259,
+            "mixed": 0.40824829046386296,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.0,
+            "behavior": 0.8164965809277259,
+            "mixed": 0.40824829046386296,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.18257418583505539,
+            "behavior": 0.0,
+            "mixed": 0.09128709291752769,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "C",
+          "D",
+          "B",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 2,
+          "positive_denominator": 2,
+          "recall": 1.0,
+          "dcg": 1.6309297535714575,
+          "idcg": 1.6309297535714575,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.047333
+      },
+      {
+        "query": {
+          "id": "t1",
+          "split": "test",
+          "at": 40,
+          "history": [
+            "A",
+            "F"
+          ],
+          "explicit": "星空 花草",
+          "positives": [
+            "C",
+            "D"
+          ],
+          "slice": "warm",
+          "labels_known_at": 41
+        },
+        "method": "popularity",
+        "ranking": [
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 2,
+          "recall": 0.5,
+          "dcg": 0.6309297535714575,
+          "idcg": 1.6309297535714575,
+          "ndcg": 0.38685280723454163
+        }
+      },
+      {
+        "query": {
+          "id": "t1",
+          "split": "test",
+          "at": 40,
+          "history": [
+            "A",
+            "F"
+          ],
+          "explicit": "星空 花草",
+          "positives": [
+            "C",
+            "D"
+          ],
+          "slice": "warm",
+          "labels_known_at": 41
+        },
+        "method": "future_label_leak_INVALID",
+        "ranking": [
+          "C",
+          "D",
+          "B",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 2,
+          "positive_denominator": 2,
+          "recall": 1.0,
+          "dcg": 1.6309297535714575,
+          "idcg": 1.6309297535714575,
+          "ndcg": 1.0
+        },
+        "invalid": "uses outcome after request as a feature"
+      },
+      {
+        "query": {
+          "id": "t2",
+          "split": "test",
+          "at": 41,
+          "history": [
+            "B"
+          ],
+          "explicit": "理论 推导",
+          "positives": [
+            "E"
+          ],
+          "slice": "warm",
+          "labels_known_at": 42
+        },
+        "method": "text",
+        "alpha": 1,
+        "rows": [
+          {
+            "id": "A",
+            "text": 0.33333333333333337,
+            "behavior": 0.0,
+            "mixed": 0.33333333333333337,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "C",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.6666666666666667,
+            "behavior": 0.9999999999999998,
+            "mixed": 0.6666666666666667,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": 0.7071067811865475,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "E",
+          "A",
+          "C",
+          "D",
+          "F",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.055291
+      },
+      {
+        "query": {
+          "id": "t2",
+          "split": "test",
+          "at": 41,
+          "history": [
+            "B"
+          ],
+          "explicit": "理论 推导",
+          "positives": [
+            "E"
+          ],
+          "slice": "warm",
+          "labels_known_at": 42
+        },
+        "method": "behavior",
+        "alpha": 0,
+        "rows": [
+          {
+            "id": "A",
+            "text": 0.33333333333333337,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "C",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.6666666666666667,
+            "behavior": 0.9999999999999998,
+            "mixed": 0.9999999999999998,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": 0.7071067811865475,
+            "mixed": 0.7071067811865475,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "E",
+          "G",
+          "A",
+          "C",
+          "D",
+          "F",
+          "H"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.051875
+      },
+      {
+        "query": {
+          "id": "t2",
+          "split": "test",
+          "at": 41,
+          "history": [
+            "B"
+          ],
+          "explicit": "理论 推导",
+          "positives": [
+            "E"
+          ],
+          "slice": "warm",
+          "labels_known_at": 42
+        },
+        "method": "fusion",
+        "alpha": 0.5,
+        "rows": [
+          {
+            "id": "A",
+            "text": 0.33333333333333337,
+            "behavior": 0.0,
+            "mixed": 0.16666666666666669,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "C",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.6666666666666667,
+            "behavior": 0.9999999999999998,
+            "mixed": 0.8333333333333333,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": 0.0,
+            "behavior": 0.0,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": 0.7071067811865475,
+            "mixed": 0.35355339059327373,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "E",
+          "G",
+          "A",
+          "C",
+          "D",
+          "F",
+          "H"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.053209
+      },
+      {
+        "query": {
+          "id": "t2",
+          "split": "test",
+          "at": 41,
+          "history": [
+            "B"
+          ],
+          "explicit": "理论 推导",
+          "positives": [
+            "E"
+          ],
+          "slice": "warm",
+          "labels_known_at": 42
+        },
+        "method": "popularity",
+        "ranking": [
+          "A",
+          "F",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        }
+      },
+      {
+        "query": {
+          "id": "t2",
+          "split": "test",
+          "at": 41,
+          "history": [
+            "B"
+          ],
+          "explicit": "理论 推导",
+          "positives": [
+            "E"
+          ],
+          "slice": "warm",
+          "labels_known_at": 42
+        },
+        "method": "future_label_leak_INVALID",
+        "ranking": [
+          "E",
+          "A",
+          "F",
+          "C",
+          "D",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "invalid": "uses outcome after request as a feature"
+      },
+      {
+        "query": {
+          "id": "t3",
+          "split": "test",
+          "at": 42,
+          "history": [],
+          "explicit": "观星 轻读",
+          "positives": [
+            "H"
+          ],
+          "slice": "cold",
+          "labels_known_at": 43
+        },
+        "method": "text",
+        "alpha": 1,
+        "rows": [
+          {
+            "id": "A",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "B",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": 0.7925404895613956,
+            "behavior": null,
+            "mixed": 0.7925404895613956,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.3233157908818522,
+            "behavior": null,
+            "mixed": 0.3233157908818522,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 1.0,
+            "behavior": null,
+            "mixed": 1.0,
+            "fallback": false,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "H",
+          "C",
+          "D",
+          "A",
+          "B",
+          "E",
+          "F",
+          "G"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.061083
+      },
+      {
+        "query": {
+          "id": "t3",
+          "split": "test",
+          "at": 42,
+          "history": [],
+          "explicit": "观星 轻读",
+          "positives": [
+            "H"
+          ],
+          "slice": "cold",
+          "labels_known_at": 43
+        },
+        "method": "behavior",
+        "alpha": 0,
+        "rows": [
+          {
+            "id": "A",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "B",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": 0.7925404895613956,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.3233157908818522,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 1.0,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        },
+        "query_ms": 0.048042
+      },
+      {
+        "query": {
+          "id": "t3",
+          "split": "test",
+          "at": 42,
+          "history": [],
+          "explicit": "观星 轻读",
+          "positives": [
+            "H"
+          ],
+          "slice": "cold",
+          "labels_known_at": 43
+        },
+        "method": "fusion",
+        "alpha": 0.5,
+        "rows": [
+          {
+            "id": "A",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "B",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": 0.7925404895613956,
+            "behavior": null,
+            "mixed": 0.7925404895613956,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": 0.3233157908818522,
+            "behavior": null,
+            "mixed": 0.3233157908818522,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": 0.0,
+            "behavior": null,
+            "mixed": 0.0,
+            "fallback": false,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": 1.0,
+            "behavior": null,
+            "mixed": 1.0,
+            "fallback": false,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "H",
+          "C",
+          "D",
+          "A",
+          "B",
+          "E",
+          "F",
+          "G"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "query_ms": 0.04775
+      },
+      {
+        "query": {
+          "id": "t3",
+          "split": "test",
+          "at": 42,
+          "history": [],
+          "explicit": "观星 轻读",
+          "positives": [
+            "H"
+          ],
+          "slice": "cold",
+          "labels_known_at": 43
+        },
+        "method": "popularity",
+        "ranking": [
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        }
+      },
+      {
+        "query": {
+          "id": "t3",
+          "split": "test",
+          "at": 42,
+          "history": [],
+          "explicit": "观星 轻读",
+          "positives": [
+            "H"
+          ],
+          "slice": "cold",
+          "labels_known_at": 43
+        },
+        "method": "future_label_leak_INVALID",
+        "ranking": [
+          "H",
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "invalid": "uses outcome after request as a feature"
+      },
+      {
+        "query": {
+          "id": "t4",
+          "split": "test",
+          "at": 43,
+          "history": [],
+          "explicit": "不存在词",
+          "positives": [
+            "G"
+          ],
+          "slice": "cold",
+          "labels_known_at": 44
+        },
+        "method": "text",
+        "alpha": 1,
+        "rows": [
+          {
+            "id": "A",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "B",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        },
+        "query_ms": 0.038
+      },
+      {
+        "query": {
+          "id": "t4",
+          "split": "test",
+          "at": 43,
+          "history": [],
+          "explicit": "不存在词",
+          "positives": [
+            "G"
+          ],
+          "slice": "cold",
+          "labels_known_at": 44
+        },
+        "method": "behavior",
+        "alpha": 0,
+        "rows": [
+          {
+            "id": "A",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "B",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        },
+        "query_ms": 0.038
+      },
+      {
+        "query": {
+          "id": "t4",
+          "split": "test",
+          "at": 43,
+          "history": [],
+          "explicit": "不存在词",
+          "positives": [
+            "G"
+          ],
+          "slice": "cold",
+          "labels_known_at": 44
+        },
+        "method": "fusion",
+        "alpha": 0.5,
+        "rows": [
+          {
+            "id": "A",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "B",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "C",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "D",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "E",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 2.0
+          },
+          {
+            "id": "F",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 3.0
+          },
+          {
+            "id": "G",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 1.0
+          },
+          {
+            "id": "H",
+            "text": null,
+            "behavior": null,
+            "mixed": null,
+            "fallback": true,
+            "popularity": 0.0
+          }
+        ],
+        "ranking": [
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        },
+        "query_ms": 0.037542
+      },
+      {
+        "query": {
+          "id": "t4",
+          "split": "test",
+          "at": 43,
+          "history": [],
+          "explicit": "不存在词",
+          "positives": [
+            "G"
+          ],
+          "slice": "cold",
+          "labels_known_at": 44
+        },
+        "method": "popularity",
+        "ranking": [
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "G",
+          "H"
+        ],
+        "metrics": {
+          "hits": 0,
+          "positive_denominator": 1,
+          "recall": 0.0,
+          "dcg": 0.0,
+          "idcg": 1.0,
+          "ndcg": 0.0
+        }
+      },
+      {
+        "query": {
+          "id": "t4",
+          "split": "test",
+          "at": 43,
+          "history": [],
+          "explicit": "不存在词",
+          "positives": [
+            "G"
+          ],
+          "slice": "cold",
+          "labels_known_at": 44
+        },
+        "method": "future_label_leak_INVALID",
+        "ranking": [
+          "G",
+          "A",
+          "F",
+          "B",
+          "C",
+          "D",
+          "E",
+          "H"
+        ],
+        "metrics": {
+          "hits": 1,
+          "positive_denominator": 1,
+          "recall": 1.0,
+          "dcg": 1.0,
+          "idcg": 1.0,
+          "ndcg": 1.0
+        },
+        "invalid": "uses outcome after request as a feature"
+      }
+    ],
+    "summary": [
+      {
+        "method": "text",
+        "slice": "all",
+        "total": 4,
+        "defined": 4,
+        "ndcg": 0.5
+      },
+      {
+        "method": "text",
+        "slice": "warm",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.5
+      },
+      {
+        "method": "text",
+        "slice": "cold",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.5
+      },
+      {
+        "method": "text",
+        "slice": "long_tail",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.5
+      },
+      {
+        "method": "behavior",
+        "slice": "all",
+        "total": 4,
+        "defined": 4,
+        "ndcg": 0.5
+      },
+      {
+        "method": "behavior",
+        "slice": "warm",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 1.0
+      },
+      {
+        "method": "behavior",
+        "slice": "cold",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.0
+      },
+      {
+        "method": "behavior",
+        "slice": "long_tail",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.0
+      },
+      {
+        "method": "fusion",
+        "slice": "all",
+        "total": 4,
+        "defined": 4,
+        "ndcg": 0.75
+      },
+      {
+        "method": "fusion",
+        "slice": "warm",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 1.0
+      },
+      {
+        "method": "fusion",
+        "slice": "cold",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.5
+      },
+      {
+        "method": "fusion",
+        "slice": "long_tail",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.5
+      },
+      {
+        "method": "popularity",
+        "slice": "all",
+        "total": 4,
+        "defined": 4,
+        "ndcg": 0.09671320180863541
+      },
+      {
+        "method": "popularity",
+        "slice": "warm",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.19342640361727081
+      },
+      {
+        "method": "popularity",
+        "slice": "cold",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.0
+      },
+      {
+        "method": "popularity",
+        "slice": "long_tail",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 0.0
+      },
+      {
+        "method": "future_label_leak_INVALID",
+        "slice": "all",
+        "total": 4,
+        "defined": 4,
+        "ndcg": 1.0
+      },
+      {
+        "method": "future_label_leak_INVALID",
+        "slice": "warm",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 1.0
+      },
+      {
+        "method": "future_label_leak_INVALID",
+        "slice": "cold",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 1.0
+      },
+      {
+        "method": "future_label_leak_INVALID",
+        "slice": "long_tail",
+        "total": 2,
+        "defined": 2,
+        "ndcg": 1.0
+      }
+    ],
+    "missing_positive": {
+      "ranking": [
+        "C",
+        "B",
+        "E",
+        "G",
+        "H"
+      ],
+      "metrics": {
+        "hits": 1,
+        "positive_denominator": 2,
+        "recall": 0.5,
+        "dcg": 1.0,
+        "idcg": 1.6309297535714575,
+        "ndcg": 0.6131471927654584
+      }
+    },
+    "neighbors": [
+      {
+        "id": "B",
+        "lexical_to_A": 0.33333333333333337,
+        "behavior_to_A": 0.0
+      },
+      {
+        "id": "C",
+        "lexical_to_A": 0.0,
+        "behavior_to_A": 0.8164965809277259
+      },
+      {
+        "id": "D",
+        "lexical_to_A": 0.0,
+        "behavior_to_A": 0.8164965809277259
+      },
+      {
+        "id": "E",
+        "lexical_to_A": 0.0,
+        "behavior_to_A": 0.0
+      },
+      {
+        "id": "F",
+        "lexical_to_A": 0.6666666666666667,
+        "behavior_to_A": 1.0
+      },
+      {
+        "id": "G",
+        "lexical_to_A": 0.0,
+        "behavior_to_A": 0.0
+      },
+      {
+        "id": "H",
+        "lexical_to_A": 0.0,
+        "behavior_to_A": null
+      }
+    ],
+    "cost": {
+      "offline_fit_and_encode_ms": 0.072291,
+      "online_query_ms": [
+        0.052666,
+        0.047625,
+        0.047333,
+        0.055291,
+        0.051875,
+        0.053209,
+        0.061083,
+        0.048042,
+        0.04775,
+        0.038,
+        0.038,
+        0.037542
+      ],
+      "currency": null,
+      "model_calls": 0,
+      "unit_note": "offline duration not added to online p95; no monetary or token price conversion"
+    },
+    "encoder_interface": {
+      "input": "item_id,text,event_time,known_time",
+      "output": "item_id,float_vector,model_id,revision,pooling,normalization,tokenizer_revision,max_length,text_sha",
+      "status": "contract_only; actual frozen encoder belongs to F09"
+    }
+  },
+  "reranking": {
+    "summary": [
+      {
+        "mode": "grounded",
+        "requests_total": 720,
+        "invalid_outputs": 0,
+        "distinct_rankings": 1,
+        "ndcg_mean_all_requests": 1.0,
+        "minimum_ndcg": 1.0,
+        "maximum_ndcg": 1.0
+      },
+      {
+        "mode": "position",
+        "requests_total": 720,
+        "invalid_outputs": 0,
+        "distinct_rankings": 316,
+        "ndcg_mean_all_requests": 0.48929610521975836,
+        "minimum_ndcg": 0.0,
+        "maximum_ndcg": 1.0
+      },
+      {
+        "mode": "length",
+        "requests_total": 720,
+        "invalid_outputs": 0,
+        "distinct_rankings": 1,
+        "ndcg_mean_all_requests": 0.3868528072345416,
+        "minimum_ndcg": 0.38685280723454163,
+        "maximum_ndcg": 0.38685280723454163
+      }
+    ],
+    "faults": [
+      {
+        "case": "syntax",
+        "raw_output": "{\"ranking\":[],}",
+        "audit": {
+          "valid": false,
+          "errors": [
+            "syntax"
+          ],
+          "ranking_score": 0.0,
+          "claims": [],
+          "fact_rate": null,
+          "relevant_rate": null
+        }
+      },
+      {
+        "case": "schema",
+        "raw_output": "{\"ranking\": [\"B\", \"C\", \"D\", \"E\", \"G\", \"H\"]}",
+        "audit": {
+          "valid": false,
+          "errors": [
+            "schema"
+          ],
+          "ranking_score": 0.0,
+          "claims": [],
+          "fact_rate": null,
+          "relevant_rate": null
+        }
+      },
+      {
+        "case": "unknown",
+        "raw_output": "{\"ranking\": [\"X\", \"D\", \"H\", \"B\", \"E\", \"G\"], \"claims\": [{\"item_id\": \"C\", \"field\": \"topic\", \"value\": \"\\u5929\\u6587\", \"preference_id\": \"p-topic\"}, {\"item_id\": \"C\", \"field\": \"level\", \"value\": \"\\u5165\\u95e8\", \"preference_id\": \"p-level\"}, {\"item_id\": \"C\", \"field\": \"minutes\", \"value\": 45, \"preference_id\": \"p-time\"}, {\"item_id\": \"D\", \"field\": \"topic\", \"value\": \"\\u81ea\\u7136\", \"preference_id\": \"p-topic\"}, {\"item_id\": \"D\", \"field\": \"level\", \"value\": \"\\u5165\\u95e8\", \"preference_id\": \"p-level\"}, {\"item_id\": \"D\", \"field\": \"minutes\", \"value\": 50, \"preference_id\": \"p-time\"}]}",
+        "audit": {
+          "valid": false,
+          "errors": [
+            "unknown_id",
+            "missing_id"
+          ],
+          "ranking_score": 0.0,
+          "claims": [
+            {
+              "item_id": "C",
+              "field": "topic",
+              "value": "天文",
+              "preference_id": "p-topic",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            },
+            {
+              "item_id": "C",
+              "field": "level",
+              "value": "入门",
+              "preference_id": "p-level",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            },
+            {
+              "item_id": "C",
+              "field": "minutes",
+              "value": 45,
+              "preference_id": "p-time",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "topic",
+              "value": "自然",
+              "preference_id": "p-topic",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "level",
+              "value": "入门",
+              "preference_id": "p-level",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "minutes",
+              "value": 50,
+              "preference_id": "p-time",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            }
+          ],
+          "fact_rate": 0.5,
+          "relevant_rate": 0.5,
+          "claims_total": 6,
+          "top_k_covered": 1
+        }
+      },
+      {
+        "case": "duplicate",
+        "raw_output": "{\"ranking\": [\"C\", \"C\", \"C\", \"C\", \"C\", \"C\"], \"claims\": [{\"item_id\": \"C\", \"field\": \"topic\", \"value\": \"\\u5929\\u6587\", \"preference_id\": \"p-topic\"}, {\"item_id\": \"C\", \"field\": \"level\", \"value\": \"\\u5165\\u95e8\", \"preference_id\": \"p-level\"}, {\"item_id\": \"C\", \"field\": \"minutes\", \"value\": 45, \"preference_id\": \"p-time\"}, {\"item_id\": \"D\", \"field\": \"topic\", \"value\": \"\\u81ea\\u7136\", \"preference_id\": \"p-topic\"}, {\"item_id\": \"D\", \"field\": \"level\", \"value\": \"\\u5165\\u95e8\", \"preference_id\": \"p-level\"}, {\"item_id\": \"D\", \"field\": \"minutes\", \"value\": 50, \"preference_id\": \"p-time\"}]}",
+        "audit": {
+          "valid": false,
+          "errors": [
+            "duplicate_id",
+            "missing_id"
+          ],
+          "ranking_score": 0.0,
+          "claims": [
+            {
+              "item_id": "C",
+              "field": "topic",
+              "value": "天文",
+              "preference_id": "p-topic",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "C",
+              "field": "level",
+              "value": "入门",
+              "preference_id": "p-level",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "C",
+              "field": "minutes",
+              "value": 45,
+              "preference_id": "p-time",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "topic",
+              "value": "自然",
+              "preference_id": "p-topic",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "level",
+              "value": "入门",
+              "preference_id": "p-level",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "minutes",
+              "value": 50,
+              "preference_id": "p-time",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            }
+          ],
+          "fact_rate": 0.5,
+          "relevant_rate": 0.5,
+          "claims_total": 6,
+          "top_k_covered": 2
+        }
+      },
+      {
+        "case": "missing",
+        "raw_output": "{\"ranking\": [\"C\", \"D\", \"H\", \"B\", \"E\"], \"claims\": [{\"item_id\": \"C\", \"field\": \"topic\", \"value\": \"\\u5929\\u6587\", \"preference_id\": \"p-topic\"}, {\"item_id\": \"C\", \"field\": \"level\", \"value\": \"\\u5165\\u95e8\", \"preference_id\": \"p-level\"}, {\"item_id\": \"C\", \"field\": \"minutes\", \"value\": 45, \"preference_id\": \"p-time\"}, {\"item_id\": \"D\", \"field\": \"topic\", \"value\": \"\\u81ea\\u7136\", \"preference_id\": \"p-topic\"}, {\"item_id\": \"D\", \"field\": \"level\", \"value\": \"\\u5165\\u95e8\", \"preference_id\": \"p-level\"}, {\"item_id\": \"D\", \"field\": \"minutes\", \"value\": 50, \"preference_id\": \"p-time\"}]}",
+        "audit": {
+          "valid": false,
+          "errors": [
+            "missing_id"
+          ],
+          "ranking_score": 0.0,
+          "claims": [
+            {
+              "item_id": "C",
+              "field": "topic",
+              "value": "天文",
+              "preference_id": "p-topic",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "C",
+              "field": "level",
+              "value": "入门",
+              "preference_id": "p-level",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "C",
+              "field": "minutes",
+              "value": 45,
+              "preference_id": "p-time",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "topic",
+              "value": "自然",
+              "preference_id": "p-topic",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "level",
+              "value": "入门",
+              "preference_id": "p-level",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            },
+            {
+              "item_id": "D",
+              "field": "minutes",
+              "value": 50,
+              "preference_id": "p-time",
+              "supported": true,
+              "relevant": true,
+              "duplicate": false
+            }
+          ],
+          "fact_rate": 1.0,
+          "relevant_rate": 1.0,
+          "claims_total": 6,
+          "top_k_covered": 2
+        }
+      },
+      {
+        "case": "unsupported",
+        "raw_output": "{\"ranking\": [\"C\", \"D\", \"H\", \"B\", \"E\", \"G\"], \"claims\": [{\"item_id\": \"C\", \"field\": \"minutes\", \"value\": 5, \"preference_id\": \"p-time\"}]}",
+        "audit": {
+          "valid": true,
+          "errors": [],
+          "ranking_score": 1.0,
+          "claims": [
+            {
+              "item_id": "C",
+              "field": "minutes",
+              "value": 5,
+              "preference_id": "p-time",
+              "supported": false,
+              "relevant": false,
+              "duplicate": false
+            }
+          ],
+          "fact_rate": 0.0,
+          "relevant_rate": 0.0,
+          "claims_total": 1,
+          "top_k_covered": 0
+        }
+      },
+      {
+        "case": "irrelevant",
+        "raw_output": "{\"ranking\": [\"C\", \"D\", \"H\", \"B\", \"E\", \"G\"], \"claims\": [{\"item_id\": \"C\", \"field\": \"title\", \"value\": \"\\u62ac\\u5934\\u627e\\u661f\", \"preference_id\": \"none\"}]}",
+        "audit": {
+          "valid": true,
+          "errors": [],
+          "ranking_score": 1.0,
+          "claims": [
+            {
+              "item_id": "C",
+              "field": "title",
+              "value": "抬头找星",
+              "preference_id": "none",
+              "supported": true,
+              "relevant": false,
+              "duplicate": false
+            }
+          ],
+          "fact_rate": 1.0,
+          "relevant_rate": 0.0,
+          "claims_total": 1,
+          "top_k_covered": 0
+        }
+      },
+      {
+        "case": "empty_claims",
+        "raw_output": "{\"ranking\": [\"C\", \"D\", \"H\", \"B\", \"E\", \"G\"], \"claims\": []}",
+        "audit": {
+          "valid": true,
+          "errors": [],
+          "ranking_score": 1.0,
+          "claims": [],
+          "fact_rate": null,
+          "relevant_rate": null,
+          "claims_total": 0,
+          "top_k_covered": 0
+        }
+      }
+    ],
+    "pairwise_cycle": {
+      "edges": [
+        [
+          "B",
+          "C"
+        ],
+        [
+          "C",
+          "D"
+        ],
+        [
+          "D",
+          "B"
+        ]
+      ],
+      "cycle_detected": true,
+      "policy": "detect cycle; abstain from claiming a total preference order; deterministic fallback popularity/ID must be separately marked"
+    },
+    "real_model_status": "not_run; exported 720 frozen requests and offline response evaluator for F10",
+    "failed_request_policy": "syntax/schema/ID invalid score0, retain in all-request denominator; no implicit repair",
+    "requests_sha": "9e50464ed8feefdac1b33a4c65d4e648c1ece5d28109351ce6e70f0fc27e210d"
+  },
+  "elapsed_seconds": 0.06127608401584439,
+  "sources": {
+    "run.py": "12a44b5f0e4f29113246a8b55fa95025b2f02fa860b11f8edfb287a9417a4f38",
+    "evaluate_responses.py": "e6f8d97b81aecde2cc8e1fb254750a3c4ec8a076c70a97f63f4009b7dbf25662",
+    "fixtures.json": "368cdae282b0c727a70a3a871867d9e3b952de51f548814e853d78c26b45512c",
+    "protocol.json": "a9699883143f6e179ce06b1a6588458ed16311f58d792e890c50f24d2b73673c",
+    "method-cards.json": "175ff330d19dc71e5fe4dac3da829f5d290fbee0ca13d2966046f540f38f2b4c"
+  }
+}

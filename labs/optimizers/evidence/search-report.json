@@ -1,0 +1,629 @@
+{
+  "format": "optimizer-mlp-v1",
+  "environment": {
+    "python": "3.12.14",
+    "torch": "2.9.1",
+    "device": "cpu",
+    "dtype": "float64",
+    "threads": 1,
+    "platform": "macOS-27.0.1-arm64-arm-64bit"
+  },
+  "data_sha256": "4b888615b36e8fce2f8b93de38975890b37c0f3e77ea0661db36249351a07236",
+  "protocol": {
+    "seeds": [
+      11,
+      22,
+      33
+    ],
+    "candidates": {
+      "momentum": [
+        0.03,
+        0.1
+      ],
+      "adam": [
+        0.003,
+        0.01
+      ],
+      "adamw": [
+        0.003,
+        0.01
+      ]
+    },
+    "updates_per_run": 42,
+    "batch": 16,
+    "tail": "keep and mean over actual sample count",
+    "selection": "lowest mean final validation BCE over all three paired seeds",
+    "tie_break": "lower candidate index",
+    "test": "selected configuration only after search",
+    "timing": "training loop wall seconds; excludes initialization, validation, IO",
+    "limitations": "synthetic task; three paired seeds are teaching repetitions, not a universal ranking"
+  },
+  "runs": [
+    {
+      "config": {
+        "method": "momentum",
+        "lr": 0.03,
+        "seed": 11,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6671655348216273,
+        "accuracy": 0.6494845360824743,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6757074460536346,
+        "accuracy": 0.6041666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/momentum-c0-s11.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.009377581038279459,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 392
+    },
+    {
+      "config": {
+        "method": "momentum",
+        "lr": 0.03,
+        "seed": 22,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6809972313757529,
+        "accuracy": 0.5979381443298969,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6894729642823103,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/momentum-c0-s22.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004217582085402682,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 392
+    },
+    {
+      "config": {
+        "method": "momentum",
+        "lr": 0.03,
+        "seed": 33,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6663711513409506,
+        "accuracy": 0.6391752577319587,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6843421491632439,
+        "accuracy": 0.6666666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/momentum-c0-s33.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.0041740829765331,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 392
+    },
+    {
+      "config": {
+        "method": "momentum",
+        "lr": 0.1,
+        "seed": 11,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6249432213488366,
+        "accuracy": 0.6907216494845361,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6420875745904999,
+        "accuracy": 0.6666666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/momentum-c1-s11.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004391038994072005,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 392
+    },
+    {
+      "config": {
+        "method": "momentum",
+        "lr": 0.1,
+        "seed": 22,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6733422327432067,
+        "accuracy": 0.5670103092783505,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6950435896360055,
+        "accuracy": 0.5,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/momentum-c1-s22.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004157667048275471,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 392
+    },
+    {
+      "config": {
+        "method": "momentum",
+        "lr": 0.1,
+        "seed": 33,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6550908625497424,
+        "accuracy": 0.6907216494845361,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6786038520212552,
+        "accuracy": 0.6666666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/momentum-c1-s33.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.00411687305313535,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 392
+    },
+    {
+      "config": {
+        "method": "adam",
+        "lr": 0.003,
+        "seed": 11,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.7043119840211436,
+        "accuracy": 0.5154639175257731,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.7130781114670164,
+        "accuracy": 0.5,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adam-c0-s11.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.00515466506476514,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adam",
+        "lr": 0.003,
+        "seed": 22,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6990563491440903,
+        "accuracy": 0.5463917525773195,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6996239401931122,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adam-c0-s22.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.00498474994674325,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adam",
+        "lr": 0.003,
+        "seed": 33,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6692870201904855,
+        "accuracy": 0.6082474226804123,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6808729044328947,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adam-c0-s33.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004914453922538087,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adam",
+        "lr": 0.01,
+        "seed": 11,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.664506482058288,
+        "accuracy": 0.5979381443298969,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.675881610655936,
+        "accuracy": 0.6041666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adam-c1-s11.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004902324901195243,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adam",
+        "lr": 0.01,
+        "seed": 22,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6772178582928376,
+        "accuracy": 0.6185567010309279,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6870285326177968,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adam-c1-s22.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004970459907781333,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adam",
+        "lr": 0.01,
+        "seed": 33,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6586359904805988,
+        "accuracy": 0.6597938144329897,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6752993455166404,
+        "accuracy": 0.6458333333333334,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adam-c1-s33.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004979580000508577,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adamw",
+        "lr": 0.003,
+        "seed": 11,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.7042953908577567,
+        "accuracy": 0.5154639175257731,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.7130583938704033,
+        "accuracy": 0.5,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adamw-c0-s11.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.0050058719934895635,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adamw",
+        "lr": 0.003,
+        "seed": 22,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6990428418667072,
+        "accuracy": 0.5463917525773195,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6996099289808407,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adamw-c0-s22.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.004978583951015025,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adamw",
+        "lr": 0.003,
+        "seed": 33,
+        "updates": 42
+      },
+      "candidate": 0,
+      "status": "ok",
+      "train": {
+        "loss": 0.6693000127388266,
+        "accuracy": 0.6082474226804123,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6808698488961089,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adamw-c0-s33.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.0054307919926941395,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adamw",
+        "lr": 0.01,
+        "seed": 11,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6645930676198187,
+        "accuracy": 0.5979381443298969,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6759414379673835,
+        "accuracy": 0.6041666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adamw-c1-s11.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.005024873098591343,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adamw",
+        "lr": 0.01,
+        "seed": 22,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.677243354817661,
+        "accuracy": 0.6185567010309279,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6870223224891795,
+        "accuracy": 0.5416666666666666,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adamw-c1-s22.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.005184919893508777,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    },
+    {
+      "config": {
+        "method": "adamw",
+        "lr": 0.01,
+        "seed": 33,
+        "updates": 42
+      },
+      "candidate": 1,
+      "status": "ok",
+      "train": {
+        "loss": 0.6587159511394107,
+        "accuracy": 0.6597938144329897,
+        "rows": 97
+      },
+      "validation": {
+        "loss": 0.6753377190823083,
+        "accuracy": 0.6458333333333334,
+        "rows": 48
+      },
+      "checkpoint": "lab-runs/optimizers/search/adamw-c1-s33.pt",
+      "completed_updates": 42,
+      "samples_read": 582,
+      "attempted_updates": 42,
+      "sample_gradient_reads": 582,
+      "train_seconds": 0.005039460927946493,
+      "parameter_bytes": 392,
+      "optimizer_tensor_bytes": 800
+    }
+  ],
+  "selected": {
+    "momentum": {
+      "candidate": 1,
+      "lr": 0.1,
+      "mean_validation_loss": 0.6719116720825868
+    },
+    "adam": {
+      "candidate": 1,
+      "lr": 0.01,
+      "mean_validation_loss": 0.6794031629301244
+    },
+    "adamw": {
+      "candidate": 1,
+      "lr": 0.01,
+      "mean_validation_loss": 0.6794338265129571
+    }
+  },
+  "test": [
+    {
+      "method": "momentum",
+      "seed": 11,
+      "loss": 0.6725425683056608,
+      "accuracy": 0.5625,
+      "rows": 48
+    },
+    {
+      "method": "momentum",
+      "seed": 22,
+      "loss": 0.7372488980025601,
+      "accuracy": 0.4583333333333333,
+      "rows": 48
+    },
+    {
+      "method": "momentum",
+      "seed": 33,
+      "loss": 0.7537569311872817,
+      "accuracy": 0.5833333333333334,
+      "rows": 48
+    },
+    {
+      "method": "adam",
+      "seed": 11,
+      "loss": 0.6897028787217275,
+      "accuracy": 0.5,
+      "rows": 48
+    },
+    {
+      "method": "adam",
+      "seed": 22,
+      "loss": 0.6928840016079533,
+      "accuracy": 0.625,
+      "rows": 48
+    },
+    {
+      "method": "adam",
+      "seed": 33,
+      "loss": 0.7149617994104095,
+      "accuracy": 0.5208333333333334,
+      "rows": 48
+    },
+    {
+      "method": "adamw",
+      "seed": 11,
+      "loss": 0.6897816517253222,
+      "accuracy": 0.5,
+      "rows": 48
+    },
+    {
+      "method": "adamw",
+      "seed": 22,
+      "loss": 0.6928825768411647,
+      "accuracy": 0.625,
+      "rows": 48
+    },
+    {
+      "method": "adamw",
+      "seed": 33,
+      "loss": 0.7149404759811967,
+      "accuracy": 0.5208333333333334,
+      "rows": 48
+    }
+  ]
+}

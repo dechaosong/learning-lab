@@ -1,0 +1,123 @@
+{
+  "schema": "mcp-stdio-trace-v1",
+  "events": [
+    {
+      "seq": 0,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "client_to_server",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-11-25",
+          "capabilities": {},
+          "clientInfo": {
+            "name": "learning-lab-host",
+            "version": "1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "seq": 1,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "server_to_client",
+      "message": {
+        "id": 1,
+        "jsonrpc": "2.0",
+        "result": {
+          "capabilities": {
+            "tools": {}
+          },
+          "protocolVersion": "2025-11-25",
+          "serverInfo": {
+            "name": "learning-lab-read-only",
+            "version": "1.0.0"
+          }
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "client_to_server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "notifications/initialized"
+      }
+    },
+    {
+      "seq": 3,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "client_to_server",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list"
+      }
+    },
+    {
+      "seq": 4,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "server_to_client",
+      "message": {
+        "id": 2,
+        "jsonrpc": "2.0",
+        "result": {
+          "tools": [
+            {
+              "annotations": {
+                "readOnlyHint": true
+              },
+              "description": "Read the fixed synthetic catalog for task demo-001. No writes.",
+              "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                  "max_price": {
+                    "const": 20,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "max_price"
+                ],
+                "type": "object"
+              },
+              "name": "catalog_query"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 5,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "client_to_server",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "catalog_query",
+          "arguments": {
+            "max_price": 20
+          }
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "session_id": "52d2e117-b31a-4328-838d-5e0d6be4feca",
+      "direction": "client_to_server",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": {
+          "requestId": 3,
+          "reason": "Local deadline"
+        }
+      }
+    }
+  ]
+}

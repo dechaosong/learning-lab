@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>精确推测解码 · 学习实验室</title><meta name="description" content="沿一个固定前缀追踪接受、拒绝、补抽与加抽，手算为什么推测解码保留目标模型的分布，以及什么时候会变慢。">
+<link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/speculative-decoding.css?v=73b6170a5567"><link rel="stylesheet" href="assets/course-figures.css">
+</head><body data-chapter="H.P1"><a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<header class="topbar"><a href="index.html#module-inference">学习实验室 / 推理与扩展</a><span>H.P1 · 论文选读</span></header>
+<section class="lesson-hero"><p class="eyebrow">Leviathan、Kalman 与 Matias · ICML 2023</p>
+<h1>精确推测解码</h1><p class="lede">便宜的模型先写两个字，昂贵的模型一次看完。要是第一个字就没通过，该换成什么？决定输出是否还服从原分布的，恰好是这个补抽步骤。</p>
+<p>先修 <a href="generation-sampling.html">D.13 生成与采样</a>、<a href="kv-cache.html">H.01 KV Cache</a>、<a href="inference-throughput.html">H.02 推理吞吐</a>。本页用三个符号做精确概率计算，时间例子采用假设成本。</p></section>
+<section class="article-section" id="algorithm"><h2>01 · 草稿串行提出，目标模型怎样一次评分？</h2>
+<p>给定同一个前缀，草稿模型按自己的分布 q 逐位抽出 A、B。把草稿接在前缀后送入带因果掩码的目标模型。计算 A 是否可接受需要前缀末尾的目标分布，计算 B 需要读过 A 后的分布，两位都接受时还可使用读过 AB 后的分布。</p>
+<figure class="course-figure" style="--cf-min-width:680px"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="草稿提议与目标验证计算图，可横向滚动"><img src="assets/speculative-verification.svg" alt="上行从左到右按 q 依次抽出 A、B；中间为一次因果验证，下行三个位置分别用于核验 A、核验 B、两位均接受后加抽。"></div><figcaption>沿上排看草稿的串行依赖，再沿每根竖线找到目标分布的位置。<a class="course-figure-open" href="assets/speculative-verification.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<p>草稿已知，各位置可以在目标模型的一轮验证中并行评分，前缀末位已有的 logits 也可复用。<strong>决定是否保留仍要从左往右。</strong>一旦拒绝，后续评分用的前缀就失效，相应草稿及暂存的 KV 也要舍弃。下面省略共同前缀，只写新增符号。</p></section>
+<section class="article-section" id="mass"><h2>02 · 被拒绝的概率要补到哪里？</h2>
+<p>先只看一位。对草稿实际抽到的 x，以 min(1, p(x)/q(x)) 接受。于是直接输出 x 的概率是 q(x) × min(1, p(x)/q(x)) = min(q(x), p(x))。草稿给多的部分被截掉，目标分布还有几格没填满。</p>
+<div class="spec-lab lab" aria-labelledby="specMassTitle"><h3 id="specMassTitle">把输出拼回目标分布</h3>
+<p>从 A 的三条同尺度横条开始读。最终输出中，实心绿色是直接接受的质量，斜纹是所有拒绝事件补回这一格的质量。切换补抽规则，再比较 A 和 C 的输出。</p>
+<div class="spec-controls"><label>草稿与目标<select id="specPreset"><option value="mixed">部分重叠</option><option value="equal">完全一致</option><option value="disjoint">互不重叠</option></select></label>
+<label>拒绝后的规则<select id="specRule"><option value="residual">按缺口补抽</option><option value="target">直接从目标 p 重抽</option></select></label></div>
+<div class="spec-bars" id="specBars"></div><p id="specMassReadout" aria-live="polite"></p></div>
+<p>默认例中，草稿为 (60%, 30%, 10%)，目标为 (20%, 50%, 30%)。直接接受的三格是 (20%, 30%, 10%)，总共 60%。剩下 40% 应分别补给 B 和 C 各 20 个百分点，所以<strong>已知这次被拒绝</strong>，应以各 50% 的概率抽 B 或 C。直接按 p 重抽会给已经填满的 A 再加 8 个百分点。</p>
+<div class="formula">缺口 d(x) = max(p(x) − q(x), 0)<br>拒绝概率 R = Σ d(x) = 1 − Σ min(p(x), q(x))<br>R &gt; 0 时，补抽分布 r(x) = d(x) / R<br>最终概率 = min(p(x), q(x)) + R × r(x) = p(x)</div>
+<p>q(x)=0 的符号不会由草稿提出，无需计算该比值，但只要 p(x)&gt;0 就能在补抽时出现。若 p=q，则 R=0，直接接受即可。两个边界都能在图中切换。</p></section>
+<section class="article-section" id="replay"><h2>03 · 第一处分歧怎样改变整条通路？</h2>
+<p>固定一份已经抽到的草稿 AB。在起点接受 A 的概率是 20% / 60% = 1/3。在前缀 A 上，草稿分布变为 (20%, 60%, 20%)，目标分布为 (30%, 30%, 40%)，所以候选 B 的接受概率为 1/2。每一位用独立均匀数 u 判定，u 小于阈值就接受。</p>
+<div class="spec-lab lab" aria-labelledby="specReplayTitle"><h3 id="specReplayTitle">重放一次验证</h3>
+<p>先让第二位通过，再提高第一位的 u。观察第二次核验是否还能执行。本演示固定补抽或加抽的均匀数为 0.65，便于手算，实际采样使用独立随机数。</p>
+<div class="spec-controls"><label for="specU1"><span>核验 A 的 u₁ = <output id="specValue1" for="specU1">0.20</output>（接受阈值 p/q = 1/3 ≈ 0.333）</span><input id="specU1" type="range" min="0" max="99" value="20" step="1"></label>
+<label for="specU2"><span>核验 B 的 u₂ = <output id="specValue2" for="specU2">0.80</output>（接受阈值 p/q = 1/2 = 0.500）</span><input id="specU2" type="range" min="0" max="99" value="80" step="1"></label></div>
+<ol id="specPath" class="spec-path"><li><span>起点 · 核验 A（阈值 p/q = 1/3 ≈ 0.333）</span><strong>等待核验</strong></li><li><span>前缀 A · 核验 B（阈值 p/q = 1/2 = 0.500）</span><strong>等待核验</strong></li><li><span>前缀 AB · 加抽</span><strong>等待核验</strong></li></ol>
+<p><strong>本轮发出的符号</strong></p><div class="spec-tape" id="specEmitted"></div><p id="specReplayReadout" aria-live="polite"></p></div>
+<p>第一位拒绝时，按 (0, 1/2, 1/2) 补抽。第二位拒绝时，改用前缀 A 的缺口，按 (1/3, 0, 2/3) 补抽。两位都通过，则在前缀 AB 上从目标分布 (10%, 20%, 70%) 加抽。本例假定还有足够的输出预算，且不含终止符。实际生成遇到终止符或长度上限即停止。</p>
+<p>把按实际 q 抽到的所有可能草稿都计入，第 02 节的质量恒等式在每个可达前缀都成立。固定 AB 只用来重放控制通路。对所有草稿取平均，下一位服从该前缀的目标条件分布；按概率链式法则，整段序列也服从逐位从目标模型采样的分布。同分布允许两次抽出不同文本。这里的 p 指最终想使用的采样分布，温度或 top-p 等处理应计入 p，q 则必须对应草稿实际使用的分布；两者在同一词表上比较。</p></section>
+<section class="article-section" id="cost"><h2>04 · 一轮多发几位，什么时候能省时间？</h2>
+<p>把常规目标模型生成一位的时间定为 1。假设每轮提出 K 位，每位草稿成本 c，整轮目标验证成本 t。在各步接受事件独立、接受概率恒为 α、且没有提前终止的估算中，每轮至少发一位；要多发第一位须接受第一个候选，要再多发一位须连续接受前两位。</p>
+<div class="formula">每轮期望输出 = 1 + α + α² + … + αᴷ<br>相对常规逐位生成的估算加速比 = 每轮期望输出 / (Kc + t)</div>
+<p>取 K=2、c=0.1、t=1.1。若 α=0.6，每轮平均发 1.96 位，估算加速 1.96/1.3≈1.51 倍；若 α=0.1，变为 1.11/1.3≈0.85 倍，反而变慢。真实接受率随前缀变化，验证成本也受长度、batch 和硬件影响。要判断特定服务，需在同一请求负载上记录延迟和吞吐。回到 <a href="inference-performance.html">I.11 推理性能测量</a>。</p></section>
+<section class="article-section" id="practice"><h2>05 · 用一个反例检查理解</h2>
+<form class="quiz numeric-exercise" id="spec-q1" data-answer="28"><label for="spec-answer1">默认分布下，拒绝后直接从 p 重抽，最终发出 A 的概率是多少？以百分数填写，例如 20。</label><input id="spec-answer1" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>直接接受 20%，加上拒绝的 40% × p(A) 的 20%，合计 28%。</p></details></form>
+<form class="quiz choice-exercise" id="spec-q2" data-answer="c" data-explanation="共同前缀的 KV 仍然有效。新增位从 A 改为 C，依赖 A 的后续分数和草稿 KV 作废。"><h3>在起点拒绝 A、补出 C，下一步可以复用哪项？</h3><label><input type="radio" name="spec-choice" value="a">用 p(·|A) 核验 B</label><label><input type="radio" name="spec-choice" value="b">用 p(·|AB) 加抽</label><label><input type="radio" name="spec-choice" value="c">保留共同前缀的 KV，接入 C 后继续</label><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output></form>
+<p>迁移练习：把第 02 节切换为“互不重叠”。只看当前前缀，草稿第一位必然提出哪个符号？目标最终可能发出哪些符号？解释为什么本轮在首位就结束核验。</p></section>
+<section class="article-section" id="sources"><h2>论文与回访</h2><ul class="source-list"><li>主读 Leviathan、Kalman 与 Matias 的算法 1、§3 和附录 A.1，分别对应验证流程、速度假设和分布证明。<a href="https://proceedings.mlr.press/v202/leviathan23a.html">Fast Inference from Transformers via Speculative Decoding</a></li><li>延伸阅读，可对照两篇论文中草稿与目标的记号。<a href="https://arxiv.org/abs/2302.01318">Chen 等，Accelerating Large Language Model Decoding with Speculative Sampling</a></li></ul></section>
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 推理与扩展</footer>
+</main></div><script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/speculative-decoding.js?v=56e2f571783f"></script></body></html>

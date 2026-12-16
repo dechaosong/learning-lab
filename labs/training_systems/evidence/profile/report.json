@@ -1,0 +1,300 @@
+{
+  "environment": {
+    "python": "3.12.14",
+    "torch": "2.9.1",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "device": "cpu",
+    "dtype": "float32",
+    "threads": 1
+  },
+  "workload": {
+    "model": "E15 Decoder 69248 params",
+    "batch": 4,
+    "tokens_per_input": 10,
+    "dtype": "float32",
+    "threads": 1,
+    "dropout": 0,
+    "warmup_steps": 1,
+    "profiled_steps_per_mode": 1
+  },
+  "baseline": {
+    "checkpoint_recompute": false,
+    "loss": 2.3192214965820312,
+    "initial_before_first_update": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 0,
+      "optimizer_tensor_bytes": 0,
+      "optimizer_scalar_step_tensors": 0,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 276992,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "ready_after_warmup_zero_grad": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 0,
+      "optimizer_tensor_bytes": 554084,
+      "optimizer_scalar_step_tensors": 25,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 831076,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "after_backward": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 276992,
+      "optimizer_tensor_bytes": 554084,
+      "optimizer_scalar_step_tensors": 25,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 1108068,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "after_update": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 276992,
+      "optimizer_tensor_bytes": 554084,
+      "optimizer_scalar_step_tensors": 25,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 1108068,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "profiler_tracked_cpu_peak_bytes": 1239508,
+    "memory_timeline_points": 662,
+    "process_lifetime_peak_rss_bytes": 303824896,
+    "profile_context_wall_seconds": 0.0159215830208268,
+    "phases": {
+      "phase.forward": {
+        "cpu_time_total_us": 688.272,
+        "self_cpu_time_total_us": 235.63199999999983,
+        "calls": 1
+      },
+      "phase.backward": {
+        "cpu_time_total_us": 873.1940000000001,
+        "self_cpu_time_total_us": 208.67900000000088,
+        "calls": 1
+      },
+      "phase.optimizer": {
+        "cpu_time_total_us": 685.2710000000002,
+        "self_cpu_time_total_us": 15.000000000000227,
+        "calls": 1
+      }
+    },
+    "top_self_cpu_ops": [
+      {
+        "op": "aten::select",
+        "self_cpu_us": 169.37200000000186,
+        "cpu_total_us": 251.79700000000093,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 580
+      },
+      {
+        "op": "aten::bmm",
+        "self_cpu_us": 157.95999999999884,
+        "cpu_total_us": 443.094,
+        "self_cpu_memory_bytes_net": 107520,
+        "calls": 12
+      },
+      {
+        "op": "aten::as_strided",
+        "self_cpu_us": 105.30200000000042,
+        "cpu_total_us": 105.30200000000042,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 689
+      },
+      {
+        "op": "aten::mm",
+        "self_cpu_us": 48.25399999999996,
+        "cpu_total_us": 53.044000000000125,
+        "self_cpu_memory_bytes_net": 462112,
+        "calls": 23
+      },
+      {
+        "op": "aten::_to_copy",
+        "self_cpu_us": 47.879000000000076,
+        "cpu_total_us": 117.79500000000087,
+        "self_cpu_memory_bytes_net": 576,
+        "calls": 115
+      },
+      {
+        "op": "aten::copy_",
+        "self_cpu_us": 44.50299999999996,
+        "cpu_total_us": 44.50299999999996,
+        "self_cpu_memory_bytes_net": 3312,
+        "calls": 140
+      },
+      {
+        "op": "aten::resolve_conj",
+        "self_cpu_us": 41.54300000000043,
+        "cpu_total_us": 41.54300000000043,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 535
+      },
+      {
+        "op": "aten::empty",
+        "self_cpu_us": 36.293000000000234,
+        "cpu_total_us": 57.212000000000444,
+        "self_cpu_memory_bytes_net": 263000,
+        "calls": 77
+      },
+      {
+        "op": "aten::transpose",
+        "self_cpu_us": 36.25699999999961,
+        "cpu_total_us": 50.674000000000575,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 73
+      },
+      {
+        "op": "aten::empty_strided",
+        "self_cpu_us": 35.206999999998686,
+        "cpu_total_us": 44.8310000000011,
+        "self_cpu_memory_bytes_net": 356,
+        "calls": 116
+      }
+    ],
+    "scope": "Profiler tracked CPU tensor peak; not CUDA allocated/reserved; RSS includes imports and earlier work; timings include profiler overhead and are not a throughput benchmark."
+  },
+  "checkpoint": {
+    "checkpoint_recompute": true,
+    "loss": 2.3192214965820312,
+    "initial_before_first_update": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 0,
+      "optimizer_tensor_bytes": 0,
+      "optimizer_scalar_step_tensors": 0,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 276992,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "ready_after_warmup_zero_grad": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 0,
+      "optimizer_tensor_bytes": 554084,
+      "optimizer_scalar_step_tensors": 25,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 831076,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "after_backward": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 276992,
+      "optimizer_tensor_bytes": 554084,
+      "optimizer_scalar_step_tensors": 25,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 1108068,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "after_update": {
+      "parameter_bytes": 276992,
+      "gradient_bytes": 276992,
+      "optimizer_tensor_bytes": 554084,
+      "optimizer_scalar_step_tensors": 25,
+      "parameter_dtype": "torch.float32",
+      "tracked_persistent_total_bytes": 1108068,
+      "note": "Actual unique CPU tensor storage at this point; excludes saved activations, Python objects, allocator overhead and profiler overhead."
+    },
+    "profiler_tracked_cpu_peak_bytes": 1239508,
+    "memory_timeline_points": 735,
+    "process_lifetime_peak_rss_bytes": 334659584,
+    "profile_context_wall_seconds": 0.01928220799891278,
+    "phases": {
+      "phase.forward": {
+        "cpu_time_total_us": 1119.2269999999999,
+        "self_cpu_time_total_us": 489.067,
+        "calls": 1
+      },
+      "phase.backward": {
+        "cpu_time_total_us": 2012.7099999999998,
+        "self_cpu_time_total_us": 205.04099999999653,
+        "calls": 1
+      },
+      "phase.optimizer": {
+        "cpu_time_total_us": 665.8199999999997,
+        "self_cpu_time_total_us": 18.748999999999796,
+        "calls": 1
+      }
+    },
+    "top_self_cpu_ops": [
+      {
+        "op": "aten::addmm",
+        "self_cpu_us": 284.90999999999997,
+        "cpu_total_us": 296.2840000000001,
+        "self_cpu_memory_bytes_net": 102400,
+        "calls": 8
+      },
+      {
+        "op": "aten::bmm",
+        "self_cpu_us": 255.26300000000123,
+        "cpu_total_us": 626.284,
+        "self_cpu_memory_bytes_net": 134400,
+        "calls": 16
+      },
+      {
+        "op": "aten::select",
+        "self_cpu_us": 223.31100000000086,
+        "cpu_total_us": 320.6779999999993,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 772
+      },
+      {
+        "op": "aten::native_layer_norm",
+        "self_cpu_us": 150.49399999999895,
+        "cpu_total_us": 176.03600000000012,
+        "self_cpu_memory_bytes_net": 160,
+        "calls": 9
+      },
+      {
+        "op": "aten::as_strided",
+        "self_cpu_us": 126.0289999999996,
+        "cpu_total_us": 126.0289999999996,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 923
+      },
+      {
+        "op": "aten::mm",
+        "self_cpu_us": 98.12399999999911,
+        "cpu_total_us": 106.87499999999983,
+        "self_cpu_memory_bytes_net": 533792,
+        "calls": 27
+      },
+      {
+        "op": "aten::resolve_conj",
+        "self_cpu_us": 55.92800000000034,
+        "cpu_total_us": 55.92800000000034,
+        "self_cpu_memory_bytes_net": 0,
+        "calls": 747
+      },
+      {
+        "op": "aten::_to_copy",
+        "self_cpu_us": 52.83599999999717,
+        "cpu_total_us": 128.1229999999997,
+        "self_cpu_memory_bytes_net": 28,
+        "calls": 117
+      },
+      {
+        "op": "aten::copy_",
+        "self_cpu_us": 50.9510000000019,
+        "cpu_total_us": 50.9510000000019,
+        "self_cpu_memory_bytes_net": -8,
+        "calls": 154
+      },
+      {
+        "op": "aten::empty",
+        "self_cpu_us": 46.91500000000045,
+        "cpu_total_us": 72.70799999999963,
+        "self_cpu_memory_bytes_net": 400060,
+        "calls": 111
+      }
+    ],
+    "scope": "Profiler tracked CPU tensor peak; not CUDA allocated/reserved; RSS includes imports and earlier work; timings include profiler overhead and are not a throughput benchmark."
+  },
+  "comparison": {
+    "gradient_max_abs": 0.0,
+    "next_parameter_max_abs": 0.0,
+    "tolerance": 1e-06,
+    "caveat": "One profiled step per branch. Operator counts and peak trace are evidence for this workload; elapsed differences are noisy, not a speedup claim."
+  },
+  "cuda": {
+    "measured": false,
+    "allocated": null,
+    "reserved": null,
+    "peak_allocated": null
+  }
+}

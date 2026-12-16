@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 762 305" role="img" aria-labelledby="title desc">
+<title id="title">一份草稿，三个带因果约束的目标分布</title>
+<desc id="desc">共同前缀、草稿 A、草稿 B 从左到右排列。草稿模型依次采样 A 和 B。目标模型一次因果验证读取这段输入，在三个不同位置分别给出核验 A、核验 B 和全部接受后加抽的分布。</desc>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#406270"/></marker></defs>
+<style>text{font:16px system-ui,sans-serif;fill:#203e4c;text-anchor:middle}.lead{font-size:17px;font-weight:650}.small{font-size:14px}.node{fill:#f6f9fb;stroke:#668595;stroke-width:1.5}.arr{stroke:#406270;stroke-width:2;fill:none;marker-end:url(#ar)}.target{fill:#f0f7f4;stroke:#699b86;stroke-width:1.5}.out{fill:#fff5e8;stroke:#ba8659;stroke-width:1.5}</style>
+<rect x="25" y="23" width="180" height="47" rx="7" class="node"/><text x="115" y="53" class="lead">共同前缀</text>
+<rect x="291" y="23" width="180" height="47" rx="7" class="node"/><text x="381" y="53" class="lead">草稿 A</text>
+<rect x="557" y="23" width="180" height="47" rx="7" class="node"/><text x="647" y="53" class="lead">草稿 B</text>
+<path d="M205 48h82" class="arr"/><path d="M471 48h82" class="arr"/><text x="246" y="34" class="small">q 抽样</text><text x="512" y="34" class="small">q 抽样</text>
+<path d="M115 70v32" class="arr"/><path d="M381 70v32" class="arr"/><path d="M647 70v32" class="arr"/>
+<rect x="13" y="106" width="736" height="80" rx="9" class="target"/>
+<text x="381" y="133" class="lead">目标模型 p · 一轮因果验证，各位置只读到自己</text>
+<text x="115" y="165">末位可见共同前缀</text><text x="381" y="165">可见前缀、A</text><text x="647" y="165">可见前缀、A、B</text>
+<path d="M115 186v35" class="arr"/><path d="M381 186v35" class="arr"/><path d="M647 186v35" class="arr"/>
+<rect x="11" y="225" width="208" height="65" rx="7" class="out"/><text x="115" y="251" class="lead">核验 A</text><text x="115" y="275" class="small">用 p(· | 前缀)</text>
+<rect x="277" y="225" width="208" height="65" rx="7" class="out"/><text x="381" y="251" class="lead">A 通过才核验 B</text><text x="381" y="275" class="small">用 p(· | 前缀 A)</text>
+<rect x="543" y="225" width="208" height="65" rx="7" class="out"/><text x="647" y="251" class="lead">A、B 都通过才加抽</text><text x="647" y="275" class="small">用 p(· | 前缀 AB)</text>
+</svg>

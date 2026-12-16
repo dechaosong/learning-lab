@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 365" role="img" aria-labelledby="title desc">
+<title id="title">两条从文字条件到图像的生成通路</title><desc id="desc">Janus 参考通路每次抽一个图码，加入前缀，图码齐全后 VQ 解码。JanusFlow 参考通路每次读入时间、文字条件和潜变量，输出整张速度场，更新后的潜变量回到下一步，最终由 VAE 解码。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#536878"/></marker></defs>
+<style>text{font:15px system-ui,sans-serif;text-anchor:middle;fill:#263e4b}.title{font-size:17px;font-weight:650;text-anchor:start}.small{font-size:13px}.node{stroke-width:1.5;fill:#f1f6fa;stroke:#809cae}.update{fill:#eef6f0;stroke:#7d9f86}.out{fill:#fff7e9;stroke:#b69764}.edge{fill:none;stroke:#536878;stroke-width:2;marker-end:url(#arrow)}.loop{stroke-dasharray:5 3}</style>
+<text x="20" y="29" class="title">离散图码 · Janus</text>
+<rect x="18" y="50" width="162" height="57" rx="7" class="node"/><text x="99" y="74">文字条件</text><text x="99" y="96">和已有图码嵌入</text>
+<rect x="213" y="50" width="168" height="57" rx="7" class="node"/><text x="297" y="74">共享语言主干</text><text x="297" y="96">图码头 → 图码分布</text>
+<rect x="415" y="50" width="160" height="57" rx="7" class="node update"/><text x="495" y="84">抽一枚图码 ID</text>
+<rect x="627" y="50" width="171" height="57" rx="7" class="node out"/><text x="712" y="74">图码齐全后</text><text x="712" y="96">VQ 解码 → 图像</text>
+<path d="M180 79h28" class="edge"/><path d="M381 79h29" class="edge"/><path d="M575 79h47" class="edge"/>
+<path d="M494 108v26H98v-22" class="edge loop"/><text x="293" y="155" class="small">未生成完，把选中的 ID 接回前缀</text>
+<path d="M18 177h780" stroke="#ced9df"/>
+<text x="20" y="205" class="title">连续潜变量 · JanusFlow</text>
+<rect x="18" y="225" width="162" height="58" rx="7" class="node"/><text x="99" y="249">文字条件 c、时间 t</text><text x="99" y="271">与整张潜变量 zₜ</text>
+<rect x="213" y="225" width="168" height="58" rx="7" class="node"/><text x="297" y="249">zₜ 先经生成编码器</text><text x="297" y="271">与 c、t 一起进主干</text>
+<rect x="415" y="225" width="160" height="58" rx="7" class="node update"/><text x="495" y="249">生成解码器 → 速度 v</text><text x="495" y="271">z ← z + Δt · v</text>
+<rect x="627" y="225" width="171" height="58" rx="7" class="node out"/><text x="712" y="249">抵达终点后</text><text x="712" y="271">VAE 解码 → 图像</text>
+<path d="M180 254h28" class="edge"/><path d="M381 254h29" class="edge"/><path d="M575 254h47" class="edge"/>
+<path d="M494 284v28H98v-24" class="edge loop"/><text x="293" y="338" class="small">未到终点，输入更新后的 z 与时间</text>
+</svg>

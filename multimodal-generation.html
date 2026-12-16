@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多模态生成：图像是怎样输出的 · 学习实验室</title><meta name="description" content="沿 Janus 与 JanusFlow 的生成通路，用四格图像亲手比较图码采样与连续潜变量的速度更新。">
+<link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/course-figures.css"><link rel="stylesheet" href="assets/multimodal-generation.css?v=f53ae49ce83f">
+</head><body data-chapter="H.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
+<header class="topbar"><a href="index.html#module-inference">学习实验室 / 推理与扩展</a><span>H.09 · 选读</span></header>
+<section class="lesson-hero"><p class="eyebrow">从读图走到画图</p><h1>多模态生成：图像是怎样输出的？</h1>
+<p class="lede">给模型一句“上半张亮，下半张暗”。它可以逐枚选出图像的离散编码，也可以从噪声出发，每一步同时调整整张潜变量。本章沿这两条路追到像素，找出各自的训练标签和下一次前向计算的输入。</p>
+<p>先读 <a href="generation-sampling.html">D.13 采样</a> 和 <a href="multimodal.html">H.08 像素到语言</a>。下面的四格工作台运行公开的手算规则，真实模型的编码器、训练目标与解码过程用原论文对照。</p></section>
+<section class="article-section" id="paths"><h2>01 · 同样是多模态，预测的对象是什么？</h2>
+<p>在 H.08 的看图问答中，视觉表示是输入条件，损失落在回答的文字上。换成“根据文字画图”，训练时图像要提供可预测的目标，推理时还要把预测值还原成像素。</p>
+<figure class="course-figure" style="--cf-min-width:700px"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="离散图码与连续潜变量生成通路，可横向滚动"><img src="assets/multimodal-generation-paths.svg" alt="离散路线每次将选中的图码接回前缀，连续路线每次把更新后的整张潜变量送回速度模型。两者到达终点后分别解码为像素。"></div><figcaption>沿虚线回到下一次调用的输入。上路多了一枚 ID，下路仍是同形状的整张网格。图画出生成的主通路，省略内部残差与条件引导细节。<a class="course-figure-open" href="assets/multimodal-generation-paths.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure></section>
+<section class="article-section" id="codes"><h2>02 · 图码路线：哪个 ID 最像下一块？</h2>
+<p>Janus 在看图时用语义视觉编码器提取特征，在画图的训练样本上用向量量化（VQ）编码器把图像变为一张离散 ID 网格。选中的每个码本向量都有一个编号。把网格按约定次序摊开，训练时给主干文字条件和真实图码前缀，让图码输出头预测下一枚真实 ID。</p>
+<div class="formula">给定文字 c 和已有图码 i₁…iⱼ₋₁，图码头给出 P(iⱼ | c, i₍&lt;j₎)<br>位置 j 的交叉熵 = −ln P(真实图码 iⱼ | c, i₍&lt;j₎)</div>
+<p>如果真实码是“亮”，模型给它 0.8，损失约为 0.223 nat。推理时这一格没有真实码可读，只能从模型分布选出一枚，把它接回去。整张码网格再经视觉解码器还原。真实模型的一个 ID 对应学到的码本表示，同一个局部表示如何还原还与解码器有关。工作台把它简化为两个固定灰阶。</p></section>
+<section class="article-section" id="flow"><h2>03 · 连续路线：这个位置下一小步往哪走？</h2>
+<p>JanusFlow 的目标图先由 VAE 编成连续潜变量 x₁。训练时独立抽取噪声 x₀，并采样时间 t。把噪声与目标图潜变量按 t 插值得到 zₜ。模型读 zₜ、t 和文字条件 c，给出与 zₜ 同形状的速度。这一次训练样本的监督量是 x₁−x₀。</p>
+<div class="formula">zₜ = (1−t)x₀ + tx₁，0 ≤ t ≤ 1<br>速度损失 = ‖v(zₜ,t,c) − (x₁−x₀)‖²<br>一次欧拉更新：z(t+Δt) = zₜ + Δt · v(zₜ,t,c)</div>
+<p>例如某格 x₀=0.4、x₁=1.6、t=0.5，送入模型的该格是 1.0，而监督它预测的目标速度是 1.2。推理时能读到的是当前 z、时间和提示，训练图片与那一对样本的目标速度都不可用。模型学的是从当前条件预测方向，再逐步积分。每次前向，生成编码器把当前潜变量转成主干能读取的表示，生成解码器把主干输出映射为速度。到终点后，VAE 解码器才把最终潜变量还原为像素。</p></section>
+<section class="article-section" id="workbench"><h2>04 · 操作同一张四格画布</h2>
+<div class="mg-lab lab" aria-labelledby="mgTitle"><h3 id="mgTitle">每按一次，哪些格子会改变？</h3><p>先在离散路线把第一格从亮改成暗，观察右上格的条件概率。再切换连续路线，观察一次更新前后四格的数值。改变条件或步数会从同一起点重放。</p>
+<div class="mg-controls"><label>生成路线<select id="mgRoute"><option value="codes">逐枚抽图码</option><option value="flow">整张潜变量走流</option></select></label><label>文字条件<select id="mgPattern"><option value="rows">上亮下暗</option><option value="columns">左亮右暗</option></select></label><label id="mgDiscreteControl">首格抽样点<select id="mgDraw"><option value="0.2">u₁ = 0.2</option><option value="0.9">u₁ = 0.9</option></select></label><label id="mgFlowControl" hidden>欧拉步数<select id="mgSteps"><option>2</option><option selected>4</option><option>8</option></select></label></div>
+<div class="mg-stage"><div id="mgGrid" class="mg-grid" role="group" aria-label="从左到右、从上到下的四格状态"></div><div class="mg-state"><strong id="mgProgress"></strong><p id="mgReadout" aria-live="polite"></p></div></div><div class="toolbar"><button class="btn primary" id="mgNext" type="button">抽出下一枚图码</button><button class="btn" id="mgReset" type="button">回到起点</button></div></div>
+<p><strong>复算图码。</strong>两个图码分别表示暗 (0) 和亮 (1)。首格亮的概率是 0.8。随后按照提示的条纹关系，以上一格实际选中的码为参照，应该同色就以 0.8 的概率重复，应该异色就以 0.8 的概率翻转。每格在 u &lt; P(亮) 时取亮；后面三次的重放抽样点固定为 0.45、0.55、0.35。空格表示还没生成。</p>
+<p><strong>复算潜变量。</strong>同一张初始噪声网格为 (0.4, −0.4, −0.2, 0.2)。默认条件下左上格初始速度是 +0.6，四步积分的第一步是 0.4 + 0.25 × 0.6 = 0.55。中途灰度帮助看清变化，实际模型在终点解码。本例用固定线性灰度映射展示两种路线，显示时的裁剪不会改动求解器的状态。</p>
+<details><summary>选读 · 工作台怎样在没有目标图的情况下求速度？</summary><p>取四个独立坐标，令 x₀～N(0,I)，目标潜变量 x₁ | c～N(μ,I)，二者独立。μ 由文字条件决定，上亮下暗时为 (1,1,−1,−1)，左亮右暗时为 (1,−1,1,−1)。平方误差的最优速度是给定 zₜ 的目标速度条件均值。高斯条件期望给出下面的精确算式，工作台直接执行它，固定噪声只是一次可复算的重放。</p>
+<div class="formula">s² = (1−t)² + t²<br>Cov(x₁−x₀,zₜ | c) = (2t−1) I<br>v(z,t,c) = μ + (2t−1)(z−tμ)/s²</div><p>在 t=0.5 时速度恰为 μ。连续方程从初值 z₀ 出发的解析轨迹是 tμ + √s² · z₀，可以用来检查有限步欧拉法的误差。真实图像的速度场从数据中学习。四格训练设定只用来解释接口和计算。</p></details></section>
+<section class="article-section" id="transfer"><h2>05 · 看懂一项新工作，要先问哪两件事？</h2>
+<p>先问<strong>预测对象</strong>是离散 ID、连续速度，还是别的量，再问<strong>已经生成的内容怎样进入下一步</strong>。Emu3 将文本、图像、视频变成离散序列，用下一 token 预测建模。JanusFlow 在语言输出上保留词表预测，在图像输出上使用连续速度。2026 年的 Multimodal Flow 预印本进一步在文字和视觉的嵌入空间试验统一流匹配。读这些模型的“统一”，需要落实到具体表示、输出头和损失。</p>
+<p>若干格一起更新，不足以推断真实生成更快。真实代价还取决于图码序列长度、流的求解步数、每步输入大小、缓存、条件引导和视觉解码开销。四次抽码与四步积分完成不同的工作，本页只比较数据如何流动。</p>
+<form class="quiz numeric-exercise" id="mg-code-q" data-answer="0.2"><label for="mg-code-a">上亮下暗，但抽样让首格变暗。按工作台规则，第二格为亮的概率是多少？</label><input id="mg-code-a" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对</summary><p>上排期望同色，以上一步实际生成的暗码为参照，80% 继续为暗，20% 变亮。</p></details></form>
+<form class="quiz numeric-exercise" id="mg-flow-q" data-answer="-0.05"><label for="mg-flow-a">右上初值 −0.4，当前速度 +1.4，四步均匀积分。第一步后右上格是多少？</label><input id="mg-flow-a" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对</summary><p>−0.4 + 0.25 × 1.4 = −0.05。</p></details></form>
+<form class="quiz choice-exercise" id="mg-infer-q" data-answer="c" data-explanation="目标图只在训练配对中出现。生成时从当前状态、时间、条件预测速度。"><h3>推理时，流模型怎样得到下一步方向？</h3><label><input type="radio" name="mg-inf" value="a">取这一次目标训练图片与噪声的差值</label><label><input type="radio" name="mg-inf" value="b">从文字词表中抽一个灰度值</label><label><input type="radio" name="mg-inf" value="c">从当前潜变量、时间和文字条件预测速度</label><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output></form></section>
+<section class="article-section" id="sources"><h2>论文与回访</h2><ul class="source-list"><li>看图 2 和 §3，分辨理解编码器、图码适配器与两个预测头。<a href="https://arxiv.org/html/2410.13848v1">Janus</a></li><li>对照 §3.2 的采样与 §3.4 的训练目标。<a href="https://arxiv.org/html/2411.07975v2">JanusFlow</a></li><li>对照 2026 年发表的离散多模态建模实例与进一步探索连续嵌入建模的预印本。<a href="https://www.nature.com/articles/s41586-025-10041-x">Emu3，Nature</a> · <a href="https://arxiv.org/abs/2609.40362">Multimodal Flow</a></li><li>回到真实视觉输入配置。<a href="multimodal-architecture.html">I.05 多模态架构</a></li></ul></section>
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 推理与扩展</footer></main></div>
+<script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/multimodal-generation.js?v=26a326f4f567"></script></body></html>

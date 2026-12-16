@@ -1,0 +1,25 @@
+(function(root){'use strict';
+const snapshot=typeof module==='object'&&module.exports?require('./model-config-snapshot.js'):root.ModelConfigSnapshot;
+function ledger(c=snapshot.config,{batch=1,tokens=128,bytes=2}={}){
+ for(const key of ['hidden_size','num_attention_heads','num_key_value_heads','intermediate_size','num_hidden_layers','vocab_size','max_position_embeddings'])if(!Number.isSafeInteger(c[key])||c[key]<=0)throw new RangeError('配置必须为正安全整数：'+key);
+ for(const [key,x] of Object.entries({batch,tokens,bytes}))if(!Number.isSafeInteger(x)||x<=0)throw new RangeError('输入必须为正安全整数：'+key);
+ const D=c.hidden_size,H=c.num_attention_heads,K=c.num_key_value_heads,F=c.intermediate_size,L=c.num_hidden_layers,V=c.vocab_size;
+ if(D%H||H%K||tokens>c.max_position_embeddings)throw new RangeError('要求D能被H整除、H能被KV头数整除，且T不超过配置长度。');
+ if(typeof c.tie_word_embeddings!=='boolean')throw new RangeError('tie_word_embeddings必须为布尔值');
+ const d=D/H,kv=K*d;
+ const attention=2*D*D+2*D*kv+D+2*kv,ffn=3*D*F,norm=2*D,perLayer=attention+ffn+norm,embedding=V*D,head=c.tie_word_embeddings?0:V*D,total=embedding+L*perLayer+D+head;
+ if(!Number.isSafeInteger(total))throw new RangeError('参数计数超出安全整数范围');
+ const cache=2n*BigInt(batch)*BigInt(L)*BigInt(tokens)*BigInt(K)*BigInt(d)*BigInt(bytes);
+ return {D,H,K,F,L,V,d,group:H/K,attention,ffn,norm,perLayer,embedding,head,finalNorm:D,total,cacheBytes:cache.toString(),q:[batch,H,tokens,d],kv:[batch,K,tokens,d],scores:[batch,H,tokens,tokens],logits:[batch,tokens,V],weightBytes:(BigInt(total)*BigInt(bytes)).toString()};
+}
+if(typeof module==='object'&&module.exports)module.exports={ledger,snapshot};
+if(typeof document!=='undefined'&&document.getElementById('configKV')){
+ const $=x=>document.getElementById(x);let stage=0;
+ function render(){try{const c={...snapshot.config,num_key_value_heads:Number($('configKV').value),tie_word_embeddings:$('configTie').checked},r=ledger(c,{batch:Number($('configBatch').value),tokens:Number($('configLength').value),bytes:2});
+ const altered=c.num_key_value_heads!==2||!c.tie_word_embeddings;
+ $('configStatus').textContent=(altered?'反事实配置：不是官方检查点，也没有转换权重。':'官方固定结构；B/T仅是工作负载。')+' 14个Q头，每'+r.group+'个Q头共享一组KV。';
+ $('configResult').textContent=['1. 形状：Q '+JSON.stringify(r.q)+'；KV '+JSON.stringify(r.kv)+'；scores '+JSON.stringify(r.scores)+'；logits '+JSON.stringify(r.logits),'2. 每层：Attention '+r.attention.toLocaleString()+' + 门控FFN '+r.ffn.toLocaleString()+' + 两个RMSNorm '+r.norm+' = '+r.perLayer.toLocaleString(),'3. 唯一参数：embedding '+r.embedding.toLocaleString()+' + '+r.L+'层 + finalNorm '+r.finalNorm+' + 独立head '+r.head.toLocaleString()+' = '+r.total.toLocaleString(),'4. 理论BF16权重载荷 '+r.weightBytes+' bytes；各层未复制KV缓存 '+r.cacheBytes+' bytes。不含激活、临时复制、分配器或优化器，不是实测显存。'].slice(0,stage+1).join('\n');
+ }catch(e){$('configStatus').textContent=e.message;$('configResult').textContent='无有效结果；请修复输入。';} $('configNext').disabled=stage===3;}
+ ['configKV','configTie','configBatch','configLength'].forEach(id=>$(id).addEventListener('change',()=>{stage=0;render();}));$('configNext').addEventListener('click',()=>{stage=Math.min(3,stage+1);render();});$('configReset').addEventListener('click',()=>{$('configKV').value='2';$('configTie').checked=true;$('configBatch').value='1';$('configLength').value='128';stage=0;render();});render();
+}
+})(typeof globalThis!=='undefined'?globalThis:this);

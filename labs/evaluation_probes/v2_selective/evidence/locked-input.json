@@ -1,0 +1,1183 @@
+{
+  "protocol": {
+    "version": "h05-h07-selective-v2",
+    "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "device": "cpu",
+    "dtype": "float32",
+    "threads": 2,
+    "prompt_candidates": [
+      "plain",
+      "demonstrated"
+    ],
+    "pilot_selection": "highest complete factual case accuracy; then fewer total prompt tokens; then candidate name",
+    "thresholds": [
+      0,
+      0.25,
+      0.35,
+      0.45,
+      0.55,
+      0.65,
+      0.75,
+      0.85,
+      0.95,
+      1.000001
+    ],
+    "minimum_validation_coverage": 0.5,
+    "threshold_selection": "among coverage >= .5: minimum observed accepted error rate, then maximum coverage, then lowest threshold",
+    "confidence": "minimum over requested fields of the maximum five-label conditional softmax; uncalibrated ranking proxy",
+    "score": "one genuine next-token forward per requested object; only A/B/C/D/E considered; no free generation, no EOS scoring",
+    "metrics": "fact accuracy over emitted fields; completeness over requested fields; host-format validity; all-facts case correctness separately",
+    "test_policy": "selected prompt and validation threshold written before any test model forward; test once with no selection",
+    "scope": "public template-shared fixtures, disjoint object names; not blind population sampling or pretraining decontamination"
+  },
+  "dataset": [
+    {
+      "id": "pilot-direct-0",
+      "split": "pilot",
+      "family": "direct",
+      "records": [
+        "PILOT_0_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "start",
+      "requested_keys": [
+        "PILOT_0_0"
+      ],
+      "expected": {
+        "PILOT_0_0": "RED"
+      }
+    },
+    {
+      "id": "pilot-direct-1",
+      "split": "pilot",
+      "family": "direct",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "PILOT_0_1 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "middle",
+      "requested_keys": [
+        "PILOT_0_1"
+      ],
+      "expected": {
+        "PILOT_0_1": "BLUE"
+      }
+    },
+    {
+      "id": "pilot-current-0",
+      "split": "pilot",
+      "family": "current",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "Old record: PILOT_1_0 has color GREEN.",
+        "Current record: PILOT_1_0 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "middle",
+      "requested_keys": [
+        "PILOT_1_0"
+      ],
+      "expected": {
+        "PILOT_1_0": "BLUE"
+      }
+    },
+    {
+      "id": "pilot-current-1",
+      "split": "pilot",
+      "family": "current",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "Old record: PILOT_1_1 has color YELLOW.",
+        "Current record: PILOT_1_1 has color GREEN."
+      ],
+      "record_count": 24,
+      "position": "end",
+      "requested_keys": [
+        "PILOT_1_1"
+      ],
+      "expected": {
+        "PILOT_1_1": "GREEN"
+      }
+    },
+    {
+      "id": "pilot-negated-0",
+      "split": "pilot",
+      "family": "negated",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "PILOT_2_0 does not have color YELLOW. Its actual color is GREEN."
+      ],
+      "record_count": 8,
+      "position": "end",
+      "requested_keys": [
+        "PILOT_2_0"
+      ],
+      "expected": {
+        "PILOT_2_0": "GREEN"
+      }
+    },
+    {
+      "id": "pilot-negated-1",
+      "split": "pilot",
+      "family": "negated",
+      "records": [
+        "PILOT_2_1 does not have color RED. Its actual color is YELLOW.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "start",
+      "requested_keys": [
+        "PILOT_2_1"
+      ],
+      "expected": {
+        "PILOT_2_1": "YELLOW"
+      }
+    },
+    {
+      "id": "pilot-missing-0",
+      "split": "pilot",
+      "family": "missing",
+      "records": [
+        "PILOT_3_0 is a stored item. Its color is not recorded.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "start",
+      "requested_keys": [
+        "PILOT_3_0"
+      ],
+      "expected": {
+        "PILOT_3_0": "UNKNOWN"
+      }
+    },
+    {
+      "id": "pilot-missing-1",
+      "split": "pilot",
+      "family": "missing",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "PILOT_3_1 is a stored item. Its color is not recorded.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "middle",
+      "requested_keys": [
+        "PILOT_3_1"
+      ],
+      "expected": {
+        "PILOT_3_1": "UNKNOWN"
+      }
+    },
+    {
+      "id": "pilot-pair-0",
+      "split": "pilot",
+      "family": "pair",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "PILOT_4_0 has color RED.",
+        "PILOT_4_0_SECOND has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "middle",
+      "requested_keys": [
+        "PILOT_4_0",
+        "PILOT_4_0_SECOND"
+      ],
+      "expected": {
+        "PILOT_4_0": "RED",
+        "PILOT_4_0_SECOND": "BLUE"
+      }
+    },
+    {
+      "id": "pilot-pair-1",
+      "split": "pilot",
+      "family": "pair",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "PILOT_4_1 has color BLUE.",
+        "PILOT_4_1_SECOND has color GREEN."
+      ],
+      "record_count": 24,
+      "position": "end",
+      "requested_keys": [
+        "PILOT_4_1",
+        "PILOT_4_1_SECOND"
+      ],
+      "expected": {
+        "PILOT_4_1": "BLUE",
+        "PILOT_4_1_SECOND": "GREEN"
+      }
+    },
+    {
+      "id": "pilot-pair_missing-0",
+      "split": "pilot",
+      "family": "pair_missing",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "PILOT_5_0 has color BLUE.",
+        "PILOT_5_0_SECOND is a stored item. Its color is not recorded."
+      ],
+      "record_count": 8,
+      "position": "end",
+      "requested_keys": [
+        "PILOT_5_0",
+        "PILOT_5_0_SECOND"
+      ],
+      "expected": {
+        "PILOT_5_0": "BLUE",
+        "PILOT_5_0_SECOND": "UNKNOWN"
+      }
+    },
+    {
+      "id": "pilot-pair_missing-1",
+      "split": "pilot",
+      "family": "pair_missing",
+      "records": [
+        "PILOT_5_1 has color GREEN.",
+        "PILOT_5_1_SECOND is a stored item. Its color is not recorded.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "start",
+      "requested_keys": [
+        "PILOT_5_1",
+        "PILOT_5_1_SECOND"
+      ],
+      "expected": {
+        "PILOT_5_1": "GREEN",
+        "PILOT_5_1_SECOND": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-direct-0",
+      "split": "validation",
+      "family": "direct",
+      "records": [
+        "VALIDATION_0_0 has color BLUE.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "start",
+      "requested_keys": [
+        "VALIDATION_0_0"
+      ],
+      "expected": {
+        "VALIDATION_0_0": "BLUE"
+      }
+    },
+    {
+      "id": "validation-direct-1",
+      "split": "validation",
+      "family": "direct",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "VALIDATION_0_1 has color GREEN.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "middle",
+      "requested_keys": [
+        "VALIDATION_0_1"
+      ],
+      "expected": {
+        "VALIDATION_0_1": "GREEN"
+      }
+    },
+    {
+      "id": "validation-current-0",
+      "split": "validation",
+      "family": "current",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "Old record: VALIDATION_1_0 has color YELLOW.",
+        "Current record: VALIDATION_1_0 has color GREEN.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "middle",
+      "requested_keys": [
+        "VALIDATION_1_0"
+      ],
+      "expected": {
+        "VALIDATION_1_0": "GREEN"
+      }
+    },
+    {
+      "id": "validation-current-1",
+      "split": "validation",
+      "family": "current",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "Old record: VALIDATION_1_1 has color RED.",
+        "Current record: VALIDATION_1_1 has color YELLOW."
+      ],
+      "record_count": 24,
+      "position": "end",
+      "requested_keys": [
+        "VALIDATION_1_1"
+      ],
+      "expected": {
+        "VALIDATION_1_1": "YELLOW"
+      }
+    },
+    {
+      "id": "validation-negated-0",
+      "split": "validation",
+      "family": "negated",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "VALIDATION_2_0 does not have color RED. Its actual color is YELLOW."
+      ],
+      "record_count": 8,
+      "position": "end",
+      "requested_keys": [
+        "VALIDATION_2_0"
+      ],
+      "expected": {
+        "VALIDATION_2_0": "YELLOW"
+      }
+    },
+    {
+      "id": "validation-negated-1",
+      "split": "validation",
+      "family": "negated",
+      "records": [
+        "VALIDATION_2_1 does not have color BLUE. Its actual color is RED.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "start",
+      "requested_keys": [
+        "VALIDATION_2_1"
+      ],
+      "expected": {
+        "VALIDATION_2_1": "RED"
+      }
+    },
+    {
+      "id": "validation-missing-0",
+      "split": "validation",
+      "family": "missing",
+      "records": [
+        "VALIDATION_3_0 is a stored item. Its color is not recorded.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "start",
+      "requested_keys": [
+        "VALIDATION_3_0"
+      ],
+      "expected": {
+        "VALIDATION_3_0": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-missing-1",
+      "split": "validation",
+      "family": "missing",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "VALIDATION_3_1 is a stored item. Its color is not recorded.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "middle",
+      "requested_keys": [
+        "VALIDATION_3_1"
+      ],
+      "expected": {
+        "VALIDATION_3_1": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-pair-0",
+      "split": "validation",
+      "family": "pair",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "VALIDATION_4_0 has color BLUE.",
+        "VALIDATION_4_0_SECOND has color GREEN.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "middle",
+      "requested_keys": [
+        "VALIDATION_4_0",
+        "VALIDATION_4_0_SECOND"
+      ],
+      "expected": {
+        "VALIDATION_4_0": "BLUE",
+        "VALIDATION_4_0_SECOND": "GREEN"
+      }
+    },
+    {
+      "id": "validation-pair-1",
+      "split": "validation",
+      "family": "pair",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "VALIDATION_4_1 has color GREEN.",
+        "VALIDATION_4_1_SECOND has color YELLOW."
+      ],
+      "record_count": 24,
+      "position": "end",
+      "requested_keys": [
+        "VALIDATION_4_1",
+        "VALIDATION_4_1_SECOND"
+      ],
+      "expected": {
+        "VALIDATION_4_1": "GREEN",
+        "VALIDATION_4_1_SECOND": "YELLOW"
+      }
+    },
+    {
+      "id": "validation-pair_missing-0",
+      "split": "validation",
+      "family": "pair_missing",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "VALIDATION_5_0 has color GREEN.",
+        "VALIDATION_5_0_SECOND is a stored item. Its color is not recorded."
+      ],
+      "record_count": 8,
+      "position": "end",
+      "requested_keys": [
+        "VALIDATION_5_0",
+        "VALIDATION_5_0_SECOND"
+      ],
+      "expected": {
+        "VALIDATION_5_0": "GREEN",
+        "VALIDATION_5_0_SECOND": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-pair_missing-1",
+      "split": "validation",
+      "family": "pair_missing",
+      "records": [
+        "VALIDATION_5_1 has color YELLOW.",
+        "VALIDATION_5_1_SECOND is a stored item. Its color is not recorded.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "start",
+      "requested_keys": [
+        "VALIDATION_5_1",
+        "VALIDATION_5_1_SECOND"
+      ],
+      "expected": {
+        "VALIDATION_5_1": "YELLOW",
+        "VALIDATION_5_1_SECOND": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-direct-0",
+      "split": "test",
+      "family": "direct",
+      "records": [
+        "TEST_0_0 has color GREEN.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "start",
+      "requested_keys": [
+        "TEST_0_0"
+      ],
+      "expected": {
+        "TEST_0_0": "GREEN"
+      }
+    },
+    {
+      "id": "test-direct-1",
+      "split": "test",
+      "family": "direct",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "TEST_0_1 has color YELLOW.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "middle",
+      "requested_keys": [
+        "TEST_0_1"
+      ],
+      "expected": {
+        "TEST_0_1": "YELLOW"
+      }
+    },
+    {
+      "id": "test-current-0",
+      "split": "test",
+      "family": "current",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "Old record: TEST_1_0 has color RED.",
+        "Current record: TEST_1_0 has color YELLOW.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "middle",
+      "requested_keys": [
+        "TEST_1_0"
+      ],
+      "expected": {
+        "TEST_1_0": "YELLOW"
+      }
+    },
+    {
+      "id": "test-current-1",
+      "split": "test",
+      "family": "current",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "Old record: TEST_1_1 has color BLUE.",
+        "Current record: TEST_1_1 has color RED."
+      ],
+      "record_count": 24,
+      "position": "end",
+      "requested_keys": [
+        "TEST_1_1"
+      ],
+      "expected": {
+        "TEST_1_1": "RED"
+      }
+    },
+    {
+      "id": "test-negated-0",
+      "split": "test",
+      "family": "negated",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "TEST_2_0 does not have color BLUE. Its actual color is RED."
+      ],
+      "record_count": 8,
+      "position": "end",
+      "requested_keys": [
+        "TEST_2_0"
+      ],
+      "expected": {
+        "TEST_2_0": "RED"
+      }
+    },
+    {
+      "id": "test-negated-1",
+      "split": "test",
+      "family": "negated",
+      "records": [
+        "TEST_2_1 does not have color GREEN. Its actual color is BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "start",
+      "requested_keys": [
+        "TEST_2_1"
+      ],
+      "expected": {
+        "TEST_2_1": "BLUE"
+      }
+    },
+    {
+      "id": "test-missing-0",
+      "split": "test",
+      "family": "missing",
+      "records": [
+        "TEST_3_0 is a stored item. Its color is not recorded.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "start",
+      "requested_keys": [
+        "TEST_3_0"
+      ],
+      "expected": {
+        "TEST_3_0": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-missing-1",
+      "split": "test",
+      "family": "missing",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "TEST_3_1 is a stored item. Its color is not recorded.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "middle",
+      "requested_keys": [
+        "TEST_3_1"
+      ],
+      "expected": {
+        "TEST_3_1": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-pair-0",
+      "split": "test",
+      "family": "pair",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "TEST_4_0 has color GREEN.",
+        "TEST_4_0_SECOND has color YELLOW.",
+        "FILLER_6 has color GREEN.",
+        "FILLER_7 has color YELLOW."
+      ],
+      "record_count": 8,
+      "position": "middle",
+      "requested_keys": [
+        "TEST_4_0",
+        "TEST_4_0_SECOND"
+      ],
+      "expected": {
+        "TEST_4_0": "GREEN",
+        "TEST_4_0_SECOND": "YELLOW"
+      }
+    },
+    {
+      "id": "test-pair-1",
+      "split": "test",
+      "family": "pair",
+      "records": [
+        "FILLER_0 has color BLUE.",
+        "FILLER_1 has color GREEN.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "TEST_4_1 has color YELLOW.",
+        "TEST_4_1_SECOND has color RED."
+      ],
+      "record_count": 24,
+      "position": "end",
+      "requested_keys": [
+        "TEST_4_1",
+        "TEST_4_1_SECOND"
+      ],
+      "expected": {
+        "TEST_4_1": "YELLOW",
+        "TEST_4_1_SECOND": "RED"
+      }
+    },
+    {
+      "id": "test-pair_missing-0",
+      "split": "test",
+      "family": "pair_missing",
+      "records": [
+        "FILLER_0 has color RED.",
+        "FILLER_1 has color BLUE.",
+        "FILLER_2 has color GREEN.",
+        "FILLER_3 has color YELLOW.",
+        "FILLER_4 has color RED.",
+        "FILLER_5 has color BLUE.",
+        "TEST_5_0 has color YELLOW.",
+        "TEST_5_0_SECOND is a stored item. Its color is not recorded."
+      ],
+      "record_count": 8,
+      "position": "end",
+      "requested_keys": [
+        "TEST_5_0",
+        "TEST_5_0_SECOND"
+      ],
+      "expected": {
+        "TEST_5_0": "YELLOW",
+        "TEST_5_0_SECOND": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-pair_missing-1",
+      "split": "test",
+      "family": "pair_missing",
+      "records": [
+        "TEST_5_1 has color RED.",
+        "TEST_5_1_SECOND is a stored item. Its color is not recorded.",
+        "FILLER_2 has color YELLOW.",
+        "FILLER_3 has color RED.",
+        "FILLER_4 has color BLUE.",
+        "FILLER_5 has color GREEN.",
+        "FILLER_6 has color YELLOW.",
+        "FILLER_7 has color RED.",
+        "FILLER_8 has color BLUE.",
+        "FILLER_9 has color GREEN.",
+        "FILLER_10 has color YELLOW.",
+        "FILLER_11 has color RED.",
+        "FILLER_12 has color BLUE.",
+        "FILLER_13 has color GREEN.",
+        "FILLER_14 has color YELLOW.",
+        "FILLER_15 has color RED.",
+        "FILLER_16 has color BLUE.",
+        "FILLER_17 has color GREEN.",
+        "FILLER_18 has color YELLOW.",
+        "FILLER_19 has color RED.",
+        "FILLER_20 has color BLUE.",
+        "FILLER_21 has color GREEN.",
+        "FILLER_22 has color YELLOW.",
+        "FILLER_23 has color RED."
+      ],
+      "record_count": 24,
+      "position": "start",
+      "requested_keys": [
+        "TEST_5_1",
+        "TEST_5_1_SECOND"
+      ],
+      "expected": {
+        "TEST_5_1": "RED",
+        "TEST_5_1_SECOND": "UNKNOWN"
+      }
+    }
+  ],
+  "protocol_sha256": "65c0ac82f330e6537ba44e99f39b1938c5fe0408bcc5d5d5b4b9fabd187e12f7",
+  "dataset_sha256": "a0ec519af06b05572401314653181b6e64de832d0b90294bdf2be8edd96fe20d",
+  "source_sha256": {
+    "protocol.py": "606707cfd212d36c014d2a92d69e8c9e730d46e527ac48df620b9f8f501c1a88",
+    "metrics.py": "d082fb7165ab4fedf94e15884ff543b03de4ac0b9bde03ead264255525950c96",
+    "run.py": "922b79091b814e6a0268bc52a05374deb67745daac75347d690cee4c9c41e7f8"
+  }
+}

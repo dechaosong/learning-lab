@@ -1,0 +1,124 @@
+{
+  "environment": {
+    "python": "3.12.14",
+    "torch": "2.9.1",
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "device": "cpu",
+    "dtype": "float32",
+    "threads": 1
+  },
+  "local_tokens": [
+    3,
+    7
+  ],
+  "global_tokens": 10,
+  "world_size": 2,
+  "correct_rule": "local summed loss * world_size / global_effective_tokens before default DDP rank averaging",
+  "modes": {
+    "local-mean-fault": {
+      "gradient_max_abs_vs_global": 0.15452241897583008,
+      "updated_parameter_max_abs_vs_global": 0.007726117968559265,
+      "rank_sync_difference": 0.0,
+      "rank_losses": [
+        2.9625847339630127,
+        2.874145746231079
+      ]
+    },
+    "global-token-weighted": {
+      "gradient_max_abs_vs_global": 0.0,
+      "updated_parameter_max_abs_vs_global": 0.0,
+      "rank_sync_difference": 0.0,
+      "rank_losses": [
+        1.7775509357452393,
+        4.023804187774658
+      ]
+    }
+  },
+  "sampler": {
+    "drop_last_false": [
+      {
+        "epoch": 0,
+        "rank_ids": [
+          [
+            1,
+            2,
+            0
+          ],
+          [
+            4,
+            3,
+            1
+          ]
+        ],
+        "observed_count": 6,
+        "unique_count": 5,
+        "duplicates": [
+          1
+        ],
+        "omitted": []
+      },
+      {
+        "epoch": 1,
+        "rank_ids": [
+          [
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            3,
+            0
+          ]
+        ],
+        "observed_count": 6,
+        "unique_count": 5,
+        "duplicates": [
+          0
+        ],
+        "omitted": []
+      }
+    ],
+    "drop_last_true": [
+      {
+        "epoch": 0,
+        "rank_ids": [
+          [
+            1,
+            2
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "observed_count": 4,
+        "unique_count": 4,
+        "duplicates": [],
+        "omitted": [
+          0
+        ]
+      },
+      {
+        "epoch": 1,
+        "rank_ids": [
+          [
+            0,
+            2
+          ],
+          [
+            4,
+            3
+          ]
+        ],
+        "observed_count": 4,
+        "unique_count": 4,
+        "duplicates": [],
+        "omitted": [
+          1
+        ]
+      }
+    ]
+  },
+  "scope": "Real CPU Gloo processes; toy variable lengths, all labels valid; no GPU or multi-node timing."
+}

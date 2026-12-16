@@ -1,0 +1,186 @@
+{
+  "schema": "long-work-evidence-v1",
+  "controller": "deterministic local worker; no LLM",
+  "external_calls": 0,
+  "cases": [
+    {
+      "case": "after-ledger",
+      "crash_exit": 75,
+      "expected_exit": 75,
+      "publications_before_resume": 1,
+      "partial_oracle_passed": false,
+      "handoff_before_resume": {
+        "baseline_sha256": "0b23df7747facf7d002538cee8615d2ce6caee6ea71bc3f758b1e0f602a0917c",
+        "completed": [],
+        "next_action": "Verify baseline and existing artifacts; continue the first pending milestone; run independent oracle at the end.",
+        "pending": [
+          "extract.json",
+          "summary.json",
+          "delivery.json"
+        ],
+        "schema": "long-work-v1",
+        "task": "long-demo-001",
+        "unresolved": []
+      },
+      "resume": {
+        "schema": "long-work-v1",
+        "task": "long-demo-001",
+        "pid": 31748,
+        "new_artifacts": 2,
+        "durable_publications": 3,
+        "events": [
+          {
+            "event": "materialized_from_ledger",
+            "name": "extract.json"
+          },
+          {
+            "event": "stale_handoff_reconciled",
+            "claimed": 0,
+            "durable": 1
+          },
+          {
+            "event": "artifact_committed",
+            "name": "summary.json",
+            "sha256": "a930ea7e3e4bac90e75aeae1e793b50b0576e0d8162e8755c6e9977c555bec3a"
+          },
+          {
+            "event": "artifact_committed",
+            "name": "delivery.json",
+            "sha256": "6fcfc61cfb0d0825236655b194e0db87f9fcd87ef65a11aca3fdad43b1bbdb7e"
+          }
+        ],
+        "status": "ready_for_review",
+        "next_action": "Run independent oracle"
+      },
+      "repeat": {
+        "schema": "long-work-v1",
+        "task": "long-demo-001",
+        "pid": 31749,
+        "new_artifacts": 0,
+        "durable_publications": 3,
+        "events": [],
+        "status": "ready_for_review",
+        "next_action": "Run independent oracle"
+      },
+      "final_oracle": {
+        "passed": true,
+        "reasons": [],
+        "durable_publications": 3,
+        "artifact_sha256": {
+          "extract.json": "56e02711af14cb6d4b54274622bfc932fbb6bbe3a06228fa3017b547e5c62bfb",
+          "summary.json": "a930ea7e3e4bac90e75aeae1e793b50b0576e0d8162e8755c6e9977c555bec3a"
+        },
+        "scope": "Exact finite synthetic task; checklist and worker status are not evidence of correctness."
+      },
+      "passed": true
+    },
+    {
+      "case": "after-handoff",
+      "crash_exit": 76,
+      "expected_exit": 76,
+      "publications_before_resume": 1,
+      "partial_oracle_passed": false,
+      "handoff_before_resume": {
+        "baseline_sha256": "0b23df7747facf7d002538cee8615d2ce6caee6ea71bc3f758b1e0f602a0917c",
+        "completed": [
+          {
+            "name": "extract.json",
+            "sha256": "56e02711af14cb6d4b54274622bfc932fbb6bbe3a06228fa3017b547e5c62bfb"
+          }
+        ],
+        "next_action": "Verify baseline and existing artifacts; continue the first pending milestone; run independent oracle at the end.",
+        "pending": [
+          "summary.json",
+          "delivery.json"
+        ],
+        "schema": "long-work-v1",
+        "task": "long-demo-001",
+        "unresolved": []
+      },
+      "resume": {
+        "schema": "long-work-v1",
+        "task": "long-demo-001",
+        "pid": 31752,
+        "new_artifacts": 2,
+        "durable_publications": 3,
+        "events": [
+          {
+            "event": "artifact_committed",
+            "name": "summary.json",
+            "sha256": "a930ea7e3e4bac90e75aeae1e793b50b0576e0d8162e8755c6e9977c555bec3a"
+          },
+          {
+            "event": "artifact_committed",
+            "name": "delivery.json",
+            "sha256": "6fcfc61cfb0d0825236655b194e0db87f9fcd87ef65a11aca3fdad43b1bbdb7e"
+          }
+        ],
+        "status": "ready_for_review",
+        "next_action": "Run independent oracle"
+      },
+      "repeat": {
+        "schema": "long-work-v1",
+        "task": "long-demo-001",
+        "pid": 31753,
+        "new_artifacts": 0,
+        "durable_publications": 3,
+        "events": [],
+        "status": "ready_for_review",
+        "next_action": "Run independent oracle"
+      },
+      "final_oracle": {
+        "passed": true,
+        "reasons": [],
+        "durable_publications": 3,
+        "artifact_sha256": {
+          "extract.json": "56e02711af14cb6d4b54274622bfc932fbb6bbe3a06228fa3017b547e5c62bfb",
+          "summary.json": "a930ea7e3e4bac90e75aeae1e793b50b0576e0d8162e8755c6e9977c555bec3a"
+        },
+        "scope": "Exact finite synthetic task; checklist and worker status are not evidence of correctness."
+      },
+      "passed": true
+    },
+    {
+      "case": "input-drift",
+      "exit": 2,
+      "result": {
+        "status": "blocked",
+        "reason": "source_drift",
+        "pid": 31756
+      },
+      "publications": 1,
+      "passed": true
+    },
+    {
+      "case": "false-completion-checklist",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "missing_or_unsafe_artifact:summary.json",
+          "missing_delivery",
+          "publication_set"
+        ],
+        "durable_publications": 1,
+        "artifact_sha256": {
+          "extract.json": "56e02711af14cb6d4b54274622bfc932fbb6bbe3a06228fa3017b547e5c62bfb"
+        },
+        "scope": "Exact finite synthetic task; checklist and worker status are not evidence of correctness."
+      },
+      "resume_exit": 2,
+      "reason": "handoff_claim_not_in_ledger",
+      "passed": true
+    }
+  ],
+  "all_expected": true,
+  "source_hashes": {
+    "worker.py": "d0c4c5938787827847dbc4355dd8a8c0e192350ab3baed76d0c16b46bc138630",
+    "oracle.py": "8e949975e7aa63190535a816c53c5dc02a844098b03bd510c370f95f8863360a",
+    "demo.py": "c86efc6399547264c0c0e0eb2c1545eb68ed9014164aa5c39a157a255818880d"
+  },
+  "not_verified": [
+    "real LLM handoff",
+    "concurrent malicious writer",
+    "power loss/storage corruption",
+    "external side effects"
+  ]
+}

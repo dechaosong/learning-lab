@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="在普通电脑上对固定135M预训练模型进行真实SFT和内部LoRA，审计监督、验证选择、保留能力与独立重载。">
+<title>E.16 预训练小模型适配 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/pretrained-adaptation.css"></head>
+<body data-chapter="E.16"><a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-training">← 训练与后训练</a><span>E.16 · 真实底座、有限适配</span></div>
+<header class="lesson-hero"><p class="eyebrow">PRETRAINED ADAPTATION · 从目标到交付</p><h1>模型真的更新了，<br>你希望的能力也变好了吗？</h1>
+<p class="lede">用同一个英文小模型比较冻结基线、全参数 SFT 和内部层 LoRA。沿一条示范追踪监督，再用留出任务、失败回答和新进程重载决定能交付什么。</p>
+<ul class="objectives"><li>审计真实对话模板、标签位置和有效目标分母。</li><li>解释全参数 SFT 与 LoRA-SFT 更新了哪些参数。</li><li>按验证集选配置，分别判断任务收益、格式变化与能力退化。</li><li>绑定底座与分词器，在新进程中重载并核对合并误差。</li></ul>
+<div class="lesson-meta"><span>建议90–120分钟</span><span>普通电脑 / Mac · CPU核心路径</span><span>135M公开底座 · 4个有限训练trial</span></div>
+<p>先修：<a href="pytorch-decoder-lab.html">E.15 小Decoder闭环</a>、<a href="sft-samples.html">E.05 样本与模板</a>、<a href="sft-loss.html">E.06 监督与损失</a>、<a href="lora.html">E.07 LoRA</a>、<a href="llm-evaluation.html">H.06 评估</a>和<a href="environment-setup.html">0.03 环境</a>。先看原理可回访<a href="lora-paper.html">E.P1 论文小课</a>。</p></header>
+
+<section class="article-section" id="scope"><h2>01 · 先固定模型、任务和机器预算</h2>
+<p>本章真正加载 <strong>SmolLM2-135M-Instruct</strong> 的公开权重，revision固定为<code>12fd25f77366fa6b3b4b768ec3050bf629380bac</code>。它已经过指令后训练，我们再用自己的示范进行适配；不是在这里复现原始预训练，也不是随机初始化后称为“预训练模型”。模型卡标明英文与Apache-2.0许可。</p>
+<p>实际模型有134,515,008个唯一参数，30层、宽576、9个Query头与3个KV头，词表49,152；输入Embedding和输出头共享权重。原文件为BF16，本实验在CPU转换为FP32。量化和GPU另作选修，不能把这次运行叫QLoRA或GPU性能评测。</p>
+<div class="pa-notice"><strong>开始前的资源边界：</strong>权重下载269,060,552字节，全部固定下载文件低于300MB；CPU FP32权重约538MB。此次全参数进程峰值约3.11GiB、LoRA约1.05GiB，输出还需数GB磁盘。数值是本机一次运行，不保证你的机器同速或同占用；先安装项目可选依赖，运行时无需账户或网络。</div>
+<p>任务是原创合成目录：“K10是red，Z10是blue，K10是什么颜色？”只允许小写颜色词。训练16条、验证8条、测试8条，物品ID分离，但颜色词、语法和构造模式共享。这样的留出只检验狭窄分布下的迁移；不能据此声称模型理解真实目录或任意语言指令。另有6条英文保留探针，用来观察适配后的回答变化。</p>
+<figure class="pa-figure" tabindex="0"><svg viewBox="0 0 760 250" role="img" aria-labelledby="pa-flow-title"><title id="pa-flow-title">同底座的三条路径与分开的选择和评估</title><defs><marker id="pa-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#4673bd"/></marker></defs>
+<rect x="15" y="88" width="155" height="65" rx="10" fill="#dfeaff"/><text x="30" y="114" font-size="16">同一固定底座</text><text x="30" y="138" font-size="14">权重 / 模板 / 数据</text>
+<g fill="#e9f2fb"><rect x="220" y="15" width="170" height="52" rx="8"/><rect x="220" y="94" width="170" height="52" rx="8"/><rect x="220" y="174" width="170" height="52" rx="8"/></g><text x="235" y="46" font-size="16">冻结：0次更新</text><text x="235" y="125" font-size="16">全量：2个LR候选</text><text x="235" y="205" font-size="16">LoRA：2个LR候选</text>
+<g stroke="#4673bd" stroke-width="2" fill="none" marker-end="url(#pa-arrow)"><path d="M170,110 L200,110 L200,41 L218,41"/><path d="M170,120 L218,120"/><path d="M170,130 L200,130 L200,200 L218,200"/><path d="M390,120 L445,120"/><path d="M390,200 L445,200"/><path d="M610,160 L650,160"/></g>
+<rect x="447" y="95" width="160" height="129" rx="8" fill="#fff0d6"/><text x="460" y="126" font-size="16">只用验证NLL选择</text><text x="460" y="155" font-size="14">两种方法各冻结1份</text><text x="460" y="183" font-size="14">不看测试结果调LR</text>
+<rect x="650" y="95" width="100" height="129" rx="8" fill="#e6f4ee"/><text x="661" y="129" font-size="15">任务测试</text><text x="661" y="159" font-size="15">保留探针</text><text x="661" y="189" font-size="15">独立重载</text><path d="M390,41 H700 V93" stroke="#4673bd" stroke-width="2" fill="none" marker-end="url(#pa-arrow)"/></svg><figcaption>三条路径使用相同任务和最终生成预算。验证集负责配置选择，测试与保留探针负责揭示收益和失败。</figcaption></figure></section>
+
+<section class="article-section" id="supervision"><h2>02 · 从一条示范看到三个目标 token</h2>
+<p>聊天模型仍在预测下一token。官方模板把角色、内容和控制符排成序列；我们先用<code>apply_chat_template</code>得到带assistant生成前缀的提示，再得到完整示范，逐ID核对前缀一致。若不一致就停止，不能假设所有BPE和模板都能用同一个字符串长度切分。</p>
+<p>第一条完整输入57个位置，0–53是提示和assistant header，54是答案<code>red</code>，55是<code>&lt;|im_end|&gt;</code>，56是换行。0–53的label为−100；实际目标有3个。位置54的答案由<strong>位置53的logit</strong>预测，显式使用<code>logits[:, :-1]</code>与<code>labels[:, 1:]</code>，只移动一次。</p>
+<figure class="pa-figure" tabindex="0"><svg viewBox="0 0 760 165" role="img" aria-labelledby="pa-mask-title"><title id="pa-mask-title">提示词遮罩与下一token监督的错位关系</title><defs><marker id="pa-arrow-mask" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#2e7a58"/></marker></defs><rect x="15" y="20" width="370" height="65" rx="8" fill="#e3e9f0"/><rect x="400" y="20" width="100" height="65" rx="8" fill="#d8f0e5"/><rect x="515" y="20" width="115" height="65" rx="8" fill="#e1ebff"/><rect x="645" y="20" width="100" height="65" rx="8" fill="#e1ebff"/>
+<text x="35" y="47" font-size="16">system / user / assistant header</text><text x="35" y="72" font-size="14">位置0–53 · label=−100</text><text x="419" y="47" font-size="16">red</text><text x="419" y="72" font-size="14">位置54</text><text x="526" y="47" font-size="14">消息结束符</text><text x="535" y="72" font-size="14">位置55</text><text x="668" y="47" font-size="16">换行</text><text x="662" y="72" font-size="14">位置56</text>
+<path d="M358,93 V123 H448 V89" fill="none" stroke="#2e7a58" stroke-width="3" marker-end="url(#pa-arrow-mask)"/><text x="20" y="145" font-size="15">logit[53] → label[54]；只预测颜色词与结束格式，分母是3</text></svg><figcaption>参数没有在这张图里变化；它说明训练目标。错一个位置仍可能得到合法shape，却训练了错误的条件概率。</figcaption></figure>
+<p>每条样本batch1、无padding，损失按3个有效目标取均值。换成变长batch后，应分别处理读取mask、label mask与有效分母。本实验结束符和换行占2/3的目标数；loss改善不等于颜色答案本身更正确。</p>
+<div class="lab"><div class="lab-head"><h3>同一次真实前向，重算不同监督目标</h3><p>使用冻结模型实际记录的各位置NLL；网页不加载模型，也不执行训练。</p></div>
+<div class="pa-controls"><label for="paAuditMode">监督方式<select id="paAuditMode"><option value="normal">正确：答案 + 结束格式</option><option value="prompt">故障：连提示词一起监督</option><option value="stop">改目标：只监督颜色词</option><option value="shift">故障：额外右移一次</option></select></label></div>
+<div class="pa-cards"><div class="pa-card"><span>有效目标数</span><strong id="paTargetCount"></strong></div><div class="pa-card"><span>平均NLL / nat</span><strong id="paAuditNll"></strong></div><div class="pa-card"><span>首个预测位置 → 目标位置</span><strong id="paPredictor"></strong></div></div><p class="pa-result-text" id="paAuditExplanation" aria-live="polite"></p>
+<details class="pa-detail"><summary>逐位置核对 token、预测下标与真实NLL</summary><div class="pa-table" tabindex="0"><table><thead><tr><th>目标位置</th><th>Token ID</th><th>分词器片段</th><th>读取logit位置</th><th>NLL / nat</th></tr></thead><tbody id="paTokenRows"></tbody></table></div></details></div></section>
+
+<section class="article-section" id="parameters"><h2>03 · SFT是目标，LoRA是参数化方式</h2>
+<p>两个训练分支使用同一套示范和交叉熵。全参数分支更新全部134,515,008个唯一参数；LoRA分支冻结底座，在每层Attention的Q、V投影内加入增量。这样比较的是<strong>全参数SFT与LoRA-SFT</strong>，不能把“SFT”和“LoRA”写成互斥的训练目标。</p>
+<p>对一个投影，W′=W₀+(α/r)BA。本次r=4、α=8，缩放为2；A随机初始化、B为0，起点函数与原模型一致。底座参数不进入优化器，但反向传播仍须穿过固定运算到可训练因子；不能给整个底座前向套<code>no_grad</code>后再指望内部adapter学习。</p>
+<div class="pa-code">Q投影：[576 → 576]，LoRA参数 4×(576+576)=4,608<br>V投影：[576 → 192]，LoRA参数 4×(576+192)=3,072<br>30层合计：30×(4,608+3,072)=230,400<br>原134,515,008个参数仍需加载；少训练参数不等于不存底座。</div>
+<p>GQA让V输出宽度为3×64=192，而Q宽9×64=576；不要按两个相同方阵误算。embedding/lm_head、K/O投影和FFN都未适配。运行实际枚举每个可训练参数名，检查底座没有梯度且训练前后hash相同；全参数分支没有冻结参数，其“未改变冻结参数”只是空集合条件，不能作为冻结证据。</p>
+<p>两个方法均使用AdamW、β=(.9,.999)、ε=10⁻⁸、decay=0、范数裁剪1。32更新、固定16样本两轮，单轮48个有效目标读取，两轮共96个。没有warmup、scheduler、混合精度或梯度累积。如此小的配方用于机制和有限比较，不是大模型训练的普遍推荐。</p></section>
+
+<section class="article-section" id="comparison"><h2>04 · 先选择，再解释结果</h2>
+<p>运行前写定：全参数学习率候选2e−5/8e−5，LoRA候选2e−4/8e−4；每种方法恰好两个trial。分别按验证集每有效目标NLL选择，精确并列取较小学习率。程序在查看两种最终评估结果前冻结两个选择；不以测试正确率重排候选。</p>
+<div class="pa-table" tabindex="0"><table><thead><tr><th>方法与LR</th><th>验证NLL / nat</th><th>32次更新耗时</th><th>是否选中</th></tr></thead><tbody><tr><td>全参数 · 2e−5</td><td>0.000071764</td><td>6.416秒</td><td>否</td></tr><tr><td>全参数 · 8e−5</td><td>0.000030541</td><td>6.202秒</td><td>是</td></tr><tr><td>LoRA · 2e−4</td><td>0.293158</td><td>2.081秒</td><td>否</td></tr><tr><td>LoRA · 8e−4</td><td>0.001107</td><td>2.080秒</td><td>是</td></tr></tbody></table></div>
+<p>时间是CPU两线程在本机的单次训练段测量，不含下载、加载、最终生成等全部成本；8个实验子进程合计约35.6秒。没有重复训练种子或速度置信区间，不能用这一组数字承诺其他机器同样快，也不能宣称LoRA普遍优于全参数。更新数、样本读取和搜索次数相同，运行时间与参数状态量并不相同。</p>
+<div class="lab"><div class="lab-head"><h3>同时看任务成绩与保留探针的完整回答</h3><p>固定greedy、每条最多8个新token；只去首尾空白，额外说明、大小写或标点都会导致严格格式失败。</p></div>
+<div class="pa-controls"><label for="paSplit">评价集合<select id="paSplit"><option value="test">窄任务留出（8条）</option><option value="retention">保留探针（6条）</option></select></label><label for="paModel">查看哪条路径的全部回答<select id="paModel"><option value="frozen">冻结基线</option><option value="full">全参数 SFT</option><option value="lora">LoRA-SFT</option></select></label></div>
+<p class="pa-result-text" id="paScoreExplanation" aria-live="polite"></p><div class="pa-table" tabindex="0"><table><thead><tr><th>路径</th><th>严格格式正确</th><th>NLL / nat</th><th>可训练参数</th><th>进程峰值RSS</th></tr></thead><tbody id="paScoreRows"></tbody></table></div>
+<h4 class="pa-result-text" id="paResponseTitle"></h4><div class="pa-table" tabindex="0"><table><thead><tr><th>任务</th><th>要求答案</th><th>实际完整响应</th><th>严格判定</th><th>停止原因</th></tr></thead><tbody id="paResponseRows"></tbody></table></div><div class="pa-controls"><button class="btn" id="paReset">恢复默认比较</button></div></div>
+<div class="pa-notice"><strong>这里有真实退化，不能只报8/8。</strong>冻结模型回答“2 + 2 is 4.”，事实正确却因多余文字被严格规则判错；全参数和LoRA都改成只答“2”，事实错误。全参数还把“hot的反义词”答成“hot”。保留探针的严格分数从0/6变成2/6或4/6，不能解释成通用能力提高；格式遵循和内容正确必须分开检查。</div>
+<p>测试集0/8→8/8证明当前固定任务更符合输出契约。它没有检验任意措辞、无答案时拒答、上下文注入、中文或真实库存；公开小集合也不支持可靠总体置信推断。看过这些失败后若要改训练，应建立新的验证和留出协议，不能反复调到本页所有探针通过后继续称它们为未见测试。</p></section>
+
+<section class="article-section" id="delivery"><h2>05 · 保存一份adapter，还缺什么才能使用？</h2>
+<p>全参数路径保存实际模型权重；LoRA路径保存PEFT adapter参数与配置。两者附带绑定文件：底座模型名、revision、权重SHA256、tokenizer SHA256和chat template SHA256。相同模型名可能指向不同revision，同样词表长度也可能有不同ID映射，不能只检查名字或shape。</p>
+<figure class="pa-figure" tabindex="0"><svg viewBox="0 0 760 180" role="img" aria-labelledby="pa-save-title"><title id="pa-save-title">适配器交付必须绑定底座、分词器和模板</title><defs><marker id="pa-arrow-save" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#4673bd"/></marker></defs><g fill="#e4edfc"><rect x="15" y="20" width="180" height="65" rx="8"/><rect x="15" y="105" width="180" height="55" rx="8"/><rect x="230" y="45" width="185" height="100" rx="8"/></g><text x="30" y="48" font-size="16">固定底座与分词器</text><text x="30" y="72" font-size="14">revision + 内容hash</text><text x="35" y="137" font-size="16">adapter + 配置</text><text x="248" y="76" font-size="16">新进程先核对绑定</text><text x="248" y="104" font-size="14">再加载、运行固定输入</text><text x="248" y="130" font-size="14">逐位核对重载logits</text><g stroke="#4673bd" fill="none" stroke-width="2" marker-end="url(#pa-arrow-save)"><path d="M195,55 H228"/><path d="M195,132 H228"/><path d="M415,95 H465"/></g><rect x="467" y="45" width="270" height="100" rx="8" fill="#e6f4ee"/><text x="483" y="76" font-size="16">可保留adapter，或只合并一次</text><text x="483" y="104" font-size="14">merge前后误差另验</text><text x="483" y="130" font-size="14">不等同完整训练状态恢复</text></svg><figcaption>这张图描述推理交付。恢复训练还需要优化器、随机状态与数据进度，不能用adapter文件代替。</figcaption></figure>
+<p>两个选中模型在全新Python进程加载后，对固定提示的下一token logits最大绝对差均为0。LoRA再执行<code>merge_and_unload(safe_merge=True)</code>，FP32合并前后同一probe差1.335×10⁻⁴，小于运行前设定的2×10⁻⁴容差。该probe覆盖一份固定输入的最终logits，不是对全部输入做穷尽证明；理论等价仍依赖相同底座、缩放、关闭dropout和只加一次增量。</p>
+<p>合并本身不需要改变推理任务。若把增量先写入W₀，之后又启用同一adapter，就会加两次。量化或不同精度还会引入另外的舍入与算子条件，应重新验证；本例未执行这些分支。</p>
+<p>本次未保存AdamW、随机状态或数据游标，所以只能声称<strong>推理重载通过</strong>。完整训练续跑要回到<a href="training-diagnostics.html">B.14</a>和<a href="pytorch-decoder-lab.html">E.15</a>核对恢复后的下一次更新，不能因为文件能加载就称训练可无缝继续。</p></section>
+
+<section class="article-section" id="practice"><h2>06 · 在自己的电脑完成一份可复查交付</h2>
+<p>按<a href="labs/pretrained_adaptation/README.md">完整本地指南</a>安装可选依赖、下载固定快照，再断网执行。核心循环用直接PyTorch和官方PEFT，无远程模型调用、无收费GPU。输出目录必须是新的，保留四个trial、失败日志、选择规则及全部回答。</p>
+<pre class="pa-code">PIP_CACHE_DIR="$PWD/.cache/pip" .venv/bin/python -m pip install -r requirements-labs-pretrained.txt
+.venv/bin/python -m labs.pretrained_adaptation.download
+.venv/bin/python -m unittest labs.pretrained_adaptation.test_adaptation -v
+.venv/bin/python -m labs.pretrained_adaptation.run --output lab-runs/my-pretrained-adaptation</pre>
+<p>交付至少包括：固定模型/数据/模板身份；一条完整监督审计；每类可训练参数；全体候选的验证记录与冻结选择；包含失败的任务/保留回答；真实资源口径；独立重载及合并误差。只截一张loss曲线不构成完成。</p>
+<form class="quiz numeric-exercise" id="pa-q-targets" data-answer="3" data-tolerance="0" data-explanation="54位前缀不监督；答案、结束符、换行共3个有效目标。"><h3>57个输入位置、54位前缀，该例监督分母是多少？</h3><label for="pa-a-targets">有效目标数</label><input id="pa-a-targets" inputmode="numeric" autocomplete="off"><button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="quiz numeric-exercise" id="pa-q-predictor" data-answer="53" data-tolerance="0" data-explanation="下一token目标在54，预测它的logit来自53。"><h3>答案在位置54，应该读取哪一位logit？</h3><label for="pa-a-predictor">预测位置</label><input id="pa-a-predictor" inputmode="numeric" autocomplete="off"><button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="quiz numeric-exercise" id="pa-q-parameters" data-answer="230400" data-tolerance="0" data-explanation="30×4×[(576+576)+(576+192)]=230400；不是所有投影都适配。"><h3>本例30层Q/V内部LoRA共有多少可训练参数？</h3><label for="pa-a-parameters">参数数</label><input id="pa-a-parameters" inputmode="numeric" autocomplete="off"><button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="quiz choice-exercise" id="pa-q-retention" data-answer="separate" data-explanation="格式通过率与事实正确性不同。基线可能冗长但正确，适配后可能简短但错误。"><h3>保留探针严格分数从0/6提高到4/6，可以说通用能力提高了吗？</h3><label><input type="radio" name="pa-retention" value="yes">可以，分数已经证明。</label><label><input type="radio" name="pa-retention" value="separate">不可以，需分开检查格式、内容和任务覆盖。</label><button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="quiz choice-exercise" id="pa-q-resume" data-answer="state" data-explanation="本实验只保存推理权重/adapter；缺AdamW、RNG和数据进度，不能证明下一训练步可复现。"><h3>adapter重载logits相同，是否证明完整训练续跑？</h3><label><input type="radio" name="pa-resume" value="yes">证明了，文件能加载即可。</label><label><input type="radio" name="pa-resume" value="state">没有，还缺训练状态和下一步核对。</label><button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p></form>
+<p>独立迁移：把答案改成多词、改变目录事实与提问措辞、加入未知物品，在看新留出结果前重新固定协议。保留原baseline，不以删除失败项提高成功率。修改底座revision或分词器映射时，应先看到身份核对拒绝，再讨论如何建立新的兼容交付。</p></section>
+
+<section class="article-section" id="sources"><h2>07 · 证据、限制与继续学习</h2>
+<p><a href="labs/pretrained_adaptation/evidence/report.json">四个真实trial及全部评估</a>、<a href="labs/pretrained_adaptation/evidence/supervision-audit.json">38条模板/监督审计</a>、<a href="labs/pretrained_adaptation/evidence/target-loss-audit.json">单次前向逐token损失</a>和<a href="labs/pretrained_adaptation/evidence/model-manifest.json">模型文件身份</a>都可检查。完整权重和本地输出留在忽略目录，可按指南重新生成；网页显示的是保存的结果，不是假称浏览器刚刚训练了模型。</p>
+<ul class="source-list"><li><a href="https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac" target="_blank" rel="noopener noreferrer">SmolLM2-135M-Instruct固定公开快照</a>：配置、分词器、权重与许可。</li><li><a href="https://huggingface.co/docs/transformers/v4.57.1/en/chat_templating" target="_blank" rel="noopener noreferrer">Transformers 4.57.1：chat templates</a>：模型自己的对话格式与生成前缀。</li><li><a href="https://huggingface.co/docs/peft/v0.17.0/en/developer_guides/checkpoint" target="_blank" rel="noopener noreferrer">PEFT 0.17：checkpoint格式</a>：adapter和底座的分工。</li><li><a href="https://arxiv.org/abs/2106.09685v2" target="_blank" rel="noopener noreferrer">LoRA原论文</a>：低秩增量思想；本章数据和训练配方不是原论文复现。</li><li><a href="https://huggingface.co/docs/trl/sft_trainer" target="_blank" rel="noopener noreferrer">延伸实操：TRL SFT Trainer</a>：换训练框架前，先核对模板、mask和归约语义，不能只沿用同名参数。</li></ul>
+<p>本章完成的是一个可解释、可重载的CPU适配实验。它刻意保留弱基线、微小留出集、单种子和真实退化；学习目标是能识别这些证据的边界，而不是把135M模型的窄任务成功包装成成熟产品。</p></section>
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div>
+<script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/pretrained-adaptation-evidence.js"></script><script src="assets/pretrained-adaptation.js"></script></body></html>

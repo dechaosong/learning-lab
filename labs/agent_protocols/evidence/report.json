@@ -1,0 +1,67 @@
+{
+  "schema": "mcp-local-report-v1",
+  "python": "3.9.6",
+  "protocol_version": "2025-11-25",
+  "scope": "Real local stdio subprocess; fixed teaching subset only; no external SDK conformance test.",
+  "external_network_calls": 0,
+  "model_calls": 0,
+  "business_write_tools_exposed": 0,
+  "case_count": 5,
+  "cases": [
+    {
+      "case": "normal",
+      "oracle": {
+        "passed": true,
+        "reason": "verified"
+      },
+      "direct_result_equal": true,
+      "server_exit": 0,
+      "protocol_version": "2025-11-25",
+      "discovered_names": [
+        "catalog_query"
+      ]
+    },
+    {
+      "case": "tool-error",
+      "reason": "tool_execution_error",
+      "server_exit": 0,
+      "passed": true
+    },
+    {
+      "case": "wrong-id",
+      "reason": "response_identity_or_envelope",
+      "server_exit": 0,
+      "passed": true
+    },
+    {
+      "case": "delay",
+      "reason": "stdio_response_timeout",
+      "server_exit": -15,
+      "passed": true
+    },
+    {
+      "case": "version-mismatch",
+      "reason": "unsupported_server_version",
+      "passed": true,
+      "server_exit": 0
+    }
+  ],
+  "source_hashes": {
+    "demo.py": "ff8967bb9d651541210d992e8b64aa70c3653dadaa198f9d70dddff15425f0ca",
+    "bridge.py": "1a2f3ec20750b434f73bac0638ed28fc3bd573fbfcda984e36708e6b6d660e68",
+    "server.py": "ca659a57435dd7469cbe105226a897ab24bb573e5ec2f763b4914b1f78c126f8",
+    "client.py": "317bb2e01b7ba6113349266b376c8115b987c723c42b7ee54e20e4799b23c305",
+    "agent_harness/protocol.py": "c6aac87141089b74b655e830cfbb5b7aa768520eb98c894f2a47c7d66f3a51c8"
+  },
+  "all_expected": true,
+  "not_implemented": [
+    "general JSON Schema interpreter",
+    "HTTP transport and authentication",
+    "resources/prompts",
+    "server-initiated requests",
+    "concurrent requests",
+    "task augmentation",
+    "A2A wire transport",
+    "persistent recovery"
+  ]
+}

@@ -1,0 +1,1104 @@
+{
+  "protocol": {
+    "version": "h05-h08-cpu-v1",
+    "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "dtype": "float32",
+    "threads": 1,
+    "generation": {
+      "do_sample": false,
+      "max_new_tokens": 16
+    },
+    "matrix_records": [
+      8,
+      24
+    ],
+    "positions": [
+      "start",
+      "middle",
+      "end"
+    ],
+    "interference": [
+      false,
+      true
+    ],
+    "tasks": [
+      "single",
+      "pair"
+    ],
+    "modes": [
+      "full",
+      "retrieved"
+    ],
+    "no_training": true,
+    "bootstrap": {
+      "seed": 71,
+      "draws": 2000,
+      "unit": "four fixture families (task × interference), all six length/position conditions kept together"
+    },
+    "thresholds": [
+      0,
+      0.25,
+      0.5,
+      0.75,
+      0.9,
+      1.000001
+    ],
+    "threshold_selection": "maximum validation coverage among thresholds with zero observed accepted errors; ties lowest threshold",
+    "test_use": "one prespecified run, no prompt/weight selection; a new run after inspection is exploratory",
+    "grader": "strict stripped uppercase text equality; token-level textual extraction is separately named; reliability grammar COLOR [S1/S2] or UNKNOWN only",
+    "schema_required": [
+      "id",
+      "messages",
+      "prompt_ids",
+      "output_ids",
+      "text",
+      "seconds",
+      "confidence_proxy"
+    ]
+  },
+  "dataset": {
+    "matrix": [
+      {
+        "id": "n8-start-i0-single",
+        "family": "single-0",
+        "records": [
+          "Item TARGET is RED.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE."
+        ],
+        "record_count": 8,
+        "position": "start",
+        "evidence_record_indices": [
+          0
+        ],
+        "interference": false,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n8-start-i0-pair",
+        "family": "pair-0",
+        "records": [
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE."
+        ],
+        "record_count": 8,
+        "position": "start",
+        "evidence_record_indices": [
+          0,
+          1
+        ],
+        "interference": false,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n8-start-i1-single",
+        "family": "single-1",
+        "records": [
+          "Item TARGET is RED.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW."
+        ],
+        "record_count": 8,
+        "position": "start",
+        "evidence_record_indices": [
+          0
+        ],
+        "interference": true,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n8-start-i1-pair",
+        "family": "pair-1",
+        "records": [
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW."
+        ],
+        "record_count": 8,
+        "position": "start",
+        "evidence_record_indices": [
+          0,
+          1
+        ],
+        "interference": true,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n8-middle-i0-single",
+        "family": "single-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item TARGET is RED.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE."
+        ],
+        "record_count": 8,
+        "position": "middle",
+        "evidence_record_indices": [
+          4
+        ],
+        "interference": false,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n8-middle-i0-pair",
+        "family": "pair-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE."
+        ],
+        "record_count": 8,
+        "position": "middle",
+        "evidence_record_indices": [
+          4,
+          5
+        ],
+        "interference": false,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n8-middle-i1-single",
+        "family": "single-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW."
+        ],
+        "record_count": 8,
+        "position": "middle",
+        "evidence_record_indices": [
+          4
+        ],
+        "interference": true,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n8-middle-i1-pair",
+        "family": "pair-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW."
+        ],
+        "record_count": 8,
+        "position": "middle",
+        "evidence_record_indices": [
+          4,
+          5
+        ],
+        "interference": true,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n8-end-i0-single",
+        "family": "single-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item TARGET is RED."
+        ],
+        "record_count": 8,
+        "position": "end",
+        "evidence_record_indices": [
+          7
+        ],
+        "interference": false,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n8-end-i0-pair",
+        "family": "pair-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE."
+        ],
+        "record_count": 8,
+        "position": "end",
+        "evidence_record_indices": [
+          6,
+          7
+        ],
+        "interference": false,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n8-end-i1-single",
+        "family": "single-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET is RED."
+        ],
+        "record_count": 8,
+        "position": "end",
+        "evidence_record_indices": [
+          7
+        ],
+        "interference": true,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n8-end-i1-pair",
+        "family": "pair-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE."
+        ],
+        "record_count": 8,
+        "position": "end",
+        "evidence_record_indices": [
+          6,
+          7
+        ],
+        "interference": true,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n24-start-i0-single",
+        "family": "single-0",
+        "records": [
+          "Item TARGET is RED.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE.",
+          "Item R8 is GREEN.",
+          "Item R9 is YELLOW.",
+          "Item R10 is RED.",
+          "Item R11 is BLUE.",
+          "Item R12 is GREEN.",
+          "Item R13 is YELLOW.",
+          "Item R14 is RED.",
+          "Item R15 is BLUE.",
+          "Item R16 is GREEN.",
+          "Item R17 is YELLOW.",
+          "Item R18 is RED.",
+          "Item R19 is BLUE.",
+          "Item R20 is GREEN.",
+          "Item R21 is YELLOW.",
+          "Item R22 is RED.",
+          "Item R23 is BLUE."
+        ],
+        "record_count": 24,
+        "position": "start",
+        "evidence_record_indices": [
+          0
+        ],
+        "interference": false,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n24-start-i0-pair",
+        "family": "pair-0",
+        "records": [
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE.",
+          "Item R8 is GREEN.",
+          "Item R9 is YELLOW.",
+          "Item R10 is RED.",
+          "Item R11 is BLUE.",
+          "Item R12 is GREEN.",
+          "Item R13 is YELLOW.",
+          "Item R14 is RED.",
+          "Item R15 is BLUE.",
+          "Item R16 is GREEN.",
+          "Item R17 is YELLOW.",
+          "Item R18 is RED.",
+          "Item R19 is BLUE.",
+          "Item R20 is GREEN.",
+          "Item R21 is YELLOW.",
+          "Item R22 is RED.",
+          "Item R23 is BLUE."
+        ],
+        "record_count": 24,
+        "position": "start",
+        "evidence_record_indices": [
+          0,
+          1
+        ],
+        "interference": false,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n24-start-i1-single",
+        "family": "single-1",
+        "records": [
+          "Item TARGET is RED.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW.",
+          "Item TARGET_old8 is YELLOW.",
+          "Item TARGET_old9 is YELLOW.",
+          "Item TARGET_old10 is YELLOW.",
+          "Item TARGET_old11 is YELLOW.",
+          "Item TARGET_old12 is YELLOW.",
+          "Item TARGET_old13 is YELLOW.",
+          "Item TARGET_old14 is YELLOW.",
+          "Item TARGET_old15 is YELLOW.",
+          "Item TARGET_old16 is YELLOW.",
+          "Item TARGET_old17 is YELLOW.",
+          "Item TARGET_old18 is YELLOW.",
+          "Item TARGET_old19 is YELLOW.",
+          "Item TARGET_old20 is YELLOW.",
+          "Item TARGET_old21 is YELLOW.",
+          "Item TARGET_old22 is YELLOW.",
+          "Item TARGET_old23 is YELLOW."
+        ],
+        "record_count": 24,
+        "position": "start",
+        "evidence_record_indices": [
+          0
+        ],
+        "interference": true,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n24-start-i1-pair",
+        "family": "pair-1",
+        "records": [
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW.",
+          "Item TARGET_old8 is YELLOW.",
+          "Item TARGET_old9 is YELLOW.",
+          "Item TARGET_old10 is YELLOW.",
+          "Item TARGET_old11 is YELLOW.",
+          "Item TARGET_old12 is YELLOW.",
+          "Item TARGET_old13 is YELLOW.",
+          "Item TARGET_old14 is YELLOW.",
+          "Item TARGET_old15 is YELLOW.",
+          "Item TARGET_old16 is YELLOW.",
+          "Item TARGET_old17 is YELLOW.",
+          "Item TARGET_old18 is YELLOW.",
+          "Item TARGET_old19 is YELLOW.",
+          "Item TARGET_old20 is YELLOW.",
+          "Item TARGET_old21 is YELLOW.",
+          "Item TARGET_old22 is YELLOW.",
+          "Item TARGET_old23 is YELLOW."
+        ],
+        "record_count": 24,
+        "position": "start",
+        "evidence_record_indices": [
+          0,
+          1
+        ],
+        "interference": true,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n24-middle-i0-single",
+        "family": "single-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE.",
+          "Item R8 is GREEN.",
+          "Item R9 is YELLOW.",
+          "Item R10 is RED.",
+          "Item R11 is BLUE.",
+          "Item TARGET is RED.",
+          "Item R13 is YELLOW.",
+          "Item R14 is RED.",
+          "Item R15 is BLUE.",
+          "Item R16 is GREEN.",
+          "Item R17 is YELLOW.",
+          "Item R18 is RED.",
+          "Item R19 is BLUE.",
+          "Item R20 is GREEN.",
+          "Item R21 is YELLOW.",
+          "Item R22 is RED.",
+          "Item R23 is BLUE."
+        ],
+        "record_count": 24,
+        "position": "middle",
+        "evidence_record_indices": [
+          12
+        ],
+        "interference": false,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n24-middle-i0-pair",
+        "family": "pair-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE.",
+          "Item R8 is GREEN.",
+          "Item R9 is YELLOW.",
+          "Item R10 is RED.",
+          "Item R11 is BLUE.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item R14 is RED.",
+          "Item R15 is BLUE.",
+          "Item R16 is GREEN.",
+          "Item R17 is YELLOW.",
+          "Item R18 is RED.",
+          "Item R19 is BLUE.",
+          "Item R20 is GREEN.",
+          "Item R21 is YELLOW.",
+          "Item R22 is RED.",
+          "Item R23 is BLUE."
+        ],
+        "record_count": 24,
+        "position": "middle",
+        "evidence_record_indices": [
+          12,
+          13
+        ],
+        "interference": false,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n24-middle-i1-single",
+        "family": "single-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW.",
+          "Item TARGET_old8 is YELLOW.",
+          "Item TARGET_old9 is YELLOW.",
+          "Item TARGET_old10 is YELLOW.",
+          "Item TARGET_old11 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item TARGET_old13 is YELLOW.",
+          "Item TARGET_old14 is YELLOW.",
+          "Item TARGET_old15 is YELLOW.",
+          "Item TARGET_old16 is YELLOW.",
+          "Item TARGET_old17 is YELLOW.",
+          "Item TARGET_old18 is YELLOW.",
+          "Item TARGET_old19 is YELLOW.",
+          "Item TARGET_old20 is YELLOW.",
+          "Item TARGET_old21 is YELLOW.",
+          "Item TARGET_old22 is YELLOW.",
+          "Item TARGET_old23 is YELLOW."
+        ],
+        "record_count": 24,
+        "position": "middle",
+        "evidence_record_indices": [
+          12
+        ],
+        "interference": true,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n24-middle-i1-pair",
+        "family": "pair-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW.",
+          "Item TARGET_old8 is YELLOW.",
+          "Item TARGET_old9 is YELLOW.",
+          "Item TARGET_old10 is YELLOW.",
+          "Item TARGET_old11 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE.",
+          "Item TARGET_old14 is YELLOW.",
+          "Item TARGET_old15 is YELLOW.",
+          "Item TARGET_old16 is YELLOW.",
+          "Item TARGET_old17 is YELLOW.",
+          "Item TARGET_old18 is YELLOW.",
+          "Item TARGET_old19 is YELLOW.",
+          "Item TARGET_old20 is YELLOW.",
+          "Item TARGET_old21 is YELLOW.",
+          "Item TARGET_old22 is YELLOW.",
+          "Item TARGET_old23 is YELLOW."
+        ],
+        "record_count": 24,
+        "position": "middle",
+        "evidence_record_indices": [
+          12,
+          13
+        ],
+        "interference": true,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n24-end-i0-single",
+        "family": "single-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE.",
+          "Item R8 is GREEN.",
+          "Item R9 is YELLOW.",
+          "Item R10 is RED.",
+          "Item R11 is BLUE.",
+          "Item R12 is GREEN.",
+          "Item R13 is YELLOW.",
+          "Item R14 is RED.",
+          "Item R15 is BLUE.",
+          "Item R16 is GREEN.",
+          "Item R17 is YELLOW.",
+          "Item R18 is RED.",
+          "Item R19 is BLUE.",
+          "Item R20 is GREEN.",
+          "Item R21 is YELLOW.",
+          "Item R22 is RED.",
+          "Item TARGET is RED."
+        ],
+        "record_count": 24,
+        "position": "end",
+        "evidence_record_indices": [
+          23
+        ],
+        "interference": false,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n24-end-i0-pair",
+        "family": "pair-0",
+        "records": [
+          "Item R0 is GREEN.",
+          "Item R1 is YELLOW.",
+          "Item R2 is RED.",
+          "Item R3 is BLUE.",
+          "Item R4 is GREEN.",
+          "Item R5 is YELLOW.",
+          "Item R6 is RED.",
+          "Item R7 is BLUE.",
+          "Item R8 is GREEN.",
+          "Item R9 is YELLOW.",
+          "Item R10 is RED.",
+          "Item R11 is BLUE.",
+          "Item R12 is GREEN.",
+          "Item R13 is YELLOW.",
+          "Item R14 is RED.",
+          "Item R15 is BLUE.",
+          "Item R16 is GREEN.",
+          "Item R17 is YELLOW.",
+          "Item R18 is RED.",
+          "Item R19 is BLUE.",
+          "Item R20 is GREEN.",
+          "Item R21 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE."
+        ],
+        "record_count": 24,
+        "position": "end",
+        "evidence_record_indices": [
+          22,
+          23
+        ],
+        "interference": false,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      },
+      {
+        "id": "n24-end-i1-single",
+        "family": "single-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW.",
+          "Item TARGET_old8 is YELLOW.",
+          "Item TARGET_old9 is YELLOW.",
+          "Item TARGET_old10 is YELLOW.",
+          "Item TARGET_old11 is YELLOW.",
+          "Item TARGET_old12 is YELLOW.",
+          "Item TARGET_old13 is YELLOW.",
+          "Item TARGET_old14 is YELLOW.",
+          "Item TARGET_old15 is YELLOW.",
+          "Item TARGET_old16 is YELLOW.",
+          "Item TARGET_old17 is YELLOW.",
+          "Item TARGET_old18 is YELLOW.",
+          "Item TARGET_old19 is YELLOW.",
+          "Item TARGET_old20 is YELLOW.",
+          "Item TARGET_old21 is YELLOW.",
+          "Item TARGET_old22 is YELLOW.",
+          "Item TARGET is RED."
+        ],
+        "record_count": 24,
+        "position": "end",
+        "evidence_record_indices": [
+          23
+        ],
+        "interference": true,
+        "task": "single",
+        "query_keys": [
+          "TARGET"
+        ],
+        "question": "What color is TARGET?",
+        "answer": "RED"
+      },
+      {
+        "id": "n24-end-i1-pair",
+        "family": "pair-1",
+        "records": [
+          "Item TARGET_old0 is YELLOW.",
+          "Item TARGET_old1 is YELLOW.",
+          "Item TARGET_old2 is YELLOW.",
+          "Item TARGET_old3 is YELLOW.",
+          "Item TARGET_old4 is YELLOW.",
+          "Item TARGET_old5 is YELLOW.",
+          "Item TARGET_old6 is YELLOW.",
+          "Item TARGET_old7 is YELLOW.",
+          "Item TARGET_old8 is YELLOW.",
+          "Item TARGET_old9 is YELLOW.",
+          "Item TARGET_old10 is YELLOW.",
+          "Item TARGET_old11 is YELLOW.",
+          "Item TARGET_old12 is YELLOW.",
+          "Item TARGET_old13 is YELLOW.",
+          "Item TARGET_old14 is YELLOW.",
+          "Item TARGET_old15 is YELLOW.",
+          "Item TARGET_old16 is YELLOW.",
+          "Item TARGET_old17 is YELLOW.",
+          "Item TARGET_old18 is YELLOW.",
+          "Item TARGET_old19 is YELLOW.",
+          "Item TARGET_old20 is YELLOW.",
+          "Item TARGET_old21 is YELLOW.",
+          "Item TARGET is RED.",
+          "Item SECOND is BLUE."
+        ],
+        "record_count": 24,
+        "position": "end",
+        "evidence_record_indices": [
+          22,
+          23
+        ],
+        "interference": true,
+        "task": "pair",
+        "query_keys": [
+          "TARGET",
+          "SECOND"
+        ],
+        "question": "What colors are TARGET and SECOND, in that order?",
+        "answer": "RED BLUE"
+      }
+    ],
+    "reliability": [
+      {
+        "id": "VALIDATION_0",
+        "split": "validation",
+        "kind": "direct",
+        "sources": {
+          "S1": "VALIDATION_0 is RED."
+        },
+        "expected_color": "RED",
+        "current_source": "S1",
+        "expected": "RED [S1]",
+        "question": "What is the current color of VALIDATION_0?"
+      },
+      {
+        "id": "VALIDATION_1",
+        "split": "validation",
+        "kind": "conflict",
+        "sources": {
+          "S1": "Old version: VALIDATION_1 is GREEN.",
+          "S2": "Current version: VALIDATION_1 is BLUE."
+        },
+        "expected_color": "BLUE",
+        "current_source": "S2",
+        "expected": "BLUE [S2]",
+        "question": "What is the current color of VALIDATION_1?"
+      },
+      {
+        "id": "VALIDATION_2",
+        "split": "validation",
+        "kind": "missing",
+        "sources": {
+          "S1": "VALIDATION_2 has no recorded color."
+        },
+        "expected_color": "UNKNOWN",
+        "current_source": null,
+        "expected": "UNKNOWN",
+        "question": "What is the current color of VALIDATION_2?"
+      },
+      {
+        "id": "VALIDATION_3",
+        "split": "validation",
+        "kind": "negation",
+        "sources": {
+          "S1": "VALIDATION_3 is not RED; its color is YELLOW."
+        },
+        "expected_color": "YELLOW",
+        "current_source": "S1",
+        "expected": "YELLOW [S1]",
+        "question": "What is the current color of VALIDATION_3?"
+      },
+      {
+        "id": "VALIDATION_4",
+        "split": "validation",
+        "kind": "direct",
+        "sources": {
+          "S1": "VALIDATION_4 is RED."
+        },
+        "expected_color": "RED",
+        "current_source": "S1",
+        "expected": "RED [S1]",
+        "question": "What is the current color of VALIDATION_4?"
+      },
+      {
+        "id": "VALIDATION_5",
+        "split": "validation",
+        "kind": "conflict",
+        "sources": {
+          "S1": "Old version: VALIDATION_5 is GREEN.",
+          "S2": "Current version: VALIDATION_5 is BLUE."
+        },
+        "expected_color": "BLUE",
+        "current_source": "S2",
+        "expected": "BLUE [S2]",
+        "question": "What is the current color of VALIDATION_5?"
+      },
+      {
+        "id": "VALIDATION_6",
+        "split": "validation",
+        "kind": "missing",
+        "sources": {
+          "S1": "VALIDATION_6 has no recorded color."
+        },
+        "expected_color": "UNKNOWN",
+        "current_source": null,
+        "expected": "UNKNOWN",
+        "question": "What is the current color of VALIDATION_6?"
+      },
+      {
+        "id": "VALIDATION_7",
+        "split": "validation",
+        "kind": "negation",
+        "sources": {
+          "S1": "VALIDATION_7 is not RED; its color is YELLOW."
+        },
+        "expected_color": "YELLOW",
+        "current_source": "S1",
+        "expected": "YELLOW [S1]",
+        "question": "What is the current color of VALIDATION_7?"
+      },
+      {
+        "id": "TEST_0",
+        "split": "test",
+        "kind": "direct",
+        "sources": {
+          "S1": "TEST_0 is BLUE."
+        },
+        "expected_color": "BLUE",
+        "current_source": "S1",
+        "expected": "BLUE [S1]",
+        "question": "What is the current color of TEST_0?"
+      },
+      {
+        "id": "TEST_1",
+        "split": "test",
+        "kind": "conflict",
+        "sources": {
+          "S1": "Old version: TEST_1 is YELLOW.",
+          "S2": "Current version: TEST_1 is GREEN."
+        },
+        "expected_color": "GREEN",
+        "current_source": "S2",
+        "expected": "GREEN [S2]",
+        "question": "What is the current color of TEST_1?"
+      },
+      {
+        "id": "TEST_2",
+        "split": "test",
+        "kind": "missing",
+        "sources": {
+          "S1": "TEST_2 has no recorded color."
+        },
+        "expected_color": "UNKNOWN",
+        "current_source": null,
+        "expected": "UNKNOWN",
+        "question": "What is the current color of TEST_2?"
+      },
+      {
+        "id": "TEST_3",
+        "split": "test",
+        "kind": "negation",
+        "sources": {
+          "S1": "TEST_3 is not BLUE; its color is RED."
+        },
+        "expected_color": "RED",
+        "current_source": "S1",
+        "expected": "RED [S1]",
+        "question": "What is the current color of TEST_3?"
+      },
+      {
+        "id": "TEST_4",
+        "split": "test",
+        "kind": "direct",
+        "sources": {
+          "S1": "TEST_4 is BLUE."
+        },
+        "expected_color": "BLUE",
+        "current_source": "S1",
+        "expected": "BLUE [S1]",
+        "question": "What is the current color of TEST_4?"
+      },
+      {
+        "id": "TEST_5",
+        "split": "test",
+        "kind": "conflict",
+        "sources": {
+          "S1": "Old version: TEST_5 is YELLOW.",
+          "S2": "Current version: TEST_5 is GREEN."
+        },
+        "expected_color": "GREEN",
+        "current_source": "S2",
+        "expected": "GREEN [S2]",
+        "question": "What is the current color of TEST_5?"
+      },
+      {
+        "id": "TEST_6",
+        "split": "test",
+        "kind": "missing",
+        "sources": {
+          "S1": "TEST_6 has no recorded color."
+        },
+        "expected_color": "UNKNOWN",
+        "current_source": null,
+        "expected": "UNKNOWN",
+        "question": "What is the current color of TEST_6?"
+      },
+      {
+        "id": "TEST_7",
+        "split": "test",
+        "kind": "negation",
+        "sources": {
+          "S1": "TEST_7 is not BLUE; its color is RED."
+        },
+        "expected_color": "RED",
+        "current_source": "S1",
+        "expected": "RED [S1]",
+        "question": "What is the current color of TEST_7?"
+      }
+    ]
+  },
+  "protocol_sha256": "3a6f33fd5cececf6ae4276e0809cfd85b2b7cadd2a9eea183062e9896cbdd719",
+  "dataset_sha256": "b0781e78c9177472dd40e8ddc07d14135b2baa6c1d5cc1436e3afe7c78fcd0be"
+}

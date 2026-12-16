@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="把离线训练、离线建库与在线 Serving 彻底拆开，通过青禾书店 8 本书手算与交互演示 HNSW 分层图索引与学习型 VQ 向量量化召回，并排查精确第 1 名漏召回故障。">
+  <title>C.13 图索引与向量量化召回：HNSW 与 VQ 的建库、训练与在线检索 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <style>
+    .c13-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px;margin:16px 0}
+    .c13-stat{background:#f6f8fc;border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
+    .c13-stat small{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+    .c13-stat strong{font:650 15px/1.45 var(--mono);color:var(--ink);overflow-wrap:anywhere}
+    .c13-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:14px;padding:16px;background:#f6f8fc;border:1px solid var(--line);border-radius:8px;margin:14px 0;font-size:13px}
+    .c13-controls label{display:grid;gap:6px;min-width:0}
+    .c13-controls label.c13-check{display:flex;align-items:center;gap:8px;align-self:end;padding:8px 0}
+    .c13-controls output{font-family:var(--mono);color:var(--blue);font-weight:600}
+    .c13-svg-box{margin:20px 0;padding:12px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow-x:auto}
+    .c13-svg-box svg{display:block;width:100%;height:auto;min-width:560px}
+    .c13-svg-box figcaption{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7}
+    .c13-panel{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:18px;margin:14px 0;min-width:0}
+    .c13-panel h4{margin:0 0 8px;font-size:16px}
+    .c13-top-row td{background:#eaf6f2}
+    .c13-pass-row td{background:#f2f7ff}
+    .c13-active-row td{background:#edf2ff;font-weight:600}
+    .c13-drop-row td{background:#fdf0ee;color:#8a2424;font-weight:600}
+    .c13-detective{margin-top:24px;padding:20px;border:1px solid #d5e0ee;border-left:4px solid #b96532;border-radius:10px;background:#fffbf7}
+    .c13-detective h4{margin:0 0 8px;font-size:16px;color:#7c471b}
+    .c13-hyp-list{display:grid;gap:8px;margin:12px 0}
+    .c13-hyp-btn{justify-content:flex-start;text-align:left;white-space:normal;height:auto;padding:10px 14px}
+    .c13-verdict{padding:12px 15px;border-radius:8px;border:1px solid var(--line);font-size:13px;line-height:1.75;margin:12px 0;background:#fff}
+    .c13-verdict[data-state=pass]{background:#eaf6f2;border-color:#a5d8cb;color:#176f60}
+    .c13-verdict[data-state=warn]{background:#fff5e9;border-color:#e2be94;color:#8a5522}
+    .c13-ev-grid{display:grid;gap:10px;margin:12px 0}
+    .c13-ev-card{background:#fff;border:1px solid #d5e0ee;border-radius:8px;padding:12px 14px;font-size:13px}
+    .c13-ev-card p{margin:6px 0 0;color:#405a76}
+    .c13-three-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:18px 0}
+    .c13-step-box{background:#fff;border:1px solid var(--line);border-top:3px solid var(--blue);border-radius:8px;padding:16px;font-size:14px}
+    .c13-step-box h4{margin:0 0 8px;font-size:15px}
+    .c13-step-box p:last-child{margin:0}
+    #c13LiveTable th,#c13LiveTable td:nth-child(1),#c13LiveTable td:nth-child(3),#c13LiveTable td:nth-child(4),#c13LiveTable td:nth-child(5){white-space:nowrap}
+    @media(max-width:600px){.c13-svg-box svg{min-width:480px}}
+  </style>
+</head>
+<body data-chapter="C.13">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-rec">学习实验室 / 推荐系统</a>
+        <span>C.13 · 召回索引深化 · HNSW 与向量量化</span>
+      </div>
+
+      <header class="lesson-hero">
+        <p class="eyebrow">C.13 · 千万级候选里如何在毫秒内捞出最相关 Top-K</p>
+        <h1>图索引与向量量化召回：<br>HNSW 与 VQ 的建库、训练与在线检索</h1>
+        <p class="lede">在 <a href="two-tower-retrieval.html">C.07 双塔召回</a>中，我们已经学会把读者和图书编码到同一个向量空间。当目录从几十本扩张到千万级物品时，逐条做点积扫描会立刻打爆线上延迟。本章把<strong>离线训练 → 离线建库 → 在线 Serving</strong>彻底拆开，用青禾书店的 8 本书亲手推演两大主流检索路线：分层图索引 <strong>HNSW</strong> 与学习型向量量化 <strong>VQ</strong>，并现场定位“精确第 1 名为何神秘消失”的经典故障。</p>
+        <ul class="objectives">
+          <li>理解暴力穷举、分层图导航（HNSW）与分桶量化倒排（VQ）的核心直觉、延迟结构与内存账本。</li>
+          <li>拆解 HNSW 的离线建图（抽层、贪心连边、最大度数 M 裁剪）与在线检索（高层跳步 + 底层宽度 efSearch 细搜）。</li>
+          <li>把学习型 VQ 的三个独立机制彻底分开：物品向量与偏置的梯度更新、码本桶中心的 EMA 跟随与负载均衡、离线倒排与在线两阶段 Serving。</li>
+          <li>在交互实验台与侦探故障题中，量化观察 HNSW 窄队列剪枝与 VQ 跨桶粗选截断如何漏掉精确第 1 名，并做单变量重放验证。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 55–70 分钟</span>
+          <span>青禾书店 1 位读者 × 8 本书 · HNSW &amp; VQ 交互台</span>
+          <span>6 道自动检验题 · 100% 离线可复算</span>
+        </div>
+      </header>
+
+      <section class="article-section" id="intuition">
+        <h2>01 · 直觉：千万级候选里找 Top-K，为什么不能全量扫描？</h2>
+        <p>想象你在逛一座拥有 <strong>1,000 万本书</strong> 的超大书城，手里拿着一张“我的兴趣坐标”（读者向量 <code>u</code>），要在 <strong>10 毫秒</strong>内挑出最合胃口的前 2 本书。每本书在地图上都有一个位置（物品向量 <code>v<sub>i</sub></code>）和一个基础人气/质量分（静态偏置 <code>bias<sub>i</sub></code>），精确匹配分是 <code>u · v<sub>i</sub> + bias<sub>i</sub></code>。</p>
+        <p>如果采用<strong>暴力穷举（Exact Scan）</strong>，每次来一位读者，系统都要把 1,000 万本书逐一算一遍点积再排序。哪怕每本书只花几纳秒，乘上千万候选与并发请求，CPU 也会瞬间堵死。因此，工业召回普遍采用<strong>近似最近邻检索（ANN）</strong>：愿意接受极小的漏召回风险，换取成百上千倍的速度提升。常见做法有两条完全不同的思路：</p>
+        <ul>
+          <li><strong>分层跳表导航（HNSW 图索引）</strong>：就像城市交通网——先坐高铁（顶层稀疏长边）几步跨到目标城区，再换地铁（中层）靠近街道，最后步行（底层稠密短边）在邻近书架里仔细翻找。</li>
+          <li><strong>快递驿站分桶（VQ 向量量化倒排）</strong>：把 1,000 万本书按位置划进 K 个“快递驿站”（码本桶中心 <code>c<sub>1</sub>…c<sub>K</sub></code>）。读者一进门，先只算与 K 个驿站中心的匹配分，再结合书架上预先写好的静态偏置跨桶初筛出一小批候选，最后只对这小批候选做精细重算。</li>
+        </ul>
+
+        <figure class="c13-svg-box">
+          <svg viewBox="0 0 780 238" role="img" aria-label="暴力精确扫描、HNSW 分层图索引与 VQ 分桶量化倒排三种检索路线对比">
+            <rect x="0" y="0" width="780" height="238" rx="8" fill="#f8faff"/>
+            <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">兴趣地图找书：三种检索路线的直觉对比</text>
+
+            <rect x="18" y="42" width="234" height="178" rx="8" fill="#ffffff" stroke="#d5e0ee"/>
+            <rect x="18" y="42" width="234" height="32" rx="8" fill="#edf2f8"/>
+            <text x="135" y="63" text-anchor="middle" font-size="13" font-weight="700" fill="#23364b">① 暴力穷举 (Exact Scan)</text>
+            <text x="32" y="96" font-size="12" fill="#405a76">做法：逐条算全部 N 本书</text>
+            <text x="32" y="118" font-size="12" fill="#405a76">精度：100% 严格精确基准</text>
+            <text x="32" y="140" font-size="12" fill="#405a76">耗时：O(N)，随目录线性暴涨</text>
+            <rect x="32" y="156" width="206" height="48" rx="6" fill="#fff5e9" stroke="#e2be94"/>
+            <text x="135" y="176" text-anchor="middle" font-size="11" font-weight="700" fill="#8a5522">定位：小目录 / 评测真值基准</text>
+            <text x="135" y="194" text-anchor="middle" font-size="11" fill="#8a5522">千万级在线请求算不动</text>
+
+            <rect x="273" y="42" width="234" height="178" rx="8" fill="#ffffff" stroke="#9cb6e9"/>
+            <rect x="273" y="42" width="234" height="32" rx="8" fill="#edf2ff"/>
+            <text x="390" y="63" text-anchor="middle" font-size="13" font-weight="700" fill="#2c52a8">② 分层图导航 (HNSW)</text>
+            <text x="287" y="96" font-size="12" fill="#405a76">做法：高铁顶层跳 → 底层细搜</text>
+            <text x="287" y="118" font-size="12" fill="#405a76">精度：高，受底层 efSearch 控制</text>
+            <text x="287" y="140" font-size="12" fill="#405a76">耗时：近似对数级 O(log N)</text>
+            <rect x="287" y="156" width="206" height="48" rx="6" fill="#edf2ff" stroke="#9cb6e9"/>
+            <text x="390" y="176" text-anchor="middle" font-size="11" font-weight="700" fill="#2c52a8">代价：邻接边表占较大内存</text>
+            <text x="390" y="194" text-anchor="middle" font-size="11" fill="#2c52a8">实时删改需要额外维护</text>
+
+            <rect x="528" y="42" width="234" height="178" rx="8" fill="#ffffff" stroke="#8ec4bc"/>
+            <rect x="528" y="42" width="234" height="32" rx="8" fill="#eaf6f2"/>
+            <text x="645" y="63" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">③ 量化分桶倒排 (VQ)</text>
+            <text x="542" y="96" font-size="12" fill="#405a76">做法：先算 K 个桶心 → 粗选 C</text>
+            <text x="542" y="118" font-size="12" fill="#405a76">精度：取决于量化误差与预算 C</text>
+            <text x="542" y="140" font-size="12" fill="#405a76">耗时：K 次桶心 + C 次精排重算</text>
+            <rect x="542" y="156" width="206" height="48" rx="6" fill="#eaf6f2" stroke="#8ec4bc"/>
+            <text x="645" y="176" text-anchor="middle" font-size="11" font-weight="700" fill="#176f60">优势：内存省、易与模型联合学</text>
+            <text x="645" y="194" text-anchor="middle" font-size="11" fill="#176f60">跨桶粗选可无缝融合静态 bias</text>
+          </svg>
+          <figcaption><strong>图 1：</strong>三种检索路线在速度、精度与内存之间的根本权衡。全量扫描作为真值标尺，HNSW 用内存里的多层次导航边换高速高精度，VQ 用分桶量化压缩存储并在在线只重算少量粗选候选。</figcaption>
+        </figure>
+      </section>
+
+      <section class="article-section" id="hnsw">
+        <h2>02 · HNSW：分层可导航小世界图的离线建图与在线检索</h2>
+        <p><strong>HNSW（Hierarchical Navigable Small World）</strong>由 Malkov &amp; Yashunin（<a href="https://arxiv.org/abs/1603.09320" target="_blank" rel="noopener">arXiv:1603.09320</a>）提出，是目前工业界最常用的内存向量图索引之一。初学 HNSW 最容易混淆的地方，是把“建图时干的事”和“查图时干的事”混成一团。我们把它们彻底拆开：</p>
+
+        <div class="cards">
+          <article class="card">
+            <h3>离线建图（Offline Construction）</h3>
+            <ol>
+              <li><strong>按指数衰减概率抽层</strong>：每加入一个新物品，随机决定它最高出现在哪一层——绝大多数物品只留在最底层 Layer 0，只有少数节点升到 Layer 1，极少数升到顶层 Layer 2，形成天然的“多层跳表”金字塔。</li>
+              <li><strong>高层贪心逼近 + 逐层连边</strong>：从顶层入口点出发，在高于新节点层级的楼层做纯贪心搜索快速逼近；进入新节点所在楼层后，用较宽的建图队列 <code>efConstruction</code> 寻找近邻并建立<strong>双向边</strong>。</li>
+              <li><strong>最大度数 M 裁剪</strong>：为防止热门节点连出成千上万条边拖垮遍历速度，每个节点在高层最多保留 <code>M</code> 条边，在底层 Layer 0 最多保留 <code>M<sub>0</sub> = 2M</code> 条边，超出时按启发式策略裁剪掉方向冗余的边。</li>
+            </ol>
+          </article>
+          <article class="card">
+            <h3>在线查询（Online Querying）</h3>
+            <ol>
+              <li><strong>高层大步跳（ef = 1 贪心）</strong>：请求到来后，从固定顶层入口点开始，每步只跳向分数更高的邻居；一旦周围没有更好邻居，就垂直降落到下一层的同一节点。高层跨度大，几跳就能横穿整个向量空间。</li>
+              <li><strong>底层细搜（宽度 efSearch 候选队列）</strong>：降落到包含全量物品的 Layer 0 后，不再只留 1 个当前点，而是维护一个大小为 <code>efSearch</code> 的最优候选集 <code>W</code> 与待扩展队列 <code>C</code>。只要队列里还有机会超过 <code>W</code> 中最差元素的节点，就继续向外探索邻居。</li>
+              <li><strong>截取最终 Top-K</strong>：当候选队列里最好的待探索节点都已经不如 <code>W</code> 的最后一名时停止搜索，返回 <code>W</code> 中排名前 K 的物品。</li>
+            </ol>
+          </article>
+        </div>
+
+        <p><strong>为什么 HNSW 的内存开销集中在邻接边？</strong>假设目录有 1,000 万本书、底层最大度数 <code>M<sub>0</sub> = 32</code>，每个邻居 ID 用 4 字节整数存储，仅 Layer 0 的邻接表就需要至少 <code>10<sup>7</sup> × 32 × 4B ≈ 1.28 GB</code>（加上多层索引、对齐与原始浮点向量后往往膨胀到数十 GB）。因此，HNSW 检索极快，但当目录上亿或内存受限时，团队常常需要转向更省内存的量化分桶索引。</p>
+
+        <aside class="note"><strong>直觉提示：为什么底层不能也只用 efSearch = 1？</strong>在本页青禾书店样例中，读者在 Layer 1 降落到局部高峰 <code>A1 (0.924)</code>。如果 <code>efSearch = 1</code> 或 <code>2</code>，候选队列太窄，会在检查完 <code>A4 (0.892)</code> 后直接把连接 <code>A2</code> 的桥接点 <code>A3 (0.884)</code> 剪枝丢弃，导致永远走不到真正的第 1 名 <code>A2 (1.000)</code>！只要把 <code>efSearch</code> 放宽到 <code>3</code>，队列容得下桥接点 <code>A3</code>，搜索就会立刻跨过山谷找到 <code>A2</code> 和 <code>B1</code>。</aside>
+      </section>
+
+      <section class="article-section" id="vq-retrieval">
+        <h2>03 · 学习型 VQ 向量量化召回：把训练、建库与在线 Serving 彻底拆开</h2>
+        <p>传统 IVF 分桶（如 Faiss 中的离线 K-means）是等双塔模型训练完之后，再事后硬切桶。而<strong>学习型 VQ（Vector Quantization，向量量化）召回</strong>在训练阶段就引入码本，让物品表示与分桶结构协同演进。初学者读论文最容易晕在“到底谁用梯度更新、谁用 EMA 更新、静态偏置什么时候加上去”。</p>
+        <p>我们用<strong>“居民搬家 + 快递驿站跟着挪”</strong>的比喻，把三个机制拆得一清二楚：</p>
+
+        <div class="c13-three-col">
+          <div class="c13-step-box">
+            <h4>机制 1 · 物品向量与静态 bias（由点击梯度更新）</h4>
+            <p>每本书就是一位“居民”，拥有自己的 2D 坐标 <code>v<sub>i</sub></code> 和基础口碑加分 <code>bias<sub>i</sub></code>。当读者点击喜欢某本书时，<strong>监督损失的梯度只推着这本书的 <code>v<sub>i</sub></code> 和 <code>bias<sub>i</sub></code> 往读者方向挪</strong>——它回答的是“用户偏好什么”。</p>
+          </div>
+          <div class="c13-step-box">
+            <h4>机制 2 · 码本桶中心（由 EMA 跟随 + 负载均衡）</h4>
+            <p>每个桶中心 <code>c<sub>k</sub></code> 是一座“快递驿站”。居民搬家后，驿站<strong>不直接听点击梯度的指挥</strong>，而是通过 <strong>EMA（指数移动平均）</strong>缓慢向桶内居民的平均位置挪动。同时加入<strong>负载均衡惩罚</strong>，防止所有居民扎堆挤进同一个热门驿站造成<strong>码本坍缩（Codebook Collapse）</strong>。</p>
+          </div>
+          <div class="c13-step-box">
+            <h4>机制 3 · 离线建库 vs 在线两阶段 Serving</h4>
+            <p>训练完成后<strong>冻结快照离线建库</strong>：为每本书记下所属桶号与静态 <code>bias<sub>i</sub></code> 写入倒排表。线上请求到来时分两步：<strong>① 跨桶粗选</strong>（只算 K 次桶心点积，加上每本书的 <code>bias<sub>i</sub></code> 选出前 C 本）；<strong>② 精细重排</strong>（只对这 C 本算完整向量 <code>u · v<sub>i</sub> + bias<sub>i</sub></code>）。</p>
+          </div>
+        </div>
+
+        <div class="formula">
+          ① 物品梯度更新（点击正反馈 y = 1）：v′<sub>i</sub> = v<sub>i</sub> − η (σ(s) − 1) u ， bias′<sub>i</sub> = bias<sub>i</sub> − η (σ(s) − 1)<br>
+          ② 码本 EMA 更新（不吃点击梯度）：c′<sub>k</sub> = β · c<sub>k</sub> + (1 − β) · mean(v<sub>i ∈ 桶 k</sub>)<br>
+          ③ 在线阶段 1 跨桶粗选：s<sub>coarse</sub>(u, i) = u · c<sub>bucket(i)</sub> + bias<sub>i</sub>　→　阶段 2 精确重排：s<sub>exact</sub>(u, i) = u · v<sub>i</sub> + bias<sub>i</sub>
+          <small>注意公式 ③ 的关键差异：阶段 1 用桶中心 c<sub>bucket(i)</sub> 近似物品真实向量 v<sub>i</sub>。若某本书离桶心较远（量化误差大）且静态 bias 较低，即便它的真实精确分全库第 1，也可能在阶段 1 被粗选预算 C 提前截断！</small>
+        </div>
+
+        <figure class="c13-svg-box">
+          <svg viewBox="0 0 780 278" role="img" aria-label="学习型 VQ 召回的三阶段严格边界：离线训练、离线建库与在线两阶段 Serving">
+            <rect x="0" y="0" width="780" height="278" rx="8" fill="#f8faff"/>
+            <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">严格区分三个阶段：离线训练 → 离线建库 → 在线两阶段 Serving</text>
+
+            <rect x="18" y="44" width="230" height="214" rx="8" fill="#ffffff" stroke="#9cb6e9"/>
+            <rect x="18" y="44" width="230" height="32" rx="8" fill="#edf2ff"/>
+            <text x="133" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#2c52a8">1 · 离线训练 (Training)</text>
+            <rect x="32" y="90" width="202" height="58" rx="6" fill="#f6f8fc" stroke="#d5e0ee"/>
+            <text x="44" y="110" font-size="12" font-weight="700" fill="#23364b">用户反馈梯度 → 更新物品</text>
+            <text x="44" y="130" font-size="11" fill="#405a76">只改物品向量 v_i 与静态 bias_i</text>
+            <rect x="32" y="160" width="202" height="82" rx="6" fill="#fff5e9" stroke="#e2be94"/>
+            <text x="44" y="180" font-size="12" font-weight="700" fill="#8a5522">EMA + 均衡 → 更新码本</text>
+            <text x="44" y="200" font-size="11" fill="#8a5522">c_k 缓慢追随桶内均值</text>
+            <text x="44" y="218" font-size="11" fill="#8a5522">负载惩罚防止热点桶坍缩</text>
+            <text x="44" y="234" font-size="11" fill="#65788c">（两条更新链路职责隔离）</text>
+
+            <text x="261" y="152" text-anchor="middle" font-size="18" fill="#65788c">→</text>
+
+            <rect x="274" y="44" width="220" height="214" rx="8" fill="#ffffff" stroke="#d5e0ee"/>
+            <rect x="274" y="44" width="220" height="32" rx="8" fill="#edf2f8"/>
+            <text x="384" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#23364b">2 · 离线建库 (Indexing)</text>
+            <text x="288" y="102" font-size="12" font-weight="600" fill="#23364b">冻结模型快照 v1，全量扫一遍：</text>
+            <text x="288" y="128" font-size="11" fill="#405a76">• 最近桶心 k = argmin ‖v_i − c_k‖</text>
+            <text x="288" y="150" font-size="11" fill="#405a76">• 写入倒排表：桶 k → (书ID, bias_i)</text>
+            <text x="288" y="172" font-size="11" fill="#405a76">• 桶内可按 bias_i 降序预排</text>
+            <rect x="288" y="190" width="192" height="52" rx="6" fill="#f6f8fc" stroke="#d5e0ee"/>
+            <text x="384" y="211" text-anchor="middle" font-size="11" font-weight="700" fill="#23364b">上线产物：小体积码本 + 倒排</text>
+            <text x="384" y="230" text-anchor="middle" font-size="11" fill="#65788c">以及供精排重算的完整向量表</text>
+
+            <text x="507" y="152" text-anchor="middle" font-size="18" fill="#188778">→</text>
+
+            <rect x="520" y="44" width="242" height="214" rx="8" fill="#ffffff" stroke="#188778"/>
+            <rect x="520" y="44" width="242" height="32" rx="8" fill="#eaf6f2"/>
+            <text x="641" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">3 · 在线 Serving（两阶段）</text>
+            <rect x="534" y="90" width="214" height="66" rx="6" fill="#edf2ff" stroke="#9cb6e9"/>
+            <text x="546" y="110" font-size="12" font-weight="700" fill="#2c52a8">阶段 1：跨桶粗选 Top-C</text>
+            <text x="546" y="129" font-size="11" fill="#405a76">只算 K 次 u·c_k，加上倒排 bias_i</text>
+            <text x="546" y="146" font-size="11" fill="#405a76">多路归并快速筛出 C 个候选</text>
+            <rect x="534" y="170" width="214" height="72" rx="6" fill="#eaf6f2" stroke="#8ec4bc"/>
+            <text x="546" y="190" font-size="12" font-weight="700" fill="#176f60">阶段 2：完整向量重排 Top-K</text>
+            <text x="546" y="209" font-size="11" fill="#405a76">仅对 C 个候选算 u·v_i + bias_i</text>
+            <text x="546" y="227" font-size="11" fill="#9b2c2c">风险：C 太小会在阶段 1 截断漏人</text>
+          </svg>
+          <figcaption><strong>图 2：</strong>离线训练决定向量与码本位置，离线建库冻结倒排快照，在线 Serving 只执行“K 次桶心计算 + 跨桶粗选 C + C 次精确重排”。三个阶段职责清晰，排查召回丢失时也必须按阶段逐层核对。</figcaption>
+        </figure>
+
+        <aside class="warning"><strong>方法边界说明（经典论文理论 vs 本页可复算模拟 vs 真实大规模系统）：</strong>HNSW（Malkov &amp; Yashunin, 2016）、VQ-VAE EMA 码本（van den Oord et al., 2017）和 Faiss 倒排量化（Johnson et al., 2017）属于<strong>经典论文与理论框架</strong>；下方交互实验台使用青禾书店 8 本书的 2D 确定性小样例，属于<strong>面向初学者的可复算教学模拟</strong>，方便手算每一步距离、梯度、EMA 和粗选截断；在千万级高维真实线上系统中，延迟、缓存命中率与硬件 SIMD 加速须以线上压测和 A/B 实测为准。</aside>
+      </section>
+
+      <section class="article-section" id="interactive-lab">
+        <h2>04 · 交互实验台：青禾书店（1 位读者 × 8 本书）+ 侦探故障排查</h2>
+        <p>读者 <code>U0 = [0.80, 0.60]</code> 来到青禾书店，书架上有 8 本书（<code>A1–A4</code> 在桶 A，<code>B1–B2</code> 在桶 B，<code>C1–C2</code> 在桶 C）。精确全量 Top-2 基准永远是 <strong><code>A2 (1.000)</code></strong> 与 <strong><code>B1 (0.988)</code></strong>。下面你可以在三种模式间自由切换，也可以点击“自动播放演示”观看 HNSW 逐层跳步与 VQ 五阶段生命周期。</p>
+
+        <div class="lab" id="annVqLab">
+          <div class="lab-head">
+            <div>
+              <h3>青禾书店检索实验台 · 精确基准 vs HNSW 分层图 vs 学习型 VQ</h3>
+              <p>所有坐标、距离、梯度、EMA 码本移动、图边访问与粗选截断均在本地确定性复算。</p>
+            </div>
+            <span class="badge">1 读者 × 8 本书 · 3 码本桶 · 无随机采样</span>
+          </div>
+
+          <div id="c13PlayerMount"></div>
+          <div class="anim-stage-strip" id="c13ModePills" role="group" aria-label="选择检索模式"></div>
+          <div class="anim-stage-strip" id="c13SubStagePills" role="group" aria-label="选择动画子步骤"></div>
+
+          <div class="c13-controls">
+            <label for="c13EfSearch">
+              <span>HNSW 底层队列宽度 efSearch = <output id="c13EfSearchVal" for="c13EfSearch">2</output></span>
+              <input id="c13EfSearch" type="range" min="1" max="6" step="1" value="2">
+            </label>
+            <label for="c13CoarseC">
+              <span>VQ 阶段 1 跨桶粗选预算 C = <output id="c13CoarseCVal" for="c13CoarseC">4</output></span>
+              <input id="c13CoarseC" type="range" min="2" max="8" step="1" value="4">
+            </label>
+            <label for="c13LbLambda">
+              <span>VQ 负载均衡惩罚系数 λ = <output id="c13LbLambdaVal" for="c13LbLambda">0.80</output></span>
+              <input id="c13LbLambda" type="range" min="0" max="1.2" step="0.1" value="0.8">
+            </label>
+            <label class="c13-check" for="c13UseBias">
+              <input id="c13UseBias" type="checkbox" checked>
+              <span>VQ 粗选叠加静态 bias 开关</span>
+            </label>
+          </div>
+
+          <div id="c13ReadoutCard" class="c13-panel">
+            <h4 id="c13StageTitle">暴力精确扫描</h4>
+            <p class="small" id="c13StageNote"></p>
+            <div class="c13-grid">
+              <div class="c13-stat"><small>返回 Top-2</small><strong id="c13StatTop2">—</strong></div>
+              <div class="c13-stat"><small>精确一致率 Recall@2</small><strong id="c13StatRecall">—</strong></div>
+              <div class="c13-stat"><small>在线计算量</small><strong id="c13StatCost">—</strong></div>
+              <div class="c13-stat"><small>精确第 1 名 A2 去向</small><strong id="c13StatA2">—</strong></div>
+            </div>
+          </div>
+
+          <div class="c13-svg-box" id="c13LiveSvg" aria-live="polite"></div>
+          <div id="c13LiveTable"></div>
+
+          <div class="c13-detective" id="c13DetectiveBox">
+            <h4>侦探式故障题：精确第 1 名 A2 为什么在最终 Top-2 中消失了？</h4>
+            <p class="small">故障现场：线上 VQ 两阶段检索（默认 <code>C = 4</code>、偏置开启、离线索引版本 <code>v1</code> 已同步）为读者 <code>U0</code> 返回的最终 Top-2 是 <code>[B1, A1]</code>，精确满分第 1 名 <strong><code>A2 (1.000)</code></strong> 凭空消失。先选出你的怀疑假设，再逐层翻开证据并做单变量重放！</p>
+            <div class="c13-hyp-list" id="c13Hypotheses" role="group" aria-label="选择故障根因假设"></div>
+            <p class="c13-verdict" id="c13DetectiveVerdict" aria-live="polite"></p>
+            <div class="toolbar">
+              <button class="btn" id="c13NextEvidence" type="button">展开下一层证据</button>
+              <button class="btn primary" id="c13ReplayFix" type="button">单变量重放：仅将 C 从 4 调到 6</button>
+              <button class="btn" id="c13ReplayNoBias" type="button">对照试探：保持 C = 4 但关闭偏置</button>
+            </div>
+            <div class="c13-ev-grid" id="c13DetectiveEvidence"></div>
+            <p class="small" id="c13ReplayResult" aria-live="polite"></p>
+          </div>
+
+          <details>
+            <summary>提示：拖动滑块亲自验证 3 个核心反直觉现象</summary>
+            <ul>
+              <li>切到 <strong>模式 2 · HNSW</strong>，把 <code>efSearch</code> 从 <code>2</code> 调到 <code>3</code>：看 <code>efSearch = 2</code> 怎样把桥接点 <code>A3</code> 剪枝导致 Recall@2 为 0%，而 <code>efSearch = 3</code> 立刻穿过 <code>A3 → A2 → B1</code> 升至 100%；再继续拉到 <code>6</code>，Recall@2 不再上升但节点访问数增加。</li>
+              <li>切到 <strong>模式 3 · VQ</strong>，查看 <code>C = 4</code> 且偏置开启：桶 B 的 <code>B1</code> 与 <code>B2</code> 虽然桶心点积（0.80）比桶 A（0.85）低，却凭高静态偏置（0.16、0.11）挤进粗选前 4，把真正第 1 名 <code>A2</code>（粗选 0.87）挤到第 6 名截断淘汰！</li>
+              <li>把 <code>C</code> 调到 <code>6</code> 即可找回 <code>A2</code> 且保留 <code>B1</code>（Recall@2 = 100%）；如果只关闭偏置而保持 <code>C = 4</code>，虽救回 <code>A2</code> 却会把桶 B 的精确第 2 名 <code>B1</code> 挡在门外。</li>
+            </ul>
+          </details>
+        </div>
+
+        <div class="c13-three-col" aria-label="方法迁移条件速查">
+          <div class="c13-step-box">
+            <h4>适用前提（什么时候用）</h4>
+            <p><strong>HNSW</strong> 适合百万至千万级、内存充足、对 Recall@K 和低延迟要求极高的静态或低频更新库；<strong>学习型 VQ</strong> 适合千万至亿级、内存紧张、需要低成本跨桶融合静态偏置或与双塔联合迭代的召回池。</p>
+          </div>
+          <div class="c13-step-box">
+            <h4>常见失效红线</h4>
+            <p>HNSW 在 <code>efSearch</code> 过窄、高频删除产生“墓碑节点”或过滤条件过严时容易早停掉召回；VQ 在码本坍缩（热点桶塞爆）、离线索引快照落后新模型版本或粗选预算 <code>C</code> 过小时，会悄悄截断高精确分长尾物品。</p>
+          </div>
+          <div class="c13-step-box">
+            <h4>上线前必查证据</h4>
+            <p>① 同批真实查询下的 <strong>Recall@K vs Exact 基准曲线</strong>；② 索引快照与双塔模型<strong>版本一致率</strong>及码本各桶分布均匀度；③ 调大 <code>efSearch / C</code> 后的 <strong>P99 延迟—召回拐点</strong>与线上 A/B 净增量。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="article-section" id="exercises">
+        <h2>05 · 练习 · 手算分桶、跨桶粗选、EMA 与召回一致率</h2>
+
+        <form class="quiz numeric-exercise" id="c13-q1" data-answer="0.1325" data-tolerance="0.0005" data-explanation="(0.85 − 0.95)² + (0.50 − 0.15)² = (−0.10)² + 0.35² = 0.01 + 0.1225 = 0.1325，小于它到桶 B 中心的距离平方 0.2925，因此 A2 被归入桶 A。">
+          <h3>1 · 离线分桶的平方欧氏距离</h3>
+          <label for="c13-a1">书 <code>A2</code> 的向量为 <code>[0.85, 0.50]</code>，桶 A 中心为 <code>c<sub>A</sub> = [0.95, 0.15]</code>。请计算 <code>A2</code> 到 <code>c<sub>A</sub></code> 的平方欧氏距离 <code>||v − c<sub>A</sub>||²</code>（填小数，保留四位小数）。</label>
+          <input id="c13-a1" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>(0.85 − 0.95)² + (0.50 − 0.15)² = 0.01 + 0.1225 = 0.1325。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="c13-q2" data-answer="0.96" data-tolerance="0.001" data-explanation="u·c_B + bias_B1 = 0.80×0.40 + 0.60×0.80 + 0.16 = 0.32 + 0.48 + 0.16 = 0.96。尽管桶 B 中心分（0.80）低于桶 A（0.85），B1 仍凭静态偏置跃居跨桶粗选第 1 名。">
+          <h3>2 · VQ 阶段 1 跨桶粗选得分</h3>
+          <label for="c13-a2">已知读者 <code>u = [0.80, 0.60]</code>，桶 B 中心 <code>c<sub>B</sub> = [0.40, 0.80]</code>，书 <code>B1</code> 的离线静态偏置为 <code>0.16</code>。请计算 <code>B1</code> 在阶段 1 跨桶粗选中的得分 <code>u · c<sub>B</sub> + bias<sub>B1</sub></code>（填小数）。</label>
+          <input id="c13-a2" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>先算点积 0.80×0.40 + 0.60×0.80 = 0.32 + 0.48 = 0.80，再加上静态偏置 0.16 得到 0.96。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="c13-q3" data-answer="0.94" data-tolerance="0.001" data-explanation="c'_A[0] = 0.80 × 0.95 + (1 − 0.80) × 0.90 = 0.76 + 0.18 = 0.94。EMA 让桶中心平滑追随桶内物品均值，避免单批噪声引起剧烈抖动。">
+          <h3>3 · 码本桶中心的单步 EMA 更新</h3>
+          <label for="c13-a3">若桶 A 当前中心为 <code>c<sub>A</sub> = [0.95, 0.15]</code>，本轮桶内物品向量均值为 <code>m<sub>A</sub> = [0.90, 0.25]</code>，EMA 衰减系数 <code>β = 0.80</code>。按 <code>c′<sub>A</sub> = β · c<sub>A</sub> + (1 − β) · m<sub>A</sub></code> 更新后，新中心第一维坐标是多少？（填小数）</label>
+          <input id="c13-a3" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>0.80 × 0.95 + 0.20 × 0.90 = 0.76 + 0.18 = 0.94。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="c13-q4" data-answer="0.5" data-tolerance="0.001" data-explanation="精确基准 Top-2 为 {A2, B1}，近似结果 {B1, A1} 只命中了 B1 一本，因此 Recall@2 = 1 / 2 = 0.5。">
+          <h3>4 · 相对精确基准的 Recall@2</h3>
+          <label for="c13-a4">青禾书店精确全量 Top-2 为 <code>[A2, B1]</code>。当 VQ 粗选预算设为 <code>C = 4</code> 时，两阶段检索最终返回 <code>[B1, A1]</code>。本次近似检索的 <code>Recall@2</code> 是多少？（填小数）</label>
+          <input id="c13-a4" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>|{B1, A1} ∩ {A2, B1}| / 2 = 1 / 2 = 0.5。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="c13-q5" data-answer="b" data-explanation="物品向量与偏置负责对齐用户点击偏好梯度；码本桶中心用 EMA 缓慢跟随桶内均值，并用负载均衡避免码本坍缩。">
+          <h3>5 · 学习型 VQ 训练中，物品向量与码本桶中心的更新职责如何区分？</h3>
+          <label><input type="radio" name="c13-a5" value="a">物品向量与码本中心都直接用同一步大步长点击梯度覆盖，不需要 EMA 或均衡机制</label>
+          <label><input type="radio" name="c13-a5" value="b">物品向量（含静态偏置）由用户交互梯度更新；码本桶中心由分入该桶的物品向量通过 EMA 缓慢跟随，并结合负载均衡防止热点桶坍缩</label>
+          <label><input type="radio" name="c13-a5" value="c">所有物品向量在训练期间完全冻结，只通过点击损失去移动桶中心</label>
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 解析</summary><p>选 b。回想“居民搬家 + 快递驿站跟着挪”：居民按偏好反馈移动，驿站用 EMA 追随所属居民均值并用负载惩罚保持均衡。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="c13-q6" data-answer="a" data-explanation="efSearch 仅控制在线底层探索队列宽度，调大它能减少局部最优剪枝、提高 Recall，但会增加访问节点数与查询耗时，并不改变磁盘上的索引结构。">
+          <h3>6 · 在固定已建好的 HNSW 图索引上，在线查询时调大 <code>efSearch</code> 会产生什么直接权衡？</h3>
+          <label><input type="radio" name="c13-a6" value="a">扩大底层候选队列宽度，降低被局部最优点困住而漏召回的风险，但会增加节点访问与打分次数、拉长单次查询延迟</label>
+          <label><input type="radio" name="c13-a6" value="b">会自动触发整张多层图在后台重新建图，并把内存占用直接减半</label>
+          <label><input type="radio" name="c13-a6" value="c">会直接修改物品向量与静态偏置，等价于重新训练双塔模型</label>
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 解析</summary><p>选 a。在实验台中把 efSearch 从 2 调到 3 再调到 6，可以清楚看到 Recall@2 先跃升后饱和、同时访问节点数持续上升。</p></details>
+        </form>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>06 · 权威来源与边界声明</h2>
+        <p>以下为核心经典论文与工具参考。本页的青禾书店 8 本书向量、3 个码本桶、HNSW 小图与侦探故障案例均为面向初学者的原创可复算教学模拟，不含任何专有线上日志或未公开系统细节。</p>
+        <ol class="source-list">
+          <li><strong>HNSW 原论文（Malkov &amp; Yashunin, 2016/2020）</strong>：Yu. A. Malkov &amp; D. A. Yashunin, <em>Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs</em> — <a href="https://arxiv.org/abs/1603.09320" target="_blank" rel="noopener">arXiv:1603.09320</a>（分层抽样、启发式邻居裁剪 M 与底层候选队列 Algorithm 2）。</li>
+          <li><strong>VQ-VAE 与 EMA 码本（van den Oord et al., 2017）</strong>：A. van den Oord, O. Vinyals &amp; K. Kavukcuoglu, <em>Neural Discrete Representation Learning</em> — <a href="https://arxiv.org/abs/1711.00937" target="_blank" rel="noopener">arXiv:1711.00937</a>（离散向量量化码本与指数移动平均 EMA 码本更新基础）。</li>
+          <li><strong>Faiss 大规模量化倒排（Johnson et al., 2017）</strong>：J. Johnson, M. Douze &amp; H. Jégou, <em>Billion-scale similarity search with GPUs</em> — <a href="https://arxiv.org/abs/1702.08734" target="_blank" rel="noopener">arXiv:1702.08734</a>（倒排分桶、量化压缩与两阶段重排的大规模检索工程范式）。</li>
+          <li><strong>本课程关联章节</strong>：<a href="two-tower-retrieval.html">C.07 双塔召回与索引</a>、<a href="clustering.html">A.11 聚类与 K-means</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 量化</a>。</li>
+        </ol>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · C.13 · 图索引与向量量化召回 · 离线可复算教学模型</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
+  <script src="assets/lesson.js?v=2495e4a12492"></script>
+  <script src="assets/ann-vq-retrieval.js"></script>
+</body>
+</html>

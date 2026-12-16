@@ -1,0 +1,790 @@
+{
+  "protocol": {
+    "version": "h05-h07-encoding-v3",
+    "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+    "revision": "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+    "device": "cpu",
+    "dtype": "float32",
+    "threads": 2,
+    "splits": [
+      "validation",
+      "test"
+    ],
+    "schemes": {
+      "original": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "permuted": [
+        "C",
+        "D",
+        "A",
+        "E",
+        "B"
+      ],
+      "direct": [
+        "RED",
+        "BLUE",
+        "GREEN",
+        "YELLOW",
+        "UNKNOWN"
+      ]
+    },
+    "baselines": [
+      "constant_unknown",
+      "record_rule"
+    ],
+    "prompt_selection": "none: one fixed prompt pattern, no examples or pilot search",
+    "candidate_sequence": "standalone tokenizer.encode(output, add_special_tokens=False), then exactly one tokenizer.eos_token_id; append IDs to chat-template generation prompt",
+    "score": "sum full-vocabulary teacher-forced log probabilities of every candidate token AND EOS; first answer token uses final prompt logit; no length averaging",
+    "selection": "largest complete-sequence log probability; exact ties use VALUES order",
+    "confidence": "softmax over five complete-sequence sums, field maximum; minimum across required fields; uncalibrated and not comparable reliability across encodings",
+    "abstention": "none; all five methods answer every requested field; no threshold selection on either split",
+    "comparisons": [
+      [
+        "original",
+        "permuted"
+      ],
+      [
+        "original",
+        "direct"
+      ]
+    ],
+    "metrics": "whole-case exact facts, correct/requested fields, emitted/requested completeness, legal host format; paired case and field correctness counts",
+    "test_policy": "all data, source and protocol locked before any forward; finish all validation methods, persist no-change decision, then run all predeclared test methods once; no winner selection",
+    "limits": "24 public synthetic cases, shared grammar and six families; disjoint opaque object names; not blind population sampling or pretraining decontamination"
+  },
+  "dataset": [
+    {
+      "id": "validation-direct-0",
+      "split": "validation",
+      "family": "direct",
+      "records": [
+        "Receipt 18: cargo BOX-FE6F6DF2 has verified color GREEN.",
+        "Receipt 31: cargo BIN-FE6F6DF2-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-FE6F6DF2-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-FE6F6DF2-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-FE6F6DF2-4 has verified color RED.",
+        "Receipt 35: cargo BIN-FE6F6DF2-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-FE6F6DF2-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-FE6F6DF2-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-FE6F6DF2-8 has verified color RED.",
+        "Receipt 99: cargo BOX-FE6F6DF2-ARCHIVE has verified color YELLOW."
+      ],
+      "record_count": 10,
+      "position": "start",
+      "requested_keys": [
+        "BOX-FE6F6DF2"
+      ],
+      "expected": {
+        "BOX-FE6F6DF2": "GREEN"
+      }
+    },
+    {
+      "id": "validation-direct-1",
+      "split": "validation",
+      "family": "direct",
+      "records": [
+        "Receipt 30: cargo BIN-B18F1BAE-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-B18F1BAE-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-B18F1BAE-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-B18F1BAE-3 has verified color RED.",
+        "Receipt 34: cargo BIN-B18F1BAE-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-B18F1BAE-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-B18F1BAE-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-B18F1BAE-7 has verified color RED.",
+        "Receipt 38: cargo BIN-B18F1BAE-8 has verified color BLUE.",
+        "Receipt 18: cargo BOX-B18F1BAE has verified color YELLOW.",
+        "Receipt 40: cargo BIN-B18F1BAE-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-B18F1BAE-11 has verified color RED.",
+        "Receipt 42: cargo BIN-B18F1BAE-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-B18F1BAE-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-B18F1BAE-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-B18F1BAE-15 has verified color RED.",
+        "Receipt 46: cargo BIN-B18F1BAE-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-B18F1BAE-ARCHIVE has verified color RED."
+      ],
+      "record_count": 18,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-B18F1BAE"
+      ],
+      "expected": {
+        "BOX-B18F1BAE": "YELLOW"
+      }
+    },
+    {
+      "id": "validation-revised-0",
+      "split": "validation",
+      "family": "revised",
+      "records": [
+        "Receipt 30: cargo BIN-CF12D34E-0 has verified color RED.",
+        "Receipt 31: cargo BIN-CF12D34E-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-CF12D34E-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-CF12D34E-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-CF12D34E-4 has verified color RED.",
+        "Receipt 9: cargo BOX-CF12D34E has verified color RED.",
+        "Receipt 18: cargo BOX-CF12D34E has verified color YELLOW.",
+        "Receipt 37: cargo BIN-CF12D34E-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-CF12D34E-8 has verified color RED.",
+        "Receipt 99: cargo BOX-CF12D34E-ARCHIVE has verified color RED."
+      ],
+      "record_count": 10,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-CF12D34E"
+      ],
+      "expected": {
+        "BOX-CF12D34E": "YELLOW"
+      }
+    },
+    {
+      "id": "validation-revised-1",
+      "split": "validation",
+      "family": "revised",
+      "records": [
+        "Receipt 30: cargo BIN-E1FB1404-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-E1FB1404-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-E1FB1404-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-E1FB1404-3 has verified color RED.",
+        "Receipt 34: cargo BIN-E1FB1404-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-E1FB1404-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-E1FB1404-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-E1FB1404-7 has verified color RED.",
+        "Receipt 38: cargo BIN-E1FB1404-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-E1FB1404-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-E1FB1404-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-E1FB1404-11 has verified color RED.",
+        "Receipt 42: cargo BIN-E1FB1404-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-E1FB1404-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-E1FB1404-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-E1FB1404-15 has verified color RED.",
+        "Receipt 18: cargo BOX-E1FB1404 has verified color RED.",
+        "Receipt 9: cargo BOX-E1FB1404 has verified color BLUE."
+      ],
+      "record_count": 18,
+      "position": "end",
+      "requested_keys": [
+        "BOX-E1FB1404"
+      ],
+      "expected": {
+        "BOX-E1FB1404": "RED"
+      }
+    },
+    {
+      "id": "validation-negated-0",
+      "split": "validation",
+      "family": "negated",
+      "records": [
+        "Receipt 30: cargo BIN-DEA3D590-0 has verified color RED.",
+        "Receipt 31: cargo BIN-DEA3D590-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-DEA3D590-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-DEA3D590-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-DEA3D590-4 has verified color RED.",
+        "Receipt 35: cargo BIN-DEA3D590-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-DEA3D590-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-DEA3D590-7 has verified color YELLOW.",
+        "Receipt 11: cargo BOX-DEA3D590 is not BLUE.",
+        "Receipt 18: cargo BOX-DEA3D590 has verified color RED."
+      ],
+      "record_count": 10,
+      "position": "end",
+      "requested_keys": [
+        "BOX-DEA3D590"
+      ],
+      "expected": {
+        "BOX-DEA3D590": "RED"
+      }
+    },
+    {
+      "id": "validation-negated-1",
+      "split": "validation",
+      "family": "negated",
+      "records": [
+        "Receipt 11: cargo BOX-0E3787DF is not GREEN.",
+        "Receipt 18: cargo BOX-0E3787DF has verified color BLUE.",
+        "Receipt 32: cargo BIN-0E3787DF-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-0E3787DF-3 has verified color RED.",
+        "Receipt 34: cargo BIN-0E3787DF-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-0E3787DF-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-0E3787DF-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-0E3787DF-7 has verified color RED.",
+        "Receipt 38: cargo BIN-0E3787DF-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-0E3787DF-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-0E3787DF-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-0E3787DF-11 has verified color RED.",
+        "Receipt 42: cargo BIN-0E3787DF-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-0E3787DF-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-0E3787DF-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-0E3787DF-15 has verified color RED.",
+        "Receipt 46: cargo BIN-0E3787DF-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-0E3787DF-ARCHIVE has verified color GREEN."
+      ],
+      "record_count": 18,
+      "position": "start",
+      "requested_keys": [
+        "BOX-0E3787DF"
+      ],
+      "expected": {
+        "BOX-0E3787DF": "BLUE"
+      }
+    },
+    {
+      "id": "validation-missing-0",
+      "split": "validation",
+      "family": "missing",
+      "records": [
+        "Receipt 18: cargo BOX-FD8EB6EA was inspected; color unmeasured.",
+        "Receipt 31: cargo BIN-FD8EB6EA-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-FD8EB6EA-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-FD8EB6EA-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-FD8EB6EA-4 has verified color RED.",
+        "Receipt 35: cargo BIN-FD8EB6EA-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-FD8EB6EA-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-FD8EB6EA-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-FD8EB6EA-8 has verified color RED.",
+        "Receipt 99: cargo BOX-FD8EB6EA-ARCHIVE has verified color GREEN."
+      ],
+      "record_count": 10,
+      "position": "start",
+      "requested_keys": [
+        "BOX-FD8EB6EA"
+      ],
+      "expected": {
+        "BOX-FD8EB6EA": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-missing-1",
+      "split": "validation",
+      "family": "missing",
+      "records": [
+        "Receipt 30: cargo BIN-C77AA558-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-C77AA558-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-C77AA558-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-C77AA558-3 has verified color RED.",
+        "Receipt 34: cargo BIN-C77AA558-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-C77AA558-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-C77AA558-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-C77AA558-7 has verified color RED.",
+        "Receipt 38: cargo BIN-C77AA558-8 has verified color BLUE.",
+        "Receipt 18: cargo BOX-C77AA558 was inspected; color unmeasured.",
+        "Receipt 40: cargo BIN-C77AA558-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-C77AA558-11 has verified color RED.",
+        "Receipt 42: cargo BIN-C77AA558-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-C77AA558-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-C77AA558-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-C77AA558-15 has verified color RED.",
+        "Receipt 46: cargo BIN-C77AA558-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-C77AA558-ARCHIVE has verified color YELLOW."
+      ],
+      "record_count": 18,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-C77AA558"
+      ],
+      "expected": {
+        "BOX-C77AA558": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-pair-0",
+      "split": "validation",
+      "family": "pair",
+      "records": [
+        "Receipt 30: cargo BIN-3CF48FBB-0 has verified color RED.",
+        "Receipt 31: cargo BIN-3CF48FBB-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-3CF48FBB-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-3CF48FBB-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-3CF48FBB-4 has verified color RED.",
+        "Receipt 18: cargo BOX-3CF48FBB has verified color GREEN.",
+        "Receipt 20: cargo CRATE-3CF48FBB has verified color YELLOW.",
+        "Receipt 37: cargo BIN-3CF48FBB-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-3CF48FBB-8 has verified color RED.",
+        "Receipt 99: cargo BOX-3CF48FBB-ARCHIVE has verified color YELLOW."
+      ],
+      "record_count": 10,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-3CF48FBB",
+        "CRATE-3CF48FBB"
+      ],
+      "expected": {
+        "BOX-3CF48FBB": "GREEN",
+        "CRATE-3CF48FBB": "YELLOW"
+      }
+    },
+    {
+      "id": "validation-pair-1",
+      "split": "validation",
+      "family": "pair",
+      "records": [
+        "Receipt 30: cargo BIN-B547ED80-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-B547ED80-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-B547ED80-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-B547ED80-3 has verified color RED.",
+        "Receipt 34: cargo BIN-B547ED80-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-B547ED80-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-B547ED80-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-B547ED80-7 has verified color RED.",
+        "Receipt 38: cargo BIN-B547ED80-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-B547ED80-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-B547ED80-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-B547ED80-11 has verified color RED.",
+        "Receipt 42: cargo BIN-B547ED80-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-B547ED80-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-B547ED80-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-B547ED80-15 has verified color RED.",
+        "Receipt 18: cargo BOX-B547ED80 has verified color YELLOW.",
+        "Receipt 20: cargo CRATE-B547ED80 has verified color RED."
+      ],
+      "record_count": 18,
+      "position": "end",
+      "requested_keys": [
+        "BOX-B547ED80",
+        "CRATE-B547ED80"
+      ],
+      "expected": {
+        "BOX-B547ED80": "YELLOW",
+        "CRATE-B547ED80": "RED"
+      }
+    },
+    {
+      "id": "validation-pair_missing-0",
+      "split": "validation",
+      "family": "pair_missing",
+      "records": [
+        "Receipt 30: cargo BIN-297EB957-0 has verified color RED.",
+        "Receipt 31: cargo BIN-297EB957-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-297EB957-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-297EB957-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-297EB957-4 has verified color RED.",
+        "Receipt 35: cargo BIN-297EB957-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-297EB957-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-297EB957-7 has verified color YELLOW.",
+        "Receipt 18: cargo BOX-297EB957 has verified color YELLOW.",
+        "Receipt 20: cargo CRATE-297EB957 was inspected; color unmeasured."
+      ],
+      "record_count": 10,
+      "position": "end",
+      "requested_keys": [
+        "BOX-297EB957",
+        "CRATE-297EB957"
+      ],
+      "expected": {
+        "BOX-297EB957": "YELLOW",
+        "CRATE-297EB957": "UNKNOWN"
+      }
+    },
+    {
+      "id": "validation-pair_missing-1",
+      "split": "validation",
+      "family": "pair_missing",
+      "records": [
+        "Receipt 18: cargo BOX-2FA79FE3 has verified color RED.",
+        "Receipt 20: cargo CRATE-2FA79FE3 was inspected; color unmeasured.",
+        "Receipt 32: cargo BIN-2FA79FE3-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-2FA79FE3-3 has verified color RED.",
+        "Receipt 34: cargo BIN-2FA79FE3-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-2FA79FE3-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-2FA79FE3-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-2FA79FE3-7 has verified color RED.",
+        "Receipt 38: cargo BIN-2FA79FE3-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-2FA79FE3-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-2FA79FE3-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-2FA79FE3-11 has verified color RED.",
+        "Receipt 42: cargo BIN-2FA79FE3-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-2FA79FE3-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-2FA79FE3-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-2FA79FE3-15 has verified color RED.",
+        "Receipt 46: cargo BIN-2FA79FE3-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-2FA79FE3-ARCHIVE has verified color BLUE."
+      ],
+      "record_count": 18,
+      "position": "start",
+      "requested_keys": [
+        "BOX-2FA79FE3",
+        "CRATE-2FA79FE3"
+      ],
+      "expected": {
+        "BOX-2FA79FE3": "RED",
+        "CRATE-2FA79FE3": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-direct-0",
+      "split": "test",
+      "family": "direct",
+      "records": [
+        "Receipt 18: cargo BOX-D8EBA668 has verified color YELLOW.",
+        "Receipt 31: cargo BIN-D8EBA668-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-D8EBA668-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-D8EBA668-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-D8EBA668-4 has verified color RED.",
+        "Receipt 35: cargo BIN-D8EBA668-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-D8EBA668-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-D8EBA668-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-D8EBA668-8 has verified color RED.",
+        "Receipt 99: cargo BOX-D8EBA668-ARCHIVE has verified color RED."
+      ],
+      "record_count": 10,
+      "position": "start",
+      "requested_keys": [
+        "BOX-D8EBA668"
+      ],
+      "expected": {
+        "BOX-D8EBA668": "YELLOW"
+      }
+    },
+    {
+      "id": "test-direct-1",
+      "split": "test",
+      "family": "direct",
+      "records": [
+        "Receipt 30: cargo BIN-98A522A9-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-98A522A9-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-98A522A9-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-98A522A9-3 has verified color RED.",
+        "Receipt 34: cargo BIN-98A522A9-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-98A522A9-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-98A522A9-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-98A522A9-7 has verified color RED.",
+        "Receipt 38: cargo BIN-98A522A9-8 has verified color BLUE.",
+        "Receipt 18: cargo BOX-98A522A9 has verified color RED.",
+        "Receipt 40: cargo BIN-98A522A9-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-98A522A9-11 has verified color RED.",
+        "Receipt 42: cargo BIN-98A522A9-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-98A522A9-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-98A522A9-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-98A522A9-15 has verified color RED.",
+        "Receipt 46: cargo BIN-98A522A9-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-98A522A9-ARCHIVE has verified color BLUE."
+      ],
+      "record_count": 18,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-98A522A9"
+      ],
+      "expected": {
+        "BOX-98A522A9": "RED"
+      }
+    },
+    {
+      "id": "test-revised-0",
+      "split": "test",
+      "family": "revised",
+      "records": [
+        "Receipt 30: cargo BIN-41EC0DD5-0 has verified color RED.",
+        "Receipt 31: cargo BIN-41EC0DD5-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-41EC0DD5-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-41EC0DD5-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-41EC0DD5-4 has verified color RED.",
+        "Receipt 9: cargo BOX-41EC0DD5 has verified color BLUE.",
+        "Receipt 18: cargo BOX-41EC0DD5 has verified color RED.",
+        "Receipt 37: cargo BIN-41EC0DD5-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-41EC0DD5-8 has verified color RED.",
+        "Receipt 99: cargo BOX-41EC0DD5-ARCHIVE has verified color BLUE."
+      ],
+      "record_count": 10,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-41EC0DD5"
+      ],
+      "expected": {
+        "BOX-41EC0DD5": "RED"
+      }
+    },
+    {
+      "id": "test-revised-1",
+      "split": "test",
+      "family": "revised",
+      "records": [
+        "Receipt 30: cargo BIN-1519A5C2-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-1519A5C2-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-1519A5C2-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-1519A5C2-3 has verified color RED.",
+        "Receipt 34: cargo BIN-1519A5C2-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-1519A5C2-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-1519A5C2-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-1519A5C2-7 has verified color RED.",
+        "Receipt 38: cargo BIN-1519A5C2-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-1519A5C2-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-1519A5C2-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-1519A5C2-11 has verified color RED.",
+        "Receipt 42: cargo BIN-1519A5C2-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-1519A5C2-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-1519A5C2-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-1519A5C2-15 has verified color RED.",
+        "Receipt 18: cargo BOX-1519A5C2 has verified color BLUE.",
+        "Receipt 9: cargo BOX-1519A5C2 has verified color GREEN."
+      ],
+      "record_count": 18,
+      "position": "end",
+      "requested_keys": [
+        "BOX-1519A5C2"
+      ],
+      "expected": {
+        "BOX-1519A5C2": "BLUE"
+      }
+    },
+    {
+      "id": "test-negated-0",
+      "split": "test",
+      "family": "negated",
+      "records": [
+        "Receipt 30: cargo BIN-91AEE34F-0 has verified color RED.",
+        "Receipt 31: cargo BIN-91AEE34F-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-91AEE34F-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-91AEE34F-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-91AEE34F-4 has verified color RED.",
+        "Receipt 35: cargo BIN-91AEE34F-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-91AEE34F-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-91AEE34F-7 has verified color YELLOW.",
+        "Receipt 11: cargo BOX-91AEE34F is not GREEN.",
+        "Receipt 18: cargo BOX-91AEE34F has verified color BLUE."
+      ],
+      "record_count": 10,
+      "position": "end",
+      "requested_keys": [
+        "BOX-91AEE34F"
+      ],
+      "expected": {
+        "BOX-91AEE34F": "BLUE"
+      }
+    },
+    {
+      "id": "test-negated-1",
+      "split": "test",
+      "family": "negated",
+      "records": [
+        "Receipt 11: cargo BOX-15648278 is not YELLOW.",
+        "Receipt 18: cargo BOX-15648278 has verified color GREEN.",
+        "Receipt 32: cargo BIN-15648278-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-15648278-3 has verified color RED.",
+        "Receipt 34: cargo BIN-15648278-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-15648278-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-15648278-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-15648278-7 has verified color RED.",
+        "Receipt 38: cargo BIN-15648278-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-15648278-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-15648278-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-15648278-11 has verified color RED.",
+        "Receipt 42: cargo BIN-15648278-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-15648278-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-15648278-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-15648278-15 has verified color RED.",
+        "Receipt 46: cargo BIN-15648278-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-15648278-ARCHIVE has verified color YELLOW."
+      ],
+      "record_count": 18,
+      "position": "start",
+      "requested_keys": [
+        "BOX-15648278"
+      ],
+      "expected": {
+        "BOX-15648278": "GREEN"
+      }
+    },
+    {
+      "id": "test-missing-0",
+      "split": "test",
+      "family": "missing",
+      "records": [
+        "Receipt 18: cargo BOX-55BE1985 was inspected; color unmeasured.",
+        "Receipt 31: cargo BIN-55BE1985-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-55BE1985-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-55BE1985-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-55BE1985-4 has verified color RED.",
+        "Receipt 35: cargo BIN-55BE1985-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-55BE1985-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-55BE1985-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-55BE1985-8 has verified color RED.",
+        "Receipt 99: cargo BOX-55BE1985-ARCHIVE has verified color YELLOW."
+      ],
+      "record_count": 10,
+      "position": "start",
+      "requested_keys": [
+        "BOX-55BE1985"
+      ],
+      "expected": {
+        "BOX-55BE1985": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-missing-1",
+      "split": "test",
+      "family": "missing",
+      "records": [
+        "Receipt 30: cargo BIN-37E4910A-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-37E4910A-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-37E4910A-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-37E4910A-3 has verified color RED.",
+        "Receipt 34: cargo BIN-37E4910A-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-37E4910A-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-37E4910A-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-37E4910A-7 has verified color RED.",
+        "Receipt 38: cargo BIN-37E4910A-8 has verified color BLUE.",
+        "Receipt 18: cargo BOX-37E4910A was inspected; color unmeasured.",
+        "Receipt 40: cargo BIN-37E4910A-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-37E4910A-11 has verified color RED.",
+        "Receipt 42: cargo BIN-37E4910A-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-37E4910A-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-37E4910A-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-37E4910A-15 has verified color RED.",
+        "Receipt 46: cargo BIN-37E4910A-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-37E4910A-ARCHIVE has verified color RED."
+      ],
+      "record_count": 18,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-37E4910A"
+      ],
+      "expected": {
+        "BOX-37E4910A": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-pair-0",
+      "split": "test",
+      "family": "pair",
+      "records": [
+        "Receipt 30: cargo BIN-4BD8084D-0 has verified color RED.",
+        "Receipt 31: cargo BIN-4BD8084D-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-4BD8084D-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-4BD8084D-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-4BD8084D-4 has verified color RED.",
+        "Receipt 18: cargo BOX-4BD8084D has verified color YELLOW.",
+        "Receipt 20: cargo CRATE-4BD8084D has verified color RED.",
+        "Receipt 37: cargo BIN-4BD8084D-7 has verified color YELLOW.",
+        "Receipt 38: cargo BIN-4BD8084D-8 has verified color RED.",
+        "Receipt 99: cargo BOX-4BD8084D-ARCHIVE has verified color RED."
+      ],
+      "record_count": 10,
+      "position": "middle",
+      "requested_keys": [
+        "BOX-4BD8084D",
+        "CRATE-4BD8084D"
+      ],
+      "expected": {
+        "BOX-4BD8084D": "YELLOW",
+        "CRATE-4BD8084D": "RED"
+      }
+    },
+    {
+      "id": "test-pair-1",
+      "split": "test",
+      "family": "pair",
+      "records": [
+        "Receipt 30: cargo BIN-EDA6B2AE-0 has verified color BLUE.",
+        "Receipt 31: cargo BIN-EDA6B2AE-1 has verified color GREEN.",
+        "Receipt 32: cargo BIN-EDA6B2AE-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-EDA6B2AE-3 has verified color RED.",
+        "Receipt 34: cargo BIN-EDA6B2AE-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-EDA6B2AE-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-EDA6B2AE-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-EDA6B2AE-7 has verified color RED.",
+        "Receipt 38: cargo BIN-EDA6B2AE-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-EDA6B2AE-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-EDA6B2AE-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-EDA6B2AE-11 has verified color RED.",
+        "Receipt 42: cargo BIN-EDA6B2AE-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-EDA6B2AE-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-EDA6B2AE-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-EDA6B2AE-15 has verified color RED.",
+        "Receipt 18: cargo BOX-EDA6B2AE has verified color RED.",
+        "Receipt 20: cargo CRATE-EDA6B2AE has verified color BLUE."
+      ],
+      "record_count": 18,
+      "position": "end",
+      "requested_keys": [
+        "BOX-EDA6B2AE",
+        "CRATE-EDA6B2AE"
+      ],
+      "expected": {
+        "BOX-EDA6B2AE": "RED",
+        "CRATE-EDA6B2AE": "BLUE"
+      }
+    },
+    {
+      "id": "test-pair_missing-0",
+      "split": "test",
+      "family": "pair_missing",
+      "records": [
+        "Receipt 30: cargo BIN-A7F42381-0 has verified color RED.",
+        "Receipt 31: cargo BIN-A7F42381-1 has verified color BLUE.",
+        "Receipt 32: cargo BIN-A7F42381-2 has verified color GREEN.",
+        "Receipt 33: cargo BIN-A7F42381-3 has verified color YELLOW.",
+        "Receipt 34: cargo BIN-A7F42381-4 has verified color RED.",
+        "Receipt 35: cargo BIN-A7F42381-5 has verified color BLUE.",
+        "Receipt 36: cargo BIN-A7F42381-6 has verified color GREEN.",
+        "Receipt 37: cargo BIN-A7F42381-7 has verified color YELLOW.",
+        "Receipt 18: cargo BOX-A7F42381 has verified color RED.",
+        "Receipt 20: cargo CRATE-A7F42381 was inspected; color unmeasured."
+      ],
+      "record_count": 10,
+      "position": "end",
+      "requested_keys": [
+        "BOX-A7F42381",
+        "CRATE-A7F42381"
+      ],
+      "expected": {
+        "BOX-A7F42381": "RED",
+        "CRATE-A7F42381": "UNKNOWN"
+      }
+    },
+    {
+      "id": "test-pair_missing-1",
+      "split": "test",
+      "family": "pair_missing",
+      "records": [
+        "Receipt 18: cargo BOX-267EE056 has verified color BLUE.",
+        "Receipt 20: cargo CRATE-267EE056 was inspected; color unmeasured.",
+        "Receipt 32: cargo BIN-267EE056-2 has verified color YELLOW.",
+        "Receipt 33: cargo BIN-267EE056-3 has verified color RED.",
+        "Receipt 34: cargo BIN-267EE056-4 has verified color BLUE.",
+        "Receipt 35: cargo BIN-267EE056-5 has verified color GREEN.",
+        "Receipt 36: cargo BIN-267EE056-6 has verified color YELLOW.",
+        "Receipt 37: cargo BIN-267EE056-7 has verified color RED.",
+        "Receipt 38: cargo BIN-267EE056-8 has verified color BLUE.",
+        "Receipt 39: cargo BIN-267EE056-9 has verified color GREEN.",
+        "Receipt 40: cargo BIN-267EE056-10 has verified color YELLOW.",
+        "Receipt 41: cargo BIN-267EE056-11 has verified color RED.",
+        "Receipt 42: cargo BIN-267EE056-12 has verified color BLUE.",
+        "Receipt 43: cargo BIN-267EE056-13 has verified color GREEN.",
+        "Receipt 44: cargo BIN-267EE056-14 has verified color YELLOW.",
+        "Receipt 45: cargo BIN-267EE056-15 has verified color RED.",
+        "Receipt 46: cargo BIN-267EE056-16 has verified color BLUE.",
+        "Receipt 99: cargo BOX-267EE056-ARCHIVE has verified color GREEN."
+      ],
+      "record_count": 18,
+      "position": "start",
+      "requested_keys": [
+        "BOX-267EE056",
+        "CRATE-267EE056"
+      ],
+      "expected": {
+        "BOX-267EE056": "BLUE",
+        "CRATE-267EE056": "UNKNOWN"
+      }
+    }
+  ],
+  "protocol_sha256": "8b54abb96cab515ed63fc8629d5e29b652d313da498d4b3657e9634d62f9cd16",
+  "dataset_sha256": "5ee72777d640df304c6d03e9380e16e432b804769b5b51849405c8832e59cb8f",
+  "source_sha256": {
+    "labs/evaluation_probes/v3_encoding/protocol.py": "f98568398b86138523206dfe27e5f156dba87b27691fc77a763d264366f092f8",
+    "labs/evaluation_probes/v3_encoding/scoring.py": "c121d0764c34be9d7145bad6b628d3cb6c4372bf7f46f294e688c749e5ea99d2",
+    "labs/evaluation_probes/v3_encoding/run.py": "1d7acf65162d1f6048e5f4674acad8fae630de7263928d42be70bf343b92d52f",
+    "labs/evaluation_probes/v3_encoding/test_encoding.py": "4cd152293c0ed0822137210e51e4b926437e08d89500193783a771cda9818f80",
+    "labs/pretrained_adaptation/engine.py": "5ca225bca539044a22cbd2c134071aee9f74699671f163134097cd6f9a43a739",
+    "labs/pretrained_adaptation/download.py": "58aa0143e6848b4525a5c05298fc1bdd58990634611c95cc426610aa7c7b7a48"
+  },
+  "batch_single_alignment": {
+    "validation_field": "validation-direct-0:first requested object",
+    "scheme": "original",
+    "single_forwards": 5,
+    "absolute_logprob_tolerance": 0.001
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "schema": "p03-process-recovery/v1",
+  "passed": true,
+  "exits": [
+    {
+      "case": "full",
+      "flags": [],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "case": "client-crash",
+      "flags": [
+        "--crash-after-receipt"
+      ],
+      "exit": 75,
+      "expected": 75
+    },
+    {
+      "case": "storage-replaced",
+      "flags": [
+        "--resume"
+      ],
+      "exit": 1,
+      "expected": 1
+    },
+    {
+      "case": "client-crash",
+      "flags": [
+        "--resume"
+      ],
+      "exit": 0,
+      "expected": 0
+    },
+    {
+      "case": "lost-receipt",
+      "flags": [
+        "--drop-receipt"
+      ],
+      "exit": 1,
+      "expected": 1
+    },
+    {
+      "case": "lost-receipt",
+      "flags": [
+        "--resume"
+      ],
+      "exit": 0,
+      "expected": 0
+    }
+  ],
+  "comparison": {
+    "client-crash": {
+      "result": true,
+      "grade": true,
+      "ledger": true,
+      "responses": true,
+      "calls": true,
+      "points": true
+    },
+    "lost-receipt": {
+      "result": true,
+      "grade": true,
+      "ledger": true,
+      "responses": true,
+      "calls": true,
+      "points": true
+    }
+  },
+  "unknown_after_commit_loss": true,
+  "new_empty_ledger_rejected": true,
+  "ledger_rows_after_recovery": 3,
+  "scope": "recorded model decisions replayed without inference; fresh service process on every request; client exit75 and service post-commit exit76; original ledger required; no power-loss guarantee"
+}

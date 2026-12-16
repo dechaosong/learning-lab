@@ -1,0 +1,416 @@
+{
+  "schema": "agent-foundations-report/v1",
+  "external_model_calls": 0,
+  "unit": "G.04",
+  "controller": "fixed or visible-observation rules; no LLM",
+  "frozen_tasks": [
+    "normal",
+    "stockout",
+    "timeout",
+    "no_feasible"
+  ],
+  "rows": [
+    {
+      "scenario": "normal",
+      "mode": "fixed",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": {
+        "book_id": "A",
+        "quantity": 1,
+        "total_fen": 3800
+      },
+      "stop": "candidate_completed",
+      "task_pass": true,
+      "tool_calls": 2,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "normal",
+      "mode": "rule",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": {
+        "book_id": "A",
+        "quantity": 1,
+        "total_fen": 3800
+      },
+      "stop": "candidate_completed",
+      "task_pass": true,
+      "tool_calls": 2,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "stockout",
+      "mode": "fixed",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": null,
+      "stop": "fixed_chain_ended",
+      "task_pass": false,
+      "tool_calls": 2,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "stockout",
+      "mode": "rule",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": {
+        "book_id": "B",
+        "quantity": 1,
+        "total_fen": 3300
+      },
+      "stop": "candidate_completed",
+      "task_pass": true,
+      "tool_calls": 3,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 3,
+          "tool": "quote",
+          "args": {
+            "book_id": "B",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "timeout",
+      "mode": "fixed",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": null,
+      "stop": "fixed_chain_ended",
+      "task_pass": false,
+      "tool_calls": 2,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "timeout",
+      "mode": "rule",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": {
+        "book_id": "A",
+        "quantity": 1,
+        "total_fen": 3800
+      },
+      "stop": "candidate_completed",
+      "task_pass": true,
+      "tool_calls": 3,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 3,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "no_feasible",
+      "mode": "fixed",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": null,
+      "stop": "fixed_chain_ended",
+      "task_pass": false,
+      "tool_calls": 2,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "no_feasible",
+      "mode": "rule",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": null,
+      "stop": "no_feasible_answer",
+      "task_pass": false,
+      "tool_calls": 3,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 3,
+          "tool": "quote",
+          "args": {
+            "book_id": "B",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    }
+  ],
+  "summary": {
+    "fixed": {
+      "n": 4,
+      "delivered": 1,
+      "tools": 8
+    },
+    "rule": {
+      "n": 4,
+      "delivered": 3,
+      "tools": 11
+    }
+  },
+  "separate_transfer": [
+    {
+      "scenario": "normal",
+      "mode": "rule",
+      "budget_fen": 3500,
+      "tool_budget": 6,
+      "answer": {
+        "book_id": "B",
+        "quantity": 1,
+        "total_fen": 3300
+      },
+      "stop": "candidate_completed",
+      "task_pass": true,
+      "tool_calls": 3,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 3,
+          "tool": "quote",
+          "args": {
+            "book_id": "B",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "normal",
+      "mode": "rule",
+      "budget_fen": 4000,
+      "tool_budget": 1,
+      "answer": null,
+      "stop": "tool_budget_exhausted",
+      "task_pass": false,
+      "tool_calls": 1,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    },
+    {
+      "scenario": "repeat_timeout",
+      "mode": "repeat",
+      "budget_fen": 4000,
+      "tool_budget": 6,
+      "answer": null,
+      "stop": "repeated_no_progress",
+      "task_pass": false,
+      "tool_calls": 3,
+      "ledger": [
+        {
+          "sequence": 1,
+          "tool": "search_books",
+          "args": {
+            "topic": "math"
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 2,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        },
+        {
+          "sequence": 3,
+          "tool": "quote",
+          "args": {
+            "book_id": "A",
+            "quantity": 1
+          },
+          "effect": "read"
+        }
+      ],
+      "business_writes": 0
+    }
+  ],
+  "model_tokens": null,
+  "hidden_reasoning_evaluated": false
+}

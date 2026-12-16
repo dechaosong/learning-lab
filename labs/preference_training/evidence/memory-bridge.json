@@ -1,0 +1,80 @@
+{
+  "schema": "e14-memory-bridge/v1",
+  "source": "labs/training_systems/evidence/profile/report.json",
+  "source_sha256": "8ee283a3e0f7a0f8245e4886121920d51e3c789c82e397c21898c7c7766501bb",
+  "workload": {
+    "model": "E15 Decoder 69248 params",
+    "batch": 4,
+    "tokens_per_input": 10,
+    "dtype": "float32",
+    "threads": 1,
+    "dropout": 0,
+    "warmup_steps": 1,
+    "profiled_steps_per_mode": 1
+  },
+  "parameter_terms": {
+    "token_embedding": 832,
+    "position_embedding": 1024,
+    "attention_qkv_out": 32768,
+    "feedforward": 33152,
+    "block_norms": 512,
+    "final_norm": 128,
+    "untied_output_head": 832
+  },
+  "parameters": 69248,
+  "parameter_tensors": 25,
+  "stages": [
+    {
+      "stage": "initial_before_first_update",
+      "predicted_persistent_bytes": 276992,
+      "actual_storage_bytes": 276992,
+      "weight_bytes": 276992,
+      "gradient_bytes": 0,
+      "adam_bytes_including_steps": 0,
+      "matches": true
+    },
+    {
+      "stage": "ready_after_warmup_zero_grad",
+      "predicted_persistent_bytes": 831076,
+      "actual_storage_bytes": 831076,
+      "weight_bytes": 276992,
+      "gradient_bytes": 0,
+      "adam_bytes_including_steps": 554084,
+      "matches": true
+    },
+    {
+      "stage": "after_backward",
+      "predicted_persistent_bytes": 1108068,
+      "actual_storage_bytes": 1108068,
+      "weight_bytes": 276992,
+      "gradient_bytes": 276992,
+      "adam_bytes_including_steps": 554084,
+      "matches": true
+    },
+    {
+      "stage": "after_update",
+      "predicted_persistent_bytes": 1108068,
+      "actual_storage_bytes": 1108068,
+      "weight_bytes": 276992,
+      "gradient_bytes": 276992,
+      "adam_bytes_including_steps": 554084,
+      "matches": true
+    }
+  ],
+  "baseline_profiler_tracked_cpu_peak": 1239508,
+  "checkpoint_profiler_tracked_cpu_peak": 1239508,
+  "baseline_lifetime_rss": 303824896,
+  "cuda": {
+    "measured": false,
+    "allocated": null,
+    "reserved": null,
+    "peak_allocated": null
+  },
+  "gradient_and_update_check": {
+    "gradient_max_abs": 0.0,
+    "next_parameter_max_abs": 0.0,
+    "tolerance": 1e-06,
+    "caveat": "One profiled step per branch. Operator counts and peak trace are evidence for this workload; elapsed differences are noisy, not a speedup claim."
+  },
+  "scope": "Read-only reconciliation of existing I06 evidence; no new profile or hardware measurement. Persistent storage sums are not activation peaks or RSS."
+}

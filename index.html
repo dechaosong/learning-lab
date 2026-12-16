@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#edf2f8">
+<meta name="description" content="从机器学习到 LLM4Rec 与 Agent，用概念讲解、可视化实验、逐步推导和手算练习学懂模型。">
+<title>学习实验室 · 交互式机器学习教程</title>
+<style>
+:root{--paper:#f6f8fc;--sidebar:#edf2f8;--surface:#fff;--ink:#23364b;--muted:#65788c;--line:#dae3ed;--blue:#3866d9;--blue-soft:#edf2ff;--teal:#188778;--teal-soft:#eaf6f2;--orange:#b96532;--body:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--display:"Iowan Old Style","Songti SC","STSong",serif;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--paper);font:14px/1.7 var(--body);color:var(--ink)}a{color:var(--blue);text-decoration:none}button,input{font:inherit}button{cursor:pointer;color:inherit}button,a,input,summary{touch-action:manipulation}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #90adef;outline-offset:4px}button:disabled{cursor:default}svg{display:block}button{transition:background .15s,border-color .15s}::selection{background:#dbe7ff}.site-shell{display:grid;grid-template-columns:224px minmax(0,1fr);width:100%;min-height:100vh}.site-nav{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain;padding:30px 23px 24px;background:var(--sidebar);border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}.brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:14px;font-weight:650;letter-spacing:.03em}.brandmark{width:33px;height:33px;border-radius:9px;background:var(--blue);color:white;display:grid;place-items:center;font:26px/1 var(--display)}.nav-kicker{font:10px var(--mono);letter-spacing:.08em;color:#8394aa;margin:41px 0 12px}.site-nav nav{display:grid;gap:5px}.site-nav nav a{color:var(--muted);display:flex;align-items:center;gap:12px;padding:10px 11px;font-size:12px;border-radius:7px}.site-nav nav a.active{background:#fff;color:var(--blue)}.site-nav nav a:hover{color:var(--blue);background:#f8faff}.nav-symbol{font:12px var(--mono);width:16px;color:#90a2ba}.site-nav nav a.active .nav-symbol{color:var(--blue)}.nav-label{font-size:10px;color:#8394aa;margin:30px 11px 9px}.quick-chapters{display:grid;gap:7px}.quick-chapters a{font-size:11px;color:var(--muted);line-height:1.8;padding:6px 11px}.quick-chapters a:hover{color:var(--blue)}.quick-chapters a span{display:block;font:9px var(--mono);color:#8c9db2}.nav-bottom{margin-top:auto;padding:32px 10px 0;color:var(--muted);font-size:11px;line-height:1.9}.available-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--teal);margin-right:6px}.home-main{min-width:0;width:100%;max-width:1728px;padding:0 clamp(28px,3.5vw,64px) 35px}.topbar{height:65px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:11px;color:var(--muted)}.topbar .edition{font:10px var(--mono);letter-spacing:.09em;color:#8b9bb0}.home-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(340px,.95fr);align-items:center;gap:38px;padding:45px 0 38px;scroll-margin-top:25px}.eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--blue);margin:0 0 17px}.home-hero h1{font:600 clamp(32px,3vw,49px)/1.5 var(--display);letter-spacing:.01em;margin:0 0 20px}.hero-description{color:var(--muted);font-size:15px;line-height:1.95;max-width:570px;margin:0 0 25px}.hero-description strong{font-weight:600;color:#4b6483}.hero-actions{display:flex;align-items:center;gap:11px;flex-wrap:wrap}.button{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:40px;padding:10px 16px;border:1px solid #cfdbea;border-radius:7px;background:white;font-size:12px;color:var(--ink);line-height:1.4}.button:hover{border-color:#a4b8dc;background:#f5f8ff}.button.primary{color:white;background:var(--blue);border-color:var(--blue)}.button.primary:hover{background:#2e59c3}.hero-note{margin:17px 0 0;color:#8191a5;font-size:11px}.learning-map{padding:18px 18px 12px;border:1px solid var(--line);border-radius:13px;background:#fff;position:relative}.map-title{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 4px 6px}.map-title b{font-weight:600;color:#506783}.map-title span{font:9px var(--mono);color:#8a9db4;letter-spacing:.06em}.learning-map svg{width:100%;height:auto}.map-node rect{fill:#f8faff;stroke:#d4e0ee;transition:fill .15s,stroke .15s}.map-node text{fill:#3c5371;font:12px var(--body)}.map-node .code{fill:#8b9db4;font:10px var(--mono)}.map-node:hover rect,.map-node:focus-visible rect{fill:var(--blue-soft);stroke:var(--blue)}.map-node.accent rect{fill:var(--teal-soft);stroke:#c7e2db}.map-node.accent text{fill:#28796b}.map-note{border-top:1px dashed var(--line);padding:12px 4px 0;font-size:11px;display:flex;gap:15px;align-items:center;justify-content:space-between}.map-note span{color:#8595a8}.home-section{padding:34px 0 39px;border-top:1px solid var(--line);scroll-margin-top:24px}.section-head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:21px}.section-head h2{font:600 25px/1.5 var(--display);margin:0 0 6px}.section-head p{margin:0;color:var(--muted);font-size:12px;line-height:1.9}.section-mark{font:10px var(--mono);letter-spacing:.05em;color:#8e9db0;white-space:nowrap;padding-bottom:6px}.featured-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.featured-card{display:flex;flex-direction:column;min-width:0;background:#fff;border:1px solid var(--line);border-radius:11px;overflow:hidden;color:var(--ink);transition:box-shadow .15s,border-color .15s}.featured-card:hover{border-color:#a7bde5;box-shadow:0 5px 17px #23364b07}.featured-visual{height:115px;background:#f0f5fd;display:flex;align-items:center;justify-content:space-between;padding:16px 23px;border-bottom:1px solid #e2e9f3;gap:15px}.featured-card:nth-child(2) .featured-visual{background:#f0f7f6}.featured-visual .formula{font:27px var(--display);color:#617fae}.featured-visual .formula small{display:block;font:10px var(--body);color:#8b9cb1;margin-top:6px}.featured-visual svg{width:190px;height:83px;flex-shrink:0}.featured-content{padding:20px 23px 17px;display:flex;flex-direction:column;flex:1}.feature-meta{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--muted);gap:12px}.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:4px;white-space:nowrap;font-size:10px;font-weight:400;background:#edf1f6;color:#8291a4}.badge.ready{color:#267e6d;background:var(--teal-soft)}.featured-content h3{font:600 22px/1.65 var(--display);margin:13px 0 9px}.featured-content p{font-size:12px;color:var(--muted);line-height:1.95;margin:0 0 17px}.feature-footer{margin-top:auto;border-top:1px solid #e6ecf4;padding-top:13px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--blue)}.feature-footer span:first-child{font-size:10px;color:#8a9bb0}.catalog-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:17px 0 20px}.search-field{display:flex;align-items:center;gap:10px;flex:1;min-width:220px;background:#fff;border:1px solid #d3deec;border-radius:7px;padding:9px 13px}.search-icon{color:#8b9db3;font:19px var(--mono)}.search-field input{border:0;outline:0!important;min-width:0;width:100%;background:transparent;color:var(--ink);font-size:12px;line-height:1.7}.search-field:focus-within{outline:3px solid #c1d2f2;outline-offset:2px}.clear-search{border:0;background:transparent;padding:0 4px;color:var(--muted);font-size:17px;line-height:1}.status-filter{border:1px solid var(--line);border-radius:7px;padding:3px;display:flex;gap:3px;background:#eef2f8}.status-filter button{font-size:11px;border:0;background:transparent;color:var(--muted);border-radius:4px;padding:7px 12px;white-space:nowrap}.status-filter button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #23364b09}.catalog-controls{display:flex;align-items:center;gap:15px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-bottom:14px}.catalog-controls .result-count{margin-right:auto}.text-button{font-size:11px;border:0;background:transparent;color:#607b9e;padding:3px}.text-button:hover{color:var(--blue)}.catalog-list{display:grid;gap:14px}.module{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;scroll-margin-top:25px}.module-summary{display:flex;align-items:center;gap:15px;list-style:none;padding:19px 22px;cursor:pointer}.module-summary::-webkit-details-marker{display:none}.module-number{display:grid;place-items:center;flex-shrink:0;width:35px;height:35px;border-radius:7px;background:#eff4fc;color:#6685b5;font:18px var(--display)}.module-title{flex:1;min-width:0}.module-title h3{font-size:15px;font-weight:600;margin:0}.module-title p{font-size:11px;line-height:1.7;color:var(--muted);margin:4px 0 0}.module-count{font:10px var(--mono);color:#8c9db3;white-space:nowrap}.chevron{font-size:13px;color:#94a5b9;transition:transform .15s}.module[open] .chevron{transform:rotate(90deg)}.module-body{padding:0 22px 16px}.module-description{border-top:1px solid var(--line);padding:14px 0 15px;display:flex;gap:22px;flex-wrap:wrap;font-size:11px;line-height:1.9;color:var(--muted)}.module-description strong{font-weight:500;color:#4f698a}.chapter-row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px 4px;border-top:1px solid #ebeff5;border-radius:3px;color:var(--ink);line-height:1.7}.chapter-row.available{padding-left:11px;margin-left:-7px;padding-right:10px;margin-right:-6px;background:#f7faff}.chapter-row.available:hover{background:#edf3ff}.chapter-code{font:10px var(--mono);color:#8c9db3;align-self:start;padding-top:3px}.chapter-info{min-width:0}.chapter-title{display:block;font-size:13px;color:#415a78;font-weight:500}.available .chapter-title{color:var(--blue)}.chapter-description{display:block;font-size:11px;color:#8493a6;margin-top:4px}.chapter-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--blue)}.catalog-empty{padding:32px 25px;border:1px dashed #bdcce0;border-radius:9px;text-align:center;color:var(--muted);font-size:13px;line-height:2}.catalog-empty p{margin:0 0 12px}.catalog-note{font-size:11px;line-height:1.9;color:#8393a7;margin:16px 0 0}.toolbox-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.toolbox-card{padding:17px 18px;background:#fff;border:1px solid var(--line);border-radius:9px}.toolbox-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.toolbox-symbol{font:24px var(--display);color:#7c96bb}.toolbox-card h3{font-size:13px;font-weight:600;margin:0 0 8px}.toolbox-card p{font-size:11px;color:var(--muted);line-height:1.9;margin:0 0 10px}.toolbox-card .used-by{font-size:10px;color:#8a9cb2;border-top:1px solid #edf0f6;padding-top:9px}.project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.project-card{padding:21px;background:white;border:1px solid var(--line);border-radius:10px}.project-meta{display:flex;justify-content:space-between;align-items:center;font:10px var(--mono);color:#8b9cb0}.project-card h3{font:600 19px/1.6 var(--display);margin:16px 0 10px}.project-card p{font-size:12px;color:var(--muted);line-height:1.95;margin:0 0 14px}.project-goal{font-size:11px;color:#587696;border-top:1px solid var(--line);padding-top:12px;line-height:1.9}.method-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:10px;background:white;overflow:hidden}.method-step{padding:20px}.method-step+.method-step{border-left:1px solid var(--line)}.method-step .step-no{font:11px var(--mono);color:#91a5c3;display:block;margin-bottom:10px}.method-step h3{font-size:13px;margin:0 0 7px}.method-step p{font-size:11px;line-height:1.95;color:var(--muted);margin:0}.learning-levels{padding:20px 0 0;font-size:12px;line-height:1.95;color:var(--muted);max-width:850px}.learning-levels strong{color:#4e6888;font-weight:600}.site-footer{border-top:1px solid var(--line);padding:23px 0 0;display:flex;gap:20px;align-items:center;justify-content:space-between;font-size:10px;color:#8c9bb0}.site-footer a{color:#7289aa}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}[hidden]{display:none!important}.skip-link{position:fixed;top:8px;left:8px;z-index:100;padding:9px 15px;background:white;border:1px solid var(--blue);border-radius:5px;transform:translateY(-160%)}.skip-link:focus{transform:none}
+@media(min-width:1600px){.site-shell{grid-template-columns:240px minmax(0,1fr)}.site-nav{padding-left:27px;padding-right:27px}.home-hero{gap:70px;padding-top:55px;padding-bottom:45px}.home-hero h1{font-size:48px}.hero-description{font-size:16px}.learning-map{max-width:510px;justify-self:end;width:100%}.featured-visual{height:132px}.featured-visual svg{width:220px}.featured-content{padding:24px 28px 20px}.featured-content h3{font-size:25px}.featured-content p{font-size:13px}.section-head h2{font-size:29px}.toolbox-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.chapter-row{padding-top:15px;padding-bottom:15px}.chapter-title{font-size:14px}.chapter-description{font-size:12px}}
+@media(max-width:1100px){.site-shell{grid-template-columns:190px minmax(0,1fr)}.site-nav{padding:27px 15px}.home-main{padding-left:27px;padding-right:27px}.home-hero{gap:24px;grid-template-columns:1fr 1fr}.home-hero h1{font-size:32px}.hero-description{font-size:13px}.learning-map{padding:12px}.map-note{font-size:9px;gap:6px}.map-title{font-size:10px}.map-title span{display:none}.featured-visual svg{width:135px}.featured-visual .formula{font-size:22px}.featured-visual{padding-left:18px;padding-right:18px}.featured-content{padding:17px}.featured-content h3{font-size:20px}.toolbox-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.project-grid{grid-template-columns:1fr}.project-card{display:grid;grid-template-columns:1fr 1.4fr;gap:0 20px}.project-meta{grid-column:1/-1}.project-card h3{grid-column:1;grid-row:2}.project-card p{grid-column:2;grid-row:2;margin-top:16px}.project-goal{grid-column:1/-1}}
+@media(max-width:800px){html{scroll-padding-top:75px}.site-shell{display:block}.site-nav{height:auto;position:sticky;top:0;z-index:20;display:block;padding:0;overflow:visible;background:#edf2f8f5;border:0;border-bottom:1px solid #d7e1ee;backdrop-filter:blur(12px)}.site-nav>.brand,.nav-kicker,.nav-label,.quick-chapters,.nav-bottom{display:none}.site-nav nav{display:flex;overflow:auto;gap:3px;padding:9px 10px}.site-nav nav a{white-space:nowrap;gap:5px;padding:8px 10px;font-size:11px}.nav-symbol{display:none}.home-main{padding:0 22px 26px}.topbar{height:50px;font-size:10px}.home-hero{padding:30px 0;grid-template-columns:minmax(0,1fr) minmax(270px,.9fr);gap:23px}.home-hero h1{font-size:29px}.hero-actions .button{font-size:11px;padding:10px 12px}.hero-note{font-size:10px}.section-head h2{font-size:23px}.home-section{padding:29px 0;scroll-margin-top:75px}.module{scroll-margin-top:75px}.module-summary{padding:16px}.module-body{padding:0 16px 12px}.method-step{padding:15px}.method-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.method-step:nth-child(3){border-left:0;border-top:1px solid var(--line)}.method-step:nth-child(4){border-top:1px solid var(--line)}.section-mark{display:none}}
+@media(max-width:600px){.home-hero{grid-template-columns:1fr;gap:25px}.home-hero h1{font-size:34px;line-height:1.45;margin-bottom:15px}.home-hero .eyebrow{margin-bottom:12px}.hero-description{font-size:14px;max-width:440px}.learning-map{padding:16px;max-width:440px;justify-self:center;width:100%}.map-title{font-size:11px}.map-title span{display:block}.map-note{font-size:10px}.featured-grid{grid-template-columns:1fr}.featured-visual{height:100px}.featured-visual svg{width:160px}.featured-content h3{font-size:22px}.catalog-tools{gap:10px}.search-field{flex-basis:100%}.status-filter{width:100%}.status-filter button{flex:1}.module-summary{gap:10px;padding:16px 13px}.module-number{width:29px;height:29px;font-size:16px}.module-title h3{font-size:13px}.module-title p{font-size:10px}.module-count{font-size:9px}.module-body{padding:0 13px 12px}.module-description{display:block;font-size:10px}.module-description span{display:block;margin:3px 0}.chapter-row{grid-template-columns:33px minmax(0,1fr) auto;gap:7px}.chapter-code{font-size:9px}.chapter-title{font-size:12px}.chapter-description{font-size:10px}.chapter-status{gap:3px}.chapter-status .badge{padding:2px 5px;font-size:9px}.toolbox-grid{grid-template-columns:1fr 1fr;gap:10px}.toolbox-card{padding:14px}.toolbox-card h3{font-size:12px}.toolbox-card p{font-size:10px}.toolbox-card .used-by{font-size:9px}.project-card{display:block}.project-card p{margin-top:0}.section-head{align-items:flex-start}.site-footer{display:block}.site-footer>span{display:block;margin:6px 0}.catalog-note{font-size:10px}}
+@media(max-width:360px){.home-main{padding-left:15px;padding-right:15px}.home-hero h1{font-size:30px}.topbar .edition{display:none}.toolbox-grid{grid-template-columns:1fr}.module-count{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.llm-start:empty{display:none}.llm-start{background:#edf3ff;border:1px solid #cbdaf2;border-radius:11px;padding:24px 26px;margin-bottom:20px}.llm-start-head{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:17px}.llm-start h3{font:600 24px/1.5 var(--display);margin:0 0 7px}.llm-start p{font-size:12px;color:var(--muted);margin:0}.llm-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}.llm-stages a{background:#fff;border:1px solid #d5e0f1;border-radius:7px;padding:13px 12px;font-size:12px;display:flex;flex-direction:column;gap:7px;min-width:0}.llm-stages a span{font:10px var(--mono);color:#91a2b9}.llm-stages a small{font-size:10px;color:var(--muted)}.llm-stages a:hover{border-color:#84a5df;background:#f8faff}.llm-route-note{font-size:11px;color:#6a7f9b;margin-top:15px}.guide-strip{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:18px}.guide-strip div{border:1px dashed var(--line);border-radius:8px;padding:13px 17px;font-size:12px;color:var(--muted)}.guide-strip b{display:block;color:#516d8c;margin-bottom:5px}.chapter-read{color:var(--teal);font-size:10px;margin-left:7px}@media(max-width:1100px){.llm-stages{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:600px){.llm-start{padding:18px}.llm-start-head{align-items:flex-start;flex-direction:column}.llm-stages{grid-template-columns:1fr 1fr}.llm-start h3{font-size:22px}.guide-strip{grid-template-columns:1fr}}
+.agent-start{background:#f0f7f6;border-color:#c7e2db}.agent-start .llm-stages,.rec-start .llm-stages,.systems-start .llm-stages{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:600px){.agent-start .llm-stages,.systems-start .llm-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.rec-start .llm-stages{grid-template-columns:1fr}}
+.systems-start{background:#f3f4fc;border-color:#cfd6ef}
+.route-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.route-tab{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:9px 14px;font-size:12px;font-weight:550;line-height:1.4;display:inline-flex;align-items:center;gap:8px}
+.route-tab:hover{border-color:#9db7e6;color:var(--blue);background:#f7faff}
+.route-tab[aria-selected=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.route-tab small{font:10px var(--mono);opacity:.8}
+.route-panel-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.llm-advanced-strip{margin-top:16px;background:#fff;border:1px solid #d5e0f1;border-radius:8px;padding:12px 14px}
+.llm-advanced-strip>summary{font-size:13px;font-weight:600;color:#2c4a76;cursor:pointer}
+.advanced-stages{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:12px}
+.advanced-stages a{background:#f8fbff;border:1px solid #d5e0f1;border-radius:7px;padding:10px 11px;font-size:12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.advanced-stages a span{font:10px var(--mono);color:#506580}
+.advanced-stages a:hover{border-color:#84a5df;background:#edf3ff}
+@media(max-width:1100px){.advanced-stages{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.route-tabs{gap:6px}.route-tab{padding:8px 10px;font-size:11px;flex:1 1 calc(50% - 6px);justify-content:center}.advanced-stages{grid-template-columns:1fr 1fr}}
+#llmStart h4,#mlStart h4,#llmrecStart h4,#agentStart h4,#systemsStart h4{margin:20px 0 8px;color:#334c6f;font-size:15px}
+#llmStart .llm-stages a span,#mlStart .llm-stages a span,#llmrecStart .llm-stages a span,#agentStart .llm-stages a span,#systemsStart .llm-stages a span{color:#506580}
+#llmStart .llm-stages a:target,#mlStart .llm-stages a:target,#llmrecStart .llm-stages a:target,#agentStart .llm-stages a:target,#systemsStart .llm-stages a:target{outline:2px solid var(--blue);outline-offset:2px}
+#llmStart details summary{color:#354e72;font-size:13px;cursor:pointer}
+#llmStart details p{margin-top:8px;font-size:13px}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#home-content">跳到课程内容</a>
+<div class="site-shell">
+<aside class="site-nav" aria-label="课程导航">
+  <a class="brand" href="index.html" aria-label="学习实验室首页"><span class="brandmark" aria-hidden="true">∂</span><span>学习实验室</span></a>
+  <div class="nav-kicker">INTERACTIVE LEARNING</div>
+  <nav>
+    <a href="#overview" class="active" aria-current="location"><span class="nav-symbol">⌂</span>课程首页</a>
+    <a href="#start"><span class="nav-symbol">→</span>开始学习</a>
+    <a href="#catalog"><span class="nav-symbol">≡</span>课程总目录</a>
+    <a href="#mathematics"><span class="nav-symbol">∑</span>数学工具箱</a>
+    <a href="#projects"><span class="nav-symbol">◇</span>综合项目</a>
+    <a href="#method"><span class="nav-symbol">?</span>怎样学习</a>
+  </nav>
+  <div class="nav-label">已经可以开始</div>
+  <div class="quick-chapters"><a href="recommendation-feedback.html"><span>C.01–C.15 / 推荐系统</span>从行为反馈、HNSW/VQ 到在线实验侦探 ↗</a><a href="llm-application.html"><span>G.01–G.18 + G.P1 / 应用与 Agent</span>从工具调用到上下文工程与协议栈 ↗</a><a href="linear-regression.html"><span>A.01–A.12 / 机器学习</span>从线性回归到降维重构 ↗</a><a href="neural-networks.html"><span>B.01–B.14 / 深度学习</span>从神经元到优化与训练诊断 ↗</a></div>
+  <div class="nav-bottom"><span class="available-dot" aria-hidden="true"></span><span id="readySummary">155 个单元可学习</span><br>从理解，到亲手算出来。</div>
+</aside>
+<main class="home-main" id="home-content">
+  <header class="topbar"><span>交互式机器学习教程</span><span class="edition">THE LEARNING LAB</span></header>
+  <section class="home-hero" id="overview" data-nav-section>
+    <div><p class="eyebrow">概念 · 数学 · 可视化 · 亲手验证</p><h1>把模型拆开，<br>一步一步学明白。</h1><p class="hero-description">从一条直线怎样学习，到语言模型如何预测、推荐系统怎样做选择。<strong>读懂概念，动手实验，再把关键步骤亲手算一遍。</strong></p><div class="hero-actions"><a class="button primary" id="primaryStart" href="#start">选择学习起点 <span aria-hidden="true">→</span></a><a class="button" href="#catalog">浏览课程总目录</a></div><p class="hero-note" id="heroSummary">9 篇主线 · 155 个单元 · 数学随用随讲</p></div>
+    <div class="learning-map"><div class="map-title"><b>知识在这里连起来</b><span>LEARNING MAP</span></div>
+      <svg viewBox="0 0 440 440" role="group" aria-label="课程地图：机器学习、深度学习、推荐、LLM、训练、推理与评估、LLM4Rec、Agent、LLM架构与系统。箭头表示主题联系，具体先修见各章。">
+        <defs><marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#b4c5dd"/></marker></defs>
+        <g fill="none" stroke="#c4d2e5" stroke-width="1.4" marker-end="url(#map-arrow)"><path d="M160 41H247"/><path d="M92 62V117"/><path d="M317 62V117"/><path d="M92 162C12 170 12 280 92 287"/><path d="M317 162V202"/><path d="M282 162C265 187 140 175 110 202"/><path d="M92 247V287"/><path d="M385 141C422 141 422 311 388 311"/><path d="M160 226H210V370"/><path d="M250 226H230V370"/></g>
+        <a class="map-node" href="#module-ml" aria-label="查看机器学习目录"><rect x="25" y="20" width="135" height="42" rx="7"/><text class="code" x="39" y="46">A</text><text x="61" y="46">机器学习</text></a>
+        <a class="map-node" href="#module-dl" aria-label="查看深度学习目录"><rect x="250" y="20" width="135" height="42" rx="7"/><text class="code" x="264" y="46">B</text><text x="286" y="46">深度学习</text></a>
+        <a class="map-node" href="#module-rec" aria-label="查看推荐系统目录"><rect x="25" y="120" width="135" height="42" rx="7"/><text class="code" x="39" y="146">C</text><text x="61" y="146">推荐系统</text></a>
+        <a class="map-node" href="#module-llm" aria-label="查看 LLM 目录"><rect x="250" y="120" width="135" height="42" rx="7"/><text class="code" x="264" y="146">D</text><text x="286" y="146">LLM 原理</text></a>
+        <a class="map-node" href="#module-training" aria-label="查看训练与适配目录"><rect x="25" y="205" width="135" height="42" rx="7"/><text class="code" x="39" y="231">E</text><text x="61" y="231">训练与适配</text></a>
+        <a class="map-node" href="#module-inference" aria-label="查看推理与评估目录"><rect x="250" y="205" width="135" height="42" rx="7"/><text class="code" x="264" y="231">H</text><text x="286" y="231">推理与评估</text></a>
+        <a class="map-node accent" href="#module-llmrec" aria-label="查看 LLM4Rec 目录"><rect x="25" y="290" width="135" height="42" rx="7"/><text class="code" x="39" y="316">F</text><text x="61" y="316">LLM4Rec</text></a>
+        <a class="map-node" href="#module-agent" aria-label="查看 Agent 目录"><rect x="250" y="290" width="135" height="42" rx="7"/><text class="code" x="264" y="316">G</text><text x="286" y="316">Agent</text></a>
+        <a class="map-node" href="#module-architecture" aria-label="查看LLM架构与运行系统目录"><rect x="137" y="375" width="166" height="42" rx="7"/><text class="code" x="151" y="401">I</text><text x="174" y="401">LLM架构与系统</text></a>
+      </svg><div class="map-note"><a href="#mathematics">数学工具箱，贯穿每一步 ↗</a><span>点击节点查看目录</span></div>
+    </div>
+  </section>
+
+  <section class="home-section" id="start" data-nav-section><div class="section-head"><div><h2>选择一条路线，动手开始</h2><p>按你的当前目标切换路线：零基础学 LLM、快速回顾 ML 与推荐、专攻 LLM4Rec、做 Agent 工程，或看清 LLM 训练与推理系统。</p></div><span class="section-mark">5 LEARNING ROUTES</span></div>
+    <div class="route-tabs" id="routeTabs" role="tablist" aria-label="学习路线切换"></div>
+    <div class="llm-start" id="llmStart" role="tabpanel" data-route-panel="llm"></div>
+    <div class="llm-start rec-start" id="mlStart" role="tabpanel" data-route-panel="ml-rec" hidden></div>
+    <div class="llm-start" id="llmrecStart" role="tabpanel" data-route-panel="llmrec" hidden></div>
+    <div class="llm-start agent-start" id="agentStart" role="tabpanel" data-route-panel="agent" hidden></div>
+    <div class="llm-start systems-start" id="systemsStart" role="tabpanel" data-route-panel="systems" hidden></div>
+    <div class="featured-grid">
+      <a class="featured-card" href="linear-regression.html"><div class="featured-visual" aria-hidden="true"><div class="formula">ŷ = wx + b<small>从数据，到一条更好的直线</small></div><svg viewBox="0 0 190 83"><path d="M8 68H180M18 75V7" fill="none" stroke="#c9d7e9"/><path d="M23 65L172 13" stroke="#3866d9" stroke-width="2.2"/><path d="M23 34L172 49" stroke="#b7c7de" stroke-width="1.5" stroke-dasharray="4 4"/><g fill="#607d9f"><circle cx="35" cy="64" r="3.5"/><circle cx="61" cy="49" r="3.5"/><circle cx="91" cy="43" r="3.5"/><circle cx="119" cy="27" r="3.5"/><circle cx="153" cy="20" r="3.5"/></g></svg></div><div class="featured-content"><div class="feature-meta"><span>A.01 · 机器学习</span><span class="badge ready">可学习</span></div><h3>一条直线，怎样学会预测？</h3><p>认识参数、损失与梯度。拖动斜率和截距，观察梯度下降，再手算一次参数更新。</p><div class="feature-footer"><span>调参实验 / 梯度动画 / 单步计算</span><span>进入章节 →</span></div></div></a>
+      <a class="featured-card" href="backpropagation.html"><div class="featured-visual" aria-hidden="true"><div class="formula">∂L / ∂w<small>把每一段变化，连起来</small></div><svg viewBox="0 0 190 83"><path d="M31 32H156" stroke="#becfdf" stroke-width="1.6"/><g fill="#fff" stroke="#c9d9e3"><rect x="10" y="17" width="38" height="30" rx="5"/><rect x="75" y="17" width="38" height="30" rx="5"/><rect x="140" y="17" width="38" height="30" rx="5"/></g><g fill="#658599" font-size="12" text-anchor="middle"><text x="29" y="37">w</text><text x="94" y="37">a</text><text x="159" y="37">L</text></g><path d="M157 56C126 78 62 78 32 56M32 56L33 64M32 56L41 57" fill="none" stroke="#188778" stroke-width="1.8"/></svg></div><div class="featured-content"><div class="feature-meta"><span>B.02 · 深度学习</span><span class="badge ready">可学习</span></div><h3>把错误，一步一步传回来。</h3><p>沿着计算图完成前向与反向传播。理解链式法则、分支累加，并逐格验证自己的答案。</p><div class="feature-footer"><span>计算图 / 逐步推导 / 手算判题</span><span>进入章节 →</span></div></div></a>
+    </div>
+  </section>
+
+  <section class="home-section" id="catalog" data-nav-section><div class="section-head"><div><h2>课程总目录</h2><p>按知识依赖安排阅读顺序。已有基础，可以直接选择感兴趣的主题。</p></div><span class="section-mark">THE CURRICULUM</span></div>
+    <div class="guide-strip" id="module-guides"></div>
+    <div class="catalog-tools" id="catalogTools" hidden><div class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><label class="sr-only" for="courseSearch">搜索课程主题</label><input id="courseSearch" type="search" placeholder="搜索主题，例如：SFT、梯度、Attention" autocomplete="off"><button class="clear-search" id="clearSearch" type="button" aria-label="清空搜索" hidden>×</button></div><div class="status-filter" role="group" aria-label="按开放状态筛选"><button type="button" data-filter="all" aria-pressed="true">全部主题</button><button type="button" data-filter="ready" aria-pressed="false">可学习</button><button type="button" data-filter="planned" aria-pressed="false">规划中</button></div></div>
+    <div class="catalog-controls" id="catalogControls" hidden><span class="result-count" id="resultCount" role="status" aria-live="polite"></span><button type="button" class="text-button" id="expandAll">展开全部</button><button type="button" class="text-button" id="collapseAll">收起全部</button></div>
+    <div class="catalog-list" id="catalogList"></div><div id="catalogMatches" hidden><h3>导学、数学与综合项目</h3><div id="extraRows"></div></div><div class="catalog-empty" id="catalogEmpty" hidden><p id="emptyMessage"></p><button class="button" type="button" id="resetFilters">清除筛选，查看全部主题</button></div>
+    <noscript><p class="catalog-note">启用 JavaScript 后可查看与搜索完整目录。已开放教程仍可通过上方入口打开。</p></noscript>
+    <p class="catalog-note">“可学习”表示讲解、实验和练习已通过本地验证；“制作中 / 规划中”显示后续内容范围。“扩展 / 进阶”可以按需要选读。目录中的状态不是你的学习进度。</p>
+  </section>
+
+  <section class="home-section" id="mathematics" data-nav-section><span id="module-mathematics"></span><div class="section-head"><div><h2>数学工具箱，随用随打开</h2><p>14个数学专题按需回补，从矩阵和概率到EMA与数值稳定。无需先读完一整本数学教材。</p></div><span class="section-mark">MATHEMATICS ALONG THE WAY</span></div><div class="toolbox-grid" id="mathCards"></div></section>
+  <section class="home-section" id="projects" data-nav-section><span id="module-projects"></span><div class="section-head"><div><h2>把知识，串成一个完整项目</h2><p>三个综合项目已开放：完成推荐链路、小语言模型和推荐助手，交付代码、评价记录与恢复证据。</p></div><span class="section-mark">PUT IT TOGETHER</span></div>
+    <div class="project-grid" id="projectCards">
+      <article class="project-card"><div class="project-meta"><span>P.01</span><span class="badge ready">可学习</span></div><h3><a href="small-recommender-project.html">一个可比较的小型推荐系统 →</a></h3><p>原创八音频快照：热门与ItemCF、ID-MF向量召回、曝光BCE排序和逐步MMR重排。</p><div class="project-goal">最终产物：六请求回放、完整分母、独立消融、失败分析与成本报告。</div></article>
+      <article class="project-card"><div class="project-meta"><span>P.02</span><span class="badge ready">可学习</span></div><h3><a href="tiny-language-model-project.html">一个语言模型的学习过程 →</a></h3><p>从分词与下一 Token 预测开始，训练一个玩具模型，再用小规模 SFT 学会完成指定任务。</p><div class="project-goal">最终产物：训练曲线、生成样例与微调前后的对照。</div></article>
+      <article class="project-card"><div class="project-meta"><span>P.03</span><span class="badge ready">可学习</span></div><h3><a href="recommender-assistant-project.html">一个能行动的推荐助手 →</a></h3><p>组合检索、推荐工具与任务状态，让助手理解需求、选择工具，并根据观察结果继续执行。</p><div class="project-goal">最终产物：可回放的执行轨迹、失败用例与任务评估。</div></article>
+    </div>
+  </section>
+  <section class="home-section" id="method" data-nav-section><div class="section-head"><div><h2>每一章，都走过这四步</h2><p>先建立直觉，再逐渐深入。交互形式随知识点变化。</p></div><span class="section-mark">READ · EXPLORE · CALCULATE · APPLY</span></div>
+    <div class="method-grid"><div class="method-step"><span class="step-no">01 / 理解</span><h3>从一个具体问题开始</h3><p>认识概念与术语，先说清模型要解决什么，再引入需要的数学。</p></div><div class="method-step"><span class="step-no">02 / 观察</span><h3>亲手改变一个条件</h3><p>调参数、看动画、做对照。先预测结果，再用实验检验自己的直觉。</p></div><div class="method-step"><span class="step-no">03 / 推导</span><h3>让每一步都能算出来</h3><p>展开公式、追踪中间值，通过手算与针对性反馈找出理解的缺口。</p></div><div class="method-step"><span class="step-no">04 / 迁移</span><h3>换一组数据，再试一次</h3><p>通过变式练习、最小代码和常见误区，把理解带到新的问题中。</p></div></div>
+    <p class="learning-levels"><strong>第一次接触：</strong>顺着正文与小实验阅读。<strong>想深入原理：</strong>展开数学推导，完成手算。<strong>准备实际实现：</strong>阅读代码并进入综合项目。数学专题和术语速查会帮助你随时补上需要的基础。</p>
+  </section>
+  <footer class="site-footer"><span>学习实验室 · 用交互理解机器学习</span><span>无需登录 · 课程持续补充 · <a href="#overview">回到顶部 ↑</a></span></footer>
+</main>
+</div>
+<script src="assets/curriculum.js?v=7a75a42066c8"></script>
+<script id="home-ui">
+(() => {
+  'use strict';
+  const {modules:curriculum,mathematics}=globalThis.COURSE;
+  const $=id=>document.getElementById(id);
+  const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const total=curriculum.reduce((n,m)=>n+m.chapters.length,0);
+  const readyCountAll=curriculum.reduce((n,m)=>n+m.chapters.filter(c=>c.href).length,0);
+  const openState=new Map(curriculum.map(m=>[m.id,m.id==='llm']));
+  let filter='all', query='', applying=false;
+  function chapterRow(c,group){
+    const ready=Boolean(c.href),tag=ready?'a':'div',code=c.code;
+    return `<${tag} class="chapter-row${ready?' available':''}" ${ready?`href="${c.href}"`:''} data-code="${code.toLowerCase()}" data-ready="${ready}" data-search="${escape([group,c.code,c.title,c.description,c.tags].join(' ').toLowerCase())}"><span class="chapter-code">${code}</span><span class="chapter-info"><span class="chapter-title">${c.title}${c.level?` <small>〔${c.level}〕</small>`:''}</span><span class="chapter-description">${c.description}</span></span><span class="chapter-status"><span class="badge${ready?' ready':''}">${ready?'可学习':c.status==='building'?'制作中':'规划中'}</span>${ready?'<span aria-hidden="true">→</span>':''}</span></${tag}>`;
+  }
+  $('catalogList').innerHTML=curriculum.map(m=>`<details class="module" id="module-${m.id}" data-module="${m.id}" ${openState.get(m.id)?'open':''}><summary class="module-summary"><span class="module-number" aria-hidden="true">${m.code}</span><div class="module-title"><h3>${m.title}</h3><p>${m.question}</p></div><span class="module-count">${m.chapters.length} 个主题</span><span class="chevron" aria-hidden="true">›</span></summary><div class="module-body"><div class="module-description"><span><strong>学会什么：</strong>${m.goal}</span><span><strong>代表实验：</strong>${m.experiment}</span></div>${m.chapters.map(c=>chapterRow(c,m.title)).join('')}</div></details>`).join('');
+  $('module-guides').innerHTML=(globalThis.COURSE.guides||[]).map(g=>`<div><b>${g.href?`<a href="${g.href}">${escape(g.code+' · '+g.title)} →</a>`:escape(g.code+' · '+g.title)}</b>${g.href?'导学已开放 · ': '导学规划中 · '}${escape(g.description||'按目标选路线，数学随用随补。')}</div>`).join('');
+  const mathematicsPages=globalThis.COURSE.mathematicsPages||[];
+  const projects=globalThis.COURSE.projects||[];
+  if(projects.length)$('projectCards').innerHTML=projects.map(p=>`<article class="project-card"><div class="project-meta"><span>${escape(p.code)}</span><span class="badge${p.href?' ready':''}">${p.href?'可学习':p.status==='building'?'制作中':'规划中'}</span></div><h3>${p.href?`<a href="${escape(p.href)}">${escape(p.title)} →</a>`:escape(p.title)}</h3><p>${escape(p.description)}</p><div class="project-goal">最终产物：${escape(p.assessment)}</div></article>`).join('');
+  $('mathCards').innerHTML=mathematics.map(t=>{const page=mathematicsPages.find(p=>p.code===t[4]);return `<article class="toolbox-card"><div class="toolbox-top"><span class="toolbox-symbol" aria-hidden="true">${t[0]}</span><span class="badge${page&&page.href?' ready':''}">${page&&page.href?'专题已开放':'专题规划中'}</span></div><h3>${page&&page.href?`<a href="${page.href}">${escape(t[1])} →</a>`:escape(t[1])}</h3><p>${t[2]}</p><div class="used-by">用在：${t[3]}</div></article>`;}).join('');
+  const extraGroups=[['学习导学',globalThis.COURSE.guides||[]],['数学工具箱',mathematicsPages],['综合项目',projects]];
+  const extraUnits=extraGroups.flatMap(([,chapters])=>chapters);
+  $('extraRows').innerHTML=extraGroups.flatMap(([group,chapters])=>chapters.map(c=>chapterRow(c,group))).join('');
+  const totalUnits=total+extraUnits.length, readyUnits=readyCountAll+extraUnits.filter(c=>c.href).length;
+  $('readySummary').textContent=`已有 ${readyUnits} 个单元可学习`;
+  $('heroSummary').textContent=`${curriculum.length} 篇主线 · ${totalUnits} 个单元 · 含数学、导学与项目`;
+  const allChapters=curriculum.flatMap(m=>m.chapters);
+  const allUnits=[...allChapters,...extraUnits];
+  const byCode=new Map(allUnits.map(c=>[c.code,c]));
+  const routes=globalThis.COURSE.routes||{};
+  const llmSteps=routes.llmSteps||[];
+  const llmReady=llmSteps.map((step,i)=>({...byCode.get(step.code),...step,number:i+1})).filter(step=>step.href);
+  const shortNames={'D.01':'从文本任务开始','D.02':'算一次语言概率','D.03':'亲手训练分词器','D.04':'把文字放进向量','D.05':'算一次 Attention'};
+  const readState=(()=>{try{return JSON.parse(localStorage.getItem('learning-lab-progress-v1')||'{}')||{};}catch(_){return {};}})();
+  const preview=new URLSearchParams(location.search).get('preview')==='1';
+  function routeHref(step,routeKey){
+    const params=new URLSearchParams({route:routeKey});
+    if(step.part)params.set('part',step.part);
+    if(preview)params.set('preview','1');
+    return step.href+'?'+params+(step.anchor?'#'+step.anchor:'');
+  }
+  function coreHref(step){return routeHref(step,'llm');}
+  function resolveRoute(steps){
+    return (steps||[]).map((step,i)=>({...byCode.get(step.code),...step,number:i+1})).filter(step=>step.href);
+  }
+  function renderRoutePanel(panelId,routeKey,title,subtitle,badgeText,steps,phaseStarts,stepPrefix,noteHtml,extraHtml=''){
+    const resolved=resolveRoute(steps);
+    if(!resolved.length)return;
+    const phases=[];
+    for(const step of resolved){
+      if(phaseStarts[step.code]||!phases.length)phases.push({title:phaseStarts[step.code]||title,id:phaseStarts[step.code]?.id||'',steps:[]});
+      phases.at(-1).steps.push(step);
+    }
+    const startHref=routeHref(resolved[0],routeKey);
+    const cardHtml=step=>{
+      const state=readState[step.code]||{};
+      const read=step.part?(state.readParts?.[step.part]??state.read):state.read;
+      const label=step.routeTitle||shortNames[step.code]||step.title;
+      return `<a id="${stepPrefix}${step.number}" href="${escape(routeHref(step,routeKey))}"><span>第 ${step.number} 步 · ${escape(step.code)}</span>${escape(label)}${read?'<small>已标记阅读</small>':''}</a>`;
+    };
+    const phasesHtml=phases.map((phase,idx)=>{
+      const heading=typeof phase.title==='object'?phase.title.label:phase.title;
+      const anchorId=typeof phase.title==='object'&&phase.title.id?` id="${escape(phase.title.id)}"`:'';
+      const grid=`<div class="llm-stages">${phase.steps.map(cardHtml).join('')}</div>`;
+      if(routeKey==='llm'||idx===0)return `<h4${anchorId}>${escape(heading)}</h4>${grid}`;
+      return `<details${anchorId}><summary>${escape(heading)}（${phase.steps.length} 步，点击展开）</summary>${grid}</details>`;
+    }).join('');
+    $(panelId).innerHTML=`<div class="llm-start-head"><div><h3>${escape(title)}</h3><p>${escape(subtitle)}</p></div><div class="route-panel-head-actions"><span class="badge ready">${escape(badgeText)}</span><a class="button primary" href="${escape(startHref)}">从第 1 步开始 →</a></div></div>${phasesHtml}${extraHtml}${noteHtml}`;
+  }
+  if(llmReady.length){
+    $('primaryStart').href=coreHref(llmReady[0]);$('primaryStart').innerHTML='从 LLM 入门开始 <span aria-hidden="true">→</span>';
+    const llmAdvancedResolved=resolveRoute(routes.llmAdvanced||[]);
+    const advHtml=llmAdvancedResolved.length?`<details class="llm-advanced-strip" id="llmAdvanced"><summary>完成 28 步核心路线后：现代 LLM 进阶延伸（${llmAdvancedResolved.length} 步，含 GQA / MoE / 扩散 LM / MTP·NSA / PPO·GRPO·RLVR·DAPO·GSPO / Muon / 量化·推测解码 / 多模态 / 小模型综合项目）</summary><div class="advanced-stages">${llmAdvancedResolved.map(c=>`<a href="${escape(c.href+(preview?'?preview=1':''))}"><span>${escape(c.code)}</span>${escape(c.title)}</a>`).join('')}</div></details>`:'';
+    renderRoutePanel(
+      'llmStart','llm',
+      '从一句话，走进语言模型',
+      '从「我喜欢」后面可能出现什么词开始。每一步都能在浏览器动手计算，第一次学习可以从第 1 步直接进入。',
+      `LLM 核心 · ${llmSteps.length} 步`,
+      llmSteps,
+      {'D.01':'从一句话到一组数','D.05':'从向量算到下一个词的概率','D.12':'让预测误差改变参数','D.10':'生成回答，再检验结果','E.05':'用示例和偏好调整回答'},
+      'core-step-',
+      `<details class="llm-route-note"><summary>第一次遇到分母、向量或梯度，可以从哪里补？</summary><p>读概率时，先试<a href="learning-guide.html${preview?'?preview=1':''}#probability-check">在给定条件下数分母</a>。读注意力时，可用<a href="vectors-geometry.html${preview?'?preview=1':''}#dot">两个向量做一次点积</a>。到训练时，再用<a href="derivatives-gradients.html${preview?'?preview=1':''}#rate">改变一个数，观察函数值和斜率</a>。完成需要的那一项，返回当前步骤即可。</p></details>`,
+      advHtml
+    );
+    document.querySelector('.quick-chapters').insertAdjacentHTML('afterbegin',`<a href="${escape(coreHref(llmReady[0]))}"><span>D.01 / LLM 入门</span>从一句话开始 ↗</a>`);
+  }
+  renderRoutePanel(
+    'mlStart','ml-rec',
+    'ML 基础 + 经典推荐系统回顾',
+    '先把监督学习、损失、正则、树模型与降维快速串一遍，再沿推荐系统全链路（曝光反馈 → 评估 → 召回与 HNSW/VQ → 排序与序列 → 重排、时机决策与在线故障侦探）完成 P.01 综合项目。',
+    `A + C 篇 · ${resolveRoute(routes.mlRecSteps).length} 步`,
+    routes.mlRecSteps,
+    {'A.01':{label:'第一段：经典机器学习核心（A.01–A.12）'},'C.01':{label:'第二段：工业推荐全链路、HNSW/VQ、时机决策与故障侦探（C.01–C.15 + P.01）',id:'recStart'}},
+    'mlrec-step-',
+    `<p class="llm-route-note">已有 ML 基础可直接跳到第二段 C.01 开始复习推荐系统；需要回补深度学习基础（梯度、反向传播、优化器、CNN/RNN）可随时点开目录 B 篇。</p>`
+  );
+  renderRoutePanel(
+    'llmrecStart','llmrec',
+    'LLM4Rec 与生成式推荐专精线',
+    '先复习 7 节核心推荐机制（反馈、评估、双塔、排序、序列、工业扩展与 HNSW/VQ），再完整走通文本表示、LLM 重排解释、生成式推荐、RQ-VAE 语义 ID、约束解码与真实模型实操。',
+    `LLM4Rec · ${resolveRoute(routes.llmrecSteps).length} 步`,
+    routes.llmrecSteps,
+    {'C.01':'预备回顾：推荐核心机制、工业扩展与 HNSW/VQ（7 节）','F.01':'核心原理：语义融合、重排与生成式检索（F.01–F.08）','F.09':'真实模型实操、端到端 OneRec 与综合闭环（F.09–F.11 + P.01/P.03）'},
+    'llmrec-step-',
+    `<p class="llm-route-note">如果你已经熟悉传统推荐，可以直接从 F.01 起步；本路线明确区分教学小模型、规则代理与真实预训练模型实验边界。</p>`
+  );
+  renderRoutePanel(
+    'agentStart','agent',
+    '从单次对话，走到可核验的 Agent 系统',
+    '无需先学模型训练，只需先了解 LLM 基本概念、采样与上下文，即可从任务契约、RAG、工具调用与循环走到持久执行、权限边界、MCP 协议与受控决策。',
+    `Agent · ${resolveRoute(routes.agentSteps).length} 步`,
+    routes.agentSteps,
+    {'D.01':'最小先修：LLM 概念与生成控制（3 节）','G.01':'Agent 基础：契约、RAG、工具、循环与评估（G.01–G.09 + ReAct）','G.10':'生产级 Harness、MCP、受控决策与上下文工程（G.10–G.18 + P.03）'},
+    'agent-step-',
+    `<p class="llm-route-note">G.17 以通用“有类型受控决策与概率校准”为主线（以 TypeSafe Jev 为具体接口案例），与 G.11–G.13 的权限与恢复边界衔接。</p>`
+  );
+  renderRoutePanel(
+    'systemsStart','systems',
+    '把 LLM 架构、显存账本与推理服务串成一条线',
+    '按真实依赖顺序学习：先看清模型结构（配置/MoE/多模态），再算清训练显存（E.14 → 单卡 → FlashAttention → DDP/ZeRO/混合并行），最后打通推理服务与吞吐调度。',
+    `系统与架构 · ${resolveRoute(routes.systemsSteps).length} 步`,
+    routes.systemsSteps,
+    {'I.01':'模型架构与配置读图（I.01–I.05）','E.14':'训练显存、FlashAttention 与分布式并行（E.14 + I.06–I.09）','H.01':'推理 KV Cache、PD 分离（Mooncake）、EAGLE-3 与 verl 系统前沿（H.01–H.P1 + I.10–I.13）'},
+    'systems-step-',
+    `<p class="llm-route-note">路线已按先修顺序编排（先 E.14 再 H.02、先 I.06 再 I.P1、先 I.04 再 I.09），避免出现“还没学显存账本先看并行”的跳跃。</p>`
+  );
+  const routeTabsMeta=[
+    {key:'llm',label:'LLM 零基础完整线',count:`${llmSteps.length} 步 + 进阶`,panel:'llmStart'},
+    {key:'ml-rec',label:'ML + 推荐回顾',count:`${resolveRoute(routes.mlRecSteps).length} 步`,panel:'mlStart'},
+    {key:'llmrec',label:'LLM4Rec 专精',count:`${resolveRoute(routes.llmrecSteps).length} 步`,panel:'llmrecStart'},
+    {key:'agent',label:'Agent 工程',count:`${resolveRoute(routes.agentSteps).length} 步`,panel:'agentStart'},
+    {key:'systems',label:'LLM 系统架构',count:`${resolveRoute(routes.systemsSteps).length} 步`,panel:'systemsStart'}
+  ];
+  const routeTabsEl=$('routeTabs');
+  let activeRouteTab='llm';
+  function selectRouteTab(key,focusTab=false){
+    if(!routeTabsMeta.some(t=>t.key===key))key='llm';
+    activeRouteTab=key;
+    routeTabsEl.querySelectorAll('.route-tab').forEach(btn=>{
+      const on=btn.dataset.routeTab===key;
+      btn.setAttribute('aria-selected',String(on));
+      btn.tabIndex=on?0:-1;
+      if(on&&focusTab)btn.focus();
+    });
+    routeTabsMeta.forEach(t=>{const p=$(t.panel);if(p)p.hidden=t.key!==key;});
+  }
+  routeTabsEl.innerHTML=routeTabsMeta.map(t=>`<button type="button" class="route-tab" role="tab" id="tab-${t.key}" aria-controls="${t.panel}" aria-selected="${t.key==='llm'}" tabindex="${t.key==='llm'?0:-1}" data-route-tab="${t.key}">${escape(t.label)} <small>${escape(t.count)}</small></button>`).join('');
+  routeTabsEl.addEventListener('click',e=>{const btn=e.target.closest('.route-tab');if(btn)selectRouteTab(btn.dataset.routeTab);});
+  routeTabsEl.addEventListener('keydown',e=>{
+    const tabs=[...routeTabsEl.querySelectorAll('.route-tab')];
+    const i=tabs.indexOf(document.activeElement);if(i<0)return;
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      e.preventDefault();
+      const next=tabs[(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
+      selectRouteTab(next.dataset.routeTab,true);
+    }
+  });
+  function syncRouteFromHash(hash){
+    if(!hash)return;
+    const id=hash.replace(/^#/,'');
+    let targetKey=null;
+    if(id==='llmStart'||id==='llmAdvanced'||id.startsWith('core-step-'))targetKey='llm';
+    else if(id==='mlStart'||id==='recStart'||id.startsWith('mlrec-step-'))targetKey='ml-rec';
+    else if(id==='llmrecStart'||id.startsWith('llmrec-step-'))targetKey='llmrec';
+    else if(id==='agentStart'||id.startsWith('agent-step-'))targetKey='agent';
+    else if(id==='systemsStart'||id.startsWith('systems-step-'))targetKey='systems';
+    if(!targetKey)return;
+    selectRouteTab(targetKey);
+    const el=document.getElementById(id);
+    if(el){
+      let p=el;while(p&&p!==document.body){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}
+      requestAnimationFrame(()=>el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
+    }
+  }
+  $('catalogTools').hidden=false;$('catalogControls').hidden=false;
+  const modules=[...document.querySelectorAll('.module')];
+  const codes=new Set([...allChapters,...extraUnits].map(c=>c.code.toLowerCase()));
+  function isFiltered(){return query.length>0||filter!=='all';}
+  function applyFilters(){
+    applying=true;let count=0,readyCount=0;const terms=query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const exactCode=terms.length===1&&codes.has(terms[0]);
+    function match(row){
+      const ready=row.dataset.ready==='true';
+      const matchText=exactCode?row.dataset.code===terms[0]:terms.every(term=>row.dataset.search.includes(term));
+      row.hidden=!(matchText&&(filter==='all'||(filter==='ready'?ready:!ready)));
+      if(!row.hidden){count++;if(ready)readyCount++;}
+      return !row.hidden;
+    }
+    modules.forEach(section=>{
+      const rows=[...section.querySelectorAll('.chapter-row')],visible=rows.filter(match).length;
+      section.hidden=visible===0;
+      section.open=isFiltered()?visible>0:openState.get(section.dataset.module);
+      section.querySelector('.module-count').textContent=isFiltered()?`${visible} 个匹配`:`${rows.length} 个主题`;
+    });
+    const mainMatches=count;
+    const extraMatches=isFiltered()?[...$('extraRows').children].filter(match).length:0;
+    $('catalogMatches').hidden=extraMatches===0;
+    $('resultCount').textContent=isFiltered()?`找到 ${count} 个单元 · ${readyCount} 个可学习`:`${curriculum.length} 篇主线 · 含导学、数学和项目共 ${totalUnits} 个单元`;
+    $('catalogEmpty').hidden=count!==0;
+    $('emptyMessage').textContent='没有匹配的课程。可以搜索章节编号或主题，也可以清除筛选。';
+    $('clearSearch').hidden=!query;$('expandAll').disabled=mainMatches===0;$('collapseAll').disabled=mainMatches===0;
+    document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
+    requestAnimationFrame(()=>{applying=false;});
+  }
+  modules.forEach(section=>section.addEventListener('toggle',()=>{if(!applying&&!isFiltered())openState.set(section.dataset.module,section.open);}));
+  $('courseSearch').addEventListener('input',e=>{query=e.target.value.trim();applyFilters();});
+  $('clearSearch').addEventListener('click',()=>{query='';$('courseSearch').value='';applyFilters();$('courseSearch').focus();});
+  document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;applyFilters();}));
+  $('resetFilters').addEventListener('click',()=>{query='';filter='all';$('courseSearch').value='';applyFilters();$('courseSearch').focus();});
+  $('expandAll').addEventListener('click',()=>modules.filter(m=>!m.hidden).forEach(m=>{m.open=true;if(!isFiltered())openState.set(m.dataset.module,true);}));
+  $('collapseAll').addEventListener('click',()=>modules.filter(m=>!m.hidden).forEach(m=>{m.open=false;if(!isFiltered())openState.set(m.dataset.module,false);}));
+  function revealModule(hash,scroll){
+    if(!hash.startsWith('#module-'))return;
+    const target=document.getElementById(hash.slice(1));if(!target||!target.classList.contains('module'))return;
+    query='';filter='all';$('courseSearch').value='';openState.set(target.dataset.module,true);applyFilters();target.open=true;
+    if(scroll)requestAnimationFrame(()=>target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
+  }
+  document.querySelectorAll('.map-node').forEach(a=>a.addEventListener('click',()=>revealModule(a.getAttribute('href'),true)));
+  window.addEventListener('hashchange',()=>{revealModule(location.hash,true);syncRouteFromHash(location.hash);});
+  applyFilters();revealModule(location.hash,true);syncRouteFromHash(location.hash);
+  const sections=[...document.querySelectorAll('[data-nav-section]')],navLinks=[...document.querySelectorAll('.site-nav nav a')];let queued=false;
+  function updateNav(){queued=false;let current=sections[0].id;sections.forEach(section=>{if(section.getBoundingClientRect().top<window.innerHeight*.35)current=section.id;});navLinks.forEach(a=>{const active=a.getAttribute('href')==='#'+current;a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});}
+  window.addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(updateNav);}},{passive:true});updateNav();
+})();
+</script>
+</body>
+</html>

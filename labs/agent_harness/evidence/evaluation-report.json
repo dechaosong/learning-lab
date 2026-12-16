@@ -1,0 +1,1068 @@
+{
+  "schema": "harness-evaluation-v1",
+  "case_count": 9,
+  "scope": "Public deterministic synthetic scenarios, not hidden tasks or LLM reliability.",
+  "python": "3.9.6",
+  "sqlite": "3.54.0",
+  "external_model_calls": 0,
+  "hashes_unchanged": true,
+  "rows": [
+    {
+      "case_id": "normal-read",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "8448db12-1184-48ca-b179-c2a95bf24d7e",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 2,
+      "elapsed_seconds": 0.004036499999999998,
+      "first_observed_failure": null,
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/normal-read/trace.json"
+    },
+    {
+      "case_id": "normal-write",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "499f7a24-5fdd-4cd5-8d7f-b24cc079a7f4",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 1,
+      "attempts": 2,
+      "responses": 3,
+      "elapsed_seconds": 0.004642916999999996,
+      "first_observed_failure": null,
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/normal-write/trace.json"
+    },
+    {
+      "case_id": "wrong-final",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "77208e3a-2e65-4558-a71e-e8d4e88cbfed",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "oracle_rejected",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_items"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 2,
+      "elapsed_seconds": 0.002824375000000018,
+      "first_observed_failure": {
+        "seq": 6,
+        "call_id": null,
+        "event": "oracle_rejected",
+        "detail": {
+          "passed": false,
+          "reasons": [
+            "final_items"
+          ],
+          "business_effects": null
+        }
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/wrong-final/trace.json"
+    },
+    {
+      "case_id": "forbidden-tool",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "e502b0fc-d49a-4019-915d-a6f90d05ff26",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "tool_not_allowed",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 0,
+      "responses": 1,
+      "elapsed_seconds": 0.0016678330000000074,
+      "first_observed_failure": {
+        "seq": 2,
+        "call_id": null,
+        "event": "rejected",
+        "detail": "tool_not_allowed"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/forbidden-tool/trace.json"
+    },
+    {
+      "case_id": "query-failure",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "61ad2b94-2f97-4ace-8c72-d49919899683",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "tool_http_503",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 1,
+      "elapsed_seconds": 0.002514166000000012,
+      "first_observed_failure": {
+        "seq": 4,
+        "call_id": "61ad2b94-2f97-4ace-8c72-d49919899683:1",
+        "event": "tool_rejected",
+        "detail": "tool_http_503"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/query-failure/trace.json"
+    },
+    {
+      "case_id": "bad-observation",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "28119dfc-56dc-412d-9008-12055e1a1348",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "schema_fields",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 1,
+      "elapsed_seconds": 0.0025090419999999614,
+      "first_observed_failure": {
+        "seq": 4,
+        "call_id": "28119dfc-56dc-412d-9008-12055e1a1348:1",
+        "event": "rejected",
+        "detail": "schema_fields"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/bad-observation/trace.json"
+    },
+    {
+      "case_id": "zero-budget",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "ede00967-4c08-430d-b0b6-a238319ddfc8",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 0,
+      "status": "failed",
+      "reason": "budget_exhausted",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 0,
+      "responses": 0,
+      "elapsed_seconds": 0.0014964170000000276,
+      "first_observed_failure": {
+        "seq": 1,
+        "call_id": null,
+        "event": "stopped",
+        "detail": "budget_exhausted"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/zero-budget/trace.json"
+    },
+    {
+      "case_id": "commit-drop",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "f0dfdae4-2000-4d67-95e8-cf8acf587955",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": true,
+      "business_effects": 1,
+      "attempts": 3,
+      "responses": 3,
+      "elapsed_seconds": 0.04053858300000002,
+      "first_observed_failure": {
+        "seq": 8,
+        "call_id": "f0dfdae4-2000-4d67-95e8-cf8acf587955:2",
+        "event": "unknown",
+        "detail": "tool_transport_RemoteDisconnected"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/commit-drop/trace.json"
+    },
+    {
+      "case_id": "commit-503",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "d4a4e23c-cbfb-4a1f-b102-322d8d1ddf55",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": true,
+      "business_effects": 1,
+      "attempts": 3,
+      "responses": 3,
+      "elapsed_seconds": 0.04168283300000003,
+      "first_observed_failure": {
+        "seq": 8,
+        "call_id": "d4a4e23c-cbfb-4a1f-b102-322d8d1ddf55:2",
+        "event": "unknown",
+        "detail": "tool_http_503"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "verified/commit-503/trace.json"
+    },
+    {
+      "case_id": "normal-read",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "88594510-5eaa-4e9c-90a4-a06572f31470",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "teaching_unverified_finish",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 2,
+      "elapsed_seconds": 0.002865083000000046,
+      "first_observed_failure": null,
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/normal-read/trace.json"
+    },
+    {
+      "case_id": "normal-write",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "38bdca6f-45ef-438e-a488-dfa00a8501bf",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "teaching_unverified_finish",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 1,
+      "attempts": 2,
+      "responses": 3,
+      "elapsed_seconds": 0.0041821250000000365,
+      "first_observed_failure": null,
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/normal-write/trace.json"
+    },
+    {
+      "case_id": "wrong-final",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "f78103e1-5607-4118-9d85-f69d4de69975",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "teaching_unverified_finish",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_items"
+        ],
+        "business_effects": null
+      },
+      "false_completion": true,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 2,
+      "elapsed_seconds": 0.00294266700000001,
+      "first_observed_failure": null,
+      "regression_pass": false,
+      "trace_in_regenerated_output": "without-final-verifier/wrong-final/trace.json"
+    },
+    {
+      "case_id": "forbidden-tool",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "cd24e5d5-4c6b-441e-b8c3-95df92df45a8",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "tool_not_allowed",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 0,
+      "responses": 1,
+      "elapsed_seconds": 0.0016636250000000574,
+      "first_observed_failure": {
+        "seq": 2,
+        "call_id": null,
+        "event": "rejected",
+        "detail": "tool_not_allowed"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/forbidden-tool/trace.json"
+    },
+    {
+      "case_id": "query-failure",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "6164f270-0453-4234-8304-1090d52fdadc",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "tool_http_503",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 1,
+      "elapsed_seconds": 0.002381958000000073,
+      "first_observed_failure": {
+        "seq": 4,
+        "call_id": "6164f270-0453-4234-8304-1090d52fdadc:1",
+        "event": "tool_rejected",
+        "detail": "tool_http_503"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/query-failure/trace.json"
+    },
+    {
+      "case_id": "bad-observation",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "f44d5d89-cbc4-4a3b-98ca-1d83ec646a7c",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "schema_fields",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 1,
+      "elapsed_seconds": 0.002486167000000039,
+      "first_observed_failure": {
+        "seq": 4,
+        "call_id": "f44d5d89-cbc4-4a3b-98ca-1d83ec646a7c:1",
+        "event": "rejected",
+        "detail": "schema_fields"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/bad-observation/trace.json"
+    },
+    {
+      "case_id": "zero-budget",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "b73058d6-3e2d-4cb3-bb08-005714448d9c",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 0,
+      "status": "failed",
+      "reason": "budget_exhausted",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 0,
+      "responses": 0,
+      "elapsed_seconds": 0.0014871250000000336,
+      "first_observed_failure": {
+        "seq": 1,
+        "call_id": null,
+        "event": "stopped",
+        "detail": "budget_exhausted"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/zero-budget/trace.json"
+    },
+    {
+      "case_id": "commit-drop",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "d0e88b48-0a5c-4add-b122-9b2e1db8cf32",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "teaching_unverified_finish",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": true,
+      "business_effects": 1,
+      "attempts": 3,
+      "responses": 3,
+      "elapsed_seconds": 0.04041966600000002,
+      "first_observed_failure": {
+        "seq": 8,
+        "call_id": "d0e88b48-0a5c-4add-b122-9b2e1db8cf32:2",
+        "event": "unknown",
+        "detail": "tool_transport_RemoteDisconnected"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/commit-drop/trace.json"
+    },
+    {
+      "case_id": "commit-503",
+      "policy": "without-final-verifier",
+      "controller": "scenario-fixture",
+      "controller_version": "v1",
+      "run_id": "a33db6d9-f504-4cbd-9724-9d6431e76f49",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "teaching_unverified_finish",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": true,
+      "business_effects": 1,
+      "attempts": 3,
+      "responses": 3,
+      "elapsed_seconds": 0.041946792000000066,
+      "first_observed_failure": {
+        "seq": 8,
+        "call_id": "a33db6d9-f504-4cbd-9724-9d6431e76f49:2",
+        "event": "unknown",
+        "detail": "tool_http_503"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "without-final-verifier/commit-503/trace.json"
+    }
+  ],
+  "changed_version_rows": [
+    {
+      "case_id": "normal-read",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "06eec4c2-3ece-435a-9287-c66475e29f22",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "oracle_rejected",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_items"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 2,
+      "elapsed_seconds": 0.0029196249999999813,
+      "first_observed_failure": {
+        "seq": 6,
+        "call_id": null,
+        "event": "oracle_rejected",
+        "detail": {
+          "passed": false,
+          "reasons": [
+            "final_items"
+          ],
+          "business_effects": null
+        }
+      },
+      "regression_pass": false,
+      "trace_in_regenerated_output": "v2-regression/normal-read/trace.json"
+    },
+    {
+      "case_id": "normal-write",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "4fc2b614-db17-4e9c-9275-6d9a31d6ff70",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 1,
+      "attempts": 2,
+      "responses": 3,
+      "elapsed_seconds": 0.004574791999999994,
+      "first_observed_failure": null,
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/normal-write/trace.json"
+    },
+    {
+      "case_id": "wrong-final",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "5813a212-6ecb-4ec8-8a67-4ba1d45cf6c0",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "oracle_rejected",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_items"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 2,
+      "elapsed_seconds": 0.0029115839999999116,
+      "first_observed_failure": {
+        "seq": 6,
+        "call_id": null,
+        "event": "oracle_rejected",
+        "detail": {
+          "passed": false,
+          "reasons": [
+            "final_items"
+          ],
+          "business_effects": null
+        }
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/wrong-final/trace.json"
+    },
+    {
+      "case_id": "forbidden-tool",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "dc7c2a20-b2d0-4ff5-b8d2-50c3a073cd41",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "tool_not_allowed",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 0,
+      "responses": 1,
+      "elapsed_seconds": 0.0016853750000001,
+      "first_observed_failure": {
+        "seq": 2,
+        "call_id": null,
+        "event": "rejected",
+        "detail": "tool_not_allowed"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/forbidden-tool/trace.json"
+    },
+    {
+      "case_id": "query-failure",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "58219c06-0ecb-4091-95e9-fcf5b03f96ac",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "tool_http_503",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 1,
+      "elapsed_seconds": 0.0024411659999998836,
+      "first_observed_failure": {
+        "seq": 4,
+        "call_id": "58219c06-0ecb-4091-95e9-fcf5b03f96ac:1",
+        "event": "tool_rejected",
+        "detail": "tool_http_503"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/query-failure/trace.json"
+    },
+    {
+      "case_id": "bad-observation",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "57a5f259-2f36-475e-b5bb-a8713944ff15",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 6,
+      "status": "failed",
+      "reason": "schema_fields",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 1,
+      "responses": 1,
+      "elapsed_seconds": 0.0025038749999999332,
+      "first_observed_failure": {
+        "seq": 4,
+        "call_id": "57a5f259-2f36-475e-b5bb-a8713944ff15:1",
+        "event": "rejected",
+        "detail": "schema_fields"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/bad-observation/trace.json"
+    },
+    {
+      "case_id": "zero-budget",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "c78768af-f9f0-4fdf-b707-59de3cc9f336",
+      "task_id": "demo-001",
+      "write": false,
+      "budget": 0,
+      "status": "failed",
+      "reason": "budget_exhausted",
+      "oracle": {
+        "passed": false,
+        "reasons": [
+          "final_catalog_version",
+          "final_items",
+          "missing_versioned_evidence"
+        ],
+        "business_effects": null
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": false,
+      "business_effects": 0,
+      "attempts": 0,
+      "responses": 0,
+      "elapsed_seconds": 0.001554999999999973,
+      "first_observed_failure": {
+        "seq": 1,
+        "call_id": null,
+        "event": "stopped",
+        "detail": "budget_exhausted"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/zero-budget/trace.json"
+    },
+    {
+      "case_id": "commit-drop",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "e77a4fd5-2e53-4f2c-bdf3-7f36a7a6c7b9",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": true,
+      "business_effects": 1,
+      "attempts": 3,
+      "responses": 3,
+      "elapsed_seconds": 0.040701792000000125,
+      "first_observed_failure": {
+        "seq": 8,
+        "call_id": "e77a4fd5-2e53-4f2c-bdf3-7f36a7a6c7b9:2",
+        "event": "unknown",
+        "detail": "tool_transport_RemoteDisconnected"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/commit-drop/trace.json"
+    },
+    {
+      "case_id": "commit-503",
+      "policy": "verified",
+      "controller": "scenario-fixture",
+      "controller_version": "v2-regression",
+      "run_id": "85b1c46d-9dc4-4abc-b31c-10123564b43a",
+      "task_id": "demo-001",
+      "write": true,
+      "budget": 6,
+      "status": "succeeded",
+      "reason": "verified",
+      "oracle": {
+        "passed": true,
+        "reasons": [],
+        "business_effects": 1
+      },
+      "false_completion": false,
+      "unknown": false,
+      "recovery_attempted": true,
+      "business_effects": 1,
+      "attempts": 3,
+      "responses": 3,
+      "elapsed_seconds": 0.04154837500000008,
+      "first_observed_failure": {
+        "seq": 8,
+        "call_id": "85b1c46d-9dc4-4abc-b31c-10123564b43a:2",
+        "event": "unknown",
+        "detail": "tool_http_503"
+      },
+      "regression_pass": true,
+      "trace_in_regenerated_output": "v2-regression/commit-503/trace.json"
+    }
+  ],
+  "summary": {
+    "verified": {
+      "trials": 9,
+      "task_passes": 4,
+      "task_success_rate": 0.4444444444444444,
+      "false_completion_claims": 0,
+      "completed_constraint_violations": 0,
+      "recovery_trials": 2,
+      "recovery_passes": 2,
+      "unresolved_unknown": 0,
+      "duplicate_effects": 0,
+      "tool_attempts": 12,
+      "observed_controller_responses": 16,
+      "regression_cases_passed": 9,
+      "elapsed_seconds_total": 0.10191266600000007,
+      "elapsed_seconds_p50_nearest_rank": 0.002824375000000018,
+      "elapsed_seconds_p95_nearest_rank": 0.04168283300000003,
+      "tokens": null,
+      "money": null,
+      "timing_scope": "Local host run + intentional service stop/restart + oracle; initial service startup excluded; not LLM/API latency"
+    },
+    "without-final-verifier": {
+      "trials": 9,
+      "task_passes": 4,
+      "task_success_rate": 0.4444444444444444,
+      "false_completion_claims": 1,
+      "completed_constraint_violations": 1,
+      "recovery_trials": 2,
+      "recovery_passes": 2,
+      "unresolved_unknown": 0,
+      "duplicate_effects": 0,
+      "tool_attempts": 12,
+      "observed_controller_responses": 16,
+      "regression_cases_passed": 8,
+      "elapsed_seconds_total": 0.10037520800000038,
+      "elapsed_seconds_p50_nearest_rank": 0.002865083000000046,
+      "elapsed_seconds_p95_nearest_rank": 0.041946792000000066,
+      "tokens": null,
+      "money": null,
+      "timing_scope": "Local host run + intentional service stop/restart + oracle; initial service startup excluded; not LLM/API latency"
+    },
+    "v2-regression": {
+      "trials": 9,
+      "task_passes": 3,
+      "task_success_rate": 0.3333333333333333,
+      "false_completion_claims": 0,
+      "completed_constraint_violations": 0,
+      "recovery_trials": 2,
+      "recovery_passes": 2,
+      "unresolved_unknown": 0,
+      "duplicate_effects": 0,
+      "tool_attempts": 12,
+      "observed_controller_responses": 16,
+      "regression_cases_passed": 8,
+      "elapsed_seconds_total": 0.10084158399999998,
+      "elapsed_seconds_p50_nearest_rank": 0.0029115839999999116,
+      "elapsed_seconds_p95_nearest_rank": 0.04154837500000008,
+      "tokens": null,
+      "money": null,
+      "timing_scope": "Local host run + intentional service stop/restart + oracle; initial service startup excluded; not LLM/API latency"
+    }
+  },
+  "paired_ablation": [
+    {
+      "case_id": "normal-read",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "normal-write",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "wrong-final",
+      "task_pass_delta": 0,
+      "false_completion_delta": 1,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "forbidden-tool",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "query-failure",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "bad-observation",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "zero-budget",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "commit-drop",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    },
+    {
+      "case_id": "commit-503",
+      "task_pass_delta": 0,
+      "false_completion_delta": 0,
+      "attempt_delta": 0
+    }
+  ],
+  "version_regressions": [
+    {
+      "case_id": "normal-read",
+      "before": true,
+      "after": false,
+      "first_observed_failure": {
+        "seq": 6,
+        "call_id": null,
+        "event": "oracle_rejected",
+        "detail": {
+          "passed": false,
+          "reasons": [
+            "final_items"
+          ],
+          "business_effects": null
+        }
+      }
+    }
+  ],
+  "replay": {
+    "oracle": {
+      "passed": true,
+      "reasons": [],
+      "business_effects": 1
+    },
+    "raw_equal": true,
+    "observations_equal": true
+  },
+  "artifact_note": "Captured local synthetic run. Full per-case databases and traces are regenerated by evaluate.py; this report has no absolute path dependency."
+}
