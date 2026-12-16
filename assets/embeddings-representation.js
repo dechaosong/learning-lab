@@ -102,30 +102,71 @@ root.EmbeddingLab=api;if(typeof module!=='undefined'&&module.exports)module.expo
 const $=id=>document.getElementById(id);if(!$('emApply'))return;
 const exp=createExperiment(),el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
 const fmt=x=>x===null?'未定义':x!==0&&(Math.abs(x)<1e-5||Math.abs(x)>=1e6)?x.toExponential(6):String(Number(x.toFixed(7))),vec=v=>'['+v.map(fmt).join(', ')+']';let stage=0,error='';
-function table(id,heads,rows) {const t=el('table'),hr=el('tr'),head=el('thead'),body=el('tbody');t.className='matrix-table';heads.forEach(h=>{const th=el('th',h);th.setAttribute('scope','col');hr.append(th);});head.append(hr);rows.forEach(r=>{const tr=el('tr');r.forEach((v,j)=>{const td=el(j===0?'th':'td',v);if(j===0)td.setAttribute('scope','row');tr.append(td);});body.append(tr);});t.append(head,body);$(id).replaceChildren(t);}
+function table(id,heads,rows) {const t=el('table'),hr=el('tr'),head=el('thead'),body=el('tbody');t.className='matrix-table';heads.forEach(h=>{const th=el('th',h);th.setAttribute('scope','col');hr.append(th);});head.append(hr);rows.forEach(r=>{const tr=el('tr');
+    if(id==='emGradient'&&r[0]===ITEMS[Number($('emAnchor').value)].id){
+      tr.setAttribute('style','background:#e0ecff;font-weight:bold');
+    }
+    r.forEach((v,j)=>{const td=el(j===0?'th':'td',v);if(j===0)td.setAttribute('scope','row');tr.append(td);});body.append(tr);});t.append(head,body);$(id).replaceChildren(t);}
 function writeDraft(m,c) {ITEMS.forEach((r,i)=>[0,1].forEach(j=>$('em_'+r.id+'_'+j).value=String(m[i][j])));for(const key of ['eta','tau','lambda'])$('em'+key[0].toUpperCase()+key.slice(1)).value=String(c[key]);$('emFault').value=c.fault;}
 function readDraft() {return {m:ITEMS.map(r=>[0,1].map(j=>$('em_'+r.id+'_'+j).value)),c:{eta:$('emEta').value,tau:$('emTau').value,lambda:$('emLambda').value,fault:$('emFault').value}};}
 function invalidate() {exp.invalidate();stage=0;error='';$('emCheckResult').replaceChildren();$('emDiagnostic').replaceChildren();render();}
 function buttons(ready,s) {for(const id of ['emNext','emAll','emStep','emMany','emCheck','emRotate'])$(id).disabled=!ready||(['emStep','emMany'].includes(id)&&s.steps>=1000);$('emRestore').disabled=ready;}
-function plot(s) {
+function plot(s,nn) {
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 600 410');svg.setAttribute('role','group');svg.setAttribute('aria-label','二维Embedding坐标；Tab到圆点，方向键移动，每次0.1，Shift为0.5。移动会重新应用起点。');
-  const bound=Math.max(1.3,...s.model.flat().map(Math.abs))*1.18,px=x=>300+240*x/bound,py=y=>202-165*y/bound;
+  const bound=Math.max(1.3,...s.model.flat().map(Math.abs))*1.18,px=x=>300+165*x/bound,py=y=>202-165*y/bound;
   const add=(tag,a,text)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(a))n.setAttribute(k,String(v));if(text!==undefined)n.textContent=text;svg.append(n);return n;};
-  for(let k=-2;k<=2;k++){const v=bound*k/2;add('line',{x1:px(v),x2:px(v),y1:37,y2:367,stroke:k?'#e3eaf2':'#97abc4'});add('line',{x1:60,x2:540,y1:py(v),y2:py(v),stroke:k?'#e3eaf2':'#97abc4'});add('text',{x:px(v),y:389,'text-anchor':'middle','font-size':11},Number(v.toPrecision(3)));add('text',{x:52,y:py(v)+4,'text-anchor':'end','font-size':11},Number(v.toPrecision(3)));}
+  for(let k=-2;k<=2;k++){const v=bound*k/2;add('line',{x1:px(v),x2:px(v),y1:37,y2:367,stroke:k?'#e3eaf2':'#97abc4'});add('line',{x1:135,x2:465,y1:py(v),y2:py(v),stroke:k?'#e3eaf2':'#97abc4'});add('text',{x:px(v),y:389,'text-anchor':'middle','font-size':11},Number(v.toPrecision(3)));add('text',{x:126,y:py(v)+4,'text-anchor':'end','font-size':11},Number(v.toPrecision(3)));}
   const anchor=Number($('emAnchor').value);for(const [a,p]of TRAIN)if(a===anchor)add('line',{x1:px(s.model[a][0]),y1:py(s.model[a][1]),x2:px(s.model[p][0]),y2:py(s.model[p][1]),stroke:'#188778','stroke-width':2,'stroke-dasharray':'5 4'});
-  ITEMS.forEach((r,i)=>{const [x,y]=s.model[i],c=add('circle',{cx:px(x),cy:py(y),r:i===anchor?9:7,fill:i%2?'#b66e32':'#3866d9',stroke:'#fff','stroke-width':2,tabindex:0,role:'button','aria-label':r.id+' '+r.name+' '+vec(s.model[i])+'；方向键移动'});c.addEventListener('keydown',ev=>{const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[ev.key];if(!delta)return;ev.preventDefault();try{const d=clone(s.model),step=ev.shiftKey?.5:.1;d[i]=d[i].map((v,j)=>delta[j]===0?v:v+step*delta[j]);writeDraft(d,s.config);apply();const point=$('emMap').querySelectorAll('circle')[i];if(point)point.focus();}catch(e){error=e.message;render();}});const dx=i%2?11:-11,dy=i%2?18:-13;add('text',{x:px(x)+dx,y:py(y)+dy,'text-anchor':i%2?'start':'end','font-size':13,fill:i%2?'#895020':'#315bb8'},r.id);});
+  if(s.config.fault==='swapped'){
+    const [,positive]=trainingRows(s.config).find(([a])=>a===anchor);
+    add('line',{x1:px(s.model[anchor][0]),y1:py(s.model[anchor][1]),
+      x2:px(s.model[positive][0]),y2:py(s.model[positive][1]),
+      stroke:'#b85011','stroke-width':3,'stroke-dasharray':'8 3'});
+  }
+  const peer=$('emPeer'),choice=peer.value;
+  const options=[el('option','当前第一名'),...nn.map(row=>el('option',row.id+' '+row.name))];
+  options.forEach((opt,i)=>{opt.value=i?String(nn[i-1].index):'top';});
+  peer.replaceChildren(...options);
+  peer.value=nn.some(item=>String(item.index)===choice)?choice:'top';
+  const other=peer.value==='top'?nn[0].index:Number(peer.value);
+  const a=s.model[anchor],b=s.model[other],cos=cosine(a,b);
+  const angle=cos===null?'未定义（零向量）':fmt(Math.acos(Math.max(-1,Math.min(1,cos)))*180/Math.PI)+'°';
+  $('emAngle').textContent=ITEMS[anchor].id+' 与 '+ITEMS[other].id+' 的点积 '+fmt(dot(a,b))+'，余弦 '+fmt(cos)+'，夹角 '+angle;
+  [a,b].forEach(([x,y],i)=>add('line',{x1:px(0),y1:py(0),x2:px(x),y2:py(y),
+    stroke:i?'#793fa8':'#255fbc','stroke-width':2.5}));
+  ITEMS.forEach((r,i)=>{const [x,y]=s.model[i],c=add('circle',{cx:px(x),cy:py(y),r:i===anchor?9:7,fill:i%2?'#b66e32':'#3866d9',stroke:'#fff','stroke-width':2,tabindex:0,role:'button','aria-label':r.id+' '+r.name+' '+vec(s.model[i])+'；方向键移动'});const pick=()=>{
+      $('emAnchor').value=String(i);
+      if($('emPeer').value===String(i))$('emPeer').value='top';
+      stage=4;
+      render();
+      $('emMap').querySelectorAll('circle')[i].focus();
+    };
+    c.addEventListener('click',pick);
+    c.addEventListener('keydown',ev=>{
+      if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();pick();return;}
+      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[ev.key];if(!delta)return;ev.preventDefault();try{const d=clone(s.model),step=ev.shiftKey?.5:.1;d[i]=d[i].map((v,j)=>delta[j]===0?v:v+step*delta[j]);writeDraft(d,s.config);apply();const point=$('emMap').querySelectorAll('circle')[i];if(point)point.focus();}catch(e){error=e.message;render();}});const dx=i%2?11:-11,dy=i%2?18:-13;add('text',{x:px(x)+dx,y:py(y)+dy,'text-anchor':i%2?'start':'end','font-size':13,fill:i%2?'#895020':'#315bb8'},r.id);});
   add('text',{x:60,y:21,'font-size':12},'坐标2 / 无量纲');add('text',{x:520,y:405,'font-size':12},'坐标1');$('emMap').replaceChildren(svg);
 }
 function render() {
   const s=exp.snapshot();$('emError').textContent=error;buttons(s.ready,s);$('emResults').hidden=!s.ready;$('emStatus').textContent=!s.ready?'输入草稿已改变；旧图、邻居、损失和梯度已隐藏。应用起点后才可继续训练。':'当前为第 '+s.steps+'/1000 次完整更新。'+(s.config.fault==='swapped'?'故障：训练真实交换正负例；正确训练标签与固定留出仍独立核对。':'训练使用固定8个正确三元组。')+(s.failure?' '+s.failure:'');if(!s.ready)return;
   const last=s.history.at(-1),anchor=Number($('emAnchor').value),metric=$('emMetric').value;
   $('emMetrics').textContent='当前优化目标 '+fmt(last.objective.loss)+' = mean对比项 '+fmt(last.objective.data)+' + 正则 '+fmt(last.objective.regularization)+'；正确标签训练 '+fmt(last.train.mean)+'；固定留出 '+fmt(last.holdout.mean)+'，严格胜出 '+last.holdout.wins+'/8，并列 '+last.holdout.ties+'/8。';
-  const nn=neighbors(s.model,anchor,metric),initialNN=neighbors(s.initial,anchor,metric);table('emNeighbors',['顺位','当前邻居 / '+(metric==='dot'?'点积':'余弦'),'当前分数','同一已应用起点的邻居','起点分数'],nn.map((r,i)=>[i+1,r.id+' '+r.name,fmt(r.score),initialNN[i].id+' '+initialNN[i].name,fmt(initialNN[i].score)]));plot(s);
+  const nn=neighbors(s.model,anchor,metric),initialNN=neighbors(s.initial,anchor,metric);table('emNeighbors',['顺位','当前邻居 / '+(metric==='dot'?'点积':'余弦'),'当前分数','同一已应用起点的邻居','起点分数'],nn.map((r,i)=>[i+1,r.id+' '+r.name,fmt(r.score),initialNN[i].id+' '+initialNN[i].name,fmt(initialNN[i].score)]));plot(s,nn);
   const g=gradients(s.model,s.config),r=g.pairs[0];$('emStages').hidden=stage===0;for(let k=1;k<=4;k++)$('emS'+k).hidden=k>stage;
   $('emLookup').textContent='当前T1索引 '+r.triple.join(', ')+' → a='+vec(s.model[r.triple[0]])+'，p='+vec(s.model[r.triple[1]])+'，n='+vec(s.model[r.triple[2]])+'；查表只取行，不把索引当连续特征。';
   $('emScores').textContent='s+='+fmt(r.positive)+'，s−='+fmt(r.negative)+'，gap='+fmt(r.gap)+'；z=(s−−s+)/τ='+fmt(r.z)+'。';
   $('emLoss').textContent='P(正例胜出于此二选一模型)='+fmt(r.probability)+'，ℓ=softplus(z)='+fmt(r.loss)+'；q=σ(z)/τ='+fmt(r.q)+'。这个P是模型二选一概率，不是真实点击率。';
   $('emGradientNote').textContent='上面的q只属于当前T1。下表使用全部8条、共享行累加并除以8，再加λE/16。候选一次也未应用；点击训练才同步更新。';
+  const terms=g.pairs.flatMap(({triple,q},i)=>{
+    const role=triple.indexOf(anchor);
+    if(role===-1)return [];
+    const [a,p,n]=triple.map(index=>s.model[index]);
+    const part=a.map((x,j)=>q*(role===0?n[j]-p[j]:role===1?-x:x)/g.pairs.length);
+    return ['T'+(i+1)+['锚点','正例','负例'][role]+vec(part)];
+  });
+  $('emGradientNote').textContent+=' '+ITEMS[anchor].id+' 行的贡献（各已除以 8）为 '+
+    terms.join(' + ')+'，再加正则项 '+vec(s.model[anchor].map(x=>s.config.lambda*x/16))+
+    ' 得 '+vec(g.gradient[anchor])+'。';
   table('emGradient',['ID','当前E','全批∂L/∂E','候选 E−ηg'],ITEMS.map((r,i)=>[r.id,vec(s.model[i]),vec(g.gradient[i]),vec(s.model[i].map((v,j)=>v-s.config.eta*g.gradient[i][j]))]));
   table('emLast',['ID','最近更新前','实际使用梯度','最近更新后'],ITEMS.map((r,i)=>[r.id,s.last?vec(s.last.before[i]):'尚未更新',s.last?vec(s.last.gradient[i]):'—',s.last?vec(s.last.after[i]):'—']));
   table('emHoldout',['留出三元组 (a,p,n)','s+','s−','gap','对比损失','严格胜出'],last.holdout.pairs.map((r,i)=>['V'+(i+1)+' '+r.triple.map(j=>ITEMS[j].id).join('/'),fmt(r.positive),fmt(r.negative),fmt(r.gap),fmt(r.loss),r.gap>0?'是':r.gap===0?'并列':'否']));
@@ -133,12 +174,13 @@ function render() {
 }
 function action(fn) {try{fn();error='';}catch(e){error=e.message;}render();}
 function apply() {action(()=>{const {m,c}=readDraft();exp.apply(m,c);stage=0;$('emCheckResult').replaceChildren();$('emDiagnostic').replaceChildren();});}
-function reset() {writeDraft(INITIAL,DEFAULTS);$('emAnchor').value='0';$('emMetric').value='dot';apply();}
+function reset() {writeDraft(INITIAL,DEFAULTS);$('emAnchor').value='0';$('emPeer').value='top';$('emMetric').value='dot';apply();}
 function buildEditor() {
   const t=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');t.className='matrix-table';for(const title of ['索引 / ID','物品 / 主题','坐标1','坐标2'])hr.append(el('th',title));head.append(hr);
   ITEMS.forEach(r=>{const tr=el('tr');tr.append(el('th',r.index+' / '+r.id),el('td',r.name+' / '+r.topic));[0,1].forEach(j=>{const td=el('td'),input=el('input');input.id='em_'+r.id+'_'+j;input.setAttribute('aria-label',r.id+' '+r.name+' 坐标'+(j+1));input.setAttribute('inputmode','decimal');input.addEventListener('input',invalidate);td.append(input);tr.append(td);});body.append(tr);const opt=el('option',r.id+' '+r.name);opt.value=r.index;$('emAnchor').append(opt);});t.append(head,body);$('emEditor').append(t);
   table('emProtocol',['编号','锚点a','正例p','负例n','用途'],[...TRAIN.map((r,i)=>['T'+(i+1),...r.map(j=>ITEMS[j].id),'仅训练']),...HOLDOUT.map((r,i)=>['V'+(i+1),...r.map(j=>ITEMS[j].id),'仅前向留出'])]);
 }
+$('emPeer').addEventListener('change',render);
 buildEditor();for(const id of ['emEta','emTau','emLambda'])$(id).addEventListener('input',invalidate);$('emFault').addEventListener('change',invalidate);for(const id of ['emAnchor','emMetric'])$(id).addEventListener('change',()=>{stage=0;render();});
 $('emApply').addEventListener('click',apply);$('emReset').addEventListener('click',reset);$('emRestore').addEventListener('click',()=>action(()=>{const s=exp.restore();writeDraft(s.model,s.config);stage=0;}));$('emNext').addEventListener('click',()=>action(()=>{stage=Math.min(4,stage+1);}));$('emAll').addEventListener('click',()=>action(()=>{stage=4;}));for(const [id,n]of [['emStep',1],['emMany',50]])$(id).addEventListener('click',()=>action(()=>{exp.step(n);stage=0;const s=exp.snapshot();writeDraft(s.model,s.config);$('emCheckResult').replaceChildren();$('emDiagnostic').replaceChildren();}));
 $('emCheck').addEventListener('click',()=>action(()=>{const g=exp.check();table('emCheckResult',['参数','解析梯度','独立中心差分h=1e−5','绝对差'],ITEMS.flatMap((r,i)=>[0,1].map(j=>[r.id+'['+j+']',fmt(g.analytic[i][j]),fmt(g.finite[i][j]),fmt(Math.abs(g.analytic[i][j]-g.finite[i][j]))])));}));

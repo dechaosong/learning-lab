@@ -31,6 +31,18 @@ test('ZeRO/FSDP2分片动画通过Lesson.attachPlayer驱动并同步各Rank内�
  nodes.shardZeroMode.value='ZeRO2';nodes.shardZeroMode.fire('change');
  assert.match(nodes.shardRankVisual.innerHTML,/ZeRO-2/);
  assert.equal(JSON.parse(nodes.shardOutput.textContent).phase,'after_optimizer');
+ assert.match(playerOpts.describe(4,5), /归约并分片梯度/);
+ nodes.shardZeroMode.value='DDP';
+ nodes.shardWorld.value='1';
+ nodes.shardWorld.fire('change');
+ assert.match(nodes.shardRankVisual.innerHTML,/Rank 0/);
+ assert.doesNotMatch(nodes.shardRankVisual.innerHTML,/Rank 1|All-Gather|Reduce-Scatter|516/);
+ assert.match(playerOpts.describe(4,5),/本地反向/);
+ assert.equal(JSON.parse(nodes.shardOutput.textContent).world,2);
+ nodes.shardWorld.value='3';
+ nodes.shardWorld.fire('change');
+ assert.match(playerOpts.describe(4,5),/同步完整梯度/);
+ assert.match(nodes.shardRankVisual.innerHTML,/Rank 1/);
  const beforeStop=stopped;nodes.shardReset.fire('click');
  assert.ok(stopped>beforeStop);assert.equal(playerOpts.current(),0);assert.equal(nodes.shardZeroMode.value,'ZeRO3');
 });

@@ -106,6 +106,10 @@ function sampleOptions(B) {const selected=Number($('btSample').value)||0;const o
 function trace() {
   if(!result)return;
   const r=result,q=r.q,i=Number($('btSample').value),j=Number($('btHidden').value);
+  if(stage===5){
+    grid('btDGrid','每行对共享偏置 b 的梯度贡献 D',r.hiddenDelta,(a,b)=>a===i&&b?'bt-row':'');
+    if(!$('btFaultResult').hidden&&$('btFaultMode').value==='target-flat')drawPairs(diagnose(r,'target-flat'));
+  }
   grid('btXGrid','X · batch × features',q.x,(a,b)=>a===i&&b>0?'bt-row':'');
   grid('btWGrid','W · features × hidden',q.w,(_,b)=>b===j+1?'bt-col':'');
   grid('btPGrid','P = XW · batch × hidden',r.p,(a,b)=>a===i&&b===j+1?'bt-active':'');
@@ -123,7 +127,7 @@ function render() {
   if(stage>=2)table('btActivations',['样本 / 隐藏','P + 对应列bias = Z','ReLU(Z)'],r.z.flatMap((row,i)=>row.map((n,j)=>[(i+1)+' / '+(j+1),fmt(r.p[i][j])+' + ('+fmt(q.b[j])+') = '+fmt(n),'max(0, '+fmt(n)+') = '+fmt(r.h[i][j])])),'bias只有2项，每行复用；激活逐元素计算');
   if(stage>=3)table('btOutputs',['样本','h₁v₁ + h₂v₂ + c','ŷ','标签y'],r.prediction.map((row,i)=>[i+1,r.h[i].map((n,j)=>'('+fmt(n)+')×('+fmt(q.v[j][0])+')').join(' + ')+' + ('+fmt(q.c)+')',fmt(row[0]),fmt(q.y[i][0])]),'输出与标签严格同形状 '+shp([B,1]));
   if(stage>=4){table('btLosses',['样本','残差e=ŷ−y','ℓ=½e²','δ=∂L/∂ŷ'],r.losses.map((row,i)=>[i+1,fmt(r.prediction[i][0])+' − ('+fmt(q.y[i][0])+') = '+fmt(r.residual[i][0]),'½×('+fmt(r.residual[i][0])+')² = '+fmt(row[0]),fmt(r.residual[i][0])+' / '+r.denominator+' = '+fmt(r.d[i][0])]),'每行贡献独立；先得到逐样本损失，再沿batch归约');$('btReductionReadout').textContent='sum ℓ = '+r.losses.map(row=>fmt(row[0])).join(' + ')+' = '+fmt(r.total)+'；mean ℓ = '+fmt(r.total)+' / '+B+' = '+fmt(r.mean)+'。本次 L_'+q.reduction+' = '+fmt(r.loss)+'；δ的分母='+r.denominator+'。mean按样本数B平均，不按隐藏数2平均。';}
-  if(stage>=5){grid('btDGrid','D = (δvᵀ) ⊙ 1[Z>0]',r.hiddenDelta);grid('btGradW','∂L/∂W = XᵀD',r.gradient.w);table('btGradientRows',['参数','batch累加的实际项','梯度'],[...r.gradient.b.map((n,j)=>['b'+(j+1),r.hiddenDelta.map(row=>'('+fmt(row[j])+')').join(' + '),fmt(n)]),...r.gradient.v.map((row,j)=>['v'+(j+1),r.h.map((h,i)=>'('+fmt(h[j])+')×('+fmt(r.d[i][0])+')').join(' + '),fmt(row[0])]),['c',r.d.map(row=>'('+fmt(row[0])+')').join(' + '),fmt(r.gradient.c)]],'共享参数的分支贡献沿batch求和；'+(q.reduction==='mean'?'mean的δ已包含1/B，不得再次平均':'sum的δ未除以B，共享贡献直接求和'));table('btGradWTerms',['W的格子','Σᵢ XᵢₖDᵢⱼ','梯度'],r.gradient.w.flatMap((row,k)=>row.map((n,j)=>['W['+(k+1)+','+(j+1)+']',q.x.map((x,i)=>'('+fmt(x[k])+')×('+fmt(r.hiddenDelta[i][j])+')').join(' + '),fmt(n)])),'共同轴现在是样本轴：Xᵀ:(2,B) × D:(B,2) → (2,2)');$('btGradientNote').textContent='Dᵢⱼ = δᵢ×vⱼ×1[Zᵢⱼ>0]；ReLU零点导数约定0。∂b:(2,)，∂v:(2,1)，∂c:()，与参数逐一同形。当前归约为'+q.reduction+'；所有项读取同一前向，未执行step。';}
+  if(stage>=5){grid('btGradW','∂L/∂W = XᵀD',r.gradient.w);table('btGradientRows',['参数','batch累加的实际项','梯度'],[...r.gradient.b.map((n,j)=>['b'+(j+1),r.hiddenDelta.map(row=>'('+fmt(row[j])+')').join(' + '),fmt(n)]),...r.gradient.v.map((row,j)=>['v'+(j+1),r.h.map((h,i)=>'('+fmt(h[j])+')×('+fmt(r.d[i][0])+')').join(' + '),fmt(row[0])]),['c',r.d.map(row=>'('+fmt(row[0])+')').join(' + '),fmt(r.gradient.c)]],'共享参数的分支贡献沿batch求和；'+(q.reduction==='mean'?'mean的δ已包含1/B，不得再次平均':'sum的δ未除以B，共享贡献直接求和'));table('btGradWTerms',['W的格子','Σᵢ XᵢₖDᵢⱼ','梯度'],r.gradient.w.flatMap((row,k)=>row.map((n,j)=>['W['+(k+1)+','+(j+1)+']',q.x.map((x,i)=>'('+fmt(x[k])+')×('+fmt(r.hiddenDelta[i][j])+')').join(' + '),fmt(n)])),'共同轴现在是样本轴：Xᵀ:(2,B) × D:(B,2) → (2,2)');$('btGradientNote').textContent='Dᵢⱼ = δᵢ×vⱼ×1[Zᵢⱼ>0]；ReLU零点导数约定0。∂b:(2,)，∂v:(2,1)，∂c:()，与参数逐一同形。当前归约为'+q.reduction+'；所有项读取同一前向，未执行step。';}
   trace();
 }
 function run(full) {
@@ -139,9 +143,14 @@ function load(mode) {
 ['btX','btW','btB','btV','btC','btY'].forEach(id=>$(id).addEventListener('input',invalidate));$('btReduction').addEventListener('change',invalidate);
 $('btNext').addEventListener('click',()=>run(false));$('btRun').addEventListener('click',()=>run(true));$('btReset').addEventListener('click',()=>load('default'));$('btTwo').addEventListener('click',()=>load('two'));$('btZero').addEventListener('click',()=>load('zero'));
 ['btSample','btHidden'].forEach(id=>$(id).addEventListener('change',trace));$('btFaultMode').addEventListener('change',clearFault);
+function drawPairs(r){
+  const selected=Number($('btSample').value);
+  grid('btFaultGrid','每个预测与标签配对后的半平方误差 · 绿色为对应行',r.data,
+    (i,j)=>j===i+1?(i===selected?'bt-pair bt-picked':'bt-pair'):i===selected?'bt-row':'');
+}
 $('btFaultRun').addEventListener('click',()=>{
   clearFault();if(!result||stage<5)return;
-  try {const r=diagnose(result,$('btFaultMode').value);grid('btFaultGrid',$('btFaultMode').value==='target-flat'?'每个预测与标签配对后的半平方误差':'实际对照结果',r.data);$('btFaultMessage').textContent='输出形状'+shp(r.shape)+'。'+r.note+(r.loss===undefined?'':' 错误目标的L='+fmt(r.loss)+'，正确L='+fmt(result.loss)+'。')+(r.red?' 行均值='+r.red.values.map(fmt).join(', ')+'，统计量形状'+shp(r.red.shape)+'。':'');$('btFaultResult').hidden=false;}
+  try {const r=diagnose(result,$('btFaultMode').value);if($('btFaultMode').value==='target-flat')drawPairs(r);else grid('btFaultGrid','实际对照结果',r.data);$('btFaultMessage').textContent='输出形状'+shp(r.shape)+'。'+r.note+(r.loss===undefined?'':' 逐行配对 L='+fmt(result.loss)+'，全配对 L='+fmt(r.loss)+'，正确L='+fmt(result.loss)+'。')+(r.red?' 行均值='+r.red.values.map(fmt).join(', ')+'，统计量形状'+shp(r.red.shape)+'。':'');$('btFaultResult').hidden=false;}
   catch(e){$('btFaultError').textContent=e.message+'。形状失败时没有计算结果；可先装入两样本，再检查形状合法是否仍符合轴语义。';}
 });
 load('default');

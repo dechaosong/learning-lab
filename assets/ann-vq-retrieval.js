@@ -140,7 +140,7 @@
       throw new RangeError('K 必须为 1 到 ' + BOOKS.length + ' 的整数');
     }
 
-    const scoreMap = Object.fromEntries(BOOKS.map(b => [b.id, exactScore(b)]));
+    const scoreMap = {};
     const steps = [];
     const allEvaluated = new Set();
     let evalCalls = 0;
@@ -148,14 +148,21 @@
     function scoreNode(id) {
       if (!allEvaluated.has(id)) {
         allEvaluated.add(id);
+        scoreMap[id] = exactScore(BOOK_BY_ID[id]);
         evalCalls += 1;
       }
       return scoreMap[id];
     }
 
+    let admissions = 0;
+    function record(step) {
+      if (step.admitted) admissions += step.admitted.length;
+      steps.push({ ...step, evalCalls, admissions });
+    }
+
     let currId = HNSW_GRAPH.entryId;
     let currScore = scoreNode(currId);
-    steps.push({
+    record({
       phase: 'entry',
       layer: 2,
       activeId: currId,
@@ -188,7 +195,7 @@
           currId = bestId;
           currScore = bestScore;
           improved = true;
-          steps.push({
+          record({
             phase: 'upper-hop',
             layer,
             activeId: currId,
@@ -198,7 +205,7 @@
             note: 'Layer ' + layer + ' 贪心大步跳：' + prevId + ' → ' + currId + '（分值升至 ' + currScore.toFixed(3) + '）。'
           });
         } else {
-          steps.push({
+          record({
             phase: 'descend',
             layer,
             activeId: currId,
@@ -261,7 +268,7 @@
         if (pruned.length) detailParts.push('因队列宽度 efSearch=' + efSearch + ' 剪枝 ' + pruned.join('、'));
       }
 
-      steps.push({
+      record({
         phase: 'layer0-expand',
         layer: 0,
         activeId: current.id,
@@ -613,6 +620,13 @@
     parts.push('<defs><clipPath id="c13PlotClip"><rect x="56" y="44" width="414" height="248"/></clipPath></defs>');
     parts.push('<rect x="0" y="0" width="780" height="344" rx="8" fill="#f8faff" stroke="#dae3ed"/>');
 
+    const training = mode === 'vq' && ['init', 'item-grad', 'ema-lb'].includes(vqStage.id);
+    const preview = training && vqStage.id === 'ema-lb';
+    function bucketOf(book) {
+      const move = preview && vqTrain.movedBooks.find(row => row.id === book.id);
+      return move ? move.to : book.initialBucket;
+    }
+
     // Left panel: 2D interest map
     parts.push('<rect x="16" y="16" width="474" height="312" rx="8" fill="#ffffff" stroke="#d5e0ee"/>');
     parts.push('<text x="28" y="36" font-size="13" font-weight="700" fill="#23364b">青禾书店 2D 兴趣空间（1 位读者 U0 × 8 本书）</text>');
@@ -644,7 +658,7 @@
       parts.push('</g>');
       // Dashed lines from each book to its bucket centroid
       for (const b of BOOKS) {
-        const c = CENTROID_BY_ID[b.initialBucket];
+        const c = CENTROID_BY_ID[bucketOf(b)];
         parts.push('<line x1="' + mapX(b.vec[0]) + '" y1="' + mapY(b.vec[1]) + '" x2="' + mapX(c.vec[0]) + '" y2="' + mapY(c.vec[1]) + '" stroke="' + c.color + '" stroke-width="1" stroke-opacity="0.4" stroke-dasharray="3 3"/>');
       }
       // Draw centroids as diamond markers with non-overlapping label positions
@@ -705,7 +719,7 @@
       }
       // Highlight currently checked edges from active node
       if (hnswStep && hnswStep.activeId && Array.isArray(hnswStep.checked)) {
-        const ba = BOOK_BY_ID[hnswStep.activeId];
+        const ba = BOOK_BY_ID[hnswStep.fromId || hnswStep.activeId];
         for (const chk of hnswStep.checked) {
           const bt = BOOK_BY_ID[chk.id];
           const isAdmitted = Array.isArray(hnswStep.admitted) && hnswStep.admitted.includes(chk.id);
@@ -741,7 +755,8 @@
       C2: { dx: 0, dy: -13, anchor: 'middle' }
     };
 
-    const exactTopSet = new Set(exact.topK.map(x => x.id));
+    const showRanks = !training && (mode !== 'hnsw' || hnswStepIdx === hnsw.steps.length - 1);
+    const exactTopSet = new Set(showRanks ? exact.topK.map(x => x.id) : []);
     const hnswBeamSet = new Set((hnswStep && hnswStep.beam) || []);
     const hnswActiveId = hnswStep ? hnswStep.activeId : null;
 
@@ -769,7 +784,7 @@
           else if (b.id === 'A2') { fill = '#c0392b'; r = 8; stroke = '#7f1d1d'; }
           else { fill = '#b2bfd0'; }
         } else {
-          fill = CENTROID_BY_ID[b.initialBucket].color;
+          fill = CENTROID_BY_ID[bucketOf(b)].color;
           r = b.id === 'A2' ? 8 : 6.5;
         }
       }
@@ -779,7 +794,7 @@
       }
       parts.push('<circle cx="' + bx + '" cy="' + by + '" r="' + r + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.6"/>');
       const off = labelOffsets[b.id];
-      const tagText = b.id + (b.id === 'A2' ? ' (真#1)' : b.id === 'B1' ? ' (真#2)' : '');
+      const tagText = b.id + (!showRanks ? '' : b.id === 'A2' ? ' (真#1)' : b.id === 'B1' ? ' (真#2)' : '');
       parts.push('<text x="' + (bx + off.dx) + '" y="' + (by + off.dy) + '" text-anchor="' + off.anchor + '" font-size="11" font-weight="' + (exactTopSet.has(b.id) ? '700' : '500') + '" fill="#23364b">' + esc(tagText) + '</text>');
     }
 
@@ -820,9 +835,18 @@
           parts.push('<text x="' + nx + '" y="' + (ny + 4) + '" text-anchor="middle" font-size="9" font-weight="700" fill="' + txtCol + '">' + nid + '</text>');
         });
       }
-      parts.push('<text x="518" y="308" font-size="11" fill="#405a76">当前队列：[' + ((hnswStep && hnswStep.beam.join(', ')) || '—') + '] · 访问 ' + hnsw.evalCalls + '/8 书</text>');
+      parts.push('<text x="518" y="308" font-size="11" fill="#405a76">保留集：[' + ((hnswStep && hnswStep.beam.join(', ')) || '—') + '] · 访问 ' + hnswStep.evalCalls + '/8 书</text>');
+    } else if (training) {
+      parts.push('<text x="520" y="46" font-size="14" fill="#23364b">训练试算 · 尚未建库</text>');
+      INITIAL_CENTROIDS.forEach((center, i) => {
+        const members = BOOKS.filter(book => bucketOf(book) === center.id);
+        parts.push(`<g transform="translate(520 ${80 + i * 63})">
+          <text fill="${center.color}" font-size="12">桶 ${center.id} · ${members.map(book => book.id).join(' / ')}</text>
+          <rect y="9" width="${members.length * 44}" height="14" rx="3" fill="${center.color}"/></g>`);
+      });
+      parts.push('<text x="520" y="293" font-size="12" fill="#405a76">建库与线上演示使用 v1（4/2/2）</text>');
     } else {
-      parts.push('<text x="518" y="38" font-size="13" font-weight="700" fill="#23364b">VQ 阶段 1 跨桶粗选排序（C=' + vqServe.coarseBudget + '）</text>');
+      parts.push('<text x="518" y="38" font-size="13" font-weight="700" fill="#23364b">v1 VQ 阶段 1 跨桶粗选排序（C=' + vqServe.coarseBudget + '）</text>');
       parts.push('<text x="518" y="56" font-size="11" fill="#65788c">' + (vqServe.useBias ? '粗选分 = u·c_桶 + bias_i' : '粗选分 = u·c_桶（已关闭偏置）') + '</text>');
       vqServe.coarseAll.forEach((item, idx) => {
         const y = 74 + idx * 29;
@@ -867,6 +891,7 @@
     });
 
     if (!selectedHypothesis) {
+      $('c13NextEvidence').disabled = true;
       verdictEl.textContent = '先从上方 4 个假设中选择你的第一判断，系统会核验你的假设并逐层解锁排查证据。';
       verdictEl.dataset.state = 'pending';
       evHost.innerHTML = '';
@@ -1004,13 +1029,19 @@
     } else if (activeMode === 'hnsw') {
       title = 'HNSW 逐层检索（efSearch = ' + efSearch + ' · 第 ' + (hnswStepIdx + 1) + '/' + hnsw.steps.length + ' 步）';
       note = hnswStep.note;
+      const finished = hnswStepIdx === hnsw.steps.length - 1;
       top2Text = hnsw.returned.map(x => x.id + ' (' + x.exactScore.toFixed(3) + ')').join('、');
       recallText = (hnsw.recall.recall * 100).toFixed(0) + '% (' + hnsw.recall.hits + '/' + hnsw.recall.total + ')';
-      costText = hnsw.evalCalls + ' / 8 节点打分';
+      costText = `已打分 ${hnswStep.evalCalls}/8 · 底层新入队 ${hnswStep.admissions}`;
       a2StatusText = hnsw.returned.some(x => x.id === 'A2') ? '已命中精确 #1（通过 A3 桥接）' : '漏召回！需调大 efSearch ≥ 3';
-      tableHtml = '<div class="table-scroll"><table><thead><tr><th>步序</th><th>所在层</th><th>当前节点</th><th>说明与队列变化</th></tr></thead><tbody>' +
-        hnsw.steps.map((st, idx) =>
-          '<tr' + (idx === hnswStepIdx ? ' class="c13-active-row"' : '') + '><td>' + (idx + 1) + '</td><td>Layer ' + st.layer + '</td><td><strong>' + esc(st.activeId) + '</strong></td><td>' + esc(st.note) + '</td></tr>'
+      if (!finished) {
+        top2Text = '搜索结束后排名';
+        recallText = '待比较';
+        a2StatusText = hnswStep.beam.includes('A2') ? '暂时保留' : '尚未入选';
+      }
+      tableHtml = '<div class="table-scroll"><table><thead><tr><th>步序</th><th>所在层</th><th>当前节点</th><th>累计新入队 / 打分</th><th>说明与队列变化</th></tr></thead><tbody>' +
+        hnsw.steps.slice(0, hnswStepIdx + 1).map((st, idx) =>
+          '<tr' + (idx === hnswStepIdx ? ' class="c13-active-row"' : '') + '><td>' + (idx + 1) + '</td><td>Layer ' + st.layer + '</td><td><strong>' + esc(st.activeId) + '</strong></td><td>' + st.admissions + ' / ' + st.evalCalls + '</td><td>' + esc(st.note) + '</td></tr>'
         ).join('') + '</tbody></table></div>';
     } else {
       title = '学习型 VQ 检索 · ' + vqStage.label;
@@ -1024,9 +1055,9 @@
           : '当前 λ=' + lbLambda.toFixed(2) + ' 尚未触发重分桶（调大 λ ≥ 0.65 可看到大桶 A 的边界书被均衡移出，防止码本坍缩）。';
         note = '码本 EMA 缓慢跟随（β=0.80）：c_A 从 [' + vqTrain.oldCentroidVec.map(v => v.toFixed(2)).join(', ') + '] 挪向桶内均值，变为 [' + vqTrain.newCentroidVec.map(v => v.toFixed(3)).join(', ') + ']。' + movedDesc;
       } else if (vqStage.id === 'build-inv') {
-        note = '离线建库（Offline Indexing）：训练收敛后冻结快照，计算每本书的桶号与静态偏置 bias，写入 3 条倒排表（桶 A: A1/A4/A3/A2；桶 B: B1/B2；桶 C: C1/C2），推送到线上检索服务。';
+        note = '从这里恢复 v1 原快照（4/2/2），沿用初始向量、偏置和桶心。上一步是独立训练试算。计算每本书的桶号与静态偏置 bias，写入 3 条倒排表（桶 A: A1/A4/A3/A2；桶 B: B1/B2；桶 C: C1/C2），推送到线上检索服务。';
       } else {
-        note = '在线两阶段 Serving：先只算 3 次桶心点积（u·c_A=0.85, u·c_B=0.80, u·c_C=0.62），' + (useBias ? '加上静态偏置' : '不加静态偏置') + '跨桶粗选 Top-' + coarseBudget + '，再用完整向量重排取 Top-2。' +
+        note = '沿用 v1 原快照（4/2/2）。在线两阶段 Serving：先只算 3 次桶心点积（u·c_A=0.85, u·c_B=0.80, u·c_C=0.62），' + (useBias ? '加上静态偏置' : '不加静态偏置') + '跨桶粗选 Top-' + coarseBudget + '，再用完整向量重排取 Top-2。' +
           (vqServe.a2SurvivedCoarse ? '当前 C=' + coarseBudget + ' 让 A2 成功进入阶段 2 重排！' : '注意：A2 粗选仅排第 #' + vqServe.a2CoarseRank + '，被 C=' + coarseBudget + ' 截断，漏掉精确第 1 名！');
       }
       top2Text = vqServe.finalTopK.map(x => x.id + ' (' + x.exactScore.toFixed(3) + ')').join('、');
@@ -1040,8 +1071,17 @@
           const missedA2 = !survived && item.id === 'A2';
           const rowCls = missedA2 ? ' class="c13-drop-row"' : finalRank >= 0 ? ' class="c13-top-row"' : survived ? ' class="c13-pass-row"' : '';
           const status = finalRank >= 0 ? '最终 Top-' + (finalRank + 1) : survived ? '入围精排但落选' : (missedA2 ? '精确第 1 名被粗选截断！' : '阶段 1 截断');
-          return '<tr' + rowCls + '><td>#' + (idx + 1) + '</td><td><strong>' + esc(item.id) + '</strong> ' + esc(item.title) + '</td><td>桶 ' + item.bucketId + '</td><td>' + item.bucketDot.toFixed(2) + '</td><td>' + item.bias.toFixed(2) + '</td><td><strong>' + item.coarseScore.toFixed(2) + '</strong></td><td>' + item.exactScore.toFixed(3) + '</td><td>' + esc(status) + '</td></tr>';
+          return '<tr' + rowCls + '><td>#' + (idx + 1) + '</td><td><strong>' + esc(item.id) + '</strong> ' + esc(item.title) + '</td><td>桶 ' + item.bucketId + '</td><td>' + item.bucketDot.toFixed(2) + '</td><td>' + item.bias.toFixed(2) + '</td><td><strong>' + item.coarseScore.toFixed(2) + '</strong></td><td>' + (survived ? item.exactScore.toFixed(3) : '未重算') + '</td><td>' + esc(status) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
+    }
+
+    if (activeMode === 'vq' && vqStageIdx < 4) {
+      top2Text = '等待在线检索';
+      recallText = '待比较';
+      costText = '离线阶段';
+      a2StatusText = vqStageIdx === 2 && vqTrain.movedBooks.some(row => row.id === 'A2')
+        ? '试算移至 B，建库恢复 A' : '桶 A';
+      tableHtml = '';
     }
 
     $('c13StageTitle').textContent = title;
@@ -1089,11 +1129,28 @@
     el.addEventListener('change', onChange);
   });
 
+  const countFields = ['c13Joined', 'c13Scored', 'c13Hits'];
+  for (const id of [...countFields, 'c13EfSearch']) {
+    $(id).addEventListener('input', () => { $('c13CountResult').textContent = ''; });
+  }
+  $('c13CheckCounts').addEventListener('click', () => {
+    const efSearch = Number($('c13EfSearch').value);
+    const result = runHnswSearch({ efSearch, k: 2 });
+    const expected = [result.steps.at(-1).admissions, result.evalCalls, result.recall.hits];
+    const labels = ['新入队数', '去重打分数', '命中数'];
+    const missed = labels.filter((_, i) => {
+      const value = $(countFields[i]).value;
+      return value === '' || Number(value) !== expected[i];
+    });
+    $('c13CountResult').textContent = `宽度 ${efSearch}，` +
+      (missed.length ? `再核对${missed.join('、')}。` : '三项都正确。');
+  });
+
   // Bind detective buttons
   const nextEvBtn = $('c13NextEvidence');
   if (nextEvBtn) {
     nextEvBtn.addEventListener('click', () => {
-      if (revealedEvidenceCount < DETECTIVE_CASE.evidenceSteps.length) {
+      if (selectedHypothesis && revealedEvidenceCount < DETECTIVE_CASE.evidenceSteps.length) {
         revealedEvidenceCount += 1;
         renderDetective();
       }

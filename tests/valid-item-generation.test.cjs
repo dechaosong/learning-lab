@@ -65,6 +65,11 @@ test('Trie beam animation wires Lesson.attachPlayer without raw timers, highligh
  assert.ok(all.some(n=>n.tag==='line'&&n.attributes.stroke==='#c93b3b'),'pruned illegal branches highlighted in red');
  assert.match(allText(nodes.vigAnimVisual),/屏蔽 EOS/);
  assert.match(allText(nodes.vigAnimVisual),/物品 C/);
+ nodes.vigConstraint.value='no';nodes.vigAlgorithm.value='greedy';
+ nodes.vigApply.fire('click');nodes.vigStep.fire('click');
+ assert.match(allText(nodes.vigAnimVisual),/落选 EOS/);
+ assert.doesNotMatch(allText(nodes.vigAnimVisual),/屏蔽 EOS/);
+ assert.match(allText(nodes.vigAnimVisual),/累计屏蔽 0/);
  nodes.vigFailure.fire('click');
  assert.equal(playerOpts.current(),3);assert.equal(playerOpts.total(),3);
  assert.match(allText(nodes.vigAnimVisual),/非法的?分支|非法 EOS|提前触发非法/);

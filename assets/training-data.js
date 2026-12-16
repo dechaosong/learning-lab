@@ -47,17 +47,22 @@ function render(){try{run=pipeline($('dataCorpus').value,readConfig());$('dataEr
  $('dataRows').innerHTML=table(['记录 ID','来源 / 日期','同源组 / 切分','正文','Token 数'],rows.map(d=>[d.id,d.source+' / '+d.date,d.group+' / '+d.split,d.text,tokenize(d.text).length]));
  $('dataRemoved').textContent=stage>=3?'移除账本：'+(run.removed.map(x=>x.id+' → '+x.reason).join('；')||'无'):'继续单步查看隔离与去重账本。';
  $('dataSummary').textContent=stage<4?'当前展示 '+rows.length+' 条记录；尚未展示抽取计数。':'训练池 '+run.pool.length+' 条 / '+run.poolContents+' 种规范化正文；抽取 '+run.sample.length+' 次；Token 出现 '+run.tokens+' 次；覆盖 '+run.uniqueRecords+' 条唯一记录 / '+run.uniqueContents+' 种正文；池内记录覆盖率 '+percent(run.coverage)+'。';
- $('dataSourceTable').innerHTML=stage>=4?table(['来源','池中记录','配置权重','实际抽取次数','Token 出现次数'],run.sourceStats.map(s=>[s.source,s.pool,run.config.weights[s.source],s.draws,s.tokens])):'';
+ const totalWeight=Object.values(run.config.weights).reduce((sum,w)=>sum+w,0);
+ $('dataSourceTable').innerHTML=stage>=4?table(['来源','池中记录','配置权重','权重份额','实际抽取次数','Token 出现次数'],run.sourceStats.map(s=>[s.source,s.pool,run.config.weights[s.source],totalWeight?percent(run.config.weights[s.source]/totalWeight):'—',s.draws,s.tokens])):'';
  $('dataTrace').textContent=stage>=4?'实际抽取顺序：'+(run.sample.map(d=>d.id).join(' → ')||'无；预算为 0，或非空来源全部为零权重。') :'';
  $('dataTokens').innerHTML=stage>=5?run.frequencies.map(([token,count])=>'<span class="token">'+esc(token)+'<small>'+count+' 次</small></span>').join(''):'';
  $('dataRisk').textContent=stage>=5?'验证记录 '+run.valid.length+' 条；池内污染 '+run.contaminated.length+' / '+run.valid.length+'（'+percent(run.contaminationRate)+'）；实际抽取暴露 '+run.exposed.length+' / '+run.valid.length+'（'+percent(run.exposureRate)+'）。污染验证 ID：'+(run.contaminated.join('、')||'无')+'；超时训练记录：'+(run.future.join('、')||'无')+'。这里沿用清洗后的同源/文本匹配连通分组，去重不抹去关联；不能证明不存在其他泄漏。':'';
+ if(stage>=1){
+   const matches=run.valid.flatMap(v=>run.cleaned.filter(t=>t.split==='train'&&t.text===v.text).map(t=>v.id+' ↔ '+t.id));
+   if(matches.length)$('dataSummary').textContent+=' 正文相同的验证与训练记录 · '+matches.join('、');
+ }
  $('dataAudit').innerHTML=stage>=5?table(['分层抽检记录','实际正文','需要人工判断'],run.audit.map(d=>[d.source+' / '+d.id,d.text,'是否有上下文？是否误删格式？主题与用途是否匹配？'])):'';
  $('dataSnapshot').textContent=pinned?'已保存对照：'+pinned+'。'+(stage>=5?'本轮 Token 差值 '+(run.tokens-JSON.parse($('dataSnapshot').dataset.count).tokens)+'；唯一记录差值 '+(run.uniqueRecords-JSON.parse($('dataSnapshot').dataset.count).unique)+ '。':'完成本轮后显示差值。'):'尚未保存对照。保存仅在当前页面内存中生效。';
 }
 function reset(){stage=0;pinned=null;$('dataCorpus').value=defaultCorpus;$('dataClean').checked=true;$('dataIsolate').checked=true;$('dataDedup').value='exact';$('dataCutoff').value=defaults.cutoff;$('dataDraws').value=12;$('dataWeb').value=2;$('dataBook').value=1;$('dataCode').value=1;render();}
 for(const id of ['dataCorpus','dataClean','dataIsolate','dataDedup','dataCutoff','dataDraws','dataWeb','dataBook','dataCode'])$(id).addEventListener('input',()=>{stage=0;render();});
 $('dataNext').addEventListener('click',()=>{stage=Math.min(5,stage+1);render();});$('dataAll').addEventListener('click',()=>{stage=5;render();});$('dataReset').addEventListener('click',reset);
-$('dataPin').addEventListener('click',()=>{if(!run||stage<5)return;pinned=run.tokens+' Token 次、'+run.uniqueRecords+' 唯一记录、池内污染 '+percent(run.contaminationRate);$('dataSnapshot').dataset.count=JSON.stringify({tokens:run.tokens,unique:run.uniqueRecords});render();});
+$('dataPin').addEventListener('click',()=>{if(!run||stage<5)return;pinned=run.tokens+' Token 次、'+run.uniqueRecords+' 唯一记录、池内污染 '+percent(run.contaminationRate)+'、实际抽取暴露 '+percent(run.exposureRate);$('dataSnapshot').dataset.count=JSON.stringify({tokens:run.tokens,unique:run.uniqueRecords});render();});
 function insert(kind){try{const rows=parse($('dataCorpus').value);let id=kind==='duplicate'?'copy':'leak',suffix=1;while(rows.some(d=>d.id===id+suffix))suffix++;const d=kind==='duplicate'?rows.find(r=>r.split==='train'):rows.find(r=>r.split==='valid');if(!d)throw Error(kind==='duplicate'?'需要至少一条训练记录。':'需要至少一条验证记录。');const row={...d,id:id+suffix,split:'train',date:kind==='leak'?$('dataCutoff').value:d.date,group:kind==='leak'?'renamed-'+suffix:d.group};$('dataCorpus').value+='\n'+[row.id,row.source,row.date,row.group,row.split,row.text].join('|');stage=0;render();}catch(e){$('dataError').textContent=e.message;}}
 $('dataDuplicate').addEventListener('click',()=>insert('duplicate'));$('dataLeak').addEventListener('click',()=>insert('leak'));reset();
 })(typeof globalThis!=='undefined'?globalThis:this);

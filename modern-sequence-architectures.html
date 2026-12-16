@@ -35,7 +35,7 @@
       <header class="lesson-hero">
         <p class="eyebrow">D.18 · 怎样在超长上下文里“记得准、算得快、预测得远”</p>
         <h1>现代序列架构的记忆与计算：<br>MTP、原生稀疏注意力（NSA）与线性递推</h1>
-        <p class="lede">如果让你读一本 500 页的侦探小说来破案，每读一个新字都把前面几百页重翻一遍太慢（全注意力），只看最近 5 页又会忘掉开头的凶手线索（滑动窗口）。本章带你用最直白的记忆模型拆解 2025–2026 年序列建模的三条核心主线：用多词元预测（MTP）在训练期多看几步并在推理期自带投机草稿、用原生稀疏注意力（NSA）做到“全局摘要 + 整块精读 + 局部滑窗”三合一，以及为什么固定状态线性递推（Mamba / Gated DeltaNet）正与稀疏注意力走向混合架构。</p>
+        <p class="lede">如果让你读一本 500 页的侦探小说来破案，每读一个新字都把前面几百页重翻一遍太慢（全注意力），只看最近 5 页就无法直接查阅开头的凶手线索（滑动窗口）。本章带你用最直白的记忆模型拆解 2025–2026 年序列建模的三条核心主线：用多词元预测（MTP）在训练期多看几步并在推理期自带投机草稿、用原生稀疏注意力（NSA）做到“全局摘要 + 整块精读 + 局部滑窗”三合一，以及为什么固定状态线性递推（Mamba / Gated DeltaNet）正与稀疏注意力走向混合架构。</p>
         <ul class="objectives">
           <li>理解标准全注意力在长上下文下的 O(L²) 计算墙与 O(L) KV 显存墙，以及单词元预测训练信号的局限。</li>
           <li>掌握 DeepSeek-V3 顺序链式 MTP（Multi-Token Prediction）的训练损失构造与推理自投机加速原理。</li>
@@ -64,12 +64,12 @@
             <rect x="16" y="44" width="176" height="32" rx="8" fill="#edf2f8"/>
             <text x="104" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#23364b">① 全注意力 Full</text>
             <text x="28" y="96" font-size="12" fill="#405a76">每读一字重翻全书</text>
-            <text x="28" y="120" font-size="12" fill="#176f60">✓ 远距精确捞针极强</text>
+            <text x="28" y="120" font-size="12" fill="#176f60">✓ 可直接访问远处位置</text>
             <text x="28" y="142" font-size="12" fill="#9b2c2c">✗ 预填充 O(L²)</text>
             <text x="28" y="164" font-size="12" fill="#9b2c2c">✗ KV Cache 线性膨胀</text>
             <rect x="28" y="184" width="152" height="44" rx="6" fill="#edf2f8"/>
             <text x="104" y="203" text-anchor="middle" font-size="11" font-weight="600" fill="#23364b">L=128 单步扫 128 项</text>
-            <text x="104" y="220" text-anchor="middle" font-size="11" fill="#65788c">无损记忆，成本最贵</text>
+            <text x="104" y="220" text-anchor="middle" font-size="11" fill="#65788c">全量扫描，效果看分数</text>
 
             <rect x="206" y="44" width="176" height="202" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
             <rect x="206" y="44" width="176" height="32" rx="8" fill="#fff5e9"/>
@@ -77,7 +77,7 @@
             <text x="218" y="96" font-size="12" fill="#405a76">只看最近 w 页原文</text>
             <text x="218" y="120" font-size="12" fill="#176f60">✓ 极快：O(w) 单步</text>
             <text x="218" y="142" font-size="12" fill="#176f60">✓ KV 占用固定 O(w)</text>
-            <text x="218" y="164" font-size="12" fill="#9b2c2c">✗ 出窗口立刻彻底遗忘</text>
+            <text x="218" y="164" font-size="12" fill="#9b2c2c">✗ 窗外无本层直连</text>
             <rect x="218" y="184" width="152" height="44" rx="6" fill="#fff5e9"/>
             <text x="294" y="203" text-anchor="middle" font-size="11" font-weight="600" fill="#8a5522">针超出 w 权重=0%</text>
             <text x="294" y="220" text-anchor="middle" font-size="11" fill="#8a5522">硬截断，无法远距回忆</text>
@@ -91,7 +91,7 @@
             <text x="408" y="164" font-size="12" fill="#176f60">✓ 原生端到端可训练</text>
             <rect x="408" y="184" width="154" height="44" rx="6" fill="#3866d9"/>
             <text x="485" y="203" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">L=128 可仅扫 32 项</text>
-            <text x="485" y="220" text-anchor="middle" font-size="11" fill="#dbe7ff">仍能精准命中远距针</text>
+            <text x="485" y="220" text-anchor="middle" font-size="11" fill="#dbe7ff">远距块也可能落选</text>
 
             <rect x="588" y="44" width="176" height="202" rx="8" fill="#ffffff" stroke="#188778"/>
             <rect x="588" y="44" width="176" height="32" rx="8" fill="#eaf6f2"/>
@@ -104,12 +104,12 @@
             <text x="676" y="203" text-anchor="middle" font-size="11" font-weight="600" fill="#176f60">Mamba / Gated DeltaNet</text>
             <text x="676" y="220" text-anchor="middle" font-size="11" fill="#176f60">常与注意力组成混合层</text>
           </svg>
-          <figcaption><strong>图 1：</strong>不存在“无代价的完美记忆”。全注意力最准但最贵，滑动窗口最简单但硬遗忘，NSA 与线性递推分别从“硬件对齐稀疏”和“固定状态压缩”切入，并在现代大模型中协同配合。</figcaption>
+          <figcaption><strong>图 1：</strong>不存在“无代价的完美记忆”。全注意力能读取所有历史位置，正确性取决于学到的分数和值。滑窗外没有本层直连，较早信息仍可经前层传递，NSA 与线性递推分别从“硬件对齐稀疏”和“固定状态压缩”切入，并在现代大模型中协同配合。</figcaption>
         </figure>
       </section>
 
       <section class="article-section" id="mtp">
-        <h2>02 · MTP（多词元预测）：训练时多想几步，推理时免费加速</h2>
+        <h2>02 · MTP（多词元预测）：训练时多想几步，推理时估算净加速</h2>
         <p>除了怎么“读长历史”，现代架构也在改进怎么“写未来”。传统语言模型每个位置只做<strong>单词元预测（Next-Token Prediction）</strong>——就像下棋只盯着下一步，每个位置只有 1 份交叉熵监督信号，容易短视。</p>
         <p><strong>DeepSeek-V3</strong>（<a href="https://arxiv.org/abs/2412.19437">arXiv:2412.19437</a>）普及了<strong>顺序链式 MTP（Multi-Token Prediction，多词元预测）</strong>。与早期“用多个独立输出头同时瞎猜 t+2, t+3”不同，DeepSeek-V3 的第 k 个 MTP 模块把“上一层隐状态”与“位置 t+k 的真实词向量”拼接投影后，再过一层轻量 Transformer 块去预测 t+k+1，完整保留了语言的因果先后依赖。</p>
         <div class="formula">
@@ -118,7 +118,7 @@
           <small>D 为额外预测深度（DeepSeek-V3 常用 D=1），λ 为 MTP 损失权重，α 为每步草稿被主模型接受的概率。当 D=1、α=0.85 时，每次验证平均产出 1 + 0.85 = 1.85 个有效 Token，且数学上严格保持主模型原分布（衔接 H.P1 投机解码）！</small>
         </div>
         <ul>
-          <li><strong>训练期收益（信息密度更高）</strong>：主干网络被迫在当前隐状态里提前规划接下来多个词的语法与逻辑结构；即使推理时丢弃 MTP 模块，主干质量也会受益。</li>
+          <li><strong>训练期收益（信息密度更高）</strong>：主干网络被迫在当前隐状态里提前规划接下来多个词的语法与逻辑结构；即使推理时丢弃 MTP 模块，也可能改善主干质量，需用留出任务验证。</li>
           <li><strong>推理期收益（自带免外挂草稿头）</strong>：保留轻量 MTP 模块即可直接当投机解码的 Draft Head 使用，无需额外训练和部署独立的草稿小模型。DeepSeek-V3 论文报告在 D = 1 时第二词元接受率普遍达到 85%–90%，带来接近 1.8× 左右的每步产出提升（具体端到端吞吐取决于 batch 大小与硬件实现）。</li>
         </ul>
       </section>
@@ -170,13 +170,13 @@
         <div class="formula">
           o<sub>t</sub>* = g<sub>t</sub><sup>cmp</sup> · Attn(q<sub>t</sub>, K̃<sub>cmp</sub>, Ṽ<sub>cmp</sub>) + g<sub>t</sub><sup>slc</sup> · Attn(q<sub>t</sub>, K̃<sub>slc</sub>, Ṽ<sub>slc</sub>) + g<sub>t</sub><sup>win</sup> · Attn(q<sub>t</sub>, K<sub>win</sub>, V<sub>win</sub>)<br>
           单步扫描总条目数 = ⌈L / B⌉ + k · B + w
-          <small>注意显存账本的两面性：NSA 仍保存完整历史 KV 以便精选分支随时按块精读，但它将每步实际计算量与显存读取带宽从 O(L) 大幅降为 O(L/B + k·B + w)——例如 L=128, B=8, k=1, w=8 时仅需扫描 16 + 8 + 8 = 32 项（仅为全注意力的 1/4），且在超长 64k 上下文下比例优势更惊人。</small>
+          <small>注意显存账本的两面性：NSA 仍保存完整历史 KV 以便精选分支随时按块精读，但它将每步实际计算量与显存读取带宽从 O(L) 大幅降为 O(L/B + k·B + w)——例如 L=128, B=8, k=1, w=8 时仅需扫描 16 + 8 + 8 = 32 项（仅为全注意力的 1/4），固定 B、k 和 w 时，L/B 仍随 L 线性增长，总体仍是 O(L)。三路的重复读取也要计费。</small>
         </div>
       </section>
 
       <section class="article-section" id="linear-and-hybrid">
         <h2>04 · 固定状态线性递推（Mamba / Gated DeltaNet）与混合架构</h2>
-        <p>如果连完整 KV Cache 都不想按 O(L) 存呢？另一条核心路线是<strong>固定大小状态的线性递推架构</strong>（回顾 <a href="recurrent-networks.html">B.13 循环神经网络</a>）：不管上下文多长，模型只维护一块固定尺寸的隐状态矩阵 S<sub>t</sub> ∈ ℝ<sup>d<sub>k</sub> × d<sub>v</sub></sup>，每来一个新词就原地更新状态，因此推理时<strong>每步显存与计算严格为常数 O(1)</strong>！</p>
+        <p>如果连完整 KV Cache 都不想按 O(L) 存呢？另一条核心路线是<strong>固定大小状态的线性递推架构</strong>（回顾 <a href="recurrent-networks.html">B.13 循环神经网络</a>）：不管上下文多长，模型只维护一块固定尺寸的隐状态矩阵 S<sub>t</sub> ∈ ℝ<sup>d<sub>v</sub> × d<sub>k</sub></sup>，每来一个新词就原地更新状态，因此推理时<strong>每步显存与计算严格为常数 O(1)</strong>！</p>
         <div class="cards">
           <article class="card">
             <h3>Mamba / Mamba-2（选择性状态空间）</h3>
@@ -188,7 +188,7 @@
           </article>
         </div>
         <p><strong>为什么 2025–2026 年主流长上下文模型不“全押线性递推”，而是转向 Hybrid（混合架构）？</strong></p>
-        <p>原因来自信息论铁律：一块固定维度 d<sub>k</sub> × d<sub>v</sub> 的状态矩阵就像一张面积固定的便签纸，最多无冲突记住 O(d<sub>k</sub>) 个正交键值。当任务要求从十万字文档里逐字精确抄写一串从未见过的 12 位随机密码（精确检索 / Copy / Needle-in-a-Haystack）时，固定状态必然出现信噪比衰减。因此工业界越来越普遍采用 <strong>Hybrid 混合层排布</strong>（例如每 3 层或 7 层线性递推，穿插 1 层全注意力或 NSA 稀疏注意力）：用线性层把大部分 KV Cache 显存砍掉 75%–85%，同时靠少量注意力层守住全局精确检索底线。</p>
+        <p>按 v kᵀ 写入时，一块固定维度 d<sub>v</sub> × d<sub>k</sub> 的状态矩阵就像一张面积固定的便签纸，最多无冲突记住 O(d<sub>k</sub>) 个正交键值。当任务要求从十万字文档里逐字精确抄写一串从未见过的 12 位随机密码（精确检索 / Copy / Needle-in-a-Haystack）时，连续写入非正交键可能干扰旧内容。因此工业界越来越普遍采用 <strong>Hybrid 混合层排布</strong>（例如每 3 层或 7 层线性递推，穿插 1 层全注意力或 NSA 稀疏注意力）：用线性层把大部分 KV Cache 显存砍掉 75%–85%，同时靠少量注意力层守住全局精确检索底线。</p>
 
         <aside class="warning"><strong>方法边界说明（论文报告结果 vs 本页模拟 vs 真实线上实测）：</strong>DeepSeek-V3 的 MTP 接受率、NSA 的 64k 实测加速比与 Gated DeltaNet 基准分数均为各论文在特定规模与硬件上的<strong>论文报告结果</strong>；下方交互实验使用固定长度 16–128 与公开简化的打分及衰减公式，属于<strong>本页固定样例的可复算模拟</strong>，用于直观看懂块选择、滑窗截断和固定状态衰减的本质区别。</aside>
       </section>
@@ -200,7 +200,7 @@
           <div class="lab-head">
             <div>
               <h3>实验 1 · 长上下文“大海捞针”对比台与 NSA 块级动画</h3>
-              <p>点击“自动播放演示”把目标针从滑窗内一路拉向文档开头，观察四种架构的检索权重、计算项数与访存差异。</p>
+              <p>先把 k 设为 1，勾选干扰，再改为 2，检查针所在块是否入选。点击“自动播放演示”把目标针从滑窗内一路拉向文档开头，观察四种架构的检索权重、计算项数与访存差异。</p>
             </div>
             <span class="badge">确定性离线算例 · 16–128 Tokens</span>
           </div>
@@ -252,7 +252,10 @@
           </div>
 
           <p class="msa-callout" id="msaSweepNote" aria-live="polite"></p>
-          <div class="msa-svg-box" id="msaBlockMap" aria-live="polite"></div>
+          <label><input type="checkbox" id="msaDistractor"> 加入干扰块（相邻另一块各词分数设为 7，针为 6.2）</label>
+<p>块分数 = 0.35 × 块均分 + 0.65 × 块最高分。第一排按块归一化，第二排在入选词上归一化。递推贡献按各词分数乘 α 的距离次方再除以贡献总和。三种分母不同，不能把整块的权重都给针。</p>
+<p class="small">窄屏可横向滚动查看各块，键盘聚焦图后可用左右键。</p>
+<div class="msa-svg-box" id="msaBlockMap" tabindex="0" role="region" aria-label="块选择与窗口覆盖" aria-live="polite"></div>
           <div id="msaCompareTable"></div>
         </div>
 
@@ -290,7 +293,8 @@
             <div class="msa-stat"><small>推理每轮期望产出 Token</small><strong id="msaMtpTokens">1.850 tokens/步</strong></div>
             <div class="msa-stat"><small>扣除开销后的理论净加速</small><strong id="msaMtpSpeedup">1.68×</strong></div>
           </div>
-          <p class="small muted" id="msaMtpDetail" aria-live="polite"></p>
+          <p>默认每轮期望 1 + 0.85 = 1.85 个词。以普通单步为 1，加上校验增量 0.04 和草稿 0.06，净加速估算为 1.85 ÷ (1 + 0.04 + 0.06) ≈ 1.68 倍。</p>
+<p class="small muted" id="msaMtpDetail" aria-live="polite"></p>
         </div>
       </section>
 
@@ -333,10 +337,10 @@
           <details><summary>提示 / 推导</summary><p>2.10 + 0.30 × 2.25 = 2.10 + 0.675 = 2.775。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="msa-q5" data-answer="b" data-explanation="训练阶段即学习压缩与选块消除了训推失配，而以整块连续方式读取 KV 才能让 GPU Tensor Core 真正跑出实际墙钟加速。">
+        <form class="quiz choice-exercise" id="msa-q5" data-answer="b" data-explanation="训练阶段即学习压缩与选块有助于减少训推失配，而以整块连续方式读取 KV 便于硬件批量读取，实际速度需要测量。">
           <h3>5 · 相比推理时事后丢弃 KV，NSA 强调“原生可训练 + 块级硬件对齐”的核心原因是什么？</h3>
           <label><input type="radio" name="msa-a5" value="a">因为事后丢弃 KV 在所有长度下都无法减少显存占用</label>
-          <label><input type="radio" name="msa-a5" value="b">原生训练避免了训推分布错配导致的远距检索崩盘，而整块连续读取符合 GPU 分块访存特征、能把理论稀疏变成真实加速</label>
+          <label><input type="radio" name="msa-a5" value="b">原生训练有助于减少训练与推理的差异，而整块连续读取符合 GPU 分块访存特征、有机会带来实测加速</label>
           <label><input type="radio" name="msa-a5" value="c">因为 NSA 不再需要任何注意力打分计算，完全等价于单层线性回归</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -370,8 +374,8 @@
       <footer>学习实验室 · D.18 · 现代序列架构的记忆与计算 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
-  <script src="assets/lesson.js?v=2495e4a12492"></script>
+  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/lesson.js?v=79bae6222f65"></script>
   <script src="assets/modern-sequence-architectures.js"></script>
 </body>
 </html>

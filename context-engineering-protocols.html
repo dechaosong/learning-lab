@@ -17,6 +17,9 @@
     .cep-verdict[data-state=fail]{background:#fff5e9;border-color:#e4be9c;color:#8a4f23}
     .cep-range-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
     .cep-range-row strong{color:var(--ink);font-family:var(--mono)}
+    #cepWorkbench .lab-grid>*{min-width:0}
+    #cepWorkbench select,#cepDelivery{max-width:100%;min-width:0}
+    #cepLog{white-space:pre-wrap;overflow-wrap:anywhere}
     .cep-active-row td{background:#f2f6ff}
   </style>
 </head>
@@ -174,11 +177,11 @@
       <ul>
         <li><strong>连接层（MCP 三类原语）</strong>：<code>Tools</code>（可执行动作）的 JSON Schema 会直接进入模型上下文，工具越多、静态占用越大；<code>Resources</code>（URI 只读资料）天然契合 <em>Select 按需读取</em>；<code>Prompts</code>（模板）用来统一团队高频入口。记住：MCP 统一的是“怎么接工具”，不替你做权限审批和上下文预算控制。</li>
         <li><strong>作业规范层（Skill 与渐进披露）</strong>：为什么有了 MCP 还需要 <strong>Skill（技能包）</strong>？因为工具只告诉你“按钮叫什么、参数什么类型”，而 Skill 告诉你“什么时候该用、先查哪步、遇到报错怎么兜底、交付前核对哪几条”。为了不撑爆窗口，现代 Skill 生态采用<strong>三层渐进披露</strong>：① 常驻目录只放技能名与触发简介（约 40–60 Token/项）；② 命中场景后再按需读完整 <code>SKILL.md</code> 正文；③ 真正需要时再打开随附脚本或参考模板。</li>
-        <li><strong>推理加速层（KV 前缀缓存与 Append-only 纪律）</strong>：现代推理引擎（详见 <a href="modern-serving-systems.html">I.13</a>）会缓存前缀完全一致的 Token 的注意力 Key/Value 状态。如果第 <code>k</code> 轮请求的前 <code>L_matched</code> 个 Token 与上一轮一字不差，这部分就可以直接命中缓存，免去重复 Prefill 计算与费用！</li>
+        <li><strong>推理加速层（KV 前缀缓存与 Append-only 纪律）</strong>：现代推理引擎（详见 <a href="modern-serving-systems.html">I.13</a>）会缓存前缀完全一致的 Token 的注意力 Key/Value 状态。如果第 <code>k</code> 轮请求的前 <code>L_matched</code> 个 Token 与上一轮一字不差，这部分可估算最多有多少前缀能复用。实际命中还取决于缓存是否仍在、缓存块大小与服务端策略，费用取决于计费规则。</li>
       </ul>
 
       <div class="formula">
-        单轮前缀缓存命中率：CacheHit_k = L_matched_prefix,k / L_prompt,k<br>
+        相邻轮前缀可复用比例估算：CacheHit_k = L_matched_prefix,k / L_prompt,k<br>
         多轮加权缓存命中率：WeightedHit = ( Σ_{k=1}^{T} L_matched_prefix,k ) / ( Σ_{k=1}^{T} L_prompt,k )
         <small>黄金纪律（Append-only）：把静态系统指令、核心 MCP 工具定义与 Skill 目录固定放在最前面，顺序绝不随机变动，不要在头部插当前秒级时间戳；每轮新消息只在尾部追加。相反，滑窗不断删头或每 4 轮重写全量摘要，都会让前缀哈希立刻失配，缓存命中率大幅跳水。</small>
       </div>
@@ -236,6 +239,7 @@
           <span class="badge">确定性账本模拟 · 无模型调用</span>
         </div>
 
+        <p>窄屏可聚焦图表后左右滚动。将预算设为 8,000，预载 30 个工具，选择全量策略。T4、T8、T12 只剩系统前缀与当前日志，4,200 + 4,000 仍超限 200 tok。图中保留超限需求，后续各轮按输入序列继续推演。前缀比例按相邻两轮相同的连续块估算。</p>
         <div id="cepPlayerMount"></div>
 
         <div class="lab-grid">
@@ -268,7 +272,7 @@
             <div class="readout" id="cepReadout" aria-live="polite"></div>
             <p class="cep-event" id="cepEvent" aria-live="polite"></p>
             <p class="cep-verdict" id="cepVerdict" aria-live="polite"></p>
-            <div class="cep-svg-wrap" id="cepWindowSvg"></div>
+            <div class="cep-svg-wrap" tabindex="0" id="cepWindowSvg"></div>
           </div>
         </div>
 
@@ -278,11 +282,11 @@
             <thead>
               <tr>
                 <th scope="col">策略</th>
-                <th scope="col">主窗口峰值</th>
-                <th scope="col">加权 KV 缓存命中率</th>
+                <th scope="col">输入需求峰值</th>
+                <th scope="col">加权前缀复用估算</th>
                 <th scope="col">外置/隔离卸载量</th>
                 <th scope="col">终点硬约束留存</th>
-                <th scope="col">独立任务验收</th>
+                <th scope="col">末轮约束与容量检查</th>
               </tr>
             </thead>
             <tbody id="cepCompareRows"></tbody>
@@ -293,7 +297,18 @@
 
     <section class="article-section" id="evaluation-separation">
       <h2>05 · 上下文健康度 ≠ 任务最终通过：两套账必须分开算</h2>
-      <p>在工作台里把策略切到<strong>朴素周期摘要</strong>，你会立刻看到一个极具迷惑性的反例：它的主窗口峰值只有全量硬塞的一半，完全不超 12K 预算，表面看“省钱又干净”；但因为第 8 轮二次自由摘要把 <code>C2</code>（≤500 元与回滚清单）压丢了，独立任务验收直接<strong>失败（FAIL）</strong>！</p>
+      <p>在工作台里把策略切到<strong>朴素周期摘要</strong>，你会立刻看到一个极具迷惑性的反例：默认精简工具下，它的输入峰值为 3,630 tok，全量为 11,920 tok，比例约 30.5%，完全不超 12K 预算，表面看“省钱又干净”；但因为第 8 轮二次自由摘要把 <code>C2</code>（≤500 元与回滚清单）压丢了，末轮约束检查<strong>失败（FAIL）</strong>！</p>
+      <h3>独立验收一份模拟交付物</h3>
+      <p>保持默认策略，先预测两条约束都可见时，漏交清单能否通过。下列写入日志、两项费用与回滚步骤是单独提供的模拟记录。切换故障，找出哪一条验收条件失败。</p>
+      <label for="cepDelivery">模拟交付情况</label>
+      <select id="cepDelivery">
+        <option value="complete">正常交付</option>
+        <option value="missing">漏交回滚清单</option>
+        <option value="write">误写一行生产表</option>
+        <option value="over">临时存储超支</option>
+      </select>
+      <pre id="cepLog" tabindex="0"></pre>
+      <p class="cep-verdict" id="cepAcceptance" aria-live="polite"></p>
       <p>因此，工程团队必须把<strong>上下文过程指标</strong>与<strong>最终业务验收</strong>分成两张独立的账本：</p>
       <ul>
         <li><strong>上下文健康度账本（诊断成本与风险）</strong>：主窗口峰值占比、加权 KV 前缀缓存命中率、工具定义静态开销占比、大块输出外部化比例、关键硬约束在每轮是否可见。</li>
@@ -321,7 +336,7 @@
             <tr>
               <td>摘要失真建模</td>
               <td>指出递归自由摘要易丢失精确约束与细节</td>
-              <td>在 T8 用确定性规则演示 C2 被压丢后的验收失败</td>
+              <td>在 T8 演示 C2 从摘要丢失，独立验收另读交付记录</td>
               <td>失真概率随模型能力、提示词模板与任务长度变化，须跑回归集统计</td>
             </tr>
             <tr>
@@ -406,8 +421,8 @@
     <footer>Learning Lab · G.18 上下文工程与现代 Agent 协议栈 · 固定轨迹确定性模拟，不替代真实模型分词器与生产网关实测。</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=7a75a42066c8"></script>
-<script src="assets/lesson.js?v=2495e4a12492"></script>
+<script src="assets/curriculum.js?v=72f4e93dea26"></script>
+<script src="assets/lesson.js?v=79bae6222f65"></script>
 <script src="assets/context-engineering-protocols.js"></script>
 </body>
 </html>

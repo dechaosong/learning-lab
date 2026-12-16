@@ -71,3 +71,11 @@ test('Player 同步竞速动画：推进损失差、等高线轨迹点并支持�
   attached.reset();assert.equal(attached.current(),0);assert.equal(nodes.mvResults.hidden,true);
 });
 console.log(`\n${checks} multivariable regression checks passed.`);
+
+test('intercept profiling and rising standardized loss at eta 3',()=>{
+  const r=A.initialize({eta:3});
+  near(r.raw.history[0].train.loss,4.90625+8.5**2/2);
+  A.advance(r,3);
+  near(r.scaled.history[2].train.loss,656.5);
+  near(r.scaled.history[3].train.loss,2626);
+});

@@ -151,8 +151,15 @@ function scatter(s) {
   ticks.forEach(t=>{const vx=midX-boundX+2*boundX*t,vy=midY-boundY+2*boundY*t;svg+='<text x="'+(x(vx)-12)+'" y="360">'+axis(vx)+'</text><text x="7" y="'+(y(vy)+4)+'">'+axis(vy)+'</text>';});
   if(s.labels) s.points.forEach((p,i)=>{const c=s.centers[s.labels[i]];svg+='<line x1="'+x(p[0])+'" y1="'+y(p[1])+'" x2="'+x(c[0])+'" y2="'+y(c[1])+'" stroke="'+colors[s.labels[i]]+'" opacity=".27"/>';});
   s.points.forEach((p,i)=>{svg+='<circle cx="'+x(p[0])+'" cy="'+y(p[1])+'" r="6" fill="'+colors[s.labels?s.labels[i]:0]+'" stroke="white"><title>P'+(i+1)+' ('+p.map(fmt).join(',')+')</title></circle><text x="'+(x(p[0])+8)+'" y="'+(y(p[1])-8)+'">P'+(i+1)+'</text>';});
+  if(s.history.at(-1)?.action==='update'){
+    s.history.at(-2).centers.forEach((p,j)=>{
+      const next=s.centers[j];
+      svg+=`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="10" fill="none" stroke="${colors[j]}"/>
+        <path d="M${x(p[0])} ${y(p[1])}L${x(next[0])} ${y(next[1])}" stroke="${colors[j]}" stroke-dasharray="5 3"/>`;
+    });
+  }
   s.centers.forEach((c,j)=>{const cx=x(c[0]),cy=y(c[1]);svg+='<path d="M'+(cx-8)+' '+(cy-8)+'L'+(cx+8)+' '+(cy+8)+'M'+(cx+8)+' '+(cy-8)+'L'+(cx-8)+' '+(cy+8)+'" stroke="'+colors[j]+'" stroke-width="3"/><text x="'+(cx+9)+'" y="'+(cy+17)+'" fill="'+colors[j]+'">C'+(j+1)+'</text>';});
-  return svg+'<text x="70" y="386">x′ →；y′ ↑；重合点按行序叠画，请结合逐点表计数</text></svg>';
+  return svg+'<text x="70" y="386">空心圈为更新前中心，叉为当前中心，重合点见表</text></svg>';
 }
 function curve(s) {
   const max=Math.max(1,...s.history.map(v=>v.sse)),x=i=>64+i*500/Math.max(1,s.history.length-1),y=v=>192-v/max*145;
@@ -160,8 +167,18 @@ function curve(s) {
   s.history.forEach((h,i)=>{svg+='<circle cx="'+x(i)+'" cy="'+y(h.sse)+'" r="4" fill="'+(h.action==='assign'?'#3866d9':'#188778')+'"><title>事件'+(i+1)+' '+(h.action==='assign'?'分配':'更新')+'，SSE='+fmt(h.sse)+'</title></circle><text x="'+(x(i)-4)+'" y="213">'+(i+1)+'</text>';});
   return svg+'<text x="64" y="239">横轴：实际事件编号；蓝=分配，绿=更新（不是轮数）</text></svg>';
 }
+function corners(scale){
+  const points=PRESETS.rectangle.map(p=>p.map((v,j)=>v*scale[j]));
+  return [[0,1,0,1],[0,0,1,1]].map((labels,i)=>{
+    const fit=update(points,labels,[points[0],points[3]]);
+    const check=assign(points,fit.centers);
+    const stable=labels.every((v,j)=>v===check.labels[j]);
+    return '<h4>'+(i?'左右分':'上下分')+' · SSE='+fmt(fit.sse)+(stable?'，重新分配稳定':'，归属改变')+'</h4>'+
+      scatter({points,labels,centers:fit.centers,config:{scale},history:[]});
+  }).join('');
+}
 function render() {
-  const s=state;$('clResults').hidden=false;
+  const s=state;$('clResults').hidden=false;$('clCorners').innerHTML=corners(s.config.scale);
   $('clNext').disabled=s.done;$('clAll').disabled=s.done;
   $('clNext').textContent=s.done?'已停止':s.phase==='assign'?'① 重新分配所有点':'② 更新所有中心';
   $('clStatus').textContent='已更新'+s.round+'轮 / 上限'+s.config.maxRounds+'轮；最近完成'+(s.lastAction==='assign'?'分配':'中心更新')+'。'+(s.reason==='stable'?'归属与上一轮相同，达到本页停止条件；不保证全局最优。':s.reason==='limit'?'已达上限，最后已重新分配；未证明收敛。中心未必是当前簇均值。':s.phase==='update'?'归属已定，接下来固定归属求均值。':'中心已更新，旧归属暂时保留，接下来重新分配。');
@@ -186,7 +203,7 @@ function compare() {
   try {
     const raw=read(),base=validate(raw),modes=['first','farthest','seeded','same'];
     const runs=modes.map(mode=>run(create({...base,mode})));
-    $('clComparison').innerHTML=table(['初始化','初始行序','最终SSE','SSE/n','更新轮数','停止原因'],runs.map((s,i)=>[{'first':'前K行','farthest':'确定性最远','seeded':'固定种子','same':'全部P1'}[modes[i]],s.init.indices.map(j=>'P'+(j+1)).join(' → '),fmt(s.sse),fmt(s.sse/s.points.length),s.round,s.reason==='stable'?'归属稳定':'上限，未证收敛']),'独立重启4次：点、尺度、K、上限相同；不会覆盖主实验当前状态');
+    $('clComparison').innerHTML=table(['初始化','初始行序','最终SSE','SSE/n','更新轮数','最终空簇数','停止原因'],runs.map((s,i)=>[{'first':'前K行','farthest':'确定性最远','seeded':'固定种子','same':'全部P1'}[modes[i]],s.init.indices.map(j=>'P'+(j+1)).join(' → '),fmt(s.sse),fmt(s.sse/s.points.length),s.round,s.empty.length,s.reason==='stable'?'归属稳定':'上限，未证收敛']),'独立重启4次：点、尺度、K、上限相同；不会覆盖主实验当前状态');
     $('clComparison').hidden=false;$('clError').textContent='';
   } catch(e) { $('clComparison').hidden=true;$('clError').textContent=e.message; }
 }

@@ -92,7 +92,7 @@
     $('maskAfter').innerHTML=table(r.scores.map((row,i)=>row.map((x,j)=>r.effective[i][j]?x:'−∞')),'Softmax 前屏蔽（−∞ 屏蔽，蓝格保留）','masked',r.effective);
     $('maskWeights').innerHTML=table(r.weights,'屏蔽后权重 A（屏蔽格严格归零）','weights',r.effective);
     $('maskOutput').innerHTML=table(r.output,'输出 Z = AV','output',null,r.validRows);
-    $('maskRows').textContent=r.weights.map((row,i)=>'第 '+(i+1)+' 行：和='+fmt(row.reduce((s,x)=>s+x,0))+(r.validRows[i]?'，有效':'，无有效来源，输出置零 / 无效标记')).join('；');
+    $('maskRows').textContent=r.weights.map((row,i)=>'第 '+(i+1)+' 行：和='+fmt(row.reduce((s,x)=>s+x,0))+(r.validRows[i]?'，有效':'，无有效来源，跳过该 Query，实验约定置零')).join('；');
     const deltas=r.output.map((row,i)=>Math.max(...row.map((x,j)=>Math.abs(x-b.output[i][j]))));
     $('maskCompare').textContent=(changed?'已把第 4 个 Token 表示从 [−1,1] 改成 [3,−2]。':'尚未改动第 4 个 Token。')+'同一 Mask 下，相对原输入每行输出的最大绝对差：['+deltas.map(fmt).join(', ')+']。前 3 行'+(deltas.slice(0,3).every(x=>x<1e-12)?'未变化。':'有变化，请检查可见边是否允许读到第 4 列。');
     $('maskFuture').textContent=changed?'恢复第 4 个 Token':'改变第 4 个 Token（未来）';
@@ -103,7 +103,7 @@
     $('maskNext').disabled=step===3;
     const lossMask=losses.map((_,i)=>$('lossKeep'+i).checked),l=maskedMeanLoss(losses,lossMask);
     $('maskLoss').textContent=l.count?'计入 '+l.count+' 个位置，平均 NLL = '+fmt(l.mean)+' nats。':'没有监督位置：平均损失未定义；跳过该批次更新，不能伪报 loss=0。';
-    $('maskLossWarning').textContent=pad&&lossMask[3]?'当前仍在监督第 4 个 padding 位置。attention mask 没有自动改 loss mask；请手动取消第 4 项。': '监督复选框只改变这份独立损失表的平均值，不改变上方 Q/K/V 或 Attention 输出。';
+    $('maskLossWarning').textContent=pad&&lossMask[3]?'若这份独立损失表的第 4 个目标也恰为 PAD，需手动取消第 4 项。输入列与目标位置需分别核对。': '监督复选框只改变这份独立损失表的平均值，不改变上方 Q/K/V 或 Attention 输出。';
     losses.forEach((_,i)=>{
       const inp=$('lossKeep'+i),lbl=inp&&inp.parentNode;
       if(lbl&&lbl.style){

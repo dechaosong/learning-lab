@@ -38,6 +38,29 @@
 #llmStart .llm-stages a:target,#mlStart .llm-stages a:target,#llmrecStart .llm-stages a:target,#agentStart .llm-stages a:target,#systemsStart .llm-stages a:target{outline:2px solid var(--blue);outline-offset:2px}
 #llmStart details summary{color:#354e72;font-size:13px;cursor:pointer}
 #llmStart details p{margin-top:8px;font-size:13px}
+
+.study-start { display:flex; flex-wrap:wrap; gap:6px 22px; margin:14px 0; padding:0; border:0; min-width:0; }
+.study-start legend { font-size:14px; font-weight:600; margin-bottom:6px; padding:0; }
+.study-start label { display:flex; align-items:center; gap:7px; font-size:14px; cursor:pointer; }
+.study-start input { width:16px; height:16px; margin:0; accent-color:var(--blue); flex:none; }
+
+.advanced-stages h4 { grid-column:1/-1; }
+.route-entry { padding:12px 0; border-block:1px solid #c5d5eb; margin:12px 0 18px; }
+.route-entry p { color:var(--ink); font-size:14px; }
+.route-entry a, .route-review a, .llm-route-note a, .study-extras a { color:#244fae; text-decoration:underline; text-underline-offset:3px; }
+.route-review, .study-extras { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; }
+.route-review { margin-top:8px; }
+.study-extras { margin:16px 0 0; }
+.map-node.route-member rect { fill:#e6f5ef; stroke:#188778; }
+.map-node.route-member text { fill:#145f56; }
+.llm-start details:not(.llm-route-note) { margin:10px 0; }
+.llm-start summary { cursor:pointer; color:#334c6f; font-size:14px; }
+.llm-start details[open] > summary { margin-bottom:10px; }
+.review-questions ul { margin:0; padding-left:20px; font-size:14px; }
+.review-questions a { display:inline-block; padding:4px 0; text-decoration:underline; text-underline-offset:3px; }
+.llm-start .llm-stages a { font-size:13px; overflow-wrap:anywhere; }
+.llm-start .llm-route-note { font-size:13px; }
+@media(max-width:600px){.study-start{display:grid}.llm-start .llm-stages{grid-template-columns:1fr}.route-tab{font-size:13px}}
 </style>
 </head>
 <body>
@@ -61,7 +84,9 @@
 <main class="home-main" id="home-content">
   <header class="topbar"><span>交互式机器学习教程</span><span class="edition">THE LEARNING LAB</span></header>
   <section class="home-hero" id="overview" data-nav-section>
-    <div><p class="eyebrow">概念 · 数学 · 可视化 · 亲手验证</p><h1>把模型拆开，<br>一步一步学明白。</h1><p class="hero-description">从一条直线怎样学习，到语言模型如何预测、推荐系统怎样做选择。<strong>读懂概念，动手实验，再把关键步骤亲手算一遍。</strong></p><div class="hero-actions"><a class="button primary" id="primaryStart" href="#start">选择学习起点 <span aria-hidden="true">→</span></a><a class="button" href="#catalog">浏览课程总目录</a></div><p class="hero-note" id="heroSummary">9 篇主线 · 155 个单元 · 数学随用随讲</p></div>
+    <div><p class="eyebrow">概念 · 数学 · 可视化 · 亲手验证</p><h1>把模型拆开，<br>一步一步学明白。</h1><p class="hero-description">从一条直线怎样学习，到语言模型如何预测、推荐系统怎样做选择。<strong>读懂概念，动手实验，再把关键步骤亲手算一遍。</strong></p><div class="hero-actions"><a class="button primary" id="primaryStart" href="#start">选择学习起点 <span aria-hidden="true">→</span></a><a class="button" href="#start">按基础选路线</a></div><p class="hero-note" id="heroSummary">9 篇主线 · 155 个单元 · 数学随用随讲</p>
+      <div class="study-extras"><a href="bookstore.html">用书店案例做 6 个实验</a><a href="papers.html">从问题读近期论文</a><a href="#catalog">浏览全部课程</a></div>
+    </div>
     <div class="learning-map"><div class="map-title"><b>知识在这里连起来</b><span>LEARNING MAP</span></div>
       <svg viewBox="0 0 440 440" role="group" aria-label="课程地图：机器学习、深度学习、推荐、LLM、训练、推理与评估、LLM4Rec、Agent、LLM架构与系统。箭头表示主题联系，具体先修见各章。">
         <defs><marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#b4c5dd"/></marker></defs>
@@ -72,15 +97,21 @@
         <a class="map-node" href="#module-llm" aria-label="查看 LLM 目录"><rect x="250" y="120" width="135" height="42" rx="7"/><text class="code" x="264" y="146">D</text><text x="286" y="146">LLM 原理</text></a>
         <a class="map-node" href="#module-training" aria-label="查看训练与适配目录"><rect x="25" y="205" width="135" height="42" rx="7"/><text class="code" x="39" y="231">E</text><text x="61" y="231">训练与适配</text></a>
         <a class="map-node" href="#module-inference" aria-label="查看推理与评估目录"><rect x="250" y="205" width="135" height="42" rx="7"/><text class="code" x="264" y="231">H</text><text x="286" y="231">推理与评估</text></a>
-        <a class="map-node accent" href="#module-llmrec" aria-label="查看 LLM4Rec 目录"><rect x="25" y="290" width="135" height="42" rx="7"/><text class="code" x="39" y="316">F</text><text x="61" y="316">LLM4Rec</text></a>
+        <a class="map-node" href="#module-llmrec" aria-label="查看 LLM4Rec 目录"><rect x="25" y="290" width="135" height="42" rx="7"/><text class="code" x="39" y="316">F</text><text x="61" y="316">LLM4Rec</text></a>
         <a class="map-node" href="#module-agent" aria-label="查看 Agent 目录"><rect x="250" y="290" width="135" height="42" rx="7"/><text class="code" x="264" y="316">G</text><text x="286" y="316">Agent</text></a>
         <a class="map-node" href="#module-architecture" aria-label="查看LLM架构与运行系统目录"><rect x="137" y="375" width="166" height="42" rx="7"/><text class="code" x="151" y="401">I</text><text x="174" y="401">LLM架构与系统</text></a>
-      </svg><div class="map-note"><a href="#mathematics">数学工具箱，贯穿每一步 ↗</a><span>点击节点查看目录</span></div>
+      </svg><div class="map-note"><a href="#mathematics">数学工具箱，贯穿每一步 ↗</a><span><span id="mapRoute">点击节点查看目录</span></span></div>
     </div>
   </section>
 
-  <section class="home-section" id="start" data-nav-section><div class="section-head"><div><h2>选择一条路线，动手开始</h2><p>按你的当前目标切换路线：零基础学 LLM、快速回顾 ML 与推荐、专攻 LLM4Rec、做 Agent 工程，或看清 LLM 训练与推理系统。</p></div><span class="section-mark">5 LEARNING ROUTES</span></div>
+  <section class="home-section" id="start" data-nav-section><div class="section-head"><div><h2>选择一条路线，动手开始</h2><p>先选学习目标，再按已有基础找起点。也可以做 <a href="learning-guide.html#selftest">8 道基础自测</a>。</p></div><span class="section-mark">5 LEARNING ROUTES</span></div>
     <div class="route-tabs" id="routeTabs" role="tablist" aria-label="学习路线切换"></div>
+    <fieldset class="study-start" id="studyStart">
+      <legend>哪些已经会了？可多选，刚入门可留空</legend>
+      <label><input id="knowRec" type="checkbox">学过推荐，能解释曝光与召回</label>
+      <label><input id="knowGeneration" type="checkbox">能解释模型怎样逐词生成</label>
+      <label><input id="knowPython" type="checkbox">会运行 Python 脚本</label>
+    </fieldset>
     <div class="llm-start" id="llmStart" role="tabpanel" data-route-panel="llm"></div>
     <div class="llm-start rec-start" id="mlStart" role="tabpanel" data-route-panel="ml-rec" hidden></div>
     <div class="llm-start" id="llmrecStart" role="tabpanel" data-route-panel="llmrec" hidden></div>
@@ -116,7 +147,8 @@
   <footer class="site-footer"><span>学习实验室 · 用交互理解机器学习</span><span>无需登录 · 课程持续补充 · <a href="#overview">回到顶部 ↑</a></span></footer>
 </main>
 </div>
-<script src="assets/curriculum.js?v=7a75a42066c8"></script>
+<script src="assets/curriculum.js?v=72f4e93dea26"></script>
+<script src="assets/study-routes.js?v=a4342113798d"></script>
 <script id="home-ui">
 (() => {
   'use strict';
@@ -147,114 +179,83 @@
   const allUnits=[...allChapters,...extraUnits];
   const byCode=new Map(allUnits.map(c=>[c.code,c]));
   const routes=globalThis.COURSE.routes||{};
-  const llmSteps=routes.llmSteps||[];
-  const llmReady=llmSteps.map((step,i)=>({...byCode.get(step.code),...step,number:i+1})).filter(step=>step.href);
-  const shortNames={'D.01':'从文本任务开始','D.02':'算一次语言概率','D.03':'亲手训练分词器','D.04':'把文字放进向量','D.05':'算一次 Attention'};
+  const {routes: plans, href: routeHref, entry, choices} = StudyRoutes;
   const readState=(()=>{try{return JSON.parse(localStorage.getItem('learning-lab-progress-v1')||'{}')||{};}catch(_){return {};}})();
   const preview=new URLSearchParams(location.search).get('preview')==='1';
-  function routeHref(step,routeKey){
-    const params=new URLSearchParams({route:routeKey});
-    if(step.part)params.set('part',step.part);
-    if(preview)params.set('preview','1');
-    return step.href+'?'+params+(step.anchor?'#'+step.anchor:'');
-  }
-  function coreHref(step){return routeHref(step,'llm');}
-  function resolveRoute(steps){
-    return (steps||[]).map((step,i)=>({...byCode.get(step.code),...step,number:i+1})).filter(step=>step.href);
-  }
-  function renderRoutePanel(panelId,routeKey,title,subtitle,badgeText,steps,phaseStarts,stepPrefix,noteHtml,extraHtml=''){
-    const resolved=resolveRoute(steps);
-    if(!resolved.length)return;
-    const phases=[];
-    for(const step of resolved){
-      if(phaseStarts[step.code]||!phases.length)phases.push({title:phaseStarts[step.code]||title,id:phaseStarts[step.code]?.id||'',steps:[]});
-      phases.at(-1).steps.push(step);
+  const titles = {
+    llm:'从一句话，走进语言模型', 'ml-rec':'从一次预测到一张推荐榜',
+    llmrec:'语言模型能怎样帮读者找书？', agent:'让助手报出正确的书价', systems:'一条请求需要多少计算和内存？'
+  };
+  const routeTabsMeta = plans.map(plan => ({
+    key:plan.key, label:plan.label, panel:plan.panelId, count:plan.key==='llmrec' ? '3 个方向' : plan.steps.length+' 步'
+  }));
+  function renderRoutePanel(plan) {
+    const {key, panelId, steps, summary} = plan;
+    const prefix = key === 'llm' ? 'core' : key === 'ml-rec' ? 'mlrec' : key;
+    const phases = [];
+    const reviewQuestions = new Map();
+    for (const step of steps) {
+      if (step.phase || !phases.length) phases.push({heading:step.phase, cards:[]});
+      const state = readState[step.code] || {};
+      const read = step.part ? (state.readParts?.[step.part] ?? state.read) : state.read;
+      if (read) {
+        for (const study of COURSE.studyLinks[step.code] || []) {
+          if (!reviewQuestions.has(study.href)) {
+            reviewQuestions.set(study.href, step.code + ' · ' + study.title);
+          }
+        }
+      }
+      const title = step.routeTitle || step.title;
+      phases.at(-1).cards.push(`<a id="${prefix}-step-${step.number}" href="${escape(routeHref(step,key,preview))}"><span>第 ${step.number} 步 · ${step.code}</span>${escape(title)}${read?'<small>已标记阅读</small>':''}</a>`);
     }
-    const startHref=routeHref(resolved[0],routeKey);
-    const cardHtml=step=>{
-      const state=readState[step.code]||{};
-      const read=step.part?(state.readParts?.[step.part]??state.read):state.read;
-      const label=step.routeTitle||shortNames[step.code]||step.title;
-      return `<a id="${stepPrefix}${step.number}" href="${escape(routeHref(step,routeKey))}"><span>第 ${step.number} 步 · ${escape(step.code)}</span>${escape(label)}${read?'<small>已标记阅读</small>':''}</a>`;
-    };
-    const phasesHtml=phases.map((phase,idx)=>{
-      const heading=typeof phase.title==='object'?phase.title.label:phase.title;
-      const anchorId=typeof phase.title==='object'&&phase.title.id?` id="${escape(phase.title.id)}"`:'';
-      const grid=`<div class="llm-stages">${phase.steps.map(cardHtml).join('')}</div>`;
-      if(routeKey==='llm'||idx===0)return `<h4${anchorId}>${escape(heading)}</h4>${grid}`;
-      return `<details${anchorId}><summary>${escape(heading)}（${phase.steps.length} 步，点击展开）</summary>${grid}</details>`;
+    const phaseHtml = phases.map(({heading,cards}, i) => {
+      const id = key === 'ml-rec' && i === 1 ? ' id="recStart"' : '';
+      const links = `<div class="llm-stages">${cards.join('')}</div>`;
+      if (key === 'llm' || i === 0) return `<h4>${escape(heading)}</h4>${links}`;
+      return `<details${id}><summary>${escape(heading)}（${cards.length} 步）</summary>${links}</details>`;
     }).join('');
-    $(panelId).innerHTML=`<div class="llm-start-head"><div><h3>${escape(title)}</h3><p>${escape(subtitle)}</p></div><div class="route-panel-head-actions"><span class="badge ready">${escape(badgeText)}</span><a class="button primary" href="${escape(startHref)}">从第 1 步开始 →</a></div></div>${phasesHtml}${extraHtml}${noteHtml}`;
+    const reviewLinks = [...reviewQuestions].map(([href, label]) =>
+      `<li><a href="${escape(href)}">${escape(label)}</a></li>`
+    ).join('');
+    const review = reviewLinks ? `<details class="review-questions">
+      <summary>用读过的内容做一道新题</summary><ul>${reviewLinks}</ul></details>` : '';
+    const panel = $(panelId);
+    panel.setAttribute('aria-labelledby','tab-'+key);
+    panel.innerHTML = `<div class="llm-start-head"><div><h3>${titles[key]}</h3><p>${escape(summary)}</p></div>
+      <div class="route-panel-head-actions"><a class="button primary" href="${escape(routeHref(steps[0],key,preview))}">从第 1 步开始</a></div></div>
+      <div class="route-entry" aria-live="polite"></div>${review}${phaseHtml}`;
   }
-  if(llmReady.length){
-    $('primaryStart').href=coreHref(llmReady[0]);$('primaryStart').innerHTML='从 LLM 入门开始 <span aria-hidden="true">→</span>';
-    const llmAdvancedResolved=resolveRoute(routes.llmAdvanced||[]);
-    const advHtml=llmAdvancedResolved.length?`<details class="llm-advanced-strip" id="llmAdvanced"><summary>完成 28 步核心路线后：现代 LLM 进阶延伸（${llmAdvancedResolved.length} 步，含 GQA / MoE / 扩散 LM / MTP·NSA / PPO·GRPO·RLVR·DAPO·GSPO / Muon / 量化·推测解码 / 多模态 / 小模型综合项目）</summary><div class="advanced-stages">${llmAdvancedResolved.map(c=>`<a href="${escape(c.href+(preview?'?preview=1':''))}"><span>${escape(c.code)}</span>${escape(c.title)}</a>`).join('')}</div></details>`:'';
-    renderRoutePanel(
-      'llmStart','llm',
-      '从一句话，走进语言模型',
-      '从「我喜欢」后面可能出现什么词开始。每一步都能在浏览器动手计算，第一次学习可以从第 1 步直接进入。',
-      `LLM 核心 · ${llmSteps.length} 步`,
-      llmSteps,
-      {'D.01':'从一句话到一组数','D.05':'从向量算到下一个词的概率','D.12':'让预测误差改变参数','D.10':'生成回答，再检验结果','E.05':'用示例和偏好调整回答'},
-      'core-step-',
-      `<details class="llm-route-note"><summary>第一次遇到分母、向量或梯度，可以从哪里补？</summary><p>读概率时，先试<a href="learning-guide.html${preview?'?preview=1':''}#probability-check">在给定条件下数分母</a>。读注意力时，可用<a href="vectors-geometry.html${preview?'?preview=1':''}#dot">两个向量做一次点积</a>。到训练时，再用<a href="derivatives-gradients.html${preview?'?preview=1':''}#rate">改变一个数，观察函数值和斜率</a>。完成需要的那一项，返回当前步骤即可。</p></details>`,
-      advHtml
-    );
-    document.querySelector('.quick-chapters').insertAdjacentHTML('afterbegin',`<a href="${escape(coreHref(llmReady[0]))}"><span>D.01 / LLM 入门</span>从一句话开始 ↗</a>`);
+  plans.forEach(renderRoutePanel);
+  const firstHref = routeHref(plans[0].steps[0],'llm',preview);
+  $('primaryStart').href = firstHref;
+  $('primaryStart').textContent = '从 LLM 入门开始';
+  document.querySelector('.quick-chapters').insertAdjacentHTML('afterbegin',`<a href="${escape(firstHref)}"><span>D.01 / LLM 入门</span>从一句话开始 ↗</a>`);
+  const advanced = routes.llmAdvanced.map(step => {
+    const chapter = byCode.get(step.code);
+    if (!chapter?.href) return '';
+    const heading = step.phase ? `<h4>${escape(step.phase)}</h4>` : '';
+    return `${heading}<a href="${escape(routeHref(chapter,'',preview))}"><span>${chapter.code}</span>${escape(chapter.title)}</a>`;
+  }).join('');
+  $('llmStart').insertAdjacentHTML('beforeend',`<details class="llm-advanced-strip" id="llmAdvanced"><summary>进阶选读与 Python 实践</summary><div class="advanced-stages">${advanced}</div></details>`);
+
+  function showEntry(plan) {
+    const {step, task, links} = entry(plan.key, choices(document));
+    const panel = $(plan.panelId);
+    const jump = panel.querySelector('.button.primary');
+    jump.href = routeHref(step,plan.key,preview);
+    jump.textContent = '从 ' + step.code + ' 开始';
+    panel.querySelector('.route-entry').innerHTML = `<p>${escape(task)}</p>
+      <div class="route-review">${links.map(item => `<a href="${escape(routeHref(item.step,item.key,preview))}">${item.step.code} ${escape(item.label)}</a>`).join('')}</div>`;
+    const modules = new Set(plan.steps.filter(s=>s.number >= step.number).map(s=>s.code.split('.')[0]));
+    document.querySelectorAll('.map-node').forEach(node=>node.classList.toggle('route-member',modules.has(node.querySelector('.code').textContent)));
+    $('mapRoute').textContent = '绿色标出' + plan.label + '经过的篇章';
   }
-  renderRoutePanel(
-    'mlStart','ml-rec',
-    'ML 基础 + 经典推荐系统回顾',
-    '先把监督学习、损失、正则、树模型与降维快速串一遍，再沿推荐系统全链路（曝光反馈 → 评估 → 召回与 HNSW/VQ → 排序与序列 → 重排、时机决策与在线故障侦探）完成 P.01 综合项目。',
-    `A + C 篇 · ${resolveRoute(routes.mlRecSteps).length} 步`,
-    routes.mlRecSteps,
-    {'A.01':{label:'第一段：经典机器学习核心（A.01–A.12）'},'C.01':{label:'第二段：工业推荐全链路、HNSW/VQ、时机决策与故障侦探（C.01–C.15 + P.01）',id:'recStart'}},
-    'mlrec-step-',
-    `<p class="llm-route-note">已有 ML 基础可直接跳到第二段 C.01 开始复习推荐系统；需要回补深度学习基础（梯度、反向传播、优化器、CNN/RNN）可随时点开目录 B 篇。</p>`
-  );
-  renderRoutePanel(
-    'llmrecStart','llmrec',
-    'LLM4Rec 与生成式推荐专精线',
-    '先复习 7 节核心推荐机制（反馈、评估、双塔、排序、序列、工业扩展与 HNSW/VQ），再完整走通文本表示、LLM 重排解释、生成式推荐、RQ-VAE 语义 ID、约束解码与真实模型实操。',
-    `LLM4Rec · ${resolveRoute(routes.llmrecSteps).length} 步`,
-    routes.llmrecSteps,
-    {'C.01':'预备回顾：推荐核心机制、工业扩展与 HNSW/VQ（7 节）','F.01':'核心原理：语义融合、重排与生成式检索（F.01–F.08）','F.09':'真实模型实操、端到端 OneRec 与综合闭环（F.09–F.11 + P.01/P.03）'},
-    'llmrec-step-',
-    `<p class="llm-route-note">如果你已经熟悉传统推荐，可以直接从 F.01 起步；本路线明确区分教学小模型、规则代理与真实预训练模型实验边界。</p>`
-  );
-  renderRoutePanel(
-    'agentStart','agent',
-    '从单次对话，走到可核验的 Agent 系统',
-    '无需先学模型训练，只需先了解 LLM 基本概念、采样与上下文，即可从任务契约、RAG、工具调用与循环走到持久执行、权限边界、MCP 协议与受控决策。',
-    `Agent · ${resolveRoute(routes.agentSteps).length} 步`,
-    routes.agentSteps,
-    {'D.01':'最小先修：LLM 概念与生成控制（3 节）','G.01':'Agent 基础：契约、RAG、工具、循环与评估（G.01–G.09 + ReAct）','G.10':'生产级 Harness、MCP、受控决策与上下文工程（G.10–G.18 + P.03）'},
-    'agent-step-',
-    `<p class="llm-route-note">G.17 以通用“有类型受控决策与概率校准”为主线（以 TypeSafe Jev 为具体接口案例），与 G.11–G.13 的权限与恢复边界衔接。</p>`
-  );
-  renderRoutePanel(
-    'systemsStart','systems',
-    '把 LLM 架构、显存账本与推理服务串成一条线',
-    '按真实依赖顺序学习：先看清模型结构（配置/MoE/多模态），再算清训练显存（E.14 → 单卡 → FlashAttention → DDP/ZeRO/混合并行），最后打通推理服务与吞吐调度。',
-    `系统与架构 · ${resolveRoute(routes.systemsSteps).length} 步`,
-    routes.systemsSteps,
-    {'I.01':'模型架构与配置读图（I.01–I.05）','E.14':'训练显存、FlashAttention 与分布式并行（E.14 + I.06–I.09）','H.01':'推理 KV Cache、PD 分离（Mooncake）、EAGLE-3 与 verl 系统前沿（H.01–H.P1 + I.10–I.13）'},
-    'systems-step-',
-    `<p class="llm-route-note">路线已按先修顺序编排（先 E.14 再 H.02、先 I.06 再 I.P1、先 I.04 再 I.09），避免出现“还没学显存账本先看并行”的跳跃。</p>`
-  );
-  const routeTabsMeta=[
-    {key:'llm',label:'LLM 零基础完整线',count:`${llmSteps.length} 步 + 进阶`,panel:'llmStart'},
-    {key:'ml-rec',label:'ML + 推荐回顾',count:`${resolveRoute(routes.mlRecSteps).length} 步`,panel:'mlStart'},
-    {key:'llmrec',label:'LLM4Rec 专精',count:`${resolveRoute(routes.llmrecSteps).length} 步`,panel:'llmrecStart'},
-    {key:'agent',label:'Agent 工程',count:`${resolveRoute(routes.agentSteps).length} 步`,panel:'agentStart'},
-    {key:'systems',label:'LLM 系统架构',count:`${resolveRoute(routes.systemsSteps).length} 步`,panel:'systemsStart'}
-  ];
   const routeTabsEl=$('routeTabs');
   let activeRouteTab='llm';
   function selectRouteTab(key,focusTab=false){
     if(!routeTabsMeta.some(t=>t.key===key))key='llm';
     activeRouteTab=key;
+    showEntry(plans.find(plan=>plan.key===key));
     routeTabsEl.querySelectorAll('.route-tab').forEach(btn=>{
       const on=btn.dataset.routeTab===key;
       btn.setAttribute('aria-selected',String(on));
@@ -264,6 +265,8 @@
     routeTabsMeta.forEach(t=>{const p=$(t.panel);if(p)p.hidden=t.key!==key;});
   }
   routeTabsEl.innerHTML=routeTabsMeta.map(t=>`<button type="button" class="route-tab" role="tab" id="tab-${t.key}" aria-controls="${t.panel}" aria-selected="${t.key==='llm'}" tabindex="${t.key==='llm'?0:-1}" data-route-tab="${t.key}">${escape(t.label)} <small>${escape(t.count)}</small></button>`).join('');
+  $('studyStart').addEventListener('change',()=>showEntry(plans.find(plan=>plan.key===activeRouteTab)));
+  selectRouteTab('llm');
   routeTabsEl.addEventListener('click',e=>{const btn=e.target.closest('.route-tab');if(btn)selectRouteTab(btn.dataset.routeTab);});
   routeTabsEl.addEventListener('keydown',e=>{
     const tabs=[...routeTabsEl.querySelectorAll('.route-tab')];
@@ -288,7 +291,12 @@
     const el=document.getElementById(id);
     if(el){
       let p=el;while(p&&p!==document.body){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}
-      requestAnimationFrame(()=>el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
+      const panel = el.hasAttribute('data-route-panel');
+      const target = panel ? $('start') : el;
+      requestAnimationFrame(() => target.scrollIntoView({
+        block: panel ? 'start' : 'center',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      }));
     }
   }
   $('catalogTools').hidden=false;$('catalogControls').hidden=false;

@@ -33,7 +33,40 @@
   function options(){return {mode:$('cfMode').value,user:$('cfUser').value,neighbors:$('cfNeighbors').value,minCommon:$('cfCommon').value,normalization:$('cfNormalization').value,seen:$('cfSeen').checked,topK:$('cfTopK').value};}
   function drawMatrix(){$('cfMatrix').innerHTML='<div class="table-scroll"><table class="cf-matrix"><caption>已知交互矩阵：勾选为 1，未勾选为 0（没有记录正反馈）</caption><thead><tr><th>用户 / 物品</th>'+ITEMS.map(id=>`<th>${id}</th>`).join('')+'</tr></thead><tbody>'+USERS.map((u,ui)=>`<tr><th>${u}${u==='U0'?'（初始新用户）':''}</th>${ITEMS.map((id,ii)=>`<td><label><input type="checkbox" data-user="${u}" data-item="${id}" aria-label="${u} 与 ${id} 的已知交互" ${data[ui][ii]?'checked':''}><span>${data[ui][ii]}</span></label></td>`).join('')}</tr>`).join('')+'</tbody></table></div>';}
   function invalidate(){stage=0;result=null;for(const id of ['cfStats','cfSimilarity','cfCommonTable','cfNeighborTable','cfScores','cfRanking','cfComparison'])$(id).innerHTML='';$('cfMath').textContent='';$('cfBoundary').textContent='';$('cfError').textContent='';render();}
+  function drawGraph(row) {
+    const active = row && result.config.mode==='item';
+    const selected = active ? row.terms.map(term => term.neighbor) : [];
+    const tied = new Set();
+    if(active && selected.length===result.config.neighbors) {
+      const all = neighborhood(result.similarities,row.id,{...result.config,neighbors:ITEMS.length});
+      for(const other of all.slice(selected.length)) {
+        if(rankKey(other.value)===rankKey(row.terms.at(-1).similarity)) tied.add(other.id);
+      }
+    }
+    const y = index => 22+index*38;
+    const edges = [];
+    const nodes = [];
+    USERS.forEach((user,i)=>{
+      nodes.push(`<text x="16" y="${y(i)+5}" fill="${user===$('cfUser').value?'#234ba4':'#52677f'}">${user}</text>`);
+      ITEMS.forEach((item,k)=>{
+        if(!data[i][k]) return;
+        const stroke = selected.includes(item) ? '#188778' : tied.has(item) ? '#b96532' : '#adbfd2';
+        edges.push(`<path d="M52 ${y(i)} L247 ${y(k)}" stroke="${stroke}" stroke-width="2" stroke-dasharray="${tied.has(item)?'5 3':'none'}"/>`);
+      });
+    });
+    ITEMS.forEach((item,k)=>{
+      const stroke = selected.includes(item) ? '#188778' : tied.has(item) ? '#b96532' : '#adbfd2';
+      nodes.push(`<rect x="247" y="${y(k)-14}" width="38" height="28" rx="5" fill="${active && item===row.id?'#edf2ff':'white'}" stroke="${stroke}" stroke-dasharray="${tied.has(item)?'4 2':'none'}"/>
+        <text x="266" y="${y(k)+5}" text-anchor="middle" fill="#23364b">${item}</text>`);
+    });
+    $('cfGraph').innerHTML=`<svg viewBox="0 0 300 198" style="width:100%;max-width:400px" role="img" aria-label="当前用户与图书的交互边">${edges.join('')}${nodes.join('')}</svg>`;
+    const columns = $('cfMatrix').querySelectorAll?.('tr');
+    columns?.forEach(tr=>ITEMS.forEach((item,k)=>{
+      tr.children[k+1].className = selected.includes(item) ? 'cf-selected' : tied.has(item) ? 'cf-tied' : '';
+    }));
+  }
   function render(){
+    drawGraph();
     ['cfStatsPanel','cfSimilarityPanel','cfNeighborPanel','cfScorePanel'].forEach((id,i)=>{$(id).hidden=stage<i+1;});
     let c;try{c=config(options());}catch(e){stage=0;result=null;$('cfStage').textContent='0/4 · 配置无效；旧相似度和推荐已清除。';$('cfError').textContent=e.message;$('cfNext').disabled=true;$('cfCompare').disabled=true;$('cfItem').disabled=true;return;}
     $('cfError').textContent='';$('cfNext').disabled=stage===4;$('cfCompare').disabled=false;$('cfItem').disabled=stage<3;$('cfStage').textContent=`${stage}/4 · ${['编辑矩阵与冻结约定','确认交互与候选','计算共同交互与余弦','截断邻居并追踪贡献','归一化、过滤与推荐'][stage]}`;
@@ -44,7 +77,7 @@
     if(stage>=3){detail();}
     if(stage>=4){$('cfScores').innerHTML=table(['物品','加权和','相似度和','最终分数','证据状态','seen'],r.rows.map(x=>[x.id,fmt(x.numerator),fmt(x.denominator),fmt(x.score),status[x.status],x.seen?'是':'否']));$('cfRanking').innerHTML=r.ranking.length?'<ol>'+r.ranking.map(x=>`<li><strong>${x.id}</strong><span>${fmt(x.score)}</span></li>`).join('')+'</ol>':'<p>没有有支持的可推荐候选。本章不自动回退、不强行填满 K。</p>';$('cfBoundary').textContent=`最多返回 K=${c.topK}，实际 ${r.ranking.length} 项。${c.normalization==='weighted'?'当前分数为相似度权重中的正反馈支持占比。':'当前分数为相似度加权和，可能大于 1。'}两者都不是点击概率。0 分与未定义单独展示，均不填入推荐列表。`;}
   }
-  function detail(){if(!result||stage<3)return;const c=result.config,row=result.rows.find(x=>x.id===$('cfItem').value)||result.rows[0];$('cfNeighborTable').innerHTML=table([c.mode==='user'?'邻居用户':'邻居物品','共同交互','余弦','目标交互指示','本项贡献'],row.terms.map(t=>[t.neighbor,t.common,fmt(t.similarity),t.observed,fmt(t.contribution)]));
+  function detail(){if(!result||stage<3)return;const c=result.config,row=result.rows.find(x=>x.id===$('cfItem').value)||result.rows[0];drawGraph(row);$('cfNeighborTable').innerHTML=table([c.mode==='user'?'邻居用户':'邻居物品','共同交互','余弦','目标交互指示','本项贡献','归一化分母'],row.terms.map(t=>[t.neighbor,t.common,fmt(t.similarity),t.observed,fmt(t.contribution),c.normalization==='weighted'?(t.observed?'计入':'无正反馈也计入'):'未归一化']));
     const label=c.mode==='user'?`${c.user} 的 Top-L 用户邻居（所有候选共用）`:`${row.id} 在完整物品图中的 Top-L 邻居（不先筛目标用户已看项）`;
     $('cfMath').textContent=`${label}\n${row.terms.map(t=>`${fmt(t.similarity)} × ${t.observed} = ${fmt(t.contribution)} (${t.neighbor})`).join('\n')||'没有满足条件的邻居。'}\n加权和 = ${fmt(row.numerator)}；相似度和 = ${fmt(row.denominator)}\n${c.normalization==='weighted'?'归一化分数 = 加权和 / 相似度和':'不归一化分数 = 加权和'} = ${fmt(row.score)}\n${status[row.status]}。自邻居已排除；零相似与未定义不入邻居。`;
   }
@@ -54,6 +87,21 @@
   $('cfNext').addEventListener('click',()=>{stage=Math.min(4,stage+1);render();});
   $('cfCompare').addEventListener('click',()=>{try{const c=config(options());stage=4;render();const rows=compare(c,data);$('cfComparison').innerHTML=table(['同矩阵、同 L/阈值/K/归一化/过滤','推荐顺序','推荐分数'],rows.map(r=>[r.config.mode==='user'?'UserCF':'ItemCF',r.ranking.map(x=>x.id).join(' → ')||'空',r.ranking.map(x=>fmt(x.score)).join('、')||'无可评分推荐']))+'<p class="small">这是两种邻域定义的同条件机制对照，没有独立留出标签，不能据此判断哪种算法效果更好。</p>';}catch(e){invalidate();$('cfError').textContent=e.message;}});
   $('cfCold').addEventListener('click',()=>{const u=$('cfUser').value;for(const id of ITEMS)data=setCell(data,u,id,0);drawMatrix();invalidate();});
+  $('cfTie').addEventListener('click',()=>{
+    data=matrix();
+    $('cfMode').value='item';
+    $('cfUser').value='U3';
+    $('cfItem').value='D';
+    $('cfNeighbors').value='2';
+    $('cfCommon').value='1';
+    $('cfTopK').value='3';
+    $('cfNormalization').value='weighted';
+    $('cfSeen').checked=false;
+    drawMatrix();
+    invalidate();
+    stage=3;
+    render();
+  });
   $('cfReset').addEventListener('click',()=>{data=matrix();$('cfMode').value='user';$('cfUser').value='U1';$('cfNeighbors').value='2';$('cfCommon').value='1';$('cfNormalization').value='weighted';$('cfSeen').checked=true;$('cfTopK').value='3';$('cfItem').value='C';drawMatrix();invalidate();});
   drawMatrix();render();
 })(typeof globalThis!=='undefined'?globalThis:window);

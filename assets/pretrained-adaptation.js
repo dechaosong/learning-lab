@@ -27,7 +27,7 @@
     normal: '只监督答案、消息结束符与换行；57个输入位置产生3个有效目标。第一位答案由位置53的logit预测。',
     prompt: '把提示词也当目标后，分母变为56。模型被要求复述system/user文本，这是另一个训练目标。',
     stop: '只保留一个颜色词，目标数变为1；没有为消息结束提供监督。本次只重算已有损失，不执行这种训练。',
-    shift: '分母还是3，却让位置52的logit预测位置54的答案。多移一次改变了条件前缀，形状相容仍会算错目标。'
+    shift: '正确 53 → 54，误用 52 → 54，两次分母都是 3。多移一次改变了条件前缀，形状相容仍会算错目标。'
   };
   function renderAudit() {
     const mode = $('paAuditMode').value, result = audit(data.audit.tokens, data.audit.prefix_length, mode);
@@ -49,11 +49,15 @@
     }));
     const mode = $('paModel').value, score = data.evaluations[mode].evaluation[split];
     $('paResponseTitle').textContent = names[mode] + ' · ' + (split === 'test' ? '8条窄任务留出' : '6条格式与内容保留探针');
+    tableRows('paAligned',score.generation.map(r=>[r.id,...Object.keys(names).map(key=>{
+      const item=data.evaluations[key].evaluation[split].generation.find(x=>x.id===r.id);
+      return item.response+' · '+(item.stopped_with_eos?'EOS':'用完预算');
+    })]));
     tableRows('paResponseRows', score.generation.map(r => [r.id, r.answer, r.response,
-      r.exact ? '严格格式通过' : '严格格式失败', r.stopped_with_eos ? 'EOS' : '用完8 token预算']));
+      r.exact ? '匹配' : '未匹配', r.stopped_with_eos ? 'EOS' : '用完8 token预算']));
     $('paScoreExplanation').textContent = split === 'test'
       ? '只说明同一合成模板下的8个新物品ID结果；训练、验证和测试共享颜色词与语法，不是广泛语言能力或真实业务评测。'
-      : '严格格式失败可能仍包含正确事实。基线“2 + 2 is 4.”被格式规则判错，而两种适配都只答“2”：短答案合规不代表内容正确。请结合完整响应判断退化。';
+      : '未匹配可能仍包含正确事实。基线“2 + 2 is 4.”被格式规则判错，而两种适配都只答“2”：短答案合规不代表内容正确。请结合完整响应判断退化。';
   }
   $('paAuditMode').addEventListener('change', renderAudit);
   ['paSplit', 'paModel'].forEach(id => $(id).addEventListener('change', renderScores));

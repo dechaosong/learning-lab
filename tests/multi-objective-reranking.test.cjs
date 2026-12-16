@@ -34,3 +34,13 @@ function browser(){class Node{constructor(tag='div'){this.tagName=tag;this.child
 test('browser controls invalidate old display immediately and reject blank / malformed input',()=>{const {nodes}=browser();nodes.mrRun.fire('click');assert.equal(nodes.mrResults.hidden,false);assert.equal(nodes.mrNext.disabled,true);nodes.mrLambda.value='.8';nodes.mrLambda.fire('input');assert.equal(nodes.mrResults.hidden,true);assert.equal(nodes.mrNext.disabled,false);nodes.mrRun.fire('click');assert.equal(nodes.mrResults.hidden,false);nodes.mrK.value='';nodes.mrK.fire('input');nodes.mrNext.fire('click');assert.equal(nodes.mrResults.hidden,true);assert.match(nodes.mrError.textContent,/填写/);nodes.mrK.value='abc';nodes.mrRun.fire('click');assert.match(nodes.mrError.textContent,/有限数/);nodes.mrReset.fire('click');assert.equal(nodes.mrK.value,'3');assert.equal(nodes.mrLambda.value,'0.65');assert.equal(nodes.mrResults.hidden,true);assert.equal(nodes.mrError.textContent,'');});
 test('browser failure presets are only configuration edits, then compute real outcomes',()=>{const {nodes}=browser();for(const [id,pattern]of [['mrImpossible',/无可行候选/],['mrShort',/容量仅 4/],['mrWeightFail',/已得到 3/],['mrGreedyFail',/已得到 5/]]){nodes[id].fire('click');assert.equal(nodes.mrResults.hidden,true);nodes.mrRun.fire('click');assert.equal(nodes.mrResults.hidden,false);assert.match(nodes.mrStatus.textContent,pattern);}assert.match(nodes.mrExact.textContent,/J\*=2\.7864/);assert.match(nodes.mrExact.textContent,/差距 J\*−J=0\.04/);});
 console.log(`${n} tests passed`);
+
+test('C.10 swapping only C and F accounts for the full gap',()=>{
+  const {nodes}=browser();
+  nodes.mrGreedyFail.fire('click');
+  nodes.mrRun.fire('click');
+  assert.match(nodes.mrSwap.textContent, /J 变化 0\.04/);
+  nodes.mrRound.value='3';
+  nodes.mrRound.fire('input');
+  assert.equal(nodes.mrRoundLabel.textContent,'3 / 5');
+});

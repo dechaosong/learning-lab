@@ -16,3 +16,17 @@ test('JSON-RPC invalid requests include id:null and version mismatch sends clien
  const badShape=ready.handle({jsonrpc:'2.0',id:9,method:'tools/call',params:{name:'catalog_query',arguments:{wrong:1}}});
  assert.equal(badShape.error.code,-32602);assert.equal(badShape.id,9);
 });
+
+test('received responses only become evidence after identity and catalog verification',()=>{
+ for(const [scenario,matched,calls] of [['scope',true,0],['tool-error',true,1],['wrong-id',false,1]]){
+  const demo=new C.McpDemo(scenario).run();
+  const result=demo.evidence();
+  assert.ok(result.reply);
+  assert.deepEqual([demo.messages.length,result.matched,demo.calls,result.data],[7,matched,calls,null]);
+  assert.ok(result.error);
+ }
+ const run=new C.Handoff('cancel-bad-artifact').run();
+ assert.ok(run.events.some(e=>e.kind==='cancel_error'));
+ assert.equal(run.reason,'artifact_rejected');
+ assert.equal(run.parent.status.state,'TASK_STATE_FAILED');
+});

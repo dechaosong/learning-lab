@@ -51,7 +51,7 @@ function curve(){
   const points=reports.filter(r=>r[m].validationMSE!==null).map(r=>[x(r.round),y(r[m].validationMSE),r]);
   if(m==='single')s+='<path d="M60 '+y(initial.single.validationMSE)+'H'+x(state.config.rounds)+'" stroke="'+colors[m]+'" stroke-dasharray="5 4" fill="none"/>';
   else if(points.length)s+='<polyline points="'+points.map(p=>p[0]+','+p[1]).join(' ')+'" stroke="'+colors[m]+'" stroke-width="2" fill="none"/>';
-  points.forEach(p=>s+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3" fill="'+colors[m]+'"><title>'+names[m]+' 第'+p[2].round+'轮 MSE='+p[2][m].validationMSE+'</title></circle>');
+  points.forEach(p=>s+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+(p[2].round===Number($('elRound').value)&&m===$('elMethod').value?7:3)+'" fill="'+colors[m]+'"><title>'+names[m]+' 第'+p[2].round+'轮 MSE='+p[2][m].validationMSE+'</title></circle>');
   s+='<rect x="'+(55+i*168)+'" y="13" width="12" height="3" fill="'+colors[m]+'"/><text x="'+(73+i*168)+'" y="18">'+names[m]+'</text>';
  });
  s+='<text x="60" y="310">固定验证MSE / 已完成轮数（完整数值见表）</text>';
@@ -64,6 +64,12 @@ function renderRound(){
  if(!event)return;
  const method=$('elMethod').value,item=method==='boost'?state.boost.trees[i]:state[method][i];
  $('elSampleNote').textContent='检查第'+event.round+'轮；Bagging/森林共用'+event.sampleIds.length+'次抽取，未入袋ID：'+(event.oobIds.join('/')||'无')+'。Boosting始终读取完整16条当前残差。这里只检查历史子树，不改变当前集成预测。';
+ const boost=state.boost.trees[i],first=event.residuals[0];
+ const leaf=M.leafList(boost.tree).find(n=>n.sourceIds.includes(first.id));
+ $('elTraceOne').textContent='T1 → Boost 叶 '+leaf.path+'（'+leaf.n+' 行） → '+fmt(first.before)+' + '+fmt(state.config.eta)+' × ('+fmt(first.h)+') = '+fmt(first.after)+'。同轮整组验证 MSE='+fmt(state.history[i].boost.validationMSE);
+ const features=method=>state[method][i].trace.map(n=>n.path+' · '+(n.featuresTried.join('/')||'停')).join('，');
+ $('elFeatures').innerHTML=table(['共用的行抽样','Bagging 节点可选特征','森林节点可选特征'],[{cells:[event.sampleIds.join(' '),features('bag'),features('forest')]}]);
+ $('elCurve').innerHTML=curve();
  $('elSample').innerHTML=table(['原ID','本轮出现次数','本轮是否袋外'],event.counts.map(c=>({cells:[c.id,c.count,c.count?'入袋':'袋外']})));
  $('elRng').textContent='行随机流 '+event.sampleRng.before.state+' → '+event.sampleRng.after.state+'，本轮uint32调用'+event.sampleCalls+'；特征随机流 '+event.featureRng.before.state+' → '+event.featureRng.after.state+'，调用'+event.featureCalls+'。两条流独立。';
  $('elDrawOrder').textContent='本轮完整抽取顺序：'+event.sampleIds.join(' → ')+'。'+(state.config.bootstrap?'重复出现照次数拟合。':'本轮未使用行随机数，按完整训练顺序读取。');
@@ -76,7 +82,7 @@ function renderRound(){
  $('elTreeNote').textContent='第'+event.round+'轮'+names[method]+'子树；训练目标是'+(method==='boost'?'本轮更新前残差，叶μ为残差均值。':'原始y，重复抽样计入叶n与均值。');
  $('elTree').innerHTML=treeSvg(item.tree);
  $('elLeaves').innerHTML=table(['叶','深度','n（含重复）','目标均值','叶SSE','训练来源ID'],M.leafList(item.tree).map(n=>({cells:[n.path,n.depth,n.n,fmt(n.mean),fmt(n.sse),n.sourceIds.join('/')]})));
- $('elResiduals').innerHTML=table(['ID','y','F更新前','残差r','本轮h','ηh','F更新后'],event.residuals.map(r=>({cells:[r.id,fmt(r.y),fmt(r.before),fmt(r.residual),fmt(r.h),fmt(state.config.eta*r.h),fmt(r.after)]})));
+ $('elResiduals').innerHTML=table(['ID','y','F更新前','残差r','本轮h','ηh','F更新后'],event.residuals.map(r=>({className:r.id==='T1'?'el-selected':'',cells:[r.id,fmt(r.y),fmt(r.before),fmt(r.residual),fmt(r.h),fmt(state.config.eta*r.h),fmt(r.after)]})));
 }
 function predict(){
  clearProbe();if(!state)return;
@@ -93,7 +99,7 @@ function predict(){
 function renderOob(){
  if(!state)return;const method=$('elOobMethod').value,result=M.oob(state,method);
  $('elOobSummary').textContent=names[method]+'袋外覆盖'+result.covered+'/'+result.total+'；已覆盖记录MSE='+fmt(result.mse)+'。'+(result.covered?'每条只用未包含该ID的树。':'没有可用袋外预测，不是0误差。');
- $('elOob').innerHTML=table(['训练ID','y','可用袋外树数','袋外平均预测','平方误差'],result.rows.map(r=>({cells:[r.id,fmt(r.y),r.count,fmt(r.prediction),fmt(r.errorSquared)]})));
+ $('elOob').innerHTML=table(['训练ID','y','可用袋外树数','袋外平均预测','平方误差'],result.rows.map(r=>({cells:[r.id,fmt(r.y),r.count,r.count?fmt(r.prediction):'',r.count?fmt(r.errorSquared):'']})));
 }
 function render(){
  const report=M.summary(state),round=state.events.length;

@@ -22,26 +22,26 @@
     Object.freeze({
       id: 'funnel-retrieval',
       stepLabel: '① 漏斗 · 召回 (10→6)',
-      title: '传统四级漏斗 · 召回阶段（按双塔浅层相关性取 Top-6）',
-      note: '高价值深内容 V03（rel=3）与 V09（rel=2）因标题缺少热门词，在第一关就被不可逆淘汰，后续精排永远见不到它们。'
+      title: '传统四级漏斗 · 召回阶段（按预设召回分取 Top-6）',
+      note: '高价值深内容 V03（rel=3）与 V09（rel=2）按预设召回分排列，在第一关就被不可逆淘汰，后续精排永远见不到它们。'
     }),
     Object.freeze({
       id: 'funnel-final',
       stepLabel: '② 漏斗 · 粗排→精排 (6→4)',
       title: '传统四级漏斗 · 粗排 Top-5 再精排 Top-4',
-      note: '另一条核心干货 V07（rel=3）在粗排被挤出前 5；最终精排只能在剩余 5 条里挑 Top-4，标题党 V01、V02 趁机占走两个坑位。'
+      note: 'V07（rel=3）在粗排排第 6，精排只能从留下的 5 条中选 4 条。'
     }),
     Object.freeze({
       id: 'onerec-v1',
-      stepLabel: '③ OneRec (Enc-Dec)',
-      title: 'OneRec · 端到端 Encoder-Decoder 会话生成（全目录语义 ID 约束）',
-      note: '不再逐级截断：模型直接在全目录语义 ID 前缀树上自回归生成列表，成功救回 V03 与 V07；但长用户历史让重型 Encoder 吞掉约 94% 算力。'
+      stepLabel: '③ 全目录预设分',
+      title: '全目录按预设分排序',
+      note: '十项一起参加排序。'
     }),
     Object.freeze({
       id: 'onerec-v2',
-      stepLabel: '④ OneRec-V2 (Lazy + RL)',
-      title: 'OneRec-V2 · Lazy Decoder-Only + 时长感知奖励对齐',
-      note: '移除重型 Encoder 改用轻量上下文 KV 投影大幅降算力，再叠加时长感知 RL 把深度视频 V09 提到短平快 V08 之前，实现 Top-4 全命中。'
+      stepLabel: '④ 加时长分',
+      title: '按预设分 + λ × 固定时长分排序',
+      note: '仅 λ 改变本幕排序。'
     })
   ]);
 
@@ -212,7 +212,53 @@
     };
   }
 
+  function policyTerms(p, q, advantage, lower = 0.87, upper = 1.15) {
+    if (!(Number.isFinite(p) && p > 0 && p <= 1 && Number.isFinite(q) && q > 0 && q <= 1
+          && Number.isFinite(advantage) && lower > 0 && lower <= 1 && upper >= 1 && Number.isFinite(upper))) {
+      throw new RangeError('需要正概率、有限优势和包含 1 的裁剪区间');
+    }
+    const ratio = p / q;
+    const clipped = Math.max(lower, Math.min(upper, ratio));
+    const ppo = Math.min(advantage * ratio, advantage * clipped);
+    const bound = advantage > 0 ? upper : lower;
+    const atKink = advantage !== 0 && Math.abs(ratio - bound) < 1e-12;
+    const flat = advantage * (ratio - bound) > 0;
+    const ppoGradient = atKink ? null : flat ? 0 : advantage / q;
+    // Stop-gradient: freeze d at this forward pass for both perturbations.
+    const denominator = Math.max(q, advantage >= 0 ? p : 1 - p);
+    const score = probability => advantage * probability / denominator;
+    const h = Math.min(1e-5, p / 2);
+    const gbpoCheck = (score(p) - score(p - h)) / h;
+    return { ratio, ppo, ppoGradient, denominator, gbpo: score(p),
+      gbpoGradient: advantage / denominator, gbpoCheck };
+  }
+
+  function binaryUpdate(p, gradient) {
+    if (gradient === null) return null;
+    const z = Math.log(p / (1 - p));
+    const dz = gradient * p * (1 - p);
+    return { dz, probability: 1 / (1 + Math.exp(-(z + 0.1 * dz))) };
+  }
+
+  function decodePath(tokens) {
+    const target = tokens.join('-');
+    if (!CATALOG.some(item => item.sid === target)) throw new RangeError('目录无此路径');
+    let pool = CATALOG;
+    let joint = 1;
+    return [...tokens, 'EOS'].map((token, depth) => {
+      // Uniform leaves induce a normalized conditional table at each prefix.
+      const previous = pool.length;
+      pool = pool.filter(item => (item.sid.split('-')[depth] || 'EOS') === token);
+      const conditional = pool.length / previous;
+      joint *= conditional;
+      return { token, previous, conditional, joint, ids: pool.map(item => item.id) };
+    });
+  }
+
   const API = {
+    policyTerms,
+    binaryUpdate,
+    decodePath,
     MODEL_ID,
     CATALOG,
     STAGES,
@@ -300,7 +346,7 @@
     const clipSample = computeAdaptiveClip({ ratio: 1.42, advantage: 0.90, baseEps: 0.20, adaptStrength });
 
     $('e2eStageTitle').textContent = stage.title;
-    $('e2eStageNote').textContent = stage.note;
+
 
     let metrics;
     let tableRowsHtml = '';
@@ -327,7 +373,7 @@
       tableRowsHtml = v1.ranked.map((item, idx) => {
         const inTop = idx < 4;
         const cls = inTop ? ' class="e2e-top-row"' : '';
-        const tag = inTop ? '端到端生成 Top-' + (idx + 1) : '未进入 Top-4';
+        const tag = inTop ? '预设分 Top-' + (idx + 1) : '未进入 Top-4';
         return '<tr' + cls + '><td><strong>' + esc(item.id) + '</strong> ' + esc(item.title) + '</td><td><code>' + esc(item.sid) + '</code></td><td>' + item.durationSec + 's</td><td>' + item.trueRel + '</td><td>' + item.oneRecScore.toFixed(3) + '</td><td>' + esc(tag) + '</td></tr>';
       }).join('');
     } else {
@@ -335,11 +381,18 @@
       tableRowsHtml = v2.ranked.map((item, idx) => {
         const inTop = idx < 4;
         const cls = inTop ? ' class="e2e-top-row"' : '';
-        const tag = inTop ? 'V2 时长对齐 Top-' + (idx + 1) : '未进入 Top-4';
+        const tag = inTop ? '加分后 Top-' + (idx + 1) : '未进入 Top-4';
         return '<tr' + cls + '><td><strong>' + esc(item.id) + '</strong> ' + esc(item.title) + '</td><td><code>' + esc(item.sid) + '</code></td><td>' + item.durationSec + 's</td><td>' + item.trueRel + '</td><td>' + item.v2Score.toFixed(3) + ' (时长分 ' + item.durationNormScore.toFixed(2) + ')</td><td>' + esc(tag) + '</td></tr>';
       }).join('');
     }
 
+    const order = [funnel.retrievalPass, funnel.finalTop4, v1.ranked, v2.ranked][activeStage];
+    const rank = order.findIndex(item => item.id === 'V09') + 1;
+    const v09 = rank ? '第 ' + rank + ' 名' : funnel.statusById.V09;
+    const cost = activeStage === 2 ? '等层近似下，编码占 ' + (ledger.v1EncShare * 100).toFixed(1) + '%。'
+      : activeStage === 3 ? '独立成本例中总量降低 ' + (ledger.computeReductionRatio * 100).toFixed(1) + '%。' : '';
+    $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。前四名 ' +
+      order.slice(0, 4).map(item => item.id).join(' → ') + '，命中 ' + metrics.hits + '/' + metrics.relevantTotal + '。' + cost;
     $('e2eRecall').textContent = (metrics.recallAtK * 100).toFixed(0) + '% (' + metrics.hits + '/' + metrics.relevantTotal + ')';
     $('e2eNdcg').textContent = metrics.ndcgAtK.toFixed(4);
     $('e2eDurationReward').textContent = metrics.totalDurationReward.toFixed(2) + '（预计观看 ' + metrics.totalWatchSec + 's）';
@@ -349,11 +402,11 @@
         ? '较 V1 省算力 ' + (ledger.computeReductionRatio * 100).toFixed(1) + '%'
         : '4 套异构服务串联';
 
-    $('e2eClipReadout').textContent = '自适应比率裁剪样例（V03 正优势 A=0.90，原比率 r=1.42）：安全上界 1+ε+ = ' +
+    $('e2eClipReadout').textContent = '独立 PPO 式对照，教学上界为 1 + 0.20 × (1 − 0.25 × 收紧强度)（V03 正优势 A=0.90，原比率 r=1.42）：安全上界 1+ε+ = ' +
       clipSample.upperBound.toFixed(3) + ' → 裁剪后有效比率 ' + clipSample.clippedRatio.toFixed(3) +
-      '（代理目标从 ' + clipSample.unclippedObj.toFixed(3) + ' 约束至 ' + clipSample.surrogateObj.toFixed(3) + '，避免噪声反馈拉崩策略）。';
+      '（代理目标从 ' + clipSample.unclippedObj.toFixed(3) + ' 约束至 ' + clipSample.surrogateObj.toFixed(3) + '，不参与排名）。';
 
-    $('e2eCatalogTable').innerHTML = '<div class="table-scroll" tabindex="0" role="region" aria-label="10 候选目录在当前阶段的去向与打分"><table><thead><tr><th>物品</th><th>Semantic ID</th><th>时长</th><th>真实相关度</th><th>当前阶段分数</th><th>去向 / 状态</th></tr></thead><tbody>' + tableRowsHtml + '</tbody></table></div>';
+    $('e2eCatalogTable').innerHTML = '<div class="table-scroll" tabindex="0" role="region" aria-label="10 候选目录在当前阶段的去向与打分"><table><thead><tr><th>物品</th><th>Semantic ID</th><th>时长</th><th>标注相关度</th><th>当前阶段分数</th><th>去向 / 状态</th></tr></thead><tbody>' + tableRowsHtml + '</tbody></table></div>';
     $('e2eComputeChart').innerHTML = renderComputeSvg(ledger, stage.id);
 
     if (pulse) {
@@ -372,6 +425,44 @@
     if (el) el.addEventListener('change', () => renderLab(false));
   });
 
+  function showPolicy() {
+    const p = Number($('policyP').value);
+    const q = Number($('policyQ').value);
+    const a = Number($('policyA').value);
+    const t = policyTerms(p, q, a);
+    const fmt = n => n === null ? '折点，左右导数不同' : n.toFixed(4);
+    $('policyValues').textContent = 'p = ' + p.toFixed(2) + '，q = ' + q.toFixed(2) +
+      '，A = ' + a + '，r = ' + fmt(t.ratio);
+    $('policyUpdate').innerHTML = [['PPO', t.ppoGradient], ['GBPO', t.gbpoGradient]].map(([name, gradient]) => {
+      const result = binaryUpdate(p, gradient);
+      const line = result ? '对 z 的导数 ' + fmt(result.dz) + '，更新后 p = ' + fmt(result.probability) : '位于折点';
+      return '<div class="card"><b>' + name + '</b><p>' + line + '</p></div>';
+    }).join('');
+    $('policyResult').innerHTML =
+      '<p>PPO 分子 p → 除以 q → 与裁剪项取小。得分 ' + fmt(t.ppo) + '，对 p 的导数 ' + fmt(t.ppoGradient) + '。</p>' +
+      '<p>GBPO 分母 d = max(' + q + ', ' + (a >= 0 ? 'p' : '1 − p') + ') = <strong>' +
+      fmt(t.denominator) + '</strong>。前向 A × p / d = ' + fmt(t.gbpo) +
+      '。反向只经过分子，A / d = <strong>' + fmt(t.gbpoGradient) +
+      '</strong>。固定本次 d 后向差分核对 ' + fmt(t.gbpoCheck) + '。</p>';
+  }
+  for (const id of ['policyP', 'policyQ', 'policyA']) $(id).addEventListener('input', showPolicy);
+  $('policyReset').addEventListener('click', () => {
+    $('policyP').value = '0.29';
+    $('policyQ').value = '0.20';
+    $('policyA').value = '1';
+    showPolicy();
+  });
+  const path = decodePath(['c0', 's1', 't1']);
+  let depth = 0;
+  function showCode() {
+    $('codeTrace').innerHTML = path.slice(0, depth).map(edge =>
+      '<li>' + edge.token + ' · 保留 ' + edge.ids.join('、') + '，条件概率 ' +
+      edge.ids.length + '/' + edge.previous + '，累计 ' + edge.joint.toFixed(3) + '</li>').join('');
+    $('codeStep').disabled = depth === path.length;
+  }
+  $('codeStep').addEventListener('click', () => { depth++; showCode(); });
+  $('codeReset').addEventListener('click', () => { depth = 0; showCode(); });
+  showPolicy();
   renderLab(false);
 
   if (root.Lesson && typeof root.Lesson.attachPlayer === 'function') {
@@ -384,6 +475,7 @@
       reset: () => {
         playCursor = 0;
         activeStage = 0;
+        renderLab(false);
       },
       step: () => {
         if (playCursor >= STAGES.length) return false;

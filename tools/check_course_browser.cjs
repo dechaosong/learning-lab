@@ -213,9 +213,14 @@ async function targeted(page, file) {
     await page.selectOption('#trSlice','no_train_history');
     assert.match(await page.locator('#trSummary').innerText(),/92个用户[\s\S]*33个有测试正例[\s\S]*59个无测试正例[\s\S]*825/);
     assert.match(await page.locator('#trInterpretation').innerText(),/统一回退到热门/);
-    for(const row of await page.locator('#trRows tr').all()){
-      assert.equal(await row.locator('td').nth(2).innerText(),'0.000000');
-      assert.equal(await row.locator('td').nth(4).innerText(),'0.000000');
+    const rows = await page.locator('#trRows tr').all();
+    assert.equal(rows.length, 8);
+    for (const row of rows) {
+      const cells = await row.locator('td').allInnerTexts();
+      assert.equal(cells[1], '33');
+      assert.equal(cells[2], '0.124848');
+      assert.equal(cells[4], '0.000000');
+      assert.equal(cells[6], '0.000000');
     }
     await page.click('#trReset');
     assert.equal(await page.locator('#trDimension').inputValue(),'item');
@@ -314,7 +319,7 @@ async function targeted(page, file) {
   if (file === 'rl-foundations.html') {
     const initial = await page.locator('#rlVarianceSummary').innerText();
     await page.selectOption('#rlVarianceN', '32');
-    assert.match(await page.locator('#rlVarianceSummary').innerText(), /N=32/);
+    assert.match(await page.locator('#rlVarianceSummary').innerText(), /128 个固定种子，每批 N = 32。无基线时均值 -0\.0557/);
     assert.notEqual(await page.locator('#rlVarianceSummary').innerText(), initial);
     assert.equal(await page.locator('#rlVariancePlot circle').count(), 256);
     checks.push('128 seeded batches for each of two baselines; finite sample estimates vary');
@@ -518,7 +523,7 @@ async function targeted(page, file) {
   if (file === 'inference-performance.html') {
     await page.selectOption('#perfSlots', '2');
     await page.selectOption('#perfCache', 'true');
-    assert.match(await page.locator('#perfOutput').innerText(), /重复7次[\s\S]*25695\.93[\s\S]*E2E=0\.8336/);
+    assert.match(await page.locator('#perfOutput').innerText(), /重复7次[\s\S]*25695\.93[\s\S]*E2E（至清理开始）=0\.8336 ms/);
     assert.match(await page.locator('#perfSummary').innerText(), /25695\.9/);
     await page.selectOption('#perfCache', 'false');
     assert.match(await page.locator('#perfSummary').innerText(), /峰值0 B/);
@@ -916,7 +921,8 @@ async function targeted(page, file) {
     assert.deepEqual(JSON.parse(await page.locator('#longFiles').innerText()),{});
     await page.click('#longResume');await page.click('#longContinue');await page.click('#longCheck');
     let r=JSON.parse(await page.locator('#longVerdict').innerText());assert.equal(r.passed,true);assert.equal(r.publicationCount,3);
-    await page.click('#longResume');await page.click('#longContinue');await page.click('#longCheck');
+    assert(await page.locator('#longResume').isDisabled());
+    await page.click('#longCheck');
     assert.equal(JSON.parse(await page.locator('#longVerdict').innerText()).publicationCount,3);
     for(const mode of ['source-drift','artifact-drift','fake-checklist']){
       await page.selectOption('#longCase',mode);await page.click('#longPause');await page.click('#longResume');await page.click('#longCheck');
@@ -924,10 +930,13 @@ async function targeted(page, file) {
       assert.equal(JSON.parse(await page.locator('#longVerdict').innerText()).passed,false);
     }
     await page.click('#longReset');
-    checks.push('handoff gap recovers from ledger; restart does not repeat publication; source/artifact drift and false completion rejected');
+    checks.push('handoff gap recovers from ledger; completed work locks resume and repeated verification preserves publication count; source/artifact drift and false completion rejected');
   }
   if (file === 'typed-agent-decisions.html') {
     await page.selectOption('#decisionKind','score');
+    assert.equal(JSON.parse(await page.locator('#decisionOutput').innerText()).confidence,.25);
+    await page.fill('#probabilityInput','0,0.57,0.43');
+    await page.click('#decisionCalculate');
     const score=JSON.parse(await page.locator('#decisionOutput').innerText());
     assert.equal(score.confidence,.355);assert(Object.values(score).includes(1.43));
     await page.selectOption('#decisionKind','noul');
@@ -950,7 +959,7 @@ async function targeted(page, file) {
     for(let i=0;i<3;i++)await page.click('#lpNext');
     assert.match(await page.locator('#lpResult').innerText(),/正确输出=-0\.637000/);
     await page.selectOption('#lpMode','double');for(let i=0;i<3;i++)await page.click('#lpNext');
-    assert.match(await page.locator('#lpResult').innerText(),/重复应用误差=0\.363000/);
+    assert.match(await page.locator('#lpResult').innerText(),/正确输出=-0\.637000；当前路径=-0\.274000；若重复应用，多加量=0\.363000/);
     await page.selectOption('#lpMode','wrong-base');assert(await page.locator('#lpNext').isDisabled());
     assert.match(await page.locator('#lpResult').innerText(),/拒绝加载/);
     await page.click('#lpReset');await page.selectOption('#lpRank','4');
@@ -966,12 +975,12 @@ async function targeted(page, file) {
     await page.click('#opStep');
     const momentum = page.locator('#opTable tbody tr').filter({has: page.locator('td').filter({hasText: /^momentum$/})});
     assert.equal(await momentum.locator('td').nth(3).innerText(), adaptive ? '[-2.115, 2.13]' : '[-1.5875, -2.8]');
-    await page.fill('#opEps', '0');
+    await page.fill(adaptive ? '#opEps' : '#opEta', '0');
     assert(!await page.locator('#opResult').isVisible());
     await page.click('#opDefault');
     assert(await page.locator('#opResult').isVisible());
     assert.match(await page.locator('#opStatus').innerText(), /已观察 0 步/);
-    checks.push('independent first SGD and second momentum update; epsilon zero rejected; reset');
+    checks.push(`independent first SGD and second momentum update; zero ${adaptive ? 'epsilon' : 'learning rate'} rejected; reset`);
   }
   if (file === 'exponential-moving-average.html') {
     const first = await page.locator('#emaTable tbody tr').first().locator('td').allTextContents();

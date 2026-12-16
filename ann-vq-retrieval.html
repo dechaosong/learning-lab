@@ -249,7 +249,7 @@
               <input id="c13CoarseC" type="range" min="2" max="8" step="1" value="4">
             </label>
             <label for="c13LbLambda">
-              <span>VQ 负载均衡惩罚系数 λ = <output id="c13LbLambdaVal" for="c13LbLambda">0.80</output></span>
+              <span>VQ 训练试算 · 负载系数 λ = <output id="c13LbLambdaVal" for="c13LbLambda">0.80</output></span>
               <input id="c13LbLambda" type="range" min="0" max="1.2" step="0.1" value="0.8">
             </label>
             <label class="c13-check" for="c13UseBias">
@@ -272,13 +272,28 @@
           <div class="c13-svg-box" id="c13LiveSvg" aria-live="polite"></div>
           <div id="c13LiveTable"></div>
 
-          <div class="c13-detective" id="c13DetectiveBox">
+          <details>
+            <summary>填表自查 · 分别试宽度 2、3、6，核对搜索成本和命中数</summary>
+            <p>按上方 efSearch 当前宽度填写。底层新入队只数新增邻居，打分跨层去重，命中按精确 Top-2 计。</p>
+            <div class="c13-controls">
+              <label>底层新入队数<input id="c13Joined" type="number" min="0" max="7"></label>
+              <label>去重打分数<input id="c13Scored" type="number" min="0" max="8"></label>
+              <label>命中数<input id="c13Hits" type="number" min="0" max="2"></label>
+            </div>
+            <button class="btn" id="c13CheckCounts" type="button">核对当前宽度</button>
+            <p id="c13CountResult" aria-live="polite"></p>
+          </details>
+          <details>
+            <summary>查看三组结果</summary>
+            <p>底层只数新增邻居，入口另计。打分跨层去重。按这三个数的顺序核对，宽度 2 得 1、5、0，宽度 3 得 4、8、2，宽度 6 得 5、8、2。对照用的精确全扫另算。</p>
+          </details>
+          <div class="c13-detective"  id="c13DetectiveBox">
             <h4>侦探式故障题：精确第 1 名 A2 为什么在最终 Top-2 中消失了？</h4>
             <p class="small">故障现场：线上 VQ 两阶段检索（默认 <code>C = 4</code>、偏置开启、离线索引版本 <code>v1</code> 已同步）为读者 <code>U0</code> 返回的最终 Top-2 是 <code>[B1, A1]</code>，精确满分第 1 名 <strong><code>A2 (1.000)</code></strong> 凭空消失。先选出你的怀疑假设，再逐层翻开证据并做单变量重放！</p>
             <div class="c13-hyp-list" id="c13Hypotheses" role="group" aria-label="选择故障根因假设"></div>
             <p class="c13-verdict" id="c13DetectiveVerdict" aria-live="polite"></p>
             <div class="toolbar">
-              <button class="btn" id="c13NextEvidence" type="button">展开下一层证据</button>
+              <button class="btn" id="c13NextEvidence" disabled type="button">展开下一层证据</button>
               <button class="btn primary" id="c13ReplayFix" type="button">单变量重放：仅将 C 从 4 调到 6</button>
               <button class="btn" id="c13ReplayNoBias" type="button">对照试探：保持 C = 4 但关闭偏置</button>
             </div>
@@ -289,7 +304,7 @@
           <details>
             <summary>提示：拖动滑块亲自验证 3 个核心反直觉现象</summary>
             <ul>
-              <li>切到 <strong>模式 2 · HNSW</strong>，把 <code>efSearch</code> 从 <code>2</code> 调到 <code>3</code>：看 <code>efSearch = 2</code> 怎样把桥接点 <code>A3</code> 剪枝导致 Recall@2 为 0%，而 <code>efSearch = 3</code> 立刻穿过 <code>A3 → A2 → B1</code> 升至 100%；再继续拉到 <code>6</code>，Recall@2 不再上升但节点访问数增加。</li>
+              <li>切到 <strong>模式 2 · HNSW</strong>，把 <code>efSearch</code> 从 <code>2</code> 调到 <code>3</code>：看 <code>efSearch = 2</code> 怎样把桥接点 <code>A3</code> 剪枝导致 Recall@2 为 0%，而 <code>efSearch = 3</code> 立刻穿过 <code>A3 → A2 → B1</code> 升至 100%；再继续拉到 <code>6</code>，从 10 步变成 11 步，仍只打分 8 次。</li>
               <li>切到 <strong>模式 3 · VQ</strong>，查看 <code>C = 4</code> 且偏置开启：桶 B 的 <code>B1</code> 与 <code>B2</code> 虽然桶心点积（0.80）比桶 A（0.85）低，却凭高静态偏置（0.16、0.11）挤进粗选前 4，把真正第 1 名 <code>A2</code>（粗选 0.87）挤到第 6 名截断淘汰！</li>
               <li>把 <code>C</code> 调到 <code>6</code> 即可找回 <code>A2</code> 且保留 <code>B1</code>（Recall@2 = 100%）；如果只关闭偏置而保持 <code>C = 4</code>，虽救回 <code>A2</code> 却会把桶 B 的精确第 2 名 <code>B1</code> 挡在门外。</li>
             </ul>
@@ -361,14 +376,14 @@
           <details><summary>提示 / 解析</summary><p>选 b。回想“居民搬家 + 快递驿站跟着挪”：居民按偏好反馈移动，驿站用 EMA 追随所属居民均值并用负载惩罚保持均衡。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="c13-q6" data-answer="a" data-explanation="efSearch 仅控制在线底层探索队列宽度，调大它能减少局部最优剪枝、提高 Recall，但会增加访问节点数与查询耗时，并不改变磁盘上的索引结构。">
+        <form class="quiz choice-exercise" id="c13-q6" data-answer="a" data-explanation="本例宽度从 2 调到 3 后，A3 入队，找回 A2 和 B1。再调到 6，多展开一步，新增打分 0 次。">
           <h3>6 · 在固定已建好的 HNSW 图索引上，在线查询时调大 <code>efSearch</code> 会产生什么直接权衡？</h3>
-          <label><input type="radio" name="c13-a6" value="a">扩大底层候选队列宽度，降低被局部最优点困住而漏召回的风险，但会增加节点访问与打分次数、拉长单次查询延迟</label>
+          <label><input type="radio" name="c13-a6" value="a">扩大底层候选队列宽度，降低被局部最优点困住而漏召回的风险，可能增加展开次数和耗时，图结构保持不变</label>
           <label><input type="radio" name="c13-a6" value="b">会自动触发整张多层图在后台重新建图，并把内存占用直接减半</label>
           <label><input type="radio" name="c13-a6" value="c">会直接修改物品向量与静态偏置，等价于重新训练双塔模型</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 解析</summary><p>选 a。在实验台中把 efSearch 从 2 调到 3 再调到 6，可以清楚看到 Recall@2 先跃升后饱和、同时访问节点数持续上升。</p></details>
+          <details><summary>提示 / 解析</summary><p>选 a。宽度 2、3、6 分别走了 7、10、11 步，去重打分 5、8、8 次。宽度 3 已打完全部分，6 会多展开一次 B2。实际耗时还要测量。</p></details>
         </form>
       </section>
 
@@ -387,8 +402,8 @@
       <footer>学习实验室 · C.13 · 图索引与向量量化召回 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
-  <script src="assets/lesson.js?v=2495e4a12492"></script>
-  <script src="assets/ann-vq-retrieval.js"></script>
+  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/lesson.js?v=79bae6222f65"></script>
+  <script src="assets/ann-vq-retrieval.js?v=72cfb7beae7a"></script>
 </body>
 </html>

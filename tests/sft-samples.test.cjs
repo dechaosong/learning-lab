@@ -105,7 +105,13 @@ test('truncation checks exact retained range, answer count and end boundaries', 
   assert.deepEqual(cut.tokens.map(t => t.id), refIDs.slice(0,29));
   assert.deepEqual(cut.dropped.map(t => t.id), [83,4,5]);
   assert.deepEqual(cut.answerRanges[1], {message:4,start:null,end:null,kept:0,original:1,closed:false});
-  assert.equal(s.build(s.samples[0], { fault:'truncate' }).tokens.length, 29);
+  const fault = s.build(s.samples[0], { fault:'truncate' });
+  assert.equal(fault.tokens.length, 29);
+  assert.deepEqual(fault.dropped.map(t => t.id), [83,4,5]);
+  const prefix = s.build(s.samples[1], { mode:'generate' });
+  const skipped = s.build(s.samples[1], { mode:'generate', fault:'truncate' });
+  assert.deepEqual(skipped.tokens, prefix.tokens);
+  assert.deepEqual(skipped.dropped, []);
   assert.equal(s.build(s.samples[0], { maxTokens:32 }).dropped.length, 0);
   const byteCut = s.build(s.samples[0], {maxTokens:3});
   assert.ok(byteCut.issues.some(x => x.includes('不完整 UTF-8')));

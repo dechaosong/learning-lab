@@ -60,7 +60,8 @@ assert.match(probability,/H\.06\.html\?route=llm&amp;part=basic&amp;preview=1#ba
 const cache = page('H.01','?route=llm',false,catalog).pagination.innerHTML;
 assert.match(cache,/H\.06\.html\?route=llm&amp;part=extended#extended/);
 assert.match(page('H.07','?route=llm',false,catalog).pagination.innerHTML,/E\.05\.html/);
-assert.match(page('D.12','?route=llm',false,catalog).pagination.innerHTML,/E\.04\.html/);
+assert.match(page('D.12','?route=llm',false,catalog).pagination.innerHTML,/D\.13\.html/);
+assert.match(page('D.13','?route=llm',false,catalog).pagination.innerHTML,/E\.04\.html/);
 assert.match(page('E.04','?route=llm',false,catalog).pagination.innerHTML,/E\.01\.html/);
 console.log('lesson: repeated evaluation chapter, anchors, preview links and method-selection order passed');
 
@@ -100,18 +101,18 @@ console.log('lesson: projects have an independent route, planned neighbours and 
 
 // Batch 2: multi-route pagination across ml-rec, llmrec, agent, systems + standalone part=basic isolation + legacy #markRead.
 for (const p of catalog.projects) p.href = p.code + '.html';
-const mlRec = page('A.12','?route=ml-rec&preview=1',false,catalog).pagination.innerHTML;
-assert.match(mlRec,/A\.11\.html\?route=ml-rec&amp;preview=1/);
+const mlRec = page('A.06','?route=ml-rec&preview=1',false,catalog).pagination.innerHTML;
+assert.match(mlRec,/A\.05\.html\?route=ml-rec&amp;preview=1/);
 assert.match(mlRec,/C\.01\.html\?route=ml-rec&amp;preview=1/);
 const sys = page('I.06','?route=systems',false,catalog).pagination.innerHTML;
 assert.match(sys,/E\.14\.html\?route=systems/);
-assert.match(sys,/I\.P1\.html\?route=systems/);
+assert.match(sys,/H\.02\.html\?route=systems/);
 const llmrec = page('C.13','?route=llmrec',false,catalog).pagination.innerHTML;
 assert.match(llmrec,/C\.12\.html\?route=llmrec/);
-assert.match(llmrec,/F\.01\.html\?route=llmrec/);
+assert.match(llmrec,/F\.11\.html\?route=llmrec/);
 const agent = page('G.18','?route=agent',false,catalog).pagination.innerHTML;
 assert.match(agent,/G\.17\.html\?route=agent/);
-assert.match(agent,/P\.03\.html\?route=agent/);
+assert.match(agent,/P\.01\.html\?route=agent/);
 
 // Standalone ?part=basic (without route=llm) marks only basic read, not full chapter.
 store.clear();

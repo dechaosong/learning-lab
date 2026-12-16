@@ -22,6 +22,20 @@ function render(){
  text('pRankInfo',s.ranker?'真实已更新 '+s.ranker.steps+' 步；目标 '+fmt(s.ranker.history[0].loss)+' → '+fmt(s.ranker.history.at(-1).loss)+'；冻结MF '+s.ranker.mfId+'。训练标签12正/36零；只从48曝光拟合标准化。':'索引有效后，先建立排序训练特征。');table('pRankModel',['项','CF','MF点积','内容余弦','热门/6'],s.ranker?[['训练均值',...s.ranker.mean.map(fmt)],['总体std',...s.ranker.sd.map(fmt)],['斜率W',...s.ranker.W.slice(1).map(fmt)],['截距W₀',fmt(s.ranker.W[0]),'不正则','来源'+s.ranker.sourceId,'常量列std0→特征0']]:[]);table('pRankTrain',['U1训练曝光 / y','原始4特征','标准化5维x','冻结MF'],s.ranker?s.ranker.rows.slice(0,8).map(r=>[r.id+' / '+r.y,vec(r.raw),vec(r.x),s.ranker.mfId]):[],true);curve('pRankCurve',s.ranker?s.ranker.history:[],200,'曝光BCE＋斜率正则');
  const rec=s.route||s.recall;text('pRouteInfo',s.route?'已实际回放 '+s.route.request+'；'+(s.route.fallback?'整路回退：'+s.route.fallback:'召回→排序使用同一冻结模型')+'。完整合法全集8项，召回池'+s.route.pool.length+'项。':rec?'已真实检索 '+rec.request+'，尚未回放排序。':'当前请求尚未检索/排序；请求、池或R修改会隐藏旧输出。');table('pRecall',['当前请求','CF召回来源','MF召回来源','合并去重池','完整合法全集'],rec?[[rec.request,rec.cold?'cold，整路热门回退':list(rec.cf),rec.cold?'无ID向量':list(rec.mf),list(rec.pool),list(rec.eligible)]]:[]);table('pScores',['物品 / 排名','原始CF/MF/内容/热门','标准化x（含截距）','逐项logit贡献','logit / sigmoid效用'],s.route?s.route.ranked.map((r,i)=>[short(r.id)+' / '+(i+1),vec(r.raw),vec(r.x),vec(r.contributions),r.logit===undefined?'热门回退 '+fmt(r.score):fmt(r.logit)+' / '+fmt(r.score)]):[],true);
  text('pMMRInfo',s.mmr?'已交付 '+list(s.mmr.selected)+'（'+s.mmr.selected.length+'/3）· '+(s.mmr.done?'已结束':'可继续单步')+(s.mmr.fallback?'；cold/缺失整路回退，未调用MMR':''):'尚未重排；λ或发布者上限编辑后旧重排和报告已清除。');$('pMMRTrace').replaceChildren();if(s.mmr)s.mmr.steps.forEach((st,j)=>{const panel=el('div'),title=el('p','第'+(j+1)+'步：'+(st.chosen?'选择'+short(st.chosen):'无可行项，停止'));panel.append(title);const host=el('div');host.className='p-table';panel.append(host);table(host,['候选','排序效用','最大同主题冗余','MMR增量','约束检查'],st.rows.map(r=>[short(r.id),fmt(r.score),r.redundancy,fmt(r.increment),r.reason]));$('pMMRTrace').append(panel);});
+ const picked=[],seenPublishers=new Map(),decisions=[];
+ if(s.route?.cold){
+  for(const row of s.route.ranked){
+   const publisher=c.ITEMS.find(item=>item.id===row.id).publisher;
+   const count=seenPublishers.get(publisher)||0;
+   const skip=count>=s.config.cap;
+   decisions.push(short(row.id)+'('+publisher+')'+(skip?'跳过':'保留'));
+   if(skip)continue;
+   seenPublishers.set(publisher,count+1);
+   picked.push(row.id);
+   if(picked.length===3)break;
+  }
+ }
+ text('coldAlternative',s.route?.cold?'假设对当前热门池也执行上限 '+s.config.cap+'，逐项检查 '+decisions.join(' → ')+'。结果 '+list(picked)+'。':'选择 Qcold 并回放排序后，可在这里比较两种上限规则。');
  text('pReportInfo',s.report?reportText(s.report.final):s.config.observed===49?'观察49：完整窗口尚未成熟。允许重放模型，但评价与消融评分暂停。':'完成重排后生成六请求报告；未生成时不显示旧成绩。');table('pReportTable',['请求 / cold','完整正例数','热门列表','热门Recall / NDCG','完整链列表','链Recall / NDCG','检索Recall / 状态'],s.report?s.report.final.rows.map((r,i)=>{const b=s.report.popular.rows[i],m=r.metric;return [r.request+(r.cold?' / cold':''),m?m.positives:'未成熟',list(b.order),m?fmt(b.metric.recall)+' / '+fmt(b.metric.ndcg):'暂停',list(r.order),m?fmt(m.recall)+' / '+fmt(m.ndcg):'暂停',fmt(r.retrieval)+' / '+(r.valid?'有效':'无效，仅诊断')];}):[],true);
  table('pCompareTable',['固定协议方法','total / scored / zero / cold','有效宏Recall / NDCG','诊断Recall / NDCG','回放成本：点积/CF边/特征行/排序行/主题对'],s.comparison?s.comparison.methods.map(r=>[names[r.method],[r.summary.total,r.summary.scored,r.summary.zeroPositive,r.summary.cold].join(' / '),fmt(r.summary.macro.recall)+' / '+fmt(r.summary.macro.ndcg),fmt(r.summary.diagnostic.recall)+' / '+fmt(r.summary.diagnostic.ndcg),costInline(r.cost)+'；热门评分'+(r.cost.popularityReads||0)+'条']):[],true);text('pAblationInfo',s.comparison?'去内容排序器独立从全零训练200步：梯度项 '+s.comparison.ablation.gradientTerms+'，监控项 '+s.comparison.ablation.monitorTerms+'，特征构造48行；内容mean/std=0/0，W='+vec(s.comparison.ablation.W)+'。主模型和当前重排不被覆盖。':'对照固定合法全集、完整正例与训练预算；去内容必须重训，不能只把现有系数归零。');
  const costs=[];if(s.source)costs.push(['协同图构建','8×8物品对，每对6维','64个列点积＋'+s.source.displayCF.edges+'条U1诊断邻边','固定图诊断；不是一次服务延迟']);if(s.mf)costs.push(['MF梯度训练','48项/步 × '+s.mf.steps,s.mf.gradientTerms+'项','28参数同步写入 '+s.mf.steps*28+'次'],['MF监控','初始化48＋每接受步后48',s.mf.monitorTerms+'项','曲线真实重算；不免费']);if(s.ranker)costs.push(['排序梯度训练','48曝光/步 × '+s.ranker.steps,s.ranker.gradientTerms+'项','5参数同步写入 '+s.ranker.steps*5+'次'],['排序监控','初始化48＋每接受步后48',s.ranker.monitorTerms+'项','独立于梯度训练'],['训练特征/标准化','48行 × 4特征',s.ranker.featureRows+'行','只fit训练；特征行不是全部标量运算']);costs.push(['交互累计服务（可重复）','召回点积 / CF边 / 特征行 / 排序行 / 主题对',costInline(s.serviceCost)+'；热门评分 '+(s.serviceCost.popularityReads||0)+'条','每次实际操作累加，重建图清零']);if(s.report)costs.push(['报告：热门','仅热门计数读取',s.report.popular.cost.popularityReads+'项','报告单独回放，不混训练'],['报告：完整链','召回点积 / CF边 / 特征行 / 排序行 / 主题对',costInline(s.report.final.cost)+'；热门评分 '+(s.report.final.cost.popularityReads||0)+'条','六请求真实执行']);if(s.comparison)costs.push(['去内容追加训练','200步 × 48',s.comparison.ablation.gradientTerms+'梯度项 / '+s.comparison.ablation.monitorTerms+'监控项','另加48训练特征行；不并入主训练预算']);table('pCost',['阶段','计数口径','实际数量','解释边界'],costs,true);text('pJSON',JSON.stringify(c.artifact(s),null,2));
@@ -141,10 +155,12 @@ if($('pBudgetLab')){
   const b=res.reasonBuckets;
   const detail='当前 12 个正例去向：入选交付 '+b.入选交付.length+'；粗排截断 '+formatBucket(b.粗排截断)+'；超时降级 '+formatBucket(b.超时降级)+'；召回未进 '+formatBucket(b.召回未进)+'；精排落选 '+formatBucket(b.精排落选)+'。';
   if(!guess)return '已展开同请求重放对照表（未提前选择猜测）。'+detail;
-  if(guess==='mixed-stages')return '判断接近真相：总分损失并非单一阶段所致。'+detail+' 请在下方核对具体失分请求。';
-  if(guess==='only-timeout')return '仅归因超时会漏掉上游损失：即使关闭超时，R6-C 仍因“召回未进”缺失'+(b.粗排截断.length?'，且当前策略下还有 '+b.粗排截断.length+' 个正例在粗排被截断':'')+'。'+detail;
-  if(guess==='only-coarse')return '仅归因粗排会忽略召回上限与超时降级：R6-C 属于“召回未进”'+(b.超时降级.length?'，且当前有 '+b.超时降级.length+' 个正例因 2/6 请求超时回退热门而流失':'')+'。'+detail;
-  return '正例并非都进了精排：'+detail+' 精排排不到被粗排截断、未召回或超时跳过的候选。';
+  const stages=['召回未进','粗排截断','超时降级','精排落选'].filter(name=>b[name].length);
+  const single={'召回未进':'only-recall','粗排截断':'only-coarse','超时降级':'only-timeout','精排落选':'fine-ranker'};
+  const answer=stages.length>1?'mixed-stages':single[stages[0]];
+  const verdict=guess===answer?'判断正确。':'请再核对各阶段。';
+  return verdict+'实际有损失的阶段为 '+stages.join('、')+'。'+detail+
+    ' 选择 R6，沿 C 的空分数格回看召回通道，定位最早的遗漏。';
  }
  function renderBudget(){
   const strategy=BUDGET_STRATEGIES[stratEl.value]?stratEl.value:'global';
@@ -166,10 +182,12 @@ if($('pBudgetLab')){
  }
  stratEl.addEventListener('change',renderBudget);
  reqEl.addEventListener('change',renderBudget);
+ guessEl.addEventListener('change',renderBudget);
  timeoutEl.addEventListener('change',renderBudget);
  detailsEl.addEventListener('toggle',renderBudget);
  $('pBudgetReveal').addEventListener('click',()=>{
   bState.revealed=true;
+  if(bState.strategy==='learned'&&!bState.timeout)reqEl.value='R6';
   detailsEl.open=true;
   const res=evaluateBudgetSlate(bState.strategy,bState.timeout);
   text('pBudgetGuessFeedback',budgetFeedback(res,guessEl.value));

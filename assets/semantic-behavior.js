@@ -100,6 +100,22 @@ function render(){
  $('sbNeighbors').innerHTML=table(['A的邻居','词面余弦','主题余弦','行为余弦'],r.neighbors.map(n=>[n.id,fmt(n.lexical),fmt(n.teacher),fmt(n.behavior)]));
  $('sbScores').innerHTML=table(['候选','TF-IDF','主题均值','规则摘要','行为','融合','有效文本/行为权重','缺失处理'],r.rows.map(x=>[x.id,fmt(x.lexical),fmt(x.teacher),fmt(x.summary),fmt(x.behavior),fmt(x.fusion),fmt(x.mix.textWeight)+' / '+fmt(x.mix.behaviorWeight),x.mix.reason]));
  const selected=$('sbInspect').value,row=r.rows.find(x=>x.id===selected)||r.rows[0];if(row){const calc=row.calc[r.config.text],b=row.calc.behavior,terms=[],excluded=[];for(const [name,value,weight]of [['文本',calc.value,row.mix.textWeight],['行为',b.value,row.mix.behaviorWeight]]){if(value===null)excluded.push(name+'分量缺失，已排除');else if(weight===0)excluded.push(name+'有效权重为0，未启用');else terms.push(fmt(weight)+'×'+fmt(value));}const expression=terms.length?terms.join(' + ')+' = '+fmt(row.fusion):'无可用且启用的分量，结果未定义';$('sbCalculation').textContent=row.id+'：文本逐维乘积 '+vec(calc.products)+'，点积 '+fmt(calc.dot)+' / (范数 '+fmt(calc.normA)+' × '+fmt(calc.normB)+') = '+fmt(calc.value)+'；行为乘积 '+vec(b.products)+'，'+fmt(b.dot)+' / ('+fmt(b.normA)+' × '+fmt(b.normB)+') = '+fmt(b.value)+'。融合：'+expression+'。'+(excluded.length?excluded.join('；')+'。':'')+row.mix.reason+'。';}else $('sbCalculation').textContent='空候选，不构造相似度或融合结果。';
+ const view=$('sbMixView');
+ if(view){
+  view.innerHTML='';
+  if(row){
+   const channel=(name,value,weight)=>'<div class="card"><b>'+name+'</b><p>'+
+     (value===null?'□ 缺失':'余弦 '+fmt(value))+'</p><meter min="0" max="1" value="'+weight+
+     '" aria-label="'+name+'有效权重"></meter> 权重 '+fmt(weight)+'</div>';
+   view.innerHTML='<h4>'+row.id+' 的实际融合权重</h4><div class="cards">'+
+     channel('文本',row[r.config.text],row.mix.textWeight)+channel('行为',row.behavior,row.mix.behaviorWeight)+'</div>';
+   if(r.config.text==='summary'&&r.pool.includes('D')&&r.config.history==='known'){
+    const values=['all','one'].map(summary=>run({...r.config,summary}).rows.find(item=>item.id==='D'));
+    view.innerHTML+='<p>D 的自然主题从完整摘要中删去后，摘要余弦 '+
+     values.map(item=>fmt(item.summary)).join(' → ')+'，融合分 '+values.map(item=>fmt(item.fusion)).join(' → ')+'。其余条件与本次相同。</p>';
+   }
+  }
+ }
  $('sbOrders').innerHTML=table(['方法','完整排序（未定义项末尾ID回退）','Top-'+r.config.k],Object.entries(r.orders).map(([key,order])=>[METHOD_NAMES[key],order.join(' → ')||'空',order.slice(0,r.config.k).join('/')||'空']));
  $('sbMetrics').innerHTML=r.scores?table(['方法','命中/完整正例数','Recall@K','DCG','IDCG','NDCG@K'],Object.entries(r.scores).map(([key,s])=>[METHOD_NAMES[key],s.hits+'/'+s.positives,fmt(s.recall),fmt(s.dcg),fmt(s.idcg),fmt(s.ndcg)])):'<p>窗口尚未成熟：暂停所有方法评分，不把未知反馈记0。</p>';
  $('sbMetricTerms').innerHTML=r.scores?table(['融合位置','物品','购买标签','折扣','DCG贡献'],r.scores.fusion.rows.map(x=>[x.position,x.id,x.label,fmt(x.discount),fmt(x.contribution)])):'';

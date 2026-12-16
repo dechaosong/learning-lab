@@ -9,6 +9,10 @@ function safe(fn){try{fn();$('qError').hidden=true;}catch(e){$('qError').textCon
 function invalidate(){state=null;history=[];$('qResults').hidden=true;$('qStatus').textContent='配置已编辑，旧训练与对照结果已失效。应用后从第0步开始。';$('qArtifact').value='';$('qReload').textContent='';$('qProbeOutput').textContent='';actions.forEach(id=>$(id).disabled=true);}
 function read(){return {rank:C.number($('qRank').value,'rank'),alpha:C.number($('qAlpha').value,'α'),rate:C.number($('qRate').value,'η'),beta:C.number($('qBeta').value,'β'),block:C.number($('qBlock').value,'块长'),init:$('qInit').value,preset:$('qPreset').value};}
 function plot(){const hi=Math.max(.01,...history.flatMap(h=>[h.quantTrain,h.quantValid,h.fullTrain,h.fullValid]))*1.08,end=Math.max(1,state.step),keys=['quantTrain','quantValid','fullTrain','fullValid'];let svg='<svg viewBox="0 0 720 260" role="img" aria-label="实际更新步数与损失：青色量化、蓝色全精度，实线训练、虚线留出"><path d="M58 18V216H702" fill="none" stroke="#91a4b9"/><text x="2" y="20">'+f(hi)+'</text><text x="37" y="218">0</text><text x="56" y="243">0步</text><text x="640" y="243">'+state.step+'步</text>';
+for(const [mode,color] of [['frozen-quant','#188778'],['frozen-full','#3866d9']]){
+ const y=216-C.evaluate(state,C.VALID,mode).loss/hi*194;
+ svg+=`<path d="M58 ${y}H698" stroke="${color}" stroke-width="2" stroke-dasharray="2 4"/>`;
+}
 keys.forEach((key,k)=>{const color=k<2?'#188778':'#3866d9',pts=history.map(h=>(58+h.step/end*640)+','+(216-h[key]/hi*194));svg+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="'+color+'" stroke-width="2"'+(k%2?' stroke-dasharray="6 4"':'')+'/>';if(history.length===1)svg+='<circle cx="58" cy="'+(216-history[0][key]/hi*194)+'" r="3" fill="'+color+'"/>';});$('qPlot').innerHTML=svg+'</svg>';}
 function render(){const c=state.config,m=C.metrics(state),b=C.storage(state),g=C.gradients(state),gf=C.gradients(state,C.TRAIN,'full');$('qResults').hidden=false;
 $('qStatus').textContent='已应用：r='+c.rank+'，α='+f(c.alpha)+'，α/r='+f(c.alpha/c.rank)+'，η='+f(c.rate)+'，β='+f(c.beta)+'，块长='+c.block+'，'+(c.init==='zero'?'A=B=0反例':'确定性A、B=0')+'。已更新 '+state.step+' / 200 步。';
@@ -27,7 +31,13 @@ controls.forEach(id=>['input','change'].forEach(ev=>$(id).addEventListener(ev,in
 $('qApply').addEventListener('click',()=>safe(apply));$('qReset').addEventListener('click',()=>safe(defaults));$('qStep').addEventListener('click',()=>safe(()=>run(1)));$('qRun').addEventListener('click',()=>safe(()=>run(C.number($('qN').value,'n'))));
 $('qOutlier').addEventListener('click',()=>safe(()=>{defaults();$('qPreset').value='outlier';$('qBlock').value='8';apply();}));$('qZero').addEventListener('click',()=>safe(()=>{defaults();$('qInit').value='zero';apply();}));
 $('qProbe').addEventListener('input',()=>{$('qProbeOutput').textContent='探针已编辑，重新比较后显示。';});
-$('qCompare').addEventListener('click',()=>safe(()=>{guard();const x=C.probeJSON($('qProbe').value);$('qProbeOutput').textContent=['frozen-quant','quant','frozen-full','full'].map(mode=>mode+': '+C.predict(state,x,mode).y.map(f).join(', ')).join('；')+'。探针不参与梯度，不增加步数。';}));
+$('qCompare').addEventListener('click',()=>safe(()=>{guard();const x=C.probeJSON($('qProbe').value);
+ const merged=C.merged(state),decoded=C.decode(C.encode(merged.flat(),state.config.block));
+ const dot=row=>row.reduce((sum,v,j)=>sum+v*x[j],0);
+ const difference=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+ const combined=merged.map(dot),requantized=[dot(decoded.slice(0,4)),dot(decoded.slice(4))];
+ const baseDiff=difference(C.predict(state,x,'frozen-full').y,C.predict(state,x,'frozen-quant').y);
+ const mergeDiff=difference(C.predict(state,x,'quant').y,combined);$('qProbeOutput').textContent=['frozen-quant','quant','frozen-full','full'].map(mode=>mode+': '+C.predict(state,x,mode).y.map(f).join(', ')).join('；')+`。最大输出差 · 量化底座 ${f(baseDiff)}，浮点合并 ${f(mergeDiff)}，合并后再次量化 ${f(difference(combined,requantized))}`+'。探针不参与梯度，不增加步数。';}));
 $('qExport').addEventListener('click',()=>safe(()=>{guard();$('qArtifact').value=C.serialize(state);$('qReload').textContent='已导出NF4分支adapter文本；未包含动量、步数、数据或完整底座，不是训练checkpoint。';}));
 $('qArtifact').addEventListener('input',()=>{$('qReload').textContent='文本已编辑，旧重载验证失效。';});
 $('qVerify').addEventListener('click',()=>safe(()=>{guard();const t=C.restore($('qArtifact').value,state),err=Math.max(...[...C.TRAIN,...C.VALID].flatMap(d=>C.predict(state,d.x).y.map((v,i)=>Math.abs(v-C.predict(t,d.x).y[i]))));$('qReload').textContent='独立重载通过；相对当前输出最大差 '+f(err)+'，文本自身合并差 '+f(C.mergeError(t))+'。只验证，不替换训练状态。';}));

@@ -85,10 +85,10 @@ test('UI progresses, changed configs hide stale output, invalid input resets sta
 });
 test('streaming attribution lab: origin, window length, ignore masks and cross-session bug match exact 5-event timeline',()=>{
   assert.deepEqual(A.STREAM_EVENTS.map(e=>e.id),['e1','c1','v1','e2','v2']);
-  // 1. exposure + short (W=5): e1=[0,5] misses v1@6 & v2@15 (false negative 0); e2=[12,17] negative 0
+  // 1. exposure + short (W=5): e1=[0,5] misses v1@6 & v2@15 (correct short-window label 0); e2=[12,17] negative 0
   const es=A.analyzeStream({origin:'exposure',windowMode:'short',crossSessionBug:false});
   assert.deepEqual(es.samples.map(s=>[s.exposure,s.entersTraining,s.label]),[['e1',true,0],['e2',true,0]]);
-  assert.equal(es.summary.falseNegatives,1);assert.equal(es.summary.masked,0);assert.equal(es.summary.misattributedCount,0);
+  assert.equal(es.summary.outsideWindow,1);assert.equal(es.summary.masked,0);assert.equal(es.summary.misattributedCount,0);
   // 2. exposure + long (W=16): e1=[0,16] hits v1 & v2 => 1; e2=[12,28] immature at T=18 => ignore
   const el=A.analyzeStream({origin:'exposure',windowMode:'long',crossSessionBug:false});
   assert.deepEqual(el.samples.map(s=>[s.exposure,s.entersTraining,s.label]),[['e1',true,1],['e2',false,'ignore']]);
@@ -101,10 +101,16 @@ test('streaming attribution lab: origin, window length, ignore masks and cross-s
   const cl=A.analyzeStream({origin:'click',windowMode:'long',crossSessionBug:false});
   assert.deepEqual(cl.samples.map(s=>[s.exposure,s.entersTraining,s.label]),[['e1',true,1],['e2',false,'ignore']]);
   assert.deepEqual(cl.samples[0].hits,['v1','v2']);
-  // 5. cross-session bug across all 4 (origin x window): unclicked e2 gets misattributed v2 and flips to positive 1
+  // 5. combined attribution and missing mask bugs across all 4 (origin x window): unclicked e2 gets misattributed v2 and flips to positive 1
   for(const origin of ['exposure','click']){
     for(const windowMode of ['short','long']){
-      const b=A.analyzeStream({origin,windowMode,crossSessionBug:true});
+      const masked=A.analyzeStream({origin,windowMode,crossSessionBug:true}).samples[1];
+      assert.equal(masked.hasMisattributed,true);
+      assert.equal(masked.label,origin==='exposure'&&windowMode==='short'?1:'ignore');
+      const skipped=A.analyzeStream({origin,windowMode,skipMask:true}).samples[1];
+      assert.equal(skipped.label,0);
+      assert.equal(skipped.hasMisattributed,false);
+      const b=A.analyzeStream({origin,windowMode,crossSessionBug:true,skipMask:true});
       const e2=b.samples.find(s=>s.exposure==='e2');
       assert.equal(e2.clicked,false);assert.equal(e2.entersTraining,true);assert.equal(e2.label,1);assert.equal(e2.anomalous,true);
       assert.equal(b.summary.misattributedCount,1);
@@ -119,9 +125,10 @@ test('streaming attribution UI updates live table, detective reveal toggles clea
   for(const id of ids)els[id]=new Element();Object.assign(els.rfCutoff,{value:'26'});els.rfTask.value='consume';els.rfScenario.value='clean';
   els.rfAttrOrigin.value='exposure';els.rfStreamWindow.value='short';els.rfDetectiveReveal.hidden=true;
   vm.runInNewContext(source,{document:{getElementById:id=>els[id],createElement:()=>new Element()}});
-  assert(els.rfStreamSummary.textContent.includes('短窗截断假负例'));
+  assert(els.rfStreamSummary.textContent.includes('5 分钟内无转化，16 分钟内有转化'));
   els.rfAttrOrigin.value='click';els.rfAttrOrigin.handlers.change();assert(els.rfStreamSummary.textContent.includes('ignore 掩码 1'));
-  els.rfCrossBug.checked=true;els.rfCrossBug.handlers.change();assert(els.rfStreamSummary.textContent.includes('跨会话错连污染'));
+  els.rfCrossBug.checked=true;els.rfCrossBug.handlers.change();assert.match(els.rfStreamSummary.textContent,/掩码拦截/);
+  els.rfSkipMask.checked=true;els.rfSkipMask.handlers.change();assert(els.rfStreamSummary.textContent.includes('跨会话错连污染'));
   assert.equal(els.rfDetectiveReveal.hidden,true);els.rfDetectiveBtn.handlers.click();assert.equal(els.rfDetectiveReveal.hidden,false);
   els.rfStreamReset.handlers.click();assert.equal(els.rfCrossBug.checked,false);assert.equal(els.rfAttrOrigin.value,'exposure');
 });

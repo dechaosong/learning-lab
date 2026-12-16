@@ -156,19 +156,20 @@
     else if(state.phase==='done')wireMsg='本轮已停止（'+state.stopReason+'）。';
     wire.append(mk('div','ar-fork-line',wireMsg));
     const entries=state.ledger.entries.length,checked=audit(state);
-    let badgeCls='ar-fork-badge idle',badgeText='○ 双方一致：服务端尚未发生业务写入。';
-    if(entries>1){
+    let badgeCls='ar-fork-badge idle';
+    let badgeText=entries ? '当前意图已生效 '+checked.businessEffects+' 笔，账本保留此前的预留。' : '服务端尚未发生业务写入。';
+    if(checked.businessEffects>1){
       badgeCls='ar-fork-badge dup anim-pulse';
-      badgeText='🚨 重复写入分叉：真实账本已扣减 '+entries+' 笔（累计 '+checked.quantity+' 本）！客户端仍有 '+state.unknown.length+' 个旧键未知。';
-    }else if(entries===1&&(state.phase==='deliver'||state.unknown.length>0||!state.observation)){
-      badgeCls='ar-fork-badge fork anim-pulse';
-      badgeText='⚠️ 状态分叉：服务端已生效 1 笔（库存已扣减），但客户端视图仍不知情（unknown）！';
-    }else if(state.phase==='done'&&checked.success){
+      badgeText='重复写入分叉：同一意图已生效 '+checked.businessEffects+' 笔（累计 '+checked.quantity+' 本）。';
+    }else if(state.phase==='decide' && state.observation?.kind==='success'){
+      badgeCls='ar-fork-badge ok';
+      badgeText='已收到回执，待决策。当前意图生效 1 笔。';
+    }else if(checked.success){
       badgeCls='ar-fork-badge ok anim-pulse';
-      badgeText='✅ 状态合拢一致：客户端回执与真实账本完全一致（恰好 1 笔，零重复写入）。';
-    }else if(state.phase==='done'){
-      badgeCls='ar-fork-badge '+(state.unknown.length?'fork':'idle');
-      badgeText='⏹ 已停止（'+state.stopReason+'）：账本生效 '+entries+' 笔，未决未知 '+state.unknown.length+' 笔。';
+      badgeText='状态合拢一致：当前意图的回执和账本相符（恰好 1 笔）。';
+    }else if(checked.businessEffects && (state.phase==='deliver'||state.unknown.some(u=>u.key===state.plan.businessKey))){
+      badgeCls='ar-fork-badge fork anim-pulse';
+      badgeText='状态分叉：服务端已生效 1 笔，客户端仍待核实。';
     }
     wire.append(mk('div',badgeCls,badgeText));
 
@@ -176,12 +177,19 @@
     ledgerBox.append(mk('h5','','服务端真实业务账本（上帝视角）'));
     ledgerBox.append(mk('div','ar-fork-line','R01 纸上花园库存：'+state.ledger.stock.R01+' / 30 本'));
     ledgerBox.append(mk('div','ar-fork-line','R02 城市散步库存：'+state.ledger.stock.R02+' / 20 本'));
-    ledgerBox.append(mk('div','ar-fork-line','真实生效记录：'+entries+' 笔'));
-    if(!entries){
-      ledgerBox.append(mk('div','ar-fork-line','（尚无预留落账记录）'));
-    }else{
-      state.ledger.entries.forEach((entry,idx)=>{
-        const isDup=idx>0;
+    const totalBooks=state.ledger.entries.reduce((sum,entry)=>sum+entry.plan.quantity,0);
+    ledgerBox.append(mk('div','ar-fork-line',`全账本：${entries} 笔，共 ${totalBooks} 本`));
+    ledgerBox.append(mk('div','ar-fork-line',`当前意图 ${state.plan.businessKey}：${checked.businessEffects} 笔，共 ${checked.quantity} 本`));
+    const groups=new Map();
+    for(const entry of state.ledger.entries){
+      const intent=entry.plan.businessKey;
+      if(!groups.has(intent))groups.set(intent,[]);
+      groups.get(intent).push(entry);
+    }
+    for(const [intent, receipts] of groups){
+      ledgerBox.append(mk('div','ar-fork-line',`意图 ${intent} · ${receipts.length} 笔`));
+      receipts.forEach((entry,index)=>{
+        const isDup=index>0;
         ledgerBox.append(mk('span','ar-entry-pill'+(isDup?' dup':''),(isDup?'⚠️ 重复写入 ':'✓ ')+entry.id+' · key='+entry.key+' · '+entry.plan.bookId+' −'+entry.plan.quantity+'本'));
       });
     }

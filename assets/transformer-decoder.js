@@ -25,9 +25,12 @@ function parameterTable(key){const p=model[key];return Array.isArray(p)?table(Ar
 function render(){const tokens=ids(),row=Number($('decoderRow').value),result=C.forward(tokens,model),s=result.stages,[key,title,explanation,param]=steps[stage],data=s[key];
  $('decoderTokens').innerHTML=tokens.map((id,i)=>`<span class="token ${i===row?'active':''}">${esc(C.vocabulary[id])}<small>位置 ${i} · ID ${id}</small></span>`).join('');
  $('decoderNodes').innerHTML=steps.map((v,i)=>`<button type="button" class="decoder-node ${i===stage?'active':''}" data-stage="${i}" ${i===stage?'aria-current="step"':''}><span>${String(i+1).padStart(2,'0')}</span>${v[1]}</button>`).join('');
- $('decoderStageTitle').textContent=`${stage+1} / ${steps.length} · ${title}`;$('decoderExplanation').textContent=explanation;
+ $('decoderStageTitle').textContent=`${stage+1} / ${steps.length} · ${title}`;$('decoderExplanation').textContent=`输入 [${tokens}] · 行 ${row}。${explanation}`;
+ $('decoderColumnLabel').hidden=key!=='probabilities';
  $('decoderStageShape').textContent=`${data.length} × ${data[0].length}`;
  let html=table(data,title,row,key==='probabilities'||key==='logits'?C.vocabulary:null);
+ if(key==='residual1')html=table(s.input,'归一化前的旁路 X',row)+table(s.attention,'注意力分支',row)+html;
+ if(key==='residual2')html=table(s.residual1,'归一化前的旁路 U',row)+table(s.ffn,'前馈分支',row)+html;
  if(key==='q')html+=table(s.k,'K',row)+table(s.v,'V',row);
  if(key==='weights')html=table(s.scores,'缩放并 Mask 后的分数',row)+html;
  if(key==='attention')html=table(s.context,'权重 × V，输出投影前',row)+html;
@@ -39,7 +42,7 @@ function render(){const tokens=ids(),row=Number($('decoderRow').value),result=C.
  if(key==='q')detail=`Q 第 0 维：${s.norm1[row].map((x,j)=>`${fmt(x)} × ${fmt(model.wQ[j][0])}`).join(' + ')} = ${fmt(data[row][0])}。`;
  if(key==='norm1'||key==='norm2'||key==='finalNorm'){const before=key==='norm1'?s.input:key==='norm2'?s.residual1:s.residual2;const mean=before[row].reduce((a,b)=>a+b,0)/4,variance=before[row].reduce((a,x)=>a+(x-mean)**2,0)/4;detail=`位置 ${row}：μ=${fmt(mean)}，σ²=${fmt(variance)}；第0维=(${fmt(before[row][0])}−${fmt(mean)}) / √(${fmt(variance)}+0.00001) = ${fmt(data[row][0])}（γ=1、β=0）。`;}
  if(key==='logits')detail=`词表 ID 0 的分数：${s.finalNorm[row].map((x,j)=>`${fmt(x)} × ${fmt(model.lmHead[j][0])}`).join(' + ')} = ${fmt(data[row][0])}。`;
- if(key==='probabilities'){const max=Math.max(...s.logits[row]),z=s.logits[row].map(x=>Math.exp(x-max)).reduce((a,b)=>a+b,0);detail=`位置 ${row}，max(logits)=${fmt(max)}，稳定指数之和=${fmt(z)}。词表 ID 0 的概率 = exp(${fmt(s.logits[row][0])}−${fmt(max)}) / ${fmt(z)} = ${fmt(data[row][0])}；本行概率和=${data[row].reduce((a,b)=>a+b,0).toFixed(8)}。`;}
+ if(key==='probabilities'){const col=Number($('decoderColumn').value),max=Math.max(...s.logits[row]),z=s.logits[row].map(x=>Math.exp(x-max)).reduce((a,b)=>a+b,0);detail=`位置 ${row}，max(logits)=${fmt(max)}，稳定指数之和=${fmt(z)}。词表 ID ${col} 预测位置 ${row+1} 的概率 = exp(${fmt(s.logits[row][col])}−${fmt(max)}) / ${fmt(z)} = ${data[row][col].toFixed(6)}；本行概率和=${data[row].reduce((a,b)=>a+b,0).toFixed(8)}。`;}
  $('decoderCellDetail').textContent=detail;$('decoderParams').hidden=!param;
  if(param){$('decoderParamName').textContent='展开本节点参数 · '+param;let phtml=parameterTable(param);if(key==='q')phtml+=parameterTable('wK')+parameterTable('wV');if(key==='ffn')phtml+=parameterTable('b1')+parameterTable('w2')+parameterTable('b2');$('decoderParamTables').innerHTML=phtml;}
  $('decoderPrev').disabled=stage===0;$('decoderNext').disabled=stage===steps.length-1;
@@ -51,8 +54,9 @@ function render(){const tokens=ids(),row=Number($('decoderRow').value),result=C.
  $('decoderFailureTable').innerHTML=table([b1.probabilities[1],b2.probabilities[1]],'位置1的下一Token分布：第0行末尾是猫，第1行末尾是狗',-1,C.vocabulary);
 }
 $('decoderInput').addEventListener('change',()=>{const old=$('decoderRow').value;$('decoderRow').innerHTML=ids().map((_,i)=>`<option value="${i}">位置 ${i}</option>`).join('');$('decoderRow').value=String(Math.min(Number(old),ids().length-1));stage=0;render();});
+$('decoderColumn').addEventListener('change',render);
 $('decoderRow').addEventListener('change',render);$('decoderMask').addEventListener('change',render);
 $('decoderNodes').addEventListener('click',e=>{const button=e.target.closest('[data-stage]');if(button){stage=Number(button.dataset.stage);render();}});
 $('decoderPrev').addEventListener('click',()=>{stage=Math.max(0,stage-1);render();});$('decoderNext').addEventListener('click',()=>{stage=Math.min(steps.length-1,stage+1);render();});$('decoderEnd').addEventListener('click',()=>{stage=steps.length-1;render();});
-$('decoderReset').addEventListener('click',()=>{$('decoderInput').value='0,1,2';$('decoderRow').innerHTML='<option value="0">位置 0</option><option value="1">位置 1</option><option value="2" selected>位置 2</option>';$('decoderMask').checked=false;stage=0;render();});render();
+$('decoderReset').addEventListener('click',()=>{$('decoderInput').value='0,1,2';$('decoderRow').innerHTML='<option value="0">位置 0</option><option value="1">位置 1</option><option value="2" selected>位置 2</option>';$('decoderMask').checked=false;$('decoderColumn').value='0';stage=0;render();});render();
 })();

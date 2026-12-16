@@ -139,7 +139,8 @@ test('HTML structure, unique IDs, verified arXiv links, inline SVGs, and 6 exerc
   assert.match(html, /<link rel="stylesheet" href="assets\/lesson\.css">/);
   assert.match(html, /<script src="assets\/curriculum\.js(?:\?v=[a-f0-9]{12})?"><\/script>/);
   assert.match(html, /<script src="assets\/lesson\.js(?:\?v=[a-f0-9]{12})?"><\/script>/);
-  assert.match(html, /<script src="assets\/industrial-rec-scaling\.js"><\/script>/);
+  const revision = require('node:crypto').createHash('sha256').update(jsSrc).digest('hex').slice(0, 12);
+  assert.ok(html.includes(`<script src="assets/industrial-rec-scaling.js?v=${revision}"></script>`));
 
   // Verified arXiv citations
   for (const id of ['2402.17152', '2505.18654', '2507.15551']) {
@@ -347,12 +348,25 @@ test('Optional Lab B pure math: distinguishes data-mix dilution, Cotrain gradien
   // Frozen injection: isolates gradient conflict, but 24h staleness degrades loss
   near(frozenFresh.effectivePrimaryShare, 1.0);
   assert.ok(frozenFresh.gradCosUpdateA > 0.99);
-  assert.ok(frozenFresh.deltaLossA < -0.1);
-  assert.ok(frozenStale.deltaLossA > 0, '24h stale frozen embedding must degrade primary loss');
+  assert.ok(frozenFresh.totalDelta < -0.1);
+  for (const lagHours of [0, 6, 24]) {
+    const result = Lab.runCotrainLab({ mode: 'frozen_inject', lagHours });
+    near(result.totalDelta, result.inputDelta + result.deltaLossA);
+    assert.ok(result.deltaLossA < 0);
+  }
+  assert.equal(frozenStale.lossBefore.toFixed(4), '0.7144');
+  assert.equal(frozenStale.deltaLossA.toFixed(4), '-0.0705');
+  assert.ok(frozenStale.totalDelta > 0, '24h stale frozen embedding must degrade primary loss');
   assert.equal(frozenStale.state, 'fail');
 
   assert.throws(() => Lab.runCotrainLab({ mode: 'bad' }), /模式/);
   assert.throws(() => Lab.runCotrainLab({ relation: 'bad' }), /目标关系/);
   assert.throws(() => Lab.runCotrainLab({ lambda: -0.1 }), /权重/);
   assert.throws(() => Lab.runCotrainLab({ lagHours: 12 }), /时差/);
+});
+
+test('C.12 one shared bias shifts every preactivation by the mean gradient step', () => {
+  const { before, after, gradient } = Lab.learnSharedBias({});
+  before.rows.forEach((row, i) => near(after.rows[i].x0 - row.x0, -0.25 * gradient));
+  assert.ok(after.avgLoss < before.avgLoss);
 });

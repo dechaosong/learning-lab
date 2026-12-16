@@ -100,9 +100,9 @@
   let rows=cases.map(r=>({...r,cites:r.cites.slice()})),stage=0;
   const selected=()=>rows.find(r=>r.id===Number($('reliabilityQuestion').value));
   function options(){return {hideUpdate:$('reliabilityHideUpdate').checked,conflict:$('reliabilityConflict').checked};}
-  function plot(){
+  function plot(policy, threshold, report){
     const colors={direct:'#3866d9',cite:'#b96532',verify:'#188778'},names={direct:'直接回答',cite:'只查引用编号',verify:'按字段核验'};
-    let svg='<svg viewBox="0 0 640 330" role="img" aria-labelledby="riskTitle riskDesc"><title id="riskTitle">覆盖率与作答正确率</title><desc id="riskDesc">每个点对应一个阈值。未作答时正确率未定义，不画成百分之百。下方表格提供同样数值。</desc>';
+    let svg='<svg viewBox="0 0 640 330" role="img" aria-labelledby="riskTitle riskDesc"><title id="riskTitle">覆盖率与作答正确率</title><desc id="riskDesc">三条折线表示预设阈值，圆环指示当前策略和阈值。零作答时正确率未定义。</desc>';
     for(const t of [0,.25,.5,.75,1]){
       const y=270-t*220,x=65+t*510;
       svg+='<path d="M65 '+y+' H575" stroke="#dae3ed"/><text x="52" y="'+(y+4)+'" text-anchor="end">'+(t*100)+'%</text><text x="'+x+'" y="292" text-anchor="middle">'+(t*100)+'%</text>';
@@ -112,6 +112,13 @@
       const points=curve(rows,policy,options()).filter(p=>p.accuracy!==null);
       svg+='<polyline points="'+points.map(p=>(65+p.coverage*510)+','+(270-p.accuracy*220)).join(' ')+'" fill="none" stroke="'+colors[policy]+'" stroke-width="2.5"/>';
       for(const p of points)svg+='<circle cx="'+(65+p.coverage*510)+'" cy="'+(270-p.accuracy*220)+'" r="4" fill="'+colors[policy]+'"><title>'+names[policy]+'；阈值 '+p.threshold+'；覆盖率 '+pct(p.coverage)+'；正确率 '+pct(p.accuracy)+'</title></circle>';
+    }
+    const annotation = report.accuracy === null ? '零作答，正确率未定义' :
+      '覆盖 ' + pct(report.coverage) + '，正确 ' + pct(report.accuracy);
+    svg += `<text x="610" y="24" text-anchor="end" fill="${colors[policy]}">${names[policy]} · ${threshold.toFixed(2)} · ${annotation}</text>`;
+    if (report.accuracy !== null) {
+      const x = 65 + report.coverage * 510, y = 270 - report.accuracy * 220;
+      svg += `<circle cx="${x}" cy="${y}" r="10" fill="none" stroke="${colors[policy]}" stroke-width="3"><title>当前阈值 ${threshold.toFixed(2)}</title></circle>`;
     }
     return svg+'</svg>';
   }
@@ -133,11 +140,13 @@
     $('reliabilityMetrics').innerHTML=[['覆盖率',pct(report.coverage),report.answered+'/'+report.total+' 题作答'],['作答正确率',pct(report.accuracy),report.correct+'/'+report.answered+' 题正确'],['全体中的正确作答',pct(report.correctShare),report.correct+'/'+report.total+' 题'],['拒答数量',String(report.abstained),'拒答不等于答对']].map(a=>'<div class="metric-card"><span>'+a[0]+'</span><strong>'+a[1]+'</strong><small>'+a[2]+'</small></div>').join('');
     $('reliabilityCost').textContent='所选策略单次处理 12 题，先检查资料再筛选：引用 ID 检查 '+report.idChecks+' 次；字段记录核对 '+report.factChecks+' 次；算术运算 '+report.mathOps+' 次。这些是逻辑计数，不含教学展示与曲线重算，也不是模型调用数、延迟或费用。';
     $('reliabilityRows').innerHTML=report.results.map(r=>'<tr'+(r.id===row.id?' class="selected-case"':'')+'><th scope="row">'+r.id+'</th><td>'+esc(r.question)+'</td><td>'+esc(format(r.candidate))+'</td><td>'+pct(r.score)+'</td><td>'+esc(r.accepted?format(r.answer):'暂不回答')+'</td><td>'+esc(r.refs.join('、')||'—')+'</td><td>'+(r.accepted?(r.correct?'正确':'错误 / 无据'):'拒答')+'</td></tr>').join('');
-    $('reliabilityPlot').innerHTML=plot();
+    $('reliabilityPlot').innerHTML=plot(policy,threshold,report);
     $('reliabilityCurveRows').innerHTML=curve(rows,policy,opts).map(p=>'<tr><td>'+p.threshold.toFixed(2)+'</td><td>'+p.answered+'/'+p.total+'</td><td>'+pct(p.coverage)+'</td><td>'+pct(p.accuracy)+'</td><td>'+pct(p.risk)+'</td></tr>').join('');
     const cal=calibration(rows);
     $('reliabilityCalibration').innerHTML=cal.bins.map((b,i)=>'<div class="calibration-bin"><h4>['+b.lo.toFixed(1)+', '+b.hi.toFixed(1)+(i===2?']':')')+' · '+b.count+' 题</h4>'+(b.count?'<div class="calibration-bar"><span style="width:'+(b.confidence*100)+'%"></span></div><p>平均自报分数 '+pct(b.confidence)+'</p><div class="calibration-bar observed"><span style="width:'+(b.accuracy*100)+'%"></span></div><p>实际正确比例 '+pct(b.accuracy)+'</p>':'<p>空桶：均值未定义。</p>')+'</div>').join('');
-    $('reliabilityCalibrationResult').textContent='原始候选（不使用核验后答案）：Brier = '+cal.brier.toFixed(6)+'；三个固定分桶的 ECE = '+cal.ece.toFixed(6)+'。分桶、样本量和题型组成都会影响解释。';
+    const target = Number(row.gold !== null && row.candidate === row.gold);
+    const error = (row.score - target) ** 2;
+    $('reliabilityCalibrationResult').textContent=`第 ${row.id} 题原候选平方误差 (${row.score.toFixed(2)} − ${target})² = ${error.toFixed(4)}。全部 ${rows.length} 题原始候选 Brier = `+cal.brier.toFixed(6)+'；三个固定分桶的 ECE = '+cal.ece.toFixed(6)+'。分桶、样本量和题型组成都会影响解释。';
   }
   $('reliabilityQuestion').innerHTML=rows.map(r=>'<option value="'+r.id+'">'+r.id+'. '+esc(r.question)+'</option>').join('');
   for(const id of ['reliabilityQuestion','reliabilityPolicy','reliabilityHideUpdate','reliabilityConflict'])$(id).addEventListener('change',render);

@@ -18,8 +18,19 @@ if(typeof document!=='undefined'&&document.getElementById('configKV')){
  function render(){try{const c={...snapshot.config,num_key_value_heads:Number($('configKV').value),tie_word_embeddings:$('configTie').checked},r=ledger(c,{batch:Number($('configBatch').value),tokens:Number($('configLength').value),bytes:2});
  const altered=c.num_key_value_heads!==2||!c.tie_word_embeddings;
  $('configStatus').textContent=(altered?'反事实配置：不是官方检查点，也没有转换权重。':'官方固定结构；B/T仅是工作负载。')+' 14个Q头，每'+r.group+'个Q头共享一组KV。';
+ const [, , length] = r.q;
+ $('configShapes').innerHTML = `<svg viewBox="0 0 400 106" role="img" aria-label="整段查询有 T 行，单步只有一行">
+   <rect x="30" y="6" width="76" height="76" fill="#dbeafe"/>
+   <path d="M30 6V82H106Z" fill="#3871a3"/>
+   <rect x="235" y="65" width="76" height="17" fill="#21816c"/>
+   <g font-size="13" text-anchor="middle" fill="currentColor">
+   <text x="80" y="100">整段 ${length} × ${length}</text>
+   <text x="273" y="100">解码 1 × ${length}</text>
+   <text x="273" y="36">含当前键，共 ${length} 列</text></g></svg>
+   <p>每头的深色部分可读。解码行假定已有 ${length - 1} 个历史位置。</p>
+   ${stage >= 1 ? '<p><mark>RMSNorm 896</mark> → 注意力与残差 → <mark>RMSNorm 896</mark> → 前馈与残差</p>' : ''}`;
  $('configResult').textContent=['1. 形状：Q '+JSON.stringify(r.q)+'；KV '+JSON.stringify(r.kv)+'；scores '+JSON.stringify(r.scores)+'；logits '+JSON.stringify(r.logits),'2. 每层：Attention '+r.attention.toLocaleString()+' + 门控FFN '+r.ffn.toLocaleString()+' + 两个RMSNorm '+r.norm+' = '+r.perLayer.toLocaleString(),'3. 唯一参数：embedding '+r.embedding.toLocaleString()+' + '+r.L+'层 + finalNorm '+r.finalNorm+' + 独立head '+r.head.toLocaleString()+' = '+r.total.toLocaleString(),'4. 理论BF16权重载荷 '+r.weightBytes+' bytes；各层未复制KV缓存 '+r.cacheBytes+' bytes。不含激活、临时复制、分配器或优化器，不是实测显存。'].slice(0,stage+1).join('\n');
- }catch(e){$('configStatus').textContent=e.message;$('configResult').textContent='无有效结果；请修复输入。';} $('configNext').disabled=stage===3;}
+ }catch(e){$('configShapes').textContent='';$('configStatus').textContent=e.message;$('configResult').textContent='无有效结果；请修复输入。';} $('configNext').disabled=stage===3;}
  ['configKV','configTie','configBatch','configLength'].forEach(id=>$(id).addEventListener('change',()=>{stage=0;render();}));$('configNext').addEventListener('click',()=>{stage=Math.min(3,stage+1);render();});$('configReset').addEventListener('click',()=>{$('configKV').value='2';$('configTie').checked=true;$('configBatch').value='1';$('configLength').value='128';stage=0;render();});render();
 }
 })(typeof globalThis!=='undefined'?globalThis:this);

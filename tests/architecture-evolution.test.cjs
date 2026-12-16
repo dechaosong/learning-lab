@@ -40,3 +40,9 @@ test('斜键干扰两个读方向，与原论文矩阵乘积独立核对', () =>
   close(sample.updated[0], 2.14);
   close(sample.updated[1], 3.52);
 });
+
+test('首位只在窗口外另占一份 KV', () => {
+  assert.equal(compare(8, 3).anchorBytes, 256);
+  assert.equal(compare(8, 8).anchorBytes, 512);
+  assert.equal(compare(1, 1).anchorBytes, 64);
+});

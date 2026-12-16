@@ -65,13 +65,14 @@
   function drawVectors(left, right) {
     const p = v => [50 + v[0] * 75, 310 - v[1] * 75];
     const vectors = [{v: table[0], label: '共享 E[0]', color: '#65788c'}];
-    if (phase === 4) vectors.push({v: left, label: '果园语境', color: '#188778'}, {v: right, label: '芯片语境', color: '#3866d9'});
+    if (phase===4 && left.every((v,i)=>v===right[i])) vectors[0].label='双语境重合';
+    else if (phase === 4) vectors.push({v: left, label: '果园语境', color: '#188778'}, {v: right, label: '芯片语境', color: '#3866d9'});
     $('vectorPlot').innerHTML = '<title>人工二维向量对照</title><desc>灰色为初始苹果向量，绿色和蓝色为两种语境下的结果，精确数值见旁边表格。</desc><path d="M50 25 V310 H365" fill="none" stroke="#8e9db0"/><text x="330" y="335">坐标 1</text><text x="8" y="20">坐标 2</text>' + [1,2,3].map(n => '<text x="' + (50+n*75) + '" y="330">' + n + '</text><text x="25" y="' + (315-n*75) + '">' + n + '</text>').join('') + vectors.map((o,i) => { const [x,y] = p(o.v); return '<line x1="50" y1="310" x2="' + x + '" y2="' + y + '" stroke="' + o.color + '" stroke-width="3"/><circle cx="' + x + '" cy="' + y + '" r="5" fill="' + o.color + '"/><text x="' + (x+7) + '" y="' + (y + (i === 0 ? 18 : i === 1 ? -8 : -30)) + '" fill="' + o.color + '">' + o.label + '</text>'; }).join('');
   }
   function updateContext() {
     const alpha = Number($('contextMix').value), left = contextual(table[0], [table[1], table[2]], alpha), right = contextual(table[0], [table[3], table[4]], alpha);
     $('mixValue').textContent = alpha.toFixed(1);
-    const labels = ['0 / 4 · 先看相同 Token', '1 / 4 · 转为相同 ID', '2 / 4 · 查同一行 Embedding', '3 / 4 · 汇总各自上下文', '4 / 4 · 生成不同表示'];
+    const labels = ['0 / 4 · 先看相同 Token', '1 / 4 · 转为相同 ID', '2 / 4 · 查同一行 Embedding', '3 / 4 · 汇总各自上下文', '4 / 4 · 比较两个结果'];
     $('contextStep').textContent = labels[phase];
     $('contextNext').disabled = phase === 4;
     document.querySelectorAll('[data-rep-stage]').forEach(el => { el.hidden = Number(el.dataset.repStage) > phase; });
@@ -82,7 +83,12 @@
     const current = $('contextSide').value === 'left' ? left.result : right.result;
     const metric = $('similarityMetric').value;
     const source = phase === 4 ? current : table[0];
-    const ranked = words.map((word,i) => ({word, value: metric === 'dot' ? dot(source, table[i]) : cosine(source, table[i])})).sort((a,b) => b.value - a.value);
+    const rank = source => words.map((word,i) => ({word, value: metric === 'dot' ? dot(source, table[i]) : cosine(source, table[i])})).sort((a,b) => b.value - a.value);
+    const ranked=rank(source);
+    if(phase===4){
+      const same=rank(left.result).every((item,i)=>item.word===rank(right.result)[i].word);
+      $('contextEquation').textContent+=(alpha===0?'。邻居均值不同，但乘以 0 后都只剩初始向量。':'。')+'两种语境的邻居排序'+(same?'相同':'不同')+'。';
+    }
     $('neighbors').innerHTML = '<table class="matrix-table"><caption>' + (phase === 4 ? '当前语境表示' : '初始苹果向量') + '与静态词表各行比较（包含自身 Token）</caption><thead><tr><th>Token</th><th>' + (metric === 'dot' ? '点积' : '余弦') + '</th></tr></thead><tbody>' + ranked.map(r => '<tr><th>' + r.word + '</th><td>' + fmt(r.value) + '</td></tr>').join('') + '</tbody></table>';
   }
   function updateSimilarity() {

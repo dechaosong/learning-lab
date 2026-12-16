@@ -5,6 +5,22 @@ let passed=0;function test(name,fn){try{fn();passed++;console.log('✓ '+name);}
 const I=1+1/Math.log2(3),R=1/Math.log2(3)/I,N=1/I,normal=A.run();
 const source=fs.readFileSync(path.join(__dirname,'../assets/llm-reranking-explanations.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../llm-reranking-explanations.html'),'utf8');
 function reference(order,k){const gains=order.slice(0,k).map((id,i)=>(id==='C'||id==='D'?1:0)/Math.log2(i+2));const positives=order.slice(0,k).filter(id=>id==='C'||id==='D').length;return {recall:positives/2,dcg:gains.reduce((s,v)=>s+v,0),idcg:k===1?1:I};}
+test('invalid permutations suspend coverage and claim identity ignores key order',()=>{
+ const broken=A.run({},A.fault({},'duplicate')).audit;
+ assert.match(broken.errors.join(' '),/C 在第 1、2 位/);
+ assert.equal(broken.evidence.covered,null);
+ assert.equal(broken.evidence.missingTop,null);
+ assert.ok(broken.evidence.rows.length);
+ const value=JSON.parse(normal.generated);
+ value.claims=value.claims.filter(c=>c.item_id==='C');
+ assert.equal(value.claims.length,3);
+ value.claims.push(Object.fromEntries(Object.entries(value.claims[0]).reverse()));
+ const fixed=A.run({},JSON.stringify(value)).audit;
+ near(fixed.metrics.ndcg,1);
+ assert.equal(fixed.evidence.duplicates,1);
+ assert.equal(fixed.evidence.covered,1);
+ assert.deepEqual(fixed.evidence.missingTop,['D']);
+});
 test('public request, event visibility and input/label separation are explicit',()=>{
  assert.equal(A.TIME,40);assert.equal(A.END,50);assert.equal(A.VERSION,'qinghe-reranking-v1');assert.deepEqual(A.REQUEST.history,['A','F']);assert.equal(A.REQUEST.preferences.length,3);assert.deepEqual(A.OUTCOME.labels,{C:1,D:1});assert(A.ITEMS.every(x=>x.at<=40&&x.visible<=40));assert.deepEqual(A.OUTCOME.events,[{item:'C',at:44,visible:44},{item:'D',at:48,visible:50}]);
  const other={};vm.createContext(other);vm.runInContext(source.replace('labels:{C:1,D:1}','labels:{B:1,G:1}'),other);const changed=other.LLMRerankingExplanations.run();assert.equal(JSON.stringify(changed.scores),JSON.stringify(normal.scores));assert.equal(changed.generated,normal.generated);assert.equal(changed.prompt,normal.prompt);assert.equal(JSON.stringify(changed.audit.evidence),JSON.stringify(normal.audit.evidence));assert.equal(changed.audit.metrics.recall,0);

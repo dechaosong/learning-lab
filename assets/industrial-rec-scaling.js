@@ -30,14 +30,14 @@
       stepLabel: '① 传统 DLRM',
       name: '传统 DLRM（稀疏查表 + 浅层 MLP）',
       mfu: 0.045,
-      summary: '90%+ 参数堆在稀疏 ID Embedding 查表，MLP 薄而碎，GPU 算力利用率仅约 4.5%；简单均值池化忽略行为频次与负反馈，易被热门标题吸引。'
+      summary: '90%+ 参数堆在稀疏 ID Embedding 查表，MLP 薄而碎，GPU 算力利用率仅约 4.5%；简单均值池化丢失绝对次数，本例也忽略反馈正负，易被热门标题吸引。'
     }),
     Object.freeze({
       id: 'hstu',
       stepLabel: '② HSTU 序列转导',
       name: 'HSTU（逐点门控序列转导）',
       mfu: 0.24,
-      summary: '用 SiLU 逐点聚合替代 Softmax，完整保留用户 3 次科普正反馈强度并扣减娱乐划走负反馈；但纯序列主干丢弃了高价值人工实时交叉特征。'
+      summary: '用 SiLU 逐点聚合替代 Softmax，按手工权重累加用户 3 次科普正反馈强度并扣减娱乐划走负反馈；但纯序列主干丢弃了高价值人工实时交叉特征。'
     }),
     Object.freeze({
       id: 'mtgr',
@@ -357,7 +357,7 @@
     return 1 - t * t;
   }
 
-  function runTensorTraceLab(rawOpts = {}) {
+  function runTensorTraceLab(rawOpts = {}, bias = -0.85) {
     if (!rawOpts || typeof rawOpts !== 'object' || Array.isArray(rawOpts)) {
       throw new RangeError('张量追踪配置无效');
     }
@@ -406,7 +406,7 @@
           z0 += head0[k] * TRACE_W_H0[k];
           z1 += head1[k] * TRACE_W_H1[k];
         }
-        const x0 = z0 + z1 - 0.85;
+        const x0 = z0 + z1 + bias;
 
         const preActs = [];
         let cur = x0;
@@ -455,6 +455,7 @@
           x0,
           logit,
           prob,
+          x0Next,
           gradX0: dCur,
           loss,
           probNext,
@@ -489,6 +490,13 @@
   }
 
   // Optional Lab B: Cross-domain Cotrain vs Frozen Pretrained Embedding Injection.
+  function learnSharedBias(options) {
+    const before = runTensorTraceLab(options);
+    const gradient = before.rows.reduce((sum, row) => sum + row.gradX0, 0) / before.rows.length;
+    const bias = -0.85 - 0.25 * gradient;
+    return { before, gradient, bias, after: runTensorTraceLab(options, bias) };
+  }
+
   const COTRAIN_E0 = Object.freeze([0.20, 0.20]);
   const COTRAIN_DOMAINS = Object.freeze({
     primaryBatchSize: 100,
@@ -594,33 +602,30 @@
       eNext = [COTRAIN_E0[0] - lr * updateGrad[0], COTRAIN_E0[1] - lr * updateGrad[1]];
       lossAfter = evalDomainLossGrad(eNext, COTRAIN_DOMAINS.primary, null).loss;
       const delta = lossAfter - lossBefore;
-      if (relation === 'aligned' && delta < -0.0557) {
+      const singleNext = COTRAIN_E0.map((v, i) => v - lr * baseA.grad[i]);
+      const singleLoss = evalDomainLossGrad(singleNext, COTRAIN_DOMAINS.primary, null).loss;
+      if (relation === 'aligned' && lossAfter < singleLoss) {
         diagnosis = '正向迁移生效：主/辅梯度高度对齐（cos=' + gradCosAB.toFixed(3) + '），高流量辅域补充了有效梯度，主域单步降损超过主场景单训！';
         state = 'pass';
       } else if (delta > 0) {
         diagnosis = '触发梯度冲突负迁移：主/辅梯度反向（cos=' + gradCosAB.toFixed(3) + '）且 λ=' + lambda.toFixed(1) + ' 偏大，共享 Embedding 被拉向主域反方向，主域损失不降反升！';
         state = 'fail';
       } else {
-        diagnosis = '混合稀释与局部抵消并存：虽尚未反升，但受 20% 样本占比与辅域权重共同影响，需核对梯度方向对齐度与 λ 平衡点。';
+        diagnosis = lambda === 0
+          ? 'λ 为零，辅域梯度不参与更新。主域只占 20% 的样本，步长缩为单训的 1/5。'
+          : '主域损失降幅没有超过单训。比较主域样本占比、梯度方向和辅域权重 λ。';
         state = 'warn';
       }
     } else {
       const zAux = COTRAIN_DOMAINS.frozenByLag[lagHours];
       effectivePrimaryShare = 1.0;
       const withAux = evalDomainLossGrad(COTRAIN_E0, COTRAIN_DOMAINS.primary, zAux);
+      lossBefore = withAux.loss;
       updateGrad = withAux.grad.slice();
       eNext = [COTRAIN_E0[0] - lr * updateGrad[0], COTRAIN_E0[1] - lr * updateGrad[1]];
       lossAfter = evalDomainLossGrad(eNext, COTRAIN_DOMAINS.primary, zAux).loss;
-      if (lagHours === 0) {
-        diagnosis = '冻结注入 + 实时同步（0h）：stop-gradient 完全隔离了辅域梯度冲突（对齐度 +1.000），同时获得新鲜跨场景信息，主域损失大幅下降！';
-        state = 'pass';
-      } else if (lagHours === 6) {
-        diagnosis = '冻结注入 + 轻度滞后（6h）：仍无梯度冲突，但离线表征新鲜度衰减，相比 0h 实时对齐收益明显收窄。';
-        state = 'warn';
-      } else {
-        diagnosis = '冻结注入 + 24h T+1 滞后漂移：虽然没有反向梯度冲突，但昨日热点表征已与当前分布偏离，直接导致主域预测漂移、损失反升！';
-        state = 'fail';
-      }
+      diagnosis = `冻结注入 ${lagHours} 小时档。固定辅助向量 [${zAux.join(', ')}]，只更新共享参数 e。`;
+      state = lossAfter > baseA.loss ? 'fail' : 'pass';
     }
 
     const gradCosUpdateA = vecCosine(updateGrad, baseA.grad);
@@ -636,6 +641,9 @@
       updateGrad,
       gradCosAB,
       gradCosUpdateA,
+      originalLoss: baseA.loss,
+      inputDelta: lossBefore - baseA.loss,
+      totalDelta: lossAfter - baseA.loss,
       lossBefore,
       lossAfter,
       deltaLossA,
@@ -646,6 +654,7 @@
   }
 
   const API = {
+    learnSharedBias,
     MODEL_ID,
     USER_STATIC,
     HISTORY,
@@ -838,7 +847,29 @@
   // Optional Lab A UI wiring
   const fmtVec = v => '[' + v.map(x => x.toFixed(2)).join(', ') + ']';
   let traceRevealed = false;
+  function showCopies(science, stories) {
+    const share = science / (science + stories);
+    $('irsShares').innerHTML = `<svg viewBox="0 0 300 16" aria-hidden="true">
+      <rect width="300" height="16" fill="#3866d9"/>
+      <rect width="${300 * share}" height="16" fill="#188778"/></svg>
+      <p>科普（绿）${science} 次，故事（蓝）${stories} 次。科普总权重 ${science}/${science + stories} = ${(100 * share).toFixed(2)}%。</p>`;
+  }
+  $('irsCopyOne').addEventListener('click', () => showCopies(20, 1));
+  $('irsCopyAll').addEventListener('click', () => showCopies(20, 20));
+  $('irsCopyReset').addEventListener('click', () => showCopies(1, 1));
+  showCopies(1, 1);
+
+  $('irsLearnBias').addEventListener('click', () => {
+    const { before, gradient, bias, after } = learnSharedBias({
+      focusPair: $('irsTracePair').value || 'U1-I1',
+      depthMode: $('irsTraceDepth').value || 'residual_aux',
+      axisBug: $('irsTraceAxisBug').checked
+    });
+    $('irsBiasResult').textContent = `平均梯度 ${gradient.toFixed(6)}，b 更新到 ${bias.toFixed(6)}。六行 x₀ 的变化量均为 ${(bias + 0.85).toFixed(6)}。${before.focusPair} 概率 ${before.focus.prob.toFixed(6)} → ${after.focus.prob.toFixed(6)}。平均主损失 ${before.avgLoss.toFixed(7)} → ${after.avgLoss.toFixed(7)}。`;
+  });
+
   function renderTraceLab() {
+    $('irsBiasResult').textContent = '预测一下，六行 x₀ 的变化量会相同吗？';
     if (!$('irsTraceSteps')) return;
     const focusPair = $('irsTracePair').value || 'U1-I1';
     const depthMode = $('irsTraceDepth').value || 'residual_aux';
@@ -860,7 +891,7 @@
       '<div class="c12-trace-step"><strong>② Embedding 查表（d=4）：</strong><code>e_u=' + fmtVec(f.userEmb) + '</code>，<code>e_i=' + fmtVec(f.itemEmb) + '</code></div>' +
       '<div class="c12-trace-step"><strong>③ 显式交叉构建 4 个语义 Token（单样本 [4, 4]，整批 [6, 4, 4]）：</strong><code>T2(e_u⊙e_i)=' + fmtVec(f.prod) + '</code>，<code>T3(|e_u−e_i|)=' + fmtVec(f.diff) + '</code></div>' +
       '<div class="c12-trace-step' + (axisBug ? ' alert' : '') + '"><strong>④ 多头分组 Token 重排（输出形状仍为 [6, 2, 8]）：</strong><code>Head0=' + fmtVec(f.head0) + '</code>；<code>Head1=' + fmtVec(f.head1) + '</code><br>' + esc(mixSemanticNote) + '</div>' +
-      '<div class="c12-trace-step' + (depthMode === 'plain_deep' ? ' alert' : '') + '"><strong>⑤ 6 层前馈预测与一步梯度（' + (depthMode === 'residual_aux' ? '残差+辅助监督' : '裸加深无残差') + '）：</strong>融合预激活 <code>x₀=' + f.x0.toFixed(3) + '</code> → 预测概率 <code>p̂=' + f.prob.toFixed(4) + '</code>，单样本 Loss <code>' + f.loss.toFixed(4) + '</code>；反向传回梯度 <code>∂L/∂x₀=' + f.gradX0.toFixed(5) + '</code>，一步更新后 Loss <code>' + f.lossNext.toFixed(4) + '</code>。</div>';
+      '<div class="c12-trace-step' + (depthMode === 'plain_deep' ? ' alert' : '') + '"><strong>⑤ 6 层前馈预测与一步梯度（' + (depthMode === 'residual_aux' ? '残差+辅助监督' : '裸加深无残差') + '）：</strong>融合预激活 <code>x₀=' + f.x0.toFixed(3) + '</code> → 预测概率 <code>p̂=' + f.prob.toFixed(4) + '</code>，单样本 Loss <code>' + f.loss.toFixed(4) + '</code>；反向传回梯度 <code>∂L/∂x₀=' + f.gradX0.toFixed(5) + '</code>，单独调整该行 x₀ 至 ' + f.x0Next.toFixed(4) + ' 后主损失 <code>' + f.lossNext.toFixed(4) + '</code>。</div>';
 
     const rowsHtml = ['U1', 'U2'].map(uid => {
       const sub = r.rows.filter(x => x.userId === uid).slice().sort((a, b) => b.prob - a.prob || a.itemId.localeCompare(b.itemId));
@@ -958,7 +989,15 @@
     $('irsCotrainCosTot').textContent = (cur.gradCosUpdateA >= 0 ? '+' : '') + cur.gradCosUpdateA.toFixed(4);
     $('irsCotrainDelta').textContent = (cur.deltaLossA >= 0 ? '+' : '') + cur.deltaLossA.toFixed(4);
     const vEl = $('irsCotrainVerdict');
-    vEl.textContent = cur.diagnosis;
+    const signed = value => (value > 0 ? '+' : '') + value.toFixed(4);
+    vEl.textContent = cur.diagnosis + ` 换输入 ${signed(cur.inputDelta)}，同输入更新 ${signed(cur.deltaLossA)}，相对原输入初值 ${signed(cur.totalDelta)}。e 更新至 [${cur.eNext.map(x => x.toFixed(4)).join(', ')}]。`;
+    const points = [['原输入', cur.originalLoss], ['更新前', cur.lossBefore], ['更新后', cur.lossAfter]];
+    $('irsLossPath').innerHTML = `<svg viewBox="0 0 330 86" role="img" aria-label="主任务损失变化">
+      ${points.map(([label, loss], i) => `<g transform="translate(0 ${i * 29})">
+        <text x="0" y="17" font-size="13" fill="#23364b">${label}</text>
+        <rect x="54" y="4" width="210" height="15" fill="#edf2f8"/>
+        <rect x="54" y="4" width="${210 * loss / 0.8}" height="15" fill="${['#65788c','#b96532','#188778'][i]}"/>
+        <text x="273" y="17" font-size="13" fill="#23364b">${loss.toFixed(4)}</text></g>`).join('')}</svg>`;
     vEl.dataset.state = cur.state;
 
     $('irsCotrainSvg').innerHTML = renderCotrainSvg(cur, allModes);
@@ -974,7 +1013,7 @@
       const cls = id === mode ? ' class="irs-top-row"' : m.deltaLossA > 0 ? ' class="irs-bad-row"' : '';
       return '<tr' + cls + '><td>' + esc(label) + '</td><td>' + (m.effectivePrimaryShare * 100).toFixed(0) + '%</td><td>' + (m.gradCosUpdateA >= 0 ? '+' : '') + m.gradCosUpdateA.toFixed(4) + '</td><td>' + m.lossBefore.toFixed(4) + ' → ' + m.lossAfter.toFixed(4) + '</td><td><strong>' + (m.deltaLossA >= 0 ? '+' : '') + m.deltaLossA.toFixed(4) + '</strong></td></tr>';
     }).join('');
-    $('irsCotrainTable').innerHTML = '<div class="table-scroll" tabindex="0"><table><thead><tr><th>训练方案</th><th>主域有效样本占比</th><th>实际更新对齐 cos(g_upd, g_A)</th><th>主域 Loss 前 → 后</th><th>单步变化 ΔL_A</th></tr></thead><tbody>' + tbody + '</tbody></table></div>';
+    $('irsCotrainTable').innerHTML = '<div class="table-scroll" tabindex="0"><table><thead><tr><th>训练方案</th><th>主域有效样本占比</th><th>实际更新对齐 cos(g_upd, g_A)</th><th>同输入主损失前 → 后</th><th>单步变化 ΔL_A</th></tr></thead><tbody>' + tbody + '</tbody></table></div>';
   }
 
   ['irsCotrainMode', 'irsCotrainRelation', 'irsCotrainLambda', 'irsCotrainLag'].forEach(id => {

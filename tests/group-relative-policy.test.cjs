@@ -5,6 +5,12 @@ function test(name,fn){fn();count++;console.log('ok '+name);}
 function near(a,b,t=2e-9){assert.ok(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=t*Math.max(1,Math.abs(b)),a+' != '+b);}
 function vector(a,b,t){assert.equal(a.length,b.length);a.forEach((x,i)=>near(x,b[i],t));}
 const cfg=x=>({...C.DEFAULT,theta:C.DEFAULT.theta.slice(),...x});
+test('length reward separates four correct answers at seed 8',()=>{
+  const {rows,stats}=C.advance(C.create(cfg({mode:'length',seed:8}))).rollout;
+  assert.deepEqual(rows.map(row=>row.a),[0,0,1,3]);
+  vector(rows.map(row=>row.r),[1.5,1.5,3,1.5]);
+  near(stats.std,Math.sqrt(3)*1.5/4);
+});
 // Independent scalar oracle: exponentiate ordinary small logits, and use the two
 // sign-specific piecewise expressions. It never calls the production objective,
 // clipping, advantage calculator, log-softmax, KL, judge or evaluator.

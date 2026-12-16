@@ -7,7 +7,7 @@
     {id:'bk-03',title:'数据小实验',topic:'data',priceCents:2800,stock:2,rank:3},
     {id:'bk-04',title:'进阶数学',topic:'math',priceCents:4800,stock:2,rank:1}
   ];
-  const SCENARIOS = {normal:'正常库存',stock:'首选书缺货',timeout:'首次报价超时',impossible:'没有符合预算的书',repeat:'错误策略：反复搜索'};
+  const SCENARIOS = {normal:'正常库存',stock:'首选书缺货',timeout:'首次报价超时',impossible:'低预算示例（预填 25 元）',repeat:'错误策略：反复搜索'};
   const copy = x => JSON.parse(JSON.stringify(x));
   const money = cents => (cents / 100).toFixed(2);
   function cents(raw) {
@@ -172,10 +172,17 @@
     renderedTraceCount=state.trace.length;
     if(typeof list.scrollHeight==='number')list.scrollTop=list.scrollHeight;
   }
+  function taskLabel({task,scenario,maxCalls}){
+    const topic={math:'数学',data:'数据',art:'艺术'}[task.topic];
+    const label=scenario==='impossible' && task.budgetCents!==2500 ? '自定义预算' : SCENARIOS[scenario];
+    return `${label} · ${topic}主题，${task.quantity} 本，含运费总预算 ${money(task.budgetCents)} 元，最多调用 ${maxCalls} 次`;
+  }
   function render(){
-    $('awPhase').textContent=phaseNames[state.phase];$('awCalls').textContent=`${state.calls} / ${state.maxCalls}`;$('awDecisions').textContent=state.decisions;$('awStepCount').textContent=state.steps;
+    $('awPhase').textContent=phaseNames[state.phase];$('awCalls').textContent=`${state.calls} / ${state.maxCalls} · 剩 ${state.maxCalls-state.calls} 次`;$('awDecisions').textContent=state.decisions;$('awStepCount').textContent=state.steps;
     document.querySelectorAll('[data-aw-phase]').forEach(el=>{el.classList.toggle('active',el.dataset.awPhase===state.phase);if(el.dataset.awPhase===state.phase)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');});
-    $('awTask').textContent=`${state.task.topic==='math'?'数学':state.task.topic==='data'?'数据':'艺术'}主题，${state.task.quantity} 本，含运费总预算 ${money(state.task.budgetCents)} 元；${SCENARIOS[state.scenario]}。`;
+    const feasible=state.world.books.some(book=>book.topic===state.task.topic && book.stock>=state.task.quantity
+      && book.priceCents*state.task.quantity+state.world.shippingCents<=state.task.budgetCents);
+    $('awTask').textContent=taskLabel(state)+'。按库存和价格核对：'+(feasible?'有可行报价':'无可行报价')+'（仅供读者核对）。';
     $('awCatalog').innerHTML=state.world.books.map(b=>`<tr><td>${escape(b.id)}</td><td>${escape(b.title)}</td><td>${b.topic==='math'?'数学':'数据'}</td><td>${money(b.priceCents)}</td><td>${b.stock}</td></tr>`).join('');
     $('awState').textContent=JSON.stringify({goal:state.task,observations:state.observations,remainingCalls:state.maxCalls-state.calls},null,2);
     $('awDecision').textContent=state.action?state.action.reason:'尚未选择动作；点击「单步」先查看决策依据。';
@@ -191,7 +198,7 @@
   $('awRun').addEventListener('click',()=>{if(timer!==null){pause();return;}if(reducedMotion()){try{for(let i=0;i<100&&!state.done;i++)state=step(state);render();}catch(error){pause();$('awError').textContent=error.message;}return;}setLive('off');timer=setInterval(advance,350);$('awRun').textContent='暂停';});
   $('awReset').addEventListener('click',()=>{pause();$('awConfig').reset();state=create();renderedTraceCount=0;$('awError').textContent='';$('awComparison').innerHTML='';render();});
   $('awScenario').addEventListener('change',()=>{if($('awScenario').value==='impossible')$('awBudget').value='25';else $('awBudget').value='40';});
-  function comparisonRows(rows){return `<div class="table-scroll"><table><thead><tr><th>固定任务</th><th>控制方式</th><th>停止结果</th><th>工具执行</th><th>决策次数</th></tr></thead><tbody>${rows.flatMap(r=>['fixed','adaptive'].map(mode=>{const x=r[mode];return `<tr><td>${escape(SCENARIOS[r.scenario])}</td><td>${mode==='fixed'?'固定链':'观察驱动规则'}</td><td>${escape(outcomeLabels[x.outcome])}${x.result?` · ${money(x.result.totalCents)} 元`:''}</td><td>${x.calls}</td><td>${x.decisions}</td></tr>`;})).join('')}</tbody></table></div>`;}
+  function comparisonRows(rows){return `<div class="table-scroll"><table><thead><tr><th>固定任务</th><th>控制方式</th><th>停止结果</th><th>工具执行</th><th>决策次数</th></tr></thead><tbody>${rows.flatMap(r=>['fixed','adaptive'].map(mode=>{const x=r[mode];return `<tr><td>${escape(taskLabel(x))}</td><td>${mode==='fixed'?'固定链':'观察驱动规则'}</td><td>${escape(outcomeLabels[x.outcome])}${x.result?` · ${money(x.result.totalCents)} 元`:''}</td><td>${x.calls}</td><td>${x.decisions}</td></tr>`;})).join('')}</tbody></table></div>`;}
   $('awCompare').addEventListener('click',()=>{pause();try{const shared={scenario:state.scenario,budget:money(state.task.budgetCents),quantity:state.task.quantity,maxCalls:state.maxCalls,topic:state.task.topic};$('awComparison').innerHTML=comparisonRows([{scenario:state.scenario,...compare(shared)}]);$('awError').textContent='';}catch(error){$('awError').textContent=error.message;}});
   $('awSuite').addEventListener('click',()=>{pause();const rows=suite();$('awSuiteResult').innerHTML=comparisonRows(rows)+`<p class="small">这三项固定可行任务：固定链给出合格报价 ${rows.filter(r=>r.fixed.outcome==='success').length}/3，观察驱动规则 ${rows.filter(r=>r.adaptive.outcome==='success').length}/3。属于公开规则与合成目录的结果，不是 LLM 能力评测；更完整的固定工作流也可以加入同样分支。</p>`;});
   if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});

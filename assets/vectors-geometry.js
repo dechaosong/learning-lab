@@ -66,10 +66,26 @@
   function draw(a, b, projection) {
     const plot = $('vgPlot'), grid = $('vgGrid'); grid.replaceChildren();
     if (!dragging) extent = Math.max(...a.map(Math.abs), ...b.map(Math.abs), ...(projection || [0, 0]).map(Math.abs)) * 1.25 || 6;
+    const originals = current.mode==='both' && current.degrees ? [current.baseline.a,current.baseline.b] : [];
+    if (!dragging && originals.length) extent = Math.max(extent,...originals.flat().map(v=>Math.abs(v)*1.25));
     const toX = x => 210 + 175 * x / extent, toY = y => 210 - 175 * y / extent;
     for (let i = -2; i <= 2; i++) { const v = extent * i / 2; grid.append(svg('line', { x1: 35, x2: 385, y1: toY(v), y2: toY(v), class: i ? 'vg-grid-line' : 'vg-axis' }), svg('line', { x1: toX(v), x2: toX(v), y1: 35, y2: 385, class: i ? 'vg-grid-line' : 'vg-axis' })); if (i) grid.append(svg('text', { x: toX(v), y: 405, 'text-anchor': 'middle', class: 'vg-tick' }, tickFormat(v)), svg('text', { x: 4, y: toY(v) - 5, class: 'vg-tick' }, tickFormat(v))); }
     grid.append(svg('text', { x: 390, y: 205 }, 'x'), svg('text', { x: 216, y: 22 }, 'y'), svg('text', { x: 216, y: 225 }, '0'));
     for (const [name, v] of [['A', a], ['B', b]]) { const line = $('vgLine' + name), handle = $('vgHandle' + name); line.setAttribute('x2', toX(v[0])); line.setAttribute('y2', toY(v[1])); handle.setAttribute('cx', toX(v[0])); handle.setAttribute('cy', toY(v[1])); handle.setAttribute('aria-label', name.toLowerCase() + '当前坐标' + pair(v) + '。方向键移动，Shift细调。'); const label = $('vgLabel' + name); label.setAttribute('x', toX(v[0]) + (name === 'A' ? 13 : -25)); label.setAttribute('y', toY(v[1]) - 12); }
+    originals.forEach(v=>grid.append(svg('line',{x1:210,y1:210,x2:toX(v[0]),y2:toY(v[1]),stroke:'#738399',opacity:.48,'stroke-width':3,'stroke-dasharray':'6 4'})));
+    $('vgNormal').setAttribute('d','');
+    $('vgRight').setAttribute('d','');
+    if(stage>=5 && projection){
+      const x=toX(projection[0]), y=toY(projection[1]);
+      const dx=toX(a[0])-x, dy=toY(a[1])-y, length=Math.hypot(dx,dy);
+      $('vgNormal').setAttribute('d',`M${x} ${y}l${dx} ${dy}`);
+      if(length>8){
+        const size=Math.min(10,length/2);
+        const u=dx/length*size, v=dy/length*size;
+        const sign=(210-x)*(-v)+(210-y)*u>=0?1:-1;
+        $('vgRight').setAttribute('d',`M${x+u} ${y+v}l${-sign*v} ${sign*u}l${-u} ${-v}`);
+      }
+    }
     const p = $('vgProjection'); p.hidden = stage < 5 || !projection; p.setAttribute('visibility', stage < 5 || !projection ? 'hidden' : 'visible');
     if (projection) { p.setAttribute('x2', toX(projection[0])); p.setAttribute('y2', toY(projection[1])); }
     plot.setAttribute('aria-describedby', 'vgCoordinates vgPlotHelp');

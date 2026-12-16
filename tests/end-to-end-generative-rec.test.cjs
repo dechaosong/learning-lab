@@ -115,7 +115,7 @@ test('static hygiene: zero fetch, Math.random, setTimeout, or setInterval in cha
   assert.match(jsSrc, /attachPlayer/);
 });
 
-test('HTML structure, unique IDs, verified arXiv links, cross-chapter F links, SVGs, and 5 exercises pass checks', () => {
+test('HTML structure, unique IDs, verified arXiv links, cross-chapter F links, SVGs, and 7 exercises pass checks', () => {
   assert.match(html, /<body data-chapter="F\.11">/);
   assert.match(html, /<aside class="lesson-nav" id="lessonNav"/);
   assert.match(html, /<main class="lesson-main" id="main-content">/);
@@ -156,8 +156,8 @@ test('HTML structure, unique IDs, verified arXiv links, cross-chapter F links, S
   svgs.forEach((svg, idx) => validateSvgXml(svg, `F.11 static SVG #${idx + 1}`));
 
   const forms = [...html.matchAll(/<form class="quiz (numeric|choice)-exercise" id="([^"]+)" data-answer="([^"]+)"[^>]*>([\s\S]*?)<\/form>/g)];
-  assert.equal(forms.length, 5);
-  assert.equal(forms.filter(f => f[1] === 'numeric').length, 3);
+  assert.equal(forms.length, 7);
+  assert.equal(forms.filter(f => f[1] === 'numeric').length, 5);
   assert.equal(forms.filter(f => f[1] === 'choice').length, 2);
 
   for (const f of forms) {
@@ -242,4 +242,47 @@ test('UI mount, slider updates, dynamic compute SVG XML, and attachPlayer animat
   elements.get('e2eLambdaDur').value = '0';
   elements.get('e2eLambdaDur').fire('input');
   assert.match(elements.get('e2eRecall').textContent, /^75% \(3\/4\)/);
+  assert.match(elements.get('e2eStageNote').textContent, /V09 第 5 名.*命中 3\/4/);
+  elements.get('e2eCtxLen').value = '128';
+  elements.get('e2eStagePills').children[2].fire('click');
+  assert.match(elements.get('e2eStageNote').textContent, /66\.7%/);
+  assert.match(elements.get('policyResult').innerHTML, /3\.4483/);
+  elements.get('policyA').value = '-1';
+  elements.get('policyA').fire('input');
+  assert.match(elements.get('policyResult').innerHTML, /0\.7100/);
+});
+
+test('GBPO freezes denominator, PPO applies the active side only', () => {
+  const positive = Lab.policyTerms(.29, .2, 1);
+  near(positive.ppo, 1.15);
+  near(positive.ppoGradient, 0);
+  near(positive.gbpo, 1);
+  near(positive.gbpoGradient, 1 / .29);
+  near(Lab.binaryUpdate(.29, positive.ppoGradient).probability, .29);
+  near(Lab.binaryUpdate(.29, positive.gbpoGradient).dz, .71);
+  assert.ok(Lab.binaryUpdate(.29, positive.gbpoGradient).probability > .29);
+  assert.equal(Lab.binaryUpdate(.23, null), null);
+  for (const [p, q, a, d, slope] of [
+    [.29, .2, -1, .71, -5], [.15, .2, -1, .85, 0],
+    [.15, .2, 1, .2, 5], [.88, .2, -1, .2, -5], [.29, .2, 0, .29, 0]
+  ]) {
+    const terms = Lab.policyTerms(p, q, a);
+    near(terms.denominator, d);
+    near(terms.gbpoGradient, a / d);
+    near(terms.gbpoCheck, a / d);
+    near(terms.ppoGradient, slope);
+  }
+  assert.equal(Lab.policyTerms(.23, .2, 1).ppoGradient, null);
+  assert.throws(() => Lab.policyTerms(.1, 0, 1));
+  assert.throws(() => Lab.policyTerms(1.1, .4, -1));
+});
+
+test('all 21 weight settings and V09 leaf conditional probabilities', () => {
+  for (let i = 0; i <= 20; i++) {
+    assert.equal(Lab.runOneRecV2({lambdaDur:i / 20}).metrics.hits, i ? 4 : 3);
+  }
+  const path = Lab.decodePath(['c0', 's1', 't1']);
+  assert.deepEqual(path.map(e => e.conditional), [.4, .5, .5, 1]);
+  near(path.at(-1).joint, .1);
+  assert.deepEqual(path.at(-1).ids, ['V09']);
 });

@@ -39,3 +39,23 @@ test('oracleReason dynamically reports overprice, unavailable item, or missing e
  assert.match(eReason,/E 不可用/);assert.doesNotMatch(eReason,/D 超价/);
  assert.match(C.oracleReason(['A','B','C'],[]),/缺少查询证据/);
 });
+
+test('query accepts only the fixed integer token from the Python contract',()=>{
+ for(const token of ['20','20.0','2e1','"20"','20.000000000000001']){
+  const raw='{"tool":"query","arguments":{"max_price":'+token+'}}';
+  assert.equal(C.validate(raw).ok,token==='20');
+ }
+});
+test('checkpoint identity and recovery distinguish initial commit from replay',()=>{
+ for(const fault of ['precommit','commit-drop']){
+  const run=new C.Durable(fault);
+  run.step();
+  assert.equal(run.saved.task_id,'demo-001');
+  assert.equal(run.saved.operation_id,run.key);
+  run.step();
+  assert.equal(run.saved.status,'unknown');
+  assert.equal(Object.keys(run.ledger).length,fault==='precommit'?0:1);
+  run.step();run.step();
+  assert.match(run.log.at(-1),fault==='precommit'?/首次提交/:/重放原回执/);
+ }
+});

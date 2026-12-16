@@ -22,9 +22,11 @@
       const previousL = l, carriedL = scale * l;
       const blockL = weights.reduce((total, weight) => total + weight, 0);
       l = carriedL + blockL;
-      a = scale * a + weights.reduce((total, weight, i) => total + weight * values[start + i], 0);
+      const previousA = a, carriedA = scale * a;
+      const blockA = weights.reduce((total, weight, i) => total + weight * values[start + i], 0);
+      a = carriedA + blockA;
       m = next;
-      rows.push({start, m, alpha, previousL, carriedL, blockL, l, a, output:a/l});
+      rows.push({start, m, alpha, scale, previousA, carriedA, blockA, previousL, carriedL, blockL, l, a, output:a/l});
     }
     if (!l) throw Error('全部 key 被 mask：本教学契约拒绝空分布');
     const maximum = Math.max(...scores);
@@ -61,16 +63,23 @@
     }));
     const old = byId('flashCarried'), added = byId('flashAdded'), reading = byId('flashReading');
     old.style.width = '0%'; added.style.width = '0%';
+    const oldA = byId('flashOldA'), newA = byId('flashNewA');
+    oldA.style.width = newA.style.width = '0%';
+    byId('flashScale').textContent = '';
+
     try {
       const result = trace(scores, [0, 2, 4, 6], block, mode === 'broken');
       const row = result.rows[step - 1];
       const done = step === result.rows.length;
       if (!row || row.output === null) {
-        reading.textContent = (row ? '当前块全部被遮住。' : '还没有处理任何 key。') + '此时 l = 0，部分输出尚未定义。';
+        reading.textContent = (row ? '当前块全部被遮住，尚无合法键，m 仍为 −∞，a=0。' : '还没有处理任何 key。') + '此时 l = 0，部分输出尚未定义。';
       } else {
         old.style.width = (row.carriedL / scores.length * 100) + '%';
         added.style.width = (row.blockL / scores.length * 100) + '%';
-        const applied = mode === 'broken' && row.previousL > 0 ? 1 : row.alpha;
+        const applied = row.scale;
+        oldA.style.width = row.carriedA / 12 * 100 + '%';
+        newA.style.width = row.blockA / 12 * 100 + '%';
+        byId('flashScale').textContent = `m = ${format(row.m)}。α 应乘 ${format(row.alpha)}，实乘 ${format(applied)}。分子 a = ${format(row.previousA)} × ${format(applied)} + ${format(row.blockA)} = ${format(row.a)}。`;
         reading.textContent = '旧质量 ' + format(row.previousL) + ' × ' + format(applied) + ' = ' + format(row.carriedL) +
           '，加上本块 ' + format(row.blockL) + '，得到 l = ' + format(row.l) + '。a/l = ' + format(row.output) + '。' +
           (done ? ' 全行直接计算为 ' + format(result.reference) + '。' : '') +

@@ -102,8 +102,16 @@
       const next = count < 4 ? '下一格是' + places[count] + '，P(亮)=' + fmt(frame.next) +
         '，待用 u=' + fmt([firstDraw,...laterDraws][count]) + '。' : '四枚 ID 已齐，按码本可还原整张灰度图。';
       el('mgReadout').textContent = history + next;
+      const second = brightProbability(pattern, [firstDraw < 0.8 ? 1 : 0]);
+      el('mgCompare').innerHTML = `<p>${last ? '↶ 刚抽到 ID ' + last.code + '，加入前缀 [' + frame.codes.join(', ') + ']' : '先预测第二格'}
+        </p><p>按当前首格抽样点，第二格亮的条件概率为 <mark>${fmt(second)}</mark>。把首格抽样点换成 ${firstDraw < 0.8 ? '0.9' : '0.2'}，再走一步核对。</p>`;
     } else {
       const frame = flowFrame(pattern, limit, count);
+      el('mgCompare').innerHTML = frame.next ? '' : '<table><caption>终点与解析解</caption><thead><tr><th>位置</th><th>欧拉</th><th>解析</th><th>绝对误差</th></tr></thead><tbody>' +
+        frame.z.map((value, i) => {
+          const exact = patterns[pattern][i] + initialNoise[i];
+          return `<tr><th>${places[i]}</th><td>${value.toFixed(3)}</td><td>${fmt(exact)}</td><td>${Math.abs(value-exact).toFixed(3)}</td></tr>`;
+        }).join('') + '</tbody></table>';
       for (let i = 0; i < 4; i++) {
         const detail = frame.next ? '下一步 v = ' + fmt(frame.next[i]) : '终点潜变量';
         tiles.push(tile(i, frame.z[i], 'z = ' + fmt(frame.z[i]), detail, false));

@@ -147,6 +147,10 @@ function domHarness(){
 }
 test('DOM状态实际绑定：run、输入失效、错误、碰撞、EOS故障、恢复与逐条拟合',()=>{
   const $=domHarness();assert.equal($('grPanel1').hidden,true);$('grRun').click();assert.equal($('grPanel5').hidden,false);assert.match($('grFitNote').textContent,/78/);assert.match($('grMetrics').innerHTML,/0.500000/);
+  assert.match($('grCells').innerHTML,/78 个有效位置/);
+  assert.match($('grCells').innerHTML,/PAD 跳过/);
+  $('grHeldCells').click();
+  assert.match($('grCells').innerHTML,/13 个有效位置/);
   $('grAlpha').value='';$('grAlpha').listeners.input();for(let i=1;i<=5;i++)assert.equal($('grPanel'+i).hidden,true);
   $('grRun').click();assert.match($('grError').textContent,/留空/);assert.equal($('grPanel5').hidden,true);
   $('grReset').click();$('grStep').click();assert.equal($('grPanel1').hidden,false);assert.equal($('grPanel2').hidden,true);$('grStep').click();assert.match($('grFitNote').textContent,/0\/24/);assert.equal(($('grChart').innerHTML.match(/<circle /g)||[]).length,2);$('grStep').click();assert.match($('grFitNote').textContent,/1\/24/);

@@ -31,3 +31,7 @@ assert.deepEqual(curveTicks(),['0','5.5e+5','1.1e+6','1.7e+6','2.2e+6']);assert.
 assert.ok(elements.nnCurve.children[0].children.filter(e=>typeof e.points==='string').every(e=>!e.points.includes('NaN')&&!e.points.includes('Infinity')));
 elements.nnReset.fire('click');assert.deepEqual(curveTicks(),['0','0.175','0.351','0.526','0.701']);
 console.log('neural-networks: independent finite differences (27), forward/XOR/stability, synchronous updates, train/validation, bounded state and DOM contracts passed');
+
+const saturated={...n.WITNESS,v1:80,v2:-160,c:-40};
+assert.equal(n.gradients(saturated,'relu').gradient.c,0);
+assert.ok(n.forward(saturated,[1,0],'relu',1).residual<0);

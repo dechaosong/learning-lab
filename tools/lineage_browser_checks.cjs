@@ -32,7 +32,7 @@ module.exports=async function lineageChecks(page,file){
   for(let i=0;i<3;i++)await page.click('#trainingNext');
   assert.equal(await page.locator('#trainingPath .training-prob-target').count(),1);
   assert.equal(await page.locator('#trainingPath .training-path-backward').count(),1);
-  await page.click('#trainingNext');assert.match(await text('trainingUpdate'),/2\.116132 → 2\.005541/);
+  await page.click('#trainingNext');assert.match(await text('trainingUpdate'),/W0 求梯度时 loss 2\.116132 → W1 更新后复测 2\.005541/);
   assert.equal(await page.locator('#trainingPath .training-path-updated').count(),1);
   await page.selectOption('#trainingMode','double');assert.match(await text('trainingContract'),/错误/);
   assert.equal(await page.locator('#trainingPath .training-path-valid').count(),4);

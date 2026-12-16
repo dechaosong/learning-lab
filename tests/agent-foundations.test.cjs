@@ -47,6 +47,7 @@ test('receipt binding rejects shuffled IDs and changed arguments, accepts revers
  assert.equal(tools.check('reverse').accepted_count,2);
  assert.equal(tools.check('swapped').accepted_count,0);
  assert.equal(tools.check('tampered').accepted_count,1);
+ assert.equal(tools.check('tampered').batch_observations,0);
 });
 test('fusion is rank-based and reranking never invents missing evidence',()=>{
  assert.ok(Math.abs(rag.fusion(['a','b'],['b','a'])[0][1]-(1/61+1/62))<1e-12);
@@ -61,4 +62,18 @@ test('ambiguous or unsupported text cannot silently select another task',()=>{
  assert.equal(app.parse('QH02A 2本').book_id,'UNKNOWN');
  assert.equal(app.parse('QH02a 2本').book_id,'UNKNOWN');
  assert.equal(app.parse('QH023 2本').book_id,'UNKNOWN');
+});
+
+test('a recognized numeric suffix cannot authorize a partial quote',()=>{
+ for(const text of ['QH02 三本，另加 2 本','QH02 2本再加一册','QH02 2本含运费']){
+  assert.equal(app.propose(text).candidate.status,'need_info');
+  assert.equal(app.propose(text).candidate.total_fen,null);
+ }
+});
+
+test('the request can be displaced while every constraint survives',()=>{
+ for(const [budget,count,present] of [[90,86,false],[125,125,true]]){
+  const result=memory.assemble('summary',budget,memoryData);
+  assert.deepEqual([result.input_tokens_education,result.request_present,result.constraints_retained],[count,present,true]);
+ }
 });

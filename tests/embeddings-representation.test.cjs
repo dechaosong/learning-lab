@@ -108,6 +108,21 @@ test('真实UI全零/错标签/尺度/旋转均实际计算，重置清除诊断
 test('真实UI圆点方向键移动重新计算且不计梯度更新，观察分数切换保留训练状态',()=>{
   const h=harness(),n=h.n;h.click('emStep');const old=Number(n.em_A_0.value),orthogonal=Number(n.em_A_1.value);h.change('emMetric','cosine','change');assert.match(n.emStatus.textContent,/第 1\/1000/);n.emMap.querySelectorAll('circle')[0].fire('keydown',{key:'ArrowRight',shiftKey:false});assert.equal(Number(n.em_A_0.value),old+.1);assert.equal(Number(n.em_A_1.value),orthogonal);assert.match(n.emStatus.textContent,/第 0\/1000/);assert.equal(n.emResults.hidden,false);assert(n.emMap.querySelectorAll('circle')[0].focused);
 });
+test('二维图等比例呈现正交向量，点选 C 核对三条共享梯度路径',()=>{
+  const h=harness(),n=h.n;
+  for(const [id,x] of [['A_0',1],['A_1',1],['C_0',1],['C_1',-1]])h.change('em_'+id,String(x));
+  h.click('emApply');
+  n.emPeer.value='2';
+  n.emPeer.fire('change');
+  const points=n.emMap.querySelectorAll('circle');
+  const x=Number(points[0].attrs.cx)-300;
+  const y=Number(points[0].attrs.cy)-202;
+  near(x,-y);
+  near(Number(points[2].attrs.cy)-202,x);
+  assert.match(n.emAngle.textContent,/夹角 90°/);
+  points[2].fire('click');
+  assert.match(n.emGradientNote.textContent,/T1正例.*T2锚点.*T6负例/);
+});
 test('真实UI键盘移动只改目标轴，不量化合法极小正交坐标或训练后精度',()=>{
   const h=harness(),n=h.n;h.change('em_A_0','.9');h.change('em_A_1','1e-100');h.click('emApply');n.emMap.querySelectorAll('circle')[0].fire('keydown',{key:'ArrowRight',shiftKey:false});assert.equal(Number(n.em_A_0.value),1);assert.equal(Number(n.em_A_1.value),1e-100);
   h.click('emReset');h.click('emMany');const x=Number(n.em_C_0.value),y=Number(n.em_C_1.value);n.emMap.querySelectorAll('circle')[2].fire('keydown',{key:'ArrowUp',shiftKey:true});assert.equal(Number(n.em_C_0.value),x);assert.equal(Number(n.em_C_1.value),y+.5);assert.equal(n.emResults.hidden,false);

@@ -85,7 +85,7 @@
 
   let canvas = [null, null];
   let round = 0;
-  let last = null;
+  let last = null, previous=null;
   function renderDecode() {
     const before = last ? last.before : canvas;
     byId('dmRound').textContent = round ? '第 ' + round + ' 轮' : '初始画布';
@@ -110,18 +110,22 @@
       if (canvas.includes(null)) message += ' 下一轮会用刚写回的词重算剩下那格。';
       else message += ' 最终组合在原卡堆中占 ' + counts[canvas[0]][canvas[1]] + '/100；共走了 ' + round + ' 轮。';
     }
-    byId('dmDecodeReadout').textContent = message;
+    if(previous)previous.proposals.forEach((p,i)=>{
+      if(p && !previous.selected.includes(i))message+='上轮暂缓“'+wordAt(i,p.best)+'” ('+percent(p.confidence)+')，加入已写回的条件后重算。';
+    });
+    byId('dmDecodeReadout').textContent = message+' 每格取概率最大项。';
   }
   function resetDecode() {
     canvas = [null, null];
     round = 0;
-    last = null;
+    last = null; previous=null;
     renderDecode();
   }
 
   byId('dmTime').addEventListener('input', renderTraining);
   byId('dmDraws').addEventListener('change', renderTraining);
   byId('dmNext').addEventListener('click', () => {
+    previous=last;
     last = denoiseStep(canvas, byId('dmPolicy').value);
     canvas = last.after;
     round++;

@@ -104,8 +104,19 @@ test('真实DOM绑定：单步仅揭示当前阶段，设置改变清除所有�
   $('sqNext').fire('click');assert.equal($('sqPanel1').hidden,false);assert.equal($('sqPanel2').hidden,true);
   $('sqNext').fire('click');assert.equal($('sqPanel2').hidden,false);assert.equal($('sqPanel3').hidden,true);
   $('sqRun').fire('click');assert.equal($('sqPanel4').hidden,false);assert.ok($('sqOutput4').innerHTML.includes('逐候选重算'));
-  $('sqCandidate').value='E';$('sqCandidate').fire('change');for(let i=1;i<=4;i++){assert.equal($('sqPanel'+i).hidden,true);assert.equal($('sqOutput'+i).innerHTML,'');}
-  $('sqRun').fire('click');assert.ok($('sqOutput1').innerHTML.includes('目标 E'));
+  const original=$('sqOutput3').innerHTML;
+  assert.match($('sqFlowNote').textContent,/C\)→E/);
+  $('sqCandidate').value='E';$('sqCandidate').fire('change');
+  for(let i=1;i<=4;i++)assert.equal($('sqPanel'+i).hidden,false);
+  assert.notEqual($('sqOutput3').innerHTML,original);
+  assert.match($('sqFlowNote').textContent,/C\)→E/);
+  assert.match($('sqFlowSvg').innerHTML,/待评候选 E/);
+  $('sqHistory').value='C';$('sqHistory').fire('input');
+  for(let i=1;i<=4;i++){assert.equal($('sqPanel'+i).hidden,true);assert.equal($('sqOutput'+i).innerHTML,'');}
+  $('sqRun').fire('click');
+  assert.match($('sqFlowNote').textContent,/下一本未知/);
+  assert.match($('sqFlowSvg').innerHTML,/无可比较位置/);
+  $('sqRun').fire('click');assert.ok($('sqOutput1').innerHTML.includes('候选 E'));
 });
 test('真实DOM绑定：反转、清空、非法输入与恢复默认无陈旧结果',()=>{
   const {$}=mount();$('sqRun').fire('click');$('sqReverse').fire('click');assert.equal($('sqHistory').value,'C B A');assert.equal($('sqOutput4').innerHTML,'');

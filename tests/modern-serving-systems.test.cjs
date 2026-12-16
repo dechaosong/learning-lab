@@ -209,12 +209,13 @@ test('UI 挂载与 Lesson.attachPlayer 5 阶段 Roofline 动画步进正常', ()
   els.mssStageStrip.pills = Array.from({ length: 5 }, (_, i) => new FakeEl(`p${i}`));
 
   let playerOpts = null;
+  const updates = [];
   const ctx = {
     document: { getElementById: id => els[id] || null },
     Lesson: {
       attachPlayer(opts) {
         playerOpts = opts;
-        return { play() {}, stop() {}, sync() {} };
+        return { play() {}, stop() { updates.push('stop'); }, sync() { updates.push(opts.current()); } };
       }
     }
   };
@@ -237,6 +238,30 @@ test('UI 挂载与 Lesson.attachPlayer 5 阶段 Roofline 动画步进正常', ()
   assert.equal(els.mssBatch.value, '128');
   assert.equal(els.mssMode.value, 'eagle3');
   els.mssReset.dispatch('click');
+  assert.deepEqual(updates, ['stop', 0]);
+  playerOpts.step();
+  playerOpts.step();
+  els.mssReset.dispatch('click');
+  assert.deepEqual(updates.slice(-2), ['stop', 0]);
   assert.equal(els.mssBatch.value, '1');
   assert.equal(els.mssMode.value, 'colocated');
+});
+
+test('分块保留对角线、历史键和不足 512 的尾块，只对新请求求算量和', () => {
+  for (const modelId of ['7b', '70b']) {
+    for (const length of [256, 512, 513, 1024, 4000, 8192]) {
+      const r = Lab.evaluateServing({ modelId, promptLength: length, mode: 'chunked' });
+      assert.equal(r.chunks.length, Math.ceil(length / 512));
+      assert.equal(Lab.renderTimelineSvg(r).match(/>P\d+<\/text>/g).length, r.chunks.length);
+      assert.equal(r.chunks.reduce((n, c) => n + c.count, 0), length);
+      assert.equal(r.chunks.reduce((n, c) => n + c.pairs, 0), length * (length + 1) / 2);
+      assert.equal(r.chunks.reduce((n, c) => n + c.promptFlops, 0), r.prefill.flops);
+      close(r.ttftMs, r.chunks.reduce((n, c) => n + c.timeMs, 0));
+      close(r.spikeTpotMs, Math.max(...r.chunks.map(c => c.timeMs)));
+      if (length === 513) assert.equal(r.chunks[1].pairs, 513);
+    }
+  }
+  close(Lab.evaluateServing({ promptLength: 4000 }).rawKvTransferMs, 13.1072);
+  const last = Lab.evaluateServing(Lab.ANIMATION_REGIMES.at(-1));
+  assert.ok(last.decode.ai < last.ridge && last.eagleVerify.ai > last.ridge);
 });

@@ -71,6 +71,8 @@
     const origin=raw.origin===undefined?'exposure':raw.origin;
     const windowMode=raw.windowMode===undefined?'short':raw.windowMode;
     const crossSessionBug=raw.crossSessionBug===undefined?false:raw.crossSessionBug;
+    const skipMask=raw.skipMask===undefined?false:raw.skipMask;
+    if(typeof skipMask!=='boolean')throw Error('跳过掩码须为布尔值。');
     if(!['exposure','click'].includes(origin))throw Error('归因起点须为 exposure 或 click。');
     if(!Object.hasOwn(STREAM_WINDOWS,windowMode))throw Error('流式窗口须为 short 或 long。');
     if(typeof crossSessionBug!=='boolean')throw Error('跨会话错连开关须为布尔值。');
@@ -101,24 +103,24 @@
       const inWindow=startTime===null?[]:bound.filter(v=>v.time>=startTime&&v.time<=endTime);
       const lateMissed=startTime===null?[]:bound.filter(v=>v.time>endTime);
       const hasMisattributed=bound.some(v=>v.misattributed);
-      const misInWin=bound.filter(v=>v.misattributed&&v.time>=exp.time&&v.time<=exp.time+win);
+      const missingClick=origin==='click'&&!click;
+      const bypassed=skipMask&&(missingClick||!mature);
+      const used=bypassed&&missingClick
+        ? bound.filter(v=>v.time>=exp.time&&v.time<=exp.time+win)
+        : inWindow;
       let entersTraining=false,label='ignore',anomalous=false,reason='';
-      if(origin==='click'&&!click){
-        if(crossSessionBug&&misInWin.length>0){
-          entersTraining=true;label=1;anomalous=true;
-          reason='故障：未点击却错连 S1 的 '+misInWin.map(v=>v.id).join('、')+'，且遗漏点击条件掩码，误标为正例 1';
-        }else{
-          entersTraining=false;label='ignore';
-          reason='未发生点击，对条件转化无观测结果：置 ignore 掩码（不计损失）';
-        }
+      if(bypassed){
+        entersTraining=true;
+        label=used.length?1:0;
+        anomalous=true;
+        reason=missingClick
+          ? `故障：无点击却改用曝光窗 [${exp.time}, ${exp.time+win}] 提前入训。`
+          : '故障：窗口尚未闭合就入训。';
+        if(hasMisattributed)reason+='错误接收 S1 的 v2。';
+      }else if(missingClick){
+        reason='无点击，条件标签不可观测。即使有错挂的转化也跳过损失。';
       }else if(!mature){
-        if(crossSessionBug&&misInWin.length>0){
-          entersTraining=true;label=1;anomalous=true;
-          reason='故障：窗口 ['+startTime+', '+endTime+'] 尚未闭合，却因错连 '+misInWin.map(v=>v.id).join('、')+' 绕过成熟掩码抢跑标 1';
-        }else{
-          entersTraining=false;label='ignore';
-          reason='窗口 ['+startTime+', '+endTime+'] 在 T='+STREAM_NOW+' 尚未闭合：置 ignore 等待成熟，防提前补零';
-        }
+        reason=`窗口 [${startTime}, ${endTime}] 在 T=${STREAM_NOW} 尚未闭合，等待成熟。`;
       }else{
         entersTraining=true;
         if(inWindow.length>0){
@@ -130,7 +132,7 @@
         }else{
           label=0;
           reason=lateMissed.length>0
-            ?'窗口 ['+startTime+', '+endTime+'] 已闭合但 '+lateMissed.map(v=>v.id).join('、')+' 落在窗外 → 延迟截断假负例 0'
+            ?'窗口 ['+startTime+', '+endTime+'] 已闭合但 '+lateMissed.map(v=>v.id).join('、')+' 落在窗外 → 本窗口标签 0'
             :'窗口 ['+startTime+', '+endTime+'] 已闭合且无归属转化 → 成熟负例 0';
         }
       }
@@ -138,7 +140,7 @@
         exposure:exp.id,session:exp.session,time:exp.time,clicked:Boolean(click),clickId:click?click.id:null,clickTime:click?click.time:null,
         startTime,endTime,mature,entersTraining,label,anomalous,hasMisattributed,
         bound:bound.map(v=>v.misattributed?v.id+'(错连自'+v.trueExposure+')':v.id),
-        hits:(anomalous&&misInWin.length>0?misInWin:inWindow).map(v=>v.id),
+        bypassed,hits:used.map(v=>v.id),
         lateMissed:lateMissed.map(v=>v.id),reason
       };
     });
@@ -146,14 +148,14 @@
     const positive=entered.filter(s=>s.label===1).length;
     const negative=entered.filter(s=>s.label===0).length;
     const masked=samples.filter(s=>s.label==='ignore').length;
-    const falseNegatives=samples.filter(s=>s.label===0&&s.lateMissed.length>0).length;
-    const misattributedCount=samples.filter(s=>s.anomalous).length;
+    const outsideWindow=samples.filter(s=>s.label===0&&s.lateMissed.length>0).length;
+    const misattributedCount=samples.filter(s=>s.hasMisattributed).length;
     return {
       now:STREAM_NOW,
-      config:{origin,windowMode,windowMinutes:win,crossSessionBug},
+      config:{origin,windowMode,windowMinutes:win,crossSessionBug,skipMask},
       events:copy(STREAM_EVENTS),
       samples,
-      summary:{totalExposures:samples.length,entered:entered.length,positive,negative,masked,falseNegatives,misattributedCount}
+      summary:{totalExposures:samples.length,entered:entered.length,positive,negative,masked,outsideWindow,misattributedCount}
     };
   }
   const api={ITEMS,REQUESTS,EVENTS,TASKS,STREAM_NOW,STREAM_WINDOWS,STREAM_EVENTS,config,integer,pipeline,fixture,analyze,analyzeStream};
@@ -179,7 +181,28 @@
     const origin=$('rfAttrOrigin').value||'exposure';
     const windowMode=$('rfStreamWindow').value||'short';
     const crossSessionBug=Boolean($('rfCrossBug').checked);
-    const r=analyzeStream({origin,windowMode,crossSessionBug});
+    const skipMask=$('rfSkipMask').checked;
+    const r=analyzeStream({origin,windowMode,crossSessionBug,skipMask});
+    const windows=$('rfWindows');
+    windows.replaceChildren();
+    for(const sample of r.samples){
+      const row=document.createElement('div');
+      row.className='rf-win';
+      const label=document.createElement('span');
+      label.textContent=sample.exposure+(sample.startTime===null?' 无点击起点':` [${sample.startTime}, ${sample.endTime}]`);
+      row.appendChild(label);
+      const track=document.createElement('div');
+      track.className='rf-win-track';
+      for(let time=0;time<=28;time++){
+        const tick=document.createElement('span');
+        if(sample.startTime!==null && time>=sample.startTime && time<=sample.endTime)tick.className='rf-inside';
+        if([0,2,6,12,15,18,28].includes(time))tick.textContent=String(time);
+        if(time===r.now)tick.className+=' rf-now';
+        track.appendChild(tick);
+      }
+      row.appendChild(track);
+      windows.appendChild(row);
+    }
     const strip=$('rfStreamTimeline');
     strip.replaceChildren();
     for(const ev of r.events){
@@ -200,17 +223,23 @@
       const tr=document.createElement('tr');
       if(s.anomalous)tr.className='rf-row-alert';
       else if(s.label==='ignore')tr.className='rf-row-mask';
-      const winText=s.startTime===null?'无点击起点（条件屏蔽）':(origin==='click'?'点击 t=':'曝光 t=')+s.startTime+' → ['+s.startTime+', '+s.endTime+']'+(s.mature?'（已闭合）':'（未闭合）');
-      const labelText=s.label==='ignore'?'ignore（掩码）':s.label===1?(s.anomalous?'1（错连假正例！）':'正例 1'):'负例 0';
+      const winText=s.startTime===null?(s.bypassed?'无点击，误用曝光起点':'无点击起点（条件屏蔽）'):(origin==='click'?'点击 t=':'曝光 t=')+s.startTime+' → ['+s.startTime+', '+s.endTime+']'+(s.mature?'（已闭合）':'（未闭合）');
+      const labelText=s.label==='ignore'?'ignore（掩码）':s.label===1?(s.anomalous?'1（错连假正例！）':'正例 1'):s.bypassed?'0（错误入训）':'负例 0';
       const cells=[s.exposure+' (t='+s.time+')',s.session+' / '+(s.clicked?'已点击 '+s.clickId+'@'+s.clickTime:'未点击'),winText,s.bound.join('、')||'无',s.entersTraining?'进入训练':'不入训（跳过损失）',labelText,s.reason];
       for(const val of cells){const td=document.createElement('td');td.textContent=String(val);tr.appendChild(td);}
       tbody.appendChild(tr);
     }
     const m=r.summary;
-    $('rfStreamSummary').textContent='当前 T='+r.now+'｜归因起点：'+(origin==='click'?'点击起算（条件转化）':'曝光起算（联合转化）')+'｜窗口：'+STREAM_WINDOWS[windowMode].name+'｜进入训练 '+m.entered+'/'+m.totalExposures+' 条（正例 '+m.positive+'、负例 '+m.negative+'、ignore 掩码 '+m.masked+'）。'+(m.misattributedCount?'⚠ 检测到 '+m.misattributedCount+' 条跨会话错连污染：未点击曝光 e2 挂上了 S1 迟到转化 v2！':m.falseNegatives?'⚠ 存在 '+m.falseNegatives+' 条短窗截断假负例（v1/v2 落在 5 分钟窗外）。':'✅ 会话绑定与缺失观测掩码一致，无跨会话污染。');
+    $('rfStreamSummary').textContent='当前 T='+r.now+'｜归因起点：'+(origin==='click'?'点击起算（条件转化）':'曝光起算（联合转化）')+'｜窗口：'+STREAM_WINDOWS[windowMode].name+'｜进入训练 '+m.entered+'/'+m.totalExposures+' 条（正例 '+m.positive+'、负例 '+m.negative+'、ignore 掩码 '+m.masked+'）。';
+    const second=r.samples[1];
+    if(m.outsideWindow)$('rfStreamSummary').textContent+=' e1 曝光起算 5 分钟内无转化，16 分钟内有转化。';
+    if(m.misattributedCount)$('rfStreamSummary').textContent+=second.entersTraining
+      ? ' 跨会话错连污染了训练标签，v2 被挂到 e2。'
+      : ' v2 错挂 e2，掩码拦截，e2 仍为 ignore。';
+    if(second.bypassed)$('rfStreamSummary').textContent+=' e2 跳过检查，原本应为 ignore。';
   }
-  ['rfAttrOrigin','rfStreamWindow','rfCrossBug'].forEach(id=>$(id).addEventListener('change',renderStream));
-  $('rfStreamReset').addEventListener('click',()=>{$('rfAttrOrigin').value='exposure';$('rfStreamWindow').value='short';$('rfCrossBug').checked=false;renderStream();});
+  ['rfAttrOrigin','rfStreamWindow','rfCrossBug','rfSkipMask'].forEach(id=>$(id).addEventListener('change',renderStream));
+  $('rfStreamReset').addEventListener('click',()=>{$('rfAttrOrigin').value='exposure';$('rfStreamWindow').value='short';$('rfCrossBug').checked=false;$('rfSkipMask').checked=false;renderStream();});
   $('rfDetectiveBtn').addEventListener('click',()=>{const box=$('rfDetectiveReveal');box.hidden=!box.hidden;$('rfDetectiveBtn').textContent=box.hidden?'揭晓排查线索':'收起排查线索';});
   renderStream();
 })(typeof globalThis!=='undefined'?globalThis:this);

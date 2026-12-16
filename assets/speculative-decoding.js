@@ -127,6 +127,11 @@
     byId('specReplayReadout').textContent = firstRejected ? '第一位就拒绝。原来按 A 算出的后续分数随草稿一起作废；下一轮从前缀 ' + prefix + ' 继续。' :
       secondRejected ? '保留已经接受的 A，在前缀 A 上补抽第二位。下一轮从 ' + prefix + ' 继续。' :
       '两位都接受。目标模型在前缀 AB 上的分布仍然有效，多发一位后从 ' + prefix + ' 继续。';
+    const interval = firstRejected ? '起点缺口 B [0, 1/2)，C [1/2, 1)'
+      : secondRejected ? '前缀 A 的缺口 A [0, 1/3)，C [1/3, 1)'
+      : '前缀 AB 的目标分布 A [0, 0.1)，B [0.1, 0.3)，C [0.3, 1)';
+    byId('specReplayReadout').textContent += ' ' + interval + '。抽样点 0.65 落在 C 区间。';
+
   }
 
   if (!byId('specPreset')) return;

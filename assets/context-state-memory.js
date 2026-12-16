@@ -117,7 +117,9 @@
   $('amSaveFull').addEventListener('click',()=>guarded(()=>{$('amSnapshot').value=serialize(state,'full');$('amStorageStatus').textContent='完整数据已编码到页面文本框；尚未模拟重启。';}));
   $('amSaveSummary').addEventListener('click',()=>guarded(()=>{$('amSnapshot').value=serialize(state,'summary');$('amStorageStatus').textContent='只编码摘要；来源 ID 仍在，但原始记录未写入这份快照。';}));
   $('amRestart').addEventListener('click',()=>{state=restart();stage=0;$('amStorageStatus').textContent='运行中的原始记录与摘要已清空；固定案例标识和页面外置文本框仍保留。真实刷新可能丢失快照。';render();});
-  $('amRestore').addEventListener('click',()=>guarded(()=>{const restored=restore($('amSnapshot').value);state=restored;stage=0;$('amSummaryKind').value=state.summary?.kind||'faithful';$('amStorageStatus').textContent='已验证格式、任务与数据版本并解码；摘要事实仍需原文复核。';}));
+  $('amRestore').addEventListener('click',()=>guarded(()=>{const restored=restore($('amSnapshot').value);state=restored;stage=0;$('amSummaryKind').value=state.summary?.kind||'faithful';const ids=[...new Set(Object.values(state.summary?.sources||{}))];
+    const available=ids.filter(id=>state.records.some(record=>record.id===id));
+    $('amStorageStatus').textContent=`恢复完成。摘要来源 ID：${ids.join('、')||'无'} ｜ 可读原文：${available.join('、')||'无'}。原文还需逐字段核对。`;}));
   $('amReset').addEventListener('click',()=>{state=initial();stage=0;comparison=false;$('amStrategy').value='recent';$('amWindow').value='24';$('amTopK').value='2';$('amQuery').value='all';$('amSummaryKind').value='faithful';$('amSnapshot').value='';$('amStorageStatus').textContent='未保存模拟快照。';render();});
   render();
 })(typeof globalThis!=='undefined'?globalThis:window);

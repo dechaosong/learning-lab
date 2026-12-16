@@ -43,11 +43,22 @@
     ['还没开始','参数 θ：固定','上下文：空','这里只展示状态变化，没有运行语言模型。'],
     ['用户输入：我喜欢猫。','参数 θ：固定','上下文：用户的第一句话','输入被编码后进入当前上下文；没有因此执行梯度更新。'],
     ['助手输出：你喜欢哪种猫？','参数 θ：固定','上下文：用户第一句话 + 助手回复','这是预设回复的机制示意。真实模型逐个预测 Token，已生成内容也会进入后续上下文。'],
-    ['用户输入：橘猫。','参数 θ：固定','上下文：两轮用户输入 + 助手回复','后续回答可依赖“猫”这个上下文。会话记忆不等于模型参数被永久改写。']
+    ['用户输入：我喜欢橘猫。','参数 θ：固定','上下文：两轮用户输入 + 助手回复','后续回答可依赖“猫”这个上下文。会话记忆不等于模型参数被永久改写。'],
+    ['助手输出：你喜欢橘猫。','参数 θ：固定','本轮实际输入含“我喜欢橘猫”。','预设回答有直接的输入依据。判断参数是否改变，还需要核对两次权重版本。']
   ];
   let step = 0;
   function renderChat(){const c=chat[step]; $('chatTurn').textContent=c[0];$('chatParameters').textContent=c[1];$('chatContext').textContent=c[2];$('chatExplanation').textContent=c[3];$('chatNext').disabled=step===chat.length-1;}
   $('chatNext').addEventListener('click',()=>{step++;renderChat();});
   $('chatReset').addEventListener('click',()=>{step=0;renderChat();});
+  const notice = $('tfSelect');
+  if (notice) {
+    function showVersion(source) {
+      const library=source==='library';
+      $('noticeVersion').textContent=library?'资料库 v2 · 尚未检索 · 本轮没有新版本内容':'资料库 v1 · 未发起检索 · '+(source==='context'?'用户直接提供正文':'此操作不读资料库');
+    }
+    notice.addEventListener('change',()=>showVersion(notice.value));
+    $('tfReset').addEventListener('click',()=>showVersion('context'));
+    showVersion(notice.value);
+  }
   render(); renderChat();
 })(typeof globalThis !== 'undefined' ? globalThis : this);

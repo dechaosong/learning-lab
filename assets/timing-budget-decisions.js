@@ -42,7 +42,7 @@
       Object.freeze({
         id: 'future-leakage',
         label: '假设 C：策略 X 在离线回放中偷看了未来真实到达结果（未来泄漏 / Oracle 事后上界）',
-        verdict: '命中根因！在 D2、D4、D5 三条日志中，策略 X 在尚未发生的未来时段上做出了“未卜先知”的反常决策（如 D4 提前知道中晚不来于是早晨抢发，D5 提前知道晚间会来于是跳过高分早晨）。这是线上不可能复现的 Oracle 事后先知上界！'
+        verdict: '策略 X 每天都用中午、晚间的实际到达记录挑选发送时段。六天都有未来泄漏，其中 D2、D4、D5 的动作与在线策略不同。'
       }),
       Object.freeze({
         id: 'bellman-bug',
@@ -58,13 +58,13 @@
       }),
       Object.freeze({
         step: 2,
-        title: '证据 2 · 抓出 D2 / D4 / D5 三处因果矛盾',
-        detail: '① D4 早晨 r1=0.40 < 未来期望 0.45，策略 X 却反常早发（因为偷看到中晚都不来）；② D5 早晨 r1=0.50 > 0.45，策略 X 却反常跳过（偷看到晚间会来 0.80）；③ D2 中午 r2=0.50 > 晚间期望 0.40，策略 X 却反常跳过中午去等晚间！'
+        title: '证据 2 · 核对字段与动作变化',
+        detail: '六天都读取了 arrive2 和 arrive3。① D4 早晨 r1=0.40 < 未来期望 0.45，策略 X 却反常早发（因为偷看到中晚都不来）；② D5 早晨 r1=0.50 > 0.45，策略 X 却反常跳过（偷看到晚间会来 0.80）；③ D2 中午 r2=0.50 > 晚间期望 0.40，策略 X 却反常跳过中午去等晚间！'
       }),
       Object.freeze({
         step: 3,
         title: '证据 3 · 结论：Oracle 事后上界不可直接上线',
-        detail: '剥离未来到达字段、只允许策略读取当前可见的 r_t 与预测概率 p 后，离线收益立刻从 3.80 跌回合法在线 Bellman 的 2.80。Oracle 仅可作研究上限，验证真实净增益必须靠随机对照 A/B 实验。'
+        detail: '同一批轨迹改用在线 Bellman 策略，得到 2.80。策略 X 看到完整轨迹后能拿到 3.80。Oracle 仅可作研究上限，验证真实净增益必须靠随机对照 A/B 实验。'
       })
     ])
   });
@@ -92,7 +92,7 @@
     if (!Number.isFinite(gamma) || gamma <= 0 || gamma > 1) throw new RangeError('折现因子 γ 须在 (0, 1] 之间');
 
     const waitExpected = gamma * pFuture * rFuture;
-    const bestAction = waitExpected > rNow ? 'wait' : 'send';
+    const bestAction = waitExpected >= rNow - 1e-12 ? 'wait' : 'send';
     const bestValue = Math.max(rNow, waitExpected);
     const criticalProb = rNow / (gamma * rFuture);
 
@@ -175,7 +175,7 @@
             { action: 'C1', label: '发 C1 轻快资讯', value: qC1 },
             { action: 'C2', label: '发 C2 深度精选', value: qC2 }
           ];
-          // Tie-break deterministically: prefer higher value; on exact tie prefer send C2 > C1 > wait only if strictly positive
+          // On ties keep the earlier option: wait, C1, C2.
           let best = options[0];
           for (let i = 1; i < options.length; i++) {
             if (options[i].value > best.value + 1e-12) best = options[i];
@@ -219,6 +219,14 @@
     };
   }
 
+  function chooseWithFuture(day) {
+    const available = [{ slot: '早晨 t=1', t: 1, val: day.r1 }];
+    if (day.arrive2) available.push({ slot: '中午 t=2', t: 2, val: day.r2 });
+    if (day.arrive3) available.push({ slot: '晚间 t=3', t: 3, val: day.r3 });
+    available.sort((a, b) => (b.val - a.val) || (a.t - b.t));
+    return available[0];
+  }
+
   // Evaluate 3 policies on the 6 deterministic user-day trajectories (B = 1):
   // 1) Fixed low threshold (send if r_t >= 0.25)
   // 2) Legal Online Bellman DP (uses only visible r_t and calibrated p=0.50 -> t1 threshold 0.45, t2 threshold 0.40)
@@ -246,25 +254,13 @@
       // Policy 2: Legal Online Bellman
       let bellmanSlot = '未发（中晚未到）';
       let bellmanReward = 0;
-      if (day.r1 >= threshT1 - 1e-12) { bellmanSlot = '早晨 t=1'; bellmanReward = day.r1; }
-      else if (day.arrive2 && day.r2 >= threshT2 - 1e-12) { bellmanSlot = '中午 t=2'; bellmanReward = day.r2; }
+      if (day.r1 > threshT1 + 1e-12) { bellmanSlot = '早晨 t=1'; bellmanReward = day.r1; }
+      else if (day.arrive2 && day.r2 > threshT2 + 1e-12) { bellmanSlot = '中午 t=2'; bellmanReward = day.r2; }
       else if (day.arrive3) { bellmanSlot = '晚间 t=3'; bellmanReward = day.r3; }
 
       // Policy 3: Hindsight Oracle (peeks ahead!)
-      const available = [{ slot: '早晨 t=1', t: 1, val: day.r1 }];
-      if (day.arrive2) available.push({ slot: '中午 t=2', t: 2, val: day.r2 });
-      if (day.arrive3) available.push({ slot: '晚间 t=3', t: 3, val: day.r3 });
-      available.sort((a, b) => (b.val - a.val) || (a.t - b.t));
-      const oraclePick = available[0];
-
-      // Detect causal violation vs legal online Bellman
-      let leakReason = '';
-      if (oraclePick.slot !== bellmanSlot) {
-        if (day.id === 'D2') leakReason = '因果矛盾：中午已到且 0.50 > 晚间期望 0.40，却提前知道晚间会来而跳过中午！';
-        else if (day.id === 'D4') leakReason = '因果矛盾：早晨 0.40 < 未来期望 0.45，却提前知道中晚不会来而果断早发！';
-        else if (day.id === 'D5') leakReason = '因果矛盾：早晨 0.50 > 未来期望 0.45，却提前知道晚间会来 0.80 而跳过早晨！';
-        else leakReason = '因果矛盾：利用了未来未发生时段的到达信息。';
-      }
+      const oraclePick = chooseWithFuture(day);
+      const leakReason = '早晨读了 arrive2 和 arrive3';
 
       totalFixed += fixedReward;
       totalBellman += bellmanReward;
@@ -278,7 +274,8 @@
         bellmanReward,
         oracleSlot: oraclePick.slot,
         oracleReward: oraclePick.val,
-        hasLeakage: Boolean(leakReason),
+        hasLeakage: true,
+        actionChanged: oraclePick.slot !== bellmanSlot,
         leakReason
       });
     }
@@ -299,11 +296,35 @@
       bellmanGainVsFixed: (totalBellman - totalFixed) / totalFixed,
       oracleGainVsBellman: (totalOracle - totalBellman) / totalBellman,
       oracleGainVsFixed: (totalOracle - totalFixed) / totalFixed,
+      changedDayIds: rows.filter(r => r.actionChanged).map(r => r.id),
       leakDayIds: rows.filter(r => r.hasLeakage).map(r => r.id)
     };
   }
 
+  function explainStage(dp, t, selectedRow) {
+    const { budget, pFuture } = dp.params;
+    function describe(b, cool) {
+      const row = dp.policy[t][b][cool];
+      const arrival = t === 1 ? '已到达' : '若到达';
+      const tie = Math.abs(Math.max(row.qC1, row.qC2) - row.qWait) < 1e-12;
+      const expectation = t === 1 ? '全天期望' : `未到只能等。到达前按 p=${pFuture.toFixed(2)} 加权，期望`;
+      return `剩 ${b} 次、${cool ? '冷却中' : '无冷却'}。${arrival}，发 C1 得 ${row.qC1.toFixed(4)}，发 C2 得 ${row.qC2.toFixed(4)}，等得 ${row.qWait.toFixed(4)}。${tie ? '同分优先等。' : ''}选${shortAction(row.action)}。${expectation} ${dp.V[t][b][cool].toFixed(4)}。`;
+    }
+    if (selectedRow) return describe(selectedRow.b, selectedRow.cool);
+    if (t === 1) return describe(budget, 0);
+    const rows = [describe(budget, 0)];
+    if (budget === 2) {
+      if (t === 2) rows.push('同样只剩一次时，先看无冷却对照。' + describe(1, 0));
+      rows.push(describe(1, 1));
+      if (t === 2) rows.push(dp.cooldownFlippedNoon ? '扣除冷却代价后改为等。' : '冷却前后动作相同。');
+    } else {
+      rows.push('上个时段若已发，唯一额度用完。');
+    }
+    return rows.join('\n');
+  }
+
   const API = {
+    explainStage,
     MODEL_ID,
     SLOTS,
     CONTENTS,
@@ -328,7 +349,7 @@
   let player = null;
   let selectedHypothesis = null;
   let revealedEvidenceCount = 0;
-  let strippedLeakageMode = false;
+  let compareOnline = false;
 
   function shortAction(act) {
     if (act === 'wait') return '不发 (等待)';
@@ -435,7 +456,7 @@
         parts.push('<text x="385" y="264" text-anchor="middle" font-size="11" fill="#65788c">早晨已用光唯一额度</text>');
         parts.push('<text x="385" y="286" text-anchor="middle" font-size="12" font-weight="700" fill="#55708d">后续价值 V(2,0) = 0.000</text>');
       } else {
-        parts.push('<text x="288" y="250" font-size="11" fill="#405a76">连发净值=' + p2Cool.qC1.toFixed(2) + ' vs 等待=' + p2Cool.qWait.toFixed(2) + '</text>');
+        parts.push('<text x="288" y="250" font-size="11" fill="#405a76">到达发 C1=' + p2Cool.qC1.toFixed(2) + ' vs 等待=' + p2Cool.qWait.toFixed(4) + '</text>');
         parts.push('<text x="288" y="269" font-size="11" font-weight="700" fill="' + (p2Cool.action === 'wait' ? '#8a5522' : '#176f60') + '">动作：' + shortAction(p2Cool.action) + (dp.cooldownFlippedNoon ? '（冷却翻转！）' : '') + '</text>');
         parts.push('<rect x="288" y="280" width="194" height="26" rx="5" fill="#fff5e9" stroke="#e2be94"/>');
         parts.push('<text x="385" y="297" text-anchor="middle" font-size="11" font-weight="700" fill="#8a5522">期望 V(2,1,冷却) = ' + dp.V[2][1][1].toFixed(3) + '</text>');
@@ -460,8 +481,8 @@
 
     parts.push('<rect x="538" y="204" width="222" height="112" rx="9" fill="' + (showT3 ? '#ffffff' : '#f3f6fb') + '" stroke="' + t3Stroke + '" stroke-width="' + (stageIdx === 0 ? '2' : '1.2') + '"/>');
     parts.push('<rect x="538" y="204" width="222" height="28" rx="9" fill="#fff5e9"/>');
-    parts.push('<text x="649" y="222" text-anchor="middle" font-size="12" font-weight="700" fill="#8a5522">t=3 晚间 (b=1, 中午刚发过)</text>');
-    parts.push('<text x="550" y="250" font-size="11" fill="#405a76">连发扣 κ=' + dp.params.cooldownPenalty.toFixed(2) + ' → 净值 ' + Math.max(0, p3Cool.bestValue).toFixed(2) + '</text>');
+    parts.push('<text x="649" y="222" text-anchor="middle" font-size="12" font-weight="700" fill="#8a5522">' + (B === 1 ? '假设另有额度 · 冷却对照' : 't=3 晚间 (b=1, 中午刚发过)') + '</text>');
+    parts.push('<text x="550" y="250" font-size="11" fill="#405a76">发 C2 扣 κ=' + dp.params.cooldownPenalty.toFixed(2) + ' → 净值 ' + p3Cool.qC2.toFixed(2) + '</text>');
     parts.push('<text x="550" y="269" font-size="11" fill="#405a76">动作：' + shortAction(p3Cool.action) + '</text>');
     parts.push('<rect x="550" y="280" width="198" height="26" rx="5" fill="#fff5e9" stroke="#e2be94"/>');
     parts.push('<text x="649" y="297" text-anchor="middle" font-size="11" font-weight="700" fill="#8a5522">期望 V(3,1,冷却) = ' + dp.V[3][1][1].toFixed(3) + '</text>');
@@ -481,8 +502,8 @@
     // Scoreboard summary always visible
     $('c14AuditFixed').textContent = audit.totalFixed.toFixed(2);
     $('c14AuditBellman').textContent = audit.totalBellman.toFixed(2) + ' (+' + (audit.bellmanGainVsFixed * 100).toFixed(1) + '%)';
-    $('c14AuditOracle').textContent = strippedLeakageMode
-      ? audit.totalBellman.toFixed(2) + '（剥离未来字段后回落！）'
+    $('c14AuditOracle').textContent = compareOnline
+      ? audit.totalBellman.toFixed(2) + '（在线 Bellman）'
       : audit.totalOracle.toFixed(2) + ' (+' + (audit.oracleGainVsBellman * 100).toFixed(1) + '% vs Bellman)';
 
     hypHost.replaceChildren();
@@ -500,6 +521,9 @@
       hypHost.append(btn);
     });
 
+    $('c14AuditLabel').textContent = compareOnline ? '③ 改用在线策略' : '③ 神秘策略 X';
+    $('c14NextEvidence').disabled = !selectedHypothesis || revealedEvidenceCount >= DETECTIVE_CASE.evidenceSteps.length;
+    $('c14StripLeakage').disabled = revealedEvidenceCount < 2;
     if (!selectedHypothesis) {
       verdictEl.textContent = '先从上方 4 个假设中选出你的判断：为什么神秘策略 X 能在离线回放中暴涨 +35.7%？选后将逐层解锁 6 天轨迹日志。';
       verdictEl.dataset.state = 'pending';
@@ -520,26 +544,31 @@
 
     const nextBtn = $('c14NextEvidence');
     if (nextBtn) {
-      nextBtn.disabled = revealedEvidenceCount >= DETECTIVE_CASE.evidenceSteps.length;
       nextBtn.textContent = revealedEvidenceCount >= DETECTIVE_CASE.evidenceSteps.length
         ? '全部 3 层证据已展开'
         : '展开下一层证据（' + revealedEvidenceCount + '/3）';
     }
 
-    // Show full 6-day audit table once evidence >= 2 or strippedLeakageMode is triggered
-    if (revealedEvidenceCount >= 2 || strippedLeakageMode) {
-      tableHost.innerHTML = '<div class="table-scroll"><table><thead><tr><th>轨迹</th><th>早 r1</th><th>中是否到达</th><th>晚是否到达</th><th>固定阈值 (≥0.25)</th><th>合法在线 Bellman</th><th>' + (strippedLeakageMode ? '策略 X（剥离未来字段后）' : '神秘策略 X（事后先知）') + '</th><th>审计标记</th></tr></thead><tbody>' +
+    // Show full 6-day audit table once evidence >= 2 or compareOnline is triggered
+    if (revealedEvidenceCount >= 2 || compareOnline) {
+      tableHost.innerHTML = '<div class="table-scroll"><table><thead><tr><th>轨迹</th><th>早 r1</th><th>中是否到达</th><th>晚是否到达</th><th>固定阈值 (≥0.25)</th><th>合法在线 Bellman</th><th>' + (compareOnline ? '在线 Bellman 对照' : '神秘策略 X（事后先知）') + '</th><th>早晨是否读未来字段</th><th>与在线策略动作不同</th></tr></thead><tbody>' +
         audit.rows.map(r => {
-          const xSlot = strippedLeakageMode ? r.bellmanSlot : r.oracleSlot;
-          const xReward = strippedLeakageMode ? r.bellmanReward : r.oracleReward;
-          const flag = strippedLeakageMode
-            ? '仅看可见信息，回归合法策略'
-            : (r.hasLeakage ? r.leakReason : '与在线 Bellman 一致');
-          const rowCls = (!strippedLeakageMode && r.hasLeakage) ? ' class="c14-leak-row"' : '';
-          return '<tr' + rowCls + '><td><strong>' + esc(r.id) + '</strong></td><td>' + r.r1.toFixed(2) + '</td><td>' + (r.arrive2 ? '到 (0.50)' : '未到') + '</td><td>' + (r.arrive3 ? '到 (0.80)' : '未到') + '</td><td>' + esc(r.fixedSlot) + ' · ' + r.fixedReward.toFixed(2) + '</td><td>' + esc(r.bellmanSlot) + ' · <strong>' + r.bellmanReward.toFixed(2) + '</strong></td><td>' + esc(xSlot) + ' · <strong>' + xReward.toFixed(2) + '</strong></td><td>' + esc(flag) + '</td></tr>';
+          const xSlot = compareOnline ? r.bellmanSlot : r.oracleSlot;
+          const xReward = compareOnline ? r.bellmanReward : r.oracleReward;
+          const flag = compareOnline ? '否' : r.leakReason;
+          const changed = !compareOnline && r.actionChanged;
+          const rowCls = changed ? ' class="c14-leak-row"' : '';
+          return '<tr' + rowCls + '><td><strong>' + esc(r.id) + '</strong></td><td>' + r.r1.toFixed(2) + '</td><td>' + (r.arrive2 ? '到 (0.50)' : '未到') + '</td><td>' + (r.arrive3 ? '到 (0.80)' : '未到') + '</td><td>' + esc(r.fixedSlot) + ' · ' + r.fixedReward.toFixed(2) + '</td><td>' + esc(r.bellmanSlot) + ' · <strong>' + r.bellmanReward.toFixed(2) + '</strong></td><td>' + esc(xSlot) + ' · <strong>' + xReward.toFixed(2) + '</strong></td><td>' + esc(flag) + '</td><td>' + (changed ? '是' : '否') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
+      const first = SIX_DAY_TRAJECTORIES[0];
+      const alternate = chooseWithFuture({ ...first, arrive3: false });
+      tableHost.innerHTML += `<p>策略 X 六天都读了未来，动作不同的有 ${audit.changedDayIds.join('、')}。只改 D1 晚间是否到达，保持早晨 0.30、中午未到和预测概率 0.50。</p>
+        <div class="table-scroll"><table><thead><tr><th>D1 晚间</th><th>在线早晨决定</th><th>X 早晨决定</th></tr></thead>
+        <tbody>${[chooseWithFuture(first), alternate].map((pick, i) =>
+          `<tr><td>${i ? '假设未到' : '原记录到达'}</td><td>${first.r1 > audit.threshT1 ? '发' : '等'}（等待值 ${audit.threshT1.toFixed(2)}）</td><td>${pick.t === 1 ? '发' : '等'}（选${pick.slot}）</td></tr>`
+        ).join('')}</tbody></table></div>`;
     } else {
-      tableHost.innerHTML = '<p class="small muted">点击“展开下一层证据”翻开 6 天逐日轨迹日志，亲自定位哪 3 天出现了因果矛盾！</p>';
+      tableHost.innerHTML = '<p class="small muted">点击“展开下一层证据”翻开 6 天逐日轨迹日志，分别数一数读取未来和动作不同的天数。</p>';
     }
   }
 
@@ -579,15 +608,7 @@
     }
 
     const rootDec = dp.rootDecision;
-    let stageNote = '';
-    if (stage.id === 't3') {
-      stageNote = '先算末时段 t=3（晚间）：没有后续机会，只要用户到达且有额度，最优动作是发深度精选 C2（' + dp.rewards[3].C2.toFixed(2) + '）。按到达率 p=' + pFuture.toFixed(2) + ' 取期望得 V(3, 1, 无冷却) = ' + dp.V[3][1][0].toFixed(3) + '；若中午刚发过进入冷却，则扣 κ=' + kappa.toFixed(2) + ' 得 V(3, 1, 冷却) = ' + dp.V[3][1][1].toFixed(3) + '。';
-    } else if (stage.id === 't2') {
-      stageNote = '再倒推 t=2（中午）：把已知的 V(3, ·) 代入比较“中午发 C1 (0.50)”与“继续等晚间 (' + dp.V[3][1][0].toFixed(3) + ')”。得到无冷却期望 V(2, ' + budget + ', 0) = ' + dp.V[2][budget][0].toFixed(3) + '。' +
-        (budget === 2 ? ('在双额度下，若早晨刚发过进入冷却，连发净值 ' + dp.policy[2][1][1].qC1.toFixed(2) + ' vs 等待 ' + dp.policy[2][1][1].qWait.toFixed(2) + (dp.cooldownFlippedNoon ? ' → 冷却惩罚把中午翻转成“等待”，自动拉开触达间隔！' : ' → 冷却惩罚较轻，仍选择中午发。')) : '');
-    } else {
-      stageNote = '最后回到当前时刻 t=1（早晨，b=' + budget + '）：比较“不发等待 = ' + rootDec.qWait.toFixed(3) + '”、“发 C1 = ' + rootDec.qC1.toFixed(3) + '”、“发 C2 = ' + rootDec.qC2.toFixed(3) + '” → 最优联合决策是【' + shortAction(rootDec.action) + '】，全天期望总收益 ' + dp.rootExpectedValue.toFixed(3) + '。';
-    }
+    const stageNote = explainStage(dp, stage.targetT);
 
     $('c14StageTitle').textContent = stage.label;
     $('c14StageNote').textContent = stageNote;
@@ -596,12 +617,14 @@
     $('c14StatWaitQ').textContent = rootDec.qWait.toFixed(3) + ' vs 立刻发 ' + Math.max(rootDec.qC1, rootDec.qC2).toFixed(3);
     $('c14StatCoolEffect').textContent = budget === 1
       ? '单额度无连发（切 B=2 查看）'
-      : (dp.cooldownFlippedNoon ? '已触发：中午停发，改留晚间' : '未翻转：冷却惩罚较轻');
+      : (dp.cooldownFlippedNoon ? '已触发：' : '未翻转：') +
+        shortAction(dp.policy[2][1][0].action) + ' → ' + shortAction(dp.policy[2][1][1].action);
 
     $('c14LiveSvg').innerHTML = renderBellmanSvg(dp, activeStageIdx);
 
     // Render full Bellman DP Value Table V(t, b, cool)
     const tableRows = [
+      { t: 3, slot: 't=3 晚间', b: 2, cool: 0, show: activeStageIdx >= 0 },
       { t: 3, slot: 't=3 晚间', b: 1, cool: 0, show: activeStageIdx >= 0 },
       { t: 3, slot: 't=3 晚间', b: 1, cool: 1, show: activeStageIdx >= 0 },
       { t: 2, slot: 't=2 中午', b: 1, cool: 0, show: activeStageIdx >= 1 },
@@ -610,8 +633,8 @@
       { t: 1, slot: 't=1 早晨（当前）', b: budget, cool: 0, show: activeStageIdx >= 2 }
     ];
 
-    $('c14DpTable').innerHTML = '<div class="table-scroll"><table><thead><tr><th>时段 t</th><th>剩余额度 b</th><th>冷却状态</th><th>Q(不发)</th><th>Q(发 C1)</th><th>Q(发 C2)</th><th>到达最优动作</th><th>期望价值 V(t,b,cool)</th></tr></thead><tbody>' +
-      tableRows.map(r => {
+    $('c14DpTable').innerHTML = '<div class="table-scroll"><table><thead><tr><th>时段 t</th><th>剩余额度 b</th><th>冷却状态</th><th>Q(不发)</th><th>Q(发 C1)</th><th>Q(发 C2)</th><th>到达后最优动作</th><th>到达前 V（早晨已到）</th></tr></thead><tbody>' +
+      tableRows.filter(r => r.b <= budget && (!r.cool || budget === 2)).map(r => {
         const pol = dp.policy[r.t][r.b][r.cool];
         const isCurrentStage = r.t === stage.targetT;
         const isRoot = r.t === 1;
@@ -620,8 +643,26 @@
           return '<tr><td>' + esc(r.slot) + '</td><td>' + r.b + '</td><td>' + (r.cool ? '冷却中 (-κ)' : '无冷却') + '</td><td colspan="5" class="muted">等待倒推至本时段...</td></tr>';
         }
         const valShown = r.t === 1 ? dp.Varr[1][r.b][0] : dp.V[r.t][r.b][r.cool];
-        return '<tr' + cls + '><td><strong>' + esc(r.slot) + '</strong></td><td>' + r.b + '</td><td>' + (r.cool ? '冷却中' : '无冷却') + '</td><td>' + pol.qWait.toFixed(3) + '</td><td>' + pol.qC1.toFixed(3) + '</td><td>' + pol.qC2.toFixed(3) + '</td><td><strong>' + esc(shortAction(pol.action)) + '</strong></td><td><strong>' + valShown.toFixed(3) + '</strong></td></tr>';
+        const label = `${r.slot}，剩 ${r.b} 次，${r.cool ? '冷却中' : '无冷却'}`;
+        const button = `<button type="button" class="btn" data-period="${r.t}" data-budget="${r.b}" data-cool="${r.cool}" aria-label="查看${label}" aria-pressed="false">${esc(r.slot)}</button>`;
+        return '<tr' + cls + '><td>' + button + '</td><td>' + r.b + '</td><td>' + (r.cool ? '冷却中' : '无冷却') + '</td><td>' + pol.qWait.toFixed(4) + '</td><td>' + pol.qC1.toFixed(4) + '</td><td>' + pol.qC2.toFixed(4) + '</td><td><strong>' + (isRoot ? '已到 ' : '若到 ') + esc(shortAction(pol.action)) + '</strong></td><td><strong>' + valShown.toFixed(3) + '</strong></td></tr>';
       }).join('') + '</tbody></table></div>';
+
+    const table = $('c14DpTable');
+    for (const button of table.querySelectorAll?.('button[data-period]') || []) {
+      button.addEventListener('click', () => {
+        for (const row of table.querySelectorAll('tbody tr')) {
+          row.classList.remove('c14-active-row', 'c14-top-row');
+          row.querySelector('button')?.setAttribute('aria-pressed', 'false');
+        }
+        button.closest('tr').classList.add('c14-active-row');
+        button.setAttribute('aria-pressed', 'true');
+        const { period, budget, cool } = button.dataset;
+        $('c14RowDetail').textContent = button.textContent + ' · ' +
+          explainStage(dp, Number(period), { b: Number(budget), cool: Number(cool) });
+      });
+    }
+    $('c14RowDetail').textContent = '点击表中已算出的时段，核对该行额度、冷却、到达后动作和到达前期望。';
 
     if (pulse) {
       const card = $('c14ReadoutCard');
@@ -637,8 +678,7 @@
     const el = $(id);
     if (!el) return;
     const onEdit = () => {
-      activeStageIdx = 2;
-      playCursor = 3;
+      if (player) player.stop();
       renderLab(false);
       if (player) player.sync();
     };
@@ -649,7 +689,7 @@
   const nextEvBtn = $('c14NextEvidence');
   if (nextEvBtn) {
     nextEvBtn.addEventListener('click', () => {
-      if (revealedEvidenceCount < DETECTIVE_CASE.evidenceSteps.length) {
+      if (selectedHypothesis && revealedEvidenceCount < DETECTIVE_CASE.evidenceSteps.length) {
         revealedEvidenceCount += 1;
         renderDetective();
       }
@@ -659,9 +699,9 @@
   const stripBtn = $('c14StripLeakage');
   if (stripBtn) {
     stripBtn.addEventListener('click', () => {
-      strippedLeakageMode = !strippedLeakageMode;
-      if (strippedLeakageMode && revealedEvidenceCount < 2) revealedEvidenceCount = 2;
-      stripBtn.textContent = strippedLeakageMode ? '恢复显示“神秘策略 X”原始泄漏回放' : '单变量重放：剥离未来到达字段重跑策略 X';
+      if (!selectedHypothesis || revealedEvidenceCount < 2) return;
+      compareOnline = !compareOnline;
+      stripBtn.textContent = compareOnline ? '恢复显示“神秘策略 X”原始泄漏回放' : '改用在线策略对照';
       renderDetective();
     });
   }

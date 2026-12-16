@@ -30,11 +30,14 @@
     const $=id=>document.getElementById(id),data=root.RLVREvidence;if(!$('rvUpdate')||!data)return;
     const cell=(row,value)=>{const td=document.createElement('td');td.textContent=value;row.appendChild(td);};
     function render(){const r=inspect(data,Number($('rvUpdate').value),$('rvPhase').value);
-      $('rvSummary').textContent=`第 ${r.batch.round} 轮，第 ${r.update.epoch} 遍；奖励 [${r.batch.rows.map(x=>x.reward).join(', ')}]。actor 均值 ${fmt(r.actor)}；k3 均值 ${fmt(r.k3)}；总 loss ${fmt(r.loss)}。${r.batch.zero_variance?'本组优势全0：奖励项无梯度；仍有参考惩罚和历史 Adam 动量。':'old 与奖励、优势在本轮两遍内冻结。'} 参数实际移动 L2=${fmt(r.update.parameter_delta_l2)}。`;
-      $('rvTokenRows').replaceChildren();r.rows.forEach((response,i)=>response.tokens.forEach((t,j)=>{const tr=document.createElement('tr');[`${i+1} / ${j+1}`,tokenLabel(response,t,j),`${response.reward} / ${fmt(response.advantage)}`,String(t.id),fmt(t.ratio),t.active?'平台项':'未启用',fmt(t.k3),fmt(t.loss)].forEach(v=>cell(tr,v));$('rvTokenRows').appendChild(tr);}));
+      $('rvSummary').textContent=`第 ${r.batch.round} 轮，第 ${r.update.epoch} 遍；奖励 [${r.batch.rows.map(x=>x.reward).join(', ')}]。actor 均值 ${fmt(r.actor)}；k3 均值 ${fmt(r.k3)}；总 loss ${fmt(r.loss)}。${r.batch.zero_variance?'本组优势全0：奖励项无梯度；仍有参考惩罚和历史 Adam 动量。':'old 与奖励、优势在本轮两遍内冻结。'} ${$('rvPhase').value==='before'?'更新前':'更新后'}读数 · 本次更新前后实际位移 L2=${fmt(r.update.parameter_delta_l2)}。`;
+      $('rvTokenRows').replaceChildren();r.rows.forEach((response,i)=>response.tokens.forEach((t,j)=>{const tr=document.createElement('tr');[`${i+1} / ${j+1}`,tokenLabel(response,t,j),`${response.reward} / ${fmt(response.advantage)}`,String(t.id),fmt(r.batch.rows[i].old_logps[j]),fmt(r.update['current_logps_'+$('rvPhase').value][i][j]),fmt(r.batch.rows[i].reference_logps[j]),fmt(t.ratio),t.active?'平台项':'未启用',fmt(t.k3),fmt(t.loss)].forEach(v=>cell(tr,v));$('rvTokenRows').appendChild(tr);}));
       $('rvRaw').textContent=JSON.stringify({batch:r.batch,update:r.update},null,2);
     }
-    function reward(){const r=judge($('rvCandidate').value);$('rvRewardResult').textContent=`宽松漏洞奖励 ${r.bad.toFixed(1)}；严格训练奖励 ${r.strict}；独立任务检查 ${r.oracle}。${r.strict?'仅说明这条答案符合本题要求。':'奖励里的字符命中或标签次数不等于正确作答。'}`;}
+    function reward(){const text=$('rvCandidate').value.trim(),r=judge(text);
+      const format=/^(?:0|[1-9][0-9]*)$/.test(text);
+      const correct=/^[0-9]+$/.test(text)&&BigInt(text)===5n;
+      $('rvRewardResult').textContent=`格式 ${format?"通过":"失败"} · 十进制数值 ${correct?"正确":"错误"} · 宽松漏洞奖励 ${r.bad.toFixed(1)}；严格训练奖励 ${r.strict}；独立任务检查 ${r.oracle}。${r.strict?'仅说明这条答案符合本题要求。':'奖励里的字符命中或标签次数不等于正确作答。'}`;}
     $('rvUpdate').addEventListener('change',render);$('rvPhase').addEventListener('change',render);$('rvRewardRun').addEventListener('click',reward);
     $('rvReset').addEventListener('click',()=>{$('rvUpdate').value='0';$('rvPhase').value='before';$('rvCandidate').value='<answer>15</answer><answer>15</answer>';document.querySelectorAll('[data-rv-details]').forEach(x=>x.open=false);render();reward();});render();reward();
   }

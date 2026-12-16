@@ -89,8 +89,23 @@ test('UI failure preset executes real fit with empty clusters and local scroll s
  const n=mount();n.sidFailure.fire('click');assert.equal(n.sidK.value,'3');n.sidRun.fire('click');function texts(e){return e.textContent+' '+e.children.map(texts).join(' ');}assert.match(texts(n.sidResults),/保留旧中心 1,2/);assert.match(texts(n.sidResults),/八项|A\/B\/C\/D\/E\/F\/G\/H/);const css=fs.readFileSync(path.join(__dirname,'../assets/semantic-id-quantization.css'),'utf8');assert.match(css,/overflow-x:auto/);assert.doesNotMatch(css,/overflow-x:hidden|width:100vw/);
 });
 test('geometry uses equal pixel lengths per coordinate unit and explicitly labels both axes',()=>{
- const n=mount();n.sidRun.fire('click');const svg=n.sidResults.querySelector('svg'),circles=svg.children.filter(e=>e.tag==='circle');assert.equal(circles.length,8);
+ const n=mount();n.sidRun.fire('click');
+ const svg=n.sidResults.querySelector('svg');
+ const markers=svg.children.filter(e=>e.tag==='circle');
+ const circles=markers.filter(e=>e.attributes.fill!=='none');
+ assert.equal(circles.length,8);
+ assert.equal(markers.length,9);
  const x=i=>Number(circles[i].attributes.cx),y=i=>Number(circles[i].attributes.cy);
+ const held=markers.find(e=>e.attributes.fill==='none').attributes;
+ const projection=svg.children.find(e=>e.tag==='line'&&e.attributes.stroke===held.stroke).attributes;
+ const unit=y(0)-y(1);
+ close(Number(held.cx),x(0));
+ close(Number(held.cy),y(0)-1.2*unit);
+ assert.equal(projection.x1,held.cx);
+ assert.equal(projection.y1,held.cy);
+ assert.ok(projection['stroke-dasharray']);
+ close(Number(projection.x2),x(0));
+ close(Number(projection.y2),y(0)-0.5*unit);
  assert.ok(Math.abs((x(4)-x(0))/8-Math.abs(y(1)-y(0)))<1e-10);
  assert.ok(svg.children.some(e=>/横轴 x₁ · 纵轴 x₂；两轴每单位等长/.test(e.textContent)));
 });

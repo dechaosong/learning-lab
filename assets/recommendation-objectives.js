@@ -51,15 +51,57 @@
   function read(){return {objective:$('roObjective').value,distribution:$('roDistribution').value,ratio:$('roRatio').value,seed:$('roSeed').value,learningRate:$('roRate').value,steps:$('roSteps').value,poolMode:$('roPool').value,scores:$('roScores').value};}
   function clear(){state=null;for(const id of ['roSamplePanel','roGradientPanel','roUpdatePanel','roComparisonPanel'])$(id).hidden=true;$('roStatus').textContent='输入已改变：旧轨迹失效，从公开初始分数重新开始。';$('roError').textContent='';$('roStep').disabled=false;$('roRun').disabled=false;}
   function safe(fn){try{fn();$('roError').textContent='';}catch(e){clear();$('roError').textContent=e.message;}}
+  function compareBatch(batch) {
+    const container = $('roBatch');
+    container.replaceChildren();
+    const ids = ['A', ...batch.negative];
+    const scores = ids.map(id => batch.before[IDS.indexOf(id)]);
+    const max = Math.max(...scores);
+    const normalizer = scores.reduce((sum,x) => sum + Math.exp(x-max),0);
+    for (const [kind,label] of Object.entries(NAMES)) {
+      const result = objective(batch.before,batch.negative,kind);
+      const card = el('div');
+      const strip = el('div');
+      strip.className = 'ro-strip';
+      ids.forEach(id => strip.append(el('span',kind==='bpr' && id!=='A' ? 'A>'+id : id)));
+      const unit = kind==='listwise'
+        ? '一张列表，减最大分后的指数和 '+fmt(normalizer)
+        : '均值分母 '+result.denominator+' 个'+result.unit;
+      card.append(el('strong',label),strip,el('p',unit),el('b','A 梯度 '+fmt(result.gradient[0])));
+      container.append(card);
+    }
+  }
   function render(){const cfg=state.config,p=state.pending,phase=state.phase;$('roStatus').textContent='已实际更新 '+state.updates+' / '+cfg.steps+' 次；阶段：'+({ready:'准备',sampled:'采样完成，尚未计算梯度',gradient:'梯度已算，尚未更新参数',applied:'已同时更新并评估；下一步重新采样',done:'到达预算，停止'}[phase])+'。随机状态 '+state.rng;const done=phase==='done';$('roStep').disabled=done;$('roRun').disabled=done;$('roSamplePanel').hidden=!p;$('roGradientPanel').hidden=!p?.calculation;$('roUpdatePanel').hidden=!state.history.length;
     if(p){const pool=trainingSnapshot().pool,total=pool.reduce((s,x)=>s+x.count,0);table('roDistributionTable',['未知物品','截止前点击数','本轮第一抽 q(j)'],pool.map(x=>[x.id,x.count,fmt(cfg.distribution==='uniform'?1/pool.length:x.count/total)]));table('roDrawTable',['抽取次序','随机数 u','剩余条件分布','选中物品 / 概率'],p.draws.map(d=>[d.index,fmt(d.u),d.remaining.map(x=>x.id+':'+fmt(x.probability)).join('；'),d.selected+' / '+fmt(d.probability)]));$('roSampleText').textContent='已知正例 A × 1；本轮未知采样项 '+p.negative.join('、')+'。无放回，1:'+p.negative.length+'；抽取后移除该物品，下一抽重新归一化。本轮参与分数 ['+p.before.map(fmt).join(', ')+']。';}
-    if(p?.calculation){const c=p.calculation;$('roLoss').textContent=NAMES[c.kind]+'：更新前 loss='+fmt(c.loss)+'；归约：'+c.denominator+' 个'+c.unit+'取均值。所有对数为自然对数。';if(c.kind==='bpr')table('roTerms',['正负对','差值 sA−sj','单对 softplus','对 A 的梯度贡献','对 j 的梯度贡献'],c.terms.map(t=>[t.unit,fmt(t.difference),fmt(t.value),fmt(t.positiveGradient),fmt(t.negativeGradient)]));else if(c.kind==='pointwise')table('roTerms',['采样行','训练标签','分数','单行 BCE','归约后梯度'],c.terms.map(t=>[t.unit,t.label,fmt(t.score),fmt(t.value),fmt(t.gradient)]));else table('roTerms',['列表项','目标质量','分数','列表内 softmax','梯度'],c.terms.map(t=>[t.unit,t.label,fmt(t.score),fmt(t.probability),fmt(t.gradient)]));table('roGradient',['参数','更新前分数','∂L/∂s','计划更新 −ηg'],IDS.map((id,i)=>[id,fmt(p.before[i]),fmt(c.gradient[i]),fmt(-cfg.learningRate*c.gradient[i])]));}
-    if(state.history.length){const last=state.history.at(-1);table('roParameters',['参数','初始','当前','本次实际变化'],IDS.map((id,i)=>[id,fmt(cfg.scores[i]),fmt(state.scores[i]),fmt(last.after[i]-last.before[i])]));table('roTrace',['更新次数','采样未知项','更新前 loss','更新后同批 loss','固定池顺序','Recall@2 / NDCG@2'],state.history.map(h=>[h.step,h.negative.join(','),fmt(h.beforeLoss),fmt(h.afterLoss),h.evaluation.ranked.join(' → '),fmt(h.evaluation.recall)+' / '+fmt(h.evaluation.ndcg)]));$('roEvaluation').textContent='固定评估候选 B、C、D、E，未来留出正例 C。初始排序 '+state.initialEvaluation.ranked.join(' → ')+'；当前 '+state.evaluation.ranked.join(' → ')+'。C 的位置 '+state.evaluation.position+'；Recall@2='+fmt(state.evaluation.recall)+'，NDCG@2='+fmt(state.evaluation.ndcg)+'。每轮更新前后 loss 使用同一采样批次；跨轮若采样项变化，loss 不是固定训练集曲线。';}
+    if(p?.calculation){compareBatch(p);const c=p.calculation;$('roLoss').textContent=NAMES[c.kind]+'：更新前 loss='+fmt(c.loss)+'；归约：'+c.denominator+' 个'+c.unit+'取均值。所有对数为自然对数。';if(c.kind==='bpr')table('roTerms',['正负对','差值 sA−sj','单对 softplus','对 A 的梯度贡献','对 j 的梯度贡献'],c.terms.map(t=>[t.unit,fmt(t.difference),fmt(t.value),fmt(t.positiveGradient),fmt(t.negativeGradient)]));else if(c.kind==='pointwise')table('roTerms',['采样行','训练标签','分数','单行 BCE','归约后梯度'],c.terms.map(t=>[t.unit,t.label,fmt(t.score),fmt(t.value),fmt(t.gradient)]));else table('roTerms',['列表项','目标质量','分数','列表内 softmax','梯度'],c.terms.map(t=>[t.unit,t.label,fmt(t.score),fmt(t.probability),fmt(t.gradient)]));table('roGradient',['参数','更新前分数','∂L/∂s','计划更新 −ηg'],IDS.map((id,i)=>[id,fmt(p.before[i]),fmt(c.gradient[i]),fmt(-cfg.learningRate*c.gradient[i])]));}
+    if(state.history.length){
+      const path = $('roCPath');
+      path.replaceChildren(el('strong','留出 C · 初始第 '+state.initialEvaluation.position+' 名'));
+      state.history.forEach(row => {
+        const sampled = row.negative.includes('C');
+        const cell = el('span', `第 ${row.step} 步 · ${sampled?'抽中 C':'未抽 C'} → ${fmt(row.after[2])} 分 · 第 ${row.evaluation.position} 名${row.evaluation.position>2?'（前二外）':''}`);
+        if(sampled) cell.className = 'ro-picked';
+        path.append(cell);
+      });
+      const last=state.history.at(-1);table('roParameters',['参数','初始','当前','本次实际变化'],IDS.map((id,i)=>[id,fmt(cfg.scores[i]),fmt(state.scores[i]),fmt(last.after[i]-last.before[i])]));table('roTrace',['更新次数','采样未知项','更新前 loss','更新后同批 loss','固定池顺序','Recall@2 / NDCG@2'],state.history.map(h=>[h.step,h.negative.join(','),fmt(h.beforeLoss),fmt(h.afterLoss),h.evaluation.ranked.join(' → '),fmt(h.evaluation.recall)+' / '+fmt(h.evaluation.ndcg)]));$('roEvaluation').textContent='固定评估候选 B、C、D、E，未来留出正例 C。初始排序 '+state.initialEvaluation.ranked.join(' → ')+'；当前 '+state.evaluation.ranked.join(' → ')+'。C 的位置 '+state.evaluation.position+'；Recall@2='+fmt(state.evaluation.recall)+'，NDCG@2='+fmt(state.evaluation.ndcg)+'。每轮更新前后 loss 使用同一采样批次；跨轮若采样项变化，loss 不是固定训练集曲线。';}
   }
   $('roStep').addEventListener('click',()=>safe(()=>{if(!state)state=create(read());state=advance(state);$('roComparisonPanel').hidden=true;render();}));
   $('roRun').addEventListener('click',()=>safe(()=>{if(!state)state=create(read());state=finish(state);$('roComparisonPanel').hidden=true;render();}));
   $('roCompare').addEventListener('click',()=>safe(()=>{const c=config(read()),runs=compare(c);table('roComparison',['目标','归约单位','实际更新数','最终五项分数','固定评估顺序','Recall@2 / NDCG@2'],runs.map(r=>[NAMES[r.config.objective],r.pending.calculation.unit,r.updates,r.scores.map(fmt).join(', '),r.evaluation.ranked.join(' → '),fmt(r.evaluation.recall)+' / '+fmt(r.evaluation.ndcg)]));$('roCompareNote').textContent='三条路线各自从输入初始分数、种子 '+c.seed+' 重新训练 '+c.steps+' 步，使用同样采样序列：'+runs[0].history.map(h=>h.negative.join('+')).join(' | ')+'。对照不改变上方当前轨迹；loss 的单位不同，不按数值大小评优。';$('roComparisonPanel').hidden=false;}));
   function reset(){for(const [id,v] of Object.entries({roObjective:'bpr',roDistribution:'uniform',roRatio:'1',roSeed:'7',roRate:'0.5',roSteps:'4',roPool:'normal',roScores:'0, 1, 0.5, 0, -0.5'}))$(id).value=v;clear();}
+  $('roEqual').addEventListener('click',()=>{
+    reset();
+    $('roScores').value='0, 0, 0, 0, 0';
+    $('roRatio').value='4';
+    $('roStatus').textContent='先猜 A 的梯度，再单步采样、计算。';
+  });
+  $('roReplay').addEventListener('click',()=>safe(()=>{
+    reset();
+    $('roSeed').value='11';
+    $('roRate').value='1';
+    state=finish(create(read()));
+    render();
+  }));
   $('roReset').addEventListener('click',reset);for(const id of ['roObjective','roDistribution','roPool'])$(id).addEventListener('change',clear);for(const id of ['roRatio','roSeed','roRate','roSteps','roScores'])$(id).addEventListener('input',clear);
   $('roSnapshot').textContent=JSON.stringify({version:VERSION,cutoff:CUTOFF,items:ITEMS,events:EVENTS,evaluation:EVALUATION},null,2);reset();
 })(typeof globalThis!=='undefined'?globalThis:window);

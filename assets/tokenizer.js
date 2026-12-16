@@ -254,6 +254,7 @@
     try {
       if (codePoints($('bpeCorpus').value).length > 600) throw new Error('教学语料最多 600 个码点；请手动缩短，系统不会静默截断。');
       model = buildModel($('bpeCorpus').value);
+      $('bpeBefore').replaceChildren();
       pendingCorpus = false;
       $('bpeManualIds').value = '';
       $('bpeManualOutput').textContent = '可载入编码结果，再尝试改一个 ID。';
@@ -266,6 +267,26 @@
     if (pendingCorpus || model.merges.length >= 40) { stop(); return; }
     const next = mergeStep(model, auto ? undefined : $('bpePairSelect').value);
     if (next === model) { stop(); return; }
+    const rule = next.merges.at(-1);
+    let available = 0;
+    const starts = model.tokens.map((id,i) => {
+      const match = id === rule.left && model.tokens[i+1] === rule.right;
+      const used = match && i >= available;
+      if (used) available = i + 2;
+      return {id,match,used};
+    });
+    const board = make('table',undefined,'matrix-table');
+    for (const [title,cell] of [
+      ['合并前', (s,i) => (i+1)+' · '+visible(model.vocab[s.id].text)],
+      ['相邻起点 × '+rule.count, s => s.match?'━━':''],
+      ['实际替换 × '+rule.replacements, s => s.used?'━━':'']
+    ]) {
+      const row=make('tr');
+      row.append(make('th',title));
+      starts.forEach((s,i)=>row.append(make('td',cell(s,i))));
+      board.append(row);
+    }
+    $('bpeBefore').replaceChildren(board);
     model = next;
     const last = model.merges[model.merges.length - 1];
     showFeedback('bpeStatus', '已合并「' + visible(model.vocab[last.id].text) + '」：相邻统计 ' + last.count + ' 次，实际替换 ' + last.replacements + ' 次。' + (last.canonical ? '符合本课标准 BPE 选择规则。' : '你选择了手动分支；结果仍可编码解码，但不属于本课最高频训练路径。'));

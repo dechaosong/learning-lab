@@ -5,6 +5,16 @@ const rows=[{id:'A',price:12,available:true},{id:'B',price:18,available:true},{i
 function oracle(data){return !!data&&data.catalog_version==='synthetic-catalog-v1'&&Array.isArray(data.items)&&data.items.length===3&&['A','B','C'].every((id,i)=>data.items.some(r=>r.id===id&&r.price===[12,18,20][i]&&r.available===true));}
 class McpDemo{
  constructor(scenario='normal'){this.scenario=scenario;this.phase=0;this.serverPhase='new';this.status='pending';this.messages=[];this.nextId=1;this.calls=0;this.result=null;this.reason=null;}
+ evidence(){
+  const index=this.messages.findIndex(row=>row.message.method==='tools/call');
+  const reply=index>=0?this.messages[index+1]?.message:null;
+  const matched=!!reply&&reply.id===this.messages[index].message.id;
+  return {
+   reply:reply||null,matched,
+   error:matched&&reply.result?.isError?reply.result.content[0].text:this.status==='failed'?this.reason:null,
+   data:matched&&this.status==='succeeded'?this.result.structuredContent:null
+  };
+ }
  handle(m){
   const error=(code,message,id=null)=>({jsonrpc:'2.0',id,error:{code,message}});
   if(!m||typeof m!=='object'||Array.isArray(m)||m.jsonrpc!=='2.0'||typeof m.method!=='string')return error(-32600,'invalid_request',null);
@@ -51,9 +61,9 @@ class Handoff{
    if(this.scenario==='wrong-context'){const followup={messageId:'message-2',taskId:this.child.id,contextId:'other-context',role:'ROLE_USER',parts:[{text:'Continue'}]};this.log('followup_message',followup);validateReference(this.child,followup);}
    if(this.scenario==='cancel'){this.log('cancel_requested',{id:this.child.id});cancel(this.child);this.log('task_update',this.child);this.parent.status.state='TASK_STATE_CANCELED';this.status='canceled';this.reason='cancellation_observed';}
    else if(this.scenario==='failure'){this.child.status.state='TASK_STATE_FAILED';this.log('task_update',this.child);this.parent.status.state='TASK_STATE_FAILED';this.status='failed';this.reason='child_failed_no_artifact';}
-   else {this.child.status.state='TASK_STATE_COMPLETED';this.child.artifacts=[{artifactId:'artifact-1',parts:[{data:{catalog_version:'synthetic-catalog-v1',items:this.scenario==='bad-artifact'?['A','B','D']:['A','B','C']}}]}];this.log('task_update',this.child);}
+   else {this.child.status.state='TASK_STATE_COMPLETED';this.child.artifacts=[{artifactId:'artifact-1',parts:[{data:{catalog_version:'synthetic-catalog-v1',items:['bad-artifact','cancel-bad-artifact'].includes(this.scenario)?['A','B','D']:['A','B','C']}}]}];this.log('task_update',this.child);}
   }else{
-   if(this.scenario==='cancel-race'){this.log('cancel_requested',{id:this.child.id});try{cancel(this.child);}catch(e){this.log('cancel_error',{name:e.message});}}
+   if(['cancel-race','cancel-bad-artifact'].includes(this.scenario)){this.log('cancel_requested',{id:this.child.id});try{cancel(this.child);}catch(e){this.log('cancel_error',{name:e.message});}}
    const ok=checkArtifact(this.child);this.parent.status.state=ok?'TASK_STATE_COMPLETED':'TASK_STATE_FAILED';this.status=ok?'succeeded':'failed';this.reason=ok?'artifact_independently_verified':'artifact_rejected';this.log('parent_verification',{passed:ok,reason:this.reason});
   }
   this.phase++;

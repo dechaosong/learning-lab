@@ -145,6 +145,17 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(state['attempts'], 0)
         self.assertEqual(state['reason'], 'tool_not_allowed')
         self.assertEqual(self.effects(db), [])
+    def test_integer_spelling_and_one_attempt_boundary(self):
+        for token in ('20.0', '2e1', '"20"'):
+            action = parse_json('{"tool":"query","arguments":{"max_price":' + token + '}}')
+            with self.assertRaisesRegex(ContractError, 'query_scope'):
+                validate(action, TASK)
+        _, url, _ = self.start()
+        state = self.cli(url, extra=['--budget', '1'], code=2)
+        self.assertEqual(state['reason'], 'budget_exhausted')
+        self.assertEqual(state['attempts'], 1)
+        self.assertEqual(len(state['responses']), 1)
+
     def test_budget_and_bad_observation_never_claim_success(self):
         _, url, _ = self.start()
         state = self.cli(url, extra=['--budget', '0'], code=2)

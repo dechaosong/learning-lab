@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 
-def check_environment(seed=17):
+def check_environment(seed=17, initial_weight=0):
     import numpy as np
     import torch
 
@@ -24,10 +24,11 @@ def check_environment(seed=17):
     # generalization or model quality. Float64 keeps the reference transparent.
     x = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
     target = 2 * x
-    weight = torch.tensor(0.0, dtype=torch.float64, requires_grad=True)
+    weight = torch.tensor(initial_weight, dtype=torch.float64, requires_grad=True)
+    initial_weight = weight.item()
     loss = ((weight * x - target) ** 2).mean() / 2
     loss.backward()
-    expected_gradient = -28.0 / 3.0
+    expected_gradient = (initial_weight - 2) * 14 / 3
     actual_gradient = weight.grad.item()
     if abs(actual_gradient - expected_gradient) > 1e-12:
         raise RuntimeError('Autograd gradient disagrees with the analytic reference')
@@ -47,7 +48,7 @@ def check_environment(seed=17):
             'mps_available': bool(hasattr(torch.backends, 'mps') and torch.backends.mps.is_available()),
         },
         'calculation': {
-            'input_shape': list(x.shape), 'initial_weight': 0.0,
+            'input_shape': list(x.shape), 'initial_weight': initial_weight,
             'loss_before': loss.item(), 'gradient': actual_gradient,
             'analytic_gradient': expected_gradient, 'learning_rate': 0.1,
             'weight_after': weight.item(), 'loss_after': updated_loss,
@@ -70,12 +71,14 @@ def save_report(report, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seed', type=int, default=17)
+    parser.add_argument('--initial-weight', type=int, choices=(0, 1), default=0,
+                        help='Use 0 for the worked example or 1 for the independent exercise')
     parser.add_argument('--output', type=Path, help='Optional JSON report; no file is written by default')
     args = parser.parse_args()
     if not 0 <= args.seed < 2**32:
         parser.error('--seed must be in [0, 2**32)')
     try:
-        report = check_environment(args.seed)
+        report = check_environment(args.seed, args.initial_weight)
     except ImportError as error:
         print('Missing teaching dependency: ' + str(error), file=sys.stderr)
         print('Install requirements-labs.txt inside the project .venv first.', file=sys.stderr)

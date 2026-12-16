@@ -234,12 +234,12 @@
           <article class="card">
             <h3>模式 3 · 辛普森悖论与人群构成偏移</h3>
             <p>新排序上线时顺手放宽了低活跃用户的触达阈值。随机分组用户数完全平衡（各 <code>50,000</code> 人，SRM 通过），但实验组低活触达量从 <code>2,000</code> 扩大到 <code>12,000</code>。拆分两类人群：<strong>高活跃组 20.0% → 22.0%（涨），低活跃组 5.0% → 6.0%（也涨）</strong>！</p>
-            <p>然而看单次触达加权总转化率：对照组为 <code>(1,600+100)/10,000 = 17.0%</code>，实验组因低活占比从 20% 暴增到 60%，总转化率反而变成 <code>(1,760+720)/20,000 = 12.4%</code>（<strong>−4.6pp</strong>）！若按同构成重放，模型真实转化率达 <code>18.8%</code>（<code>+1.8pp</code>），且按全量 50,000 名随机用户算的 ITT 转化率也从 <code>3.40%</code> 涨到了 <code>4.96%</code>。</p>
+            <p>然而看单次触达加权总转化率：对照组为 <code>(1,600+100)/10,000 = 17.0%</code>，实验组因低活占比从 20% 暴增到 60%，总转化率反而变成 <code>(1,760+720)/20,000 = 12.4%</code>（<strong>−4.6pp</strong>）！按对照的触达构成重算，0.8 × 22% + 0.2 × 6% = 18.8%。只调整了两组权重，各组内触达的人也可能变了。按每组 50,000 位分流用户算，平均转化次数从 1,700/50,000 = 0.0340 变为 2,480/50,000 = 0.0496。求转化用户率还要对转化者按人去重。</p>
           </article>
 
           <article class="card">
             <h3>模式 4 · 超时降级与错剔分母的 ITT 陷阱</h3>
-            <p>对照组 <code>100,000</code> 请求整体 CTR 为 <code>10.20%</code>（70% 快路径 <code>12.0%</code> + 30% 慢路径 <code>6.0%</code>）。实验组新模型本身让两类请求均提升 <code>+0.60pp</code>，但 <code>30%</code> 慢路径请求撞上 40 ms 超时熔断，回退到无个性化热门兜底列表（CTR 仅 <code>2.00%</code>）。</p>
+            <p>对照组 <code>100,000</code> 请求整体 CTR 为 <code>10.20%</code>（70% 快路径 <code>12.0%</code> + 30% 慢路径 <code>6.0%</code>）。实验组快路径 CTR 为 12.60%，另有 <code>30%</code> 慢路径请求撞上 40 ms 超时熔断，回退到无个性化热门兜底列表（CTR 仅 <code>2.00%</code>）。</p>
             <p>保留<strong>原随机分组全分母 ITT（Intention-to-Treat，意向治疗口径）</strong>，实验组整体 CTR 为 <code>0.70×12.60% + 0.30×2.00% = 9.42%</code>（<strong>−0.78pp</strong>）。若有人图省事<strong>“剔除超时请求，只算成功的 70,000 条”</strong>，实验组表面 CTR 会变成 <code>12.60%</code>，比对照组高出 <strong>+2.40pp 虚假大涨</strong>——因为它悄悄踢掉了原本转化就低的慢路径样本！</p>
           </article>
         </div>
@@ -288,23 +288,23 @@
                 <td>1,700 / 17.0%</td>
                 <td>10,000（8,000 + 2,000）</td>
                 <td>1,880 / <strong>18.8%</strong></td>
-                <td><strong>+1.8pp（剥离扩量后的模型收益）</strong></td>
+                <td><strong>+1.8pp（按相同构成计算的差）</strong></td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <div class="formula">
-          全分母 ITT 归因恒等式（模式 4）：<br>
-          观测 ITT 变化 (−0.78pp) = 模型本身净收益 (+0.60pp) + 超时降级损耗 (30% × (2.00% − 6.60%) = −1.38pp)<br>
-          错剔超时请求的虚假高估 = 表面收益 (+2.40pp) − 真实 ITT 收益 (−0.78pp) = +3.18pp（其中 +1.80pp 来自踢掉低转化慢路径的选择偏差）
-          <small>黄金规则：对外汇报与上线决策永远只能用完整随机分组的 ITT 全分母；想在内部拆出“模型值不值得继续优化耗时”，必须用同请求重放（Same-Request Replay / 无超时影子流量）在完全同一批请求上对照新旧模型。</small>
+          模式 4 每组十万请求。对照有 10,200 次点击，实验有 9,420 次。剔除超时后得到的 12.60% 比实验全量高 3.18 个百分点。<br>
+          假设快慢占比及快路径表现固定，慢请求及时展示新列表时点击率为 6.60%。那么无超时估计为 70% × 12.60% + 30% × 6.60% = 10.80%。<br>
+          观测差 −0.78pp = 假设无超时的差 +0.60pp 加上降级影响 30% × (2.00% − 6.60%) = −1.38pp。
+          <small>同请求重放能重算列表和排序。慢请求当时看到的是兜底列表，新列表会带来多少点击仍未知。修复后需重新随机分组验证。</small>
         </div>
       </section>
 
       <section class="article-section" id="detective-lab">
         <h2>04 · 交互实验台：线上事故侦探台（4 起完整案件）</h2>
-        <p>下面内置了四起脱敏合成的线上实验事故（与第 03 节的四个模式精确一一对应）。推荐按真实侦探节奏来玩：① 先看红灯症状卡并选出你的<strong>首要怀疑方向</strong>；② 依次点击四个调查工具按钮解锁监控数据表与动态诊断图；③ 锁定真因后，点击<strong>单变量修复重放</strong>或拖动故障强度滑块，亲眼看指标如何翻转恢复。也可以直接点<strong>▶ 自动播放演示</strong>观看完整的五步排障 SOP。</p>
+        <p>下面内置了四起脱敏合成的线上实验事故（与第 03 节的四个模式精确一一对应）。推荐按真实侦探节奏来玩：① 先看红灯症状卡并选出你的<strong>首要怀疑方向</strong>；② 依次点击四个调查工具按钮解锁监控数据表与动态诊断图；③ 锁定真因后，点击<strong>单变量修复重放</strong>或拖动故障强度滑块，比较公式设定的结果。也可以直接点<strong>▶ 自动播放演示</strong>观看完整的五步排障 SOP。</p>
 
         <div class="lab" id="oedDetectiveLab">
           <div class="lab-head">
@@ -355,6 +355,14 @@
           </div>
 
           <div class="oed-fix-panel">
+            <div id="oedSlowPanel" hidden>
+              <p>原记录中 70% 为快请求，点击率 12.60%。其余 30% 全部超时，兜底点击率 2.00%。下方模拟优先让慢请求超时，超过 30% 时快请求也会超时。</p>
+              <label for="oedSlowCtr">假设慢请求成功展示新列表时的点击率 <output id="oedSlowVal" for="oedSlowCtr"></output></label>
+              <input id="oedSlowCtr" type="range" min="0" max="12" step="0.1" value="6.6" style="width:100%">
+              <div class="toolbar"><button class="btn" id="oedTie" type="button">试试与对照打平</button>
+              <button class="btn" id="oedDefaultSlow" type="button">恢复假设 6.60%</button></div>
+              <p id="oedEstimate" aria-live="polite"></p>
+            </div>
             <div class="oed-fix-controls">
               <label for="oedFaultSlider">
                 <span class="oed-range-head">
@@ -368,7 +376,7 @@
             <div class="oed-fix-compare">
               <div class="oed-kpi"><small>原始事故观测值</small><strong id="oedFixBefore">4.75% (−0.25pp)</strong></div>
               <div class="oed-kpi"><small>当前滑块实时模拟</small><strong id="oedFixCurrent">4.75% (−0.25pp)</strong></div>
-              <div class="oed-kpi"><small>单变量修复重放目标</small><strong id="oedFixAfter">5.40% (+0.40pp)</strong></div>
+              <div class="oed-kpi"><small>修复或标准化后估计</small><strong id="oedFixAfter">5.40% (+0.40pp)</strong></div>
             </div>
             <p class="small muted" id="oedFixSummary" style="margin:0"></p>
           </div>
@@ -385,7 +393,7 @@
           </div>
           <div class="oed-step-box">
             <h4>结案必须交付的证据</h4>
-            <p>① 故障首次出现的精确时间窗与受影响切片；② 同请求无超时重放或同构成重放的<strong>单变量归因账本</strong>；③ 修复单一根因后重新开启的新独立 A/B 实验全分母 ITT 验收结果。</p>
+            <p>① 故障首次出现的精确时间窗与受影响切片；② 同请求重排结果、未观测点击的假设和分群权重；③ 修复单一根因后重新开启的新独立 A/B 实验全分母 ITT 验收结果。</p>
           </div>
         </div>
       </section>
@@ -421,7 +429,7 @@
           <details><summary>提示 / 推导</summary><p>入库正例 = 1,000 × (1 − 0.60) = 400；观测正例率 = 400 / 20,000 = 0.02 = 2.0%。</p></details>
         </form>
 
-        <form class="quiz numeric-exercise" id="oed-q4" data-answer="14.4" data-tolerance="0.05" data-explanation="每组期望 E = 50,000，偏差均为 600；χ² = 600²/50,000 + 600²/50,000 = 7.2 + 7.2 = 14.4（对应双侧 p ≈ 1.48×10⁻⁴ &lt; 0.001，触发 SRM 红灯拦截）。">
+        <form class="quiz numeric-exercise" id="oed-q4" data-answer="14.4" data-tolerance="0.05" data-explanation="每组期望 E = 50,000，偏差均为 600；χ² = 600²/50,000 + 600²/50,000 = 7.2 + 7.2 = 14.4（对应卡方近似 p ≈ 1.48×10⁻⁴ &lt; 0.001，触发 SRM 红灯拦截）。">
           <h3>4 · SRM 分流卡方统计量手算</h3>
           <label for="oed-a4">一次 50% / 50% 对半分流实验共回收 100,000 名用户（每组期望 50,000 人），实测对照组 50,600 人、实验组 49,400 人。请计算两桶 SRM 卡方统计量 χ²（保留一位小数）。</label>
           <input id="oed-a4" type="text" inputmode="decimal" placeholder="例如 14.4">
@@ -441,15 +449,15 @@
           <details><summary>提示 / 解析</summary><p>选 b。训练—推理一致性（Zinkevich Rules of ML #29–#32）的核心做法，是在线上推理发生的那一刻同步记录真实特征值并直接喂给训练，绝不用离线回溯终态表替代。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="oed-q6" data-answer="c" data-explanation="对外上线决策必须坚守完整随机化全分母 ITT 口径；内部想拆分“模型本身是否有效”与“超时降级拖累了多少”，应使用同请求重放（无超时影子评测）后再优化耗时重跑 A/B。">
+        <form class="quiz choice-exercise" id="oed-q6" data-answer="c" data-explanation="全量请求 CTR 差为 −0.78 个百分点。假定慢请求成功时 CTR 为 6.60%，估算降级损失为 1.38 个百分点。修复后重新随机实验验证净收益。">
           <h3>6 · 排障与归因：如何正确拆分模型收益与超时降级损耗？</h3>
-          <p>线上实验随机用户分流通过 SRM 检验，但总 CTR 下跌 −0.78pp，排查发现实验组 30% 请求因延迟超时回退到了热门列表。下一步最科学的归因与决策流程是？</p>
+          <p>本例按请求随机分流，样本比例检验通过，但总 CTR 下跌 −0.78pp，排查发现实验组 30% 请求因延迟超时回退到了热门列表。下一步最科学的归因与决策流程是？</p>
           <label><input type="radio" name="oed-a6" value="a">在报表里过滤掉超时的 30% 请求，直接拿剩下 70% 成功请求和对照组全量比，看到正收益就全量发布。</label>
           <label><input type="radio" name="oed-a6" value="b">只要总盘下跌就说明新模型结构完全无效，立刻废弃模型不做进一步拆解。</label>
-          <label><input type="radio" name="oed-a6" value="c">决策与汇报严格保留全分母 ITT 口径，同时用同请求重放拆分“模型净收益”与“超时降级损耗”，确认模型有效后先优化推理耗时消除超时再重跑 A/B。</label>
+          <label><input type="radio" name="oed-a6" value="c">保留全量请求的 −0.78pp。用同请求重放检查排序，对未曝光列表的点击率做假设，修复超时后重跑随机实验。</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 解析</summary><p>选 c。过滤超时请求会破坏随机化引入严重选择偏差；直接放弃模型则会埋没架构本身的正向增益。ITT 管决策，同请求重放管归因，两者各司其职。</p></details>
+          <details><summary>提示 / 解析</summary><p>选 c。慢请求成功时若有 6.60% 的点击率，降级损失估计为 1.38 个百分点。若只有 4.60%，无超时的整体点击率就与对照打平。</p></details>
         </form>
       </section>
 
@@ -468,8 +476,8 @@
       <footer>学习实验室 · C.15 · 在线流式训练与线上实验故障侦探 · 离线可复算教学模拟</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
-  <script src="assets/lesson.js?v=2495e4a12492"></script>
-  <script src="assets/online-experiment-diagnostics.js"></script>
+  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/lesson.js?v=79bae6222f65"></script>
+  <script src="assets/online-experiment-diagnostics.js?v=f166cd791b96"></script>
 </body>
 </html>

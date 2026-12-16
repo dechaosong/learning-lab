@@ -187,6 +187,10 @@ test('120-step ceiling stops further UI updates and permits saving',()=>{
   assert(h.get('pretrainNext').disabled);assert(h.get('pretrainRun').disabled);assert(h.get('pretrainPause').disabled);
   assert.equal(h.click('pretrainNext'),false);assert.equal(h.click('pretrainRun'),false);
   assert.equal(h.save().step,120);assert.equal(h.calls.commit,1);
+  h.click('pretrainCompare');
+  assert.match(h.get('pretrainRestoreComparison').textContent,/120 步.*119 步/);
+  assert.equal(h.get('pretrainRestoreComparison').hidden,false);
+  assert.equal(h.calls.commit,1);
 });
 
 test('generation is read-only and any subsequent update invalidates its displayed result',()=>{

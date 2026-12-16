@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>读者接下来会选哪本书？ · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/workshops.css?v=8bba64ea212f">
+</head>
+<body>
+<a class="skip-link" href="#main-content">跳到实验</a>
+<main id="main-content" class="workshop">
+  <nav class="topbar"><a href="index.html#start">← 学习实验室</a><a href="papers.html">从问题读论文 →</a></nav>
+  <header class="lesson-hero">
+    <h1>读者接下来会选哪本书？</h1>
+    <p class="lede">小林刚看完三本书，书店准备推荐两本。从一次曝光开始，试试同一条记录能回答哪些问题。</p>
+    <div class="shelf" aria-label="三本历史和两本候选">
+      <span><b>A</b>星空入门</span><span><b>B</b>山城故事</span><span><b>C</b>科学小说</span>
+      <span><b>D</b>自然观察</span><span><b>E</b>旅途随笔</span>
+    </div>
+    <p class="small">A → B → C 是历史，D、E 是候选。沿用 C.09 的五本书和向量。以下是独立的合成练习，调一个实验只改变本节。</p>
+    <nav class="jump-list" aria-label="六个实验">
+      <a href="#sample">曝光和采样</a><a href="#update">查表和更新</a><a href="#increment">发送时机</a>
+      <a href="#catalog">新旧目录</a><a href="#answer">回答和执行</a><a href="#compare">比较方案</a>
+    </nav>
+  </header>
+
+  <section class="article-section" id="sample">
+    <h2>样本里一半都点了，线上也是一半吗？</h2>
+    <p>10:00 屏幕上同时出现 D 和 E，10:03 小林点了 E，10:05 收齐前五分钟的日志。每行代表一本书的一次展示。试着把观察时间往回拨。</p>
+    <form class="lab">
+      <div class="toolbar">
+        <label>查日志的时间 <select name="clock"><option>10:02</option><option>10:04</option><option selected>10:05</option></select></label>
+        <button class="btn" type="reset">恢复默认</button>
+      </div>
+      <p id="eventState" role="status"></p>
+      <p>再看一批完整日志。100 次展示中有 10 次点击，保留所有点击。90 条未点击按与点击物品的相似程度分成 18 条难例和 72 条普通负例。按下列比例从各组等概率抽取固定条数。</p>
+      <label>未点击如何抽样
+        <select name="sampling">
+          <option value="ninth">两组都抽 1/9</option>
+          <option value="third">两组都抽 1/3</option>
+          <option value="hard">难例抽 1/2，普通负例抽 1/18</option>
+        </select>
+      </label>
+      <div class="reading" id="sampleResult" role="status"></div>
+    </form>
+    <details><summary>为什么要除以入样概率？</summary><p>9 条里只抽 1 条，它在总数里代表 9 条。难例若抽一半，每条就只代表 2 条。按组还原时，每组的抽样比例都得知道且大于零。若直接拿模型分数当概率，还要用独立、接近线上分布的样本检查校准。</p></details>
+    <p class="continue">继续学 <a href="data-experiments.html">A.02 切分数据</a> · <a href="logistic-regression.html">A.04 点击概率</a> · <a href="classification-metrics.html">A.06 校准</a> · <a href="recommendation-feedback.html">C.01 曝光</a> · <a href="recommendation-objectives.html">C.06 负采样</a></p>
+  </section>
+
+  <section class="article-section" id="update">
+    <h2>两个人都读过 C，该改哪一行？</h2>
+    <p>先把书号当作查表的下标。二维向量的两个数分别表示科普和故事成分。小林的均值是 [2/3, 2/3]，它与 D 的 [0.8, 0.2]、E 的 [0.2, 0.8] 做点积，结果都是 2/3。均值丢掉了先后顺序。</p>
+    <div class="sequence" aria-label="从整段已观测序列生成监督样本"><span>A → <b>B</b></span><span>A B → <b>C</b></span><span>A B C → <b>E</b></span></div>
+    <p>这是事后整理的三个训练目标，箭头左边才是各步输入。将书号换成词元也能这样配对。如果只训练助手回答，提示部分仍可作为输入，只给回答和约定的结束符计分。</p>
+    <form class="lab">
+      <div class="toolbar">
+        <label>第二位读者看过 <select name="second"><option value="C">C、B</option><option value="D">D、B</option></select></label>
+        <label><input type="checkbox" name="frozen"> 冻结书表</label>
+        <button class="btn" type="reset">恢复默认</button>
+      </div>
+      <p>两个读者都点了 E，目标各为 1。只更新历史书表和公共系数 w，E 用固定的目标向量。预测分数 = w × 历史均值 · E，初始 w = 1。损失是两条样本各自的半平方误差再取平均。</p>
+      <div id="lookup" class="calculation"></div>
+      <button class="btn primary" type="button" id="takeStep">按学习率 0.3 更新一次</button>
+      <div class="reading" id="stepResult" role="status"></div>
+    </form>
+    <details><summary>手算第一条样本对 C 的贡献</summary><p>初始残差是 2/3 − 1。两个人取平均要除以 2，三本书取平均又除以 3。对 C 的贡献是 (−1/3) × [0.2, 0.8] ÷ 2 ÷ 3。另一条历史只有两本，补齐位没有权重。先把两条贡献加起来，再更新同一行。</p>
+      <p>再换成两段回答，词元损失分别为 [1] 和 [2, 2, 2]。逐词平均得到 7/4，逐条平均得到 (1+2)/2。哪种算法让长回答影响更大？</p></details>
+    <p class="continue">继续学 <a href="batch-tensors.html">B.03 张量</a> · <a href="embeddings-representation.html">B.09 查表</a> · <a href="matrix-factorization.html">C.05 因子更新</a> · <a href="two-tower-retrieval.html">C.07 双塔</a> · <a href="sequence-recommendation.html">C.09 序列</a> · <a href="industrial-rec-scaling.html">C.12 联合训练</a> · <a href="attention-masks.html">D.07 遮罩</a> · <a href="language-model-training.html">D.12 训练</a> · <a href="sft-loss.html">E.06 监督位置</a></p>
+  </section>
+
+  <section class="article-section" id="increment">
+    <h2>只能发一次提醒，发给谁？</h2>
+    <p>甲即使没收到提醒，也常来书店。乙不常来，但可能更需要提醒。假设这两类读者收到提醒后的访问概率分别为 80% 和 30%，先猜哪一类人的新增访问更多。</p>
+    <form class="lab">
+      <label>甲不发时的访问概率 <input name="baseline" type="range" min="0" max="100" value="79"></label>
+      <label>晚上出现提醒机会的概率 <input name="chance" type="range" min="0" max="100" value="60"></label>
+      <p>乙不发时为 15%。晚上的机会若出现，发与不发的概率差为 0.20。额度全天共用，假定白天的选择不改变机会的到达。</p>
+      <div class="reading" id="incrementResult" role="status"></div>
+      <button class="btn" type="reset">恢复默认</button>
+    </form>
+    <details><summary>怎样从真实日志估计这几项？</summary><p>一次机会只能看到发或不发中的一个结果。可以在同类合格机会中随机分配发送和留空，按分配统计相同时间窗里的访问率差。若前一次发送还会改变后续机会，就比较完整策略。单看点过提醒的人会改变分母。</p></details>
+    <p class="continue">继续学 <a href="feedback-exploration.html">C.11 曝光偏差</a> · <a href="timing-budget-decisions.html">C.14 倒推时机</a> · <a href="online-experiment-diagnostics.html">C.15 诊断实验</a></p>
+  </section>
+
+  <section class="article-section" id="catalog">
+    <h2>写出了合法编码，为什么还找不到书？</h2>
+    <p>书名可能重复，书号才标识具体版本。旧版目录把 D 编成 0-1，E 编成 0-2。新版将 E 改名并改编码，加入同名新版 N。两本书的书号不同。每组都用两次请求，目标分别是 E 和 N。</p>
+    <form class="lab">
+      <div class="toolbar">
+        <label>生成端 <select name="model"><option value="old">旧模型</option><option value="new">新模型</option></select></label>
+        <label>解码用的码本 <select name="codebook"><option value="old">旧码本</option><option value="new">新码本</option><option value="collision">冲突码本</option></select></label>
+        <label>在架目录 <select name="live"><option value="old">旧目录</option><option value="new" selected>新目录</option><option value="removed">新目录，E 已下架</option></select></label>
+        <button class="btn" type="reset">恢复默认</button>
+      </div>
+      <div class="calculation" id="codeMap"></div>
+      <div class="reading" id="mapResult" role="status"></div>
+    </form>
+    <details><summary>能让两条编码都合法，却一次都没命中吗？</summary>
+      <p>让旧模型配新码本和新目录。0-2 现在指向 N，旧模型给第二位读者写的 0-1 仍指向 D。形式正确的输出也会送错书。再试冲突码本，检查同一编码能否唯一确定一本在架书。</p></details>
+    <p class="continue">继续学 <a href="ann-vq-retrieval.html">C.13 向量索引</a> · <a href="semantic-id-quantization.html">F.06 编码</a> · <a href="valid-item-generation.html">F.07 约束搜索</a></p>
+  </section>
+
+  <section class="article-section" id="answer">
+    <h2>推荐了 E，就能说“已预留”吗？</h2>
+    <p>回到原目录。用户希望先看故事类，要求列出当前候选，每本只出现一次。D 的资料是“自然观察，科普”，E 的资料是“旅途随笔，故事”。榜首用已经发生的点击 E 核对。</p>
+    <form class="lab">
+      <div class="toolbar">
+        <label>候选 <select name="pool"><option>D、E</option><option>仅 D</option></select></label>
+        <label>输出示例 <select name="reply"><option value="ok">E、D，解释 E</option><option value="repeat">E、E，解释 E</option><option value="other">D，解释 E</option><option value="invent">E、D，编造奖项</option></select></label>
+      </div>
+      <div id="answerResult" class="reading" role="status"></div>
+      <p>另一次请求已明确确认预留两本 E。库存原为 30，第一次已写入但回执丢失。假设服务端按请求键去重，下面只模拟这一次预留。</p>
+      <label>丢回执后 <select name="retry"><option value="unknown">只看到超时</option><option value="check">按原键查账</option><option value="same">用原键重试</option><option value="new">换一个键重试</option></select></label>
+      <div id="receiptResult" class="reading" role="status"></div>
+      <button class="btn" type="reset">恢复默认</button>
+    </form>
+    <p class="continue">继续学 <a href="semantic-behavior.html">F.03 表示</a> · <a href="llm-reranking-explanations.html">F.04 重排</a> · <a href="generative-recommendation.html">F.05 生成</a> · <a href="llm-reranking-lab.html">F.10 真实重排</a> · <a href="agent-recovery.html">G.07 恢复</a> · <a href="recommender-assistant-project.html">P.03 助手项目</a></p>
+  </section>
+
+  <section class="article-section" id="compare">
+    <h2>换了方法，多找对几本算赢？</h2>
+    <p>在同一份合成测试集上，比较 12 次推荐的榜首。每个方法都看相同的历史和目录，有相同的调参次数、搜索宽度和耗时上限。每次从原方案出发，只改一项。先写下预测，再展开逐条记录。</p>
+    <form class="lab">
+      <div class="toolbar">
+        <label>唯一改动 <select name="factor"><option value="code">物品编码</option><option value="search">搜索顺序</option><option value="loss">训练目标</option></select></label>
+        <label>我猜 <select name="guess"><option value="">先选一种结果</option><option value="1">改善</option><option value="0">持平</option><option value="-1">变差</option></select></label>
+        <button class="btn" type="reset">恢复默认</button>
+      </div>
+      <div class="reading" id="comparison" role="status"></div>
+    </form>
+    <details><summary>这个区间怎样算？</summary><p>每条请求的命中差为 +1、0 或 −1。假定请求相互独立，等概率有放回地抽 12 次，每次抽取一整对结果，再算平均差。这里枚举总差值的概率分布，取 2.5% 和 97.5% 分位点。只有 12 条时区间很粗。若同一人多次出现，应考虑按人重采样。</p>
+      <p>写下数据日期、题目、变更项、预算、失败请求和区间。测试集看过后再改方法，需要另一份留出数据。命中已有点击只能检验离线任务，用户是否更满意还要做随机对照。</p></details>
+    <p class="continue">继续学 <a href="recommendation-comparison.html">F.02 公平比较</a> · <a href="generative-rlvr.html">E.17 验证奖励</a> · <a href="end-to-end-generative-rec.html">F.11 端到端推荐</a> · <a href="small-recommender-project.html">P.01 推荐项目</a> · <a href="papers.html">论文选读与实验</a></p>
+  </section>
+  <nav class="topbar"><a href="#main-content">返回实验开头</a><a href="index.html#llmrecStart">进入 LLM4Rec 路线 →</a></nav>
+</main>
+<script src="assets/sequence-recommendation.js?v=fad38e809b9f"></script>
+<script src="assets/bookstore.js?v=a25cba614490"></script>
+</body>
+</html>

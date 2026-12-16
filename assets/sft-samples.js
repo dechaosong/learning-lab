@@ -130,7 +130,8 @@
     let cap = o.maxTokens;
     if (o.fault === 'truncate') {
       const last = allTokens.filter(t => t.answer).at(-1);
-      cap = Math.min(cap, last ? last.index : Math.max(1, allTokens.length - 2));
+      if (last && o.mode !== 'generate') cap = Math.min(cap, last.index);
+      else issues.push('生成前缀没有本轮回答，已跳过答案截断。');
     }
     const tokens = allTokens.slice(0, cap);
     const dropped = allTokens.slice(cap);
@@ -200,13 +201,25 @@
         button.addEventListener('click', () => { selected = t.index; render(); });
         $('sftTokenStrip').append(button);
       });
+      if(shown>=result.tokens.length) for(const t of result.dropped){
+        const omitted=document.createElement('span');
+        omitted.className='sft-token muted';
+        omitted.style.border='1px dashed #8995a5';
+        omitted.textContent='已裁 '+t.index+' · '+t.display+' / '+(t.message>=0?'消息 '+t.message:'边界');
+        $('sftTokenStrip').append(omitted);
+      }
       $('sftRows').innerHTML = visible.map(t => '<tr><td>' + t.index + '</td><td><code>' + escapeHTML(t.display) + '</code></td><td>' + t.id + '</td><td>' + t.role + '</td><td>' + t.message + '</td><td>' + t.kind + '</td><td>' + (t.answer ? 'assistant 正文' : t.kind === 'eot' ? '消息结束' : '—') + '</td></tr>').join('');
     }
     $('sftStep').disabled = !result || (phase >= 3 && shown >= result.tokens.length);
     $('sftAll').disabled = !result;
     detail();
   }
-  function restart() { phase = 0; shown = 0; selected = 0; compute(); }
+  function restart() {
+    const generating = $('sftMode').value === 'generate';
+    const truncate = $('sftFault').querySelector('option[value="truncate"]');
+    truncate.disabled = generating;
+    if (generating && $('sftFault').value === 'truncate') $('sftFault').value='none';
+    phase = 0; shown = 0; selected = 0; compute(); }
   $('sftStep').addEventListener('click', () => { if (phase < 3) { phase++; if (phase === 3) shown = 1; } else shown = Math.min(result.tokens.length, shown + 1); selected = Math.max(0, shown - 1); render(); });
   $('sftAll').addEventListener('click', () => { phase = 3; shown = result.tokens.length; render(); });
   $('sftApply').addEventListener('click', restart);
@@ -218,7 +231,7 @@
     const first = build(samples[2]), second = build({ instruction: '', turns: [{ question: '1+1?', answer: '2' }] });
     const isolated = $('sftPackMode').value === 'isolated';
     const p = pack([first, second], isolated), n = first.tokens.length, q = n + 2;
-    $('sftPackSummary').textContent = 'A：' + n + ' Token；B：' + second.tokens.length + ' Token；总计 ' + p.tokens.length + '。查询位置 q=' + q + '（B 的局部下标 2，即第 3 个 Token）可看见 ' + p.tokens.filter((_, k) => p.allowed(q, k)).length + ' 个位置；其中来自 A 的 ' + p.tokens.filter((t, k) => t.sample === 0 && p.allowed(q, k)).length + ' 个。';
+    $('sftPackSummary').textContent = '独立的两条单轮样本。A：' + n + ' Token；B：' + second.tokens.length + ' Token；总计 ' + p.tokens.length + '。查询位置 q=' + q + '（B 的局部下标 2，即第 3 个 Token）可看见 ' + p.tokens.filter((_, k) => p.allowed(q, k)).length + ' 个位置；其中来自 A 的 ' + p.tokens.filter((t, k) => t.sample === 0 && p.allowed(q, k)).length + ' 个。';
     $('sftPackRows').innerHTML = p.tokens.map((t, k) => '<tr><td>' + k + '</td><td>' + (t.sample ? 'B' : 'A') + '</td><td>' + t.position + '</td><td>' + escapeHTML(t.display) + '</td><td>' + (p.allowed(q, k) ? '可见' : '遮挡') + '</td><td>' + (t.supervisionOwner === null ? '无' : t.supervisionOwner ? 'B' : 'A') + '</td></tr>').join('');
   }
   $('sftPackMode').addEventListener('change', renderPacking);

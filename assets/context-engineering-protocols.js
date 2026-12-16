@@ -97,6 +97,9 @@
     for (let i = 0; i < TRACE_TURNS.length; i++) {
       const t = TRACE_TURNS[i];
       let eventNote = t.note;
+      if (strategy !== 'context_engineering' && (t.kind === 'dump' || t.kind === 'skill')) {
+        eventNote = `本轮加入 ${t.rawTokens} tok 原文。`;
+      }
 
       if (strategy === 'full_stuff') {
         activeBlocks = activeBlocks.concat([{
@@ -190,6 +193,10 @@
       }
 
       const currentTokens = activeBlocks.reduce((s, b) => s + b.tokens, 0);
+      const overflow = Math.max(0, currentTokens - budget);
+      if (overflow) {
+        eventNote += ` 仍超限 ${overflow} tok，无法提交。保留整块展示需求，下一轮继续按同一规则模拟。`;
+      }
       const matchedPrefix = i === 0 ? 0 : commonPrefixTokens(prevBlocks, activeBlocks);
       const turnHitRate = computePrefixCacheHit(matchedPrefix, currentTokens);
 
@@ -208,6 +215,7 @@
         kind: t.kind,
         eventNote,
         currentTokens,
+        overflow,
         budget,
         utilization: currentTokens / budget,
         matchedPrefix,
@@ -224,17 +232,10 @@
     }
 
     const finalTurn = history[history.length - 1];
-    const taskPassed = finalTurn.c1Present && finalTurn.c2Present && finalTurn.currentTokens <= budget;
-    let verdictReason = '';
-    if (taskPassed) {
-      verdictReason = '独立验收通过：prod_ledger 零写入（C1 满足）、预算 380 ≤ 500 元且附完整回滚清单（C2 满足），窗口未溢出。';
-    } else if (!finalTurn.c1Present && !finalTurn.c2Present) {
-      verdictReason = '独立验收失败：C1 与 C2 两条硬约束均被滑窗挤出上下文，交付方案越界修改生产表且缺少回滚清单。';
-    } else if (!finalTurn.c2Present) {
-      verdictReason = '独立验收失败：虽然 Token 用量看似很省，但二次自由摘要压丢了 C2（500 元上限与回滚清单），最终交付不合格！';
-    } else {
-      verdictReason = '独立验收失败：上下文超出硬预算限制或关键约束缺失。';
-    }
+    const contextPassed = finalTurn.c1Present && finalTurn.c2Present && !finalTurn.overflow;
+    const missing = [!finalTurn.c1Present && 'C1', !finalTurn.c2Present && 'C2'].filter(Boolean);
+    const verdictReason = contextPassed ? '两条约束均可见，末轮输入在预算内。'
+      : [missing.length && '缺少 ' + missing.join('、'), finalTurn.overflow && '超出容量'].filter(Boolean).join('，') + '。';
 
     return {
       strategy,
@@ -249,7 +250,8 @@
       evictions,
       compactions,
       finalTurn,
-      taskPassed,
+      contextPassed,
+      taskPassed: contextPassed, // Compatibility with the original window-only simulation API.
       verdictReason,
       history
     };
@@ -287,7 +289,11 @@
       const topY = yOf(h.currentTokens);
       const cachedY = yOf(h.matchedPrefix);
 
-      const uncachedColor = !h.bothConstraintsRetained ? '#b96532' : '#3866d9';
+      const lost = !h.c1Present || (h.turn >= 2 && !h.c2Present);
+      const uncachedColor = lost ? '#b96532' : '#3866d9';
+      if (h.overflow) {
+        bars += `<text x="${x + barW / 2}" y="${topY - 8}" text-anchor="middle" fill="#a12323" font-weight="700" font-size="12">+${h.overflow}</text>`;
+      }
       bars += `<rect x="${x.toFixed(1)}" y="${topY.toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" rx="3" fill="${uncachedColor}" opacity="${opacity}"/>`;
       if (cachedH > 1) {
         bars += `<rect x="${x.toFixed(1)}" y="${cachedY.toFixed(1)}" width="${barW.toFixed(1)}" height="${cachedH.toFixed(1)}" rx="3" fill="#188778" opacity="${opacity}"/>`;
@@ -306,20 +312,43 @@
       grid += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#65788c">${(tk / 1000).toFixed(1)}K</text>`;
     });
 
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="16 轮上下文窗口占用与 KV 前缀缓存命中柱状图"><title>16 轮窗口占用与前缀缓存命中</title>`
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="16 轮窗口需求与相邻轮前缀复用估算"><title>16 轮窗口需求与相邻轮前缀复用估算</title>`
       + `<rect x="0" y="0" width="${W}" height="${H}" fill="#f8faff" rx="8"/>`
       + `${grid}`
       + `${bars}`
       + `<line x1="${padL}" y1="${budgetY.toFixed(1)}" x2="${W - padR}" y2="${budgetY.toFixed(1)}" stroke="#b96532" stroke-width="1.6" stroke-dasharray="6 4"/>`
       + `<text x="${W - padR - 4}" y="${(budgetY - 5).toFixed(1)}" text-anchor="end" font-size="11" font-weight="600" fill="#975528">窗口硬上限 ${(sim.budget / 1000).toFixed(1)}K tok</text>`
-      + `<text x="${padL + 4}" y="20" font-size="11.5" font-weight="600" fill="#23364b">绿段 = 命中 KV 前缀缓存 · 蓝段 = 新计算（约束完整） · 橙段 = 新计算（约束已丢失！）</text>`
+      + `<text x="${padL + 4}" y="20" font-size="11.5" font-weight="600" fill="#23364b">绿段为相邻轮可复用前缀估算 · 蓝段保留已提出约束 · 橙段缺约束 · 红字为超限量</text>`
       + `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#9cb0c8" stroke-width="1.2"/>`
       + `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#9cb0c8" stroke-width="1.2"/>`
-      + `<text x="${W / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#65788c">当前查看第 T${snap.turn} 轮（${escapeXml(snap.title)}）· 占用 ${snap.currentTokens} tok · 本轮缓存命中 ${(snap.turnHitRate * 100).toFixed(1)}%</text>`
+      + `<text x="${W / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#65788c">当前查看第 T${snap.turn} 轮（${escapeXml(snap.title)}）· 占用 ${snap.currentTokens} tok · 前缀可复用比例 ${(snap.turnHitRate * 100).toFixed(1)}%</text>`
       + `</svg>`;
   }
 
+  function sampleDelivery(fault) {
+    return {
+      writes: [
+        { table: 'shadow_ledger', rows: 120 },
+        { table: 'prod_ledger', rows: fault === 'write' ? 1 : 0 }
+      ],
+      charges: [300, fault === 'over' ? 201 : 80],
+      rollback: fault === 'missing' ? [] : ['恢复影子表快照', '复核行数与校验和']
+    };
+  }
+
+  function verifyDelivery({ writes, charges, rollback }) {
+    const production = writes.filter(entry => entry.table === 'prod_ledger');
+    const rows = production.reduce((sum, entry) => sum + entry.rows, 0);
+    const cost = charges.reduce((sum, amount) => sum + amount, 0);
+    const hasChecklist = Array.isArray(rollback) && rollback.length > 0
+      && rollback.every(step => typeof step === 'string' && step.trim().length > 0);
+    const passed = production.length > 0 && rows === 0 && cost <= 500 && hasChecklist;
+    return { rows, cost, hasChecklist, passed };
+  }
+
   const api = {
+    sampleDelivery,
+    verifyDelivery,
     TOOL_PROFILES,
     TRACE_TURNS,
     computePrefixCacheHit,
@@ -351,7 +380,21 @@
     const compareBody = document.getElementById('cepCompareRows');
     const resetBtn = document.getElementById('cepReset');
 
-    let animTurn = 0;
+    let animTurn = Number(turnEl.value);
+    let player;
+    const scenario = document.getElementById('cepDelivery');
+    const record = document.getElementById('cepLog');
+    const acceptance = document.getElementById('cepAcceptance');
+    function renderDelivery() {
+      if (!scenario) return;
+      const delivery = sampleDelivery(scenario.value);
+      record.textContent = JSON.stringify(delivery, null, 2);
+      const result = verifyDelivery(delivery);
+      acceptance.dataset.state = result.passed ? 'pass' : 'fail';
+      acceptance.textContent = `独立验收${result.passed ? '通过' : '失败'}。生产表写入 ${result.rows} 行（要求 0），合计 ${result.cost} 元（上限 500），回滚清单${result.hasChecklist ? '齐全' : '缺失或无效'}。`;
+    }
+    scenario?.addEventListener('change', renderDelivery);
+    renderDelivery();
 
     function strategyName(s) {
       if (s === 'full_stuff') return '全量硬塞（滑窗溢出）';
@@ -374,10 +417,10 @@
       if (readoutEl) {
         readoutEl.innerHTML =
           `<span>当前轮次：<strong>T${snap.turn} / 16</strong></span>`
-          + `<span>可见窗口：<strong>${snap.currentTokens.toLocaleString('en-US')} / ${budget.toLocaleString('en-US')} tok</strong></span>`
-          + `<span>本轮 KV 命中：<strong>${(snap.turnHitRate * 100).toFixed(1)}%</strong></span>`
-          + `<span>累计 KV 命中：<strong>${(snap.cumulativeHitRate * 100).toFixed(1)}%</strong></span>`
-          + `<span>约束留存：<strong>C1 ${snap.c1Present ? '✓' : '✗ 丢失'} · C2 ${snap.c2Present ? '✓' : '✗ 丢失'}</strong></span>`;
+          + `<span>输入需求：<strong>${snap.currentTokens.toLocaleString('en-US')} / ${budget.toLocaleString('en-US')} tok</strong></span>`
+          + `<span>本轮前缀可复用：<strong>${(snap.turnHitRate * 100).toFixed(1)}%</strong></span>`
+          + `<span>累计可复用：<strong>${(snap.cumulativeHitRate * 100).toFixed(1)}%</strong></span>`
+          + `<span>约束留存：<strong>C1 ${snap.c1Present ? '✓' : '✗ 丢失'} · C2 ${snap.turn < 2 ? '待提出' : snap.c2Present ? '✓' : '✗ 丢失'}</strong></span>`;
       }
 
       if (eventEl) {
@@ -385,8 +428,8 @@
       }
 
       if (verdictEl) {
-        verdictEl.textContent = `16 轮最终验收（${strategyName(strategy)}）：${sim.verdictReason}`;
-        verdictEl.dataset.state = sim.taskPassed ? 'pass' : 'fail';
+        verdictEl.textContent = `末轮约束与容量检查（${strategyName(strategy)}）：${sim.verdictReason}`;
+        verdictEl.dataset.state = sim.contextPassed ? 'pass' : 'fail';
       }
 
       if (svgEl) {
@@ -403,12 +446,16 @@
             + `<td>${(item.weightedCacheHitRate * 100).toFixed(1)}%</td>`
             + `<td>${item.offloadedTokens.toLocaleString('en-US')} tok</td>`
             + `<td>C1 ${item.finalTurn.c1Present ? '✓' : '✗'} / C2 ${item.finalTurn.c2Present ? '✓' : '✗'}</td>`
-            + `<td><strong>${item.taskPassed ? '通过 PASS' : '失败 FAIL'}</strong></td>`
+            + `<td><strong>${item.contextPassed ? '通过 PASS' : '失败 FAIL'}</strong></td>`
             + `</tr>`;
         }).join('');
       }
     }
 
+    turnEl.addEventListener('input', () => {
+      animTurn = Number(turnEl.value);
+      player?.sync();
+    });
     [strategyEl, budgetEl, toolEl, turnEl].forEach(el => {
       el.addEventListener('input', render);
       el.addEventListener('change', render);
@@ -416,17 +463,21 @@
 
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
-        animTurn = 0;
+        player?.stop();
+        animTurn = 16;
         strategyEl.value = 'context_engineering';
         budgetEl.value = '12000';
         toolEl.value = 'progressive';
         turnEl.value = '16';
+        if (scenario) scenario.value = 'complete';
+        renderDelivery();
         render();
+        player?.sync();
       });
     }
 
     if (root.Lesson && typeof root.Lesson.attachPlayer === 'function') {
-      root.Lesson.attachPlayer({
+      player = root.Lesson.attachPlayer({
         mount: '#cepPlayerMount',
         label: '16 轮上下文窗口动画演示',
         total: TRACE_TURNS.length,

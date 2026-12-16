@@ -51,12 +51,24 @@ const table=(heads,rows)=>'<table class="matrix-table"><thead><tr>'+heads.map(x=
 function read(){return {dataset:$('lgData').value,w:$('lgW').value,b:$('lgB').value,lr:$('lgRate').value,lambda:$('lgLambda').value,reduction:$('lgReduction').value};}
 function fill(c){for(const [key,id] of Object.entries({dataset:'lgData',w:'lgW',b:'lgB',lr:'lgRate',lambda:'lgLambda',reduction:'lgReduction'}))$(id).value=c[key];}
 function controls(disabled){$('lgStep').disabled=disabled;$('lgMany').disabled=disabled;}
+function slopeExample(){
+  const y=Number($('lgSlopeY').value),p=.8;
+  const dp=y?-1/p:1/(1-p),dz=p-y;
+  $('lgSlopeRead').textContent=(y?'绿点':'棕点')+' · BCE='+fmt(bce(Math.log(4),y))+'，对 p 的斜率 '+fmt(dp)+' × 0.16 = 对 z 的斜率 '+fmt(dz);
+}
+$('lgSlopeY').addEventListener('change',slopeExample);
+slopeExample();
 function curve(r){
  const px=x=>55+(x+3)*85,py=p=>245-p*190,bd=r.boundary;
  const path=Array.from({length:121},(_,i)=>{const x=-3+i*.05;return (i?'L':'M')+px(x).toFixed(2)+' '+py(predict(r.model,x).p).toFixed(2);}).join(' ');
  const points=[...dataset(r.config.dataset).map(x=>({...x,train:true})),...VALIDATION.map(x=>({...x,train:false}))];
+ const changed=points.filter(row=>{
+   const p=predict(r.model,row.x).p;
+   return (p>=.5)!==(p>=r.threshold);
+ });
+ const marks=changed.map(row=>`<circle cx="${px(row.x)}" cy="${py(row.y)}" r="10" stroke="#b96532" stroke-width="2" fill="none"/>`).join('');
  const boundaryLine=bd.kind==='point'&&bd.x>=-3&&bd.x<=3?'<path d="M'+px(bd.x)+' 40V255" stroke="#b96532" stroke-dasharray="5 4"/>':'';
- return '<svg viewBox="0 0 610 310" role="img" aria-label="当前模型概率曲线与训练验证标签，横轴人工特征负3到3，纵轴概率0到1"><title>当前模型概率曲线，标签点不代表概率观测</title>'+[0,.25,.5,.75,1].map(p=>'<path d="M55 '+py(p)+'H565" stroke="#d9e2ef"/><text x="42" y="'+(py(p)+4)+'" text-anchor="end">'+p+'</text>').join('')+[-3,-2,-1,0,1,2,3].map(x=>'<text x="'+px(x)+'" y="275" text-anchor="middle">'+x+'</text>').join('')+'<path d="M55 '+py(r.threshold)+'H565" stroke="#b96532" stroke-dasharray="5 4"/>'+boundaryLine+'<path d="'+path+'" fill="none" stroke="#3866d9" stroke-width="3"/>'+points.map(x=>'<circle cx="'+px(x.x)+'" cy="'+py(x.y)+'" r="'+(x.train?5:7)+'" stroke="'+(x.y?'#188778':'#8a668e')+'" fill="'+(x.train?(x.y?'#188778':'#8a668e'):'#fff')+'"><title>'+x.id+' x='+x.x+' y='+x.y+' '+(x.train?'训练':'验证')+'</title></circle>').join('')+'<text x="310" y="304" text-anchor="middle">人工特征 x（无单位）</text><text x="57" y="24">p(y=1|x) · 实心=训练标签，空心=验证标签</text></svg>';
+ return '<svg viewBox="0 0 610 310" role="img" aria-label="当前模型概率曲线与训练验证标签，横轴人工特征负3到3，纵轴概率0到1"><title>当前模型概率曲线，标签点不代表概率观测</title>'+[0,.25,.5,.75,1].map(p=>'<path d="M55 '+py(p)+'H565" stroke="#d9e2ef"/><text x="42" y="'+(py(p)+4)+'" text-anchor="end">'+p+'</text>').join('')+[-3,-2,-1,0,1,2,3].map(x=>'<text x="'+px(x)+'" y="275" text-anchor="middle">'+x+'</text>').join('')+'<path d="M55 '+py(r.threshold)+'H565" stroke="#b96532" stroke-dasharray="5 4"/>'+boundaryLine+'<path d="'+path+'" fill="none" stroke="#3866d9" stroke-width="3"/>'+points.map(x=>'<circle cx="'+px(x.x)+'" cy="'+py(x.y)+'" r="'+(x.train?5:7)+'" stroke="'+(x.y?'#188778':'#8a668e')+'" fill="'+(x.train?(x.y?'#188778':'#8a668e'):'#fff')+'"><title>'+x.id+' x='+x.x+' y='+x.y+' '+(x.train?'训练':'验证')+'</title></circle>').join('')+marks+'<text x="310" y="304" text-anchor="middle">人工特征 x（无单位）</text><text x="57" y="24">p(y=1|x) · 实心=训练标签，空心=验证标签 · 橙圈=与 τ=.5 相比翻类</text></svg>';
 }
 function lossCurve(r){const h=r.history,max=Math.max(.01,...h.map(x=>Math.max(x.trainBce,x.validationBce))),px=s=>55+510*s/Math.max(1,r.steps),py=l=>225-175*l/max;const path=key=>h.map((x,i)=>(i?'L':'M')+px(x.step).toFixed(2)+' '+py(x[key]).toFixed(2)).join(' ');return '<svg viewBox="0 0 610 280" role="img" aria-label="当前训练运行的训练与验证平均BCE，不含正则"><title>平均BCE历史：蓝色训练，绿色验证</title><path d="M55 40V225H565" stroke="#a7b7cb" fill="none"/><text x="12" y="46">'+fmt(max,3)+'</text><text x="35" y="230">0</text><path d="'+path('trainBce')+'" fill="none" stroke="#3866d9" stroke-width="2"/><path d="'+path('validationBce')+'" fill="none" stroke="#188778" stroke-width="2"/>'+h.filter((_,i)=>i===0||i===h.length-1).map(x=>'<circle cx="'+px(x.step)+'" cy="'+py(x.trainBce)+'" r="4" fill="#3866d9"/>').join('')+'<text x="55" y="249">0步</text><text x="565" y="249" text-anchor="end">'+r.steps+'步</text><text x="300" y="273" text-anchor="middle">蓝：训练平均BCE · 绿：验证平均BCE</text></svg>';}
 function renderProbe(){if(!state){$('lgProbeResult').textContent='先载入一份有效模型，再检查单样本。';return;}try{const a=probe(state.model,$('lgProbeX').value,$('lgProbeY').value);$('lgProbeResult').textContent='当前模型：wx='+fmt(a.wx)+'，b='+fmt(a.b)+'，z='+fmt(a.z)+'；p='+fmt(a.p)+'，标签y='+a.y+'；BCE='+fmt(a.loss)+'，∂ℓ/∂z='+fmt(a.dz)+'。这条探针不进入训练或验证。';}catch(e){$('lgProbeResult').textContent=e.message;}}

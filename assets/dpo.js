@@ -76,12 +76,12 @@
   $('dpoHandReset').addEventListener('click', () => { ['dpoPc', 'dpoPr', 'dpoQc', 'dpoQr', 'dpoHandBeta'].forEach((id, i) => { $(id).value = [0.4, 0.2, 0.25, 0.25, 0.1][i]; }); hand(); });
   let weights = clone(initial), reference = clone(initial), step = 0, phase = 0, last = null, beta = 0.5, rate = 0.3;
   const names = ['b（共享偏置）', 'u（prompt 特征）', 'v简（上个 Token=简）', 'v详（上个 Token=详）'];
-  function rowsHTML(v, label) { return v.rows.map(r => '<tr><td>' + label + '</td><td>' + (r.index + 1) + '</td><td>' + (r.previous === null ? '起始' : vocab[r.previous]) + '</td><td>' + vocab[r.token].replace('<EOS>', '&lt;EOS&gt;') + '</td><td>' + r.probs.map(p => f(p, 4)).join(' / ') + '</td><td>' + f(r.logp) + '</td><td>' + f(r.cumulative) + '</td></tr>').join(''); }
+  function rowsHTML(v, label, ref) { return v.rows.map(r => '<tr><td>' + label + '</td><td>' + (r.index + 1) + '</td><td>' + (r.previous === null ? '起始' : vocab[r.previous]) + '</td><td>' + vocab[r.token].replace('<EOS>', '&lt;EOS&gt;') + '</td><td>' + r.probs.map(p => f(p, 4)).join(' / ') + '</td><td>' + f(r.logp) + '</td><td>' + f(r.cumulative) + '</td><td>'+f(ref.rows[r.index].cumulative)+'</td></tr>').join(''); }
   function render() {
     const v = evaluate(weights, reference, train, beta), h = evaluate(weights, reference, held, beta);
     $('dpoState').textContent = '第 ' + step + ' / 60 步 · β=' + beta + ' · η=' + rate + ' · 固定参考 toy-dpo-v1 · 阶段 ' + phase + '/3';
     $('dpoTokens').hidden = phase < 1; $('dpoMargin').hidden = phase < 2; $('dpoGradient').hidden = phase < 3;
-    $('dpoTokenRows').innerHTML = rowsHTML(v.chosen, 'chosen') + rowsHTML(v.rejected, 'rejected');
+    $('dpoTokenRows').innerHTML = rowsHTML(v.chosen, 'chosen',v.refChosen) + rowsHTML(v.rejected, 'rejected',v.refRejected);
     $('dpoMarginText').textContent = '当前 lnπc=' + f(v.chosen.logp) + '；lnπr=' + f(v.rejected.logp) + '\n固定 lnπref,c=' + f(v.refChosen.logp) + '；lnπref,r=' + f(v.refRejected.logp) + '\nΔ=(' + f(v.chosenRatio) + ')−(' + f(v.rejectedRatio) + ')=' + f(v.margin) + '\nz=' + f(v.z) + '；loss=' + f(v.loss) + '；−βσ(−z)=' + f(v.factor);
     $('dpoParameterRows').innerHTML = weights.map((r, i) => r.map((w, j) => '<tr><td>' + names[i] + ' → ' + vocab[j].replace('<EOS>', '&lt;EOS&gt;') + '</td><td>' + f(reference[i][j]) + '</td><td>' + f(w) + '</td><td>' + f(v.gradient[i][j]) + '</td><td>' + f(w - rate * v.gradient[i][j]) + '</td></tr>').join('')).join('');
     $('dpoMetrics').innerHTML = [[v, '训练'], [h, '留出']].map(([a, name]) => '<tr><th>' + name + '</th><td>' + f(a.chosen.probability) + '</td><td>' + f(a.rejected.probability) + '</td><td>' + f(a.margin) + '</td><td>' + f(a.loss) + '</td><td>' + f(1 - a.chosen.probability - a.rejected.probability) + '</td></tr>').join('');
@@ -91,6 +91,10 @@
   function takeStep() {
     const oldHeld = evaluate(weights, reference, held, beta), u = update(weights, reference, train, beta, rate);
     weights = u.weights; step++; const newHeld = evaluate(weights, reference, held, beta);
+    if(step===30){
+      const ratio=x=>x.chosen.probability/x.rejected.probability;
+      $('dpoPinned').textContent=`固定第 29→30 步 · chosen ${f(u.before.chosen.probability)} → ${f(u.after.chosen.probability)}，rejected ${f(u.before.rejected.probability)} → ${f(u.after.rejected.probability)}，两条完整响应概率比 ${f(ratio(u.before))} → ${f(ratio(u.after))}。`;
+    }
     last = '最近一步 ' + (step - 1) + '→' + step + '：训练 Δ ' + f(u.before.margin) + '→' + f(u.after.margin) + '；loss ' + f(u.before.loss) + '→' + f(u.after.loss) + '。chosen p ' + f(u.before.chosen.probability) + '→' + f(u.after.chosen.probability) + '；rejected p ' + f(u.before.rejected.probability) + '→' + f(u.after.rejected.probability) + '。留出 loss ' + f(oldHeld.loss) + '→' + f(newHeld.loss) + '。';
   }
   $('dpoReveal').addEventListener('click', () => { phase = Math.min(3, phase + 1); render(); });
@@ -100,7 +104,7 @@
     try { const b = number('dpoBeta'), r = number('dpoRate'); update(initial, initial, train, b, r); beta = b; rate = r; reset(); }
     catch (e) { $('dpoError').textContent = e.message; }
   });
-  function reset() { weights = clone(initial); reference = clone(initial); step = 0; phase = 0; last = null; $('dpoError').textContent = ''; render(); }
+  function reset() { $('dpoPinned').textContent='';weights = clone(initial); reference = clone(initial); step = 0; phase = 0; last = null; $('dpoError').textContent = ''; render(); }
   $('dpoReset').addEventListener('click', () => { beta = 0.5; rate = 0.3; $('dpoBeta').value = beta; $('dpoRate').value = rate; reset(); });
   hand(); render();
 })(typeof globalThis !== 'undefined' ? globalThis : this);

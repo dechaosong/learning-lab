@@ -33,11 +33,31 @@
   function read(){return options({learningRate:$('mfRate').value,lambda:$('mfLambda').value,steps:$('mfSteps').value});}
   function drawHistory(){table('mfHistoryRows',state.history.map(x=>[x.iteration,fmt(x.loss),fmt(x.train),fmt(x.holdout)]));$('mfHistoryPanel').hidden=false;const end=state.history.at(-1),first=state.history[0];$('mfComparison').textContent='同一初始参数与固定划分：训练 RMSE '+fmt(first.train)+' → '+fmt(end.train)+'；留出 RMSE '+fmt(first.holdout)+' → '+fmt(end.holdout)+'。目标 J '+fmt(first.loss)+' → '+fmt(end.loss)+'。留出从不进入梯度；反复查看它调参后，就不能再把它称为未见测试集。';}
   function makeFrame(){const g=gradients(state.model,state.train,state.options.lambda);return {before:clone(state.model),gradient:g.gradient,beforeLoss:g.result,after:null,afterLoss:null};}
+  function inspectMissing() {
+    const rows = $('mfPredictionRows');
+    rows.className = 'mf-inspect';
+    const model = frame.before;
+    $('mfProduct').textContent = `U1 [${model.P[0].map(fmt)}] × C [${model.Q[2].map(fmt)}] 的点积为 ${fmt(dot(model.P[0],model.Q[2]))}。C 无训练评分，U1 仍可从其他书得到梯度。`;
+  }
   function render(){const labels=['准备','前向：用更新前参数计算所有点积','损失：只重构训练观测，并单列正则','梯度：所有导数仍使用同一旧参数','更新：两组向量同时写入'];$('mfStatus').textContent=stage+'/4 · '+labels[stage]+'；已完成 '+state.iteration+' 次更新。';['mfForwardPanel','mfLossPanel','mfGradientPanel','mfUpdatePanel'].forEach((id,i)=>$(id).hidden=stage<i+1);['mfNext','mfTrain','mfCompare'].forEach(id=>$(id).disabled=false);
-    if(stage>=1){const predictions=predict(frame.before);table('mfPredictionRows',predictions.map((row,u)=>['U'+(u+1),...row.map((v,i)=>{const t=state.train.find(x=>x.u===u&&x.i===i),h=state.holdout.find(x=>x.u===u&&x.i===i);return fmt(v)+' / '+(t?'训练评分 '+t.r:h?'留出评分 '+h.r:'未观测');})]));table('mfTermRows',frame.beforeLoss.terms.map(t=>['U'+(t.u+1)+' / '+['A','B','C'][t.i],t.r,t.products.map(fmt).join(' + '),fmt(t.prediction),fmt(t.error),fmt(t.squared)]));}
+    if(stage>=1){const predictions=predict(frame.before);table('mfPredictionRows',predictions.map((row,u)=>['U'+(u+1),...row.map((v,i)=>{const t=state.train.find(x=>x.u===u&&x.i===i),h=state.holdout.find(x=>x.u===u&&x.i===i);return fmt(v)+' / '+(t?'训练评分 '+t.r:h?'留出评分 '+h.r:'未观测');})]));const body = $('mfPredictionRows');
+      body.className = '';
+      $('mfProduct').textContent = '';
+      const cell = body.children[0].children[3];
+      const button = el('button', 'U1/C · ' + cell.textContent);
+      button.type = 'button';
+      button.className = 'btn';
+      button.addEventListener('click', inspectMissing);
+      cell.replaceChildren();
+      cell.appendChild(button);
+      table('mfTermRows',frame.beforeLoss.terms.map(t=>['U'+(t.u+1)+' / '+['A','B','C'][t.i],t.r,t.products.map(fmt).join(' + '),fmt(t.prediction),fmt(t.error),fmt(t.squared)]));}
     if(stage>=2){const x=frame.beforeLoss;$('mfLoss').textContent='N='+x.n+'；数据项 Σe²/(2N)='+fmt(x.halfMSE)+'；参数平方和='+fmt(x.normSquared)+'；λ/2 × 平方和='+fmt(x.penalty)+'；目标 J='+fmt(x.total)+'。\n训练 RMSE='+fmt(x.rmse)+'；留出 RMSE='+fmt(evaluate(frame.before,state.holdout).rmse)+'。'+(!x.n?' 没有监督时不更新，也不执行仅正则收缩。':'');}
     if(stage>=3){table('mfGradientRows',['P','Q'].flatMap(key=>frame.before[key].flatMap((row,r)=>row.map((value,k)=>[key+'['+r+','+k+']',fmt(value),frame.beforeLoss.n?fmt(frame.gradient[key][r][k]-state.options.lambda*value):'未定义',fmt(state.options.lambda*value),frame.beforeLoss.n?fmt(frame.gradient[key][r][k]):'未执行']))));if(!frame.beforeLoss.n)$('mfGradientNote').textContent='空观测：返回占位零梯度用于展示；数据梯度未定义，不允许更新。';else $('mfGradientNote').textContent='数据梯度按 N 平均，再加 λ×旧参数；物品 C 无训练观测，只有正则项，不能据其向量变化宣称学到了偏好。';}
-    if(stage>=4){table('mfUpdateRows',['P','Q'].flatMap(key=>frame.before[key].map((row,r)=>[key+'['+r+']','['+row.map(fmt).join(', ')+']','['+frame.gradient[key][r].map(fmt).join(', ')+']','['+frame.after[key][r].map(fmt).join(', ')+']'])));$('mfAfter').textContent='J：'+fmt(frame.beforeLoss.total)+' → '+fmt(frame.afterLoss.total)+'；变化 '+fmt(frame.afterLoss.total-frame.beforeLoss.total)+'。'+(frame.afterLoss.total>frame.beforeLoss.total?'本步目标上升；梯度方向不保证任意步长都会下降。':'本步目标未上升；仍需单独检查留出。');drawHistory();}}
+    if(stage>=4){table('mfUpdateRows',['P','Q'].flatMap(key=>frame.before[key].map((row,r)=>[key+'['+r+']','['+row.map(fmt).join(', ')+']','['+frame.gradient[key][r].map(fmt).join(', ')+']','['+frame.after[key][r].map(fmt).join(', ')+']'])));$('mfAfter').textContent='J：'+fmt(frame.beforeLoss.total)+' → '+fmt(frame.afterLoss.total)+'；变化 '+fmt(frame.afterLoss.total-frame.beforeLoss.total)+'。'+(frame.afterLoss.total>frame.beforeLoss.total?'本步目标上升；梯度方向不保证任意步长都会下降。':'本步目标未上升；仍需单独检查留出。');const before = predict(frame.before);
+      const after = predict(frame.after);
+      const held = state.holdout[0];
+      $('mfAfter').textContent += ` 未观测 U1/C 点积 ${fmt(before[0][2])} → ${fmt(after[0][2])}。留出 U2/A 的绝对误差 ${fmt(Math.abs(before[1][0]-held.r))} → ${fmt(Math.abs(after[1][0]-held.r))}。`;
+      drawHistory();}}
   function attempt(fn){try{fn();$('mfError').textContent='';}catch(e){$('mfError').textContent=e.message;}}
   function apply(){invalidate();attempt(()=>{state=session($('mfPreset').value,parseModel($('mfVectors').value),read());$('mfStatus').textContent='0/4 · 已应用参数。训练观测 '+state.train.length+'，留出 '+state.holdout.length+'；初始参数和划分已固定。';['mfNext','mfTrain','mfCompare'].forEach(id=>$(id).disabled=false);});}
   function next(){if(!state)return;if(stage===4||stage===0){frame=makeFrame();stage=1;}else if(stage===3){const trained=train(state,1);state=trained.state;frame=trained.last;stage=4;}else stage++;render();}

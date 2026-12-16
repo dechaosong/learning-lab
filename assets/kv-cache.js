@@ -80,7 +80,7 @@ if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id);if(!$('cacheLab'))return;
 const model=frozenModel(),esc=(root.Lesson&&root.Lesson.escape)||(s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))),fmt=x=>x.toFixed(6),word=id=>C.vocabulary[id];
 let phase=0,cache=null,result=null,plan=null,pending=null,history=[],lastCompare=null,cachedRows=0,fullRows=0,cachedPairs=0,fullPairs=0,kvPlayer=null;
-const KV_STAGES=['1. 准备提示词','2. Prefill 整段写入','3. 选定新 Token','4. 仅投影 1 列 K/V','5. 复用缓存完成 Decode'];
+const KV_STAGES=['1. 准备提示词','2. Prefill 整段写入','3. 选定新 Token','4. 写入新位置 K/V','5. 复用缓存完成 Decode'];
 const DEMO_TOKENS=[3,2,4,5];
 function prefix(){return $('cachePrompt').value.split(',').map(Number);}
 function microStepCount(){
@@ -109,19 +109,25 @@ function buildTriangle(ids,mode,activePhase){
     if(activePhase===2)return '<td class="kv-cell-idle">旧</td>';
     return `<td class="kv-cell-recompute${isLast||j===len-1?' anim-pulse':''}">算</td>`;
    }
-   if(activePhase===2)return '<td class="kv-cell-reused">存</td>';
+   if(activePhase===2)return '<td class="kv-cell-idle">跳过</td>';
    if(activePhase===3){
-    if(isLast&&j===len-1)return '<td class="kv-cell-newkv anim-pulse">+KV</td>';
     if(isLast)return '<td class="kv-cell-idle">待读</td>';
-    return '<td class="kv-cell-reused">复</td>';
+    return '<td class="kv-cell-idle">跳过</td>';
    }
-   if(isLast)return '<td class="kv-cell-active anim-pulse">读</td>';
-   return '<td class="kv-cell-reused">复</td>';
+   if(isLast)return '<td class="kv-cell-active anim-pulse">算</td>';
+   return '<td class="kv-cell-idle">跳过</td>';
   }).join('');
   return `<tr><th>${pos}</th>${cells}</tr>`;
  }).join('');
  const note=start>0?`<p class="small muted">仅展示最近 ${cap} 个位置（${start}…${ids.length-1}），上方统计仍按完整 ${ids.length} 个位置计算。</p>`:'';
- return `<div class="kv-tri-scroll"><table class="kv-tri-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>${note}`;
+ const cacheRows = mode === 'cached' && activePhase > 0 ? ['K', 'V'].map(name => {
+   const cells = slice.map((_, j) => {
+     const fresh = activePhase === 1 || (activePhase >= 3 && j === len - 1);
+     return `<td class="${fresh ? 'kv-cell-newkv' : 'kv-cell-reused'}">${fresh ? '写入' : '保留'}<br>${name}${start+j}</td>`;
+   });
+   return `<tr><th>${name}</th>${cells.join('')}</tr>`;
+ }).join('') : '';
+ return `<div class="kv-tri-scroll" tabindex="0"><table class="kv-tri-table"><thead>${head}</thead><tbody>${cacheRows}${body}</tbody></table></div>${note}`;
 }
 function renderAnim(shown){
  const stages=$('cacheAnimStages'),vis=$('cacheAnimVisual');
@@ -142,7 +148,7 @@ function renderAnim(shown){
  const cachedSub=phase===0?`等待 Prefill（长度 ${len}）`:phase===1?`Prefill：首次写入 ${len} 列 K/V · ${triPairs} 对`:phase===2?`已选「${esc(word(pending))}」，缓存仍为 ${len} 列（不重算）`:phase===3?`仅投影新位置 ${len-1}：+1 列 K/V（旧 0…${len-2} 复用）`:`仅算 1 行 Q/K/V · 读取 0…${len-1} 共 ${stepCachedPairs} 对`;
  vis.innerHTML=`<div class="kv-compare-grid">
   <div class="kv-path-card full"><h5><span>无 KV Cache（每步重算完整因果三角）</span><span>${esc(fullSub)}</span></h5>${buildTriangle(ids,'full',phase)}<p class="small muted">每新增 1 个词，历史位置 0…t−1 的 Q/K/V 与上层三角都要重新计算一遍。</p></div>
-  <div class="kv-path-card cached"><h5><span>有 KV Cache（仅追加 1 列 K/V + 复用历史）</span><span>${esc(cachedSub)}</span></h5>${buildTriangle(ids,'cached',phase)}<p class="small muted">浅青「复」直接复用已存 K/V，仅底部当前 1 行与全部历史键做点积。</p></div>
+  <div class="kv-path-card cached"><h5><span>有 KV Cache（仅追加 1 列 K/V + 复用历史）</span><span>${esc(cachedSub)}</span></h5>${buildTriangle(ids,'cached',phase)}<p class="small muted">横轴是键的位置，纵轴是查询的位置。上方两条带存 K 和 V，灰格跳过旧点积。${phase === 4 ? `本步只算 q${len-1} 与 ${len} 个键的点积，再加权汇总 ${len} 个值。本步 ${len} 对，整段重算 ${triPairs} 对。` : ""}</p></div>
  </div>
  <div class="kv-savings-box"><h5>累计计算量对照（同一冻结 212 参数 Decoder · 已完成 ${history.length} 步）</h5>
   <div class="kv-bar-row"><span>无 Cache 投影行数</span><div class="kv-bar-track"><div class="kv-bar-fill full" style="width:${(fullRows/maxRows*100).toFixed(1)}%"></div></div><span>${fullRows} 行</span></div>

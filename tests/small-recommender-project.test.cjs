@@ -89,6 +89,12 @@ test('P.01 budget & degradation replay UI keeps detective details closed until r
  assert.match(els.get('pBudgetStatus').textContent,/0\.7500/);
  change('pBudgetStrategy','learned');
  assert.match(els.get('pBudgetStatus').textContent,/0\.9167/);
+ change('pBudgetGuess','only-recall');
+ click('pBudgetReveal');
+ assert.equal(els.get('pBudgetRequest').value,'R6');
+ assert.match(els.get('pBudgetGuessFeedback').textContent,/判断正确.*召回未进 1.*R6/);
+ change('pBudgetGuess','mixed-stages');
+ assert.match(els.get('pBudgetGuessFeedback').textContent,/请再核对/);
  els.get('pBudgetTimeout').checked=true;els.get('pBudgetTimeout').fire('change');
  assert.match(els.get('pBudgetStatus').textContent,/0\.5833/);
  change('pBudgetRequest','R5');

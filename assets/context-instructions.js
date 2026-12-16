@@ -34,7 +34,7 @@ function solve(t,options={}){
   const limit=mode==='verified'?budget:Math.min(1,pool.length);
   for(let i=0;i<limit;i++){const p=pool[i],value=p.run(t.a,t.b);candidates++;events.push({type:'candidate',title:'尝试 '+candidates+'：'+p.label,text:'代入 a='+t.a+'、b='+t.b+'，得到 '+value+'。这是程序候选，不是真实 LLM 输出。',value,program:p.id});
    if(mode!=='verified'){result=value;break;}
-   checks++;const pass=verify(value,t,verifier);events.push({type:'check',title:'验证 '+checks+'：'+(pass?'通过':'拒绝'),text:(verifier==='exact'?'完整算术规则核验':'弱验证：仅比奇偶性')+'，候选 '+value+(pass?' 被接受。':' 未被接受，仍有预算时继续。'),value,passed:pass});
+   checks++;const pass=verify(value,t,verifier);events.push({type:'check',title:'验证 '+checks+'：'+(pass?'通过':'拒绝'),text:(verifier==='exact'?'完整算术规则核验':'弱验证：仅比奇偶性')+'，候选 '+value+'（对照判读 · 奇偶'+(verify(value,t,'parity')?'通过':'失败')+' / 完整规则'+(verify(value,t,'exact')?'正确':'判错')+'）'+(pass?' 被接受。':' 未被接受，仍有预算时继续。'),value,passed:pass});
    if(pass){result=value;accepted=true;break;}
   }
  }

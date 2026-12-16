@@ -160,6 +160,14 @@
   function render(syncInputs = true) {
     $('tcStage').textContent = '步骤 ' + state.phase + '/8 · ' + PHASES[state.phase];
     $('tcCount').textContent = '建议调用 ' + state.proposedCount + ' 次 · 工具实际执行 ' + state.executed.length + ' 次 · 核验通过结果 ' + state.accepted.length + ' 条';
+    $('tcBinding').replaceChildren(...state.executed.map(({call}) => {
+      const item = document.createElement('span');
+      const result = state.accepted.find(r => r.callId === call.id);
+      const order = result ? state.accepted.indexOf(result) + 1 : null;
+      item.textContent = call.id + ' · 已执行 ' + call.name + (result ? ' → 接纳顺序 ' + order : ' · 待整批核验');
+      item.style.color = result ? '#187b70' : '#975528';
+      return item;
+    }));
     $('tcError').textContent = state.error || (state.phase === 8 ? '本轮结束。可重置或查看正常对照。' : '先预测下一步，再点击单步推进。');
     $('tcError').dataset.state = state.error ? 'incorrect' : 'correct';
     if (syncInputs) {

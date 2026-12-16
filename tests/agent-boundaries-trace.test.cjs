@@ -88,3 +88,11 @@ test('G.14 rule-iteration UI keeps heldout hidden initially, invalidates on edit
  assert.equal(els.get('ruleResultWrap').hidden,false);
  assert.match(els.get('ruleSummaryRows').textContent,/4\/4 \(100\.0%\)/);
 });
+
+test('a successful recovery retains the first interrupted submission',()=>{
+ const events=['created','executing','interrupted_execution_unknown','executing','observation_recorded','finished'].map((event,seq)=>({
+  seq,event,call_id:seq<3?'r:2':'r:3',detail:event==='finished'?{passed:true}:{operation_id:'op'}
+ }));
+ assert.equal(T.firstFailure(events),events[2]);
+ assert.equal(events.at(-1).detail.passed,true);
+});

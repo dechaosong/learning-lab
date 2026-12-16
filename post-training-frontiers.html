@@ -114,7 +114,7 @@
         <div class="card">
           <h3>② Dynamic Sampling（动态采样剔除零方差组）</h3>
           <p><strong>痛点：</strong>随着模型越训越强，许多题在同组 <code>G</code> 次采样里全部答对（奖励全 1），太难的题全部答错（奖励全 0）。此时组内标准差 <code>σ = 0</code>，整组优势 <code>A_i = 0</code>，白占了一个 Batch 槽位，导致有效梯度样本缩水、噪声飙升。</p>
-          <p><strong>修法：</strong>只保留 <code>0 &lt; 答对条数 &lt; G</code> 的有区分度样本组；遇到全对或全错组直接过滤并继续补采，保证每次参数更新都吃满有效梯度（代价是额外的采样开销）。</p>
+          <p><strong>修法：</strong>只保留 <code>0 &lt; 答对条数 &lt; G</code> 的有区分度样本组；遇到全对或全错组直接过滤并继续补采，凑齐对错有差异的组（代价是额外的采样开销）。</p>
         </div>
         <div class="card">
           <h3>③ Token-level 损失归约（逐词等权）</h3>
@@ -173,7 +173,7 @@
       <div class="formula">
         s_i(θ) = ( π_θ(y_i | q) / π_old(y_i | q) )^(1 / |y_i|) = exp( (1 / |y_i|) · Σ_{t=1}^{|y_i|} log ρ_{i,t} ) = ( Π_{t=1}^{|y_i|} ρ_{i,t} )^(1 / |y_i|)<br>
         J_GSPO = (1 / G) · Σ_{i=1}^{G} min( s_i(θ) · A_i , clip(s_i(θ), 1 − ε_low, 1 + ε_high) · A_i )
-        <small>直觉验算：一条 4 词回答的逐词比率为 [1, 1, 1, 16]（单点暴涨 16 倍），取几何平均后 s_i = 16^(1/4) = 2.0；一条 12 词回答里 11 个词接近 1.0、只有 1 个词因 MoE 换专家飙到 2.60，其序列几何均值仅约 1.088！反过来，如果整条回答所有词整体漂移，s_i 会同步上升并被序列级裁剪稳稳拦住。注：大规模长序列论文实验中 ε_seq 往往设得极小（如 3×10⁻⁴–4×10⁻⁴），因为对数平均后序列级波动尺度远小于单 Token 尺度；本页 4–18 词教学样例采用可调 ε 便于与 GRPO/DAPO 同屏对照。</small>
+        <small>直觉验算：一条 4 词回答的逐词比率为 [1, 1, 1, 16]（单点暴涨 16 倍），取几何平均后 s_i = 16^(1/4) = 2.0；一条 12 词回答里 11 个词接近 1.0、只有 1 个词因 MoE 换专家飙到 2.60，其序列几何均值仅约 1.091！反过来，如果整条回答所有词整体漂移，s_i 会同步上升并被序列级裁剪稳稳拦住。注：大规模长序列论文实验中 ε_seq 往往设得极小（如 3×10⁻⁴–4×10⁻⁴），因为对数平均后序列级波动尺度远小于单 Token 尺度；本页 4–18 词教学样例采用可调 ε 便于与 GRPO/DAPO 同屏对照。</small>
       </div>
 
       <figure class="ptf-figure">
@@ -210,7 +210,7 @@
           <text x="428" y="64" font-size="11.5" fill="#65788c">12 词几何平均 s₂ = (1.02 × … × 2.60 × …)^(1/12)</text>
           <rect x="428" y="80" width="320" height="44" rx="6" fill="#eaf6f2" stroke="#188778" stroke-width="1.4"/>
           <text x="588" y="100" text-anchor="middle" font-size="11" fill="#176f60">整条序列统一比率（与序列级优势 A₂ 严格对齐）</text>
-          <text x="588" y="117" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">s₂(θ) ≈ 1.088（平稳落在安全区内）</text>
+          <text x="588" y="117" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">s₂(θ) ≈ 1.091（平稳落在安全区内）</text>
           <text x="428" y="156" font-size="12" fill="#23364b">• 长度归一化防止连乘下溢/溢出，长短句可比</text>
           <text x="428" y="178" font-size="12" fill="#176f60">• 单个路由尖刺被平滑，整句真正漂移仍会被裁</text>
           <text x="428" y="200" font-size="11.5" fill="#65788c">• 论文报告无需 Routing Replay 即可稳定训 MoE</text>
@@ -221,7 +221,7 @@
 
     <section class="article-section" id="workbench">
       <h2>04 · 交互实验台：同一批 Rollout 对照 GRPO、DAPO 与 GSPO</h2>
-      <p>下面这组完全公开、确定性的 4 条候选回答（总计 <code>4 + 12 + 18 + 16 = 50</code> 个 Token）故意埋入了四个典型现象：<strong>R1</strong> 含低概率探索 Token（<code>ρ=1.24</code>）；<strong>R2</strong> 含 1 个 MoE 路由尖刺（默认 <code>ρ=2.60</code>）；<strong>R3</strong> 答案正确但长达 18 词、踩进超长缓冲带 <code>(15, 20]</code>；<strong>R4</strong> 冗长 16 词且答错。点击“自动播放演示”可以连贯走完 4 幕诊断，也可以手动拖动任意参数实时复算。</p>
+      <p>下面这组完全公开、确定性的 4 条候选回答（总计 <code>4 + 12 + 18 + 16 = 50</code> 个 Token）故意埋入了四个典型现象：<strong>R1</strong> 含低概率探索 Token（<code>ρ=1.24</code>）；<strong>R2</strong> 含 1 个 MoE 路由尖刺（默认 <code>ρ=2.60</code>）；<strong>R3</strong> 答案正确但长达 18 词、踩进超长缓冲带 <code>(15, 20]</code>；<strong>R4</strong> 冗长 16 词且答错。这里用固定回答计算目标值，参数更新次数和补采次数均为 0。将 DAPO 设为全对、缓冲长度 5，核对基础奖励全为 1，扣分后为 [1,1,0.4,0.8]。按基础奖励过滤，组贡献仍是 0。R2 第三词比率 2.60 时几何均值为 1.090904，第四幕 3.40 时为 1.115566。点击“自动播放演示”可以连贯走完 4 幕诊断，也可以手动拖动任意参数实时复算。</p>
 
       <div class="lab" id="ptfWorkbench">
         <div class="lab-head">
@@ -252,8 +252,8 @@
             <label for="ptfGroupMode">同题组采样结果
               <select id="ptfGroupMode">
                 <option value="informative" selected>有区分组（R1/R2/R3 对，R4 错）</option>
-                <option value="all_wrong">全错零方差组 [0, 0, 0, 0]</option>
-                <option value="all_correct">全对零方差组 [1, 1, 1, 1]</option>
+                <option value="all_wrong">全错基础同分组 [0, 0, 0, 0]</option>
+                <option value="all_correct">全对基础同分组 [1, 1, 1, 1]</option>
               </select>
             </label>
             <label for="ptfEpsLow">
@@ -291,7 +291,7 @@
               <tr>
                 <th scope="col">候选回答</th>
                 <th scope="col">长度</th>
-                <th scope="col">有效奖励</th>
+                <th scope="col">基础奖励</th><th scope="col">惩罚后奖励</th>
                 <th scope="col">组优势 A_i</th>
                 <th scope="col">单词极值 ρ_t</th>
                 <th scope="col">序列比率 s_i</th>
@@ -444,8 +444,8 @@
     <footer>Learning Lab · E.19 现代后训练与强化学习前沿 · 原创离线可复算教学模拟，不替代真实 GPU 集群评测。</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=7a75a42066c8"></script>
-<script src="assets/lesson.js?v=2495e4a12492"></script>
+<script src="assets/curriculum.js?v=72f4e93dea26"></script>
+<script src="assets/lesson.js?v=79bae6222f65"></script>
 <script src="assets/post-training-frontiers.js"></script>
 </body>
 </html>

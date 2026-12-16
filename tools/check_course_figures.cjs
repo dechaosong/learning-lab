@@ -19,8 +19,8 @@ const prefix = option('--prefix', '').split(',').filter(Boolean);
 const ids = option('--ids', '').split(',').filter(Boolean);
 const all = Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'chapter-status.json'))));
 const pages = all.map(([id, row]) => ({id, file:row.href, text:fs.readFileSync(path.join(root, row.href), 'utf8')}))
-  .filter(row => row.text.includes('class="course-figure"') && (!prefix.length || prefix.some(p => row.id.startsWith(p))) && (!ids.length || ids.includes(row.id)));
-const assets = [...new Set(pages.flatMap(row => [...row.text.matchAll(/<img[^>]+src="(assets\/course-figures\/[^"?#]+\.svg)"/g)].map(m=>m[1])))];
+  .filter(row => /<figure\b[^>]*class="course-figure(?:\s|")/.test(row.text) && (!prefix.length || prefix.some(p => row.id.startsWith(p))) && (!ids.length || ids.includes(row.id)));
+const assets = [...new Set(pages.flatMap(row => [...row.text.matchAll(/<img[^>]+src="(assets\/[^"?#]+\.svg)"/g)].map(m=>m[1])))];
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
 (async()=>{
  const browser = await chromium.launch({headless:true});
@@ -28,6 +28,14 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
  await context.route('**/*',route=>/^(file|data|blob):/.test(route.request().url()) || route.request().url().startsWith(base.href) ? route.continue() : route.abort());
  const page = await context.newPage();
  const report={pages:[],assets:[],screenshots:[],errors:[],cssSha256:hash('assets/course-figures.css')};
+ async function openLesson(url) {
+   await page.goto(url);
+   // Exercise hints can contain lazy-loaded images. Reveal their containers before decoding.
+   await page.locator('details:has(.course-figure)').evaluateAll(panels => {
+     for (const panel of panels) panel.open = true;
+   });
+   await page.evaluate(() => document.fonts.ready);
+ }
  page.on('pageerror',e=>report.errors.push(e.message));
  page.on('response',r=>{if(r.status()>=400) report.errors.push(r.url()+': '+r.status());});
  try {
@@ -46,18 +54,26 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
   for(const row of pages){
    const checks=[];
    for(const width of [390,1280]){
-    await page.setViewportSize({width,height:960});await page.goto(new URL(row.file+'?preview=1',base).href);await page.evaluate(()=>document.fonts.ready);
+    await page.setViewportSize({width,height:960});await openLesson(new URL(row.file+'?preview=1',base).href);
     const figs=page.locator('.course-figure');assert(await figs.count()>0);
     for(let i=0;i<await figs.count();i++){
      const fig=figs.nth(i);await fig.scrollIntoViewIfNeeded();const img=fig.locator('img');await img.evaluate(e=>e.decode());
-     const result=await fig.evaluate(e=>{const image=e.querySelector('img'),scroller=e.querySelector('.course-figure-scroll'),a=e.querySelector('.course-figure-open');return {id:e.id,alt:image.alt,width:image.naturalWidth,loaded:image.complete&&image.naturalWidth>0,tabindex:scroller?.tabIndex,link:a?.getAttribute('href'),src:image.getAttribute('src'),caption:e.querySelector('figcaption')?.textContent,bodyWidth:document.documentElement.scrollWidth,viewport:innerWidth};});
+     const result=await fig.evaluate(e=>{const image=e.querySelector('img'),scroller=e.querySelector('.course-figure-scroll'),a=e.querySelector('.course-figure-open');return {id:e.id || image.getAttribute("src"),alt:image.alt,width:image.naturalWidth,loaded:image.complete&&image.naturalWidth>0,tabindex:scroller?.tabIndex,link:a?.getAttribute('href'),src:image.getAttribute('src'),caption:e.querySelector('figcaption')?.textContent,bodyWidth:document.documentElement.scrollWidth,viewport:innerWidth};});
      assert(result.loaded&&result.alt&&result.caption,result.id+': incomplete image');assert.equal(result.tabindex,0);assert.equal(result.link,result.src);assert(result.bodyWidth<=width+1,row.file+': page overflow');
-     if(width===390){const scroll=fig.locator('.course-figure-scroll');await scroll.focus();await page.keyboard.press('ArrowRight');await page.waitForTimeout(120);assert(await scroll.evaluate(e=>e.scrollLeft>0),result.id+': keyboard scroll');await scroll.evaluate(e=>e.scrollLeft=0);}
+     if(width===390){
+       const scroll=fig.locator('.course-figure-scroll');
+       await scroll.focus();
+       const start=await scroll.evaluate(e=>e.scrollLeft);
+       await page.keyboard.press('ArrowRight');
+       await page.waitForFunction(({region, start}) => region.scrollLeft > start,
+         {region: await scroll.elementHandle(), start}, {timeout:3000});
+       await scroll.evaluate(e=>e.scrollLeft=0);
+     }
      checks.push({width,...result});
      if(width===390 && i===0){const name=row.id.replace('.','-')+'-mobile.png';await fig.screenshot({path:path.join(output,name)});report.screenshots.push(name);}
     }
    }
-   await page.goto(pathToFileURL(path.join(root,row.file)).href+'?preview=1');
+   await openLesson(pathToFileURL(path.join(root,row.file)).href+'?preview=1');
    const localImages=page.locator('.course-figure img');for(let i=0;i<await localImages.count();i++){await localImages.nth(i).scrollIntoViewIfNeeded();await localImages.nth(i).evaluate(e=>e.decode());}
    report.pages.push({id:row.id,file:row.file,sha256:hash(row.file),localFileImages:await localImages.count(),checks});
   }

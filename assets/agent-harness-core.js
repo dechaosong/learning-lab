@@ -14,7 +14,9 @@
     if (!exact(action, ['tool', 'arguments'])) return { ok: false, error: 'schema_fields：字段不符' };
     const a = action.arguments;
     if (action.tool === 'query') {
-      if (!exact(a, ['max_price']) || a.max_price !== 20) return { ok: false, error: 'query_scope：价格范围不符' };
+      // The only number in a query must use the CLI's integer spelling.
+      const numbers = raw.replace(/"(?:\\.|[^"\\])*"/g, '').match(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g);
+      if (!exact(a, ['max_price']) || a.max_price !== 20 || numbers?.at(-1) !== '20') return { ok: false, error: 'query_scope：价格范围不符' };
     } else if (['finish', 'submit'].includes(action.tool)) {
       if (action.tool === 'submit' && !write) return { ok: false, error: 'write_not_authorized：当前仅授权查询' };
       if (!exact(a, ['items', 'catalog_version']) || !Array.isArray(a.items) || a.items.length !== 3 || new Set(a.items).size !== 3 || !a.items.every(x => catalog.some(y => y.id === x)) || a.catalog_version !== 'synthetic-catalog-v1') return { ok: false, error: 'argument_contract：数量、版本或对象范围不符' };
@@ -80,8 +82,8 @@
     step() {
       if (this.phase === 'done') return;
       if (this.phase === 'prepare') {
-        this.saved = { key: this.key, args: ['A', 'B', 'C'], status: 'pending' };
-        this.log.push('执行前：checkpoint 保存 key + 规范化参数 + task_id'); this.phase = 'execute';
+        this.saved = { task_id: 'demo-001', operation_id: this.key, key: this.key, args: ['A', 'B', 'C'], status: 'pending' };
+        this.log.push('执行前：checkpoint 保存 task_id、operation_id、key、物品列表和状态'); this.phase = 'execute';
       } else if (this.phase === 'execute') {
         this.attempts += 1; this.saved.status = 'executing'; this.status = 'executing';
         if (this.fault === 'precommit') { this.log.push('事务内中断：效果、键与回执一起回滚'); }
@@ -98,10 +100,11 @@
         if (this.ledger[retryKey] && JSON.stringify(this.ledger[retryKey]) !== JSON.stringify(args)) {
           this.status = 'failed'; this.log.push('同键异参：409 conflict；原账本不改');
         } else {
-          this.ledger[retryKey] = [...args];
+          const replay = Object.hasOwn(this.ledger, retryKey);
+          if (!replay) this.ledger[retryKey] = [...args];
           this.status = Object.keys(this.ledger).length === 1 ? 'succeeded' : 'failed';
           if (retryKey === this.key) this.saved.status = 'succeeded';
-          this.log.push(retryKey === this.key ? '同键同参：返回原回执或完成首次事务；最终只有一笔效果' : '错误换新键：第二笔业务效果；旧操作仍未知');
+          this.log.push(retryKey === this.key ? (replay ? '同键同参：重放原回执，仍只有一笔效果' : '同键同参：首次提交，新增一笔效果') : '错误换新键：第二笔业务效果；旧操作仍未知');
         }
         this.phase = 'done';
       }

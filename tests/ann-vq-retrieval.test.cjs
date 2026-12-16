@@ -126,6 +126,8 @@ test('pure math: HNSW multi-layer search demonstrates local optimum trap at efSe
   const ef6 = Lab.runHnswSearch({ efSearch: 6, k: 2 });
   assert.deepEqual(ef6.returned.map(x => x.id), ['A2', 'B1']);
   near(ef6.recall.recall, 1.0, 1e-12);
+  assert.deepEqual([ef2, ef3, ef6].map(r => [r.steps.at(-1).admissions, r.evalCalls, r.steps.length]),
+    [[1, 5, 7], [4, 8, 10], [5, 8, 11]]);
   assert.ok(ef6.evalCalls >= ef3.evalCalls && ef3.evalCalls > ef1.evalCalls, 'higher efSearch visits more nodes');
 });
 
@@ -277,6 +279,15 @@ test('UI mount, dynamic SVGs across all 3 modes, detective replay, and attachPla
     validateSvgXml(elements.get('c13LiveSvg').innerHTML, `C.13 dynamic SVG (HNSW step ${i + 1})`);
   }
 
+  elements.get('c13Joined').value = '1';
+  elements.get('c13Scored').value = '5';
+  elements.get('c13Hits').value = '';
+  elements.get('c13CheckCounts').fire('click');
+  assert.match(elements.get('c13CountResult').textContent, /再核对命中数/);
+  elements.get('c13Hits').value = '0';
+  elements.get('c13CheckCounts').fire('click');
+  assert.match(elements.get('c13CountResult').textContent, /宽度 2，三项都正确/);
+
   // Raise efSearch to 3 and check Recall@2 jumps to 100%
   elements.get('c13EfSearch').value = '3';
   elements.get('c13EfSearch').fire('input');
@@ -296,6 +307,11 @@ test('UI mount, dynamic SVGs across all 3 modes, detective replay, and attachPla
   // Detective hypothesis selection + evidence reveal + single-variable replay fix
   const hypButtons = elements.get('c13Hypotheses').children;
   assert.equal(hypButtons.length, 4);
+  const next = elements.get('c13NextEvidence');
+  assert.equal(next.disabled, true);
+  for (let i = 0; i < 3; i++) next.fire('click');
+  hypButtons[0].fire('click');
+  assert.match(next.textContent, /1\/3/);
   hypButtons[2].fire('click'); // correct hypothesis
   assert.equal(elements.get('c13DetectiveVerdict').dataset.state, 'pass');
   elements.get('c13NextEvidence').fire('click');

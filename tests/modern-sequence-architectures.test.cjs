@@ -58,7 +58,7 @@ test('pure math: long-context needle retrieval separates Full, Sliding Window, N
   assert.equal(far.full.attnOps, 128);
   assert.equal(far.full.prefillOps, (128 * 129) / 2);
   assert.equal(far.slidingWindow.needleInWindow, false);
-  assert.equal(far.slidingWindow.needleWeight, 0, 'Sliding window must forget needle outside w');
+  assert.equal(far.slidingWindow.needleWeight, 0, 'Window has no direct attention outside w');
 
   // NSA exact branch ops: 128/8=16 compression + 1*8=8 selection + 8 window = 32
   assert.equal(far.nsa.opsCmp, 16);
@@ -66,7 +66,15 @@ test('pure math: long-context needle retrieval separates Full, Sliding Window, N
   assert.equal(far.nsa.opsWin, 8);
   assert.equal(far.nsa.attnOps, 32);
   assert.equal(far.nsa.needleSelected, true);
-  assert.ok(far.nsa.needleWeight > 0.70, 'NSA must retrieve far needle accurately with 1/4 ops');
+  const selectedWeight = Math.exp(6.2) / Array.from({length:8}, (_,i) =>
+    Math.exp(i === 6 ? 6.2 : 0.6 + 0.2*Math.cos(i+1))).reduce((a,b)=>a+b);
+  near(far.nsa.slcNeedleMass, selectedWeight, 1e-12);
+  near(far.nsa.needleWeight, 0.65 * selectedWeight, 1e-12);
+  const missed = Lab.simulateSequence({distractor:true});
+  assert.equal(missed.nsa.needleSelected, false);
+  assert.ok(missed.nsa.cmpNeedleMass > 0);
+  assert.equal(missed.nsa.needleWeight, 0);
+  assert.ok(Lab.simulateSequence({distractor:true,topKBlocks:2}).nsa.slcNeedleMass > 0);
   assert.ok(far.full.needleWeight > 0.65);
 
   // Linear state stays constant memory and decays over long distance
@@ -264,6 +272,6 @@ test('UI mount, NSA block-map SVG XML, MTP slider updates, and attachPlayer dist
   }
   assert.equal(seenPositions[0], 61);
   assert.equal(seenPositions[5], 1);
-  assert.match(elements.get('msaCompareTable').innerHTML, /硬遗忘/);
+  assert.match(elements.get('msaCompareTable').innerHTML, /窗外无本层直连/);
   validateSvgXml(elements.get('msaBlockMap').innerHTML, 'D.18 swept NSA block map SVG');
 });

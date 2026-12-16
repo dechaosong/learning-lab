@@ -24,6 +24,10 @@ function select(id, value) {
   const node = nodes.get(id); node.value = value;
   node.listeners.change({target:node});
 }
+select('tfSelect', 'library');
+assert.match(nodes.get('noticeVersion').textContent, /v2/);
+nodes.get('tfReset').listeners.click();
+assert.match(nodes.get('noticeVersion').textContent, /v1.*用户直接提供正文/);
 select('task-input', 'mail');
 select('task-output', 'label');
 select('task-feedback', 'labels');

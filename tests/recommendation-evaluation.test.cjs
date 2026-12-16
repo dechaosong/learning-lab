@@ -112,6 +112,11 @@ test('Global AUC vs GAUC counterexample inflates Global AUC while dropping every
   // Default U3=all_neg (1 excluded single-label user)
   const normNeg=A.evaluateGaucDemo({model:'normal',u3Mode:'all_neg'});
   const invNeg=A.evaluateGaucDemo({model:'bias_inverted',u3Mode:'all_neg'});
+  const tied=A.computeAuc([{label:1,score:0.5},{label:0,score:0.5}]);
+  assert.deepEqual([tied.strictWins,tied.ties,tied.auc],[0,1,0.5]);
+  assert.equal(A.computeAuc([{label:1,score:0.5}]).auc,null);
+  assert.deepEqual([normNeg,invNeg].map(r=>[r.within.wins,r.within.pairs,r.across.wins,r.across.pairs]),
+    [[5,6,19,26],[2,6,25,26]]);
   near(normNeg.global.auc,24/32);near(invNeg.global.auc,27/32);
   assert(invNeg.global.auc>normNeg.global.auc,'counterexample must inflate Global AUC');
   near(normNeg.macroGauc,5/6);near(invNeg.macroGauc,1/3);

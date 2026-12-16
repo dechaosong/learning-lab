@@ -73,10 +73,13 @@
       if(it.label===1)pos.push(it.score);else neg.push(it.score);
     }
     const pairs=pos.length*neg.length;
-    if(!pairs)return {auc:null,wins:0,pairs:0,positives:pos.length,negatives:neg.length};
-    let wins=0;
-    for(const p of pos)for(const n of neg){if(p>n)wins+=1;else if(p===n)wins+=0.5;}
-    return {auc:wins/pairs,wins,pairs,positives:pos.length,negatives:neg.length};
+    let strictWins=0, ties=0;
+    for(const p of pos)for(const n of neg){
+      if(p>n)strictWins++;
+      else if(p===n)ties++;
+    }
+    const wins=strictWins+0.5*ties;
+    return {auc:pairs?wins/pairs:null,wins,strictWins,ties,pairs,positives:pos.length,negatives:neg.length};
   }
   function computeGaucMetrics(userGroups){
     if(!Array.isArray(userGroups)||!userGroups.length)throw Error('用户分组不能为空。');
@@ -94,7 +97,13 @@
     const totalValidSamples=validRows.reduce((s,u)=>s+u.sampleCount,0);
     const macroGauc=validRows.length?validRows.reduce((s,u)=>s+u.auc,0)/validRows.length:null;
     const sampleWeightedGauc=totalValidSamples?validRows.reduce((s,u)=>s+u.sampleCount*u.auc,0)/totalValidSamples:null;
-    return {global,perUser,totalUsers:perUser.length,validUsers:validRows.length,excludedSingleLabel,totalValidSamples,macroGauc,sampleWeightedGauc};
+    const within={wins:0,pairs:0,ties:0,strictWins:0};
+    const across={};
+    for(const key of Object.keys(within)){
+      within[key]=perUser.reduce((sum,user)=>sum+user[key],0);
+      across[key]=global[key]-within[key];
+    }
+    return {global,within,across,perUser,totalUsers:perUser.length,validUsers:validRows.length,excludedSingleLabel,totalValidSamples,macroGauc,sampleWeightedGauc};
   }
   function evaluateGaucDemo(raw={}){
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('GAUC 实验配置无效。');
@@ -155,8 +164,12 @@
     const isInv=model==='bias_inverted';
     $('ceGaucToggleModel').textContent=isInv?'切回正常模型对比':'一键切换到反例模型（看全局 AUC 虚涨）';
     const dGlobal=inv.global.auc-base.global.auc,dGauc=inv.macroGauc-base.macroGauc;
+    const counts = group => group.pairs ? `${group.wins}/${group.pairs}` : '无配对';
+    $('cePairs').innerHTML=table(['模型','用户内合并','跨用户','全局'],[base,inv].map(row=>[
+      row.modelName, counts(row.within), counts(row.across), counts(row.global)
+    ]));
     $('ceGaucCards').innerHTML=
-      `<div class="ce-gauc-card ${isInv?'warn':''}"><small>全局 Global AUC</small><strong>${fmt4(cur.global.auc)}</strong><small>${cur.global.wins} / ${cur.global.pairs} 对正例分高于负例</small></div>`+
+      `<div class="ce-gauc-card ${isInv?'warn':''}"><small>全局 Global AUC</small><strong>${fmt4(cur.global.auc)}</strong><small>${cur.global.wins} / ${cur.global.pairs} （同分算半对）</small></div>`+
       `<div class="ce-gauc-card ${isInv?'warn':'good'}"><small>Macro GAUC（有效用户等权 UAUC）</small><strong>${fmt4(cur.macroGauc)}</strong><small>有效用户 ${cur.validUsers} / ${cur.totalUsers} 位</small></div>`+
       `<div class="ce-gauc-card ${isInv?'warn':'good'}"><small>Sample-weighted GAUC（样本量加权）</small><strong>${fmt4(cur.sampleWeightedGauc)}</strong><small>有效样本分母 ${cur.totalValidSamples} 条</small></div>`+
       `<div class="ce-gauc-card"><small>剔除单标签用户数</small><strong>${cur.excludedSingleLabel} 位</strong><small>${cur.excludedSingleLabel?'全正或全负用户不计入 GAUC 分母':'全部 3 位用户均有正负对'}</small></div>`;
@@ -164,7 +177,7 @@
     $('ceGaucVerdict').textContent=isInv
       ?`反例警报：相比正常模型，全局 AUC 从 ${fmt4(base.global.auc)} 虚涨到 ${fmt4(inv.global.auc)}（+${dGlobal.toFixed(4)}），但每位有效用户的内部 AUC 全部跌至 0.3333（低于随机猜测 0.50），Macro GAUC 暴跌 ${dGauc.toFixed(4)}！原因：反例靠“按用户活跃度抬高/压低整体基线”赢下了大量跨用户正负对，却把单次请求内部的排序彻底排错。`
       :`正常模型基线：全局 AUC = ${fmt4(base.global.auc)}，Macro GAUC = ${fmt4(base.macroGauc)}（U1 排对 3/3 = 1.0000，U2 排对 2/3 = 0.6667${u3Mode==='mixed'?'，U3 排对 2/3 = 0.6667':'，U3 为单标签用户已剔除'}）。点击上方按钮切到反例模型，观察全局 AUC 上涨与 GAUC 暴跌的背离。`;
-    $('ceGaucUserTable').innerHTML=table(['用户','画像与标签构成','样本数 n_u','正例 / 负例','正负对数 (P×N)','正确序对 / 总对数','用户内 AUC','GAUC 状态'],cur.perUser.map(u=>[u.user,u.role,u.sampleCount,`${u.positives} 正 / ${u.negatives} 负`,u.pairs,u.valid?`${u.wins} / ${u.pairs}`:'0 / 0（无正负对）',fmt4(u.auc),u.valid?'计入有效分母':'剔除：'+u.singleLabelType]));
+    $('ceGaucUserTable').innerHTML=table(['用户','画像与标签构成','样本数 n_u','正例 / 负例','正负对数 (P×N)','折算胜对 / 总对数','用户内 AUC','GAUC 状态'],cur.perUser.map(u=>[u.user,u.role,u.sampleCount,`${u.positives} 正 / ${u.negatives} 负`,u.pairs,u.valid?`${u.wins} / ${u.pairs}`:'0 / 0（无正负对）',fmt4(u.auc),u.valid?'计入有效分母':'剔除：'+u.singleLabelType]));
     const flatRows=[];
     cur.perUser.forEach(u=>{
       const sorted=u.items.slice().sort((a,b)=>b.score-a.score||a.item.localeCompare(b.item,'en'));
@@ -176,6 +189,10 @@
   }
   ['ceGaucModel','ceGaucU3Mode'].forEach(id=>$(id).addEventListener('change',renderGauc));
   $('ceGaucToggleModel').addEventListener('click',()=>{$('ceGaucModel').value=($('ceGaucModel').value||'normal')==='normal'?'bias_inverted':'normal';renderGauc();});
-  $('ceGaucReset').addEventListener('click',()=>{$('ceGaucModel').value='normal';$('ceGaucU3Mode').value='all_neg';renderGauc();});
+  $('ceTie').addEventListener('click',()=>{
+    const pair=computeAuc([{label:1,score:0.5},{label:0,score:0.5}]);
+    $('ceTieAnswer').textContent=`严格胜出 ${pair.strictWins} 对，同分 ${pair.ties} 对。AUC = (0 + 0.5 × 1) / 1 = ${pair.auc}。若拿走负例，分母为 0，AUC 无定义。`;
+  });
+  $('ceGaucReset').addEventListener('click',()=>{$('ceTieAnswer').textContent='';$('ceGaucModel').value='normal';$('ceGaucU3Mode').value='all_neg';renderGauc();});
   renderGauc();
 })(typeof globalThis!=='undefined'?globalThis:window);

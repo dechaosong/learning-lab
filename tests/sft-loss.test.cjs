@@ -75,5 +75,10 @@ assert.equal((html.match(/class="choice-exercise"/g)||[]).length,3);
  const stopsBefore=stopped;nodes.sftOwner.value='double';nodes.sftOwner.fire('change');
  assert.ok(stopped>stopsBefore);assert.equal(playerOpts.current(),0);assert.equal(playerOpts.total(),6);
  playerOpts.step();assert.match(nodes.sftAnimSpotlight.innerHTML,/shift\(\+2\)/);
+ playerOpts.step();
+ assert.match(nodes.sftAnimSpotlight.innerHTML,/logits\[1\].*首答提前一个位置.*目标 pos 3/);
+ nodes.sftNext.fire('click');
+ assert.match(nodes.sftAnimSpotlight.innerHTML,/logits\[2\].*目标 pos 4/);
+ assert.doesNotMatch(nodes.sftAnimSpotlight.innerHTML,/Prompt 末位预测首答/);
 }
 console.log(JSON.stringify({test:'sft-loss',configurations,gradientEntries:entries,maxForwardError,maxGradientError,promptEmbeddingNorm:promptNorm,defaultLoss:g.loss,oneStepLoss:one.after,exercises:8},null,2));

@@ -146,6 +146,10 @@
     $('aeKValue').textContent=String(k);
     $('aeAnyBar').value=result.any;$('aeAnyPercent').textContent=pct(result.any);
     $('aeAllBar').value=result.all;$('aeAllPercent').textContent=pct(result.all);
+    $('aeCombinations').innerHTML=result.tasks.map(row=>
+      `<tr><td>${escape(row.task)}</td><td>${row.c}/${row.n}</td><td>${row.total}</td><td>${row.any}/${row.total}</td><td>${row.all}/${row.total}</td></tr>`
+    ).join('');
+    $('aePopulation').textContent=source.value==='example'?'手算表 · 3 题，每题 4 次记录。':protocols();
     const row=result.tasks.find(r=>r.c>0&&r.c<r.n)||result.tasks[0];
     $('aeSubsetExample').textContent=`以 ${row.task} 为例，${row.n} 次中过了 ${row.c} 次。从中选 ${k} 次有 ${row.total} 种选法，至少一次通过占 ${row.any}/${row.total}，全部通过占 ${row.all}/${row.total}。图中的百分比按 ${rows.length} 道题等权平均。`;
   }

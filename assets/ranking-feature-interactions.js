@@ -28,11 +28,52 @@ const $=id=>document.getElementById(id),el=(tag,text)=>{const n=document.createE
 function table(id,headers,rows){const t=el('table');t.className='matrix-table';const h=el('thead'),hr=el('tr');headers.forEach(v=>hr.append(el('th',v)));h.append(hr);t.append(h);const b=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(v=>tr.append(el('td',v)));b.append(tr);});t.append(b);$(id).replaceChildren(t);}
 function config(){return {u:parseNumber($('rfInterest').value,0,1,'兴趣'),alpha:parseNumber($('rfAlpha').value,0,3,'交互强度'),focus:$('rfItem').value,features:['rfScience','rfDiscount','rfPopular'].map(id=>parseNumber($(id).value,0,1,$(id).dataset.label))};}
 function fill(c){$('rfInterest').value=c.u;$('rfAlpha').value=c.alpha;$('rfItem').value=c.focus;['rfScience','rfDiscount','rfPopular'].forEach((id,i)=>$(id).value=c.features[i]);}
+function drawEdges(focus, count) {
+  const points = [[60,32],[220,32],[60,132],[220,132]];
+  const current = focus.pairs[count-1];
+  const edges = focus.pairs.map(({i,j},index) => {
+    const active = index === count-1;
+    const color = active ? '#188778' : index < count ? '#90aadd' : '#dae3ed';
+    return `<line x1="${points[i][0]}" y1="${points[i][1]}" x2="${points[j][0]}" y2="${points[j][1]}" stroke="${color}" stroke-width="${active?5:2}"/>`;
+  });
+  const nodes = points.map(([x,y],i) => `<g transform="translate(${x},${y})">
+    <rect x="-34" y="-16" width="68" height="32" rx="6" fill="#edf2ff"/>
+    <text y="5" text-anchor="middle" font-size="14" fill="#234ba4">${FEATURES[i]}</text></g>`);
+  $('rfEdges').innerHTML = `<svg viewBox="0 0 280 164" style="max-width:340px;width:100%" role="img" aria-label="四个特征的六条交叉边">${edges.join('')}${nodes.join('')}</svg>
+    <p>绿色边 ${FEATURES[current.i]} × ${FEATURES[current.j]}，隐向量内积 ${fmt(current.coefficient)}，特征乘积 ${fmt(current.product)}，乘上 α 后对 ${focus.id} 的贡献为 ${fmt(current.contribution)}。</p>`;
+}
+function drawLines(rows, alpha) {
+  const books = ['A','C'].map(id => {
+    const row = rows.find(book => book.id === id);
+    return {id, ...expand(row.x)};
+  });
+  const [a,c] = books;
+  const score = (book,x) => book.base + x*book.cross;
+  const values = books.flatMap(book => [book.base, score(book,3)]);
+  const low = Math.min(...values), high = Math.max(...values);
+  const X = x => 46 + 106*x;
+  const Y = y => 155 - 125*(y-low)/(high-low || 1);
+  const crossing = (c.base-a.base)/(a.cross-c.cross);
+  const inRange = crossing >= 0 && crossing <= 3;
+  const lines = books.map((book,i) => `<g stroke="${i?'#188778':'#3866d9'}">
+    <line x1="46" y1="${Y(book.base)}" x2="364" y2="${Y(score(book,3))}" stroke-width="3"/>
+    <circle cx="${X(alpha)}" cy="${Y(score(book,alpha))}" r="4" fill="white"/></g>`);
+  const marker = inRange ? `<circle cx="${X(crossing)}" cy="${Y(score(a,crossing))}" r="4" fill="#b96532"/>` : '';
+  const note = inRange ? '交点 α ≈ '+fmt(crossing) : high===low || (a.base===c.base && a.cross===c.cross) ? '两线重合' : '区间内没有交点';
+  $('rfLines').innerHTML = `<svg viewBox="0 0 400 187" role="img" aria-label="沙盒分数随交互强度变化" style="width:100%;max-width:580px">
+    <g fill="#23364b" font-size="12"><text x="46" y="14">分数 · A 蓝线 / C 绿线</text><text x="3" y="34">${high.toFixed(2)}</text>
+    <text x="3" y="159">${low.toFixed(2)}</text><text x="46" y="176">0</text><text x="162" y="176">交互强度 α</text><text x="360" y="176">3</text></g>
+    <path d="M46 30 V155 H364" stroke="#8194aa" fill="none"/>
+    <line x1="${X(alpha)}" x2="${X(alpha)}" y1="30" y2="155" stroke="#65788c" stroke-dasharray="4 3"/>
+    ${lines.join('')}${marker}</svg><p>沙盒 · ${note}。虚线是当前 α=${fmt(alpha)}，圆点标出对应分数。</p>`;
+}
 function render(){const stage=state.stage,r=state.result;['rfFeaturesPanel','rfLinearPanel','rfCrossPanel','rfRankPanel','rfEvalPanel'].forEach((id,i)=>$(id).hidden=stage<[1,2,3,9,10][i]);$('rfStage').textContent=stage===0?'尚未运行 · 修改输入后请重新评分':stage<=2?['','1/10 · 拼接请求与物品特征','2/10 · 一次项评分'][stage]:stage<=8?(stage+'/10 · 已展开 '+(stage-2)+'/6 个二阶项'):stage===9?'9/10 · 同候选完整排序':'10/10 · 固定留出对照完成';$('rfNext').disabled=stage===10;$('rfSnapshot').textContent='qinghe-ranking-v1 · 输入版本 '+state.version+' · 固定权重，无参数训练';if(!r)return;
  const f=r.focus;table('rfFeatureTable',['候选','x=[u,s,d,p]','沙盒属性'],r.rows.map(x=>[x.id+' · '+x.title,vec(x.x),x.id===state.config.focus?'当前可编辑':'固定原值']));table('rfLinearTable',['项','特征值','权重','贡献'],[['偏置','1','−1','−1'],...f.linear.map(t=>[FEATURES[t.i],fmt(t.value),fmt(t.weight),fmt(t.contribution)])]);$('rfLinearTotal').textContent=state.config.focus+' 的 zLR = '+fmt(f.base)+'；σ(zLR) = '+fmt(f.pLinear);
- const visible=f.pairs.slice(0,Math.max(0,stage-2));table('rfCrossTable',['交叉','隐向量点积','特征乘积','α × 点积 × 乘积'],visible.map(p=>[FEATURES[p.i]+' × '+FEATURES[p.j],fmt(p.coefficient),fmt(p.product),fmt(p.contribution)]));$('rfCrossTotal').textContent='已揭示贡献之和 = '+fmt(visible.reduce((s,p)=>s+p.contribution,0))+(visible.length===6?'；全部交互 = '+fmt(f.cross)+'；zFM = '+fmt(f.fm)+'；σ(zFM) = '+fmt(f.pFM):'（尚不完整，不作为最终 FM 分数）');
+ const visible=f.pairs.slice(0,Math.max(0,stage-2));if(stage>=3) drawEdges(f,visible.length);
+ if(stage>=9) drawLines(r.rows,state.config.alpha);
+ table('rfCrossTable',['交叉','隐向量点积','特征乘积','α × 点积 × 乘积'],visible.map(p=>[FEATURES[p.i]+' × '+FEATURES[p.j],fmt(p.coefficient),fmt(p.product),fmt(p.contribution)]));$('rfCrossTotal').textContent='已揭示贡献之和 = '+fmt(visible.reduce((s,p)=>s+p.contribution,0))+(visible.length===6?'；全部交互 = '+fmt(f.cross)+'；zFM = '+fmt(f.fm)+'；σ(zFM) = '+fmt(f.pFM):'（尚不完整，不作为最终 FM 分数）');
  table('rfRankTable',['候选','zLR','交互合计','zFM','σ(zFM)'],r.rows.map(x=>[x.id,fmt(x.base),fmt(x.cross),fmt(x.fm),fmt(x.pFM)]));$('rfRank').textContent='LR：'+ordered(r.rows,'base').map(x=>x.id).join(' → ')+'；FM：'+ordered(r.rows,'fm').map(x=>x.id).join(' → ');
- const e=r.evaluation;table('rfEvalTable',['固定请求 / 兴趣 / 唯一正例','LR 次序','FM 次序','LR NDCG@4','FM NDCG@4'],e.rows.map(q=>[q.id+' / '+q.u+' / '+q.positive,q.linear.join(' → '),q.fm.join(' → '),fmt(q.ndcgLinear),fmt(q.ndcgFM)]));$('rfEval').textContent='宏平均 NDCG@4：LR '+fmt(e.linear)+'；FM '+fmt(e.fm)+'。这里只使用 α='+fmt(state.config.alpha)+'，沙盒兴趣与物品编辑不进入固定留出。';}
+ const e=r.evaluation;table('rfEvalTable',['固定请求 / 兴趣 / 唯一正例','正例名次 LR → FM','LR 次序','FM 次序','LR NDCG@4','FM NDCG@4'],e.rows.map(q=>[q.id+' / '+q.u+' / '+q.positive,(q.linear.indexOf(q.positive)+1)+' → '+(q.fm.indexOf(q.positive)+1),q.linear.join(' → '),q.fm.join(' → '),fmt(q.ndcgLinear),fmt(q.ndcgFM)]));$('rfEval').textContent='宏平均 NDCG@4：LR '+fmt(e.linear)+'；FM '+fmt(e.fm)+'。这里只使用 α='+fmt(state.config.alpha)+'，沙盒兴趣与物品编辑不进入固定留出。';}
 function error(e){state.result=null;state.stage=0;render();$('rfError').textContent=e.message;}
 function changed(){state.result=null;state.stage=0;try{configure(state,config());$('rfError').textContent='输入已改变，旧评分已清除。';render();}catch(e){error(e);}}
 ['rfInterest','rfAlpha','rfScience','rfDiscount','rfPopular'].forEach(id=>$(id).addEventListener('input',changed));$('rfItem').addEventListener('change',()=>{const item=ITEMS.find(i=>i.id===$('rfItem').value);['rfScience','rfDiscount','rfPopular'].forEach((id,i)=>$(id).value=item.x[i]);changed();});

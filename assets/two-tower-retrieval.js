@@ -52,11 +52,23 @@ function cfg(){return {metric:$('ttMetric').value,k:num('ttK',1,7,true),nprobe:n
 function stale(){return state.index&&(state.index.modelVersion!==state.modelVersion||state.index.catalogVersion!==state.catalogVersion||state.index.metric!==$('ttMetric').value);}
 function clear(){state.result=null;state.stage=0;$('ttError').textContent='';render(false);}
 function safe(f){try{$('ttError').textContent='';f();return true;}catch(e){state.result=null;state.stage=0;render(false);$('ttError').textContent=e.message;return false;}}
-function graph(result){const box=$('ttPlot');box.replaceChildren();const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 640 370');svg.setAttribute('role','img');svg.setAttribute('aria-label','当前索引二维向量；实心为本次扫描物品，空心为未扫描；菱形是查询');const points=state.index.rows.map(r=>r.v).concat([result.q],state.index.centroids),xs=points.map(p=>p[0]).concat(0),ys=points.map(p=>p[1]).concat(0),xmin=Math.min(...xs)-.3,xmax=Math.max(...xs)+.3,ymin=Math.min(...ys)-.3,ymax=Math.max(...ys)+.3,X=x=>55+(x-xmin)/(xmax-xmin)*530,Y=y=>315-(y-ymin)/(ymax-ymin)*265;
+function projection(points, centerX, centerY, width, height) {
+  const xs = points.map(point => point[0]);
+  const ys = points.map(point => point[1]);
+  const left = Math.min(0,...xs), right = Math.max(0,...xs);
+  const bottom = Math.min(0,...ys), top = Math.max(0,...ys);
+  const scale = Math.min(width / (right-left+0.2), height / (top-bottom+0.2));
+  return {
+    X: x => centerX + (x-(left+right)/2)*scale,
+    Y: y => centerY - (y-(bottom+top)/2)*scale
+  };
+}
+function graph(result){const box=$('ttPlot');box.replaceChildren();const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 640 370');svg.setAttribute('role','img');svg.setAttribute('aria-label','当前索引二维向量；实心为本次扫描物品，空心为未扫描；菱形是查询');const points=state.index.rows.map(r=>r.v).concat([result.q],state.index.centroids);
+ const {X,Y}=projection(points,320,178,490,235);
  const add=(tag,attrs,text)=>{const x=document.createElementNS(svg.namespaceURI,tag);for(const [k,v]of Object.entries(attrs))x.setAttribute(k,v);if(text)x.textContent=text;svg.append(x);};
  add('line',{x1:X(0),x2:X(0),y1:35,y2:325,stroke:'#b7c6dc'});add('line',{x1:45,x2:600,y1:Y(0),y2:Y(0),stroke:'#b7c6dc'});add('text',{x:490,y:355,fill:'#65788c'},'embedding 第 1 维');add('text',{x:10,y:18,fill:'#65788c'},'第 2 维（自适应坐标）');
  const colors=['#3866d9','#188778','#ab6a22'];state.index.centroids.forEach((c,j)=>{add('rect',{x:X(c[0])-6,y:Y(c[1])-6,width:12,height:12,fill:'none',stroke:colors[j],'stroke-dasharray':result.visited.includes(j)?'':'2 2'});add('text',{x:X(c[0])-34,y:Y(c[1])+19,fill:colors[j]},'区'+(j+1));});
- state.index.rows.forEach(r=>{const scanned=result.scanned.some(x=>x.id===r.id);add('circle',{cx:X(r.v[0]),cy:Y(r.v[1]),r:7,fill:scanned?colors[r.cell]:'#fff',stroke:colors[r.cell],'stroke-width':2,opacity:result.eligible.some(x=>x.id===r.id)?1:.35});add('text',{x:X(r.v[0])+10,y:Y(r.v[1])-8,fill:'#23364b'},r.id);});const q=result.q;add('path',{d:'M '+X(q[0])+' '+(Y(q[1])-10)+' l 10 10 l -10 10 l -10 -10 Z',fill:'#23364b'});add('text',{x:X(q[0])-43,y:Y(q[1])-14,fill:'#23364b'},'查询');box.append(svg);
+ state.index.rows.forEach(r=>{const scanned=result.scanned.some(x=>x.id===r.id);add('circle',{cx:X(r.v[0]),cy:Y(r.v[1]),r:7,fill:scanned?colors[r.cell]:'#fff',stroke:colors[r.cell],'stroke-width':2,opacity:result.eligible.some(x=>x.id===r.id)?1:.35});add('text',{x:X(r.v[0])+10,y:Y(r.v[1])-8,fill:'#23364b'},r.id);});const q=result.q;add('path',{d:'M '+X(q[0])+' '+(Y(q[1])-10)+' l 10 10 l -10 10 l -10 -10 Z',fill:'#23364b'});add('text',{x:X(q[0])-44,y:Y(q[1])+27,fill:'#23364b'},'查询');box.append(svg);
 }
 function renderLiveVisual(c,animate){
   const panel=$('ttLiveVisual'),box=$('ttLivePlot'),cap=$('ttLiveCaption');
@@ -71,16 +83,14 @@ function renderLiveVisual(c,animate){
   const exactTop=qVec?rank(eligible,qVec,c.metric,c.k):[];
   const res=state.stage>=3&&state.result?state.result:null;
   const pts=rows.map(r=>r.v).concat(qVec?[qVec]:[],centroids,[[0,0]]);
-  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
-  const xmin=Math.min(...xs)-.35,xmax=Math.max(...xs)+.35,ymin=Math.min(...ys)-.35,ymax=Math.max(...ys)+.35;
-  const X=x=>58+(x-xmin)/(xmax-xmin||1)*524,Y=y=>272-(y-ymin)/(ymax-ymin||1)*222;
+  const {X,Y}=projection(pts,207,162,300,194);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 640 315');svg.setAttribute('role','img');svg.setAttribute('aria-label','双塔检索四阶段同步向量空间图');
   const add=(tag,attrs,text)=>{const x=document.createElementNS(svg.namespaceURI,tag);for(const [k,v]of Object.entries(attrs))x.setAttribute(k,String(v));if(text!==undefined)x.textContent=text;svg.append(x);};
   const titles=['','① 双塔编码：用户查询 q 与物品向量 vᵢ','② 精确近邻：全量计算全部合格物品，标出精确 Top-'+c.k,'③ 分区探测：按中心距离仅探测前 '+c.nprobe+' 个分区','④ 近似 vs 精确对照：区分命中、替补与漏召回'];
   add('rect',{x:12,y:8,width:616,height:26,rx:6,fill:'#edf3ff',stroke:'#c7d8f5'});
   add('text',{x:22,y:25,'font-size':12,'font-weight':700,fill:'#234ba4'},titles[state.stage]||'');
-  add('line',{x1:X(0),x2:X(0),y1:44,y2:282,stroke:'#cfd9e8'});add('line',{x1:48,x2:604,y1:Y(0),y2:Y(0),stroke:'#cfd9e8'});
+  add('line',{x1:X(0),x2:X(0),y1:44,y2:282,stroke:'#cfd9e8'});add('line',{x1:48,x2:381,y1:Y(0),y2:Y(0),stroke:'#cfd9e8'});
   const colors=['#3866d9','#188778','#ab6a22'];
   if(state.stage===1&&qVec){
     add('line',{x1:X(0),y1:Y(0),x2:X(qVec[0]),y2:Y(qVec[1]),stroke:'#23364b','stroke-width':2,'stroke-dasharray':'4 3'});
@@ -92,17 +102,13 @@ function renderLiveVisual(c,animate){
   if(state.stage>=2&&centroids.length){
     centroids.forEach((ctr,j)=>{
       const visited=res?res.visited.includes(j):true;
-      if(state.stage>=3&&visited){
-        const members=rows.filter(r=>r.cell===j);
-        const rad=members.length?Math.max(...members.map(m=>Math.hypot(X(m.v[0])-X(ctr[0]),Y(m.v[1])-Y(ctr[1]))))+22:28;
-        add('circle',{cx:X(ctr[0]),cy:Y(ctr[1]),r:Math.min(115,rad),fill:colors[j],'fill-opacity':.07,stroke:colors[j],'stroke-width':1.3,'stroke-dasharray':'5 3'});
+      if(state.stage===3&&qVec){
+        add('line',{x1:X(qVec[0]),y1:Y(qVec[1]),x2:X(ctr[0]),y2:Y(ctr[1]),
+          stroke:colors[j],'stroke-width':visited?2.5:1,'stroke-dasharray':visited?'':'3 3'});
       }
       add('rect',{x:X(ctr[0])-6,y:Y(ctr[1])-6,width:12,height:12,fill:visited&&state.stage>=3?colors[j]:'none',stroke:colors[j],'stroke-width':1.8,'stroke-dasharray':visited||state.stage===2?'':'2 2'});
-      add('text',{x:X(ctr[0])-32,y:Y(ctr[1])+19,'font-size':11,fill:colors[j],'font-weight':visited&&state.stage>=3?700:500},'区'+(j+1)+(state.stage>=3?(visited?'·已探':'·跳过'):''));
+      add('text',{x:X(ctr[0])-24,y:Y(ctr[1])-16,'font-size':11,fill:colors[j],'font-weight':visited&&state.stage>=3?700:500},'区'+(j+1));
     });
-  }
-  if(state.stage===3&&res&&qVec){
-    res.scanned.forEach(r=>add('line',{x1:X(qVec[0]),y1:Y(qVec[1]),x2:X(r.v[0]),y2:Y(r.v[1]),stroke:'#3866d9','stroke-width':2}));
   }
   if(state.stage===4&&res&&qVec){
     res.exact.forEach(r=>{
@@ -110,7 +116,7 @@ function renderLiveVisual(c,animate){
       add('line',{x1:X(qVec[0]),y1:Y(qVec[1]),x2:X(r.v[0]),y2:Y(r.v[1]),stroke:hit?'#188778':'#c93b32','stroke-width':2.4,'stroke-dasharray':hit?'':'5 3'});
     });
   }
-  rows.forEach(r=>{
+  rows.forEach((r,index)=>{
     const isElig=eligible.some(e=>e.id===r.id),isExact=exactTop.some(e=>e.id===r.id);
     const isScanned=res?res.scanned.some(s=>s.id===r.id):false;
     const isApprox=res?res.approx.some(a=>a.id===r.id):false;
@@ -130,11 +136,24 @@ function renderLiveVisual(c,animate){
       add('circle',{cx:X(r.v[0]),cy:Y(r.v[1]),r:rad+4,fill:'none',stroke:isMissed?'#c93b32':'#188778','stroke-width':1.8,'stroke-dasharray':isMissed?'4 2':''});
     }
     add('circle',{cx:X(r.v[0]),cy:Y(r.v[1]),r:rad,fill,stroke,'stroke-width':2,opacity:isElig?1:.35});
-    add('text',{x:X(r.v[0])+11,y:Y(r.v[1])-6,'font-size':12,'font-weight':isMissed||isHit||isExact?700:500,fill:isMissed?'#a3312a':'#23364b'},r.id+(badge?' '+badge:''));
+    add('text',{x:X(r.v[0])+11,y:Y(r.v[1])-6,'font-size':12,'font-weight':isMissed||isHit||isExact?700:500,fill:isMissed?'#a3312a':'#23364b'},r.id);
+    if(state.stage!==3){
+      const showScore = state.stage!==1 && isElig && (state.stage===2 || isScanned || isMissed);
+      const value = showScore ? fmt(dot(qVec,r.v)) : state.stage===1 ? vec(r.v) : isElig ? '未扫描' : '已过滤';
+      add('text',{x:402,y:92+index*27,'font-size':12,fill:isMissed?'#a3312a':'#23364b'},
+        r.id+'   '+value+'   '+badge);
+    }
   });
+  const metric=c.metric==='cosine'?'余弦':'点积';
+  const heading=['','物品向量',metric+' · 全量','到中心的平方距离',metric+' · 扫描与漏召回'][state.stage];
+  add('text',{x:402,y:62,'font-size':13,'font-weight':700,fill:'#234ba4'},heading+' · 模型 v'+state.modelVersion);
+  if(state.stage===3){
+    res.cells.forEach((cell,i)=>add('text',{x:402,y:99+32*i,'font-size':13,fill:colors[cell.id]},
+      `区 ${cell.id+1}   ${fmt(cell.d)}   ${res.visited.includes(cell.id)?'已探测':'跳过'}`));
+  }
   if(qVec){
     add('path',{d:'M '+X(qVec[0])+' '+(Y(qVec[1])-10)+' l 10 10 l -10 10 l -10 -10 Z',fill:'#23364b'});
-    add('text',{x:X(qVec[0])-44,y:Y(qVec[1])-14,'font-size':12,'font-weight':700,fill:'#23364b'},'查询 '+c.user.id);
+    add('text',{x:X(qVec[0])-53,y:Y(qVec[1])+29,'font-size':12,'font-weight':700,fill:'#23364b'},'查询 '+c.user.id);
   }
   add('text',{x:54,y:304,'font-size':11,fill:'#65788c'},'菱形=查询 q · 实心=扫描/命中 · 红虚圈=漏召回的精确近邻 · 淡色=seen 已过滤');
   box.replaceChildren(svg);
@@ -145,7 +164,7 @@ function renderLiveVisual(c,animate){
     else if(state.stage===4&&res){
       const hits=res.exact.filter(e=>res.approx.some(a=>a.id===e.id)).map(e=>e.id);
       const missed=res.exact.filter(e=>!res.approx.some(a=>a.id===e.id)).map(e=>e.id);
-      cap.textContent='④ 对比结果：命中 ['+(hits.join(', ')||'无')+']；漏召回精确近邻 ['+(missed.join(', ')||'无')+']；ANN 一致率 = '+res.overlap+'/'+res.exact.length+' = '+fmt(res.recall)+'。';
+      cap.textContent='④ 对比结果：命中 ['+(hits.join(', ')||'无')+']；漏召回精确近邻 ['+(missed.join(', ')||'无')+']；ANN 一致率 = '+res.overlap+'/'+res.exact.length+' = '+fmt(res.recall)+'。'+res.exact.filter(e=>missed.includes(e.id)).map(e=>e.id+' 本可得 '+fmt(e.score)).join('，');
     }
   }
   if(animate)pulseEl(panel);
@@ -157,7 +176,7 @@ function render(animate=false){const data=training(state.model),old=training(ini
  panels.forEach((id,i)=>$(id).hidden=state.stage<i+1);
  let curCfg=null;
  if(state.stage>=1){curCfg=cfg();const q=encode(state.model.user,curCfg.user.x);$('ttQuery').textContent=curCfg.user.id+' 特征 '+vec(curCfg.user.x)+'，q=Wu x='+vec(q)+'。当前物品数 '+state.items.length+'。';table('ttEmbeddings',['物品','输入特征 xᵢ','vᵢ=Wi xᵢ'],state.items.map(i=>[i.id+' '+i.title,vec(i.x),vec(encode(state.model.item,i.x))]));}
- if(state.stage>=2){table('ttCells',['分区','中心（L2 路由）','成员'],state.index.centroids.map((c,j)=>[j+1,vec(c),state.index.rows.filter(r=>r.cell===j).map(r=>r.id).join(', ')||'空']));$('ttIndexNote').textContent='快照：模型 v'+state.index.modelVersion+'，目录 v'+state.index.catalogVersion+'，相似度 '+state.index.metric+'。'+(state.index.omitted.length?'零向量余弦未定义，未入库：'+state.index.omitted.join(', '):'所有物品均可入库。');}
+ if(state.stage>=2){table('ttCells',['分区','中心（L2 路由）','到查询的平方距离','成员'],state.index.centroids.map((c,j)=>[j+1,vec(c),fmt(dist2(curCfg.metric==='cosine'?normalize(encode(state.model.user,curCfg.user.x)):encode(state.model.user,curCfg.user.x),c)),state.index.rows.filter(r=>r.cell===j).map(r=>r.id).join(', ')||'空']));$('ttIndexNote').textContent='快照：模型 v'+state.index.modelVersion+'，目录 v'+state.index.catalogVersion+'，相似度 '+state.index.metric+'。'+(state.index.omitted.length?'零向量余弦未定义，未入库：'+state.index.omitted.join(', '):'所有物品均可入库。');}
  if(state.stage>=3&&state.result){const r=state.result;graph(r);$('ttSearchNote').textContent='探测分区 '+r.visited.map(i=>i+1).join(', ')+'；合格候选 '+r.eligible.length+' 个，实际物品评分 '+r.vectorCost+' 次，另有 '+r.coarseCost+' 次中心距离计算。空心物品未扫描，淡色物品被 seen 过滤。';table('ttScores',['物品','分区','是否扫描','相似度'],r.eligible.map(row=>[row.id,row.cell+1,r.scanned.some(s=>s.id===row.id)?'是':'否',fmt(score(r.q,row.v,state.index.metric))]));$('ttApprox').textContent='近似 Top-'+$('ttK').value+'：'+(r.approx.map(x=>x.id+' ('+fmt(x.score)+')').join(' → ')||'空列表');}
  if(state.stage>=4&&state.result){const r=state.result;$('ttExact').textContent='精确 Top-'+$('ttK').value+'：'+(r.exact.map(x=>x.id+' ('+fmt(x.score)+')').join(' → ')||'空列表');$('ttRecall').textContent='ANN 一致率 = '+r.overlap+' / '+r.exact.length+' = '+fmt(r.recall)+'。精确对照扫描 '+r.exactCost+' 个合格物品；此处为对照额外做了全量计算。';$('ttBoundary').textContent='此分母是同一版本、同一候选池、同一相似度的精确 Top-K 长度，候选少于 K 时取实际长度；空候选时未定义。它衡量搜索近似损失，不是 C.02 对真实正反馈的 Recall。';}
  if(curCfg)renderLiveVisual(curCfg,animate);else if($('ttLiveVisual')){$('ttLiveVisual').hidden=true;if($('ttLivePlot'))$('ttLivePlot').replaceChildren();}

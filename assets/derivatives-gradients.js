@@ -45,6 +45,10 @@ function drawScalar(r){
  for(let i=0;i<=4;i++){const x=r.x-span+2*span*i/4,y=low+(high-low)*i/4;add('line',{x1:px(x),y1:55,x2:px(x),y2:265,stroke:'#e0e7f1'});add('text',{x:px(x),y:287,'text-anchor':'middle'},tick(x));add('text',{x:62,y:py(y)+4,'text-anchor':'end'},tick(y));}
  add('text',{x:72,y:24},'蓝：函数；棕：前向；绿：中心；紫：解析切线');add('text',{x:310,y:315,'text-anchor':'middle'},'输入x（无单位）');
  series.forEach(s=>add('polyline',{points:s.points.map(p=>px(p[0])+','+py(p[1])).join(' '),fill:'none',stroke:s.color,'stroke-width':2.4}));
+ if(stage>=2&&r.kink){
+   [r.left,r.right].forEach((x,i)=>add('line',{x1:px(x),y1:py(Math.abs(x)),x2:px(0),y2:py(0),stroke:i?'#ad4f23':'#7e49a4','stroke-width':5}));
+   add('text',{x:72,y:44},'折点两侧 · 紫色左斜率 −1，棕色右斜率 +1');
+ }
  [[r.left,r.values[0]],[r.x,r.values[1]],[r.right,r.values[2]]].forEach((p,i)=>add('circle',{cx:px(p[0]),cy:py(p[1]),r:i===1?5:3.5,fill:i===1?'#23364b':'#188778'}));
 }
 function invalidateS(message='输入已改变，旧割线/切线和扫描已隐藏。'){stage=0;scalar=null;$('dgSResult').hidden=true;$('dgSweepResult').hidden=true;$('dgSStatus').textContent=message;$('dgSError').textContent='';$('dgNext').disabled=false;}
@@ -65,7 +69,17 @@ function drawGradient(r){
  for(const s of [-1,1]){add('text',{x:px(s*extent),y:407,'text-anchor':'middle'},tick(s*extent));add('text',{x:5,y:py(s*extent)},tick(s*extent));}add('text',{x:390,y:202},'u');add('text',{x:218,y:23},'v');
  const arrow=(a,b,color,dash='')=>{add('line',{x1:px(a[0]),y1:py(a[1]),x2:px(b[0]),y2:py(b[1]),stroke:color,'stroke-width':3,'stroke-dasharray':dash});const dx=px(b[0])-px(a[0]),dy=py(b[1])-py(a[1]),len=Math.hypot(dx,dy);if(len){const ux=dx/len,uy=dy/len,x=px(b[0]),y=py(b[1]);add('path',{d:'M'+(x-8*ux+4*uy)+' '+(y-8*uy-4*ux)+'L'+x+' '+y+'L'+(x-8*ux-4*uy)+' '+(y-8*uy+4*ux),fill:'none',stroke:color,'stroke-width':2});}};
  if(gStage>=3&&r.unit)arrow(r.p,r.p.map((x,i)=>x+.18*extent*r.unit[i]),'#ad4f23','5 3');
- if(gStage>=3&&r.negativeUnit)arrow(r.p,r.p.map((x,i)=>x+.18*extent*r.negativeUnit[i]),'#3866d9');
+ if(gStage>=4&&r.norm){
+   const eta=r.norm**2/q(r.g);
+   const cross=r.p.map((v,i)=>v-eta*r.g[i]);
+   add('polyline',{points:contour(r.before).map(p=>px(p[0])+','+py(p[1])).join(' '),fill:'none',stroke:'#b76129','stroke-dasharray':'4 4'});
+   add('circle',{cx:px(cross[0]),cy:py(cross[1]),r:8,fill:'none',stroke:'#b76129','stroke-width':2});
+ }
+ if(gStage>=3&&r.negativeUnit){
+   const end=r.p.map((x,i)=>x+.18*extent*r.negativeUnit[i]);
+   arrow(r.p,end,'#3866d9');
+   add('circle',{cx:px(end[0]),cy:py(end[1]),r:7,fill:'none',stroke:'#3866d9','stroke-width':2});
+ }
  if(gStage>=4){arrow(r.p,r.next,'#188778');add('circle',{cx:px(r.next[0]),cy:py(r.next[1]),r:5,fill:'#188778'});}
  add('circle',{cx:px(r.p[0]),cy:py(r.p[1]),r:5,fill:'#23364b'});add('text',{x:30,y:430},'蓝=单位负梯度方向；棕=自选单位方向；绿=实际候选步');
 }
@@ -75,7 +89,7 @@ function renderG(){const r=grad;$('dgGResult').hidden=false;for(let i=1;i<=4;i++
  $('dgQ').textContent='当前点='+pair(r.p)+'；q=2u²+uv+v²='+fmt(r.before)+'。偏导中另一坐标固定，不能沿任意方向一起改。';
  table('dgPartials',['分量','解析公式','公式值','中心差分h=0.0001'],[['∂q/∂u','4u+v',fmt(r.g[0]),fmt(r.partials[0])],['∂q/∂v','u+2v',fmt(r.g[1]),fmt(r.partials[1])]]);
  $('dgDirection').textContent='梯度='+pair(r.g)+'；‖梯度‖₂='+fmt(r.norm)+'。自选d='+pair(r.d)+'，沿路径p+t·d的变化率∇q·d='+fmt(r.rawDirectional)+'；单位方向='+pair(r.unit)+'，对应变化率='+fmt(r.unitDirectional)+'。'+(r.norm?'单位方向中最陡下降值为−‖∇q‖='+fmt(r.steepestUnit)+'。':'此点梯度为0，单位负梯度方向未定义；一般驻点仍须另查是否极小。');
- $('dgStep').textContent='候选p新=p−η∇q='+pair(r.next)+'；η='+fmt(r.eta)+'；实际移动长度η‖∇q‖₂='+fmt(r.stepLength)+'。真实q新='+fmt(r.after)+'；真实变化='+fmt(r.change)+'；只用一阶项预测的变化=−η‖∇q‖²='+fmt(r.localPrediction)+'。'+(r.after>r.before?'这一有限步使函数上升：局部方向不保证任意步长都下降。':r.after===r.before?'本步函数值未下降，检查η和是否驻点。':'本例本步下降，不代表所有目标/步长都安全。')+(r.canApply?'':'候选超出可应用坐标范围，保留当前点；仍报告该候选的实际数值。');drawGradient(r);
+ $('dgStep').textContent='候选p新=p−η∇q='+pair(r.next)+'；η='+fmt(r.eta)+'；实际移动长度η‖∇q‖₂='+fmt(r.stepLength)+'。真实q新='+fmt(r.after)+'；真实变化='+fmt(r.change)+'；只用一阶项预测的变化=−η‖∇q‖²='+fmt(r.localPrediction)+'，二次项 +'+fmt(r.eta**2*q(r.g))+(r.norm?'，橙圈回到原等高线时 η='+fmt(r.norm**2/q(r.g)):'')+'。'+(r.after>r.before?'这一有限步使函数上升：局部方向不保证任意步长都下降。':r.after===r.before?'本步函数值未下降，检查η和是否驻点。':'本例本步下降，不代表所有目标/步长都安全。')+(r.canApply?'':'候选超出可应用坐标范围，保留当前点；仍报告该候选的实际数值。');drawGradient(r);
 }
 function runG(full){try{grad=analyzeGradient(readG());gStage=full?4:Math.min(4,gStage+1);$('dgGError').textContent='';renderG();}catch(e){invalidateG('输入无效；没有保留旧梯度或旧候选。');$('dgGError').textContent=e.message;}}
 function presetG(u='1',v='-1',d1='1',d2='0',eta='.1'){[['dgU',u],['dgV',v],['dgD1',d1],['dgD2',d2],['dgEta',eta]].forEach(([id,value])=>$(id).value=value);invalidateG('新点就绪，依次检查函数、偏导、方向和一步更新。');}

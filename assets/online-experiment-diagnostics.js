@@ -82,8 +82,8 @@
       defaultFault: 6,
       fixedFault: 1,
       sliderUnit: '×',
-      fixTitle: '对齐触达人群构成（单变量剥离扩量干扰）',
-      fixActionDesc: '按对照组 80% 高活 / 20% 低活构成做标准化重放，并同步核对随机用户级 ITT 总转化率。'
+      fixTitle: '对齐触达人群构成（按对照权重标准化）',
+      fixActionDesc: '按对照组 80% 高活 / 20% 低活构成做标准化重放，并同步核对每位分流用户的转化次数，组内人群仍可能改变。'
     }),
     Object.freeze({
       id: 'timeout_fallback',
@@ -92,8 +92,8 @@
       scene: '深度精排长序列升级 · 未放宽线上 40 ms 超时熔断阈值',
       rootLayer: 'serving',
       metricName: '全分母 ITT 点击率（CTR）',
-      offlineNote: '离线同请求重放预估净收益 +0.60pp',
-      sliderLabel: '实验组线上推理超时降级比例',
+      offlineNote: '可重算列表，慢请求的新列表点击未知',
+      sliderLabel: '模拟超时比例（原记录 30%）',
       sliderMin: 0,
       sliderMax: 50,
       sliderStep: 5,
@@ -101,7 +101,7 @@
       fixedFault: 0,
       sliderUnit: '%',
       fixTitle: '模型耗时优化 + 消除超时回退降级',
-      fixActionDesc: '通过算子融合与特征缓存消除慢路径超时，在完整随机化全分母 ITT 下重放真实模型收益。'
+      fixActionDesc: '同请求重放能检查排序。慢请求的点击率依赖假设，修复超时后需重新随机实验验证净收益。'
     })
   ]);
 
@@ -433,7 +433,12 @@
     const controlIttCtr = (controlFastClicks + controlSlowClicks) / totalRequests;
 
     const treatFastCtr = Math.min(1, controlFastCtr + modelLift);
-    const treatSlowCtr = Math.min(1, controlSlowCtr + modelLift);
+    const treatSlowCtr = rawOpts.assumedSlowCtr === undefined
+      ? Math.min(1, controlSlowCtr + modelLift)
+      : Number(rawOpts.assumedSlowCtr);
+    if (!Number.isFinite(treatSlowCtr) || treatSlowCtr < 0 || treatSlowCtr > 1) {
+      throw new RangeError('假设慢请求点击率须在 [0, 1] 内');
+    }
 
     const totalTimeoutReqs = Math.round(totalRequests * timeoutRate);
     const slowTimeoutReqs = Math.min(slowReqs, totalTimeoutReqs);
@@ -489,14 +494,14 @@
     };
   }
 
-  function evaluateCase(caseId, faultValue) {
+  function evaluateCase(caseId, faultValue, assumedSlowCtr) {
     const meta = CASES.find(c => c.id === caseId);
     if (!meta) throw new RangeError('未知事故案件：' + caseId);
     const val = faultValue === undefined ? meta.defaultFault : Number(faultValue);
     if (caseId === 'stream_gap') return evaluateStreamGap({ dropRate: val / 100 });
     if (caseId === 'feature_leakage') return evaluateFeatureLeakage({ leakageRatio: val / 100 });
     if (caseId === 'simpson_mix') return evaluateSimpsonParadox({ treatLowN: Math.round(2000 * val) });
-    return evaluateTimeoutFallback({ timeoutRate: val / 100 });
+    return evaluateTimeoutFallback({ timeoutRate: val / 100, assumedSlowCtr });
   }
 
   function esc(s) {
@@ -510,6 +515,7 @@
   }
 
   function fmtSignedPp(v, digits = 2) {
+    if (Number(Math.abs(v).toFixed(digits)) === 0) return (0).toFixed(digits) + 'pp';
     const sign = v > 0 ? '+' : v < 0 ? '−' : '';
     return sign + Math.abs(v).toFixed(digits) + 'pp';
   }
@@ -626,16 +632,16 @@
 
     return '<svg viewBox="0 0 780 220" role="img" aria-label="第 4 层人群切片构成稳定性检查图">' +
       '<rect x="0" y="0" width="780" height="220" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
-      '<text x="20" y="28" font-size="14" font-weight="700" fill="#23364b">第 ④ 层诊断：人群切片构成与同向性检查</text>' +
+      '<text x="20" y="28" font-size="14" font-weight="700" fill="#23364b">第 ④ 层诊断：人群切片构成检查</text>' +
       '<rect x="596" y="12" width="164" height="24" rx="12" fill="#eaf6f2" stroke="#8ec4bc"/>' +
       '<text x="678" y="28" text-anchor="middle" font-size="12" font-weight="700" fill="#176f60">PASS · 构成一致</text>' +
       '<text x="20" y="68" font-size="12" fill="#55708d">对照组高活 / 低活流量占比（40% / 60%）</text>' +
       '<rect x="20" y="78" width="280" height="24" rx="4" fill="#3866d9"/>' +
       '<rect x="302" y="78" width="420" height="24" rx="4" fill="#9bb3e5"/>' +
-      '<text x="20" y="124" font-size="12" fill="#55708d">实验组高活 / 低活流量占比（40% / 60%，且两层指标同步下跌）</text>' +
+      '<text x="20" y="124" font-size="12" fill="#55708d">实验组高活 / 低活流量占比（40% / 60%）</text>' +
       '<rect x="20" y="134" width="280" height="24" rx="4" fill="#188778"/>' +
       '<rect x="302" y="134" width="420" height="24" rx="4" fill="#8ec4bc"/>' +
-      '<text x="20" y="192" font-size="12" fill="#405a76">排查结论：各子人群构成比例完全一致且趋势同向，排除辛普森悖论，请继续排查真正异常的链路层。</text>' +
+      '<text x="20" y="192" font-size="12" fill="#405a76">排查结论：两组高低活跃占比相同。层内表现仍需分别核对，请继续检查其他层。</text>' +
       '</svg>';
   }
 
@@ -814,7 +820,7 @@
     const badgeColor = isFixed ? '#176f60' : '#9b2c2c';
     const badgeBg = isFixed ? '#eaf6f2' : '#fdf0ee';
     const badgeBorder = isFixed ? '#8ec4bc' : '#e4a8a0';
-    const badgeTxt = isFixed ? '构成对齐重放：总转化率 18.8% (+1.8pp)' : '命中真因：辛普森悖论（分群全涨、总盘反跌）';
+    const badgeTxt = res.isParadox ? '分群全涨、总盘反跌' : '当前构成下总盘未下跌';
 
     return '<svg viewBox="0 0 780 302" role="img" aria-label="案件 C 辛普森悖论分群转化率与人群构成对照图">' +
       '<rect x="0" y="0" width="780" height="302" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
@@ -862,7 +868,7 @@
       '<text x="716" y="' + (stdY - 5).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#176f60">' + (fixedRes.treatOverallRate * 100).toFixed(1) + '%</text>' +
       '<text x="716" y="250" text-anchor="middle" font-size="11" fill="#176f60">同构成重放</text>' +
 
-      '<text x="20" y="288" font-size="12" fill="#405a76">随机用户级 ITT 转化率（分母均为 50,000 人）：对照组 ' + (res.controlIttUserRate * 100).toFixed(2) + '% → 实验组 ' + (res.treatIttUserRate * 100).toFixed(2) + '%（' + esc(fmtSignedPp(res.ittUserLiftPp)) + '，总转化量真实上涨）</text>' +
+      '<text x="20" y="288" font-size="12" fill="#405a76">每位分流用户平均转化次数（各 50,000 人）　对照 ' + res.controlIttUserRate.toFixed(4) + ' → 实验 ' + res.treatIttUserRate.toFixed(4) + '。转化用户率还需按人去重。</text>' +
       '</svg>';
   }
 
@@ -873,8 +879,8 @@
     const rows = [
       { label: '对照组全分母 ITT', val: res.controlIttCtr * 100, fill: '#6483b8', note: '基准' },
       { label: '实验组全分母 ITT', val: res.treatIttCtr * 100, fill: res.ittDeltaPp < 0 ? '#c44536' : '#188778', note: fmtSignedPp(res.ittDeltaPp) },
-      { label: '错剔超时子集（假!）', val: res.filteredTreatCtr * 100, fill: res.timeoutRate > 0 ? '#c96a1b' : '#188778', note: fmtSignedPp(res.naiveFilteredDeltaPp) },
-      { label: '同请求无超时重放', val: fixedRes.treatIttCtr * 100, fill: '#188778', note: fmtSignedPp(fixedRes.ittDeltaPp) }
+      { label: '仅成功子集', val: res.filteredTreatCtr * 100, fill: res.timeoutRate > 0 ? '#c96a1b' : '#188778', note: fmtSignedPp(res.naiveFilteredDeltaPp) },
+      { label: '假设无超时', val: fixedRes.treatIttCtr * 100, fill: '#188778', note: fmtSignedPp(fixedRes.ittDeltaPp) }
     ];
 
     const leftBars = rows.map((r, idx) => {
@@ -882,14 +888,15 @@
       const w = barW(r.val);
       return '<text x="28" y="' + (y + 13) + '" font-size="11.5" font-weight="600" fill="#23364b">' + esc(r.label) + '</text>' +
         '<rect x="166" y="' + y + '" width="' + barMaxW + '" height="18" rx="4" fill="#edf2f8"/>' +
-        '<rect x="166" y="' + y + '" width="' + w + '" height="18" rx="4" fill="' + r.fill + '"/>' +
+        '<rect x="166" y="' + y + '" width="' + w + '" height="18" rx="4" stroke="' + r.fill + '" ' +
+        (idx === 3 ? 'fill="none" stroke-width="2" stroke-dasharray="5 3"' : 'fill="' + r.fill + '"') + '/>' +
         '<text x="' + (172 + w) + '" y="' + (y + 13) + '" font-size="11" font-weight="700" fill="' + r.fill + '">' + r.val.toFixed(2) + '% (' + esc(r.note) + ')</text>';
     }).join('');
 
     const badgeColor = isFixed ? '#176f60' : '#9b2c2c';
     const badgeBg = isFixed ? '#eaf6f2' : '#fdf0ee';
     const badgeBorder = isFixed ? '#8ec4bc' : '#e4a8a0';
-    const badgeTxt = isFixed ? '消除超时重放：全分母 ITT 10.80% (+0.60pp)' : ('命中真因：超时降级率 ' + Math.round(res.timeoutRate * 100) + '%');
+    const badgeTxt = '慢请求成功 CTR 假设 ' + (fixedRes.treatSlowCtr * 100).toFixed(2) + '%';
 
     return '<svg viewBox="0 0 780 302" role="img" aria-label="案件 D 超时降级全分母 ITT 与错剔分母偏差对比图">' +
       '<rect x="0" y="0" width="780" height="302" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
@@ -898,21 +905,21 @@
       '<text x="629" y="28" text-anchor="middle" font-size="11.5" font-weight="700" fill="' + badgeColor + '">' + esc(badgeTxt) + '</text>' +
 
       '<rect x="16" y="48" width="446" height="218" rx="8" fill="#ffffff" stroke="#dae3ed"/>' +
-      '<text x="28" y="72" font-size="12.5" font-weight="700" fill="#23364b">四种口径的点击率对比（严禁剔除超时请求直接报功）</text>' +
+      '<text x="28" y="72" font-size="12.5" font-weight="700" fill="#23364b">实线为原记录，虚线为无超时估计</text>' +
       leftBars +
 
       '<rect x="476" y="48" width="288" height="218" rx="8" fill="#ffffff" stroke="#dae3ed"/>' +
-      '<text x="490" y="72" font-size="12.5" font-weight="700" fill="#23364b">同请求归因拆解账本（pp）</text>' +
-      '<text x="490" y="106" font-size="12" fill="#405a76">1. 模型本身净收益：</text>' +
+      '<text x="490" y="72" font-size="12.5" font-weight="700" fill="#23364b">原记录与假设之差（百分点）</text>' +
+      '<text x="490" y="106" font-size="12" fill="#405a76">1. 假设无超时相对对照：</text>' +
       '<text x="748" y="106" text-anchor="end" font-size="13" font-weight="700" fill="#176f60">' + esc(fmtSignedPp(res.replayedModelLiftPp)) + '</text>' +
-      '<text x="490" y="136" font-size="12" fill="#405a76">2. 超时降级净损耗：</text>' +
+      '<text x="490" y="136" font-size="12" fill="#405a76">2. 原记录减去无超时估计：</text>' +
       '<text x="748" y="136" text-anchor="end" font-size="13" font-weight="700" fill="#c44536">' + esc(fmtSignedPp(res.fallbackLossPp)) + '</text>' +
       '<line x1="490" y1="150" x2="748" y2="150" stroke="#dae3ed" stroke-width="1.2"/>' +
       '<text x="490" y="174" font-size="12" font-weight="700" fill="#23364b">3. 全分母 ITT 净观测：</text>' +
       '<text x="748" y="174" text-anchor="end" font-size="13" font-weight="700" fill="' + (res.ittDeltaPp < 0 ? '#c44536' : '#176f60') + '">' + esc(fmtSignedPp(res.ittDeltaPp)) + '</text>' +
       '<rect x="490" y="194" width="258" height="56" rx="6" fill="#fff5e9" stroke="#e2be94"/>' +
       '<text x="502" y="216" font-size="11.5" font-weight="700" fill="#8a5522">错剔超时相对 ITT 高估：' + esc(fmtSignedPp(res.biasVsIttPp)) + '</text>' +
-      '<text x="502" y="236" font-size="11" fill="#8a5522">其中纯选择偏差占 ' + esc(fmtSignedPp(res.selectionBiasVsTrueLiftPp)) + '（踢掉了低率慢路径）</text>' +
+      '<text x="502" y="236" font-size="11" fill="#8a5522">少算了 30,000 条降级请求</text>' +
 
       '<text x="20" y="288" font-size="12" fill="#405a76">实验组 P99 耗时：' + res.p99LatencyMs + ' ms（熔断红线 40 ms） · 失败回退请求：' + res.totalTimeoutReqs.toLocaleString('en-US') + ' / ' + res.totalRequests.toLocaleString('en-US') + '</text>' +
       '</svg>';
@@ -934,7 +941,7 @@
   function buildEvidenceTableHtml(caseId, activeLayer, res, fixedRes) {
     const meta = CASES.find(c => c.id === caseId);
     if (activeLayer === 'overview') {
-      return '<p class="small muted">请先在上方左侧选择你的“首要怀疑方向”，再点击上方右侧 4 个排障工具按钮，逐层解锁该层的真实监控数据表与诊断图。</p>';
+      return '<p class="small muted">请先在上方左侧选择你的“首要怀疑方向”，再点击上方右侧 4 个排障工具按钮，逐层解锁该层的合成监控数据表与诊断图。</p>';
     }
     if (activeLayer === 'srm') {
       return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>随机化分组</th><th>样本量</th><th>实际占比</th><th>预期占比</th><th>卡方 χ² / p 值</th><th>护栏结论</th></tr></thead><tbody>' +
@@ -958,8 +965,8 @@
     }
     if (activeLayer === 'cohort' && meta.rootLayer !== 'cohort') {
       return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>用户切片</th><th>对照组占比</th><th>实验组占比</th><th>切片内变化方向</th><th>结论</th></tr></thead><tbody>' +
-        '<tr><td>高活跃用户</td><td>40.0%</td><td>40.0%</td><td>同步下跌</td><td>无构成偏移</td></tr>' +
-        '<tr><td>低活跃用户</td><td>60.0%</td><td>60.0%</td><td>同步下跌</td><td>排除辛普森悖论</td></tr>' +
+        '<tr><td>高活跃用户</td><td>40.0%</td><td>40.0%</td><td>待核对</td><td>无构成偏移</td></tr>' +
+        '<tr><td>低活跃用户</td><td>60.0%</td><td>60.0%</td><td>待核对</td><td>无构成偏移</td></tr>' +
         '</tbody></table></div>';
     }
 
@@ -982,13 +989,13 @@
         '<tr><td>高活跃用户</td><td>' + res.controlHighN.toLocaleString('en-US') + ' (' + (res.controlHighShare * 100).toFixed(0) + '%)</td><td>' + (res.controlHighRate * 100).toFixed(1) + '%</td><td>' + res.treatHighN.toLocaleString('en-US') + ' (' + (res.treatHighShare * 100).toFixed(0) + '%)</td><td>' + (res.treatHighRate * 100).toFixed(1) + '%</td><td><strong>' + esc(fmtSignedPp(res.highDeltaPp, 1)) + '（上涨）</strong></td></tr>' +
         '<tr' + (res.isParadox ? ' class="oed-alert-row"' : '') + '><td>低活跃用户</td><td>' + res.controlLowN.toLocaleString('en-US') + ' (' + (res.controlLowShare * 100).toFixed(0) + '%)</td><td>' + (res.controlLowRate * 100).toFixed(1) + '%</td><td>' + res.treatLowN.toLocaleString('en-US') + ' (' + (res.treatLowShare * 100).toFixed(0) + '%)</td><td>' + (res.treatLowRate * 100).toFixed(1) + '%</td><td><strong>' + esc(fmtSignedPp(res.lowDeltaPp, 1)) + '（上涨）</strong></td></tr>' +
         '<tr><td><strong>加权合计（单次触达）</strong></td><td>' + res.controlTotalN.toLocaleString('en-US') + ' (100%)</td><td>' + (res.controlOverallRate * 100).toFixed(1) + '%</td><td>' + res.treatTotalN.toLocaleString('en-US') + ' (100%)</td><td><strong>' + (res.treatOverallRate * 100).toFixed(1) + '%</strong></td><td><strong>' + esc(fmtSignedPp(res.deltaPp, 1)) + '</strong></td></tr>' +
-        '<tr><td><strong>同构成重放（80%/20%）</strong></td><td>10,000</td><td>17.0%</td><td>10,000</td><td><strong>' + (fixedRes.treatOverallRate * 100).toFixed(1) + '%</strong></td><td><strong>' + esc(fmtSignedPp(fixedRes.deltaPp, 1)) + '（真实模型收益）</strong></td></tr>' +
+        '<tr><td><strong>同构成重放（80%/20%）</strong></td><td>10,000</td><td>17.0%</td><td>10,000</td><td><strong>' + (fixedRes.treatOverallRate * 100).toFixed(1) + '%</strong></td><td><strong>' + esc(fmtSignedPp(fixedRes.deltaPp, 1)) + '（仅调整权重）</strong></td></tr>' +
         '</tbody></table></div>';
     }
     return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>统计口径</th><th>纳入请求数</th><th>对照组 CTR</th><th>实验组 CTR</th><th>相对差值</th><th>评价</th></tr></thead><tbody>' +
-      '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td><strong>全分母 ITT（唯一有效对外口径）</strong></td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.ittDeltaPp)) + '</strong></td><td>含 ' + Math.round(res.timeoutRate * 100) + '% 超时降级损耗</td></tr>' +
+      '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td><strong>原记录全量 ITT</strong></td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.ittDeltaPp)) + '</strong></td><td>含 ' + Math.round(res.timeoutRate * 100) + '% 超时降级损耗</td></tr>' +
       '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td>错误剔除超时请求（仅算成功子集）</td><td>' + res.successReqs.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.filteredTreatCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.naiveFilteredDeltaPp)) + '</strong></td><td>相对 ITT 虚高 ' + esc(fmtSignedPp(res.biasVsIttPp)) + '（禁止用于决策）</td></tr>' +
-      '<tr><td>同请求无超时修复重放</td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (fixedRes.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (fixedRes.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(fixedRes.ittDeltaPp)) + '</strong></td><td>剥离超时后的真实模型净收益</td></tr>' +
+      '<tr><td>假设无超时</td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (fixedRes.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (fixedRes.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(fixedRes.ittDeltaPp)) + '</strong></td><td>假设快慢占比与快路径表现固定</td></tr>' +
       '</tbody></table></div>';
   }
 
@@ -1041,13 +1048,21 @@
 
   function renderWorkbench(pulse) {
     const meta = currentMeta();
-    const res = evaluateCase(currentCaseId, faultValue);
-    const fixedRes = evaluateCase(currentCaseId, meta.fixedFault);
+    const isTimeout = currentCaseId === 'timeout_fallback';
+    const slowCtr = Number($('oedSlowCtr').value) / 100;
+    const res = evaluateCase(currentCaseId, faultValue, slowCtr);
+    const fixedRes = evaluateCase(currentCaseId, meta.fixedFault, slowCtr);
     const defaultRes = evaluateCase(currentCaseId, meta.defaultFault);
     const isFixed = Number(faultValue) === meta.fixedFault;
     const h = getHeadlineMetrics(currentCaseId, res);
     const hDef = getHeadlineMetrics(currentCaseId, defaultRes);
     const hFix = getHeadlineMetrics(currentCaseId, fixedRes);
+
+    $('oedSlowPanel').hidden = !isTimeout;
+    if (isTimeout) {
+      $('oedSlowVal').textContent = (slowCtr * 100).toFixed(2) + '%';
+      $('oedEstimate').textContent = `无超时估计 70% × 12.60% + 30% × ${(slowCtr * 100).toFixed(2)}% = ${hFix.treatText}，相对对照 ${fmtSignedPp(hFix.deltaPp)}。原记录 9.42% 减去估计为 ${fmtSignedPp(hDef.deltaPp - hFix.deltaPp)}。${meta.fixActionDesc}`;
+    }
 
     // 1. Case selector buttons
     const tabs = $('oedCaseTabs');
@@ -1100,7 +1115,7 @@
     $('oedCaseScene').textContent = meta.scene;
     $('oedMetricCtrlLabel').textContent = h.controlLabel;
     $('oedMetricCtrlVal').textContent = h.controlText;
-    $('oedMetricTreatLabel').textContent = h.treatLabel;
+    $('oedMetricTreatLabel').textContent = (isTimeout && faultValue !== meta.defaultFault ? '模拟 · ' : '') + h.treatLabel;
     $('oedMetricTreatVal').textContent = h.treatText + ' (' + fmtSignedPp(h.deltaPp) + ')';
     $('oedMetricOfflineVal').textContent = meta.offlineNote;
     $('oedMetricSampleVal').textContent = h.sampleText;
@@ -1139,11 +1154,11 @@
       verdictEl.dataset.state = 'pending';
       verdictEl.textContent = '当前处于【症状看板】阶段：先选一个首要怀疑方向，再逐个点击排查工具层，验证你的假设。';
     } else if (activeLayer === meta.rootLayer || activeLayer === 'root_fix') {
-      verdictEl.dataset.state = isFixed ? 'pass' : 'fail';
+      verdictEl.dataset.state = isFixed ? (isTimeout ? 'pending' : 'pass') : 'fail';
       const hypNote = !hyp ? '' : (hyp === meta.rootLayer ? '你的初始猜想命中真因！' : '初始猜想与实测不同，证据纠正了直觉：');
       verdictEl.textContent = isFixed
-        ? '【单变量修复重放完成】' + meta.fixTitle + ' 后，核心指标从 ' + hDef.treatText + ' (' + fmtSignedPp(hDef.deltaPp) + ') 恢复到 ' + hFix.treatText + ' (' + fmtSignedPp(hFix.deltaPp) + ')，验证新模型本身确有正向收益。'
-        : '【锁定根因】' + hypNote + meta.fixActionDesc + ' 点击下方“执行单变量修复重放”或拖动故障强度滑块验证恢复效果。';
+        ? `按本例设定，${meta.fixTitle}后估计为 ${hFix.treatText}（${fmtSignedPp(hFix.deltaPp)}）。${meta.fixActionDesc}`
+        : '【本例锁定根因】' + hypNote + meta.fixActionDesc;
     } else {
       const layerObj = LAYERS.find(l => l.id === activeLayer);
       verdictEl.dataset.state = 'pass';
@@ -1152,8 +1167,12 @@
 
     // 6. Evidence table & dynamic SVG
     const svgLayer = activeLayer === 'root_fix' ? meta.rootLayer : activeLayer;
-    $('oedEvidenceTable').innerHTML = buildEvidenceTableHtml(currentCaseId, svgLayer, res, fixedRes);
-    $('oedDiagSvg').innerHTML = renderCaseSvg(currentCaseId, svgLayer, res, fixedRes, isFixed);
+    // Keep the original request log visible while the controls simulate alternatives.
+    const evidence = isTimeout && svgLayer === 'serving' ? defaultRes : res;
+    const caption = currentCaseId === 'stream_gap' || currentCaseId === 'feature_leakage'
+      ? '<p class="small">曲线与指标由本例公式设定。这里模拟故障强度变化，实际修复效果需另做实验。</p>' : '';
+    $('oedEvidenceTable').innerHTML = caption + buildEvidenceTableHtml(currentCaseId, svgLayer, evidence, fixedRes);
+    $('oedDiagSvg').innerHTML = renderCaseSvg(currentCaseId, svgLayer, evidence, fixedRes, isFixed);
 
     // 7. Fix replay controls & before/after summary
     syncSliderMeta();
@@ -1194,6 +1213,22 @@
       faultValue = meta.defaultFault;
     }
   }
+
+  function changeAssumption() {
+    if (player) player.stop();
+    activeLayer = 'serving';
+    inspectedLayers.add(activeLayer);
+    renderWorkbench(false);
+  }
+  $('oedSlowCtr').addEventListener('input', changeAssumption);
+  $('oedTie').addEventListener('click', () => {
+    $('oedSlowCtr').value = '4.6';
+    changeAssumption();
+  });
+  $('oedDefaultSlow').addEventListener('click', () => {
+    $('oedSlowCtr').value = '6.6';
+    changeAssumption();
+  });
 
   const slider = $('oedFaultSlider');
   if (slider) {

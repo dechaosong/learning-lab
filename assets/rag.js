@@ -79,25 +79,42 @@
     $('ragChunkCount').textContent=output.pool.length+' 个块；大小按 Unicode 字符计，不是模型 Token；坐标为 [起点, 终点)。';
     $('ragChunks').innerHTML=output.pool.map(ch=>'<article class="rag-chunk"><div class="rag-chunk-meta"><code>'+esc(ch.id)+'</code><span>'+esc(ch.title)+' · '+esc(ch.from)+' · '+(active(ch)?'当前有效':'已过期')+'</span></div><p>'+esc(ch.text)+'</p></article>').join('');
   }
+  function highlightChunk(){
+    for(const id of ['ragScoreRows','ragRankRows','ragComparisons']){
+      $(id).querySelectorAll('[data-fragment]').forEach(node=>{
+        node.classList.toggle('rag-active-fragment',node.dataset.fragment===selected);
+      });
+    }
+    $('ragScoreRows').querySelectorAll('[data-chunk]').forEach(button=>{
+      button.setAttribute('aria-pressed',String(button.dataset.chunk===selected));
+    });
+    if(stage===4){
+      const match=output.retrieval.ranked.findIndex(item=>item.chunk.id===selected);
+      $('ragTracking').textContent=selected
+        ? `跟踪 ${selected} · ${match<0?'未入前四':'重排第 '+(match+1)+' 名'}。高亮表示该格使用了同一个片段。`
+        : '本轮无可跟踪的正分片段。';
+    }
+  }
   function renderScores(){
     const rows=output.retrieval.initial;
-    $('ragScoreRows').innerHTML=rows.slice(0,8).map((r,i)=>'<tr><td>'+(i+1)+'</td><td><button type="button" class="btn rag-inspect" data-chunk="'+esc(r.chunk.id)+'">'+esc(r.chunk.id)+'</button></td><td>'+r.math.dot+'</td><td>'+r.math.normA.toFixed(4)+' × '+r.math.normB.toFixed(4)+'</td><td>'+r.score.toFixed(6)+'</td><td>'+(i<4?'进入候选池':'未入前 4')+'</td></tr>').join('');
+    $('ragScoreRows').innerHTML=rows.slice(0,8).map((r,i)=>'<tr data-fragment="'+esc(r.chunk.id)+'"><td>'+(i+1)+'</td><td><button type="button" class="btn rag-inspect" data-chunk="'+esc(r.chunk.id)+'">'+esc(r.chunk.id)+'</button></td><td>'+r.math.dot+'</td><td>'+r.math.normA.toFixed(4)+' × '+r.math.normB.toFixed(4)+'</td><td>'+r.score.toFixed(6)+'</td><td>'+(i<4?'进入候选池':'未入前 4')+'</td></tr>').join('');
     $('ragNoResults').hidden=rows.length!==0;
-    $('ragScoreRows').querySelectorAll('button[data-chunk]').forEach(button=>button.addEventListener('click',()=>{selected=button.dataset.chunk;renderTermMath();}));
+    $('ragScoreRows').querySelectorAll('button[data-chunk]').forEach(button=>button.addEventListener('click',()=>{selected=button.dataset.chunk;renderTermMath();highlightChunk();}));
     if(!selected&&rows.length)selected=rows[0].chunk.id;renderTermMath();
   }
   function renderTermMath(){const row=output.retrieval.initial.find(r=>r.chunk.id===selected);if(!row){$('ragTermMath').textContent='没有词项重合；不补入零分候选。';return;}const m=row.math;$('ragTermMath').innerHTML='<h4>展开 '+esc(row.chunk.id)+' 的计算</h4><p class="small">每一行是一个词项；正文顺序不进入词袋。包括只在一侧出现的词，它们也计入范数。</p><div class="table-scroll rag-math-scroll"><table><thead><tr><th>词项</th><th>查询 TF</th><th>片段 TF</th><th>乘积</th></tr></thead><tbody>'+m.terms.map((t,i)=>'<tr><td>'+esc(t)+'</td><td>'+m.q[i]+'</td><td>'+m.d[i]+'</td><td>'+m.products[i]+'</td></tr>').join('')+'</tbody></table></div><p class="equation">点积 = '+m.dot+'；‖q‖ = '+m.normA.toFixed(6)+'；‖d‖ = '+m.normB.toFixed(6)+'；余弦 = '+m.cosine.toFixed(6)+'</p>';}
-  function renderRanking(){const r=output.retrieval;$('ragRankRows').innerHTML=r.ranked.map((row,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(row.chunk.id)+'</td><td>'+row.score.toFixed(4)+'</td><td>'+row.freshBonus.toFixed(1)+'</td><td>'+row.topicBonus.toFixed(1)+'</td><td>'+row.finalScore.toFixed(4)+'</td><td>'+(i<output.cfg.topK?'送入上下文':'未送入')+'</td></tr>').join('');$('ragSelected').textContent='实际上下文：'+(r.selected.map(x=>x.chunk.id).join('、')||'空')+'。重排只改已有候选顺序，不补入遗漏块。';}
+  function renderRanking(){const r=output.retrieval;$('ragRankRows').innerHTML=r.ranked.map((row,i)=>'<tr data-fragment="'+esc(row.chunk.id)+'"><td>'+(i+1)+'</td><td>'+esc(row.chunk.id)+'</td><td>'+row.score.toFixed(4)+'</td><td>'+row.freshBonus.toFixed(1)+'</td><td>'+row.topicBonus.toFixed(1)+'</td><td>'+row.finalScore.toFixed(4)+'</td><td>'+(i<output.cfg.topK?'送入上下文':'未送入')+'</td></tr>').join('');$('ragSelected').textContent='实际上下文：'+(r.selected.map(x=>x.chunk.id).join('、')||'空')+'。重排只改已有候选顺序，不补入遗漏块。';}
   function metric(value){return value===null?'未定义（未作答）':Math.round(value*100)+'%';}
   function renderComparison(){
     const anchor=(mode,id)=>'rag-evidence-'+mode+'-'+id.replace(/[^a-zA-Z0-9-]/g,'-');
-    $('ragComparisons').innerHTML=output.modes.map(m=>'<article class="rag-result"><h4>'+esc(m.title)+'</h4><p class="rag-answer">'+esc(m.result.text)+'</p><p class="small">引用：'+(m.result.cites.length?m.result.cites.map(id=>{const target=m.evidence.some(e=>e.id===id)?anchor(m.id,id):'rag-source-PK1';return '<a class="rag-citation" href="#'+esc(target)+'"><code>'+esc(id)+'</code></a>';}).join(' '):'无')+'</p><dl class="rag-metrics"><div><dt>完整证据召回</dt><dd>'+metric(m.metrics.recall)+'</dd></div><div><dt>当前条款支持</dt><dd>'+metric(m.metrics.supported)+'</dd></div><div><dt>引用支持匹配</dt><dd>'+metric(m.metrics.cited)+'</dd></div></dl><details><summary>实际给摘取器的 '+m.evidence.length+' 段证据</summary>'+(m.evidence.length?m.evidence.map(e=>'<p id="'+esc(anchor(m.id,e.id))+'"><code>'+esc(e.id)+'</code> · '+esc(e.from)+' · '+(active(e)?'当前有效':'已过期')+'<br>'+esc(e.text)+'</p>').join(''):'<p>空上下文；本页摘取器不会依赖模型记忆作答。</p>')+'</details></article>').join('');
+    $('ragComparisons').innerHTML=output.modes.map(m=>'<article class="rag-result"><h4>'+esc(m.title)+'</h4><div class="rag-tracked">'+m.evidence.map(e=>'<code data-fragment="'+esc(e.id)+'">'+esc(e.id)+'</code>').join(' ')+'</div><p class="rag-answer">'+esc(m.result.text)+'</p><p class="small">引用：'+(m.result.cites.length?m.result.cites.map(id=>{const target=m.evidence.some(e=>e.id===id)?anchor(m.id,id):'rag-source-PK1';return '<a class="rag-citation" href="#'+esc(target)+'"><code>'+esc(id)+'</code></a>';}).join(' '):'无')+'</p><dl class="rag-metrics"><div><dt>完整证据召回</dt><dd>'+metric(m.metrics.recall)+'</dd></div><div><dt>当前条款支持</dt><dd>'+metric(m.metrics.supported)+'</dd></div><div><dt>引用支持匹配</dt><dd>'+metric(m.metrics.cited)+'</dd></div></dl><details><summary>实际给摘取器的 '+m.evidence.length+' 段证据</summary>'+(m.evidence.length?m.evidence.map(e=>'<p id="'+esc(anchor(m.id,e.id))+'"><code>'+esc(e.id)+'</code> · '+esc(e.from)+' · '+(active(e)?'当前有效':'已过期')+'<br>'+esc(e.text)+'</p>').join(''):'<p>空上下文；本页摘取器不会依赖模型记忆作答。</p>')+'</details></article>').join('');
     $('ragComparisons').querySelectorAll('.rag-citation').forEach(link=>link.addEventListener('click',()=>{const target=document.getElementById(link.getAttribute('href').slice(1)),details=target&&target.closest('details');if(details)details.open=true;}));
   }
   function render(){
     $('ragStage').textContent=stageNames[stage];$('ragNext').disabled=stage===4;
     for(const [id,threshold] of [['ragChunkPanel',1],['ragScorePanel',2],['ragRerankPanel',3],['ragComparePanel',4]])$(id).hidden=stage<threshold;
     if(stage>=1)renderChunks();if(stage>=2)renderScores();if(stage>=3)renderRanking();if(stage>=4)renderComparison();
+    if(stage>=2)highlightChunk();
   }
   $('ragNext').addEventListener('click',()=>safe(()=>{if(!output)output=run(read());stage=Math.min(4,stage+1);render();}));
   $('ragRun').addEventListener('click',()=>safe(()=>{output=run(read());stage=4;render();}));

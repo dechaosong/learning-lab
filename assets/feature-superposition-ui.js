@@ -48,6 +48,20 @@
     s += '<text x="545" y="420" class="fs-small" text-anchor="middle">0</text><text x="647" y="420" class="fs-small" text-anchor="middle">1</text><text x="749" y="420" class="fs-small" text-anchor="middle">2</text></svg>';
     $('fs-graph').innerHTML = s;
     const interventionLabel = $('fs-intervention').selectedOptions[0].textContent;
+    $('fs-pair').innerHTML = [[1,0,0], [0,1,1]].map((inputs, i) => {
+      const sample = F.simulate(inputs, r.intervention);
+      const name = i === 0 ? '只开 A' : '开 B 和 C';
+      const path = i === 0 ? arrow([0,0], sample.before, F.features[0].color, 4) :
+        arrow([0,0], F.features[1].vector, F.features[1].color, 4) +
+        arrow(F.features[1].vector, sample.before, F.features[2].color, 4);
+      return `<article class="card"><strong>${name}</strong>
+        <svg viewBox="75 105 205 285" role="img" aria-label="${name}的表示向量">
+          <path d="M80 250H265 M110 115V380" stroke="#aab8c8"/>${path}
+          <circle cx="240" cy="250" r="6" fill="#253653"/>
+          ${arrow([0,0], sample.after, '#c27522', 3, true)}
+        </svg><p>起始表示 (1, 0)。橙色虚线为${esc(interventionLabel)}后的位置 (${sample.after.map(fmt).join(', ')})。</p></article>`;
+    }).join('');
+
     $('fs-result').textContent = '启用 [' + active.join(', ') + ']，相加表示 h = (' + r.before.map(fmt).join(', ') + ')。' + interventionLabel + '后 h′ = (' + r.after.map(fmt).join(', ') + ')；读出 [A, B, C] 从 [' + r.beforeScores.map(fmt).join(', ') + '] 变为 [' + r.afterScores.map(fmt).join(', ') + ']。' + (r.intervention !== 'none' && !changed ? '干预没有改变表示：该特征未启用，或所选坐标本来为零。' : '') + (active[0] === 0 && active[1] === 1 && active[2] === 1 ? '特别地，B + C 与只开 A 的表示完全相同；仅观察 h 不能区分这两种输入。' : '未启用特征的点积仍可能非零，因为这些方向并不正交。');
   }
   function preset(active) {

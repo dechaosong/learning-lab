@@ -57,6 +57,7 @@
     });
     const reached = state.branches[state.visited], [a, b] = state.branches;
     const divergence = direction.value === 'forward' ? 'KL(教师 ∥ 学生)' : 'KL(学生 ∥ 教师)';
+    id('opdBoth').textContent = `A 路损失为零。教师采样时 B 路贡献 0.25 × ${nat(b.loss)} ≈ ${nat(0.25 * b.loss)} nat，学生采样时为 0.75 × ${nat(b.loss)} ≈ ${nat(0.75 * b.loss)} nat。移动 u 只改变这次访问的路径。`;
     id('opdVisit').textContent = '这次在前缀 ' + reached.token + ' 上算 ' + divergence + '，得到 ' + nat(reached.loss) + ' nat。';
     id('opdMean').textContent = '第二位置的期望损失 = ' + percentage(a.probability) + ' × ' + nat(a.loss) +
       ' + ' + percentage(b.probability) + ' × ' + nat(b.loss) + ' ≈ ' + nat(state.expected) + ' nat。';

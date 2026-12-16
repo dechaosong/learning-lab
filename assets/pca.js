@@ -39,7 +39,7 @@ function scatter(proj){
   s+='<path d="M'+x(-best[0]*extent)+' '+y(-best[1]*extent)+'L'+x(best[0]*extent)+' '+y(best[1]*extent)+'" stroke="#9eacc0" stroke-dasharray="6 5"/>';
   s+='<path d="M'+x(-u[0]*extent)+' '+y(-u[1]*extent)+'L'+x(u[0]*extent)+' '+y(u[1]*extent)+'" stroke="#3866d9" stroke-width="1.8"/>';
  }
- points.forEach((p,i)=>{const q=proj.reconstructed[i];s+='<path d="M'+x(p[0])+' '+y(p[1])+'L'+x(q[0])+' '+y(q[1])+'" stroke="#b87747" stroke-dasharray="3 3"/><rect x="'+(x(q[0])-4)+'" y="'+(y(q[1])-4)+'" width="8" height="8" fill="#188778"/><circle cx="'+x(p[0])+'" cy="'+y(p[1])+'" r="5" fill="#3866d9" stroke="white"><title>P'+(i+1)+' '+esc(vec(p))+' → '+esc(vec(q))+'</title></circle><text x="'+(x(p[0])+8)+'" y="'+(y(p[1])-8)+'">P'+(i+1)+'</text>';});
+ points.forEach((p,i)=>{const q=proj.reconstructed[i];s+='<path d="M'+x(p[0])+' '+y(p[1])+'L'+x(q[0])+' '+y(q[1])+'" stroke="#b87747" stroke-width="'+(i===0?3:1)+'" stroke-dasharray="3 3" /><rect x="'+(x(q[0])-4)+'" y="'+(y(q[1])-4)+'" width="8" height="8" fill="#188778"/><circle cx="'+x(p[0])+'" cy="'+y(p[1])+'" r="5" fill="#3866d9" stroke="white"><title>P'+(i+1)+' '+esc(vec(p))+' → '+esc(vec(q))+'</title></circle><text x="'+(x(p[0])+8)+'" y="'+(y(p[1])-8)+'">P'+(i+1)+'</text>';});
  s+='</g><text x="85" y="27">输入蓝圆 / 重构绿方；当前轴蓝线 / 第一主轴灰虚线</text><text x="85" y="48">分析空间 · 两轴每单位等长；保留'+proj.dimensions+'维</text><text x="85" y="454">分析坐标1 →，分析坐标2 ↑；误差虚线对应当前SSE</text>';
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 475" role="img" aria-label="当前分析点与正交投影重构">'+s+'</svg>';
 }
@@ -50,7 +50,8 @@ function curve(proj){
  for(let i=0;i<=4;i++){const v=max*i/4;s+='<path d="M70 '+y(v)+'H680" stroke="#e7edf5"/><text x="5" y="'+(y(v)+4)+'">'+axis(v)+'</text>';}
  for(const a of [0,45,90,135,180])s+='<text text-anchor="middle" x="'+x(a)+'" y="261">'+a+'°</text>';
  s+='<polyline points="'+samples.map(p=>x(p.angle)+','+y(p.sse)).join(' ')+'" fill="none" stroke="#3866d9" stroke-width="2"/>';
- s+='<circle cx="'+x(proj.angle)+'" cy="'+y(proj.sse)+'" r="5" fill="#b87747"/><text x="70" y="27">一维重构SSE / 轴角度；橙点为当前角度</text><text x="70" y="292">同一训练变换与输入，逐5°计算；表中保留当前角度的实际值</text>';
+ s+='<circle cx="'+x(45)+'" cy="'+y(samples[9].sse)+'" r="8" stroke="#326b9d" fill="none"/>';
+ s+='<circle cx="'+x(proj.angle)+'" cy="'+y(proj.sse)+'" r="5" fill="#b87747"/><text x="70" y="27">一维重构SSE / 轴角度；橙点为当前角度 · 45° SSE='+fmt(samples[9].sse)+'</text><text x="70" y="292">同一训练变换与输入，逐5°计算；表中保留当前角度的实际值</text>';
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 310" role="img" aria-label="旋转一维单位轴的实际重构误差">'+s+'</svg>';
 }
 function view(){
@@ -65,7 +66,7 @@ function project(){
  ['pcAngle','pcSlider','pcBest','pcPerpendicular'].forEach(id=>$(id).disabled=dims!==1);
  try{
   const v=view(),p=M.project(state,v.angle,v.dimensions);currentProjection=p;
-  $('pcMetrics').textContent='保留'+p.dimensions+'维'+(p.dimensions===1?'，θ='+fmt(p.angle)+'°':'')+'；保留能量'+fmt(p.retainedEnergy)+' / 总能量'+fmt(p.totalEnergy)+'，'+(state.config.center?'解释方差比例':'原点能量比例')+'='+fmt(p.ratio)+'。分析空间SSE='+fmt(p.sse)+'，SSE/'+state.prepared.points.length+'='+fmt(p.mse)+'；对保留坐标去均值后的样本方差和='+fmt(p.trueVariance)+'。恢复原单位后的SSE='+fmt(p.originalErrors.reduce((a,b)=>a+b,0))+'。';
+  $('pcMetrics').textContent='保留'+p.dimensions+'维'+(p.dimensions===1?'，θ='+fmt(p.angle)+'°':'')+'；保留能量'+fmt(p.retainedEnergy)+' / 总能量'+fmt(p.totalEnergy)+'，'+(state.config.center?'解释方差比例':'原点能量比例')+'='+fmt(p.ratio)+'。分析空间SSE='+fmt(p.sse)+'，每元素 MSE='+fmt(p.mse/2)+'，SSE/'+state.prepared.points.length+'='+fmt(p.mse)+'；对保留坐标去均值后的样本方差和='+fmt(p.trueVariance)+'。恢复原单位后的SSE='+fmt(p.originalErrors.reduce((a,b)=>a+b,0))+'。';
   $('pcScatter').innerHTML=scatter(p);
   $('pcProjectionTable').innerHTML=table(['点','分析输入','保留坐标z','分析重构','恢复原单位','分析误差²','原单位误差²'],state.prepared.points.map((row,i)=>['P'+(i+1),vec(row),'['+p.scores[i].slice(0,p.dimensions).map(fmt).join(', ')+']',vec(p.reconstructed[i]),vec(p.restored[i]),fmt(p.errors[i]),fmt(p.originalErrors[i])]));
   $('pcCurveArea').hidden=p.dimensions!==1;if(p.dimensions===1)$('pcCurve').innerHTML=curve(p);

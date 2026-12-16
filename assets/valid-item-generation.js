@@ -76,13 +76,21 @@ function searchStep(s,previous){
  next.beams=candidates.sort(compare).slice(0,next.width);next.depth++;next.history.push({depth:next.depth,events,beams:clone(next.beams)});
  next.done=!next.beams.length||next.beams.every(b=>b.done)||next.depth>=next.budget;next.reason=next.done?(next.beams.every(b=>b.done)?'eos':'token-budget'):null;return freeze(next);
 }
+function edgeStatus(event,token,beams){
+ const legal=event.allowed.includes(token);
+ const scored=event.kept.some(k=>k.token===token);
+ if(!scored)return event.probabilities[token]>0?'屏蔽':'零概率';
+ const path=event.prefix.concat(token).join(' ');
+ if(!beams.some(b=>b.tokens.join(' ')===path))return '参与竞争但落选';
+ return legal?'保留':'非法但获选';
+}
 function searchRun(s,session){let p=session;while(!p.done)p=searchStep(s,p);return p;}
 function enumerate(s,rawPrefix=''){
  requireReady(s);const prefix=parsePrefix(rawPrefix);if(prefix.length&&!allowed(s.mapping,prefix).length)throw Error('前缀不在当前目录树中');
  const rows=s.mapping.rows.filter(r=>prefix.every((t,i)=>r.tokens[i]===t)).map(r=>({id:r.id,tokens:r.tokens.slice(),score:probability(s.model,r.tokens)})).sort(compare);
  return {rows,mass:rows.reduce((a,r)=>a+r.score,0),work:rows.length*4};
 }
-const API={PROTOCOL,EOS,VOCAB:freeze(VOCAB),BOOKS:freeze(BOOKS),ITEMS:freeze(ITEMS),NEW_ITEM:freeze(NEW_ITEM),integer,encode,buildMapping,create,indexReason,modelReason,requireReady,addNew,empty,rebuild,switchCodebook,loadPaired,parsePrefix,allowed,distribution,probability,resolve,tokensItem,searchCreate,searchStep,searchRun,enumerate};root.ValidItemGeneration=API;if(typeof module!=='undefined'&&module.exports)module.exports=API;
+const API={PROTOCOL,EOS,VOCAB:freeze(VOCAB),BOOKS:freeze(BOOKS),ITEMS:freeze(ITEMS),NEW_ITEM:freeze(NEW_ITEM),integer,encode,buildMapping,create,indexReason,modelReason,requireReady,addNew,empty,rebuild,switchCodebook,loadPaired,parsePrefix,allowed,distribution,probability,resolve,tokensItem,searchCreate,searchStep,edgeStatus,searchRun,enumerate};root.ValidItemGeneration=API;if(typeof module!=='undefined'&&module.exports)module.exports=API;
 if(typeof document==='undefined'||!document.getElementById('vigLab'))return;
 const $=id=>document.getElementById(id),fmt=n=>Number(n.toFixed(8)).toString();let state=create(),session=null,vigPlayer=null;
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
@@ -108,7 +116,7 @@ function renderAnim(){
   msg.className='vig-anim-note';vis.append(msg);return;
  }
  const legend=el('div');legend.className='vig-anim-legend';
- [['#188778','青色实线：当前保留的合法 Beam 路径 / 唯一物品'],['#c93b3b','红色虚线/实线：Trie 屏蔽的非法分支（或无约束误选的无效路径）'],['#b96532','琥珀虚线：合法但被 Beam 宽度剪枝'],['#cbd8e4','浅灰：当前目录其余合法路径']].forEach(([color,text])=>{
+ [['#188778','青色实线：当前保留的合法 Beam 路径 / 唯一物品'],['#c93b3b','红虚线为屏蔽，红实线为非法但获选'],['#b96532','琥珀虚线为参与后落选'],['#cbd8e4','浅灰：当前目录其余合法路径']].forEach(([color,text])=>{
   const item=el('span'),dot=el('span');dot.className='vig-anim-dot';
   if(dot.style)dot.style.background=color;else dot.setAttribute('style','background:'+color);
   item.append(dot,text);legend.append(item);
@@ -159,6 +167,7 @@ function renderAnim(){
   }
  });
  const scoredEdges=new Set(),prunedIllegal=[];
+ let blocked=0;
  session.history.forEach(h=>{
   h.events.forEach(ev=>{
    const pk=ev.prefix.join(' ');
@@ -169,8 +178,9 @@ function renderAnim(){
    if(nodes.has(pk)){
     const bad=VOCAB.filter(t=>ev.probabilities[t]>0&&!ev.allowed.includes(t)).sort((a,b)=>ev.probabilities[b]-ev.probabilities[a]);
     if(bad.length){
-     const topBad=bad[0],extra=bad.length>1?` +${bad.length-1}非法`:'';
-     prunedIllegal.push({parentKey:pk,token:topBad,prob:ev.probabilities[topBad],extra,depth:h.depth,taken:illegalBeams.some(b=>b.tokens.slice(0,ev.prefix.length).join(' ')===pk&&b.tokens[ev.prefix.length]===topBad)});
+     if(session.constrained)blocked+=bad.length;
+     const topBad=bad[0],status=edgeStatus(ev,topBad,h.beams);
+     prunedIllegal.push({parentKey:pk,token:topBad,prob:ev.probabilities[topBad],status,taken:status==='非法但获选'});
     }
    }
   });
@@ -198,18 +208,20 @@ function renderAnim(){
   const id=item.parentKey+'|'+item.token;if(drawnBad.has(id))return;drawnBad.add(id);
   const p=nodes.get(item.parentKey);if(!p)return;
   const dir=p.y>height/2?-1:1,tx=Math.min(732,p.x+78),ty=Math.max(38,Math.min(height-18,p.y+dir*20));
-  const lineAttrs={x1:p.x+20,y1:p.y,x2:tx-36,y2:ty,stroke:'#c93b3b','stroke-width':item.taken?'2.8':'1.7'};
-  if(!item.taken)lineAttrs['stroke-dasharray']='4 3';
+  const lost=item.status==='参与竞争但落选';
+  const color=lost?'#b96532':'#c93b3b';
+  const lineAttrs={x1:p.x+20,y1:p.y,x2:tx-36,y2:ty,stroke:color,'stroke-width':item.taken?'2.8':'1.7'};
+  if(!item.taken)lineAttrs['stroke-dasharray']=lost?'7 3':'2 3';
   svg.append(svgEl('line',lineAttrs));
-  svg.append(svgEl('rect',{x:tx-36,y:ty-10,width:108,height:20,rx:5,fill:item.taken?'#c93b3b':'#fdeeee',stroke:'#c93b3b','stroke-width':item.taken?'1.8':'1.1'}));
-  const labelText=item.taken?`! 非法 ${item.token} (${fmt(item.prob)})`:`× 屏蔽 ${item.token} (${fmt(item.prob)})${item.extra}`;
+  svg.append(svgEl('rect',{x:tx-36,y:ty-10,width:108,height:20,rx:5,fill:item.taken?'#c93b3b':lost?'#fff2dc':'#fdeeee',stroke:color,'stroke-width':item.taken?'1.8':'1.1'}));
+  const labelText=(item.taken?'! 非法':lost?'落选':'× 屏蔽')+' '+item.token+' ('+item.prob.toFixed(2)+')';
   svg.append(svgEl('text',{x:tx+18,y:ty+3.5,'text-anchor':'middle',fill:item.taken?'#fff':'#a92828','font-size':'9.5','font-weight':'600'},labelText));
  });
  nodes.forEach(node=>{
   const isAct=activeNodes.has(node.key),isFront=frontier.has(node.key),isCurrentDepth=isFront&&node.depth===session.depth;
   const w=node.depth===0?46:44,h=22;
   const fill=isFront?'#188778':isAct?'#e6f6f2':'#f8fbfe';
-  const stroke=isAct||isFront?'#188778':'#c5d4e2';
+  const stroke=isAct||isFront?'#188778':node.token==='s2'?'#985700':'#c5d4e2';
   const rect=svgEl('rect',{x:node.x-w/2,y:node.y-h/2,width:w,height:h,rx:6,fill,stroke,'stroke-width':isFront?'2.2':'1.3'});
   if(isCurrentDepth)rect.setAttribute('class','anim-pulse');
   svg.append(rect);
@@ -236,10 +248,19 @@ function renderAnim(){
   note.textContent=`警报（关闭约束）：路径 ${b.tokens.join(' ')}（概率 ${fmt(b.score)}）提前触发非法分支，无法唯一映射目录物品！`;
  }else if(session.done){
   const winners=session.beams.map(b=>tokensItem(state,b.tokens)).filter(r=>r.status==='unique').map(r=>r.items[0]);
-  note.textContent=winners.length?`解码完成（深度 ${session.depth}/${session.budget}）：保留合法完整物品 ${winners.join('、')}，共拦截 ${prunedIllegal.length} 处非法分支。`:`预算耗尽（深度 ${session.depth}/${session.budget}）：所有路径均未到达合法 EOS，拒绝交付半截 ID。`;
+  note.textContent=winners.length?`解码完成（深度 ${session.depth}/${session.budget}）：保留合法完整物品 ${winners.join('、')}。`:`预算耗尽（深度 ${session.depth}/${session.budget}）：所有路径均未到达合法 EOS，拒绝交付半截 ID。`;
  }else{
   const top=session.beams[0];
-  note.textContent=`深度 ${session.depth}/${session.budget}：当前保留 ${session.beams.length} 条合法前缀，领先路径 ${top?top.tokens.join(' ')+' ('+fmt(top.score)+')':'无'}；红色分支已被 Trie 掩码拦截。`;
+  note.textContent=`深度 ${session.depth}/${session.budget}：当前保留 ${session.beams.length} 条合法前缀，领先路径 ${top?top.tokens.join(' ')+' ('+fmt(top.score)+')':'无'}。`;
+ }
+ if(session.history.length){
+  const latest=session.history.at(-1);
+  note.textContent+=' 累计屏蔽 '+blocked+' 条正概率边。';
+  for(const event of latest.events){
+   if(event.probabilities.EOS>0){
+    note.textContent+=' '+(event.prefix.join(' ')||'根节点')+' 的 EOS（'+event.probabilities.EOS.toFixed(2)+'）'+edgeStatus(event,'EOS',latest.beams)+'。';
+   }
+  }
  }
  vis.append(note);
 }
@@ -249,6 +270,10 @@ function error(e){$('vigError').textContent=e?e.message:'';}
 function renderState(){
  $('vigVersions').replaceChildren(table('当前兼容性清单',['对象','当前版本','可用性'],[['码本',state.codebook,'冻结的两级码本，不重训'],['目录',state.catalog,state.items.length+'项；N '+(state.items.some(i=>i.id==='N')?'已加入':'尚未加入')],['映射 / 前缀树',state.mapping.manifest.mapping,indexReason(state)||'与码本、目录一致'],['生成概率表',state.model.id,modelReason(state)||'token语义兼容；新增偏好未训练']]));
  const fresh=!indexReason(state);$('vigCatalog').replaceChildren(table(fresh?'当前目录的实际编码':'旧映射快照（失效，不用于搜索）',['物品 / 坐标','基础码','后缀 / 完整token','版本内唯一身份'],state.mapping.rows.map(r=>[r.id+' ['+r.x.join(', ')+']',r.key,'~'+r.suffix+' / '+r.tokens.join(' '),r.uniqueID])));
+ if(fresh&&!modelReason(state)){
+  const added=state.mapping.rows.find(row=>row.id==='N');
+  if(added)$('vigCatalog').append(el('mark','N 新增合法路径 '+added.tokens.join(' ')+'，原始概率 '+fmt(probability(state.model,added.tokens))+'。'));
+ }
  $('vigLookupResult').textContent='';$('vigProbeResult').replaceChildren();$('vigAdd').disabled=state.items.some(i=>i.id==='N');renderAnim();
 }
 function renderSearch(){
@@ -258,7 +283,7 @@ function renderSearch(){
  const valid=session.beams.filter(b=>b.done&&tokensItem(state,b.tokens).status==='unique'),reference=exact.rows.slice(0,session.width).map(r=>r.id),returned=valid.map(b=>tokensItem(state,b.tokens).items[0]),matches=session.done&&JSON.stringify(reference)===JSON.stringify(returned);
  box.append(el('p','搜索深度 '+session.depth+'/'+session.budget+'；已计算模型行 '+session.rows+'；已评分候选边 '+session.edges+'。合法完成叶 '+valid.length+'/'+exact.rows.length+'（仅为该前缀目录覆盖）。精确合法叶概率质量 '+fmt(exact.mass)+'；枚举参考另算 '+exact.work+' 次token概率乘法，不计入搜索工作。'));
  box.append(el('p',session.done?'终止：'+(session.reason==='eos'?'保留路径均到EOS':'token预算耗尽，未完成路径不可当物品')+'；同宽度完整top列表与枚举'+(matches?'一致。':'不一致（可能有搜索剪枝或无效输出）。'):'搜索进行中；此时不判断完整top列表。'));
- if(session.history.length){const latest=session.history[session.history.length-1],rows=[];latest.events.forEach(event=>VOCAB.forEach(t=>{if(event.probabilities[t]>0||event.allowed.includes(t))rows.push([event.prefix.join(' ')||'∅',t,fmt(event.probabilities[t]),event.allowed.includes(t)?'合法':'屏蔽（未约束时仍可选）',event.kept.some(k=>k.token===t)?'已评分':'未扩展']);}));box.append(table('最近一步：每个活动前缀的真实掩码',['前缀','token','原始P','目录约束','本轮操作'],rows));}
+ if(session.history.length){const latest=session.history[session.history.length-1],rows=[];latest.events.forEach(event=>VOCAB.forEach(t=>{if(event.probabilities[t]>0||event.allowed.includes(t))rows.push([event.prefix.join(' ')||'∅',t,fmt(event.probabilities[t]),event.allowed.includes(t)?'合法':'目录不允许',edgeStatus(event,t,latest.beams)]);}));box.append(table('最近一步：每个活动前缀的真实掩码',['前缀','token','原始P','目录约束','本轮操作'],rows));}
  $('vigStatus').textContent=session.done?'搜索已终止，可更改预算、约束或目录后重新应用。':'已应用当前参数；每次单步增加一个token。';$('vigStep').disabled=session.done;$('vigRun').disabled=session.done;
  renderAnim();if(vigPlayer)vigPlayer.sync();
 }

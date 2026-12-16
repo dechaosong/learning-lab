@@ -30,3 +30,11 @@ test('参数题与当前模型一致，旧92答案不会继续通过',()=>{
 test('两放置同输出，重复发送与元数据独立核对',()=>{assert.deepEqual(combine(cases[0].packets),combine(cases[3].packets));assert.deepEqual(ledger(cases[0].routes),{remoteBranches:6,uniqueInputs:4,dispatchPayload:48,dispatchMetadata:72,combinePayload:48,combineMetadata:48,total:216,deduplicatedInputPayload:32});assert.equal(ledger(cases[3].routes).total,144);});
 test('每token gate归一；拥塞掉支路不重新归一',()=>{for(const c of cases){for(let t=0;t<4;t++)assert.ok(Math.abs(c.routes.filter(b=>b.token===t).reduce((s,b)=>s+b.gate,0)-1)<1e-15);assert.equal(ledger(c.routes).total,c.traffic.total_bytes);}assert.notDeepEqual(combine(cases[2].packets),combine(cases[0].packets));});
 test('合并独立手算',()=>{assert.deepEqual(combine([{token:2,gate:.25,expert_output:[4,8]},{token:2,gate:.75,expert_output:[0,4]}]),[[0,0],[0,0],[1,5],[0,0]]);});
+
+test('同接纳规则参考吻合仍可有不同策略输出', () => {
+  const {policyDifference} = require('../assets/moe-systems.js');
+  const diff = policyDifference(cases, 'clustered');
+  assert.equal(diff.token, 3);
+  assert.equal(diff.component, 1);
+  assert.ok(Math.abs(diff.error - 0.6528521442426766) < 1e-12);
+});

@@ -96,7 +96,42 @@
   let state=null,dirty=false;
   function read(){return {mode:$('mcMode').value,fault:$('mcFault').value,guard:$('mcGuard').checked,quantity:$('mcQuantity').value,budget:$('mcBudget').value,slots:$('mcSlots').value,maxCalls:$('mcLimit').value};}
   function clear(){state=null;$('mcCompareResult').innerHTML='';render();}
+  function timeline(s){
+    const tools=s.nodes.filter(node=>node.callId);
+    if(!tools.length)return '等待工具启动。';
+    const coordinated=s.config.mode==='multi';
+    const end=Math.max(s.clock,...tools.map(node=>node.end));
+    const x=time=>125+time*545/end;
+    const blocks=tools.map((node,i)=>{
+      const y=36+i*40;
+      const label=(i>=3?'补':'')+TOOLS[node.field].label;
+      const status=node.status==='returned'?'收件箱':node.status==='done'?'已交付':'执行中';
+      const color=node.status==='done'?'#187b70':'#286b9b';
+      return `<text x="8" y="${y+18}">${node.callId} ${label}</text>
+        <rect x="${x(node.start)}" y="${y}" width="${x(node.end)-x(node.start)}" height="25" fill="${color}" rx="4"/>
+        <text x="${x(node.start)+5}" y="${y+17}" fill="white">${node.start}–${node.end}</text>
+        <text x="682" y="${y+18}">${status}</text>`;
+    });
+    let bottom=36+tools.length*40;
+    if(coordinated){
+      blocks.push(`<text x="8" y="${bottom+18}">协调者</text>`);
+      const intervals=s.log.filter(e=>['派工','补派'].includes(e.event)).map(e=>[e.at-20,e.at,e.event]);
+      for(const msg of s.messages)intervals.push([msg.deliveredAt-10,msg.deliveredAt,'交付 '+msg.nodeId]);
+      for(const [start,stop] of intervals){
+        blocks.push(`<rect x="${x(start)}" y="${bottom}" width="${x(stop)-x(start)}" height="24" fill="#b96532" rx="2"/>`);
+      }
+      bottom+=47;
+      blocks.push(`<text x="8" y="${bottom}">${intervals.sort((a,b)=>a[0]-b[0]).map(([start,stop,label])=>label+' '+start+'–'+stop).join('　')}</text>`);
+    }
+    return `<svg viewBox="0 0 760 ${bottom+25}" style="min-width:740px;width:100%" role="img" font-size="13" aria-label="工具与协调者时间线">
+      <title>单步调度和交付，单位毫秒</title>
+      <text x="8" y="19">当前 ${s.clock} ms · 执行中的右端为预计返回时间</text>
+      ${blocks.join('')}
+      <path d="M${x(s.clock)} 30 V${36+tools.length*40}" stroke="#a0372b" stroke-dasharray="3 3"/>
+    </svg>`;
+  }
   function render(){
+    $('mcTime').innerHTML=state?timeline(state):'';
     $('mcStep').disabled=!state||state.phase==='done';$('mcRun').disabled=!state||state.phase==='done';$('mcCompare').disabled=!state;
     if(!state){$('mcProtocol').textContent=dirty?'配置已编辑，旧结果已清除。应用配置后重新开始。':'先应用有效配置。';$('mcNodes').innerHTML='';$('mcLedger').textContent='尚无本轮账本。';$('mcShared').textContent='尚无本轮共享状态。';$('mcInbox').textContent='尚无本轮收件箱。';$('mcTrace').innerHTML='';$('mcOutcome').textContent='尚未核验。';return;}
     const c=state.config,m=metrics(state);$('mcProtocol').textContent=`${MODES[c.mode]}；MA1 × ${c.quantity}，预算 ${c.budget} 分；工具槽 ${c.slots}（串行模式仅使用 1 个），最多 ${c.maxCalls} 次调用；${c.guard?'校验版本并补齐缺项':'按到达顺序覆盖，不补缺项'}。`;

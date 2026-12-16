@@ -33,6 +33,11 @@
   }
   input.addEventListener('input', invalidate); axis.addEventListener('change', invalidate);
   document.getElementById('tensorRun').addEventListener('click', run);
+  document.getElementById('tensorPractice').addEventListener('click', () => {
+    input.value = '[[1, 2], [3, 4], [5, 6]]';
+    invalidate();
+    status.textContent = '每行是一个样本。先猜这次保留几个数，再逐项计算。下一个梯度实验里每个样本只有一个数。';
+  });
   document.getElementById('tensorReset').addEventListener('click', () => {input.value = initial; axis.value = '0'; run();});
   run();
 })(typeof globalThis !== 'undefined' ? globalThis : window);

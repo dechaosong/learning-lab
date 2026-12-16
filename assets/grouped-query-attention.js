@@ -15,6 +15,10 @@ function render(){
  const r=s.result,h=Math.min(7,Math.max(0,Number($('gqaHead').value)||0)),t=Math.min(r.input.length-1,Math.max(0,Number($('gqaToken').value)||0)),g=r.map[h],a=r.heads[h],p=C.projectionLedger(r.kvHeads);
  $('gqaStatus').textContent='版本 '+r.version+' · 第 '+s.phase+'/4 阶段 · 位置 '+t+' / Q头 '+h+' → KV头 '+g+' · '+(r.fault==='none'?'正确连续分组':r.fault==='repeat'?'真实故障：交错 repeat':'真实故障：reshape 漏转置');
  $('gqaMapping').innerHTML=r.map.map((g,i)=>'<span class="gqa-route'+(h===i?' selected':'')+'">Q'+i+' → KV'+g+'</span>').join('');
+ const original=Math.floor(r.kvHeads/8);
+ const sourceTime=Math.floor((r.map[1]*r.input.length+t)/r.kvHeads);
+ $('gqaWiring').textContent=`连续分组每 ${8/r.kvHeads} 个 Q 共享一组 K/V。标准 Q1 → KV${original} ｜ 当前 Q1 → KV${r.map[1]}`+
+   (r.fault==='reshape'?`。位置 ${t} 实际读取原 KV 时间下标 ${sourceTime}。`:'');
  $('gqaShapes').textContent='Q [1,8,'+r.input.length+',2]；K/V [1,'+r.kvHeads+','+r.input.length+',2]；完整分数形状 [1,8,'+r.input.length+','+r.input.length+']，本核仅存下三角 '+r.scoreElements+' 个分数。输出 ['+r.input.length+',4]。';
  $('gqaProjected').innerHTML=table(['位置','X','Q（当前头）','K（映射KV）','V（映射KV）'],r.input.map((x,i)=>[i,pairs([x]),pairs([r.q[h][i]]),pairs([r.k[g][i]]),pairs([r.v[g][i]])]),'当前头的真实投影；轴故障时这里显示错误重排结果');
  $('gqaExpanded').innerHTML=table(['Query头','映射KV','实际复制的K行','实际复制的V行'],r.map.map((g,i)=>[i,g,pairs([r.expandedK[i][t]]),pairs([r.expandedV[i][t]])]),'当前Token按8个Q头展开的真实复制展示');

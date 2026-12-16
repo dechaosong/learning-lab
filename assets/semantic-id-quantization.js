@@ -108,8 +108,8 @@ function el(tag,text){const e=document.createElement(tag);if(text!==undefined)e.
 function setWidth(node,pct){const w=Math.max(0,Math.min(100,pct)).toFixed(1)+'%';if(node.style)node.style.width=w;else node.setAttribute('style','width:'+w);}
 function animStagesFor(levels){
  return levels===1
-  ?['1. 原始表示 r₀ = z','2. 第 1 层选最近码本 e₁','3. 减出残差 r₁ 与衰减对比','4. 完整语义 ID 与碰撞检查']
-  :['1. 原始表示 r₀ = z','2. 第 1 层选最近码本 e₁','3. 减出残差 r₁','4. 第 2 层选最近码本 e₂','5. 残差衰减对比','6. 完整语义 ID 与碰撞检查'];
+  ?['1. 原始表示 r₀ = z','2. 第 1 层选最近码本 e₁','3. 减出残差 r₁ 与变化对比','4. 完整语义 ID 与碰撞检查']
+  :['1. 原始表示 r₀ = z','2. 第 1 层选最近码本 e₁','3. 减出残差 r₁','4. 第 2 层选最近码本 e₂','5. 残差变化对比','6. 完整语义 ID 与碰撞检查'];
 }
 function animTotal(){return model&&!model.invalid&&model.config.levels===1?4:6;}
 function animInput(){
@@ -162,7 +162,7 @@ function renderAnim(){
  if(!model.done||animStage===0){
   const card=el('div');card.className='sid-anim-card';
   card.append(el('h5','准备就绪 · '+target.label));
-  card.append(el('p','原始输入 r₀ = '+vec(target.x)+'，距原点平方范数 ‖r₀‖² = '+fmt(r0Norm)+'。'+(model.done?'码本已冻结，点击「▶ 自动播放演示」或点击上方任意阶段胶囊逐步观看残差量化。':'点击「▶ 自动播放演示」将自动按当前配置完成真实码本拟合，并逐层播放残差衰减与碰撞核验。')));
+  card.append(el('p','原始输入 r₀ = '+vec(target.x)+'，距原点平方范数 ‖r₀‖² = '+fmt(r0Norm)+'。'+(model.done?'码本已冻结，点击「▶ 自动播放演示」或点击上方任意阶段胶囊逐步观看残差量化。':'点击「▶ 自动播放演示」将自动按当前配置完成真实码本拟合，并逐层播放残差变化与碰撞核验。')));
   vis.append(card);return;
  }
  const enc=encode(model,target.x),t0=enc.trace[0],t1=enc.trace[1]||null,grid=el('div');
@@ -216,13 +216,26 @@ function renderAnim(){
    c1.append(el('p',rose?'注意跨级非单调：本对象第 2 级平方误差由 '+fmt(t0.error)+' 升至 '+fmt(t1.error)+'（冻结码本优化的是训练集总误差，不保证每个个体跨级必降）。':'第 2 级把残差平方误差从 '+fmt(t0.error)+' 进一步压到 '+fmt(t1.error)+'。'));
   }else c1.append(el('p','当前仅配置 1 级量化，1 级残差平方误差 ‖r₁‖² = '+fmt(t0.error)+'。'));
   const c2=el('div');c2.className='sid-anim-card';
-  c2.append(el('h5','训练集 A–H 各级总 SSE 衰减（实算）'));
-  const initSse=model.history.find(h=>h.level===0&&h.sse!==null)?.sse||model.stageErrors[0]||1;
+  c2.append(el('h5','训练集 A–H 各级总 SSE 变化（实算）'));
+  const initSse=model.history.find(h=>h.level===0&&h.sse!==null)?.sse??model.stageErrors[0]??1;
   const maxSse=Math.max(1e-9,initSse,...model.stageErrors);
   c2.append(decayBar('L1 初始 SSE',initSse,maxSse,''));
   model.stageErrors.forEach((se,idx)=>c2.append(decayBar('L'+(idx+1)+' 冻结 SSE',se,maxSse,'teal')));
   c2.append(el('p','八项训练平均平方误差：'+fmt(mapping.meanError)+'。'));
-  grid.append(c1,c2);
+  const held=encode(model,HOLDOUT.x);
+  const vCard=el('div');
+  vCard.className='sid-anim-card';
+  vCard.append(el('h5','留出 V · 单点平方误差（单独刻度）'));
+  const scale=Math.max(...held.trace.map(row=>row.error));
+  held.trace.forEach((row,i)=>{
+   const worse=i>0&&row.error>held.trace[i-1].error;
+   vCard.append(decayBar('L'+(i+1)+' 后',row.error,scale,worse?'orange':'teal'));
+  });
+  if(held.trace.length===2){
+   vCard.append(el('p','若第 2 级另允许零码字，V 可保留一级结果，最小误差为 '+
+     fmt(Math.min(...held.trace.map(row=>row.error)))+'。'));
+  }
+  grid.append(c1,c2,vCard);
  }else{
   const res=resolve(model,mapping,enc.key);
   const c=el('div');c.className='sid-anim-card highlight anim-pulse';
@@ -235,6 +248,10 @@ function renderAnim(){
    :res.status==='unique'?'目录唯一映射：直接指向 '+res.items[0]+'（无碰撞）。'
    :'目录无映射：该离散码在当前版本目录 '+mapping.version+' 中没有对应训练物品。';
   c.append(el('p',statusText+(target.inDir?'':' 注意：当前演示对象不在训练目录 A–H 中，查到的仍是既有训练项映射，不能把新/留出对象等同于它们。')));
+  const held=encode(model,HOLDOUT.x);
+  const projection=el('p','V ⇢ '+held.key+' ⇢ 同码目录项 '+((mapping.groups[held.key]||[]).join(' / ')||'无')+'。V 未入目录，没有后缀。');
+  projection.setAttribute('style','border:2px dashed #9b6337;padding:.6em');
+  c.append(projection);
   c.append(el('p','当前目录总计占用 '+mapping.occupied+'/'+mapping.capacity+' 个码，共 '+mapping.collisions.length+' 组碰撞。'));
   grid.append(c);
  }
@@ -248,8 +265,11 @@ function buttons(){const valid=model&&!model.invalid;$('sidStep').disabled=!vali
 function apply(){if(animPlayer)animPlayer.stop();animStage=0;try{const points=parsePoints($('sidPoints').value);model=create({train:TRAIN.map((r,i)=>({...r,x:points[i]})),levels:$('sidLevels').value,k:$('sidK').value,init:$('sidInit').value});mapping=null;clearProbe();error();render();}catch(e){model=null;mapping=null;clearProbe();$('sidResults').hidden=true;error(e);$('sidStatus').textContent='配置未应用；先修正输入。';buttons();renderAnim();if(animPlayer)animPlayer.sync();}}
 function draw(){
  const div=el('div');div.className='sid-scroll';div.tabIndex=0;div.setAttribute('role','region');div.setAttribute('aria-label','特征与重构二维图，可横向滚动');
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 350');svg.setAttribute('role','img');svg.setAttribute('aria-label','人工特征二维图，蓝点训练，青方框最终重构，橙点为只编码探针');
- const points=model.config.train.map(r=>r.x);if(mapping)mapping.rows.forEach(r=>points.push(r.reconstruction));if(probe)points.push(probe.x);
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 720 350');svg.setAttribute('role','img');svg.setAttribute('aria-label','人工特征二维图，蓝点训练，青方框最终重构，橙点为只编码探针，紫圈表示留出 V 与重构的连线');
+ const held=mapping?encode(model,HOLDOUT.x):null;
+ const points=model.config.train.map(r=>r.x);
+ if(held)points.push(held.x,held.reconstruction);
+ if(mapping)mapping.rows.forEach(r=>points.push(r.reconstruction));if(probe)points.push(probe.x);
  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);let xmin=Math.min(...xs)-1,xmax=Math.max(...xs)+1,ymin=Math.min(...ys)-1,ymax=Math.max(...ys)+1;
  const units=Math.min(610/(xmax-xmin),240/(ymax-ymin)),xmid=(xmin+xmax)/2,ymid=(ymin+ymax)/2;
  xmin=xmid-305/units;xmax=xmid+305/units;ymin=ymid-120/units;ymax=ymid+120/units;
@@ -259,6 +279,13 @@ function draw(){
  shape('text',{x:60,y:25},'蓝圆：训练输入　青框：最终重构　橙圆：只编码探针');
  shape('text',{x:60,y:340},'横轴 x₁ · 纵轴 x₂；两轴每单位等长，人工特征无量纲');
  model.config.train.forEach(r=>{const out=mapping&&mapping.rows.find(o=>o.id===r.id);if(out){shape('line',{x1:X(r.x[0]),y1:Y(r.x[1]),x2:X(out.reconstruction[0]),y2:Y(out.reconstruction[1]),stroke:'#68b4b4','stroke-dasharray':'4 3'});shape('rect',{x:X(out.reconstruction[0])-5,y:Y(out.reconstruction[1])-5,width:10,height:10,fill:'none',stroke:'#138c91','stroke-width':2});}shape('circle',{cx:X(r.x[0]),cy:Y(r.x[1]),r:5,fill:'#3866d9'});shape('text',{x:X(r.x[0])+9,y:Y(r.x[1])-5},r.id);});
+ if(held){
+  const x=X(held.x[0]),y=Y(held.x[1]);
+  shape('line',{x1:x,y1:y,x2:X(held.reconstruction[0]),y2:Y(held.reconstruction[1]),stroke:'#8f4280','stroke-width':2,'stroke-dasharray':'3 3'});
+  shape('circle',{cx:x,cy:y,r:9,fill:'none',stroke:'#8f4280','stroke-width':2});
+  shape('text',{x:x-13,y:y+5,'text-anchor':'end',fill:'#8f4280'},'V');
+  shape('text',{x:458,y:25},'紫圈 V → '+held.key+'（无目录后缀）');
+ }
  if(probe)shape('circle',{cx:X(probe.x[0]),cy:Y(probe.x[1]),r:7,fill:'#bb7432'});div.append(svg);return div;
 }
 function render(){

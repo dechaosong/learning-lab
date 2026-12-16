@@ -277,6 +277,34 @@
     }
   }
   const hasFullDom = typeof document.createElement === 'function' && typeof document.querySelector === 'function';
+  if (hasFullDom && pagination && current) {
+    const studies = course.studyLinks?.[chapter] || [];
+    const more = document.createElement('aside');
+    more.className = 'related-studies';
+    function addLink(href, label) {
+      const link = document.createElement('a');
+      const url = new URL(href, document.baseURI);
+      if (preview) url.searchParams.set('preview', '1');
+      link.href = url.href;
+      link.textContent = label;
+      more.append(link);
+    }
+    if (chapter === 'F.03') {
+      const title = document.createElement('strong');
+      title.textContent = '接下来，选一个想做的任务';
+      more.append(title);
+      for (const [code, question] of [
+        ['F.09','用简介推荐一本刚上架的书'],
+        ['G.01','检查输出，再给现有候选重排'],
+        ['F.05','从全目录生成下一本书的编码']
+      ]) {
+        const target = chapters.find(item => item.code === code);
+        if (target?.href) addLink(target.href+'?route=llmrec', code+' · '+question);
+      }
+    }
+    for (const study of studies) addLink(study.href, study.label+' · '+study.title);
+    if (more.childElementCount) pagination.before(more);
+  }
   // Auto-render clickable prerequisite pills from curriculum metadata.
   if (hasFullDom && current && Array.isArray(current.prerequisites) && current.prerequisites.length && !document.getElementById('lessonPrereqBar')) {
     const hero = document.querySelector('.lesson-hero, .chapter-hero');
@@ -365,7 +393,7 @@
       const basicEnd = document.getElementById('basic-end');
       const extendedIds = ['extended', 'selection', 'judge', 'practice', 'recap', 'ep-foundation', 'ev2-foundation', 'enc3-foundation'];
       const extendedEls = extendedIds.map(id => document.getElementById(id)).filter(Boolean);
-      const llmSteps = course?.routes?.llmSteps || [];
+      const llmSteps = routeIndex >= 0 ? route : (course?.routes?.llmSteps || []);
       const basicIdx = llmSteps.findIndex(s => s.code === 'H.06' && s.part === 'basic');
       const extIdx = llmSteps.findIndex(s => s.code === 'H.06' && s.part === 'extended');
       const basicStepNo = basicIdx >= 0 ? basicIdx + 1 : 3;

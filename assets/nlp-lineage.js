@@ -32,7 +32,7 @@ function render(){
   parts.push('<path class="nl-edge" d="M210 67L280 67" marker-end="url(#nl-arrow)"/><path class="nl-edge" d="M435 67L505 67" marker-end="url(#nl-arrow)"/>');
   parts.push('<path class="nl-edge" d="M240 91L200 194" marker-end="url(#nl-arrow)"/><path class="nl-edge" d="M465 91L510 194" marker-end="url(#nl-arrow)"/>');
   parts.push(box(85,200,235,`${words[0]} → ${words[1]} × 1`,'nl-result'),box(395,200,235,`${words[1]} → ${words[2]} × 1`,'nl-result'));
-  parts.push('<text x="360" y="292" text-anchor="middle">交换后词对改变；仍没有表示任意长度的依赖</text>');
+  parts.push('<text x="360" y="292" text-anchor="middle">原句　猫 → 追、追 → 狗　　　换位　狗 → 追、追 → 猫</text>');
  }
  $('nlPath').innerHTML=parts.join('');
  $('nlSentence').textContent=words.join(' ');

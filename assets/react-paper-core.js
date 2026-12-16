@@ -73,13 +73,25 @@ class Session{
   if(!Number.isInteger(budget)||budget<0||budget>12)throw new Error('budget_range');
   this.env=environment(variant,fault);this.mode=mode;this.budget=budget;this.observations=[];this.events=[];this.status='pending';this.phase='proposal';this.pending=null;this.decisions=0;this.verdict=null;
  }
+ trace(){
+  const manualSteps=this.events.filter(event=>event.source==='manual').length;
+  const rule='public-rule-'+this.mode;
+  return clone({
+   schema:'react-original-trace-v1',
+   controller:manualSteps===0?rule:manualSteps===this.decisions?'manual':'mixed',
+   selectedRule:rule,manualSteps,initialBudget:this.budget,fault:this.env.fault,
+   environment:this.env.version,status:this.status,toolCalls:this.env.calls,
+   observations:this.observations,events:this.events,verdict:this.verdict,
+   scope:'Original synthetic browser execution; no LLM or paper benchmark reproduction'
+  });
+ }
  view(){return clone({question:'设计青港馆的人出生在哪个城市？给出当前资料的两段关系证据。',observations:this.observations,remaining:this.budget-this.env.calls});}
  step(manualAction){
   if(this.status!=='pending')return;
   try{
    if(this.phase==='proposal'){
     this.pending=validate(manualAction||propose(this.view(),this.mode,this.decisions));this.decisions++;
-    this.events.push({seq:this.events.length,event:'proposal',action:clone(this.pending),visibleCalls:this.observations.map(x=>x.callId)});this.phase='execute';return;
+    this.events.push({seq:this.events.length,event:'proposal',source:manualAction?'manual':'rule',action:clone(this.pending),visibleCalls:this.observations.map(x=>x.callId)});this.phase='execute';return;
    }
    if(this.phase==='execute'){
     if(this.pending.tool==='finish'){

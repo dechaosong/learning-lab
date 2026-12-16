@@ -76,7 +76,7 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 <div class="lab-grid"><div class="controls">
 <label for="tensorInput">二维数组（每行一个样本）</label><textarea id="tensorInput" class="environment-input" spellcheck="false">[[1, 2, 3], [4, 5, 6]]</textarea>
 <label for="tensorAxis">归约轴</label><select id="tensorAxis"><option value="0">axis 0 · 汇合样本</option><option value="1">axis 1 · 汇合特征</option></select>
-<div class="toolbar"><button type="button" class="btn primary" id="tensorRun">逐项计算</button><button type="button" class="btn" id="tensorReset">重置</button></div>
+<div class="toolbar"><button type="button" class="btn primary" id="tensorRun">逐项计算</button><button type="button" class="btn" id="tensorPractice">换成 3 个样本 × 2 个特征</button><button type="button" class="btn" id="tensorReset">重置</button></div>
 <p id="tensorStatus" role="status" aria-live="polite"></p></div>
 <pre id="tensorResult" class="environment-result" tabindex="0" aria-label="按轴计算的完整过程"></pre></div></div>
 </section>
@@ -114,11 +114,11 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 <form id="env-meaning" class="choice-exercise" data-answer="b" data-explanation="CPU 计算通过，只证明报告所列的 CPU 数值实验。"><fieldset><legend>报告中 mps_available=true、device_used=cpu，能得出什么？</legend><label><input type="radio" name="env-meaning" value="a">GPU 训练已通过</label><label><input type="radio" name="env-meaning" value="b">设备可用，但这次只验证了 CPU 计算</label><label><input type="radio" name="env-meaning" value="c">CPU 和 GPU 必定位级相同</label></fieldset><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
 <form id="env-pip" class="choice-exercise" data-answer="c" data-explanation="指定解释器的 -m pip 让安装和运行使用同一环境。"><fieldset><legend>运行时找不到 torch，第一步应该是什么？</legend><label><input type="radio" name="env-pip" value="a">在系统 Python 中随意重装</label><label><input type="radio" name="env-pip" value="b">把 import torch 删除</label><label><input type="radio" name="env-pip" value="c">检查实际使用的解释器和该解释器的包</label></fieldset><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
 </div>
-<div class="prose"><h3>独立交付题</h3><p>提交你自己的环境 JSON；把矩阵改成三个样本、两个特征，先手算两种归约再运行核对；解释 shape、dtype、device 的差别。最后把梯度检查的初始权重改成 1，独立推导预期梯度与新损失，再修改参考值。不要只复制默认报告。</p><details><summary>交付自检</summary><p>初始 w=1 时梯度为 −14/3；学习率 0.1 后 w=22/15，损失为 448/675。记录你修改的代码与配置，说明这仍是同一合成关系，不是对新数据的泛化测试。理解这些结果后，再进入多参数网络。</p></details></div>
+<div class="prose"><h3>独立交付题</h3><p>提交你自己的环境 JSON；把矩阵改成三个样本、两个特征，先手算两种归约再运行核对；解释 shape、dtype、device 的差别。最后把梯度检查的初始权重改成 1，独立推导预期梯度与新损失。运行 <code>.venv/bin/python labs/environment/check.py --initial-weight 1</code>，用报告里的 <code>initial_weight</code>、梯度和学习率复算新权重。</p><details><summary>交付自检</summary><p>初始 w=1 时梯度为 −14/3；学习率 0.1 后 w=22/15，损失为 448/675。记录你修改的代码与配置，说明这仍是同一合成关系，不是对新数据的泛化测试。理解这些结果后，再进入多参数网络。</p></details></div>
 <h3>进一步阅读与实操</h3>
 <ul class="source-list"><li><a href="https://docs.python.org/3.12/tutorial/">Python 官方教程</a>：回补函数、列表与文件路径。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/basics/intro.html">PyTorch Learn the Basics</a>：张量、自动微分、训练循环；本课程的固定版本见依赖文件。</li><li><a href="https://docs.pytorch.org/docs/2.9/notes/numerical_accuracy.html">PyTorch 2.9 数值精度说明</a>：理解浮点和不同设备的边界。</li></ul>
 </section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
-<script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/environment-setup.js"></script>
+<script src="assets/curriculum.js?v=72f4e93dea26"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/environment-setup.js"></script>
 </body></html>

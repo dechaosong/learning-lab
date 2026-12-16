@@ -200,6 +200,41 @@
   function readConfig() { return {alpha:number($('grAlpha').value),encoding:$('grEncoding').value,context:$('grContext').value,beam:number($('grBeam').value),pool:ITEMS.filter(x=>$('grPool'+x.id).checked).map(x=>x.id),collision:$('grCollision').checked}; }
   function setControls(c) { $('grAlpha').value=c.alpha; $('grEncoding').value=c.encoding; $('grContext').value=c.context; $('grBeam').value=c.beam; $('grCollision').checked=c.collision; ITEMS.forEach(x=>$('grPool'+x.id).checked=c.pool.includes(x.id)); }
   function hideResults() { for(let j=1;j<=5;j++) $('grPanel'+j).hidden=true; $('grCodeFeedback').textContent=''; }
+  let split='train';
+  function drawCells() {
+    const rows=split==='train'?TRAIN:HOLDOUT;
+    const color=split==='train'?'#dce8fe':'#cef1e6';
+    const cat=state.model.cat;
+    const examples=cat.map(item=>{
+      const count=rows.filter(row=>row.target===item.id).length;
+      const positions=targets({...rows[0],target:item.id},cat);
+      const cells=Array.from({length:4},(_,index)=>{
+        const step=positions[index];
+        if(!count)return '<td>—</td>';
+        return step?'<td style="background:'+color+'">'+(index?step.input:'BOS')+' → '+step.target+'</td>':
+          '<td style="background:#e8ebef;color:#536173">PAD 跳过</td>';
+      });
+      return '<tr><th>'+item.id+' × '+count+'</th>'+cells.join('')+'<td>'+count*positions.length+'</td></tr>';
+    });
+    const total=nll(state.model,rows).tokens;
+    $('grCells').innerHTML='<table class="matrix-table"><caption>'+
+      (split==='train'?'训练':'留出')+' · 输入 → 目标，共 '+total+' 个有效位置</caption>'+
+      '<thead><tr><th>物品 × 条数</th><th>位置 1</th><th>位置 2</th><th>位置 3</th><th>位置 4</th><th>计入</th></tr></thead><tbody>'+
+      examples.join('')+'</tbody></table>';
+    $('grTrainCells').setAttribute?.('aria-pressed',String(split==='train'));
+    $('grHeldCells').setAttribute?.('aria-pressed',String(split==='held'));
+  }
+  function chooseSplit(name){
+    if(!state.model)return;
+    split=name;
+    drawCells();
+  }
+  $('grTrainCells').addEventListener('click',()=>chooseSplit('train'));
+  $('grHeldCells').addEventListener('click',()=>chooseSplit('held'));
+  $('grChart').addEventListener('click',event=>{
+    const name=event.target.getAttribute('data-split');
+    if(name)chooseSplit(name);
+  });
   function render() {
     hideResults(); $('grError').textContent='';
     $('grStage').textContent=state.stage===0?'尚未运行。先预测：哪条完整编码概率最高？':'阶段 '+state.stage+'/5'+(state.stage===2?' · 已拟合 '+state.fitted+'/24 条；单步继续累加一条。':' · 单步继续揭示。');
@@ -213,10 +248,11 @@
     if(state.stage<2)return;
     const model=state.model, train=nll(model,TRAIN), held=nll(model,HOLDOUT);
     $('grFitNote').textContent='实际计数拟合 '+state.fitted+'/24条。固定训练 '+train.tokens+' 个目标token（含EOS），NLL='+fmt(train.loss)+'；固定留出 '+held.tokens+' 个目标token，NLL='+fmt(held.loss)+'。留出只前向，未进入计数。';
+    drawCells();
     const prefixes=['',...new Set(cat.flatMap(x=>x.code.map((_,i)=>x.code.slice(0,i+1).join(''))))];
     $('grCounts').innerHTML=table(['类别','前缀','0:计数 / P','1:计数 / P','EOS:计数 / P'],prefixes.map(p=>[c.context,p||'空',...conditional(model,c.context,p.split('')).map(x=>x.count+' / '+fmt(x.probability))]));
-    const maxY=Math.max(...state.trace.flatMap(x=>[x.train,x.held]))*1.1, yPos=v=>210-v/maxY*170, points=k=>state.trace.map(x=>(50+x.fitted/24*530)+','+yPos(x[k])).join(' '), dots=state.trace.length===1?'<circle cx="50" cy="'+yPos(state.trace[0].train)+'" r="4.5" fill="#3866d9"/><circle cx="50" cy="'+yPos(state.trace[0].held)+'" r="4.5" fill="#188778"/>':'';
-    $('grChart').innerHTML='<svg viewBox="0 0 650 265" role="img" aria-label="固定集合平均token负对数似然，横轴已拟合样本0到24，纵轴NLL，单位nat每token"><path d="M50 35V210H600" fill="none" stroke="#65788c"/><text x="12" y="20">nat/token</text><text x="12" y="43">'+fmt(maxY).slice(0,4)+'</text><text x="28" y="214">0</text><text x="48" y="232">0</text><text x="566" y="232">24</text><text x="230" y="255">已拟合样本数（条）</text><polyline points="'+points('train')+'" fill="none" stroke="#3866d9" stroke-width="3"/><polyline points="'+points('held')+'" fill="none" stroke="#188778" stroke-width="3"/>'+dots+'<text x="380" y="20" fill="#3866d9">蓝：训练</text><text x="490" y="20" fill="#188778">绿：留出</text></svg>';
+    const maxY=Math.max(...state.trace.flatMap(x=>[x.train,x.held]))*1.1, yPos=v=>210-v/maxY*170, points=k=>state.trace.map(x=>(50+x.fitted/24*530)+','+yPos(x[k])).join(' '), dots=state.trace.length===1?'<circle data-split="train" style="cursor:pointer" cx="50" cy="'+yPos(state.trace[0].train)+'" r="4.5" fill="#3866d9"/><circle data-split="held" style="cursor:pointer" cx="50" cy="'+yPos(state.trace[0].held)+'" r="4.5" fill="#188778"/>':'';
+    $('grChart').innerHTML='<svg viewBox="0 0 650 265" role="img" aria-label="固定集合平均token负对数似然，横轴已拟合样本0到24，纵轴NLL，单位nat每token"><path d="M50 35V210H600" fill="none" stroke="#65788c"/><text x="12" y="20">nat/token</text><text x="12" y="43">'+fmt(maxY).slice(0,4)+'</text><text x="28" y="214">0</text><text x="48" y="232">0</text><text x="566" y="232">24</text><text x="230" y="255">已拟合样本数（条）</text><polyline data-split="train" style="cursor:pointer" points="'+points('train')+'" fill="none" stroke="#3866d9" stroke-width="3"/><polyline data-split="held" style="cursor:pointer" points="'+points('held')+'" fill="none" stroke="#188778" stroke-width="3"/>'+dots+'<text x="380" y="20" fill="#3866d9">蓝：训练</text><text x="490" y="20" fill="#188778">绿：留出</text></svg>';
     $('grTrace').innerHTML=table(['已拟合条数','训练NLL nat/token','留出NLL nat/token'],state.trace.map(x=>[x.fitted,fmt(x.train),fmt(x.held)]));
     if(state.stage<3)return;
     const full=leaves(model,c.context), mass=enumerate(model,c.context), best=full[0];
@@ -250,7 +286,7 @@
     state=initialState();hideResults();$('grError').textContent='';$('grStage').textContent='输入已编辑：旧模型、曲线、解码与指标全部作废；重新运行。';
   }));
   $('grStep').addEventListener('click',()=>action('step')); $('grRun').addEventListener('click',()=>action('run')); $('grFitAll').addEventListener('click',()=>action('fit'));
-  $('grReset').addEventListener('click',()=>{state=initialState();setControls(state.config);$('grCode').value='1/0/EOS';render();});
+  $('grReset').addEventListener('click',()=>{split='train';state=initialState();setControls(state.config);$('grCode').value='1/0/EOS';render();});
   $('grGreedyFailure').addEventListener('click',()=>{state=initialState({...DEFAULT,beam:1});setControls(state.config);action('run');});
   $('grEarlyEOS').addEventListener('click',()=>{state=initialState({...DEFAULT,alpha:5,beam:3});setControls(state.config);action('run');});
   $('grCollisionFailure').addEventListener('click',()=>{$('grCollision').checked=true;action('run');});

@@ -15,10 +15,35 @@
     if(m.roundedToBoundary)return '唯一内部峰：θ'+(m.value===1?'≈1，1−θ':'≈0，θ')+'='+String(m.value===1?m.distanceTo1:m.distanceTo0)+'；位置的Double舍入落在端点，仍非精确端点';
     return '唯一内部峰：θ='+String(m.value)+'；1−θ='+String(m.distanceTo1);
   }
-  function clearProbe(){ $('lmProbeResult').hidden=true;$('lmProbeResult').textContent='';$('lmProbeError').textContent=''; }
+  function clearProbe(){ if(frozen)$('lmCurve').innerHTML=plot(frozen); $('lmProbeResult').hidden=true;$('lmProbeResult').textContent='';$('lmProbeError').textContent=''; }
   function invalidate(){frozen=null;stage=0;$('lmResults').hidden=true;$('lmError').textContent='';$('lmStatus').textContent='0/4 · 输入未冻结或已编辑，请重新揭示；旧估计和探针已隐藏。';clearProbe();}
   function read(){return {s:$('lmS').value,f:$('lmF').value,alpha:$('lmAlpha').value,beta:$('lmBeta').value};}
-  function plot(q){const pts=C.curve(q),line=pts.map(p=>(50+660*p.theta).toFixed(3)+','+(225-180*p.relative).toFixed(3)).join(' ');return '<svg viewBox="0 0 760 280" role="img" aria-label="横轴参数θ从0到1，纵轴相对似然L除以解析最大L从0到1；蓝色曲线，虚线为解析MLE"><path d="M50 45V225H710" fill="none" stroke="#65788c"/><path d="M50 45H710" stroke="#d2dce8" stroke-dasharray="4 4"/><polyline points="'+line+'" fill="none" stroke="#3866d9" stroke-width="3"/>'+(q.mle.value===null?'':'<path d="M'+(50+660*q.mle.value)+' 35V225" stroke="#188778" stroke-dasharray="5 4"/><circle cx="'+(50+660*q.mle.value)+'" cy="45" r="5" fill="#188778"/>')+'<text x="12" y="49">1</text><text x="12" y="230">0</text><text x="46" y="247">0</text><text x="370" y="247">0.5</text><text x="704" y="247">1</text><text x="52" y="24">相对似然 · 蓝线；绿色虚线/圆点：解析MLE</text><text x="330" y="272">参数θ（无单位）</text></svg>';}
+  function plot(q,probe){
+    const points=C.curve(q);
+    function panel(low,high,title){
+      const x=t=>50+660*(t-low)/(high-low);
+      const visible=t=>t!==null&&t>=low&&t<=high;
+      const line=points.filter(p=>visible(p.theta))
+        .map(p=>x(p.theta)+','+(225-180*p.relative)).join(' ');
+      const peak=q.mle.value;
+      return `<svg viewBox="0 0 760 274" role="img" aria-label="${title}，相对似然峰高为1">
+        <text x="50" y="24">${title} · 峰高 1 · 绿线为唯一 MLE · 橙圈为探针</text>
+        <path d="M50 45V225H710" fill="none" stroke="#65788c"/>
+        <path d="M50 45H710" stroke="#d2dce8" stroke-dasharray="4 4"/>
+        <polyline points="${line}" fill="none" stroke="#3866d9" stroke-width="3"/>
+        ${visible(peak)?`<path d="M${x(peak)} 35V225" stroke="#188778" stroke-dasharray="5 4"/><circle cx="${x(peak)}" cy="45" r="5" fill="#188778"/>`:''}
+        ${probe&&visible(probe.theta)?`<circle cx="${x(probe.theta)}" cy="${225-180*probe.relative}" r="7" stroke="#c25919" fill="none" stroke-width="3"/>`:''}
+        <text x="12" y="49">1</text><text x="12" y="230">0</text>
+        <text x="50" y="249">${low}</text><text x="380" y="249" text-anchor="middle">参数 θ</text>
+        <text x="710" y="249" text-anchor="end">${high}</text></svg>`;
+    }
+    let html=panel(0,1,'相对似然');
+    if(q.mle.kind==='boundary'&&q.n>12){
+      const width=12/q.n;
+      html+=q.mle.value===1?panel(1-width,1,'右端放大'):panel(0,width,'左端放大');
+    }
+    return html;
+  }
   function render(){const q=frozen,{s,f,alpha,beta}=q.input,best=C.probe(q,q.mle.value===null?.5:q.mle.value);$('lmResults').hidden=false;for(let i=1;i<=4;i++)$('lmStage'+i).hidden=i>stage;
     $('lmFrozen').textContent='冻结输入：s='+s+'、f='+f+'、n='+q.n+'；先验Beta('+alpha+','+beta+')。'+(s===3&&f===1?'默认记录D=(1,1,1,0)。':'这里只给出充分计数；对应任一固定顺序记录的似然，不额外乘组合数。');
     $('lmLikelihood').textContent='L(θ;D)=θ^'+s+'(1−θ)^'+f+'；logL='+s+' lnθ+'+f+' ln(1−θ)。零计数对应项为0，空数据乘积为1。';
@@ -38,6 +63,6 @@
   $('lmNext').addEventListener('click',()=>reveal(false));$('lmAll').addEventListener('click',()=>reveal(true));
   $('lmReset').addEventListener('click',()=>{inputIds.forEach((id,i)=>$(id).value=String([3,1,2,2][i]));$('lmTheta').value='0.75';invalidate();});
   for(const [id,v]of Object.entries({lmEmpty:[0,0,2,2],lmUniform:[0,0,1,1],lmEnds:[4,0,1,1],lmUnbounded:[0,0,.5,.5],lmSingle:[0,3,.5,2],lmFinite:[0,3,1,2],lmNear:[0,0,1.0000000000000002,1.0000000000000004],lmRounded:[100000,0,2,1.0000000000000002]}))$(id).addEventListener('click',()=>setPreset(v));
-  $('lmProbe').addEventListener('click',()=>{try{clearProbe();if(!frozen)throw Error('请先冻结数据与先验（下一步或完整揭示），再计算独立探针');const p=C.probe(frozen,$('lmTheta').value);$('lmProbeResult').textContent='探针θ='+String(p.theta)+(p.theta===0||p.theta===1?'（精确端点）':'（内部可表示值；不是端点）')+'；L='+likelihood(p)+'，logL='+scalar(p.logL)+'；sum NLL='+scalar(p.sumNLL)+' nat，mean NLL='+scalar(p.meanNLL)+'；先验密度='+density(p.priorDensity)+'，后验密度='+density(p.posteriorDensity)+'。MLE/MAP与揭示步数未改变。';$('lmProbeResult').hidden=false;}catch(e){$('lmProbeError').textContent=e.message;}});
+  $('lmProbe').addEventListener('click',()=>{try{clearProbe();if(!frozen)throw Error('请先冻结数据与先验（下一步或完整揭示），再计算独立探针');const p=C.probe(frozen,$('lmTheta').value);$('lmCurve').innerHTML=plot(frozen,p);$('lmProbeResult').textContent='探针θ='+String(p.theta)+(p.theta===0||p.theta===1?'（精确端点）':'（内部可表示值；不是端点）')+'；相对似然='+scalar(p.relative)+'；L='+likelihood(p)+'，logL='+scalar(p.logL)+'；sum NLL='+scalar(p.sumNLL)+' nat，mean NLL='+scalar(p.meanNLL)+'；先验密度='+density(p.priorDensity)+'，后验密度='+density(p.posteriorDensity)+'。MLE/MAP与揭示步数未改变。';$('lmProbeResult').hidden=false;}catch(e){$('lmProbeError').textContent=e.message;}});
   invalidate();
 })(typeof globalThis!=='undefined'?globalThis:window);

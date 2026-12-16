@@ -44,7 +44,7 @@ function drawTree(tree){
  });
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+ls.length+'叶、深度'+depth(tree)+'的决策树">'+body+'</svg>';
 }
-function drawRegions(tree){
+function drawRegions(tree,probe){
  const bounds=[];function walk(n,lo,hi){if(n.isLeaf){bounds.push({n,lo,hi});return;}walk(n.left,lo,n.threshold);walk(n.right,n.threshold,hi);}walk(tree,0,13);
  const x=v=>62+v/13*600;
  let s=bounds.map(b=>'<rect x="'+x(b.lo)+'" y="35" width="'+(x(b.hi)-x(b.lo))+'" height="130" fill="'+(b.n.prediction?'#e5eefc':'#edf2f8')+'"/><text text-anchor="middle" x="'+(x(b.lo)+x(b.hi))/2+'" y="52">ŷ='+b.n.prediction+'</text>').join('');
@@ -52,6 +52,13 @@ function drawRegions(tree){
  s+='<text x="8" y="90">训练</text><text x="8" y="146">验证</text>';
  rows.forEach(r=>s+='<circle cx="'+x(r.x)+'" cy="87" r="7" fill="'+(r.y?'#3866d9':'#65788c')+'"/><text text-anchor="middle" x="'+x(r.x)+'" y="111">'+r.id+'</text>');
  M.DATA.validation.forEach(r=>{const xx=x(r.x),wrong=M.predict(tree,r.x).prediction!==r.y;s+='<path d="M'+xx+' 133 l-7 13h14z" fill="'+(r.y?'#3866d9':'#65788c')+'" stroke="'+(wrong?'#ba4747':'white')+'" stroke-width="'+(wrong?3:1)+'"><title>'+r.id+' x='+r.x+' y='+r.y+(wrong?' 预测错误':' 预测正确')+'</title></path>';});
+ if(probe>=0&&probe<=13){
+   const leaf=M.predict(tree,probe).leafPath;
+   const region=bounds.find(b=>b.n.path===leaf);
+   s+=`<rect x="${x(region.lo)}" y="35" width="${x(region.hi)-x(region.lo)}" height="130" stroke="#b36721" fill="none" stroke-width="2"/>
+   <path d="M${x(probe)} 35V165" stroke="#a83751" stroke-width="3"/>
+   <text x="330" y="210">红线 x=${fmt(probe)} · 等号向左 · 当前叶 ${region.n.ids.length} 行</text>`;
+ }
  for(let v=0;v<=13;v++)s+='<text text-anchor="middle" x="'+x(v)+'" y="190">'+v+'</text>';
  s+='<text x="62" y="210">x / 红边表示验证预测错误</text>';
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 225" role="img" aria-label="同一树的分段预测；圆点训练，三角验证">'+s+'</svg>';
@@ -61,14 +68,15 @@ function renderCandidates(){
  $('dtSplitReadout').textContent='手选t='+fmt(c.threshold)+'：左'+c.leftN+'条/正'+c.leftPositive+'，右'+c.rightN+'条/正'+c.rightPositive+'；G_split='+fmt(c.weightedImpurity)+'，ΔG='+fmt(c.gain)+'。'+(c.allowed?'满足minLeaf；只是评分对照，不替换自动树。':'不满足minLeaf，自动树不会采用。');
  $('dtCandidates').innerHTML=table(['阈值','左n / 正','右n / 正','G_L','G_R','加权Gini','下降ΔG','合法性'],cs.map(v=>({className:v.threshold===c.threshold?'dt-selected':!v.allowed?'dt-blocked':'',cells:[fmt(v.threshold),v.leftN+' / '+v.leftPositive,v.rightN+' / '+v.rightPositive,fmt(v.leftImpurity),fmt(v.rightImpurity),fmt(v.weightedImpurity),fmt(v.gain),v.allowed?'满足minLeaf':'子叶太少']})));
 }
-function clearProbe(){ $('dtPath').innerHTML='';$('dtProbeError').textContent='';$('dtPrunedProbe').textContent=''; }
+function clearProbe(){ if(state)$('dtRegions').innerHTML=drawRegions(state.tree); $('dtPath').innerHTML='';$('dtProbeError').textContent='';$('dtPrunedProbe').textContent=''; }
 function predict(){
  clearProbe();
  if(!state)return;
  try{
   const x=number('dtProbe','新输入x',-100,100),p=M.predict(state.tree,x),leaf=M.leafList(state.tree).find(n=>n.path===p.leafPath);
+  $('dtRegions').innerHTML=drawRegions(state.tree,x);
   $('dtPath').innerHTML=p.path.map(v=>'<li>'+esc(v.path+'：'+fmt(x)+(v.go==='L'?' ≤ ':' > ')+fmt(v.threshold)+' → '+(v.go==='L'?'左':'右'))+'</li>').join('')+'<li>'+esc('到叶'+p.leafPath+'；训练ID '+leaf.ids.join('/')+'；p̂₁='+fmt(p.p1)+'，预测'+p.prediction+(x<1||x>12?'。此输入在训练范围之外，树仍输出边缘叶值，不能据此声称可靠外推。':''))+'</li>';
-  if(prunedTree){const q=M.predict(prunedTree,x);$('dtPrunedProbe').textContent='剪后同一x='+fmt(x)+' → 叶'+q.leafPath+'，p̂₁='+fmt(q.p1)+'，预测'+q.prediction+'。';}
+  if(prunedTree){const q=M.predict(prunedTree,x);$('dtPrunedProbe').textContent='剪后同一x='+fmt(x)+' → '+q.path.map(v=>v.go==='L'?'≤'+fmt(v.threshold)+' 向左':'>'+fmt(v.threshold)+' 向右').join('，')+' 叶'+q.leafPath+'（'+M.leafList(prunedTree).find(n=>n.path===q.leafPath).ids.length+' 行）'+'，p̂₁='+fmt(q.p1)+'，预测'+q.prediction+'。';}
  }catch(e){$('dtProbeError').textContent=e.message;}
 }
 function render(){
@@ -110,7 +118,7 @@ function prune(){
  }catch(e){$('dtPruneError').textContent=e.message;}
 }
 function defaults(){
- $('dtDepth').value='3';$('dtMinLeaf').value='1';$('dtNoise').value='noisy';$('dtProbe').value='8.25';$('dtAlpha').value='0.08';$('dtThreshold').value='4.5';
+ $('dtDepth').value='3';$('dtMinLeaf').value='1';$('dtNoise').value='noisy';$('dtProbe').value='8.5';$('dtAlpha').value='0.08';$('dtThreshold').value='4.5';
  invalidate();$('dtStatus').textContent='尚未生长。先猜第一刀，再单步验证。';
 }
 $('dtNext').addEventListener('click',()=>grow(false));$('dtAll').addEventListener('click',()=>grow(true));$('dtReset').addEventListener('click',defaults);

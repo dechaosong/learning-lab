@@ -63,12 +63,12 @@
     function add(tag,attrs,label){const n=document.createElementNS(svgNS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));if(label!==undefined)n.textContent=label;svg.append(n);return n;}
     function panel(cx,title,transform,colors){
       const sample=Array.from({length:97},(_,i)=>transform([Math.cos(i*2*Math.PI/96),Math.sin(i*2*Math.PI/96)]));
-      const lim=Math.max(1,...sample.flat().map(Math.abs))*1.2,scale=110/lim,X=x=>cx+x*scale,Y=y=>150-y*scale;
+      const lim=Math.max(1,$('lrSameScale').checked?state.singular[0]:Math.max(...sample.flat().map(Math.abs)))*1.2,scale=110/lim,X=x=>cx+x*scale,Y=y=>150-y*scale;
       add('text',{x:cx,y:23,'text-anchor':'middle',class:'lr-plot-label'},title);
       add('line',{x1:cx-120,y1:150,x2:cx+120,y2:150,stroke:'#bccbdc'});add('line',{x1:cx,y1:30,x2:cx,y2:270,stroke:'#bccbdc'});
       add('polyline',{points:sample.map(v=>X(v[0])+','+Y(v[1])).join(' '),fill:'none',stroke:'#6b88c0','stroke-width':2});
       colors.forEach(([v,color,label])=>{const w=transform(v);add('line',{x1:cx,y1:150,x2:X(w[0]),y2:Y(w[1]),stroke:color,'stroke-width':3});add('circle',{cx:X(w[0]),cy:Y(w[1]),r:4,fill:color});add('text',{x:X(w[0])+6,y:Y(w[1])-7,fill:color},label);});
-      add('text',{x:cx,y:296,'text-anchor':'middle',class:'lr-plot-note'},'每半轴范围 ±'+fmt(lim)+'；两图各自缩放');
+      add('text',{x:cx,y:296,'text-anchor':'middle',class:'lr-plot-note'},'每半轴范围 ±'+fmt(lim)+($('lrSameScale').checked?'；同尺度':'；两图各自缩放'));
     }
     const v1=[state.V[0][0],state.V[1][0]],v2=[state.V[0][1],state.V[1][1]];
     panel(165,'输入：单位圆与右方向 v',x=>x,[[v1,'#3866d9','v₁'],[v2,'#168d8a','v₂']]);
@@ -80,7 +80,13 @@
     if(stage>=1){text('lrMap','A='+mat(state.A)+'；列向量 Ae₁='+vec([state.A[0][0],state.A[1][0]])+'，Ae₂='+vec([state.A[0][1],state.A[1][1]])+'。');renderPlot();}
     if(stage>=2){text('lrGram','AᵀA='+mat(state.gram)+'；特征值 λ='+vec(state.eigenvalues)+'。V='+mat(state.V)+'（每一列为 vᵢ）。');text('lrUniqueness',state.zero?'全零矩阵：任意正交输入/输出基都可用，本页选择单位基；没有唯一主方向。':state.repeated?'两奇异值在舍入精度内无法分离，不能据此声称唯一主方向；本页展示一组数值正交方向，精确重复时方向不唯一。':'本例奇异值可分离；每对 uᵢ、vᵢ 同时翻转符号不改变对应外积。');}
     if(stage>=3){text('lrFactors','U='+mat(state.U)+'；Σ=diag'+vec(state.singular)+'；Vᵀ='+mat(state.VT)+'。\nσᵢ=√λᵢ；非零项满足 Avᵢ=σᵢuᵢ。σᵢ=0 时不用除零，补选正交基。\n数值秩='+state.rank+'：只计 σᵢ>τ，τ=rtol×σ₁='+fmt(state.threshold)+'，rtol='+fmt(state.rtol)+'。数值秩是容差判断，不是代数证明。');}
-    if(stage>=4){const k=Number($('lrKeep').value),r=state.approximations[k];text('lrReconstruction','保留 k='+k+' 项，Aₖ='+mat(r.matrix)+'；实际 Σ(A−Aₖ)²='+fmt(r.squaredError)+'；丢弃奇异值平方和='+fmt(r.tailSquared)+'；Frobenius 误差='+fmt(Math.sqrt(r.squaredError))+'。'+(state.zero?' 相对误差在 A=0 时为 0/0，未定义。':' 相对 Frobenius 误差='+fmt(Math.sqrt(r.squaredError/state.approximations[0].squaredError))+'。'));}
+    if(stage>=4){const k=Number($('lrKeep').value),r=state.approximations[k];
+      $('lrResiduals').innerHTML='<table class="matrix-table"><caption>残差 A−Aₖ · 四项平方相加核对误差</caption><tbody>'+state.A.map((row,i)=>
+        '<tr>'+row.map((v,j)=>{
+          const error=v-r.matrix[i][j];
+          return '<td style="background:'+(error<0?'#ffe6de':'#e4f3ef')+';color:#20354b">('+fmt(error)+')² = '+fmt(error**2)+'</td>';
+        }).join('')+'</tr>').join('')+'</tbody></table>';
+      text('lrReconstruction','保留 k='+k+' 项，Aₖ='+mat(r.matrix)+'；实际 Σ(A−Aₖ)²='+fmt(r.squaredError)+'；丢弃奇异值平方和='+fmt(r.tailSquared)+'；Frobenius 误差='+fmt(Math.sqrt(r.squaredError))+'。'+(state.zero?' 相对误差在 A=0 时为 0/0，未定义。':' 相对 Frobenius 误差='+fmt(Math.sqrt(r.squaredError/state.approximations[0].squaredError))+'。'));}
   }
   function compare(){if(!state)return;const s=state.approximations.map(r=>'k='+r.k+'：平方误差 '+fmt(r.squaredError)+'，丢弃谱能量 '+fmt(r.tailSquared)).join('；');text('lrComparison',s+'。这里的最优性只针对固定完整矩阵、秩至多 k、Frobenius 范数；不是推荐效果或任意训练目标的最优保证。');$('lrComparison').hidden=false;}
   function apply(){invalidate();fail('lrError',()=>{state=analyze(readMatrix('lrA'),$('lrTolerance').value);['lrNext','lrAll','lrCompare'].forEach(id=>$(id).disabled=false);render();updateProbe();});}
@@ -95,8 +101,9 @@
   function applyP(){invalidateP();fail('lrPError',()=>{pState={projection:projection(readMatrix('lrC'),[$('lrQ0').value,$('lrQ1').value]),factor:factorUpdate([$('lrB0').value,$('lrB1').value],[$('lrF0').value,$('lrF1').value])};['lrPNext','lrPAll','lrPCompare'].forEach(id=>$(id).disabled=false);renderP();});}
   $('lrApply').addEventListener('click',apply);$('lrNext').addEventListener('click',()=>{if(state&&stage<4){stage++;render();}});$('lrAll').addEventListener('click',()=>{if(state){stage=4;render();}});$('lrCompare').addEventListener('click',compare);
   $('lrPreset').addEventListener('change',loadPreset);['lrA00','lrA01','lrA10','lrA11','lrTolerance'].forEach(id=>$(id).addEventListener('input',invalidate));
+  $('lrSameScale').addEventListener('change',()=>{if(state)renderPlot();});
   $('lrKeep').addEventListener('change',()=>{if(state)render();});['lrX0','lrX1'].forEach(id=>$(id).addEventListener('input',()=>{text('lrProbeResult','');text('lrProbeError','');updateProbe();}));
-  $('lrReset').addEventListener('click',()=>{$('lrPreset').value='default';$('lrTolerance').value='1e-10';$('lrKeep').value='1';$('lrX0').value='1';$('lrX1').value='0';loadPreset();apply();});
+  $('lrReset').addEventListener('click',()=>{$('lrSameScale').checked=false;$('lrPreset').value='default';$('lrTolerance').value='1e-10';$('lrKeep').value='1';$('lrX0').value='1';$('lrX1').value='0';loadPreset();apply();});
   $('lrPApply').addEventListener('click',applyP);$('lrPNext').addEventListener('click',()=>{if(pState&&pStage<3){pStage++;renderP();}});$('lrPAll').addEventListener('click',()=>{if(pState){pStage=3;renderP();}});$('lrPCompare').addEventListener('click',()=>{if(!pState)return;const p=pState.projection; text('lrPComparison','当前方向平方误差 '+fmt(p.squaredError)+'；同矩阵最优秩≤1平方误差 '+fmt(p.best.squaredError)+'。把 q 改为 [2,1] 再应用：默认 C 可完整投影回来；改 q 不会改变 C，也不训练 B、F。');$('lrPComparison').hidden=false;});
   ['lrC00','lrC01','lrC10','lrC11','lrQ0','lrQ1','lrB0','lrB1','lrF0','lrF1'].forEach(id=>$(id).addEventListener('input',invalidateP));
   function resetP(){writeMatrix('lrC',PROJECTION_DEFAULT);['lrQ0','lrQ1','lrB0','lrB1','lrF0','lrF1'].forEach((id,i)=>$(id).value=String([1,0,2,1,1,2][i]));applyP();}

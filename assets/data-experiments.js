@@ -35,7 +35,7 @@
     const results=Object.fromEntries(folds.map(fold=>[fold,C.nestedFold(fold)]));
     const predictions=folds.flatMap(fold=>results[fold].evaluation.predictions);
     const mse=predictions.reduce((sum,row)=>sum+row.squaredError,0)/predictions.length;
-    $('deFoldAggregate').textContent='三个外层模型分别在其余两折上完成选参与重拟合。合并 '+predictions.length+' 条外层预测的平方误差再除以 '+predictions.length+'，逐行 MSE 约为 '+rounded(mse)+'。这里每条记录权重相同，记录较多的实体权重更大。最终部署可以在全部开发数据上重新做内层选参并拟合。';
+    $('deFoldAggregate').textContent='三个外层模型分别在其余两折上完成选参与重拟合。各折平方误差和 '+folds.map(key=>key+'='+rounded(results[key].evaluation.predictions.reduce((s,x)=>s+x.squaredError,0))).join('，')+'。合并 '+predictions.length+' 条外层预测的平方误差再除以 '+predictions.length+'，逐行 MSE 约为 '+rounded(mse)+'。这里每条记录权重相同，记录较多的实体权重更大。最终部署可以在全部开发数据上重新做内层选参并拟合。';
     let innerIndex=0;
     function renderFold() {
       const outer=$('deOuterFold').value;
@@ -47,13 +47,22 @@
         const names={outer:'外层留出',train:'内层训练',validation:'内层验证'};
         const rows=C.ROWS.filter(row=>C.ENTITY_FOLDS[row.entity]===fold);
         card.append(element('strong','折 '+fold+' · '+names[role]),
-          element('span','实体 '+[...new Set(rows.map(row=>row.entity))].join('、')),
+          element('span',rows.length+' 行 · '+new Set(rows.map(r=>r.entity)).size+' 家门店 · '+[...new Set(rows.map(row=>row.entity))].join('、')),
           element('span',rows.map(row=>row.id).join('、')));
         return card;
       });
       $('deFoldMap').replaceChildren(...cards);
+      $('deTimeline').replaceChildren(...C.ROWS.map(row=>{
+        const fold=C.ENTITY_FOLDS[row.entity];
+        const mark=element('div',row.id+' · '+row.entity+' · '+fold);
+        mark.dataset.role=cards[folds.indexOf(fold)].dataset.role;
+        return mark;
+      }));
       $('deFoldFit').textContent='本次在折 '+inner.trainFold+' 上拟合，训练 x 的已观测均值为 '+fmt(inner.preprocessing.mean)+'。把这个均值和尺度带到折 '+inner.validationFold+'，为其中 '+inner.count+' 条记录做验证。比如 λ=0 在本次验证的 MSE 约为 '+rounded(inner.candidates[0].mse)+'。';
-      $('deFoldScores').textContent=result.scores.map(candidate=>'λ='+candidate.lambda+' 的逐行 MSE 约为 '+rounded(candidate.mse)).join('，')+'。';
+      $('deFoldScores').textContent=result.scores.map((candidate,i)=>{
+        const parts=result.inner.map(f=>f.count+'×'+rounded(f.candidates[i].mse));
+        return 'λ='+candidate.lambda+' 的逐行 MSE=('+parts.join(' + ')+')/'+result.inner.reduce((s,f)=>s+f.count,0)+' ≈ '+rounded(candidate.mse);
+      }).join('，')+'。';
       $('deFoldSelect').textContent='合并两折的验证预测，按每行的平方误差求平均。λ='+result.selected.lambda+' 的逐行 MSE 最小，约为 '+rounded(result.selected.mse)+'。交换图中的角色会切换当前查看的那次拟合，两折合并后的选择相同。';
       const pairs=result.evaluation.predictions.map(row=>row.id+' → '+rounded(row.prediction)).join('，');
       $('deFoldReport').textContent='固定 λ='+result.selected.lambda+'，用 '+result.preprocessing.fitIds.join('、')+' 重新拟合，新的 x 均值为 '+fmt(result.preprocessing.mean)+'。对折 '+outer+' 的预测约为 '+pairs+'，外层 MSE 约为 '+rounded(result.evaluation.mse)+'。';

@@ -158,12 +158,23 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       const mark=()=>tab.locator('#markRead').click();
       const label=()=>tab.locator('#lessonProgress').innerText();
       const homeMark=async position=>(await tab.locator('#core-step-'+position).innerText()).includes('已标记阅读');
+      const firstVisit = steps.findIndex(step => step.part === 'basic') + 1;
+      const revisit = steps.findIndex(step => step.part === 'extended') + 1;
+      assert(firstVisit > 0 && revisit > firstVisit);
       await visit('basic');await mark();await tab.reload();
       assert.match(await label(),/评估基础 · 已标记阅读/);
       await visit('extended');
       assert.match(await label(),/评估扩展 · 尚未标记阅读/);
       await tab.goto(new URL('index.html',base).href);
-      assert(await homeMark(3));assert.equal(await homeMark(21),false);
+      assert(await homeMark(firstVisit));assert.equal(await homeMark(revisit),false);
+      const review = tab.locator('#llmStart .review-questions');
+      await review.locator('summary').click();
+      const reviewLinks = await review.locator('a').evaluateAll(links => links.map(a => a.href));
+      assert(reviewLinks.length > 0);
+      assert.equal(new Set(reviewLinks).size, reviewLinks.length);
+      await review.locator('a').first().click();
+      assert.equal(tab.url(), reviewLinks[0]);
+      assert(await tab.evaluate(() => document.getElementById(location.hash.slice(1)).open));
       await visit('extended');await mark();
       await tab.goto(new URL('llm-evaluation.html',base).href);
       assert.match(await label(),/^已标记阅读/);
@@ -172,8 +183,8 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       await mark();await visit('basic');
       assert.match(await label(),/评估基础 · 已标记阅读 · 本章累计 1 项/);
       await tab.goto(new URL('index.html',base).href);
-      assert(await homeMark(3));assert.equal(await homeMark(21),false);
-      report.controls.push('28 direct route entries and adjacent lesson links', 'split evaluation visits, saved progress and legacy whole-chapter reads');
+      assert(await homeMark(firstVisit));assert.equal(await homeMark(revisit),false);
+      report.controls.push(`${steps.length} direct route entries and adjacent lesson links`, 'split evaluation visits, saved progress and legacy whole-chapter reads');
     }finally{await learner.close();}
     report.moduleRoutes=[];
     for(const [start,expected] of [['inference-throughput.html',['H.02','H.P1','H.03']],['long-context.html',['H.05','H.06','H.07']],['scaling-compute-budget.html',['E.03','E.04','E.05']],['moe-routing.html',['D.16','D.P2','D.17']],['multimodal.html',['H.08','H.09']]]){
@@ -197,6 +208,71 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       await page.screenshot({path: path.join(output, file.replace('.html', '') + '-panel-390.png')});
       report.panels.push({file, selector, htmlSha256: hash(file)});
     }
+    await page.goto(new URL('index.html?preview=1#llmrecStart',base).href);
+    const start = page.locator('#llmrecStart .button.primary');
+    const entryCode = () => start.evaluate(a=>a.textContent);
+    assert.match(await entryCode(), /A\.01/);
+    await page.check('#knowRec');
+    assert.match(await entryCode(), /D\.01/);
+    await page.check('#knowGeneration');
+    assert.match(await entryCode(), /F\.01/);
+    await page.goto(new URL('learning-guide.html?preview=1#route-lab',base).href);
+    await page.selectOption('#guideGoal','llmrec');
+    await page.check('#knowRec');
+    await page.click('#guideRecommend');
+    assert.match(await page.locator('#guidePlan').innerText(),/从 D\.01 开始/);
+    await page.check('#knowGeneration');
+    assert(await page.locator('#guidePlan').isHidden());
+    await page.click('#guideRecommend');
+    assert.match(await page.locator('#guidePlan').innerText(),/从 F\.01 开始/);
+    report.controls.push('matching LLM4Rec starting points on home and guide');
+
+    for (const file of ['bookstore.html','papers.html']) {
+      await page.goto(new URL(file,base).href);
+      for (const width of [320,390,768,1280,1920,2560]) {
+        await page.setViewportSize({width,height:900});
+        for (const expanded of [false,true]) {
+          const extent = await page.evaluate(open=>{
+            document.querySelectorAll('details').forEach(d=>d.open=open);
+            return document.documentElement.scrollWidth;
+          },expanded);
+          assert(extent<=width+1,`${file} overflows at ${width}px`);
+        }
+      }
+      if (file === 'bookstore.html') {
+        assert.equal(await page.locator('form.lab').count(),6);
+        await page.selectOption('[name=sampling]','hard');
+        assert.match(await page.locator('#sampleResult').innerText(), /10 \/ 23/);
+        await page.click('#takeStep');
+        assert(await page.locator('#takeStep').isDisabled());
+        await page.check('[name=frozen]');
+        assert(await page.locator('#takeStep').isEnabled());
+        await page.click('#takeStep');
+        assert.match(await page.locator('#stepResult').innerText(),/书表冻结/);
+        await page.selectOption('[name=guess]','1');
+        assert.equal(await page.locator('.paired > div').count(),12);
+      } else {
+        assert.equal(await page.locator('.paper').count(),26);
+        await page.fill('#paperSearch','Lim-PO');
+        assert.deepEqual(await page.locator('.paper:visible').evaluateAll(es=>es.map(e=>e.id)),['paper-2612.19841']);
+        await page.click('a[href="#paper-2609.28589"]');
+        await page.locator('#cascade').waitFor({state:'visible'});
+        assert.equal(new URL(page.url()).hash,'#paper-2609.28589');
+        await page.check('#cascade [name=open]');
+        assert.match(await page.locator('#cascade .reading').innerText(),/4\/4/);
+        await page.click('#cascade button[type=reset]');
+        await page.locator('#cascade .reading').filter({hasText:'1/4'}).waitFor({state:'visible'});
+        assert.match(await page.locator('#cascade .reading').innerText(),/1\/4/);
+        assert.equal(await page.locator('.paper form .reading:empty').count(),0);
+        await page.check('#receipt [name=lost]');
+        assert.match(await page.locator('#receipt .reading').innerText(), /只需补发回执/);
+        await page.selectOption('#receipt [name=writes]', '0');
+        assert.match(await page.locator('#receipt .reading').innerText(), /没有预留记录/);
+        await page.selectOption('#receipt [name=writes]', '2');
+        assert.match(await page.locator('#receipt .reading').innerText(), /多扣了两本/);
+      }
+    }
+    report.controls.push('bookstore calculations, paper links, filtering and reset at six widths');
     assert.deepEqual(report.errors, []);
     report.passed = true;
   } catch (error) {

@@ -83,16 +83,20 @@ function render(){
  $('rcSummary').textContent=r.version+' · '+r.scope+'；同一请求Q1@40、标签窗口(40,50]、K='+r.config.k+'、α='+r.config.alpha+'；同分按字母ID。'+(r.valid?'本次时序与双方训练输入一致；结果仅描述本合成任务。':'仅作诊断：'+r.reasons.join(' '));
  $('rcTraining').innerHTML=table(['方法','训练截止','记录','计数A/B/C/D/E/F','归一化除数'],[['行为基线',r.baseline.cutoff,r.baseline.rows.map(x=>x.id).join('、'),Object.values(r.baseline.counts).join('/'),r.baseline.scale],['人工语义增强',r.enhanced.cutoff,r.enhanced.rows.map(x=>x.id).join('、'),Object.values(r.enhanced.counts).join('/'),r.enhanced.scale]]);
  $('rcFeatures').innerHTML=table(['物品','文本版本','内容时刻','可见时刻','人工语义值','状态'],r.features.map(x=>[x.id+' '+x.title,x.version,x.event,x.visible,x.semantic,x.leaked?'越过请求时间':'请求前可见']));
- $('rcCandidate').textContent='候选：'+(r.pool.join('、')||'空')+'。'+(r.pending?'未成熟标签不能用来冻结采样候选。':'完整任务正例始终为C/E；标签仅用于判分或已标明的离线采样，排序函数不读标签。');
+ $('rcCandidate').textContent=r.pending?'观察 49 → 等待标签成熟 → 暂停构造采样池':
+  (r.config.pool==='sampled'?'观察 50 → 成熟正例 C、E → 加入 F → 离线采样池：':'候选：')+(r.pool.join('、')||'空')+'。'+(r.pending?'未成熟标签不能用来冻结采样候选。':'完整任务正例始终为C/E；标签仅用于判分或已标明的离线采样，排序函数不读标签。');
  $('rcScores').innerHTML=table(['候选','基线 b','增强所用 b','人工语义 m','融合 αm+(1−α)b'],r.features.filter(x=>r.pool.includes(x.id)).map(x=>[x.id,fmt(x.baseline),fmt(x.behavior),fmt(x.semantic),fmt(x.mixed)]));
  $('rcOrders').innerHTML='<p><b>基线：</b>'+esc(r.baseOrder.join(' → ')||'空列表')+'</p><p><b>增强：</b>'+esc(r.enhancedOrder.join(' → ')||'空列表')+'</p>';
- $('rcBars').innerHTML=bars(r);
+ $('rcBars').innerHTML=r.pending?'<p>观察到 49，采样池尚未冻结。</p>':
+  '<p>候选 '+r.pool.length+' 项，K='+r.config.k+'，实际取 '+Math.min(r.pool.length,r.config.k)+' 项。</p>'+bars(r);
  $('rcMetrics').innerHTML=r.scoreBase?table(['方法','Top-K','命中/完整正例数','Recall','DCG','IDCG','NDCG'],[['基线',r.baseOrder.slice(0,r.config.k).join('、')||'空',r.scoreBase.hits+'/'+r.scoreBase.positives,fmt(r.scoreBase.recall),fmt(r.scoreBase.dcg),fmt(r.scoreBase.idcg),fmt(r.scoreBase.ndcg)],['增强',r.enhancedOrder.slice(0,r.config.k).join('、')||'空',r.scoreEnhanced.hits+'/'+r.scoreEnhanced.positives,fmt(r.scoreEnhanced.recall),fmt(r.scoreEnhanced.dcg),fmt(r.scoreEnhanced.idcg),fmt(r.scoreEnhanced.ndcg)]]):'<p>标签尚未成熟；不填零、不补标签、不计算指标。</p>';
  $('rcTerms').innerHTML=r.scoreBase?table(['方法','位置','物品','二元标签','折扣','计入DCG'],[['基线',r.scoreBase],['增强',r.scoreEnhanced]].flatMap(([name,s])=>s.rows.map(x=>[name,x.position,x.id,x.label,fmt(x.discount),fmt(x.contribution)]))):'';
  $('rcMetricNote').textContent=r.scoreBase?'完整正例分母=2；IDCG使用完整任务的正例，即使E被候选过滤也不缩小分母。当前是单请求示例，没有总体置信区间或真实业务结论。':'等待观察到时刻50后才能按本页口径评分。';
  const c=r.cost;$('rcCostSummary').innerHTML=table(['方法','合成p50 / ms','合成p95 / ms','合成平均在线时长 / ms'],[['基线',c.baseline.p50,c.baseline.p95,c.baseline.mean],['增强',c.enhanced.p50,c.enhanced.p95,c.enhanced.mean]])+'<p>本版本服务 '+c.requests+' 次请求：离线预处理 '+c.offline+' 服务工作毫秒，摊销 '+fmt(c.amortized,3)+' /请求；在线均值+摊销='+fmt(c.workPerRequest,3)+' 工作毫秒/请求。离线调用 '+c.offlineCalls+' 次，在线调用 '+c.onlineCalls+' 次；缓存 '+c.cachedValues+' 个合成标量。</p>';
- $('rcLogs').innerHTML=table(['请求','基线合成时长/ms','增强排序/ms','增强在线语言阶段/ms','增强合成在线时长/ms'],c.logs.map(x=>[x.id,x.baseline,x.rank,x.call,x.time]));
- $('rcCostNote').textContent='全部数字来自公开合成日志；分位数取排序后第ceil(p×10)项，不是实测延迟。离线摊销不加进请求p95；不估算真实费用、显存或并发吞吐。切换成本架构不改变本页固定分数。';
+ const ordered=key=>c.logs.map(row=>row[key]).sort((a,b)=>a-b).map((ms,i)=>
+  i===9?'<mark>第 10 项 '+ms+' ms</mark>':ms).join(' → ');
+ $('rcLogs').innerHTML='<p>基线升序 '+ordered('baseline')+'</p><p>增强升序 '+ordered('time')+'</p>'+table(['请求','基线合成时长/ms','增强排序/ms','增强在线语言阶段/ms','增强合成在线时长/ms'],c.logs.map(x=>[x.id,x.baseline,x.rank,x.call,x.time]));
+ $('rcCostNote').textContent='全部数字来自公开合成日志；p95 取升序第 ceil(0.95×10)=10 项，恰好是最大值，不是实测延迟。离线摊销不加进请求p95；不估算真实费用、显存或并发吞吐。切换成本架构不改变本页固定分数。';
 }
 function invalidate(){state.stage=0;state.result=null;$('rcError').textContent='';try{state.config=config(read());$('rcNext').disabled=false;$('rcRun').disabled=false;}catch(e){$('rcError').textContent=e.message;$('rcNext').disabled=true;$('rcRun').disabled=true;}render();if($('rcError').textContent)$('rcNext').disabled=true;}
 function execute(full){try{state.config=config(read());advance(state,full);$('rcError').textContent='';render();}catch(e){state.stage=0;state.result=null;render();$('rcError').textContent=e.message;}}

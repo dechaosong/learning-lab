@@ -134,6 +134,10 @@ test('GRPO vs DAPO vs GSPO 四项核心机制差异全部可精确复算', () =>
   const allWrongDapo = Lab.evaluateBatch({ algo: 'dapo', groupMode: 'all_wrong', lCache: 5 });
   assert.equal(allWrongDapo.dynamicFiltered, true);
   close(allWrongDapo.totalObjective, 0);
+  const allCorrect = Lab.evaluateBatch({algo:'dapo', groupMode:'all_correct', lCache:5});
+  assert.deepEqual(allCorrect.rows.map(r=>r.finalReward), [1,1,0.4,0.8]);
+  assert.equal(allCorrect.dynamicFiltered,true);
+  assert.equal(allCorrect.totalObjective,0);
 
   const gspo = Lab.evaluateBatch({ algo: 'gspo', epsLow: 0.20, epsHigh: 0.28, moeSpike: 2.60, lCache: 0 });
   assert.ok(gspo.rows[1].seqRatio > 1.05 && gspo.rows[1].seqRatio < 1.15, 'GSPO sequence ratio should smooth 2.60 MoE spike');
@@ -243,12 +247,13 @@ test('UI 挂载渲染与 Lesson.attachPlayer 4 幕动画步进在隔离 DOM 中�
   els.ptfStageStrip.pills = [new FakeEl('p0'), new FakeEl('p1'), new FakeEl('p2'), new FakeEl('p3')];
 
   let playerOpts = null;
+  const calls = [];
   const ctx = {
     document: { getElementById: id => els[id] || null },
     Lesson: {
       attachPlayer(opts) {
         playerOpts = opts;
-        return { play() {}, stop() {}, sync() {} };
+        return { play() {}, stop() { calls.push('stop'); }, sync() { calls.push('sync'); } };
       }
     }
   };
@@ -270,6 +275,18 @@ test('UI 挂载渲染与 Lesson.attachPlayer 4 幕动画步进在隔离 DOM 中�
     assertValidSvgXml(els.ptfRatioSvg.innerHTML, `scene ${i + 1} ratio SVG`);
   }
   assert.equal(els.ptfAlgo.value, 'gspo');
+  assert.match(els.ptfRows.innerHTML, /1\.115566/);
+  els.ptfAlgo.value = 'dapo';
+  els.ptfAlgo.dispatch('change');
+  els.ptfGroupMode.value = 'all_correct';
+  els.ptfGroupMode.dispatch('change');
+  assert.equal((els.ptfRows.innerHTML.match(/已过滤，无贡献/g) || []).length, 4);
+  assert.match(els.ptfRatioSvg.innerHTML, /已过滤 · 权重 0%/);
   els.ptfReset.dispatch('click');
+  assert.equal(els.ptfWsdStep.value, '900');
+  assert.equal(els.ptfWsdDecay.value, 'linear');
+  assert.deepEqual(calls,['stop','sync']);
+  assert.equal(playerOpts.current(),0);
+  assert.match(els.ptfRows.innerHTML, /1\.090904/);
   assert.equal(els.ptfAlgo.value, 'dapo');
 });

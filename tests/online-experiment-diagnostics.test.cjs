@@ -194,7 +194,8 @@ test('HTML structure, unique IDs, no redundant prereq text, SVG safety, citation
   assert.match(html, /<link rel="stylesheet" href="assets\/lesson\.css">/);
   assert.match(html, /<script src="assets\/curriculum\.js(?:\?v=[a-f0-9]{12})?"><\/script>/);
   assert.match(html, /<script src="assets\/lesson\.js(?:\?v=[a-f0-9]{12})?"><\/script>/);
-  assert.match(html, /<script src="assets\/online-experiment-diagnostics\.js"><\/script>/);
+  const revision = require('node:crypto').createHash('sha256').update(jsSrc).digest('hex').slice(0, 12);
+  assert.ok(html.includes(`<script src="assets/online-experiment-diagnostics.js?v=${revision}"></script>`));
 
   // Must NOT include redundant plain-text 先修建议 paragraph inside .lesson-hero
   const heroMatch = /<header class="lesson-hero">([\s\S]*?)<\/header>/.exec(html);
@@ -370,8 +371,18 @@ test('VM DOM mount, interactive detective flow, fix replay, and Lesson.attachPla
   elements.get('oedCaseTabs').children[3].fire('click');
   assert.match(elements.get('oedCaseTitle').textContent, /案件 D/);
   assert.match(elements.get('oedMetricTreatVal').textContent, /9\.42%/);
+  elements.get('oedTie').fire('click');
+  assert.match(elements.get('oedFixAfter').textContent, /10\.20% \(0\.00pp\)/);
+  assert.match(elements.get('oedDiagSvg').innerHTML, /stroke-dasharray/);
+  elements.get('oedSlowCtr').value = '0';
+  elements.get('oedSlowCtr').fire('input');
+  assert.match(elements.get('oedFixAfter').textContent, /8\.82%/);
+  assert.match(elements.get('oedMetricTreatVal').textContent, /9\.42%/);
+  elements.get('oedDefaultSlow').fire('click');
   elements.get('oedFaultSlider').value = '0';
   elements.get('oedFaultSlider').fire('input');
+  assert.match(elements.get('oedEvidenceTable').innerHTML, /9\.42%/);
   assert.match(elements.get('oedMetricTreatVal').textContent, /10\.80%/);
+  assert.equal(elements.get('oedVerdict').dataset.state, 'pending');
   validateSvgXml(elements.get('oedDiagSvg').innerHTML, 'VM Case D fixed SVG');
 });

@@ -14,10 +14,14 @@ CASES = [
 
 
 def parse_text(text):
-    books=re.findall(r'(?<![A-Z0-9])QH\d{2}(?!\d)',text)
+    book_pattern = r'(?<![A-Za-z0-9])QH[0-9]{2}(?![A-Za-z0-9])'
+    books = re.findall(book_pattern, text)
     # Include numeric separators and full-width signs locally; never normalize the request or price a suffix.
-    amounts=re.findall(r'(?<![A-Za-z\d_.．])([+\-−＋－]?\s*\d[A-Za-z\d_.．+\-−＋－/／]*(?:(?:\s*[,，.．/／]\s*|\s+)\d[A-Za-z\d_.．+\-−＋－/／]*)*)\s*本',text)
-    if len(set(books))>1 or len(amounts)>1:
+    amount_pattern = r'(?<![A-Za-z\d_.．])([+\-−＋－]?\s*\d[A-Za-z\d_.．+\-−＋－/／]*(?:(?:\s*[,，.．/／]\s*|\s+)\d[A-Za-z\d_.．+\-−＋－/／]*)*)\s*本'
+    amounts = re.findall(amount_pattern, text)
+    residue = re.sub(book_pattern, ' ', re.sub(amount_pattern, ' ', text))
+    remainder = re.sub(r'只算书款|请报价|报价|请买|购买|买|[，,。？！!?\s]', '', residue)
+    if len(books)>1 or len(amounts)>1:
         raise ValueError('ambiguous_request')
     quantity=None
     if amounts:
@@ -25,7 +29,8 @@ def parse_text(text):
         if not re.fullmatch(r'[0-9]+',token):raise ValueError('invalid_quantity_lexeme')
         canonical=token.lstrip('0') or '0'
         if len(canonical)>2 or not 1<=int(canonical)<=10:raise ValueError('quantity_out_of_range')
-        quantity=int(canonical)
+        if not remainder:
+            quantity = int(canonical)
     return {'book_id':books[0] if books else 'UNKNOWN','quantity':quantity}
 
 

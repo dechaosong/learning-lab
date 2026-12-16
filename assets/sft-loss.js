@@ -55,7 +55,7 @@
   const $=id=>document.getElementById(id),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=(x,n=5)=>x===null?'—':Number(x).toFixed(n),tok=x=>x===null?'忽略':C.vocabulary[x];
   let model=base(),batch=build(),steps=0,reveal=0,selected=0,last=null,sftPlayer=null;
-  const SFT_STAGES=['1. Prompt 区域 mask=0 忽略','2. Prompt 末位预测首答 mask=1','3. 回答序列 mask=1','4. EOS 与最终有效 Token 分母'];
+  const stageLabels=()=>[(batch.cfg.mode==='response'&&batch.cfg.fault!=='ignore'?'1. Prompt 区域 mask=0 忽略':'1. 提示词目标'),'2. 首答目标','3. 后续回答','4. EOS、补齐与分母'];
   function config(){return {mode:$('sftMode').value,owner:$('sftOwner').value,fault:$('sftFault').value,eos:$('sftEOS').checked,reduction:$('sftReduction').value};}
   function scores(m){return {train:evaluate(m,batch).loss,held:evaluate(m,build(VALID)).loss,old:P.evaluate(m,P.VALID).loss};}
   let history=[scores(model)];
@@ -65,36 +65,37 @@
     if(reveal>=rows.length)return 3;
     if(cur.targetPos<start)return 0;
     if(cur.targetPos===start)return 1;
-    if(cur.targetPos<eosPos||(eosPos===start+1&&cur.targetPos===eosPos))return 2;
+    if(cur.targetPos<eosPos)return 2;
     return 3;
   }
   function renderSpotlight(e,r,rows,valid,sum){
     const stagesEl=$('sftAnimStages'),spotEl=$('sftAnimSpotlight');
     if(!stagesEl||!spotEl)return;
     const activeStage=sftStageIndex(r,rows);
-    stagesEl.innerHTML=SFT_STAGES.map((name,i)=>{
+    stagesEl.innerHTML=stageLabels().map((name,i)=>{
       const cls=activeStage===i?'active':(activeStage>i?'done':'');
       return `<span class="anim-stage-pill ${cls}" role="listitem">${esc(name)}</span>`;
     }).join('');
     const cur=reveal>0?rows[reveal-1]:null,n=r.padded.length,cols=`grid-template-columns:repeat(${n},minmax(72px,1fr))`;
     const revealedByTgt=new Map();
     rows.slice(0,reveal).forEach(row=>revealedByTgt.set(row.targetPos,row));
+    const boundaryClass=pos=>pos>=r.sample.ids.length?' pad-slot':pos===r.sample.ids.length-1?' eos-slot':'';
     const inputCells=r.padded.map((id,i)=>{
       const usable=i<r.input.length,isSrc=cur&&cur.t===i;
       const role=i>=r.sample.ids.length?'pad':i===0?'BOS':i>=r.sample.start?'ans':'user';
-      return `<div class="sft-spot-cell${isSrc?' src-active anim-pulse':''}${!usable?' unseen':''}"><small>logits[${i}] · ${role}</small><b>${esc(tok(id))}</b><span>${usable?(isSrc?'当前预测位置':'输入 ID '+id):'末位无输出'}</span></div>`;
+      return `<div class="sft-spot-cell${boundaryClass(i)}${isSrc?' src-active anim-pulse':''}${!usable?' unseen':''}"><small>logits[${i}] · ${role}</small><b>${esc(tok(id))}</b><span>${usable?(isSrc?'当前预测位置':'输入 ID '+id):'末位无输出'}</span></div>`;
     }).join('');
     const targetCells=r.padded.map((id,pos)=>{
       const row=revealedByTgt.get(pos),isTgt=cur&&cur.targetPos===pos,lbl=r.labels[pos];
       const isFaultTarget=row&&row.target!==null&&(batch.cfg.owner==='double'||(batch.cfg.fault==='padding'&&pos>=r.sample.ids.length)||(batch.cfg.fault==='ignore'&&((batch.cfg.mode==='response'&&pos<r.sample.start)||pos>=r.sample.ids.length)));
-      let cls='sft-spot-cell';
+      let cls='sft-spot-cell'+boundaryClass(pos);
       if(!row)cls+=' unseen';
       else if(isFaultTarget)cls+=' tgt-fault';
       else if(row.target!==null)cls+=' tgt-included';
       else cls+=' tgt-masked';
       if(isTgt)cls+=' tgt-active anim-pulse';
       const badge=!row?`label ${lbl}`:(row.target===null?'mask=0 · −100 忽略':`mask=1 · ℓ=${fmt(row.nll,3)}`);
-      return `<div class="${cls}"><small>pos ${pos}</small><b>${esc(tok(id))}</b><span>${esc(badge)}</span></div>`;
+      return `<div class="${cls}"><small>pos ${pos}${pos>=r.sample.ids.length?' 补齐':pos===r.sample.ids.length-1?' 真 EOS':''}</small><b>${esc(tok(id))}</b><span>${esc(badge)}</span></div>`;
     }).join('');
     const slotW=100/n;
     let arrowSvg=`<svg class="sft-spot-svg" viewBox="0 0 800 44" role="img" aria-label="因果标签移位连线">`;
@@ -114,7 +115,7 @@
       ?'当前尚未揭示位置：下方公式将随逐格聚焦实时累加进入真实损失和的 Token。'
       :cur.target===null
         ?`聚焦 logits[${cur.t}]（「${esc(tok(cur.input))}」）→ 目标 pos ${cur.targetPos}：labels=${r.labels[cur.targetPos]}，mask=0，不进入损失和与分母。`
-        :`聚焦 logits[${cur.t}]（「${esc(tok(cur.input))}」${cur.t===r.sample.start-1?' · Prompt 末位预测首答！':''}）→ 目标 pos ${cur.targetPos}（「${esc(tok(cur.target))}」）：mask=1，p=${fmt(cur.probability,4)}，NLL=${fmt(cur.nll,4)} 计入损失和！`;
+        :`聚焦 logits[${cur.t}]（「${esc(tok(cur.input))}」${cur.targetPos===r.sample.start?(cur.t===r.sample.start-1?' · Prompt 末位预测首答！':' · 跳了两格，首答提前一个位置接受监督'):''}）→ 目标 pos ${cur.targetPos}（「${esc(tok(cur.target))}」）：mask=1，p=${fmt(cur.probability,4)}，NLL=${fmt(cur.nll,4)} 计入损失和！`;
     const batchLine=reveal>=rows.length?`<div><strong>最终有效 Token 分母（整批）= ${e.count}</strong> · Token 均值 = ${fmt(e.tokenMean,5)} · 样本均值 = ${fmt(e.sampleMean,5)}</div>`:`<div>当前样本已计入 ${valid.length} 项（NLL 和 = ${fmt(sum,4)}，局部均值 = ${valid.length?fmt(sum/valid.length,4):'—'}）｜ 整批总有效 Token 分母 = ${e.count}</div>`;
     spotEl.innerHTML=`<div class="sft-spot-scroll" tabindex="0" role="region" aria-label="SFT 因果移位与掩码聚焦图，可横向滚动"><div class="sft-spot-board"><div class="sft-spot-row" style="${cols}">${inputCells}</div>${arrowSvg}<div class="sft-spot-row" style="${cols}">${targetCells}</div></div></div><div class="sft-loss-eq${isWarn?' warn':''}"><div>${headline}</div><div style="margin:6px 0">实时损失和：${chips}</div>${batchLine}</div>`;
   }
@@ -128,7 +129,7 @@
     $('sftRows').innerHTML=rows.map((row,i)=>`<tr class="${i<reveal?'shown':''} ${i===reveal-1?'current':''}"><td>${row.t}</td><td>${esc(tok(row.input))}</td><td>${row.targetPos}</td><td>${esc(tok(row.target))}</td><td>${row.target===null?'0':'1'}</td><td>${i<reveal?fmt(row.probability):'待揭示'}</td><td>${i<reveal?fmt(row.nll):'待揭示'}</td></tr>`).join('');
     $('sftPartial').textContent=`逐位置 ${reveal}/${rows.length}：已计 ${valid.length} 个目标，NLL 和 ${fmt(sum)}，局部均值 ${valid.length?fmt(sum/valid.length):'无有效目标'}。这是所选样本的已揭示部分。`;
     $('sftNext').disabled=reveal>=rows.length;
-    $('sftMask').innerHTML=`<table class="matrix-table"><caption>行：query 位置；列：可见 key 位置。1 表示允许注意；与右侧 loss mask 分开。</caption><thead><tr><th>q / k</th>${r.input.map((_,j)=>`<th>${j}</th>`).join('')}<th>loss</th></tr></thead><tbody>${r.input.map((_,i)=>`<tr><th>${i}</th>${r.input.map((__,j)=>`<td class="${j<=i&&r.keyMask[j]?'on':''}">${j<=i&&r.keyMask[j]?1:0}</td>`).join('')}<td>${r.targets[i]===null?0:1}</td></tr>`).join('')}</tbody></table>`;
+    $('sftMask').innerHTML=`<table class="matrix-table"><caption>行：query 位置；列：可见 key 位置。1 表示允许注意；与右侧 loss mask 分开。</caption><thead><tr><th>q / k</th>${r.input.map((_,j)=>`<th>${j}</th>`).join('')}<th>目标位置 → loss</th></tr></thead><tbody>${r.input.map((_,i)=>`<tr class="${cur&&cur.t===i?'current':''}"><th>${i}</th>${r.input.map((__,j)=>`<td class="${j<=i&&r.keyMask[j]?'on':''}">${j<=i&&r.keyMask[j]?1:0}</td>`).join('')}<td>${i+r.offset} → ${r.targets[i]===null?0:1}</td></tr>`).join('')}</tbody></table>`;
     $('sftMean').textContent=`整批有效目标 ${e.count} · NLL 和 ${fmt(e.sum)} · Token 均值 ${fmt(e.tokenMean)} · 样本均值 ${fmt(e.sampleMean)} · 当前优化 ${batch.reduction==='token'?'Token':'样本'}均值`;
     const warnings=[];if(batch.cfg.owner==='double')warnings.push('重复 shift：输入 t 对上了 t+2，首个答案也可能在错误前缀处学习。');
     if(batch.cfg.fault==='ignore')warnings.push('错误 ignore：把不该监督的位置填成 5，而损失只忽略 -100；5 是合法 EOS 类别，所以会产生错误监督。');

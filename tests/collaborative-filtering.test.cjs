@@ -28,3 +28,11 @@ test('UI 单步、对照与非法参数清除旧结果，恢复后可运行',()=
 test('UI 编辑单元、切模式、清空历史均使旧对照失效',()=>{const el=dom();el('cfCompare').events.click();const target={dataset:{user:'U3',item:'C'},checked:true,nextElementSibling:{textContent:'0'}};el('cfMatrix').events.change({target});assert.equal(target.nextElementSibling.textContent,'1');assert.equal(el('cfComparison').innerHTML,'');assert.equal(el('cfSimilarity').innerHTML,'');assert.equal(el('cfItem').disabled,true);el('cfCompare').events.click();assert.match(el('cfStats').innerHTML,/11\/25/);el('cfMode').value='item';el('cfMode').events.change();assert.equal(el('cfScores').innerHTML,'');el('cfCompare').events.click();el('cfCold').events.click();assert.equal(el('cfComparison').innerHTML,'');el('cfCompare').events.click();assert.match(el('cfRanking').innerHTML,/没有有支持/);assert.match(el('cfStats').innerHTML,/已知交互：空/);});
 
 test('数学同分不被浮点舍入破坏：ItemCF 不过滤 seen 时按 ID 取 B',()=>{const r=A.run({mode:'item',seen:false,topK:3});close(row(r,'B').score,Math.sqrt(6)-2);close(row(r,'D').score,Math.sqrt(6)-2);assert.deepEqual(r.ranking.map(x=>x.id),['A','C','B']);});
+
+test('C.04 U3 checks D with a tied neighbor and an unread denominator term',()=>{
+  const el=dom();
+  el('cfTie').events.click();
+  assert.match(el('cfMath').textContent,/0\.44949/);
+  assert.match(el('cfNeighborTable').innerHTML,/无正反馈也计入/);
+  assert.match(el('cfGraph').innerHTML,/stroke-dasharray="5 3"/);
+});

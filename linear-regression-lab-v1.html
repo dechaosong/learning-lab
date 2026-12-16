@@ -20,12 +20,12 @@
 <div class="wrap">
   <header class="topbar"><div class="brand"><span class="brandmark" aria-hidden="true">ŷ</span><span>学习实验室</span><div class="breadcrumb"><span>/</span>机器学习<span>/</span>优化</div></div><span class="edition">LAB 01 · 交互原型</span></header>
   <main>
-    <section class="hero" aria-labelledby="title"><div><div class="eyebrow">从一条直线，理解模型怎样学习</div><h1 id="title">两参数线性回归</h1><p>调节学习率，走出一步，再看看这一小步改变了什么。</p></div><div class="hero-equation"><div class="formula">ŷ = <span class="w-color">w</span> · x + <span class="b-color">b</span></div><p><span class="w-color">w 决定斜率</span>　<span class="b-color">b 决定截距</span></p></div></section>
+    <section class="hero" aria-labelledby="title"><div><div class="eyebrow">旧版 · 快速复习</div><h1 id="title">两参数线性回归</h1><p><a href="linear-regression.html#model">先到 A.01 手调直线</a>，再<a href="linear-regression.html#loss">拆开五项误差</a>。自动训练会在当前步完成后暂停。</p></div><div class="hero-equation"><div class="formula">ŷ = <span class="w-color">w</span> · x + <span class="b-color">b</span></div><p><span class="w-color">w 决定斜率</span>　<span class="b-color">b 决定截距</span></p></div></section>
     <section class="board" aria-label="线性回归交互实验">
       <div class="board-top"><div class="board-title">训练现场 <span class="state-tag" id="stateTag">准备就绪</span></div><div class="step-counter" id="stepCounter">STEP 000</div></div>
       <div class="plots">
         <section class="plot-panel"><div class="plot-heading"><div><h2>一条直线，靠近五个样本</h2><p>数据空间 · 虚线长度就是预测误差</p></div><span class="live-equation" id="liveEquation">ŷ = −0.600x + 2.800</span></div><svg id="fitChart" class="chart" viewBox="0 0 560 300" role="img" aria-label="五个数据点、当前拟合直线与预测残差"></svg><div class="legend"><span class="legend-item"><i class="legend-dot"></i>真实样本</span><span class="legend-item"><i class="legend-line"></i>当前预测</span><label class="inline-toggle"><input id="showResiduals" type="checkbox" checked>显示误差</label></div><div class="plot-note" id="fitNote">点击样本点，可以在下方查看它的计算。</div></section>
-        <section class="plot-panel"><div class="plot-heading"><div><h2>两个参数，走向低处</h2><p>参数空间 · 越靠近中心，损失越小</p></div><div class="live-loss"><small>均方误差 MSE</small><span id="liveLoss">11.4060</span></div></div><svg id="landscape" class="chart" viewBox="0 0 560 300" role="img" aria-label="以斜率 w 和截距 b 为坐标的损失等高线与优化轨迹"></svg><div class="legend"><span class="legend-item"><i class="legend-dot" style="background:var(--blue)"></i>当前参数</span><span class="legend-item"><i class="legend-dash"></i>更新方向</span><span class="legend-item"><i class="legend-cross">+</i>最优解</span></div><div class="plot-note" id="landscapeNote">每一个点，都对应左侧的一条直线。</div></section>
+        <section class="plot-panel"><div class="plot-heading"><div><h2>两个参数，走向低处</h2><p>沿同一条射线向中心走，损失下降。换方向时比较等高线数值。</p></div><div class="live-loss"><small>均方误差 MSE</small><span id="liveLoss">11.4060</span></div></div><svg id="landscape" class="chart" viewBox="0 0 560 300" role="img" aria-label="以斜率 w 和截距 b 为坐标的损失等高线与优化轨迹"></svg><div class="legend"><span class="legend-item"><i class="legend-dot" style="background:var(--blue)"></i>当前参数</span><span class="legend-item"><i class="legend-dash"></i>更新方向</span><span class="legend-item"><i class="legend-cross">+</i>最优解</span></div><div class="plot-note">MSE = 0.0022 + 2Δw² + Δb²，偏移量从最优点算起。只偏 w 方向 0.8，或只偏 b 方向 √1.28，两个点距离不同，都在 MSE=1.2822 的同一条椭圆上。</div><div class="plot-note" id="landscapeNote">每一个点，都对应左侧的一条直线。</div></section>
       </div>
       <div class="control-desk">
         <div><div class="button-row"><button id="playButton" class="btn btn-primary"><span class="play-symbol" aria-hidden="true">▶</span><span id="playLabel">开始训练</span></button><button id="stepButton" class="btn">走一步 →</button><button id="resetButton" class="btn icon-button" aria-label="重置参数和训练记录" title="重置参数和训练记录">↺</button></div><div class="control-caption"><span>自动播放速度 <select id="speed" class="speed-select" aria-label="自动播放速度"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></span><span>重置保留学习率</span></div></div>
@@ -106,6 +106,17 @@ const LinearMath = (() => {
     levels.slice().reverse().forEach((level,i)=>{const rx=Math.sqrt(level/2)*494/(dw[1]-dw[0]),ry=Math.sqrt(level)*246/(db[1]-db[0]);s+='<ellipse cx="'+X(o.w)+'" cy="'+Y(o.b)+'" rx="'+rx+'" ry="'+ry+'" fill="'+(i%2===0?'#f1f5fd':'#f7f9fe')+'" stroke="#dbe5f6" stroke-width="1"/>';});
     for(const v of niceTicks(dw[0],dw[1]))s+=line(X(v),14,X(v),260,'#dce5f080',1);
     for(const v of niceTicks(db[0],db[1]))s+=line(44,Y(v),538,Y(v),'#dce5f080',1);
+
+    const references=[[.8,0],[0,Math.sqrt(1.28)]];
+    for(const [dx,dy] of references){
+      const point=LinearMath.evaluate(o.w+dx,o.b+dy);
+      const level=point.loss-o.loss;
+      const rx=X(o.w+Math.sqrt(level/2))-X(o.w),ry=Y(o.b)-Y(o.b+Math.sqrt(level));
+      const color=dx?'#a54826':'#774690';
+      s+=`<ellipse cx="${X(o.w)}" cy="${Y(o.b)}" rx="${rx}" ry="${ry}" fill="none" stroke="${color}" stroke-dasharray="4 3"/>`;
+      s+=`<circle cx="${X(point.w)}" cy="${Y(point.b)}" r="3.5" fill="${color}"/>`;
+      if(ry>20)s+=txt(X(point.w)+6,Y(point.b)+(dx?14:-6),'MSE '+fmt(point.loss),'style="fill:'+color+';font-weight:600"');
+    }
     const points=state.history.map(h=>X(h.w)+','+Y(h.b));if(state.animating)points.push(X(w)+','+Y(b));
     if(points.length>1)s+='<polyline points="'+points.join(' ')+'" fill="none" stroke="'+C.blue+'" stroke-width="1.8" stroke-opacity=".75" stroke-linejoin="round"/>';
     state.history.forEach((h,i)=>{if(i%Math.max(1,Math.floor(state.history.length/60))===0)s+='<circle cx="'+X(h.w)+'" cy="'+Y(h.b)+'" r="2" fill="'+C.blue+'" opacity=".48"/>';});
@@ -145,7 +156,7 @@ const LinearMath = (() => {
   }
   function renderView(w=state.w,b=state.b){const e=LinearMath.evaluate(w,b);$('liveEquation').textContent='ŷ = '+fmath(w,3)+'x '+signed(b,3);$('liveLoss').textContent=fmt(e.loss,4);drawFit(w,b);drawLandscape(w,b);$('stepCounter').textContent=state.animating?'STEP '+String(state.step).padStart(3,'0')+' → '+String(state.step+1).padStart(3,'0'):'STEP '+String(state.step).padStart(3,'0');}
   function renderControls(){
-    $('playLabel').textContent=state.running?'暂停训练':state.step>0?'继续训练':'开始训练';$('playButton').querySelector('.play-symbol').textContent=state.running?'Ⅱ':'▶';
+    $('playLabel').textContent=state.running?'暂停训练':state.animating&&state.reason==='pausing'?'本步完成后暂停':state.step>0?'继续训练':'开始训练';$('playButton').querySelector('.play-symbol').textContent=state.running?'Ⅱ':'▶';
     $('stepButton').disabled=state.running||state.animating||state.reason==='limit'||state.reason==='diverged';$('playButton').disabled=(!state.running&&state.animating)||state.reason==='limit'||state.reason==='diverged';
     const tag=state.running?'训练中':state.animating?'正在更新':state.reason==='converged'?'已收敛':state.reason==='diverged'?'发散 · 已暂停':state.reason==='limit'?'已到演示上限':state.step>0?'已暂停':'准备就绪';
     $('stateTag').textContent=tag;$('stateTag').classList.toggle('warn',state.warning);$('statusText').textContent=state.message;$('statusLine').classList.toggle('warning',state.warning);
@@ -158,7 +169,7 @@ const LinearMath = (() => {
   function cancelMotion(){state.generation++;if(state.raf!==null)cancelAnimationFrame(state.raf);if(state.timer!==null)clearTimeout(state.timer);state.raf=null;state.timer=null;state.running=false;state.animating=false;state.pending=null;}
   function reset(){cancelMotion();state.w=initial.w;state.b=initial.b;state.step=0;state.last=null;state.mode='preview';state.reason='ready';state.warning=false;state.history=[{...LinearMath.evaluate(initial.w,initial.b),step:0}];state.domain={w:[-2.5,4.5],b:[-2,4.5]};state.message='已回到相同起点，学习率为 '+fmt(state.eta,3)+'。点击「走一步」或开始训练。';render();if($('practice').open)makePractice();announce('参数和记录已重置，保留当前学习率。');}
   function announce(message){$('announcement').textContent=message;}
-  function stop(){state.running=false;if(state.timer!==null)clearTimeout(state.timer);state.timer=null;state.message=state.animating?'将在当前这一步完成后暂停。':'训练已暂停。可以查看计算、调整学习率，或继续走一步。';renderControls();}
+  function stop(){if(state.animating)state.reason='pausing';state.running=false;if(state.timer!==null)clearTimeout(state.timer);state.timer=null;state.message=state.animating?'将在当前这一步完成后暂停。':'训练已暂停。可以查看计算、调整学习率，或继续走一步。';renderControls();}
   function step(){
     if(state.animating||state.reason==='limit'||state.reason==='diverged')return;
     const q={...LinearMath.next(state.w,state.b,state.eta),fromStep:state.step};

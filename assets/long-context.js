@@ -12,12 +12,20 @@ function status(message){$('lcStatus').textContent=message+' · 本页累计 '+u
 function invalidate(){cancel();state=null;$('lcResult').hidden=true;$('lcProbeResult').hidden=true;$('lcMatrixResult').hidden=true;$('lcRows').innerHTML='';$('lcPlot').innerHTML='';$('lcProbeResult').innerHTML='';$('lcMatrixResult').innerHTML='';$('lcAnswer').textContent='';$('lcError').textContent='';$('lcProbeError').textContent='';try{$('lcPositionSlider').max=String(C.parseNumber($('lcLength').value)-1);}catch(_){$('lcPositionSlider').max='3';}status('配置已编辑，旧主结果、探针和矩阵失效；下一步从当前配置开始');}
 function reserve(n){if(used+n>C.SESSION_BUDGET)throw new RangeError('累计预算不足：需要'+n+'步，剩余'+(C.SESSION_BUDGET-used)+'步；请保留已有结果，刷新页面才开始新预算');}
 function chart(s){
- const width=740,left=42,right=20,plotWidth=width-left-right,height=35+s.queries.length*155;let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="每个记录的真实注意力权重，纵轴0到1，横轴记录位置"><title>实际softmax权重，非模型准确率曲线</title>';
+ const width=820,left=42,right=100,plotWidth=width-left-right,height=35+s.queries.length*155;let svg='<svg viewBox="0 0 '+width+' '+height+'" role="img" aria-label="每个记录的真实注意力权重，纵轴0到1，横轴记录位置"><title>实际softmax权重，非模型准确率曲线</title>';
  s.queries.forEach((q,j)=>{const top=25+j*155,base=top+100,unit=plotWidth/s.config.length,step=Math.ceil(s.config.length/8),last=s.config.length-1;svg+='<text x="5" y="'+(top+8)+'">1</text><text x="5" y="'+base+'">0</text><path d="M '+left+' '+top+' V '+base+' H '+(width-right)+'" fill="none" stroke="#a8bacc"/>';
- q.rows.forEach((r,i)=>{const h=r.weight*100,x=left+i*unit;svg+='<rect x="'+(x+1)+'" y="'+(base-h)+'" width="'+Math.max(.5,unit-2)+'" height="'+h+'" fill="'+(r.kind==='A'||r.kind==='B'?'#188778':r.kind==='distractor'?'#bc793c':'#3866d9')+'"><title>'+esc(q.name+'，位置'+i+'，'+r.label+'，权重'+f(r.weight))+'</title></rect>';if(i===last||(i%step===0&&(last-i)*unit>=28))svg+='<text x="'+(x+unit/2)+'" y="'+(base+17)+'" text-anchor="middle">'+i+'</text>';});svg+='<text x="'+left+'" y="'+(base+37)+'">Query '+q.name+' · 横轴记录位置 · 纵轴权重（无量纲）</text>';});return svg+'</svg>';
+ const hidden = q.rows.findIndex(r => r.visible);
+ svg += `<rect x="${left}" y="${top}" width="${hidden*unit}" height="100" fill="#e2e6ef"/>
+   <rect x="735" y="${top}" width="76" height="100" rx="6" fill="#ffebc9"/>
+   <text x="773" y="${top+45}" text-anchor="middle">查询 ${q.name}</text>
+   <text x="773" y="${top+68}" text-anchor="middle">位置 ${last+1}</text>`;
+ q.rows.forEach((r,i)=>{const h=r.weight*100,x=left+i*unit;svg+='<rect x="'+(x+1)+'" y="'+(base-h)+'" width="'+Math.max(.5,unit-2)+'" height="'+h+'" fill="'+(r.kind==='A'||r.kind==='B'?'#188778':r.kind==='distractor'?'#bc793c':'#3866d9')+'"><title>'+esc(q.name+'，位置'+i+'，'+r.label+'，权重'+f(r.weight))+'</title></rect>';if(i===last||(i%step===0&&(last-i)*unit>=28))svg+='<text x="'+(x+unit/2)+'" y="'+(base+17)+'" text-anchor="middle">'+i+'</text>';});svg+='<text x="'+left+'" y="'+(base+37)+'">Query '+q.name+' · 可读历史 '+hidden+'～'+last+' · 灰色区屏蔽 · 纵轴权重（无量纲）</text>';});return svg+'</svg>';
 }
 function render(){if(!state){controls();return;}const s=state,c=s.config;$('lcResult').hidden=false;
  $('lcScopeInfo').textContent='原创 '+C.VERSION+'；T='+c.length+'条记录 + 1个查询位置，m='+c.length+'；'+(c.task==='single'?'1个Q读取A':'2个Q在同一查询位置读取A/B')+'；模式 '+c.mode+'；有效频率='+f(C.factor(c))+' rad/位置。参考C₀='+c.trainLength+'，原始最大坐标='+(c.length+c.offset)+'，变换后坐标='+f((c.length+c.offset)/(c.mode==='pi'?c.scale:1))+'。这只是范围标注，未训练任何参数。';
+ const evidence = s.rows.filter(r => r.kind === 'A' || r.kind === 'B');
+ $('lcScopeInfo').textContent += ' ' + evidence.map(r => `${r.kind} 在 ${r.position} ${r.visible ? '✓ 可读' : '× 屏蔽'}`).join('，')
+   + '。全文扫描结果 ' + C.exactBaseline(s.rows,c.task) + '。';
  if(s.stage===1)$('lcRows').innerHTML=table(['位置n','文本（公开标签）','K未旋转','V','本次可见'],s.rows.map(r=>({...r,cells:[r.position,r.text,vec(r.k),vec(r.v),r.visible?'是':'否（滑窗外）']})),'第1步：固定记录、向量与可见范围');
  if(s.stage>=2)$('lcRows').innerHTML=s.queries.map(q=>'<p>Query '+q.name+'：q='+vec(q.q)+'；旋转后Q='+vec(q.qr)+'</p>'+table(['位置n','文本','旋转后K','相对坐标n−m（PI再除scale）','Q·K/√2','softmax权重','V'],q.rows.map(r=>({...r,cells:[r.position,r.text,vec(r.kr),f(r.relative),f(r.score),s.stage>=3?f(r.weight):'下一步',vec(r.v)]})),'Query '+q.name+'：逐Key账本')).join('');
  $('lcPlot').innerHTML=s.stage>=3?chart(s):'';$('lcPlot').hidden=s.stage<3;

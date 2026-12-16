@@ -47,3 +47,16 @@ test('UI vector edits and invalid config clear stale state; repair and reset rec
 test('empty supervision does not show misleading negative data gradient or a successful update',()=>{const n=ui();n.mfPreset.value='empty';n.mfPreset.fire('change');n.mfApply.fire();n.mfNext.fire();n.mfNext.fire();n.mfNext.fire();assert(n.mfLoss.textContent.includes('J=未定义'));assert(n.mfGradientRows.children.every(tr=>tr.children[2].textContent==='未定义'&&tr.children[4].textContent==='未执行'));n.mfNext.fire();assert(n.mfError.textContent.includes('没有训练观测'));assert(n.mfUpdatePanel.hidden);});
 test('UI single example and invalid implicit inputs retain independent experiment boundaries',()=>{const n=ui();n.mfPreset.value='single';n.mfPreset.fire('change');assert.equal(n.mfLambda.value,'0');n.mfApply.fire();for(let i=0;i<4;i++)n.mfNext.fire();assert(n.mfAfter.textContent.includes('0.5 → 0.0008'));const saved=n.mfComparison.textContent;n.mfAlpha.value='';n.mfAlpha.fire('input');assert.equal(n.mfImplicitRows.children.length,0);assert(n.mfImplicitTotal.textContent.includes('有限数值'));assert.equal(n.mfComparison.textContent,saved);});
 console.log(JSON.stringify({test:'matrix-factorization',passed,maxGradientError,exercises:8}));
+
+test('C.05 unobserved prediction changes even with a fixed item',()=>{
+  const nodes=ui();
+  for (const [lambda,expected] of [['0.1','1.0791'], ['0','1.1']]) {
+    nodes.mfLambda.value=lambda;
+    nodes.mfApply.fire();
+    nodes.mfNext.fire();
+    nodes.mfPredictionRows.children[0].children[3].children[0].fire();
+    assert.match(nodes.mfProduct.textContent,/点积为 1。/);
+    for(let i=0;i<3;i++) nodes.mfNext.fire();
+    assert.ok(nodes.mfAfter.textContent.includes('U1/C 点积 1 → '+expected+'。'));
+  }
+});

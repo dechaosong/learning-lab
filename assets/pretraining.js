@@ -12,13 +12,15 @@ function readConfig(){const out={};for(const [key,id] of Object.entries(configFi
 function showConfig(){for(const [key,id] of Object.entries(configFields))$(id).value=String(state.config[key]);}
 function measurements(){return {step:state.step,fit:P.evaluate(state.model,state.config.fit==='one'?[P.TRAIN[0]]:P.TRAIN).loss,train:P.evaluate(state.model,P.TRAIN).loss,valid:P.evaluate(state.model,P.VALID).loss};}
 function invalidateGeneration(){$('pretrainGeneration').textContent='当前参数：第 '+state.step+' 步。点击续写，查看这些参数实际给出的词。';$('pretrainGenerationRows').innerHTML='';}
-function adopt(next){state=next;phase=0;batch=null;forward=null;grad=null;last=null;trackedBefore=null;history=[measurements()];showConfig();invalidateGeneration();render();}
+let savedStep=null;
+function adopt(next){savedStep=null;state=next;phase=0;batch=null;forward=null;grad=null;last=null;trackedBefore=null;history=[measurements()];showConfig();invalidateGeneration();render();}
 function plot(){
  const W=520,H=240,left=50,right=15,top=20,bottom=42,x0=history[0].step,x1=Math.max(x0+1,history[history.length-1].step),maxY=Math.max(1,...history.flatMap(h=>[h.fit,h.valid]))*1.12;
  const x=n=>left+(n-x0)/(x1-x0)*(W-left-right),y=v=>H-bottom-v/maxY*(H-top-bottom),path=key=>history.map((h,i)=>(i?'L':'M')+x(h.step).toFixed(2)+' '+y(h[key]).toFixed(2)).join(' ');
  let svg='<svg viewBox="0 0 520 240" role="img" aria-label="训练范围与独立验证的平均NLL曲线">';
  for(let i=0;i<=4;i++){const value=maxY*i/4;svg+='<line x1="'+left+'" x2="'+(W-right)+'" y1="'+y(value)+'" y2="'+y(value)+'" stroke="#e0e6ef"/><text x="4" y="'+(y(value)+4)+'" fill="#65788c">'+value.toFixed(2)+'</text>';}
  svg+='<path d="'+path('fit')+'" fill="none" stroke="#3866d9" stroke-width="2.5"/><path d="'+path('valid')+'" fill="none" stroke="#188778" stroke-width="2.5"/>';
+ if(savedStep!==null)svg+=`<path d="M${x(savedStep)} 20V198" stroke="#bd7950" stroke-dasharray="4 3"/><text x="${Math.min(406,x(savedStep))}" y="34">保存于 ${savedStep}</text>`;
  history.forEach(h=>{for(const [key,color] of [['fit','#3866d9'],['valid','#188778']])svg+='<circle cx="'+x(h.step)+'" cy="'+y(h[key])+'" r="2.5" fill="'+color+'"/>';});
  svg+='<text x="'+left+'" y="222" fill="#65788c">step '+x0+'</text><text x="420" y="222" fill="#65788c">step '+history[history.length-1].step+'</text><text x="260" y="16" fill="#3866d9">训练范围</text><text x="370" y="16" fill="#188778">验证</text></svg>';
  $('pretrainPlot').innerHTML=svg;
@@ -72,9 +74,15 @@ $('pretrainDefault').addEventListener('click',checked(()=>{$('pretrainMode').val
 $('pretrainMode').addEventListener('change',checked(render));
 $('pretrainEvaluate').addEventListener('click',checked(()=>{render();const m=measurements();$('pretrainStage').textContent='仅评估：第 '+state.step+' 步权重未变化；训练范围 NLL='+fmt(m.fit)+'，验证 NLL='+fmt(m.valid)+'。未创建反向图，也未推进采样器。';}));
 $('pretrainPacking').addEventListener('change',renderPacking);
-$('pretrainSave').addEventListener('click',checked(()=>{$('pretrainCheckpoint').value=P.serialize(state);$('pretrainCheckpointStatus').textContent='已把第 '+state.step+' 步的完整状态写入文本框；可展开并复制保存。';$('pretrainRestoreComparison').hidden=true;}));
+$('pretrainSave').addEventListener('click',checked(()=>{$('pretrainCheckpoint').value=P.serialize(state);savedStep=state.step;plot();$('pretrainCheckpointStatus').textContent='已把第 '+state.step+' 步的完整状态写入文本框；可展开并复制保存。'+(state.step===120?'已到上限，可恢复和评估，比较下一步需要更早的快照。':'');$('pretrainRestoreComparison').hidden=true;}));
 for(const [id,weightsOnly] of [['pretrainRestore',false],['pretrainWeights',true]])$(id).addEventListener('click',checked(()=>{const nextState=P.restore($('pretrainCheckpoint').value,weightsOnly);adopt(nextState);$('pretrainCheckpointStatus').textContent=weightsOnly?'权重已加载，动量、步数与采样器已重置：这是新的训练起点。':'完整恢复至第 '+state.step+' 步；下一批与学习率状态一同恢复。';$('pretrainRestoreComparison').hidden=true;}));
-$('pretrainCompare').addEventListener('click',checked(()=>{const saved=P.restore($('pretrainCheckpoint').value),r=P.compareRestore(saved);$('pretrainRestoreComparison').hidden=false;$('pretrainRestoreComparison').textContent='以文本框第 '+saved.step+' 步为起点，下一批='+r.indices.map(i=>'T'+(i+1)).join(',')+'，η='+fmt(r.rate)+'。完整恢复 vs 未中断的最大参数误差='+r.restoredError.toExponential(3)+'；仅清空动量 vs 未中断='+r.resetMomentumError.toExponential(3)+'。同批更新后 loss：继续='+fmt(r.continuedLoss)+'，清空动量='+fmt(r.resetLoss)+'。比较只在副本上执行，当前工作台不变。';}));
+$('pretrainCompare').addEventListener('click',checked(()=>{const saved=P.restore($('pretrainCheckpoint').value);
+ if(saved.step>=120){
+  $('pretrainRestoreComparison').hidden=false;
+  $('pretrainRestoreComparison').textContent='文本框第 120 步，工作台第 '+state.step+' 步。该快照可恢复和评估。要验证下一次更新，请用第 119 步或更早的快照，例如预置第 60 步。';
+  return;
+ }
+ const r=P.compareRestore(saved);$('pretrainRestoreComparison').hidden=false;$('pretrainRestoreComparison').textContent='比较时工作台第 '+state.step+' 步。以文本框第 '+saved.step+' 步为起点，继续、完整恢复、仅清动量三路共用下一批='+r.indices.map(i=>'T'+(i+1)).join(',')+'，η='+fmt(r.rate)+'。完整恢复 vs 未中断的最大参数误差='+r.restoredError.toExponential(3)+'；仅清空动量 vs 未中断='+r.resetMomentumError.toExponential(3)+'。同批更新后 loss：继续='+fmt(r.continuedLoss)+'，清空动量='+fmt(r.resetLoss)+'。比较只在副本上执行，当前工作台不变。';}));
 $('pretrainGenerate').addEventListener('click',checked(()=>{const prompt=$('pretrainPrompt').value.split(',').map(Number),result=P.generate(state.model,prompt,6);$('pretrainGeneration').textContent='第 '+state.step+' 步参数，贪心轨迹：'+result.ids.map(word).join(' → ')+'；停止原因：'+result.stop+'。';$('pretrainGenerationRows').innerHTML=table(['新增步','选择的Token','选择时模型概率'],result.steps.map((s,i)=>[i+1,word(s.id),fmt(s.probability)]));}));
 $('pretrainPrompt').addEventListener('change',invalidateGeneration);
 $('pretrainCheckpoint').addEventListener('input',()=>{$('pretrainRestoreComparison').hidden=true;$('pretrainCheckpointStatus').textContent='快照文本已编辑，尚未验证；加载或比较时会核对版本与状态。';});

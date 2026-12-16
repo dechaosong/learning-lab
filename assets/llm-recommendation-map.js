@@ -17,18 +17,65 @@ function table(id,headers,rows){const t=el('table');t.className='matrix-table';c
 function feedback(id,message,correct){const out=$(id);out.textContent=message;out.classList.toggle('correct',correct===true);out.classList.toggle('incorrect',correct===false);}
 function clearCase(){feedback('lmCaseFeedback','',null);$('lmCaseFlow').hidden=true;$('lmCaseFlow').replaceChildren();}
 function setCase(resetAnswers=true){const c=CASES.find(c=>c.id===$('lmCase').value);$('lmScenario').textContent=c.scenario;if(resetAnswers){$('lmUsesModel').value='';$('lmGeneratesId').value='';}clearCase();}
-function revealCase(c){const flow=el('div');flow.className='lm-flow';c.flow.forEach((step,i)=>{if(i)flow.append(el('span','→'));const box=el('div');box.append(el('b',step));flow.append(box);});const labels=el('p');labels.className='lm-contract';labels.textContent='职责：'+c.role+' · 使用预训练语言模型：'+(c.usesModel==='yes'?'是':'否')+' · 编码序列检索：'+(c.generatesId==='yes'?'是':'否');$('lmCaseFlow').replaceChildren(flow,labels,el('p',c.updates));$('lmCaseFlow').hidden=false;}
+function axes(c){
+ const grid=el('div');
+ grid.className='table-scroll';
+ grid.tabIndex=0;
+ const table=el('table');
+ table.className='matrix-table';
+ const head=el('tr');
+ for(const label of ['预训练语言模型 ↓','不预测编码','预测编码'])head.append(el('th',label));
+ table.append(head);
+ for(const model of ['no','yes']){
+  const row=el('tr');
+  row.append(el('th',model==='yes'?'使用':'未使用'));
+  for(const generation of ['no','yes']){
+   const cell=el('td');
+   const active=c.usesModel===model&&c.generatesId===generation;
+   const examples=CASES.filter(x=>x.usesModel===model&&x.generatesId===generation);
+   cell.append(el(active?'mark':'span',(active?'✓ ':'')+examples.map(x=>x.role).join('、')));
+   row.append(cell);
+  }
+  table.append(row);
+ }
+ grid.append(table);
+ return grid;
+}
+function revealCase(c){const flow=el('div');flow.className='lm-flow';c.flow.forEach((step,i)=>{if(i)flow.append(el('span','→'));const box=el('div');box.append(el('b',step));flow.append(box);});const labels=el('p');labels.className='lm-contract';labels.textContent='职责：'+c.role+' · 使用预训练语言模型：'+(c.usesModel==='yes'?'是':'否')+' · 编码序列检索：'+(c.generatesId==='yes'?'是':'否');$('lmCaseFlow').replaceChildren(flow,axes(c),labels,el('p',c.updates));$('lmCaseFlow').hidden=false;}
 $('lmCase').addEventListener('change',()=>setCase());['lmUsesModel','lmGeneratesId'].forEach(id=>$(id).addEventListener('change',clearCase));$('lmCaseCheck').addEventListener('click',()=>{const r=classifyScenario($('lmCase').value,$('lmUsesModel').value,$('lmGeneratesId').value);if(!r.complete){feedback('lmCaseFeedback','先完成两条判断，再核对证据。',false);return;}feedback('lmCaseFeedback',r.checks.map((ok,i)=>(ok?'✓ ':'✕ ')+['预训练语言模型：','编码检索目标：'][i]+r.scenario.evidence[i]).join(' '),r.correct);revealCase(r.scenario);});$('lmCaseReveal').addEventListener('click',()=>revealCase(CASES.find(c=>c.id===$('lmCase').value)));$('lmCaseReset').addEventListener('click',()=>{$('lmCase').value='baseline';setCase();});
 function read(){return {query:$('lmQuery').value,alpha:$('lmAlpha').value,temperature:$('lmTemperature').value,pool:$('lmPool').value,beamWidth:$('lmBeam').value};}
 function invalidate(message){state.stage=0;state.result=null;for(let i=1;i<=5;i++)$('lmPanel'+i).hidden=true;$('lmStage').textContent=message||'0/5 · 先核对输入，再追踪分数与编码。';$('lmError').textContent='';feedback('lmCodeFeedback','',null);}
 function drawBars(rows){$('lmScoreBars').replaceChildren();rows.forEach(r=>{const row=el('div');row.className='lm-bar-row';const label=el('span',r.id),track=el('div'),bar=el('i');track.className='lm-bar-track';bar.style.width=100*r.p+'%';track.append(bar);row.append(label,track,el('b',(100*r.p).toFixed(1)+'%'));$('lmScoreBars').append(row);});}
+function temperatureRows(r){
+ const strip=el('div');
+ strip.className='cards';
+ for(const temperature of [.1,.35,2]){
+  const trial=Core.analyze({...r.config,temperature},state.catalog||Core.ITEMS);
+  const zero=trial.treeNodes[0].children.find(edge=>edge.token==='0')?.mass??0;
+  const count=trial.rows.filter(item=>item.code[0]==='0').length;
+  const card=el('div');
+  card.className='card';
+  const bar=el('div');
+  bar.className='lm-bar-track';
+  bar.style.backgroundColor='#b5dcd4';
+  const fill=el('i');
+  fill.style.width=(zero*100)+'%';
+  bar.append(fill);
+  card.append(el('b','T = '+temperature),bar,
+   el('p','前缀 0 · '+count+' 叶 · '+zero.toFixed(3)+'，前缀 1 · '+(trial.rows.length-count)+' 叶 · '+(1-zero).toFixed(3)),
+   el('p','贪心 '+trial.greedy.itemId+'，宽度 '+trial.beam.width+' 保留 '+
+    trial.beam.steps[0].retained.map(x=>code(x.prefix)).join('、')+' → '+trial.beam.winner.itemId+'，全局最高 '+trial.globalWinner.itemId));
+  strip.append(card);
+ }
+ return strip;
+}
 function graph(r){const holder=$('lmTree');holder.replaceChildren();if(!r.rows.length){holder.append(el('p','当前池为空：没有有效分支，概率与物品均未定义。'));return;}const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 660 350');svg.setAttribute('role','img');svg.setAttribute('aria-label','同一叶子分布构造的前缀树，蓝实线为贪心，绿虚线为当前beam结果');
  const add=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,String(v)));if(text!==undefined)e.textContent=text;svg.append(e);return e;};
  const leafX=new Map(r.rows.map((row,i)=>[row.id,660*(i+1)/(r.rows.length+1)])),groups=r.treeNodes.filter(n=>n.prefix.length===1),groupX=new Map(groups.map(g=>{const rows=r.rows.filter(row=>row.code[0]===g.prefix[0]);return [g.prefix[0],rows.reduce((s,row)=>s+leafX.get(row.id),0)/rows.length];}));
  const onPath=(prefix,chosen)=>chosen&&prefix.every((x,i)=>x===chosen[i]);
  function edge(x1,y1,x2,y2,prefix){add('line',{x1,y1,x2,y2,stroke:'#c5d2e6','stroke-width':1.5});if(onPath(prefix,r.greedy.code))add('line',{x1,y1,x2,y2,stroke:'#3866d9','stroke-width':3});if(state.stage>=5&&onPath(prefix,r.beam.winner&&r.beam.winner.code))add('line',{x1,y1,x2,y2,stroke:'#188778','stroke-width':2.5,'stroke-dasharray':'7 5'});}
  groups.forEach(g=>{const x=groupX.get(g.prefix[0]);edge(330,62,x,133,g.prefix);add('text',{x:(330+x)/2,y:94,'text-anchor':'middle',fill:'#65788c'},fmt(g.mass));if(state.stage>=4){r.rows.filter(row=>row.code[0]===g.prefix[0]).forEach(row=>{const leaf=r.treeNodes.find(n=>n.itemId===row.id),option=g.children.find(c=>c.itemId===row.id),lx=leafX.get(row.id);edge(x,179,lx,259,row.code);add('rect',{x:lx-43,y:224,width:86,height:20,rx:3,fill:'#fff'});add('text',{x:lx,y:239,'text-anchor':'middle',fill:'#65788c'},fmt(option.conditional));add('rect',{x:lx-47,y:259,width:94,height:61,rx:8,fill:'#fff',stroke:'#c5d2e6'});add('text',{x:lx,y:281,'text-anchor':'middle',fill:'#23364b'},row.id+' · '+code(row.code));add('text',{x:lx,y:304,'text-anchor':'middle',fill:'#65788c'},'p='+fmt(leaf.mass));});}add('rect',{x:x-75,y:133,width:150,height:46,rx:8,fill:'#edf2ff',stroke:'#b7c7e8'});add('text',{x,y:153,'text-anchor':'middle',fill:'#23364b'},'前缀 '+g.prefix[0]);add('text',{x,y:170,'text-anchor':'middle',fill:'#65788c'},'P='+fmt(g.mass));});
- add('rect',{x:250,y:18,width:160,height:44,rx:8,fill:'#edf2f8',stroke:'#b7c7e8'});add('text',{x:330,y:45,'text-anchor':'middle',fill:'#23364b'},'合格候选 · 总质量1');holder.append(svg);holder.append(el('p','蓝实线：逐位贪心；绿虚线：当前 beam 最终路径（第5步显示）。边上是条件概率，节点上是联合质量。'));
+ add('rect',{x:250,y:18,width:160,height:44,rx:8,fill:'#edf2f8',stroke:'#b7c7e8'});add('text',{x:330,y:45,'text-anchor':'middle',fill:'#23364b'},'合格候选 · 总质量1');holder.append(svg,temperatureRows(r));holder.append(el('p','蓝实线：逐位贪心；绿虚线：当前 beam 最终路径（第5步显示）。边上是条件概率，节点上是联合质量。'));
 }
 function render(){const r=state.result;if(!r)return;for(let i=1;i<=5;i++)$('lmPanel'+i).hidden=i>state.stage;$('lmNext').disabled=state.stage>=5;const q=Core.QUERIES[r.config.query];$('lmInputNote').textContent='请求 q=['+q.join(',')+']；α='+fmt(r.config.alpha)+'；T='+fmt(r.config.temperature)+'；当前 '+r.rows.length+' 个合格物品。数据均为人工/合成输入。';table('lmInputs',['物品 / 人工编码','人工特征 x','固定 b','q·x','α(q·x)','(1−α)b','融合 s'],r.rows.map(row=>[row.id+' '+row.title+' / '+code(row.code),'['+row.x.join(',')+']',fmt(row.b),fmt(row.semantic),fmt(r.config.alpha*row.semantic),fmt((1-r.config.alpha)*row.b),fmt(row.score)]));
  drawBars(r.rows);table('lmScores',['物品','s/T','完整叶子 p'],r.rows.map(row=>[row.id,fmt(row.score/r.config.temperature),fmt(row.p)]));$('lmRanking').textContent=r.rows.length?'行为分：'+r.rankings.behavior.join(' → ')+'；人工语义：'+r.rankings.semantic.join(' → ')+'；融合：'+r.rankings.fused.join(' → ')+'。排序键保留12位小数，同键按ID升序；没有反馈标签，不报告效果提升。':'当前无合格候选；不构造虚假的概率或推荐物品。';

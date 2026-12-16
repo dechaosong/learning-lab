@@ -36,3 +36,25 @@ test('stored performance points are actual seven-repeat workloads',()=>{for(cons
 test('independent capstone bound: 23 blocks fit, 24 do not',()=>{assert.equal(c.budget(16).total,57728);assert.equal(c.budget(23).total,64896);assert.equal(c.budget(23).within64KiB,true);assert.equal(c.budget(24).total,65920);assert.equal(c.budget(24).within64KiB,false);assert.throws(()=>c.budget(0));});
 test('readable result renderers expose quantities, not raw JSON',()=>{const m=require('../assets/multimodal-architecture.js').inspect();const h=v.multi(m);assert.match(h,/596 LLM位置/);assert.match(h,/冻结/);assert.match(h,/20.*979.*712|20979712/);const data=require('../assets/sharded-training-evidence.js');const r=data.rank_reports[0].rows[0];const sh=v.shard({...r,阶段:1,总阶段:6,整步CPU追踪峰值:516});for(const word of ['参数','梯度','优化器','合计','峰值'])assert.match(sh,new RegExp(word));});
 test('raw outputs are retained in closed details on eight pages',()=>{for(const slug of ['architecture-evolution','moe-systems','multimodal-architecture','sharded-training','hybrid-parallelism','inference-service-architecture','inference-performance','architecture-capstone']){const html=fs.readFileSync(slug+'.html','utf8');assert.match(html,/<details><summary>查看原始记录<\/summary><pre/);assert.match(html,/architecture-results.js/);assert.doesNotMatch(html,/<details[^>]*open[^>]*><summary>查看原始记录/);}});
+
+test('单请求准入下界和存档延迟截止点', () => {
+  for (let blocks = 1; blocks <= 64; blocks++) {
+    const b = c.budget(blocks);
+    assert.equal(b.admitsLongest && b.within64KiB, blocks >= 4 && blocks <= 23);
+  }
+  const report = require('../labs/inference_service/evidence/report.json');
+  const proposal = require('../labs/inference_service/evidence/proposal.json');
+  function durations(runs) {
+    return runs.flatMap(run => run.requests.map(request => {
+      const release = run.events.find(event => event.event === 'release' && event.request === request.id);
+      assert.equal(request.e2e_ns, request.end_ns - request.arrival_ns);
+      assert.ok(request.end_ns < release.time_ns);
+      return { e2e: request.e2e_ns, release: release.time_ns - request.arrival_ns };
+    }));
+  }
+  assert.equal(durations(report.trials).length, 252);
+  const rows = durations(proposal.service_runs);
+  assert.equal(rows.length, 42);
+  assert.equal(rows.sort((a,b) => a.e2e - b.e2e)[39].e2e, 1375250);
+  assert.equal(rows.sort((a,b) => a.release - b.release)[39].release, 1375875);
+});

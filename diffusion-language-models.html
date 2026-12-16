@@ -16,7 +16,7 @@
 <section class="article-section" id="training"><h2>02 · 训练时，哪些位置给梯度？</h2>
 <p>取干净文本 x₀，从 (0, 1) 均匀抽取遮挡率 t。给定 t，每个位置独立以概率 t 换成 <code>[MASK]</code>，得到 xₜ。预测器只读 xₜ，干净原词留在损失一侧当标签。遮住的位置承担直接的交叉熵；可见位置提供上下文，也能沿注意力通路接收到梯度。LLaDA 条件微调时保留提示词，只遮目标回答。下面把同一张回答卡“晴 · 收伞”送入这个过程。</p>
 <div class="dm-lab lab" aria-labelledby="dmTrainTitle"><h3 id="dmTrainTitle">改变噪声，追踪输入与监督</h3>
-<div class="dm-controls"><label for="dmTime"><span>遮挡率 t = <output id="dmTimeLabel" for="dmTime">0.5</output></span><input type="range" id="dmTime" min="10" max="100" step="10" value="50"></label>
+<datalist id="dmThresholds"><option value="22" label="0.22"></option><option value="72" label="0.72"></option></datalist><div class="dm-controls"><label for="dmTime"><span>遮挡率 t = <output id="dmTimeLabel" for="dmTime">0.5</output></span><input type="range" id="dmTime" list="dmThresholds" min="10" max="100" step="10" value="50"></label>
 <label>固定哪组抽样数<select id="dmDraws"><option value="weather">天气格先达到遮挡条件</option><option value="action">动作格先达到遮挡条件</option></select></label></div>
 <p class="small" id="dmDrawSummary"></p>
 <div class="dm-stage"><h4>① 送入预测器的两个位置</h4><div class="dm-tape" id="dmTrainInput"></div></div>
@@ -33,12 +33,13 @@
 <div class="dm-stage"><h4>① <span id="dmRound"></span> · 两个预测位置读取同一输入</h4><div class="dm-tape" id="dmDecodeInput"></div></div>
 <div class="dm-stage"><h4>② 候选词与本轮写回选择</h4><div class="dm-tape" id="dmProposals"></div></div>
 <div class="dm-stage"><h4>③ 传给下一轮的画布</h4><div class="dm-tape" id="dmDecodeOutput"></div></div>
+<details><summary>同轮写两格，多点几次能复现 33% 吗？</summary><p>按钮每次都取各格最大项，固定写入晴、撑伞。独立随机抽样才是 0.60 × 0.55 = 33%，原卡堆只有 20/100。已知撑伞后雨的条件概率为 35/55，分子 35 才是卡片张数。</p></details>
 <p id="dmDecodeReadout" aria-live="polite"></p></div>
 <p>全空时，左格提议“晴”(60%)，右格提议“撑伞”(55%)。先固定“晴”再算，右格改选“收伞”(40/60)。若同轮直接写回两个候选，就会得到“晴 · 撑伞”。甚至在这个已知精确条件概率的算例中，位置间的相关性也会起作用：假如用两份边缘分布独立抽样，“晴 · 撑伞”的概率为 0.60 × 0.55 = 33%，卡堆中这一组合只占 20%。</p>
 <details><summary>选读 · 随机反向过程和低置信度重遮挡</summary><p>在线性吸收式掩码过程中，从 t 回到更干净的 s（0 ≤ s &lt; t），当前一个被遮位置以 s/t 的概率继续保持掩码。例如从 1 到 0.5，每个空位有一半概率继续为空。LLaDA 的低置信度策略给各空位提议词，按置信度优先写回一部分，暂缓的候选仍置为掩码。本实验用固定配额、最高概率提词，展示该策略中最关键的写回顺序；“指定右格”用于单独考察条件方向。改变提词或位置选择规则通常会改变输出分布。</p></details></section>
 <section class="article-section" id="blocks"><h2>04 · 块内并行时，哪些 KV 能跨轮复用？</h2>
 <p>在全序列双向注意力中，即使一个可见词没改，旁边填入的新词也可能改变它在较深层的表示。要复用一段历史，需要明确哪条计算依赖已经切断。块扩散把文本按块依次生成，在当前块内反复去噪。已提交前缀若通过因果编码获得，它的 K、V 就不依赖后面活动块反复变化的状态。</p>
-<figure class="course-figure dm-architecture"><div class="course-figure-scroll" role="region" tabindex="0" aria-label="DiffusionGemma 分块推理图，可横向滚动"><img src="assets/diffusion-block-cache.svg" alt="提示词先经因果编码得到历史 KV。活动块做双向去噪并读取历史 KV，只有最终干净块再经因果编码后才追加到历史。"></div><figcaption>沿上排建立提示词的缓存，再沿中排读一次去噪。回环只改变活动块，底部绿色通路在这个块完成后执行。图据 DiffusionGemma 技术报告图 4 重绘。<a class="course-figure-open" href="assets/diffusion-block-cache.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure dm-architecture"><div class="course-figure-scroll" role="region" tabindex="0" aria-label="DiffusionGemma 分块推理图，可横向滚动"><img src="assets/diffusion-block-cache.svg" alt="提示词先经因果编码得到历史 KV。活动块做双向去噪并读取历史 KV，只有最终干净块再经因果编码后才追加到历史。"></div><figcaption>这里换成随机词元起步，整块完成后才追加历史 KV。沿上排建立提示词的缓存，再沿中排读一次去噪。回环只改变活动块，底部绿色通路在这个块完成后执行。图据 DiffusionGemma 技术报告图 4 重绘。<a class="course-figure-open" href="assets/diffusion-block-cache.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <p>DiffusionGemma（2026）把已提交的历史和正在修改的块分开，块内从均匀随机词元启动，去噪时还利用上一轮预测。LLaDA 的吸收式例子从全掩码启动。比较文本扩散模型时，先确定噪声类型、哪些位置可见、哪些状态允许再次修改。</p>
 <p>同轮写回两格会少用一轮条件预测，也可能损失两格的协调性。端到端速度还要计入每轮前向、干净块追加缓存的工作，以及实际的输出长度。应在同一任务、相近输出质量、同等设备与负载下测量。<a href="kv-cache.html">H.01 KV Cache</a> · <a href="inference-performance.html">I.11 性能测量</a></p>
 <details><summary>再向前一步 · 一个已经写出的词还能修改吗？</summary><p>LLaDA2.1（2026）增加了活跃块内对已写入词做替换的机制。若把“这格一旦填入就锁定”改为“还可修订”，训练就需要教模型识别和修复当前草稿中的错误。2026 年 11 月的 LED 预印本进一步学习插入与删除：草稿若多写了一个词，删除能直接修复后续词的对齐。作者利用草稿和目标之间的最长公共子序列构造编辑监督。读这些变体时，可先标出多出来的动作，再问训练样本怎样告诉模型该选哪种动作。<a href="https://arxiv.org/abs/2602.08676">LLaDA2.1 技术报告</a> · <a href="https://arxiv.org/abs/2611.23750">Wang 等，Beyond Replacement</a></p></details></section>
@@ -52,4 +53,4 @@
 <li>主读 LLaDA §2.1、§2.4 及附录中的反向过程；作者实现的 <code>get_num_transfer_tokens</code> 与 <code>generate</code> 可核对每轮写回配额和候选选择。<a href="https://arxiv.org/html/2502.09992v3">Nie 等，Large Language Diffusion Models</a> · <a href="https://github.com/ML-GSAI/LLaDA/blob/main/generate.py">生成代码</a></li>
 <li>从块间按序到块内并行，再看上下文编码与缓存追加。<a href="https://arxiv.org/abs/2503.09573">Arriola 等，Block Diffusion</a> · <a href="https://arxiv.org/html/2608.00146v1#S3">DiffusionGemma 技术报告 §3</a></li>
 </ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · LLM 原理</footer>
-</main></div><script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/diffusion-language-models.js?v=166e6eb1a173"></script></body></html>
+</main></div><script src="assets/curriculum.js?v=72f4e93dea26"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/diffusion-language-models.js?v=f2d7880aafdc"></script></body></html>

@@ -1,5 +1,15 @@
 # 实现与验收进度
 
+## 2026-12-16 · 学习路线、跨章实验与论文选读
+
+[首页](index.html#start)和[导学自测](learning-guide.html#route-lab)共用五条路线。LLM 入门先做一次参数更新再生成两个词。LLM4Rec 读完 F.01–F.03 后，可按问题进入表示与冷启动、重排与解释、生成式推荐。65 个相关单元可直达[书店实验](bookstore.html)或[论文选读](papers.html)。
+
+- 核对 [C.09 的监督目标](sequence-recommendation.html)、[C.14 的发送与等待](timing-budget-decisions.html)、[E.06 的首答位置](sft-loss.html)和 [F.11 的候选淘汰与策略更新](end-to-end-generative-rec.html)。E.19、G.18、I.13 播放时恢复默认后，计时器停止，状态保持在初始位置。
+- 159 个 HTML 页面通过本地引用检查。Chromium 151 逐课检查 155 个单元的 6 档宽度与折叠、展开两种状态，共 1,860 个布局，核对 1,075 道通用练习的提交反馈和 155 个离线入口。五条路线共走过 203 步，包含跨路线复用和评估课回访。
+- 检查 129 张课程配图的文字边界、窄屏键盘横滚和离线加载。试播 32 个定时演示，含旧版线性回归。21 个共用播放器另核对重播与减弱动态效果时的终点。
+- Node 测试 622 项通过。Python 3.12 在 CPU 上复测训练、项目打包、Agent 基础、执行与推荐助手五组共 77 项。[P.02 连续训练对照](labs/language_model_project/evidence/continuous-probe.json)的四种配置在第 161 步逐字段差值均为 0，清空优化器状态后参数出现差异。另见 [F.10 的生成长度对照](labs/text_recommendation/evidence/budget-probe.json)和 [P.03 的新题记录](labs/capstone_assistant/evidence/intent-probe.json)。
+- 书店与论文页的小实验使用教学数据。F.09 沿用已存档的 MovieLens 训练结果。GPU 性能、线上效果与初学者试学需要各自的实测数据。
+
 2026-12-03 从首页按第一次学 LLM 的顺序走完 28 步。首页现可直接进入每一步，两个评估阶段可分别记录阅读进度。概率、注意力、残差归一化、梯度和低秩支路均可就地用小数值复算。[28 步操作与章节衔接](docs/curriculum-v2/llm-core-first-walk-2026-12-03.md)
 
 2026-12-03 逐章复核当前全部 146 个单元，修正 27 课。处理了广播错配、候选覆盖、秩亏矩阵的更新、合法路径概率、量化裁剪与服务回放等问题。首页可以按编号找到导学、数学和项目，H.06 的两个正文续读按钮已与页底导航对齐。

@@ -75,7 +75,12 @@
   const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),yuan=n=>(n/100).toFixed(2)+' 元';
   let stage=0,result=null;
   function read(){return {caseId:$('avCase').value,checker:$('avChecker').value,source:$('avSource').value,confidence:$('avConfidence').value,long:$('avLong').checked,totalOverride:money($('avTotal').value)};}
-  function clear(){stage=0;result=null;$('avStage').textContent='准备：配置已改变，请重新单步。';$('avNext').disabled=false;$('avInitialPanel').hidden=true;$('avFeedbackPanel').hidden=true;$('avRevisionPanel').hidden=true;$('avAuditPanel').hidden=true;$('avSuitePanel').hidden=true;$('avError').textContent='';$('avSource').disabled=$('avChecker').value!=='full';}
+  function clear(){
+    const checker=$('avChecker').value,source=$('avSource').value;
+    const batch=suite({checker,source}).totals.find(row=>row.id==='external');
+    const name=checker==='full'?(source==='current'?'现行资料':'旧资料'):checker==='arithmetic'?'算术检查':'字段检查';
+    $('avCurrentBatch').textContent=`下方工作台 · ${name}外改六题实算：检查通过 ${batch.passed}/6，终审正确 ${batch.correct}/6，误接受 ${batch.falseAccepted}/6。`;
+    stage=0;result=null;$('avStage').textContent='准备：配置已改变，请重新单步。';$('avNext').disabled=false;$('avInitialPanel').hidden=true;$('avFeedbackPanel').hidden=true;$('avRevisionPanel').hidden=true;$('avAuditPanel').hidden=true;$('avSuitePanel').hidden=true;$('avError').textContent='';$('avSource').disabled=$('avChecker').value!=='full';}
   function updateCase(){const f=CASES.find(c=>c.id===$('avCase').value);$('avTotal').value=(draft(f).totalFen/100).toFixed(2);$('avTask').textContent='任务 '+f.id+'：报价 '+f.task.bookId+'「'+SNAPSHOT.books[f.task.bookId].title+'」'+f.task.quantity+' 本，按 2026-10-24 规则给出含运费总额。';$('avSeed').textContent=f.note+' 初稿输入：'+JSON.stringify(f.seed);clear();}
   function attempt(action){try{action();$('avError').textContent='';}catch(e){$('avError').textContent=e.message;}}
   function record(candidate){return '<dl class="av-fields"><div><dt>书号 / 数量</dt><dd>'+esc(candidate.bookId)+' / '+candidate.quantity+'</dd></div><div><dt>单价</dt><dd>'+yuan(candidate.unitFen)+'</dd></div><div><dt>运费</dt><dd>'+yuan(candidate.feeFen)+'</dd></div><div><dt>总额</dt><dd>'+yuan(candidate.totalFen)+'</dd></div><div><dt>自述自信度</dt><dd>'+candidate.confidence+'%（非校准概率）</dd></div></dl><p class="small">'+esc(candidate.explanation)+'</p>';}
@@ -93,5 +98,55 @@
   $('avCompare').addEventListener('click',()=>attempt(compareAll));
   $('avReset').addEventListener('click',()=>{$('avCase').value='V1';$('avChecker').value='full';$('avSource').value='current';$('avConfidence').value='95';$('avLong').checked=false;updateCase();});
   $('avCase').addEventListener('change',updateCase);['avChecker','avSource','avLong'].forEach(id=>$(id).addEventListener('change',clear));['avTotal','avConfidence'].forEach(id=>$(id).addEventListener('input',clear));
+  function renderMatrix(){
+    const mode=$('afRevisionMode').value;
+    const source=mode==='stale'?'stale':'current';
+    const batch=suite({checker:'full',source});
+    const strategy=mode==='self'?'self':'external';
+    const summary=batch.totals.find(row=>row.id===strategy);
+    $('afRevisionSummary').textContent=`固定六题 · 外改采用完整检查，正确 ${summary.before} → ${summary.correct}；净增 ${summary.correct-summary.before}。`;
+    const examples=$('avExamples');
+    examples.replaceChildren();
+    const matrix=$('afRevisionMatrix');
+    matrix.replaceChildren();
+    for(const before of [false,true]){
+      const tr=document.createElement('tr');
+      const title=document.createElement('th');
+      title.textContent=before?'原来对':'原来错';
+      tr.append(title);
+      for(const after of [false,true]){
+        const matches=batch.rows.filter(row=>row.before.correct===before &&
+          row.strategies.find(item=>item.id===strategy).correct===after);
+        const cell=document.createElement('td');
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='btn';
+        button.textContent=String(matches.length);
+        button.disabled=!matches.length;
+        button.addEventListener('click',()=>{
+          examples.replaceChildren(...matches.map(({fixture})=>{
+            const link=document.createElement('button');
+            link.type='button';
+            link.className='btn';
+            link.textContent=fixture.id+' · '+fixture.name;
+            link.addEventListener('click',()=>{
+              $('avChecker').value='full';
+              $('avSource').value=source;
+              $('avCase').value=fixture.id;
+              updateCase();
+              $('avRun').click();
+              $('avFeedbackPanel').scrollIntoView({block:'start'});
+            });
+            return link;
+          }));
+        });
+        cell.append(button);
+        tr.append(cell);
+      }
+      matrix.append(tr);
+    }
+  }
+  $('afRevisionMode').addEventListener('change',renderMatrix);
+  renderMatrix();
   updateCase();
 })(typeof globalThis!=='undefined'?globalThis:this);

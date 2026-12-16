@@ -52,14 +52,14 @@ function audit(text,p){
  let v;try{v=JSON.parse(text);}catch(_){a.errors=['JSON无法解析：不要添加Markdown围栏，检查双引号、逗号与括号。'];return a;}
  a.syntax=true;a.value=v;a.errors=schemaErrors(v);a.schema=!a.errors.length;if(!a.schema)return a;
  const pool=p.items.map(x=>x.id),dupes=v.ranking.filter((id,i)=>v.ranking.indexOf(id)!==i),missing=pool.filter(id=>!v.ranking.includes(id)),outside=v.ranking.filter(id=>!pool.includes(id));
- if(dupes.length)a.errors.push('重复ID：'+dupes.join('/')+'。');if(missing.length)a.errors.push('遗漏候选：'+missing.join('/')+'。');if(outside.length)a.errors.push('池外ID：'+outside.join('/')+'。');a.ids=!a.errors.length;
+ if(dupes.length)a.errors.push('重复ID：'+[...new Set(dupes)].map(id=>id+' 在第 '+v.ranking.flatMap((value,index)=>value===id?[index+1]:[]).join('、')+' 位').join('/')+'。');if(missing.length)a.errors.push('遗漏候选：'+missing.join('/')+'。');if(outside.length)a.errors.push('池外ID：'+outside.join('/')+'。');a.ids=!a.errors.length;
  // Facts and relevance are assessed independently of ranking legality and held-out labels.
- const seen=new Set(),rows=v.claims.map((c,index)=>{const item=p.items.find(x=>x.id===c.item_id),inRanking=v.ranking.includes(c.item_id),key=JSON.stringify(c),duplicate=seen.has(key);seen.add(key);const supported=Boolean(item&&inRanking&&item[c.field]===c.value),pref=REQUEST.preferences.find(x=>x.id===c.preference_id);let relevant=false;
+ const seen=new Set(),rows=v.claims.map((c,index)=>{const item=p.items.find(x=>x.id===c.item_id),inRanking=v.ranking.includes(c.item_id),key=JSON.stringify([c.item_id,c.field,c.value,c.preference_id]),duplicate=seen.has(key);seen.add(key);const supported=Boolean(item&&inRanking&&item[c.field]===c.value),pref=REQUEST.preferences.find(x=>x.id===c.preference_id);let relevant=false;
  if(supported&&pref&&pref.field===c.field)relevant=c.field==='topic'?pref.values.includes(c.value):c.field==='level'?c.value===pref.value:c.field==='minutes'?c.value<=pref.max:false;
  return {...copy(c),index:index+1,supported,relevant,duplicate,actual:item?item[c.field]:null,reason:!item?'引用ID不在当前候选池':!inRanking?'引用ID未出现在输出排序':!supported?'引用值与当前资料不一致':!relevant?'字段事实成立，但未支持本次所引用偏好':'字段事实成立且符合所引用偏好'};
  });
  const top=v.ranking.slice(0,p.config.k),covered=top.filter(id=>rows.some(r=>r.item_id===id&&r.supported&&r.relevant)),supported=rows.filter(r=>r.supported).length,relevant=rows.filter(r=>r.relevant).length;
- a.evidence={rows,total:rows.length,supported,relevant,factRate:rows.length?supported/rows.length:null,relevanceRate:rows.length?relevant/rows.length:null,covered:covered.length,topCount:top.length,missingTop:top.filter(id=>!covered.includes(id)),duplicates:rows.filter(r=>r.duplicate).length};
+ a.evidence={rows,total:rows.length,supported,relevant,factRate:rows.length?supported/rows.length:null,relevanceRate:rows.length?relevant/rows.length:null,covered:a.ids?covered.length:null,topCount:a.ids?top.length:null,missingTop:a.ids?top.filter(id=>!covered.includes(id)):null,duplicates:rows.filter(r=>r.duplicate).length};
  if(a.ids)a.metrics=metrics(v.ranking,p.config.k);return a;
 }
 function run(raw={},text=null){const p=present(raw),scores=scoreRows(p),generated=proposal(p,scores),output=text===null?generated:text;return {version:VERSION,presentation:p,prompt:buildPrompt(p),scores,generated,output,audit:audit(output,p),baseline:metrics(p.items.map(i=>i.id),p.config.k)};}
@@ -97,7 +97,7 @@ function render(){
  if(!a.evidence){$('rrEvidenceTable').innerHTML='';$('rrEvidenceSummary').textContent='输出未通过语法或schema核验，不发布排序指标与解释证据；请先修复上方错误。';return;}
  const e=a.evidence;
  $('rrEvidenceTable').innerHTML=table(['引用ID/字段','声明值','实际值','偏好ID','事实/相关','判断'],e.rows.map(c=>[c.item_id+'.'+c.field,c.value,c.actual===null?'无候选':c.actual,c.preference_id,(c.supported?'真':'不支持')+'/'+(c.relevant?'相关':'无支持'),c.reason+(c.duplicate?'；重复引用，不增加覆盖':'')]));
- $('rrEvidenceSummary').textContent=(a.metrics?'':'输出未通过候选ID核验，已隐藏排序指标；解释证据仍独立核验：')+'字段事实成立 '+e.supported+'/'+e.total+'（'+fmt(e.factRate)+'）；字段与声明偏好对应 '+e.relevant+'/'+e.total+'（'+fmt(e.relevanceRate)+'）；Top-K有真实且相关引用 '+e.covered+'/'+e.topCount+'，缺少覆盖 '+(e.missingTop.join('/')||'无')+'。重复引用 '+e.duplicates+'。这些是结构化检查，不是自由文本语义验证，也不证明排序器真的依靠这些证据作决定。';
+ $('rrEvidenceSummary').textContent=(a.metrics?'':'输出未通过候选ID核验，已隐藏排序指标；解释证据仍独立核验：')+'字段事实成立 '+e.supported+'/'+e.total+'（'+fmt(e.factRate)+'）；字段与声明偏好对应 '+e.relevant+'/'+e.total+'（'+fmt(e.relevanceRate)+'）；'+(a.ids?'Top-K有真实且相关引用 '+e.covered+'/'+e.topCount+'，缺少覆盖 '+(e.missingTop.join('/')||'无'):'Top-K 覆盖：排列无效，暂不计算')+'。重复引用 '+e.duplicates+'。这些是结构化检查，不是自由文本语义验证，也不证明排序器真的依靠这些证据作决定。';
 }
 function invalidateConfig(){state.stage=0;state.result=null;state.output=null;state.comparison=null;$('rrOutput').value='';$('rrError').textContent='';try{state.config=config(read());$('rrRun').disabled=false;render();}catch(e){$('rrError').textContent=e.message;$('rrRun').disabled=true;render();$('rrNext').disabled=true;}}
 function execute(all){try{state.config=config(read());advance(state,all);$('rrOutput').value=state.output;$('rrError').textContent='';render();}catch(e){state.stage=0;state.result=null;state.comparison=null;render();$('rrError').textContent=e.message;}}

@@ -25,3 +25,21 @@ test('UI guards prevent bypassing interrupt initially and disable resume once re
  const doneWork=new Work('normal');doneWork.pause();doneWork.resume();doneWork.finish();assert.equal(doneWork.status,'ready_for_review');
  doneWork.resume();assert.equal(doneWork.status,'ready_for_review');
 });
+
+test('only the current handoff version can pass acceptance',()=>{
+ const w=new Work();
+ w.pause();
+ const first=w.check();
+ assert.equal(first.passed,false);
+ w.resume();
+ w.finish();
+ assert.equal(w.verdict,null);
+ assert.equal(w.previousVerdict,first);
+ assert.deepEqual(w.context.visible.pending,[]);
+ assert.deepEqual(w.context.visible,w.handoff);
+ assert.match(require('../assets/long-running-agents.js').summarize(w).verdict,/待重新验收/);
+ assert.ok(w.check().passed);
+ assert.ok(w.verdict.revision>first.revision);
+ w.ledger.summary.total=999;
+ assert.equal(w.check().passed,false);
+});

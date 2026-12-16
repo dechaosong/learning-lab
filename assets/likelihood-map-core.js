@@ -74,6 +74,14 @@
   function curve(q) {
     const values=Array.from({length:241},(_,i)=>i/240);
     if(q.mle.value!==null){values.push(q.mle.value);const d=1/Math.sqrt(Math.max(1,q.n));for(const k of [-2,-1,-.5,.5,1,2])values.push(Math.max(0,Math.min(1,q.mle.value+k*d)));}
+    // Resolve a boundary peak in units of 1/n, including the first ten e-folds.
+    if(q.mle.kind==='boundary'){
+      for(let i=0;i<=240;i++){
+        const distance=i/(20*q.n);
+        if(distance>1)break;
+        values.push(q.mle.value===1?1-distance:distance);
+      }
+    }
     return Object.freeze([...new Set(values)].sort((a,b)=>a-b).map(theta=>Object.freeze({theta,relative:Math.exp(logLikelihood(q.input.s,q.input.f,theta)-q.bestLogLikelihood)})));
   }
   const API=Object.freeze({DEFAULT,number,config,logGamma,logBeta,logLikelihood,modeFromExponents,logDensity,analyze,probe,curve});

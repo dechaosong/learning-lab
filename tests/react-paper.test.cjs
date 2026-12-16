@@ -39,3 +39,15 @@ test('controller has only view inputs and accepts changed observed person',()=>{
  const view={question:'task',observations:[{action:{tool:'lookup',argument:'设计者'},result:{title:'青港馆',text:'设计者：任意新名字。'}}],remaining:4};assert.deepEqual(C.propose(view,'observe',2),{tool:'search',argument:'任意新名字'});
  assert.throws(()=>C.validate({tool:'shell',argument:'delete'}));
 });
+
+test('trace separates manual proposals from rule-driven actions and counts finish independently',()=>{
+ const session=new C.Session({variant:'changed',fault:'search-error',budget:6});
+ session.step({tool:'search',argument:'青港馆'});
+ const trace=session.run().trace();
+ assert.deepEqual([trace.controller,trace.manualSteps,trace.initialBudget,trace.fault],['mixed',1,6,'search-error']);
+ assert.equal(trace.events[0].source,'manual');
+ assert.equal(trace.events[3].source,'rule');
+ assert.equal(trace.toolCalls,5);
+ assert.equal(trace.events.at(-1).event,'finish');
+ assert.equal(new C.Session({budget:4,fault:'search-error'}).run().trace().verdict.reason,'budget_exhausted');
+});

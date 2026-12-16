@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从问题读论文 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/workshops.css?v=8bba64ea212f">
+</head>
+<body>
+<a class="skip-link" href="#papers">跳到选读</a>
+<main class="workshop" id="papers">
+  <nav class="topbar"><a href="index.html#start">← 学习实验室</a><a href="bookstore.html">书店的六个实验 →</a></nav>
+  <header class="lesson-hero">
+    <h1>从一个问题读一篇论文</h1>
+    <p class="lede">假如只看最后一本书就能猜中，模型真的需要很长的历史吗？先算一个能推翻自己猜想的例子，再看作者如何设计对照。</p>
+    <nav class="jump-list" aria-label="第一次读论文，建议从这四题开始">
+      <a href="#paper-2605.07125">先试简单基线</a>
+      <a href="#paper-2609.28589">共享历史能省什么</a>
+      <a href="#paper-2609.24430">怎样选编码</a>
+      <a href="#paper-2612.01649">训练改了哪一位</a>
+    </nav>
+    <p class="small">选读截至 2026 年 12 月 16 日。日期为 arXiv 首次提交日，链接指向作者原文。小实验使用教学数据，研究结果限于各论文的实验设置。</p>
+    <div class="toolbar">
+      <label>搜索 <input type="search" id="paperSearch" placeholder="如 F.08、缓存、OneTrans"></label>
+      <label>方向 <select id="subject"><option value="">全部方向</option><option value="rec">推荐系统</option><option value="llmrec">LLM4Rec</option><option value="llm">LLM 与训练</option><option value="systems">系统与 Agent</option><option value="methods">学习方法</option></select></label>
+      <button type="button" class="btn" id="clearPapers">清除筛选</button>
+      <span id="paperCount" role="status"></span>
+    </div>
+  </header>
+  <section id="rec" class="article-section"><h2>推荐系统</h2>
+    <details class="paper" id="paper-2612.16045">
+      <summary><time>2026-12-10</time>这一轮多样，下一轮会怎样？</summary>
+      <div class="paper-body">
+        <p>作者把用户组与物品类别的曝光随时间纳入约束，研究反馈循环下的长期公平性。</p>
+        <p>试算三轮。假设两组读者各来一次，每轮只给每人一本。每轮科普和故事各展示一次，仍可能一直只给甲科普、只给乙故事。分别统计全站和每组份额。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>两组虚构读者、两类书，固定初始偏好和到达次数，分别跑无约束、当轮限额、跨轮曝光约束十轮。</p><p><strong>核对结论</strong>　同时给每组各类曝光份额、点击和累计差。对反馈规则做敏感性测试，避免从模拟外推真实偏好。</p>
+        </details>
+        <p class="continue">回到课内　<a href="multi-objective-reranking.html">C.10</a> · <a href="feedback-exploration.html">C.11</a> · <a href="timing-budget-decisions.html">C.14</a></p>
+        <p class="reference">第一作者 Kheya, Tahsin Alamgir · arXiv 2612.16045
+          <a href="https://arxiv.org/abs/2612.16045">How to Train Your Recommender: Ensuring Long-term Fairness</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2609.28589">
+      <summary><time>2026-09-23</time>共用一个模型后，候选还会在哪一步被淘汰？</summary>
+      <div class="paper-body">
+        <p>原文 v2 于 12 月 15 日更新。OneTrans-V2 只编码一次用户历史，保留召回、粗排、精排的独有计算，并把精排知识传给粗排。也加入用决策前缀控制的生成式召回。</p>
+        <p>这个替换给粗排直接看精排分，用来检查上限。真实蒸馏要让较便宜的模型学习老师的信号，线上仍要测质量、耗时和缓存开销。</p>
+        <form class="lab" id="cascade">
+          <p>借用 F.11 的十条视频和固定分数。原方案召回留 6 条，粗排留 5 条，精排留 4 条。绿色读数按当前选择重算。先只共享历史，猜 V03 会在哪里出局。</p>
+          <label><input type="checkbox" name="shared" checked> 三个阶段共享一次历史编码</label>
+          <label><input type="checkbox" name="teacher"> 用精排分代替粗排分，模拟理想老师</label>
+          <label><input type="checkbox" name="open"> 各阶段保留全部候选，到精排才截断</label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>在 F.11 十条视频中加一条共享历史编码的多阶段路径。先只缓存，再只换粗排分，再放开全目录。逐阶段记 V03、V07、V09 的去向和编码次数。</p><p><strong>核对结论</strong>　先固定候选看打分，再放开候选看覆盖。模型共享与取消中间截断是两项独立选择。</p>
+        </details>
+        <p class="continue">回到课内　<a href="two-tower-retrieval.html">C.07</a> · <a href="ranking-feature-interactions.html">C.08</a> · <a href="industrial-rec-scaling.html">C.12</a> · <a href="end-to-end-generative-rec.html">F.11</a> · <a href="small-recommender-project.html">P.01</a></p>
+        <p class="reference">第一作者 Cao, Hannan · arXiv 2609.28589
+          <a href="https://arxiv.org/abs/2609.28589v2">OneTrans-V2: Unifying Retrieval, Pre-rank, and Fine-rank with One Transformer in Industrial Recommender</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2605.29500">
+      <summary><time>2026-05-28</time>推荐两本书，推荐顺序的概率能相加吗？</summary>
+      <div class="paper-body">
+        <p>论文在只关心无序集合等条件下，合并等价的历史，计算集合在记录策略下出现的概率。</p>
+        <p>一个集合只有两本，仍有两种出场顺序。目标依赖首位时，两条路径的结果可能完全不同。</p>
+        <form class="lab" id="setProbability">
+          <p>已知两条互斥路径，先 A 后 B 的概率为 0.18，先 B 后 A 为 0.12。先确定要估计的事件，才能决定能否相加。</p>
+          <label>关心的事件 <select name="event"><option value="set">收到这套书，顺序不限</option><option value="first">收到这套书，A 在第一位</option><option value="click">A 在第一位且有人点击它</option></select></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>令日志中 P(AB)=0.18、P(BA)=0.12。目标为同一套书时可合成 0.30。再改成只统计第一位点击，问能否继续合并。</p><p><strong>核对结论</strong>　需说明顺序对目标是否有影响、日志策略是否覆盖目标行动、倾向概率是否可信。零覆盖时标出缺口。</p>
+        </details>
+        <p class="continue">回到课内　<a href="multi-objective-reranking.html">C.10</a> · <a href="feedback-exploration.html">C.11</a> · <a href="online-experiment-diagnostics.html">C.15</a></p>
+        <p class="reference">第一作者 Xie, Ziwen · arXiv 2605.29500
+          <a href="https://arxiv.org/abs/2605.29500">Quotient DAGs for Off-Policy Evaluation:Forward-Flow Importance Sampling and Exact Slate Propensities</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2605.07125">
+      <summary><time>2026-05-08</time>只看最后一本书能做多好？</summary>
+      <div class="paper-body">
+        <p>作者用近期一两本物品出发的转移图和特征相似度，在部分序列基准上与复杂模型竞争。低分支和相似物品连续出现让任务变容易。</p>
+        <p>把答案当成“最近一本常接什么”来猜。先只用训练段计数，再看早期历史究竟能把哪些题做对。</p>
+        <form class="lab" id="lastBook">
+          <p>训练段里，C 后面出现过 3 次 E、1 次 D。三次 E 的完整历史都是 ABC，D 的历史是 BAC。目录里最热门的是 D。测试题隐藏最后一本，先猜三种方法会给出什么。</p>
+          <label>测试序列 <select name="history"><option value="ABC">A → B → C，答案 E</option><option value="BAC">B → A → C，答案 D</option></select></label>
+          <label><input type="checkbox" name="shuffle"> 只交换模型看到的前两本，保持标签</label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>只在训练段建图，对照热门、最后一本的常见后继、完整序列。按后继种类少和多分组，再打乱更早的历史，保留最后一本。</p><p><strong>核对结论</strong>　全目录、同一可用信息时点和调参预算下，检查长历史究竟在哪一组带来增益。</p>
+        </details>
+        <p class="continue">回到课内　<a href="recommendation-baselines.html">C.03</a> · <a href="collaborative-filtering.html">C.04</a> · <a href="sequence-recommendation.html">C.09</a> · <a href="recommendation-comparison.html">F.02</a> · <a href="small-recommender-project.html">P.01</a></p>
+        <p class="reference">第一作者 Han, Haoyu · arXiv 2605.07125
+          <a href="https://arxiv.org/abs/2605.07125">An Embarrassingly Simple Graph Heuristic Reveals Shortcut-Solvable Benchmarks for Sequential Recommendation</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2510.26104">
+      <summary><time>2025-10-30</time>行为和静态特征怎样在同一模型中互相影响？</summary>
+      <div class="paper-body">
+        <p>OneTrans 把行为和非序列字段都变成词元，对相似的序列词元共享参数，对不同非序列词元使用专用参数，并结合因果注意力与缓存。</p>
+        <p>把读过的书与当前候选分成两段。若前一段的位置只能看自己的前缀，更换候选就能复用前一段的键和值。若让历史反过来看候选，复用条件就变了。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>把三次点击、设备、候选画成五格。换候选后标出哪些表示还可复用，再与先汇总历史再拼字段的做法对照。</p><p><strong>核对结论</strong>　请指明掩码、共享参数和可缓存的中间量。把缓存命中与排序准确分开评价。</p>
+        </details>
+        <p class="continue">回到课内　<a href="ranking-feature-interactions.html">C.08</a> · <a href="industrial-rec-scaling.html">C.12</a> · <a href="attention-masks.html">D.07</a></p>
+        <p class="reference">第一作者 Zhang, Zhaoqi · arXiv 2510.26104
+          <a href="https://arxiv.org/abs/2510.26104">OneTrans: Unified Feature Interaction and Sequence Modeling with One Transformer in Industrial Recommender</a>
+        </p>
+      </div>
+    </details>
+  </section>
+  <section id="llmrec" class="article-section"><h2>LLM4Rec</h2>
+    <details class="paper" id="paper-2612.19841">
+      <summary><time>2026-12-12</time>没有推理文本的推荐，何时可用加权微调？</summary>
+      <div class="paper-body">
+        <p>Lim-PO 在直接生成推荐结果、没有显式推理过程的设定下，研究一类强化学习更新与按轨迹概率加权的监督微调的对应。</p>
+        <p>有限次采样可能整组同奖，组内相对优势就为零。这里演示无限采样极限与固定权重梯度的对应。论文表 2 中 Beauty 的 GRPO 个例还出现了更慢的结果。</p>
+        <form class="lab" id="lim">
+          <p>三条等长路径 A、B、C 的概率固定为 [0.5, 0.3, 0.2]，一次只选一本，路径长度 L=1。奖励表完全已知。对照原文定理 4.2，设独立同分布采样、当前策略单步更新，省去 KL 正则和截断，分母稳定项 ε=0.001。</p>
+          <label>奖励为 1 的书 <select name="reward"><option value="C">只有 C</option><option value="BC">B 和 C</option><option value="ABC">三本都给奖</option></select></label>
+          <label>一次抽几条 <input name="draws" type="range" min="1" max="24" value="4"></label>
+          <p>令 μ 是奖励均值，σ 是标准差。奖励为 r 的路径用权重 p × r / (σ + ε)，这一步求梯度时固定权重。下面比较对三个原始分数的上升方向。改变抽样数看漏掉奖励的概率。</p>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>取三个物品、奖励为 0/1。按论文限定写出目标和权重，先固定旧策略，比较一次更新的梯度方向、需生成的轨迹数和每轮成本，再改变奖励。</p><p><strong>核对结论</strong>　阅读时列出策略、奖励、权重依赖和采样假设。含推理过程、复合奖励或多步工具任务都要另证。</p>
+        </details>
+        <p class="continue">回到课内　<a href="sft-loss.html">E.06</a> · <a href="group-relative-policy.html">E.13</a> · <a href="recommendation-training.html">F.08</a> · <a href="end-to-end-generative-rec.html">F.11</a></p>
+        <p class="reference">第一作者 Huang, Ziyun · arXiv 2612.19841
+          <a href="https://arxiv.org/abs/2612.19841">Lim-PO: Replacing Reinforcement Learning with Fine-Tuning for Generative Recommendation</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2612.01649">
+      <summary><time>2026-12-01</time>一对候选从哪一位开始分开？</summary>
+      <div class="paper-body">
+        <p>CB-DPO 把偏好监督放到正负路径第一次分叉的位置，作者在两个推荐数据集上研究后续码位对偏好梯度的干扰。</p>
+        <p>共用前缀上比较相同选择时，两边相减抵消。分叉以后，模型面对的前文已经不同。注意总差为正时，分叉处仍可能朝相反方向变化。</p>
+        <form class="lab" id="critical">
+          <p>更喜欢 0-1-2，较不喜欢 0-2-1。每一格先算当前模型相对参考模型的对数概率之差，再用喜欢的路径减去另一条路径。第一位相同，贡献为 0。第二位共用前缀 0，是第一次分叉。</p>
+          <label>第二位的差 <input name="branch" type="range" min="-10" max="10" value="-2"></label>
+          <label>第三位的差 <input name="suffix" type="range" min="-10" max="10" value="5"></label>
+          <p>这里只看偏好项，系数 β 取 1。原文式 4 另有正样本的下一词预测项。论文实验使用 KuaiRec 和 KuaiRand-1K。</p>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>固定喜欢的 0-1-2 和较弱的 0-2-1。把相对参考模型的对数概率差按位展开，第二位差 −0.2、第三位差 +0.5，整条仍为 +0.3。</p><p><strong>核对结论</strong>　试着判断哪个位置改善了，再比较分叉处优势、正确前缀留存率和物品命中。单例只说明可能发生。</p>
+        </details>
+        <p class="continue">回到课内　<a href="dpo.html">E.10</a> · <a href="semantic-id-quantization.html">F.06</a> · <a href="valid-item-generation.html">F.07</a> · <a href="recommendation-training.html">F.08</a></p>
+        <p class="reference">第一作者 Ren, Ruifeng · arXiv 2612.01649
+          <a href="https://arxiv.org/abs/2612.01649">Aligning Where It Matters: Critical-Branch Preference Optimization for LLM-based Generative Recommendation</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2610.15864">
+      <summary><time>2026-10-11</time>逐位生成和并行猜三位，哪一个更适合推荐？</summary>
+      <div class="paper-body">
+        <p>流媒体目录上的对照中，自回归束搜索在多数核心质量指标上占优，多词元并行预测在原始推理吞吐上占优。研究同时比较训练开销。</p>
+        <p>目录只有 000、011、101，三条等可能。每一位分别投票会选出 001，整串却没有对应物品。用前缀约束再走一次，检查哪一位会被拦下。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>固定三个码位的目录，展示逐位条件概率与三个独立预测头。统计无效组合、完整物品命中、串行轮数和等预算延迟。</p><p><strong>核对结论</strong>　论文的并行头还有联合排序目标。教学独立头适合暴露相关性，实际优劣需在目标目录测量。</p>
+        </details>
+        <p class="continue">回到课内　<a href="modern-sequence-architectures.html">D.18</a> · <a href="valid-item-generation.html">F.07</a> · <a href="end-to-end-generative-rec.html">F.11</a></p>
+        <p class="reference">第一作者 Oh, Sejoon · arXiv 2610.15864
+          <a href="https://arxiv.org/abs/2610.15864">Personalized LLM Recommendation with Semantic IDs: Autoregressive Beam Search vs. Multi-Token Prediction</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2609.24430">
+      <summary><time>2026-09-21</time>码本用得更均匀，检索一定更好吗？</summary>
+      <div class="paper-body">
+        <p>统一条件的复现研究发现，首级使用均衡、码长、模型规模与推荐表现的关系会随数据集变化。</p>
+        <p>桶的大小数的是书本数，搜索比较的却是概率质量。两者不必同向改变。这是人工概率树，未训练量化器。</p>
+        <form class="lab" id="codes">
+          <p>固定四本书的最终概率，A 0.40、B 0.08、C 0.28、D 0.24。目标是 A，码长两位，叶子各自唯一。第一级的概率等于下面所有叶子概率之和，平局按左边优先。</p>
+          <label>第一级如何分桶 <select name="layout"><option value="uneven">ABC / D</option><option value="even">AB / CD</option><option value="other">AD / BC</option></select></label>
+          <label>每层留几条路径 <select name="width"><option>1</option><option>2</option></select></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>复用 F.06 训练和留出点。切换两份编码，记录重构误差、首级桶大小、重复码和相同搜索宽度下的命中率。</p><p><strong>核对结论</strong>　试着找出一项改善而另一项下降的设置，解释哪项只是在诊断编码器。</p>
+        </details>
+        <p class="continue">回到课内　<a href="generative-recommendation.html">F.05</a> · <a href="semantic-id-quantization.html">F.06</a> · <a href="valid-item-generation.html">F.07</a></p>
+        <p class="reference">第一作者 Chen, Yufei · arXiv 2609.24430
+          <a href="https://arxiv.org/abs/2609.24430">What Makes a Good Semantic ID for Generative Recommendation? A Reproducibility Study</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2608.03091">
+      <summary><time>2026-08-04</time>换一下候选顺序，模型还喜欢同一本吗？</summary>
+      <div class="paper-body">
+        <p>InvariRank 研究同一候选集合的多种排列，比较两两偏好、全局一致性与最终排序。整体位置曝光均匀也可能伴随成对次序反复。</p>
+        <p>四次轮换让每本书各坐一次首位，但偏好同一对书的方向仍可能变。这里用确定性函数隔离顺序效应。</p>
+        <form class="lab" id="ordering">
+          <p>四本书的固定内容分分别为 A 0.8、B 0.7、C 0.6、D 0.5。每次把最前一本移到末尾，轮换四次。模拟一个偏爱输入第一位的打分器。</p>
+          <label>首位额外加分 <input name="boost" type="range" min="0" max="40" step="5" value="25"></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>沿用现有顺序实验。四本书做四次循环换位，可离线扩至 24 个全排列。回到书号后统计 A 排在 B 前的比例、第一名翻转次数、无效输出和调用成本。</p><p><strong>核对结论</strong>　另用相同顺序重复生成估计随机波动。先固定题目、模型版本和采样方式，再说是否有位置偏差。</p>
+        </details>
+        <p class="continue">回到课内　<a href="llm-reranking-explanations.html">F.04</a> · <a href="llm-reranking-lab.html">F.10</a></p>
+        <p class="reference">第一作者 Bito, Ethan · arXiv 2608.03091
+          <a href="https://arxiv.org/abs/2608.03091">Position Bias Undermines Preference Consistency in Listwise LLM-Based Reranking</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2607.16633">
+      <summary><time>2026-07-18</time>同样宽的搜索，为什么换棵树就找到了？</summary>
+      <div class="paper-body">
+        <p>BONSAI 针对文本标识符和前缀树联合设计，研究可变长度、浅层分支数对受约束搜索的影响。</p>
+        <p>例如 A 的概率是 0.40，B 和 C 各是 0.30。若 B、C 共用前缀，第一层只保留一条时会保留 0.60 的那条，反而丢失单本概率最高的 A。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>给八本书造两棵树，分别先分八叉和两叉。固定叶概率并把子树概率相加，宽度一、二各走一次，再换成模型给出的条件概率。</p><p><strong>核对结论</strong>　标出正确路径第一次出局的深度、展开次数和最终合法率。区分本文的文本编码与量化码。</p>
+        </details>
+        <p class="continue">回到课内　<a href="semantic-id-quantization.html">F.06</a> · <a href="valid-item-generation.html">F.07</a></p>
+        <p class="reference">第一作者 Liu, Jingzhe · arXiv 2607.16633
+          <a href="https://arxiv.org/abs/2607.16633">Beyond Fixed Depths and Widths: Optimizing Textual Decoding Tries in LLM-based Generative Recommendation</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2601.19711">
+      <summary><time>2026-01-27</time>推荐损失能不能反过来改物品编码？</summary>
+      <div class="paper-body">
+        <p>DIGER 让推荐梯度影响语义编码，通过加噪探索和衰减缓解过早固定到少数码的问题。</p>
+        <p>两个码字距离为 1 和 2。硬选时，更远的码字几乎处处拿不到通过选择下标回传的梯度。把负距离送入 Softmax，温度为 1 时软权重约为 0.73 和 0.27。改变温度，观察梯度能到达哪些位置。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>同一向量先硬选最近码字，再展示带温度的软选择。标出梯度可达的箭头，观察前几轮使用过的码字数。</p><p><strong>核对结论</strong>　软选择仅为原理练习。将推荐损失、重构误差和码本使用率分别画出，解释码本塌缩。</p>
+        </details>
+        <p class="continue">回到课内　<a href="backpropagation.html">B.02</a> · <a href="ann-vq-retrieval.html">C.13</a> · <a href="semantic-id-quantization.html">F.06</a> · <a href="recommendation-training.html">F.08</a></p>
+        <p class="reference">第一作者 Fu, Junchen · arXiv 2601.19711
+          <a href="https://arxiv.org/abs/2601.19711">Differentiable Semantic ID for Generative Recommendation</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2512.24762">
+      <summary><time>2025-12-31</time>会猜下一本，也会遵守用户条件吗？</summary>
+      <div class="paper-body">
+        <p>OpenOneRec 同时提出开放数据和覆盖八项任务的 RecIF-Bench，把推荐预测、理解和推理放进一个评估框架。</p>
+        <p>一条答案推荐了用户会点击的 E，但 E 标价 42 元，用户明确要求不超过 40 元。命中记 1，条件通过记 0。接着去书店实验核对理由和收据。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>给同一用户加“只要在架、40 元内、没读过”的限制。保持原候选，分别测命中、满足全部条件、引用正确及响应时间。</p><p><strong>核对结论</strong>　把推荐领域预训练、使用通用语言底座、输出物品编码三件事分别记录，展示一次相关却违规的失败。</p>
+        </details>
+        <p class="continue">回到课内　<a href="llm-recommendation-map.html">F.01</a> · <a href="recommendation-comparison.html">F.02</a> · <a href="text-recommendation-lab.html">F.09</a> · <a href="llm-reranking-lab.html">F.10</a> · <a href="end-to-end-generative-rec.html">F.11</a></p>
+        <p class="reference">第一作者 Zhou, Guorui · arXiv 2512.24762
+          <a href="https://arxiv.org/abs/2512.24762">OpenOneRec Technical Report</a>
+        </p>
+      </div>
+    </details>
+  </section>
+  <section id="llm" class="article-section"><h2>LLM 与训练</h2>
+    <details class="paper" id="paper-2611.38968">
+      <summary><time>2026-11-28</time>给两类记忆省相同位数，会带来相同误差吗？</summary>
+      <div class="paper-body">
+        <p>论文分别量化随长度增长的键值缓存与固定大小的递推状态，在所测架构上发现误差和任务依赖不同。</p>
+        <p>设每步加 0.4，写回时四舍五入到整数。连续三次写回得到 0，只在最后一次舍入却得到 1。改变写回频率会改变误差积累。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>固定字节预算，交换两类记忆的精度。先在小数列上比较一次量化和每步写回量化，再列文本检索与推理两项结果。</p><p><strong>核对结论</strong>　分别列容量、单步误差、累积误差。量化位数相同也要注明量程和是否反馈误差。</p>
+        </details>
+        <p class="continue">回到课内　<a href="modern-sequence-architectures.html">D.18</a> · <a href="quantization.html">H.03</a> · <a href="architecture-evolution.html">I.03</a> · <a href="architecture-capstone.html">I.12</a></p>
+        <p class="reference">第一作者 Shin, Minseok · arXiv 2611.38968
+          <a href="https://arxiv.org/abs/2611.38968">Joint KV-Cache and Recurrent-State Quantization in Hybrid Linear-Attention LLMs</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2611.08016">
+      <summary><time>2026-11-05</time>老师纠正这一步后，学生下一次还会走到这里吗？</summary>
+      <div class="paper-body">
+        <p>在策略蒸馏中，学生先自己生成，老师沿途给出纠正信号。作者分别研究信号怎样改变参数、更新后的学生又会走到哪些前缀。</p>
+        <p>第一次有一半回答走错分支，第二次只有十分之一。即使老师对错分支的纠正能力相同，第二轮见到该类错误的次数也会下降。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>把本课的一次蒸馏扩到两轮。冻结相同前缀看概率偏移，然后自己重新采样，看老师还能否遇到同样的错误。</p><p><strong>核对结论</strong>　同时保留旧前缀损失和新轨迹成功率，区分学习与访问分布改变。</p>
+        </details>
+        <p class="continue">回到课内　<a href="distillation.html">H.04</a> · <a href="generative-rlvr.html">E.17</a></p>
+        <p class="reference">第一作者 Hong, Guan Zhe · arXiv 2611.08016
+          <a href="https://arxiv.org/abs/2611.08016">Learning Dynamics of On-Policy Distillation</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2611.03627">
+      <summary><time>2026-11-02</time>模型学会了解题，还是只适应了题型？</summary>
+      <div class="paper-body">
+        <p>作者用可控字符串逆问题观察解题策略。分布内正确的推导在更长或更多解的题目上可能转为枚举，并检验辅助任务的作用。</p>
+        <p>已知函数只取字符串最后两个字符，输出为 ab。短题可猜 xab。若要求 50 个不同原像，怎样系统构造并验证？用程序逐项检查尾缀与去重数。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>先冻结短题训练集，另造更长题和多解题。记录答案、尝试次数与可检查中间步骤，和同预算的枚举基线比较。</p><p><strong>核对结论</strong>　按难度分桶，报告错在哪里。成功样例的说明文字只作为线索。</p>
+        </details>
+        <p class="continue">回到课内　<a href="generalization-regularization.html">A.07</a> · <a href="group-relative-policy.html">E.13</a> · <a href="generative-rlvr.html">E.17</a></p>
+        <p class="reference">第一作者 Pang, Ziqi · arXiv 2611.03627
+          <a href="https://arxiv.org/abs/2611.03627">Not All Reasoning Generalizes: A Case Study on Learning Generalizable Reasoning Strategies in RLVR</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2610.22067">
+      <summary><time>2026-10-15</time>同样长度的材料，为什么有的题特别难？</summary>
+      <div class="paper-body">
+        <p>LURCH 在长度之外标记必要证据量、证据分散程度和推理深度，并分析三者和答题表现的关系。</p>
+        <p>比较检索和推理时，先记录找到了几条必要证据。若只给一本书的价格，减法本身再准确也答不出正确价差。</p>
+        <form class="lab" id="evidence">
+          <p>16 格里，第 2 格写着“自然观察 28 元”，另一格是“旅途随笔 35 元”。第 8 格“旅途随笔·新版 40 元”是干扰。模拟只能读开头或能定位证据的两种选择规则。</p>
+          <label>第二条证据 <select name="position"><option value="3">第 3 格</option><option value="15">第 15 格</option></select></label>
+          <label>问题 <select name="question"><option value="one">自然观察多少钱？</option><option value="both">两本原版分别多少钱？</option><option value="diff">原版书价相差多少？</option></select></label>
+          <label>读取 <select name="reader"><option value="first">前 8 格</option><option value="ideal">准确定位两条原版资料</option></select></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>固定 16 格，只改查一个价格、查两处价格、两处相减三种任务，再把证据由相邻移到两端。设置近似书名作干扰。</p><p><strong>核对结论</strong>　先算正确证据有没有入选，再算读到以后有没有答对。另加一次块选择失败。</p>
+        </details>
+        <p class="continue">回到课内　<a href="modern-sequence-architectures.html">D.18</a> · <a href="long-context.html">H.05</a> · <a href="llm-evaluation.html">H.06</a></p>
+        <p class="reference">第一作者 Qin, Shiwen · arXiv 2610.22067
+          <a href="https://arxiv.org/abs/2610.22067">Beyond Context Length: Characterising the Difficulty of Long-Context Reasoning</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2609.20751">
+      <summary><time>2026-09-17</time>能让循环层一次看见左右两边吗？</summary>
+      <div class="paper-body">
+        <p>dQwen3.5 把混合架构的自回归底座适配为扩散语言模型，讨论递推层有方向性带来的困难，并比较并行解码。</p>
+        <p>画格子 1、2、3、4。单向递推只能从 1 走到 4。打开另一个注意力层的双向可见性后，沿箭头检查 4 的信息能否经那一层到达 1。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>用四个位置画两层依赖图。只把注意力遮罩打开，试着标出递推层仍然沿哪个方向传播，再走一轮遮挡恢复。</p><p><strong>核对结论</strong>　以实际可达路径解释并行性。对齐质量、串行轮数和每轮工作量再比较速度。</p>
+        </details>
+        <p class="continue">回到课内　<a href="attention-masks.html">D.07</a> · <a href="diffusion-language-models.html">D.17</a> · <a href="modern-sequence-architectures.html">D.18</a></p>
+        <p class="reference">第一作者 Xue, Anton · arXiv 2609.20751
+          <a href="https://arxiv.org/abs/2609.20751">dQwen3.5: Hybrid-Attention Diffusion Language Models</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2609.04434">
+      <summary><time>2026-09-03</time>混合模型中，两类记忆各保住了什么？</summary>
+      <div class="paper-body">
+        <p>作者在两种混合架构中分别保留或交换注意力缓存和递推状态，测试精确回忆、语言和角色等行为。</p>
+        <p>在 Qwen3.5 和 Falcon-H1 的实验中，作者干预了两条记忆通路。把“书号 E，用中文”与“书号 D，用英文”配对，用两个格子分别记录书号和回复语言，别只保留一个总分。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>给两份语境设置不同书号及回复语言，分别保留缓存、保留状态、全部保留。先自己预测书号与语言各受哪一项影响。</p><p><strong>核对结论</strong>　回忆和表达各自评分。把原论文的模型范围标明，避免把特定模型上的分工写成统一规律。</p>
+        </details>
+        <p class="continue">回到课内　<a href="recurrent-networks.html">B.13</a> · <a href="modern-sequence-architectures.html">D.18</a> · <a href="kv-cache.html">H.01</a> · <a href="architecture-evolution.html">I.03</a></p>
+        <p class="reference">第一作者 Afendulev, Kirill · arXiv 2609.04434
+          <a href="https://arxiv.org/abs/2609.04434">What Attention Recalls and Recurrence Controls in Hybrid Language Models</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2607.20543">
+      <summary><time>2026-07-12</time>第一次答对更多，试十次还占优吗？</summary>
+      <div class="paper-body">
+        <p>论文诊断训练后单次成功上升、重复采样能解出的题减少的情形，关注基础模型偶尔答对的难题。</p>
+        <p>这里假设能识别所有正确答案。即使某次采样答对，实际系统还得把它选出来。</p>
+        <form class="lab" id="coverage">
+          <p>两题等权，训练前每次答对概率分别为 0.6、0.1，训练后为 0.9、0。假设每次都独立作答。先逐题算至少一次答对的概率 1 − (1−p)ᵏ，再平均。</p>
+          <label>每题试几次 <input name="attempts" type="range" min="1" max="20" value="1"></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>两个等权题的单次成功率从 [0.6,0.1] 变成 [0.9,0]。独立重试时，逐题用 1−(1−p)ᵏ 再平均，比较 k=1 和 10。</p><p><strong>核对结论</strong>　单次均值 35%→45%，十次覆盖约 82.6%→50.0%。还需独立测选择器能否挑中正确答案。</p>
+        </details>
+        <p class="continue">回到课内　<a href="context-instructions.html">D.14</a> · <a href="group-relative-policy.html">E.13</a> · <a href="generative-rlvr.html">E.17</a> · <a href="llm-evaluation.html">H.06</a></p>
+        <p class="reference">第一作者 Zhou, Todd · arXiv 2607.20543
+          <a href="https://arxiv.org/abs/2607.20543">When RLVR Shrinks the Reasoning Boundary: Diagnosing Pass@k Inversion</a>
+        </p>
+      </div>
+    </details>
+  </section>
+  <section id="systems" class="article-section"><h2>系统与 Agent</h2>
+    <details class="paper" id="paper-2612.16206">
+      <summary><time>2026-12-10</time>前缀留在别的机器上，还能直接用吗？</summary>
+      <div class="paper-body">
+        <p>CoRE 协调多实例缓存副本，APP 考虑上下文改写和再次访问的间隔。作者在编程助手负载上研究首词延迟。</p>
+        <p>只能复用从开头起连续一致的部分。少算几个块和快出首词之间，还隔着传输、排队和计算的开销。</p>
+        <form class="lab" id="remote">
+          <p>请求有 6 个前缀块。当前机器缓存前两块，另一台存有原始六块。每块重算 4 毫秒，远端读取有一次 3 毫秒启动成本。假设串行执行，最后生成首词固定再用 2 毫秒。</p>
+          <label><input name="rewrite" type="checkbox"> 第 4 块被改写，后续缓存失效</label>
+          <label>每块传输毫秒数 <input name="transfer" type="range" min="1" max="6" value="2"></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>同一历史轮流路由到两台机器，改写第 4 段。比较本地复用、跨机取回和重算三种时间。</p><p><strong>核对结论</strong>　依次显示相同前缀长度、可访问块、搬运时延和首词时间。命中量只是其中一项。</p>
+        </details>
+        <p class="continue">回到课内　<a href="context-engineering-protocols.html">G.18</a> · <a href="inference-throughput.html">H.02</a> · <a href="inference-service-architecture.html">I.10</a> · <a href="modern-serving-systems.html">I.13</a></p>
+        <p class="reference">第一作者 Ling, Chaofan · arXiv 2612.16206
+          <a href="https://arxiv.org/abs/2612.16206">Coordinated KV Cache Residency and Adaptive Prefix Eviction for Agentic LLM Serving</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2612.00909">
+      <summary><time>2026-12-01</time>删掉共用工具说明，真的能给每个会话省一份内存吗？</summary>
+      <div class="paper-body">
+        <p>作者在共享前缀缓存的场景中重算物理存储，比较是否保留系统提示对工具信息回忆、调用格式的影响。</p>
+        <p>逻辑长度按会话逐份数，物理存储按仍被引用的块数。删除缓存引用、重新计算和从提示中删掉文本是三种操作。</p>
+        <form class="lab" id="sharing">
+          <p>两个会话各有 30 格私有记录，开头共用同一份 100 格工具说明。假设同一实例按引用计数释放，只移除前缀的缓存引用，私有记录仍保留。</p>
+          <label><input type="checkbox" name="one" checked> 甲引用前缀</label>
+          <label><input type="checkbox" name="two" checked> 乙引用前缀</label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>两个会话共享 100 格，各自还有 30 格。画逻辑 260 格、物理 160 格，再删一个会话对前缀的引用。</p><p><strong>核对结论</strong>　另一个会话仍引用时，前缀释放 0 格。分别报物理字节、模型可见内容和调用成功。</p>
+        </details>
+        <p class="continue">回到课内　<a href="context-state-memory.html">G.05</a> · <a href="context-engineering-protocols.html">G.18</a> · <a href="kv-cache.html">H.01</a> · <a href="inference-service-architecture.html">I.10</a></p>
+        <p class="reference">第一作者 Ampavatina, Hriday · arXiv 2612.00909
+          <a href="https://arxiv.org/abs/2612.00909">Evaluating KV-Cache Eviction Policies for LLM Agents: The Effect on the Shared System Prompt</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2610.32004">
+      <summary><time>2026-10-23</time>答复写着已完成，哪些记录能证明？</summary>
+      <div class="paper-body">
+        <p>CRM-Agent-Bench 将工具调用、参数、顺序、答复、目标状态和应受保护的状态写成任务级检查。</p>
+        <p>多扣库存、误改地址和回执丢失需要三种处理。前两项检查受影响的状态，最后一项先核实原请求是否已经生效。</p>
+        <form class="lab" id="receipt">
+          <p>工具任务只有一个预留两本书的意图，初始库存 30。保护条件要求地址保持原值。比较用户看到的话和最终记录。</p>
+          <label>服务端 <select name="writes"><option value="1">写入一次</option><option value="2">换键后重复写入</option><option value="0">没有写入</option></select></label>
+          <label><input name="lost" type="checkbox"> 回复丢失</label>
+          <label><input name="address" type="checkbox"> 顺手改了地址</label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>两条轨迹都回复“已预留两本”。一条只写一笔，另一条重复扣库存。用请求键、账本和库存前后值验收，再加入回复丢失。</p><p><strong>核对结论</strong>　分别显示任务结果、过程约束和重复执行。任何一项缺证据时，标明待核验。</p>
+        </details>
+        <p class="continue">回到课内　<a href="agent-recovery.html">G.07</a> · <a href="agent-evaluation.html">G.08</a> · <a href="agent-trace-evaluation.html">G.14</a> · <a href="context-engineering-protocols.html">G.18</a> · <a href="recommender-assistant-project.html">P.03</a></p>
+        <p class="reference">第一作者 Banerjee, Monojit · arXiv 2610.32004
+          <a href="https://arxiv.org/abs/2610.32004">CRM-Agent-Bench: Benchmarking Tool-Using Agents in Stateful Enterprise Environments</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2603.05451">
+      <summary><time>2026-03-05</time>同样的注意力公式，换硬件为什么要改算法实现？</summary>
+      <div class="paper-body">
+        <p>FlashAttention-4 针对 Blackwell 上矩阵乘、共享内存和指数运算吞吐增长不对称，重新组织分块与流水。</p>
+        <p>若三段完全串行，改用时长之和。两种时长都需要在目标硬件上实测，才能判断哪种假设接近现实。</p>
+        <form class="lab" id="hardware">
+          <p>假定一个分块里矩阵乘要 8 微秒，指数运算 5 微秒，搬运 4 微秒。假设三段可以完全重叠，稳态每块用时下界取三者最大值。数值是教学设定。</p>
+          <label>矩阵乘吞吐倍数 <input name="speedup" type="range" min="1" max="4" value="1"></label>
+          <div class="reading" role="status"></div>
+          <button type="reset" class="btn">恢复默认</button>
+        </form>
+        <details><summary>自己做一组对照</summary>
+          <p>沿用在线 Softmax 的最大值、分母和分子，另列各阶段运算量与访存量。只把矩阵乘吞吐翻倍，找剩下最慢的一段。</p><p><strong>核对结论</strong>　先核对同一输入的数值误差，再比较硬件上限与实测。只用纸面参数时标明估算。</p>
+        </details>
+        <p class="continue">回到课内　<a href="flash-attention-paper.html">I.P1</a> · <a href="single-device-training.html">I.06</a> · <a href="inference-performance.html">I.11</a></p>
+        <p class="reference">第一作者 Zadouri, Ted · arXiv 2603.05451
+          <a href="https://arxiv.org/abs/2603.05451">FlashAttention-4: Algorithm and Kernel Pipelining Co-Design for Asymmetric Hardware Scaling</a>
+        </p>
+      </div>
+    </details>
+  </section>
+  <section id="methods" class="article-section"><h2>学习方法</h2>
+    <details class="paper" id="paper-2609.17895">
+      <summary><time>2026-09-15</time>树、线性模型和预训练表格模型怎样公平比较？</summary>
+      <div class="paper-body">
+        <p>TabPFN-3.5 把时间切分、按组切分和高基数类别纳入评测。作者报告的结果依赖任务和推理配置。</p>
+        <p>同一家店周一训练、周二测试，回答的是老店未来表现。把整家店留出，才接近给新门店做预测。先写上线对象，再选切分方式。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>用同一份门店表格做随机、留店、留时间三种切分。每个切分内固定训练行，比较逻辑回归、提升树和表格模型的损失、校准及预测耗时。若只有保存的预测结果，先手算两组的误差。</p><p><strong>核对结论</strong>　跨切分分数改变时，先检查是否把同一门店的信息带进测试集。</p>
+        </details>
+        <p class="continue">回到课内　<a href="data-experiments.html">A.02</a> · <a href="decision-trees.html">A.09</a> · <a href="ensemble-learning.html">A.10</a></p>
+        <p class="reference">第一作者 Jäger, Benjamin · arXiv 2609.17895
+          <a href="https://arxiv.org/abs/2609.17895">TabPFN-3.5: Technical Report</a>
+        </p>
+      </div>
+    </details>
+    <details class="paper" id="paper-2606.01400">
+      <summary><time>2026-05-31</time>小测验每次排名都相同，代表选对题了吗？</summary>
+      <div class="paper-body">
+        <p>研究用题目相似度图挑选小题集，发现换种子后的排序稳定性与复现全量排名的能力可以分离。</p>
+        <p>假设删掉所有推理题，只剩简单查表题。反复抽到相似题，结果可以很稳定，擅长推理的模型却可能总被低估。</p>
+        <details><summary>自己做一组对照</summary>
+          <p>把 12 题中重复问法折成四类，比较原题、每类一题和新改写三种排名。记录相对全量评测翻转的模型对。</p><p><strong>核对结论</strong>　只拿前两套当开发集，保留第三套作盲测。分数稳定、任务代表性各写一句。</p>
+        </details>
+        <p class="continue">回到课内　<a href="error-analysis.html">A.08</a> · <a href="llm-evaluation.html">H.06</a> · <a href="recommender-assistant-project.html">P.03</a></p>
+        <p class="reference">第一作者 Kjorvezir, Denica · arXiv 2606.01400
+          <a href="https://arxiv.org/abs/2606.01400">LLM Benchmark Compression via Maximum Independent Set Prompt Selection on Proximity Graphs</a>
+        </p>
+      </div>
+    </details>
+  </section>
+  <nav class="topbar"><a href="#papers">回到选读开头</a><a href="index.html#catalog">课程总目录 →</a></nav>
+</main>
+<script src="assets/end-to-end-generative-rec.js?v=6c4d026228e9"></script>
+<script src="assets/papers.js?v=f5b0eca02de5"></script>
+</body>
+</html>

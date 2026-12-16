@@ -67,12 +67,19 @@
   $('splitLeak').addEventListener('click',()=>{split[0].split='test';drawSplit();});$('splitReset').addEventListener('click',()=>{split=samples.map(r=>({...r}));drawSplit();});
   const chosenRows=()=>rows.filter(r=>group==='all'||r.group===group);
   function metrics(){const r=score(chosenRows());$('metricRows').innerHTML=chosenRows().map(row=>`<tr><td>${row.id}</td><td>${row.group==='short'?'短题':'长题'}</td><td>${row.a?'正确':'错误'}</td><td><label><input type="checkbox" data-result="${row.id}"${row.b?' checked':''} aria-label="题 ${row.id} B 是否正确"> ${row.b?'正确':'错误'}</label></td><td>${row.fa?'合规':'不合规'} / ${row.fb?'合规':'不合规'}</td></tr>`).join('');
-    $('metricRows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{rows.find(x=>x.id===Number(el.dataset.result)).b=Number(el.checked);metrics();}));
+    $('metricRows').querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>{rows.find(x=>x.id===Number(el.dataset.result)).b=Number(el.checked);
+      metrics();
+      $('metricRows').querySelector(`[data-result="${el.dataset.result}"]`).focus();}));
+    const regions = [['仅 A 对', 1, 0], ['都对', 1, 1], ['仅 B 对', 0, 1], ['都错', 0, 0]];
+    $('pairedRegions').innerHTML = regions.map(([label, a, b]) => {
+      const ids = chosenRows().filter(row => row.a === a && row.b === b).map(row => row.id);
+      return `<div><strong>${label} · ${ids.length} 题</strong><br>题号 ${ids.join('、') || '无'}</div>`;
+    }).join('');
     $('metricResult').textContent=`n=${r.n}；A 正确率 ${pct(r.a)}；B 正确率 ${pct(r.b)}；差值 ${(100*r.delta).toFixed(1)} 个百分点。格式合规率 A ${pct(r.fa)} / B ${pct(r.fb)}。`;
-    $('metricGroups').textContent=['short','long'].map(g=>{const s=score(rows.filter(r=>r.group===g));return `${g==='short'?'短题':'长题'}：A ${pct(s.a)} → B ${pct(s.b)}`;}).join('；');$('bootstrapResult').textContent='点击重采样，观察同题配对的差值区间。';
+    $('metricGroups').textContent=['short','long'].map(g=>{const s=score(rows.filter(r=>r.group===g));return `${g==='short'?'短题':'长题'}：A ${pct(s.a)} → B ${pct(s.b)}`;}).join('；');$('bootstrapResult').textContent=`本次从 ${r.n} 题中配对重采样。点击运行查看差值区间。`;
   }
   $('metricGroup').addEventListener('change',e=>{group=e.target.value;metrics();});$('metricReset').addEventListener('click',()=>{rows=cases.map(r=>({...r}));group='all';$('metricGroup').value=group;metrics();});
-  $('bootstrapRun').addEventListener('click',()=>{const r=pairedBootstrap(chosenRows());$('bootstrapResult').textContent=`配对 bootstrap：固定种子 42，2000 次；B−A 观察差值 ${(100*r.observed).toFixed(1)} 个百分点；95% 百分位区间 [${(r.low*100).toFixed(1)}, ${(r.high*100).toFixed(1)}] 个百分点。它只反映这组题的重采样，不修复题集偏差或样本依赖。`;});
+  $('bootstrapRun').addEventListener('click',()=>{const r=pairedBootstrap(chosenRows());$('bootstrapResult').textContent=`配对 bootstrap（每轮抽 ${chosenRows().length} 题）：固定种子 42，2000 次；B−A 观察差值 ${(100*r.observed).toFixed(1)} 个百分点；95% 百分位区间 [${(r.low*100).toFixed(1)}, ${(r.high*100).toFixed(1)}] 个百分点。它只反映这组题的重采样，不修复题集偏差或样本依赖。`;});
   function loss(){const p=Number($('probabilityOne').value);$('probabilityValue').textContent=p.toFixed(2);const r=sequenceLoss([[p],[.5,.5,.5]]);$('lossResult').textContent=`样本 1：1 个目标，p=${p.toFixed(2)}；样本 2：3 个目标，各 p=0.5。有效 Token 平均 NLL=${r.tokenMean.toFixed(6)}；PPL=${r.ppl.toFixed(6)}。先逐样本平均再平均=${r.sampleMean.toFixed(6)}（另一种权重）。`;}
   $('probabilityOne').addEventListener('input',loss);
   function selection(){

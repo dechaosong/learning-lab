@@ -42,7 +42,57 @@ function table(id,headers,rows,mark){const t=el('table');t.className='matrix-tab
 function readConfig(){const c={};for(const [key,id]of Object.entries(fields)){const raw=$(id).value.trim();if(!raw)throw Error('请填写 '+$(id).dataset.label);c[key]=Number(raw);}return config(c);}
 function updateFields(){for(const [key,id]of Object.entries(fields))$(id).value=state.config[key];}
 function renderList(id,list){const box=$(id);box.replaceChildren();if(!list.length){box.append(el('p','空列表'));return;}const ol=el('ol');ol.className='mr-book-list';for(const i of list){const li=el('li');li.append(el('strong',i.id+' · '+i.title),el('span',i.topic+' / '+i.publisher+'社 · 相关性 '+fmt(i.relevance)));ol.append(li);}box.append(ol);}
+function compareOrders() {
+  const {items, exact} = state.result;
+  const round = Number($('mrRound').value);
+  const config = state.config;
+  const swapped = items.slice();
+  const ci = items.findIndex(book => book.id === 'C');
+  const fi = items.findIndex(book => book.id === 'F');
+  const canSwap = ci >= 0 && fi >= 0;
+  const routes = [['贪心', items], ['穷举', exact.items]];
+  if (canSwap) {
+    [swapped[ci], swapped[fi]] = [items[fi], items[ci]];
+    routes.push(['只交换 C、F', swapped]);
+  }
+  $('mrRoundLabel').textContent = round + ' / ' + items.length;
+  $('mrPrefixes').replaceChildren();
+  for (const [label, list] of routes) {
+    const prefix = list.slice(0, round);
+    const track = el('div');
+    track.className = 'token-strip';
+    track.append(el('strong', label));
+    prefix.forEach(book => {
+      const token = el('span', book.id);
+      token.className = 'token';
+      track.append(token);
+    });
+    track.append(el('span', 'J = ' + fmt(objective(prefix, config))));
+    $('mrPrefixes').append(track);
+  }
+  const ids = [...new Set(routes.flatMap(([, list]) => list.slice(0, round).map(book => book.id)))].sort();
+  function penalty(list, id) {
+    const index = list.findIndex(book => book.id === id);
+    if (index < 0 || index >= round) return '—';
+    const earlier = list.slice(0, index);
+    const max = Math.max(0, ...earlier.map(book => similarity(book, list[index])));
+    const source = earlier.filter(book => max > 0 && similarity(book, list[index]) === max);
+    return `第 ${index+1} 位 · ${fmt(max)}${max ? ' 来自 ' + source.map(book => book.id).join('/') : ''} · 扣 ${fmt((1-config.lambda)*max)}`;
+  }
+  table('mrPenalties', ['书号 / 最大相似度', ...routes.map(([label]) => label)],
+    ids.map(id => [id, ...routes.map(([, list]) => penalty(list, id))]));
+  $('mrSwap').textContent = canSwap
+    ? `完整列表交换前后书目相同，均满足约束。两两多样性 ${fmt(metrics(items).diversity)} → ${fmt(metrics(swapped).diversity)}，J 变化 ${fmt(objective(swapped, config)-state.result.score)}。`
+    : '试用“贪心失败例”，再完整运行，比较只交换 C、F 的结果。';
+}
+$('mrRound').addEventListener('input', compareOrders);
 function render(){table('mrCandidates',['ID / 书名','主题 / 出版社','相关性 r','质量星级 → q','毛利(元) → m'],state.items.map(i=>[i.id+' '+i.title,i.topic+' / '+i.publisher,fmt(i.relevance),i.stars+' → '+fmt((i.stars-1)/4),i.margin+' → '+fmt(i.margin/20)]));const r=state.result;$('mrResults').hidden=!r;$('mrNext').disabled=Boolean(r&&r.done);$('mrStage').textContent=r?'版本 '+state.revision+' · 已选 '+r.items.length+'/'+state.config.k+' · '+(r.done?'本轮结束':'可继续单步'):'配置 v'+state.revision+' · 尚未选择。编辑任一配置会清空旧的列表、轨迹和对照。';
+ $('mrOrder').hidden = !r || !r.done || !r.items.length;
+ if (!$('mrOrder').hidden) {
+   $('mrRound').max = r.items.length;
+   $('mrRound').value = r.items.length;
+   compareOrders();
+ }
  if(!r)return;const c=state.config,w=normalizedWeights(c);$('mrWeights').textContent='归一化目标权重 (r,q,m)=('+w.map(fmt).join(', ')+')；λ='+fmt(c.lambda)+'，相似度惩罚系数 1−λ='+fmt(1-c.lambda)+'。';const last=r.steps[r.steps.length-1];$('mrChoice').textContent='第 '+r.steps.length+' 轮，选择前已选：'+(r.items.slice(0,last.chosen?-1:r.items.length).map(i=>i.id).join(' → ')||'空')+'。'+(last.chosen?'本轮选择 '+last.chosen+'。':'没有可行候选，停止；不会补造物品。');table('mrDecision',['候选','基分 u','maxSim','λu','惩罚 (1−λ)maxSim','增量 Δ','约束'],last.rows.map(row=>[row.id,fmt(row.base),fmt(row.maxSim),fmt(c.lambda*row.base),fmt((1-c.lambda)*row.maxSim),fmt(row.increment),row.reason]),j=>last.rows[j].id===last.chosen);if(!last.rows.length)$('mrDecision').append(el('p','候选已全部选完。'));table('mrTrace',['轮次','所选','该轮增量','累计 J'],r.steps.map((step,j)=>[j+1,step.chosen||'无可行项',step.chosen?fmt(step.rows.find(x=>x.id===step.chosen).increment):'—',fmt(objective(r.items.slice(0,Math.min(j+1,r.items.length)),c))]));
  renderList('mrBaseline',r.baseline);renderList('mrReranked',r.items);const bm=metrics(r.baseline,state.items),rm=r.metrics;table('mrMetrics',['指标 / 公开分母','纯相关性（无约束）','当前重排前缀'],[['长度 / 目标 K',bm.length+' / '+c.k,rm.length+' / '+c.k],['相关性均值 Σr / 实际长度',fmt(bm.relevanceSum)+' / '+bm.length+' = '+fmt(bm.meanRelevance),fmt(rm.relevanceSum)+' / '+rm.length+' = '+fmt(rm.meanRelevance)],['列表多样性 Σ(1−sim) / 无序对数',fmt(bm.pairDiversitySum)+' / '+bm.pairs+' = '+fmt(bm.diversity),fmt(rm.pairDiversitySum)+' / '+rm.pairs+' = '+fmt(rm.diversity)],['主题覆盖 / 原候选主题数',bm.coveredTopics+' / '+bm.totalTopics+' = '+fmt(bm.topicCoverage),rm.coveredTopics+' / '+rm.totalTopics+' = '+fmt(rm.topicCoverage)],['候选覆盖 / 原候选物品数',bm.length+' / '+bm.catalogSize+' = '+fmt(bm.catalogCoverage),rm.length+' / '+rm.catalogSize+' = '+fmt(rm.catalogCoverage)],['是否满足当前逐项硬约束',listFeasible(r.baseline,c)?'是':'否（仅用于未约束对照）',listFeasible(r.items,c)?'是':'否']]);
  $('mrStatus').textContent=!r.done?'正在构造前缀：最终长度和最优差距在结束后判定。':r.items.length===c.k?'已得到 '+c.k+' 项可行列表；这只是此贪心规则的结果。':r.items.length===0?'无可行候选；不存在满足当前约束的非空列表，也无法凑满 K。':'可行容量仅 '+r.exact.length+' 项，小于 K='+c.k+'；不存在满足约束的完整 Top-K，已返回全部可达长度的前缀。';

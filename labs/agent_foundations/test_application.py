@@ -23,6 +23,11 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(parse_text('QH02, 3本')['quantity'],3)
         for token in ['.5','．5','abc2']:
             self.assertEqual(propose(parse_text('QH02 '+token+'本'))['status'],'need_info')
+    def test_unparsed_requirements_prevent_partial_quotes(self):
+        for text in ['QH02 三本，另加 2 本', 'QH02 2本再加一册', 'QH02 2本含运费']:
+            with self.subTest(text=text):
+                self.assertIsNone(propose(parse_text(text))['total_fen'])
+
     def test_independent_layers(self):
         expected=CASES[0]['expected']
         self.assertEqual(audit('{',expected),{'syntax':False,'schema':None,'task':None})

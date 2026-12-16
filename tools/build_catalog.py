@@ -66,16 +66,6 @@ for i,match in enumerate(re.finditer(r'^\| (M\.\d{2}) \| (.+?) \| (.+?) \| (.+?)
     elif entry.get('status')=='building':page['status']='building'
     mathematics_pages.append(page)
 assert len(mathematics)==12
-llm_steps=[{'code':'D.01'},{'code':'D.02'},
-    {'code':'H.06','part':'basic','anchor':'basics','routeTitle':'评估基础：先建立比较规则'}]
-llm_steps += [{'code':f'D.{n:02d}'} for n in [*range(3,10),12]]
-# Establish the actual next-token training loop before revisiting model families.
-llm_steps += [{'code':f'E.{n:02d}'} for n in [4,1,2]]
-llm_steps += [{'code':f'D.{n:02d}'} for n in [10,13,14]]
-llm_steps += [{'code':'H.01'},{'code':'H.06','part':'extended','anchor':'extended','routeTitle':'评估扩展：采样、裁判与波动'},{'code':'H.07'}]
-llm_steps += [{'code':f'E.{n:02d}'} for n in [5,6,7,9,10]]
-llm_core=list(dict.fromkeys(step['code'] for step in llm_steps))
-assert len(llm_core)==24
 guides=[]
 for match in re.finditer(r'^\| (0\.\d{2}) \| (.+?) \| (.+?) \| (.+?) \|$',plan,re.M):
     code,title,lab,assessment=match.groups()
@@ -154,53 +144,112 @@ math_symbols = {'M.13': 'EMA', 'M.14': '≈'}
 mathematics = [existing_math.get(c['code'], [math_symbols.get(c['code'], '∑'), c['title'],
     by_design[c['code']]['acceptance'], '、'.join(used_by.get(c['code'], [])) or '按需回补', c['code']]) for c in mathematics_pages]
 assert {c['code'] for c in all_entries} == set(design_ids), 'Some designs are absent from the catalog'
-# Interludes and framework practice join the route once actually published.
-for predecessor, paper in [('D.08', 'D.P1'), ('E.02', 'E.15'), ('E.07', 'E.P1')]:
-    if status.get(paper, {}).get('status') == 'ready':
-        index = next(i for i, step in enumerate(llm_steps) if step['code'] == predecessor)
-        llm_steps.insert(index + 1, {'code': paper})
+# The home page, the self-assessment and lesson navigation use these same steps.
+# A section heading marks the first step of a phase. Repeated visits use a part.
+def route(*phases):
+    steps = []
+    seen = set()
+    for heading, codes in phases:
+        for index, key in enumerate(codes.split()):
+            code, _, part = key.partition('/')
+            assert code in by_design and key not in seen, key
+            seen.add(key)
+            step = {'code': code}
+            if index == 0:
+                step['phase'] = heading
+            if part:
+                assert code == 'H.06' and part in ('basic', 'extended')
+                step.update(part=part, anchor='basics' if part == 'basic' else 'extended',
+                            routeTitle='哪些题可以用来选模型？' if part == 'basic' else '接着做配对比较，差距有多稳？')
+            steps.append(step)
+    return steps
 
-# Unified 5-route definitions (single source of truth for homepage and lesson pagination).
-llm_advanced = [{'code': code} for code in [
-    'D.11', 'D.15', 'D.16', 'D.P2', 'D.17', 'D.18',
-    'E.03', 'E.08', 'E.11', 'E.12', 'E.13', 'E.14', 'E.16', 'E.17', 'E.18', 'E.19',
-    'H.02', 'H.P1', 'H.03', 'H.04', 'H.05', 'H.08', 'H.09', 'P.02'
-]]
-ml_rec_steps = [{'code': code} for code in [
-    *(f'A.{n:02d}' for n in range(1, 13)),
-    *(f'C.{n:02d}' for n in range(1, 16)),
-    'P.01'
-]]
-llmrec_steps = [{'code': code} for code in [
-    'C.01', 'C.02', 'C.07', 'C.08', 'C.09', 'C.12', 'C.13',
-    *(f'F.{n:02d}' for n in range(1, 12)),
-    'P.01', 'P.03'
-]]
-agent_steps = [{'code': code} for code in [
-    'D.01', 'D.13', 'D.14',
-    'G.01', 'G.02', 'G.03', 'G.04', 'G.P1',
-    *(f'G.{n:02d}' for n in range(5, 19)),
-    'P.03'
-]]
-systems_steps = [{'code': code} for code in [
-    'I.01', 'I.02', 'I.03', 'I.04', 'I.05',
-    'E.14', 'I.06', 'I.P1', 'I.07', 'I.08', 'I.09',
-    'H.01', 'H.02', 'H.P1', 'I.10', 'I.11', 'I.12', 'I.13'
-]]
+
+language_start = ('从一句话到一组数', 'D.01 D.02 H.06/basic D.03 D.04')
+decoder = ('怎样只看前文，预测下一个词？', 'D.05 D.06 D.07 D.08 B.07 D.P1 D.09')
+llm_steps = route(
+    language_start, decoder,
+    ('先学一次，再生成两个词', 'D.12 D.13'),
+    ('决定用什么方法，准备数据并训练', 'E.04 E.01 E.02 D.10'),
+    ('比较答案、缓存与评估结果', 'D.14 H.01 H.06/extended H.07'),
+    ('用示例和偏好调整回答', 'E.05 E.06 E.07 E.P1 E.09 E.10'),
+)
+llm_core = list(dict.fromkeys(step['code'] for step in llm_steps))
+llm_advanced = route(
+    ('自己训练一个模型', '0.03 B.04 B.05 B.08 E.15 E.16 P.02'),
+    ('结构与长上下文', 'D.11 D.15 D.16 D.P2 D.17 H.05 D.18'),
+    ('训练成本与强化学习', 'E.03 E.14 E.11 E.12 E.13 E.17 E.18 E.19'),
+    ('推理、量化与多模态', 'H.02 H.P1 H.03 E.08 H.04 H.08 H.09'),
+)
+ml_start = ('先做出一份可信的预测', 'A.01 A.02 A.04 A.05 A.06')
+recommendation = ('从曝光到召回，再排出第一张榜单', 'C.01 C.02 C.03 C.04 B.01 B.02 C.05 C.06 B.03 B.09 C.07 C.08')
+ml_rec_steps = route(
+    ml_start, recommendation,
+    ('先看遮罩，再预测下一本书', 'D.07 C.09 C.10 C.11 P.01'),
+    ('按需回顾回归、正则化、树和降维', 'A.03 A.07 A.08 A.09 A.10 A.11 A.12'),
+    ('工业应用中的计算、时机与实验', 'C.12 C.13 C.14 C.15'),
+)
+llmrec_steps = route(
+    ml_start, recommendation, language_start, decoder,
+    ('生成、序列与离线对照', 'D.12 D.13 D.14 C.09 C.10 C.11 H.01 H.06/extended H.07'),
+    ('共同起点 · 用相同候选比较三种方法', 'F.01 F.02 F.03'),
+    ('表示与冷启动 · 新书上架时能用什么？', '0.03 F.09'),
+    ('重排与解释 · 调换输入顺序会怎样？', 'G.01 F.04 G.02 G.03 G.10 F.10'),
+    ('生成式推荐 · 一步步写出书号', 'F.05 M.02 A.11 F.06 F.07'),
+    ('生成式推荐进阶 · 从一对偏好到策略更新', 'E.05 E.06 E.07 E.09 E.10 F.08 E.11 E.12 E.13 C.12 C.13 F.11'),
+    ('做一轮自己的推荐对照', 'P.01'),
+    ('选做 · 让助手执行并验收任务', 'G.04 G.05 G.06 G.07 G.08 G.11 G.12 G.14 P.03'),
+)
+agent_steps = route(
+    language_start, decoder,
+    ('从生成到单次报价', 'D.13 D.14 G.01'),
+    ('检索、调用工具并检查结果', 'G.02 G.03 G.04 H.01 H.06/extended H.07 G.P1 H.05 G.05 G.06 G.07 G.08'),
+    ('从协作到持续执行', 'G.09 G.10 G.11 G.12 G.13 G.14 G.15 G.16 G.17 G.18'),
+    ('选做 · 把推荐助手交给真实任务检验', 'P.01 P.03'),
+)
+systems_steps = route(
+    ('读配置，跟一次请求走过缓存', 'I.01 D.09 D.13 H.01 D.10 D.11 D.15 H.05 I.02 I.03'),
+    ('比较稀疏计算与多模态', 'D.16 I.04 H.08 I.05'),
+    ('先算显存，再看分块与并行', 'E.14 I.06 H.02 I.P1 I.07 I.08 I.09'),
+    ('推理服务中的等待和计算', 'H.P1 H.03 I.10 I.11 I.12 I.13'),
+)
 route_meta = [
-    {'key': 'llm', 'label': 'LLM 零基础完整线', 'shortLabel': 'LLM 核心路线', 'stepsKey': 'llmSteps', 'panelId': 'llmStart',
-     'summary': '从一句话的下一词概率出发，走完分词、Attention、Decoder、预训练、SFT、LoRA 与 DPO，并衔接现代强化学习、MoE 与多模态进阶。'},
-    {'key': 'ml-rec', 'label': 'ML + 推荐快速回顾', 'shortLabel': 'ML 与推荐路线', 'stepsKey': 'mlRecSteps', 'panelId': 'mlStart',
-     'summary': '把经典机器学习（回归/分类/正则/树/降维）与完整推荐系统链路（召回/排序/序列/重排/探索）串联回顾，直通小型推荐综合项目。'},
-    {'key': 'llmrec', 'label': 'LLM4Rec 专精线', 'shortLabel': 'LLM4Rec 路线', 'stepsKey': 'llmrecSteps', 'panelId': 'llmrecStart',
-     'summary': '复习推荐核心机制后，系统掌握文本/语义表示、LLM 重排解释、生成式推荐、语义 ID（RQ-VAE）与受约束有效生成。'},
-    {'key': 'agent', 'label': 'Agent 工程实践线', 'shortLabel': 'Agent 路线', 'stepsKey': 'agentSteps', 'panelId': 'agentStart',
-     'summary': '只需先懂 LLM 基本概念与采样，即可从任务契约、RAG、工具调用、循环与状态管理走到持久执行、权限边界、MCP 协议与受控决策。'},
-    {'key': 'systems', 'label': 'LLM 系统与架构线', 'shortLabel': '系统架构路线', 'stepsKey': 'systemsSteps', 'panelId': 'systemsStart',
-     'summary': '按严格依赖顺序打通模型配置、MoE/多模态架构、显存账本（E.14）、单卡与 FlashAttention、分布式并行与推理服务调度。'}
+    dict(key='llm', label='LLM 入门', shortLabel='LLM 核心路线', stepsKey='llmSteps', panelId='llmStart',
+         summary='先算一句话的概率，跟着一个小模型学一次，再用概率表生成两个词。想自己训练时，展开下方的进阶实践。'),
+    dict(key='ml-rec', label='机器学习与推荐', shortLabel='ML 与推荐路线', stepsKey='mlRecSteps', panelId='mlStart',
+         summary='先划分训练集和测试集，再给书店排一张榜。矩阵分解前练一次反向传播，双塔召回前学张量和向量查表。'),
+    dict(key='llmrec', label='LLM4Rec', shortLabel='LLM4Rec 路线', stepsKey='llmrecSteps', panelId='llmrecStart',
+         summary='以推荐下一本书为例。学完 F.01–F.03 后，按目标选表示、重排或生成。每个分支都可以单独展开。'),
+    dict(key='agent', label='Agent 工程', shortLabel='Agent 路线', stepsKey='agentSteps', panelId='agentStart',
+         summary='先看一次书店报价要核对什么，再学模型怎样生成回答。执行任务时，分别核对工具回执和最终状态。'),
+    dict(key='systems', label='LLM 系统架构', shortLabel='系统架构路线', stepsKey='systemsSteps', panelId='systemsStart',
+         summary='第一次读配置只跟踪序列长度和层数。看懂缓存后再比较模型架构，按需深入显存、分布式训练和服务调度。'),
 ]
 
-data={'version':'4.0','modules':modules,'mathematics':mathematics,'mathematicsPages':mathematics_pages,
+# Build reciprocal links from each workshop's visible chapter references.
+# Anchors live in the supplementary pages, outside the numbered curriculum.
+def study_links():
+    links = {}
+    for filename, label, tag in [('bookstore.html', '书店实验', 'section'),
+                                 ('papers.html', '论文选读', 'details')]:
+        source = (ROOT / filename).read_text()
+        blocks = re.split(r'<'+tag+r' class="(?:paper|article-section)" id="([^"]+)">', source)
+        for anchor, body in zip(blocks[1::2], blocks[2::2]):
+            title = re.search(r'<(?:h2|summary)>(?:<time>[^<]+</time>)?([^<]+)<', body)
+            references = re.search(r'<p class="continue">(.+?)</p>', body)
+            assert title and references, (filename, anchor)
+            targets = re.findall(r'<a href="([^"]+)">([A-Z0-9]\.(?:P\d|\d{2}))', references[1])
+            assert targets, (filename, anchor)
+            for href, code in targets:
+                assert code in by_design, (code, href)
+                if status.get(code, {}).get('status') == 'ready':
+                    expected = status[code]['href']
+                    assert href.partition('#')[0] == expected, f'{filename}#{anchor}: {code} links to {href}, expected {expected}'
+                links.setdefault(code, []).append(dict(label=label, title=title[1], href=filename+'#'+anchor))
+    return links
+
+
+data={'version':'4.0','studyLinks':study_links(),'modules':modules,'mathematics':mathematics,'mathematicsPages':mathematics_pages,
       'routes':{
           'llmCore':llm_core,'llmSteps':llm_steps,'llmAdvanced':llm_advanced,
           'mlRecSteps':ml_rec_steps,'llmrecSteps':llmrec_steps,'agentSteps':agent_steps,'systemsSteps':systems_steps,

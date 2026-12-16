@@ -20,7 +20,13 @@ configIds.forEach(id=>$(id).addEventListener('input',invalidate));$('rlApply').a
 $('rlCompare').addEventListener('click',()=>{if(!state)return;const d=C.contrast(state);$('rlCompareResult').textContent=`固定同一旧θ和已抽样本，不抽新数、不提交更新。b=0：ĝ=${vec(d.zero.gradient)}；b=旧策略解析V：ĝ=${vec(d.value.gradient)}。本批可能更接近或更远离解析梯度，不能由一批断言方差降低。`;});
 $('rlFailure').addEventListener('click',()=>{defaults();$('rlN').value='1';$('rlSeed').value='5';$('rlEta').value='2';apply();perform(true);});
 const offIds=['rlTarget','rlBehavior','rlOffN','rlOffSeed'];function offInvalidate(){$('rlOffResults').hidden=true;$('rlOffError').textContent='配置已编辑，旧估计失效。';}offIds.forEach(id=>$(id).addEventListener('input',offInvalidate));
-$('rlOffRun').addEventListener('click',()=>{try{const r=C.offPolicy({target:$('rlTarget').value,behavior:$('rlBehavior').value,n:$('rlOffN').value,seed:$('rlOffSeed').value});$('rlOffError').textContent='';$('rlOffResults').hidden=false;$('rlOffSummary').textContent=`行为μ1=${prob(r.qb)}；目标π1=${prob(r.qt)}（实际网格概率）；未加权均值=${fmt(r.naive)}；普通IPS=${r.supported?fmt(r.ips):'无法估计：行为分布缺少目标支持，拒绝输出IPS'}；目标网格解析J=${fmt(r.gridJ)}，理想J=${fmt(r.idealJ)}；RNG调用=${r.rng.calls}，state=${r.rng.state}。`;$('rlOffTable').innerHTML=table(['i','行为抽样u','a','奖励u','r','μ(a)','π(a)','ρ=π/μ','ρr'],r.rows.map(x=>[x.i+1,fmt(x.u),x.a,fmt(x.coin),x.reward,fmt(x.mu),fmt(x.pi),fmt(x.rho),fmt(x.rho*x.reward)]));}catch(e){$('rlOffResults').hidden=true;$('rlOffError').textContent=e.message;}});
+function showDiscount(){
+ const gamma=Number($('rlTreeGamma').value);
+ $('rlTreeResult').textContent=`根 → L（概率 0.5）→ 下一步奖励 4 的路径回报 1 + ${gamma} × 4 = ${1+4*gamma}。θL 梯度 = 0.5 × ${gamma} × 0.25 × 2 = ${gamma/4}。`;
+}
+$('rlTreeGamma').addEventListener('change',showDiscount);
+showDiscount();
+$('rlOffRun').addEventListener('click',()=>{try{const r=C.offPolicy({target:$('rlTarget').value,behavior:$('rlBehavior').value,n:$('rlOffN').value,seed:$('rlOffSeed').value});$('rlOffError').textContent='';$('rlOffResults').hidden=false;$('rlOffSummary').textContent=`行为μ1=${prob(r.qb)}；目标π1=${prob(r.qt)}（实际网格概率）；未加权均值=${fmt(r.naive)}；普通IPS=${r.supported?fmt(r.ips):'无法估计：行为分布缺少目标支持，拒绝输出IPS，缺失动作 '+(r.qb===0?'1':'0')}；目标网格解析J=${fmt(r.gridJ)}，理想J=${fmt(r.idealJ)}；RNG调用=${r.rng.calls}，state=${r.rng.state}。`;$('rlOffTable').innerHTML=table(['i','行为抽样u','a','奖励u','r','μ(a)','π(a)','ρ=π/μ','ρr'],r.rows.map(x=>[x.i+1,fmt(x.u),x.a,fmt(x.coin),x.reward,fmt(x.mu),fmt(x.pi),fmt(x.rho),fmt(x.rho*x.reward)]));}catch(e){$('rlOffResults').hidden=true;$('rlOffError').textContent=e.message;}});
 $('rlOffMissing').addEventListener('click',()=>{$('rlTarget').value='.75';$('rlBehavior').value='1';offInvalidate();$('rlOffRun').click();});$('rlOffReset').addEventListener('click',()=>{Object.entries({rlTarget:'.75',rlBehavior:'.5',rlOffN:'16',rlOffSeed:'44'}).forEach(([id,v])=>$(id).value=v);offInvalidate();$('rlOffError').textContent='新对照已重置，尚未抽样。';});
 defaults();
 })(typeof globalThis!=='undefined'?globalThis:this);

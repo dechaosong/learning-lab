@@ -48,10 +48,16 @@ function table(body,rows){
   body.appendChild(row);
  });
 }
+let previousWeights=null;
 function render(){
  const k=Number($('mpK').value), gateMode=$('mpGate').value;
  const result=MoEPaper.analyze({k,gateMode,noiseScale:Number($('mpNoise').value),offset:Number($('mpOffset').value)});
  routeDiagram(result);
+ const noise=Number($('mpNoise').value);
+ const threshold=Math.log(1.5)+Number($('mpOffset').value);
+ $('mpThreshold').innerHTML=`<p>${previousWeights?'上次门值 '+vector(previousWeights)+' → ':''}当前 ${vector(result.weights)}</p>`+
+ (k===1 && threshold>=0 && threshold<=1?`<svg viewBox="0 0 400 48" role="img" aria-label="虚线为切换阈值，圆点为当前扰动"><path stroke="#8799af" d="M10 16H390"/><path stroke="#ac5822" stroke-dasharray="4 2" d="M${10+380*threshold} 0v30"/><circle cx="${10+380*noise}" cy="16" r="5" fill="#176f60"/><text x="10" y="45">0</text><text x="120" y="45">切换 s ≈ ${threshold.toFixed(4)}</text><text x="380" y="45">1</text></svg>`:'');
+ previousWeights=result.weights;
  table($('mpRouteTable'),result.experts.map((expert,index)=>[
   'E'+index,number(result.logits[index]),number(result.noisyLogits[index]),number(result.probabilities[index]),
   result.selected.includes(index)?'选中':'未选中',number(result.weights[index]),number(expert),number(result.weights[index]*expert)
@@ -88,6 +94,7 @@ function render(){
 }
 controls.forEach(id=>$(id).addEventListener('change',render));
 $('mpReset').addEventListener('click',()=>{
+ previousWeights=null;
  controls.forEach((id,index)=>{$(id).value=defaults[index];});render();
 });
 render();

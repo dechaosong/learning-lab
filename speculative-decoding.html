@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>精确推测解码 · 学习实验室</title><meta name="description" content="沿一个固定前缀追踪接受、拒绝、补抽与加抽，手算为什么推测解码保留目标模型的分布，以及什么时候会变慢。">
 <link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/speculative-decoding.css?v=73b6170a5567"><link rel="stylesheet" href="assets/course-figures.css">
-</head><body data-chapter="H.P1"><a class="skip-link" href="#main-content">跳到正文</a>
+<style>#specPath [data-state="discard"] span{text-decoration:line-through}</style></head><body data-chapter="H.P1"><a class="skip-link" href="#main-content">跳到正文</a>
 <div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
 <main class="lesson-main" id="main-content">
 <header class="topbar"><a href="index.html#module-inference">学习实验室 / 推理与扩展</a><span>H.P1 · 论文选读</span></header>
@@ -28,6 +28,8 @@
 <p>固定一份已经抽到的草稿 AB。在起点接受 A 的概率是 20% / 60% = 1/3。在前缀 A 上，草稿分布变为 (20%, 60%, 20%)，目标分布为 (30%, 30%, 40%)，所以候选 B 的接受概率为 1/2。每一位用独立均匀数 u 判定，u 小于阈值就接受。</p>
 <div class="spec-lab lab" aria-labelledby="specReplayTitle"><h3 id="specReplayTitle">重放一次验证</h3>
 <p>先让第二位通过，再提高第一位的 u。观察第二次核验是否还能执行。本演示固定补抽或加抽的均匀数为 0.65，便于手算，实际采样使用独立随机数。</p>
+<p class="note">此处重新取默认分布，固定草稿 AB，拒绝时始终按缺口补抽。上方的分布和重抽选项只控制概率条。</p>
+<details><summary>预测 u₁ = 0.20、u₂ = 0.80 的输出。把 u₁ 改为 0.40 呢？</summary><p>先接受 A 再拒绝 B，得到 AC。改后第一位已拒绝，直接补出 C，后两列作废。</p></details>
 <div class="spec-controls"><label for="specU1"><span>核验 A 的 u₁ = <output id="specValue1" for="specU1">0.20</output>（接受阈值 p/q = 1/3 ≈ 0.333）</span><input id="specU1" type="range" min="0" max="99" value="20" step="1"></label>
 <label for="specU2"><span>核验 B 的 u₂ = <output id="specValue2" for="specU2">0.80</output>（接受阈值 p/q = 1/2 = 0.500）</span><input id="specU2" type="range" min="0" max="99" value="80" step="1"></label></div>
 <ol id="specPath" class="spec-path"><li><span>起点 · 核验 A（阈值 p/q = 1/3 ≈ 0.333）</span><strong>等待核验</strong></li><li><span>前缀 A · 核验 B（阈值 p/q = 1/2 = 0.500）</span><strong>等待核验</strong></li><li><span>前缀 AB · 加抽</span><strong>等待核验</strong></li></ol>
@@ -44,4 +46,4 @@
 <p>迁移练习：把第 02 节切换为“互不重叠”。只看当前前缀，草稿第一位必然提出哪个符号？目标最终可能发出哪些符号？解释为什么本轮在首位就结束核验。</p></section>
 <section class="article-section" id="sources"><h2>论文与回访</h2><ul class="source-list"><li>主读 Leviathan、Kalman 与 Matias 的算法 1、§3 和附录 A.1，分别对应验证流程、速度假设和分布证明。<a href="https://proceedings.mlr.press/v202/leviathan23a.html">Fast Inference from Transformers via Speculative Decoding</a></li><li>延伸阅读，可对照两篇论文中草稿与目标的记号。<a href="https://arxiv.org/abs/2302.01318">Chen 等，Accelerating Large Language Model Decoding with Speculative Sampling</a></li></ul></section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 推理与扩展</footer>
-</main></div><script src="assets/curriculum.js?v=7a75a42066c8"></script><script src="assets/lesson.js?v=2495e4a12492"></script><script src="assets/speculative-decoding.js?v=56e2f571783f"></script></body></html>
+</main></div><script src="assets/curriculum.js?v=72f4e93dea26"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/speculative-decoding.js?v=9a9229114a2e"></script></body></html>

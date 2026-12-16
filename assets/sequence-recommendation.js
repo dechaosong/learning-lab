@@ -8,7 +8,7 @@
     {id:'D',name:'自然观察',vector:Object.freeze([0.8,0.2])},
     {id:'E',name:'旅途随笔',vector:Object.freeze([0.2,0.8])}
   ].map(Object.freeze));
-  const DEFAULTS = Object.freeze({history:'A B C',candidate:'D',decay:0.5,temperature:1,padding:1,positions:true});
+  const DEFAULTS = Object.freeze({history:'A B C',record:'full',candidate:'D',decay:0.5,temperature:1,padding:1,positions:true});
   function vector(v,limit=10000) {if(!Array.isArray(v)||v.length!==2||v.some(x=>!Number.isFinite(x)||Math.abs(x)>limit))throw new Error('向量必须含两个有限数值；历史输入绝对值不超过 10000');}
   function dot(a,b) {vector(a,Infinity);vector(b,Infinity);const value=a[0]*b[0]+a[1]*b[1];if(!Number.isFinite(value))throw new Error('点积超出有限数值范围');return value;}
   function softmax(scores,valid) {
@@ -66,12 +66,20 @@
     const diagnostics=previous.map(i=>({index:i,causalDelta:delta(causal,causalChanged,i),bidirectionalDelta:delta(bidirectional,bidirectionalChanged,i)}));
     const variants=[['均值',pooled.mean],['近期加权',pooled.recent],['候选条件',pooled.attention],['最后因果状态',last>=0?causal.output[last]:[0,0]]];
     const rankings=variants.map(([name,profile])=>({name,profile,scores:ITEMS.map(i=>({id:i.id,score:dot(name==='候选条件'?aggregate(history,i.vector,config.decay,config.temperature).attention:profile,i.vector)})).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id))}));
-    return {...parsed,pooled,causal,bidirectional,changed,causalChanged,bidirectionalChanged,diagnostics,rankings,last};
+    const recorded = config.record === 'full' && parsed.ids.join(' ') === DEFAULTS.history;
+    const targets = parsed.ids.slice(1);
+    if (parsed.ids.length) targets.push(recorded ? 'E' : null);
+    return {...parsed,targets,pooled,causal,bidirectional,changed,causalChanged,bidirectionalChanged,diagnostics,rankings,last};
   }
   function createSession() {
     let config={...DEFAULTS},result=null,stage=0;
     return {get config(){return {...config};},get result(){return result;},get stage(){return stage;},
       update(next){config={...config,...next};result=null;stage=0;},
+      selectCandidate(candidate) {
+        const next = {...config, candidate};
+        if (result) result = compute(next);
+        config = next;
+      },
       next(){result=null;stage=Math.min(stage,3);try{result=compute(config);stage++;return result;}catch(e){stage=0;throw e;}},
       run(){result=null;stage=0;result=compute(config);stage=4;return result;},
       reset(){config={...DEFAULTS};result=null;stage=0;}};
@@ -81,7 +89,7 @@
   if(typeof document==='undefined')return;
   const $=id=>document.getElementById(id);if(!$('sqHistory'))return;
   const session=createSession(),fmt=x=>Math.abs(x)<0.0000005?'0':Number(x.toFixed(6)).toString(),vec=x=>'['+x.map(fmt).join(', ')+']';
-  const ids=['sqHistory','sqCandidate','sqDecay','sqTemperature','sqPadding','sqPositions'];
+  const ids=['sqDecay','sqTemperature','sqPadding','sqPositions'];
   let player=null;
   const table=(caption,heads,body)=>'<table class="matrix-table"><caption>'+caption+'</caption><thead><tr>'+heads.map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
   function pulseEl(el){if(!el||!el.classList)return;el.classList.remove('anim-pulse');void el.offsetWidth;el.classList.add('anim-pulse');}
@@ -94,10 +102,10 @@
     const leakOn=Boolean($('sqLeakToggle')&&$('sqLeakToggle').checked);
     const padCount=session.config.padding,validIds=r.ids,totalSlots=r.history.length;
     const colW=96,padX=20,rightSummary=session.stage>=4?175:20;
-    const svgW=Math.max(520,padX*2+Math.max(1,totalSlots)*colW+rightSummary),svgH=236;
+    const svgW=Math.max(520,padX*2+Math.max(1,totalSlots)*colW+rightSummary),svgH=280;
     const slotX=idx=>padX+idx*colW+colW/2;
     const parts=[];
-    parts.push('<svg viewBox="0 0 '+svgW+' '+svgH+'" role="img" aria-label="序列推荐右移监督与因果可见性实时图示" style="display:block;width:100%;max-width:'+svgW+'px;height:auto;background:#fbfdff;border:1px solid '+(leakOn?'#e2a09a':'#d5deeb')+';border-radius:9px">');
+    parts.push('<svg viewBox="0 0 '+svgW+' '+svgH+'" role="img" aria-label="序列推荐右移监督与因果可见性实时图示" style="--sequence-width:'+svgW+'px;display:block;width:100%;max-width:'+svgW+'px;height:auto;background:#fbfdff;border:1px solid '+(leakOn?'#e2a09a':'#d5deeb')+';border-radius:9px">');
     parts.push('<defs><marker id="sqArrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#3866d9"/></marker><marker id="sqArrTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#188778"/></marker><marker id="sqArrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c93b32"/></marker></defs>');
     const bannerText=leakOn?'⚠ 未来泄漏模式（双向可见）：红色回流箭允许早期位置偷看后续目标':'✓ 因果模式（j ≤ t 可见）：蓝色箭头仅读当前及过去，绿箭预测下一目标';
     parts.push('<rect x="12" y="10" width="'+(svgW-24)+'" height="26" rx="6" fill="'+(leakOn?'#fdecec':'#edf4ff')+'" stroke="'+(leakOn?'#e2a09a':'#c5d6f5')+'"/><text x="22" y="27" font-size="12" font-weight="600" fill="'+(leakOn?'#a3312a':'#234ba4')+'">'+bannerText+'</text>');
@@ -117,7 +125,7 @@
       for(let vi=0;vi<validIndices.length;vi++){
         const i=validIndices[vi],xTo=slotX(i);
         for(let vj=0;vj<=vi;vj++){
-          const j=validIndices[vj],w=r.causal.weights[i][j];
+          const j=validIndices[vj],w=(leakOn?r.bidirectional:r.causal).weights[i][j];
           if(j===i){
             parts.push('<path d="M'+(xTo-10)+' 84 C'+(xTo-16)+' 58,'+(xTo+16)+' 58,'+(xTo+10)+' 84" fill="none" stroke="#3866d9" stroke-width="'+(1.2+2.2*w).toFixed(2)+'" opacity="0.72" marker-end="url(#sqArrBlue)"/>');
           }else{
@@ -146,25 +154,31 @@
         parts.push('<rect x="'+(cx-34)+'" y="84" width="68" height="46" rx="8" fill="#f3f5f8" stroke="#b9c5d4" stroke-dasharray="4 3"/><text x="'+cx+'" y="103" text-anchor="middle" font-size="12" font-weight="600" fill="#7c8b9e">PAD</text><text x="'+cx+'" y="121" text-anchor="middle" font-size="10" fill="#9aa8ba">权重 0 · ×</text>');
       }else{
         tNum++;
-        const id=validIds[tNum-1],targetId=tNum<validIds.length?validIds[tNum]:r.candidate.id;
+        const id=validIds[tNum-1],targetId=r.targets[tNum-1];
         const leakedHere=leakOn&&tNum<validIds.length;
         const boxFill=leakedHere?'#fff1f0':'#edf2ff',boxStroke=leakedHere?'#c93b32':'#3866d9';
         parts.push('<rect x="'+(cx-36)+'" y="84" width="72" height="46" rx="8" fill="'+boxFill+'" stroke="'+boxStroke+'" stroke-width="1.6"/><text x="'+cx+'" y="103" text-anchor="middle" font-size="11" fill="'+(leakedHere?'#a3312a':'#52677f')+'">t='+tNum+' 输入</text><text x="'+cx+'" y="122" text-anchor="middle" font-size="14" font-weight="700" fill="'+(leakedHere?'#a3312a':'#1f3f85')+'">'+id+'</text>');
-        const arrowColor=leakedHere?'#c93b32':'#188778',arrowMark=leakedHere?'url(#sqArrRed)':'url(#sqArrTeal)';
+        const arrowColor=targetId?'#188778':'#65788c',arrowMark='url(#sqArrTeal)';
         parts.push('<line x1="'+cx+'" y1="130" x2="'+cx+'" y2="162" stroke="'+arrowColor+'" stroke-width="2" marker-end="'+arrowMark+'"/>');
-        const tgtFill=leakedHere?'#fdecec':(tNum===validIds.length?'#e6f6f0':'#f0f9f6');
-        const tgtStroke=leakedHere?'#c93b32':'#188778';
-        parts.push('<rect x="'+(cx-36)+'" y="166" width="72" height="44" rx="8" fill="'+tgtFill+'" stroke="'+tgtStroke+'" stroke-width="1.4"/><text x="'+cx+'" y="184" text-anchor="middle" font-size="10.5" fill="'+(leakedHere?'#a3312a':'#176f60')+'">'+(tNum===validIds.length?'预测候选':'右移目标')+'</text><text x="'+cx+'" y="202" text-anchor="middle" font-size="13.5" font-weight="700" fill="'+(leakedHere?'#a3312a':'#145b4f')+'">'+targetId+'</text>');
+        const tgtFill=!targetId?'#edf2f8':(tNum===validIds.length?'#e6f6f0':'#f0f9f6');
+        const tgtStroke=arrowColor;
+        parts.push('<rect x="'+(cx-36)+'" y="166" width="72" height="44" rx="8" fill="'+tgtFill+'" stroke="'+tgtStroke+'" stroke-width="1.4"/><text x="'+cx+'" y="184" text-anchor="middle" font-size="10.5" fill="'+(leakedHere?'#a3312a':'#176f60')+'">'+(targetId?'右移目标':'下一本')+'</text><text x="'+cx+'" y="202" text-anchor="middle" font-size="13.5" font-weight="700" fill="'+(leakedHere?'#a3312a':'#145b4f')+'">'+(targetId||'未知')+'</text>');
       }
     }
+    const x = slotX(r.last);
+    const score = dot(r.causal.output[r.last], r.candidate.vector);
+    parts.push(`<path d="M${x} 144 h42 V245 H${x}" fill="none" stroke="#3866d9" stroke-width="2" marker-end="url(#sqArrBlue)"/>
+      <rect x="${x-44}" y="226" width="84" height="40" rx="6" fill="#edf2ff" stroke="#3866d9"/>
+      <text x="${x-2}" y="241" font-size="11" text-anchor="middle" fill="#234ba4">待评候选 ${r.candidate.id}</text>
+      <text x="${x-2}" y="257" font-size="12" text-anchor="middle" fill="#234ba4">${session.stage===4 ? fmt(score) : '第 4 步打分'}</text>`);
     if(session.stage>=4&&r.last>=0){
       const sx=padX+totalSlots*colW+12,topBook=r.rankings[3].scores[0];
       parts.push('<rect x="'+sx+'" y="78" width="154" height="132" rx="10" fill="#eef6f3" stroke="#188778" stroke-width="1.6"/>');
       parts.push('<text x="'+(sx+12)+'" y="102" font-size="12" font-weight="700" fill="#145b4f">④ 最终因果状态</text>');
       parts.push('<text x="'+(sx+12)+'" y="126" font-size="11.5" fill="#23364b">h'+validIds.length+' = '+vec(r.causal.output[r.last])+'</text>');
-      parts.push('<text x="'+(sx+12)+'" y="152" font-size="11.5" fill="#23364b">目标 '+r.candidate.id+' 分: '+fmt(dot(r.causal.output[r.last],r.candidate.vector))+'</text>');
+      parts.push('<text x="'+(sx+12)+'" y="152" font-size="11.5" fill="#23364b">候选 '+r.candidate.id+' 分: '+fmt(dot(r.causal.output[r.last],r.candidate.vector))+'</text>');
       parts.push('<text x="'+(sx+12)+'" y="178" font-size="12" font-weight="700" fill="#234ba4">因果 Top-1: '+topBook.id+' ('+fmt(topBook.score)+')</text>');
-      parts.push('<text x="'+(sx+12)+'" y="198" font-size="10.5" fill="#52677f">未来扰动因果差 = 0</text>');
+      parts.push('<text x="'+(sx+12)+'" y="198" font-size="10.5" fill="#52677f">' + (r.diagnostics.length ? '早期因果差 = 0' : '无可比较位置') + '</text>');
     }
     parts.push('</svg>');
     host.innerHTML=parts.join('');
@@ -173,24 +187,26 @@
       if(leakOn){
         note.textContent=r.diagnostics.length?'未来泄漏已激活：扰动末项后，早期双向状态最大变动 Δ='+fmt(maxBi)+'（因果模式下严格为 0）。':'当前有效历史不足 2 条，无法形成跨时间步的未来泄漏。';
       }else{
-        note.textContent='右移 1 位监督：'+validIds.map((id,idx)=>'t='+(idx+1)+'('+id+')→'+(idx+1<validIds.length?validIds[idx+1]:r.candidate.id)).join('，')+'。'+(padCount?'左侧 '+padCount+' 个 PAD 权重为 0，不污染有效位置。':'')+(r.diagnostics.length?' 勾选上方开关可对比未来泄漏（Δ='+fmt(maxBi)+'）。':'');
+        note.textContent='右移 1 位监督：'+validIds.map((id,idx)=>'t='+(idx+1)+'('+id+')→'+(r.targets[idx]||'下一本未知')).join('，')+'。'+(padCount?'左侧 '+padCount+' 个 PAD 权重为 0，不污染有效位置。':'')+(r.diagnostics.length?' 勾选上方开关可对比未来泄漏（Δ='+fmt(maxBi)+'）。':'');
       }
     }
     if(animate)pulseEl(box);
   }
-  function sync(){const c=session.config;$('sqHistory').value=c.history;$('sqCandidate').value=c.candidate;$('sqDecay').value=String(c.decay);$('sqTemperature').value=String(c.temperature);$('sqPadding').value=String(c.padding);$('sqPositions').checked=c.positions;}
+  function sync(){const c=session.config;$('sqRecord').value=c.record;$('sqHistory').value=c.history;$('sqCandidate').value=c.candidate;$('sqDecay').value=String(c.decay);$('sqTemperature').value=String(c.temperature);$('sqPadding').value=String(c.padding);$('sqPositions').checked=c.positions;}
   function clear(message){for(let i=1;i<=4;i++){$('sqPanel'+i).hidden=true;$('sqOutput'+i).innerHTML='';}const fb=$('sqFlowBox'),fs=$('sqFlowSvg'),fn=$('sqFlowNote');if(fb)fb.hidden=true;if(fs)fs.innerHTML='';if(fn)fn.textContent='';$('sqError').textContent='';$('sqStage').textContent=message||'尚未计算 · 点击“下一步”或“完整运行”。';updatePills();if(player)player.sync();}
-  function update(){if(player)player.stop();session.update({history:$('sqHistory').value,candidate:$('sqCandidate').value,decay:$('sqDecay').value.trim()===''?NaN:Number($('sqDecay').value),temperature:$('sqTemperature').value.trim()===''?NaN:Number($('sqTemperature').value),padding:$('sqPadding').value===''?NaN:Number($('sqPadding').value),positions:$('sqPositions').checked});clear('输入已改变，旧结果已清除；请重新运行。');}
+  function update(){if(player)player.stop();session.update({record:$('sqRecord').value,history:$('sqHistory').value,candidate:$('sqCandidate').value,decay:$('sqDecay').value.trim()===''?NaN:Number($('sqDecay').value),temperature:$('sqTemperature').value.trim()===''?NaN:Number($('sqTemperature').value),padding:$('sqPadding').value===''?NaN:Number($('sqPadding').value),positions:$('sqPositions').checked});clear('输入已改变，旧结果已清除；请重新运行。');}
   function render(animate){const r=session.result;if(!r)return;for(let i=1;i<=4;i++)$('sqPanel'+i).hidden=i>session.stage;
     const names=r.history.map((v,i)=>v===null?'PAD':r.ids[i-session.config.padding]);
-    $('sqOutput1').innerHTML=table('输入完整快照 · 从旧到新；PAD 不是一次行为',['槽位','ID','e（二维）','x=e+p','有效'],r.history.map((v,i)=>[i+1,names[i],v===null?'—':vec(v),vec(r.causal.input[i]),v===null?'否':'是']))+'<p>目标 '+r.candidate.id+' '+r.candidate.name+' = '+vec(r.candidate.vector)+'；有效历史 '+r.pooled.count+' 条。位置 '+(session.config.positions?'开启':'关闭')+'；ρ='+fmt(session.config.decay)+'；τ='+fmt(session.config.temperature)+'。</p>';
+    $('sqOutput1').innerHTML=table('输入完整快照 · 从旧到新；PAD 不是一次行为',['槽位','ID','e（二维）','x=e+p','有效'],r.history.map((v,i)=>[i+1,names[i],v===null?'—':vec(v),vec(r.causal.input[i]),v===null?'否':'是']))+'<p>候选 '+r.candidate.id+' '+r.candidate.name+' = '+vec(r.candidate.vector)+'；有效历史 '+r.pooled.count+' 条。位置 '+(session.config.positions?'开启':'关闭')+'；ρ='+fmt(session.config.decay)+'；τ='+fmt(session.config.temperature)+'。</p>';
     $('sqOutput2').innerHTML=table('两种不依赖候选的摘要',['槽位 / ID','均值权重','近期权重'],names.map((name,i)=>[(i+1)+' / '+name,fmt(r.pooled.meanWeights[i]),fmt(r.pooled.recentWeights[i])]))+'<p>均值 = '+vec(r.pooled.mean)+'；近期 = '+vec(r.pooled.recent)+'。'+(r.pooled.count?'顺序反转后比较这两个向量。':'没有个人证据；零向量仅为数值占位，应回退热门/编辑推荐。')+'</p>';
     const weightChart='<div class="sq-weight-chart" role="img" aria-label="候选条件注意力，各条横条长度表示0到1的归一化权重">'+names.map((name,i)=>'<div class="sq-weight-row"><span>'+name+'</span><div class="sq-weight-track"><i style="width:'+100*r.pooled.attentionWeights[i]+'%"></i></div><b>'+(100*r.pooled.attentionWeights[i]).toFixed(1)+'%</b></div>').join('')+'</div><p class="small muted">横条共用0–100%刻度；PAD权重为0。改变候选后，先预测哪些历史会变得更相关。</p>';
     $('sqOutput3').innerHTML=weightChart+table('候选条件：每行直接读取 e，不读取 p 或近期权重',['槽位 / ID','logit = q·e / τ','softmax 权重'],names.map((name,i)=>[(i+1)+' / '+name,r.history[i]===null?'屏蔽':fmt(r.pooled.logits[i]),fmt(r.pooled.attentionWeights[i])]))+'<p>候选条件摘要 = '+vec(r.pooled.attention)+'；与目标候选点积 = '+fmt(dot(r.pooled.attention,r.candidate.vector))+'。权重是本历史内的相对份额，不是点击概率或因果解释。</p>';
-    const matrixRows=r.causal.weights.map((row,i)=>[(i+1)+' / '+names[i],...row.map((w,j)=>r.causal.visible[i][j]?fmt(w):'×'),vec(r.causal.output[i])]);
+    const leakOn=$('sqLeakToggle').checked;
+    const visibleState=leakOn?r.bidirectional:r.causal;
+    const matrixRows=visibleState.weights.map((row,i)=>[(i+1)+' / '+names[i],...row.map((w,j)=>visibleState.visible[i][j]?fmt(w):'×'),vec(visibleState.output[i])]);
     const checks=r.diagnostics.length?table('只把最后有效行为替换为 [3,−2] · 比较更早的状态',['更早槽位','因果原状态 → 扰动后','因果最大差','双向原状态 → 扰动后','双向最大差'],r.diagnostics.map(d=>[d.index+1,vec(r.causal.output[d.index])+' → '+vec(r.causalChanged.output[d.index]),fmt(d.causalDelta),vec(r.bidirectional.output[d.index])+' → '+vec(r.bidirectionalChanged.output[d.index]),fmt(d.bidirectionalDelta)])):'<p>至少两条有效行为，才能比较“更早位置”和“被改的未来位置”；当前无可验证的行。</p>';
-    const maskGrid='<div class="sq-mask-scroll"><div class="sq-mask-grid" role="img" aria-label="因果注意力图，行是Query列是Key，蓝色深浅表示当前权重，叉号代表屏蔽" style="grid-template-columns:80px repeat('+names.length+',minmax(52px,1fr))"><span>Query / Key</span>'+names.map((name,i)=>'<b>'+String(i+1)+' '+name+'</b>').join('')+r.causal.weights.map((row,i)=>'<b>'+String(i+1)+' '+names[i]+'</b>'+row.map((w,j)=>'<span class="sq-mask-cell '+(r.causal.visible[i][j]?'':'sq-masked')+'" style="background:rgba(56,102,217,'+(r.causal.visible[i][j]?(0.08+.4*w):0)+')">'+(r.causal.visible[i][j]?(100*w).toFixed(0)+'%':'×')+'</span>').join('')).join('')+'</div></div><p class="small muted">每一行只给当前及更早的有效Key分配权重；PAD Query整行屏蔽。颜色之外保留百分数与×，精确值见下表。</p>';
-    $('sqOutput4').innerHTML=maskGrid+table('原始缩放分数 xₜ·xⱼ / √2 · × 为不进入分母的列',['Query / Key',...names.map((x,i)=>(i+1)+' '+x)],r.causal.scores.map((row,i)=>[(i+1)+' / '+names[i],...row.map((v,j)=>r.causal.visible[i][j]?fmt(v):'×')]))+table('因果权重矩阵 · 行为 Query、列为 Key；× 表示未来或 PAD 被屏蔽',['Query / Key',...names.map((x,i)=>(i+1)+' '+x),'状态 h'],matrixRows)+checks+table('固定五本候选的点积分数排序 · 全部保留，含已读；不评价真实效果',['摘要方法','目标候选分数','完整次序'],r.rankings.map(x=>[x.name==='候选条件'?'候选条件（逐候选重算）':x.name,fmt(dot(x.profile,r.candidate.vector)),x.scores.map(s=>s.id+': '+fmt(s.score)).join(' → ')]))+'<p>候选条件排名为每本候选单独重算 u(q)，不共用 u(目标候选)；更换目标只改变上方选中候选的展示。因果分支只看本行及此前；双向分支是故意取消未来屏蔽的负面对照。'+(r.pooled.count?'':'空历史所有分数相同，按 ID 展示的次序只是稳定排序。')+'</p>';
+    const maskGrid='<div class="sq-mask-scroll"><div class="sq-mask-grid" role="img" aria-label="注意力图，行是Query列是Key，蓝色深浅表示当前权重，叉号代表屏蔽" style="grid-template-columns:80px repeat('+names.length+',minmax(52px,1fr))"><span>Query / Key</span>'+names.map((name,i)=>'<b>'+String(i+1)+' '+name+'</b>').join('')+visibleState.weights.map((row,i)=>'<b>'+String(i+1)+' '+names[i]+'</b>'+row.map((w,j)=>'<span class="sq-mask-cell '+(visibleState.visible[i][j]?'':'sq-masked')+'" style="background:rgba(56,102,217,'+(visibleState.visible[i][j]?(0.08+.4*w):0)+')">'+(visibleState.visible[i][j]?(100*w).toFixed(0)+'%':'×')+'</span>').join('')).join('')+'</div></div><p class="small muted">'+(leakOn?'双向模式允许读取后面的有效行为。':'每行只看当前与更早的有效行为。')+'PAD Query整行屏蔽。颜色之外保留百分数与×，精确值见下表。</p>';
+    $('sqOutput4').innerHTML=maskGrid+table('原始缩放分数 xₜ·xⱼ / √2 · × 为不进入分母的列',['Query / Key',...names.map((x,i)=>(i+1)+' '+x)],r.causal.scores.map((row,i)=>[(i+1)+' / '+names[i],...row.map((v,j)=>visibleState.visible[i][j]?fmt(v):'×')]))+table((leakOn?'双向':'因果')+'权重矩阵 · 行为 Query、列为 Key，× 表示屏蔽',['Query / Key',...names.map((x,i)=>(i+1)+' '+x),'状态 h'],matrixRows)+checks+table('固定五本候选的点积分数排序 · 全部保留，含已读；不评价真实效果',['摘要方法','目标候选分数','完整次序'],r.rankings.map(x=>[x.name==='候选条件'?'候选条件（逐候选重算）':x.name,fmt(dot(x.profile,r.candidate.vector)),x.scores.map(s=>s.id+': '+fmt(s.score)).join(' → ')]))+'<p>候选条件排名为每本候选单独重算 u(q)，不共用 u(目标候选)；更换候选只改变上方选中候选的展示。因果分支只看本行及此前；双向分支是故意取消未来屏蔽的负面对照。'+(r.pooled.count?'':'空历史所有分数相同，按 ID 展示的次序只是稳定排序。')+'</p>';
     $('sqStage').textContent='已完成 '+session.stage+' / 4 步：'+['','核对输入','均值与近期性','候选条件兴趣','因果与未来扰动对照'][session.stage]+'。';
     renderFlow(r,animate);
     updatePills();
@@ -198,13 +214,27 @@
     if(player)player.sync();
   }
   function execute(full,animate){try{full?session.run():session.next();$('sqError').textContent='';render(Boolean(animate));return true;}catch(e){clear('计算未完成；修正输入后重新运行。');$('sqError').textContent=e.message;return false;}}
+  $('sqCandidate').addEventListener('change',()=>{
+    if(player)player.stop();
+    session.selectCandidate($('sqCandidate').value);
+    render(false);
+  });
+  $('sqRecord').addEventListener('change',()=>{
+    if($('sqRecord').value==='full')$('sqHistory').value=DEFAULTS.history;
+    update();
+  });
+  function editHistory(){
+    $('sqRecord').value='prefix';
+    update();
+  }
+  $('sqHistory').addEventListener('input',editHistory);
   ids.forEach(id=>$(id).addEventListener(id==='sqHistory'||id==='sqDecay'||id==='sqTemperature'?'input':'change',update));
-  if($('sqLeakToggle'))$('sqLeakToggle').addEventListener('change',()=>{if(player)player.stop();if(session.result)renderFlow(session.result,true);});
+  if($('sqLeakToggle'))$('sqLeakToggle').addEventListener('change',()=>{if(player)player.stop();if(session.result)render(false);});
   $('sqNext').addEventListener('click',()=>{if(player)player.stop();execute(false,true);});
   $('sqRun').addEventListener('click',()=>{if(player)player.stop();execute(true,true);});
   $('sqReset').addEventListener('click',()=>{if(player)player.stop();if($('sqLeakToggle'))$('sqLeakToggle').checked=false;session.reset();sync();clear('已恢复默认输入并清除全部旧结果。');});
-  $('sqReverse').addEventListener('click',()=>{const raw=$('sqHistory').value.trim();$('sqHistory').value=raw?raw.split(/[\s,，]+/).reverse().join(' '):'';update();});
-  $('sqEmpty').addEventListener('click',()=>{$('sqHistory').value='';update();});
+  $('sqReverse').addEventListener('click',()=>{const raw=$('sqHistory').value.trim();$('sqHistory').value=raw?raw.split(/[\s,，]+/).reverse().join(' '):'';editHistory();});
+  $('sqEmpty').addEventListener('click',()=>{$('sqHistory').value='';editHistory();});
   const sqToolbar=$('sqNext')&&$('sqNext').parentNode;
   const sqLab=sqToolbar&&sqToolbar.parentNode;
   if(globalThis.Lesson&&typeof globalThis.Lesson.attachPlayer==='function'&&sqToolbar){

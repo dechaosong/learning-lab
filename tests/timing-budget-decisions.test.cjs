@@ -113,7 +113,8 @@ test('pure math: 6-day trajectory audit separates fixed threshold, online Bellma
   near(audit.totalBellman, 2.80, 1e-12);
   near(audit.totalOracle, 3.80, 1e-12);
   assert.ok(audit.totalOracle > audit.totalBellman && audit.totalBellman > audit.totalFixed);
-  assert.deepEqual(audit.leakDayIds, ['D2', 'D4', 'D5']);
+  assert.deepEqual(audit.leakDayIds, ['D1', 'D2', 'D3', 'D4', 'D5', 'D6']);
+  assert.deepEqual(audit.changedDayIds, ['D2', 'D4', 'D5']);
 });
 
 test('edge-case validation rejects invalid inputs cleanly', () => {
@@ -278,6 +279,11 @@ test('UI mount, Bellman backward induction animation, budget/cooldown flips, and
   // Detective flow: choose hypothesis #3 (index 2 = future-leakage), reveal evidence, strip leakage
   const hyps = elements.get('c14Hypotheses').children;
   assert.equal(hyps.length, 4);
+  const next = elements.get('c14NextEvidence');
+  assert.equal(next.disabled, true);
+  for (let i = 0; i < 3; i++) next.fire('click');
+  hyps[0].fire('click');
+  assert.match(next.textContent, /1\/3/);
   hyps[2].fire('click');
   assert.equal(elements.get('c14DetectiveVerdict').dataset.state, 'pass');
   elements.get('c14NextEvidence').fire('click');
@@ -286,4 +292,21 @@ test('UI mount, Bellman backward induction animation, budget/cooldown flips, and
   assert.match(elements.get('c14AuditTable').innerHTML, /D5/);
   elements.get('c14StripLeakage').fire('click');
   assert.match(elements.get('c14AuditOracle').textContent, /2\.80/);
+});
+
+test('C.14 noon and evening explanations follow the decision over the entire slider grid', () => {
+  const actions = { wait: '不发', C1: '发 C1', C2: '发 C2' };
+  for (let p = 10; p <= 95; p += 5) {
+    for (let value = 30; value <= 100; value += 5) {
+      for (let cost = 0; cost <= 60; cost += 5) {
+        const dp = Lab.solveBellmanDP({ budget: 2, pFuture: p / 100, r3: value / 100, cooldownPenalty: cost / 100 });
+        for (const t of [2, 3]) {
+          const expected = t === 2 ? ((50 - cost) * 100 > p * value ? 'C1' : 'wait') : (value > cost ? 'C2' : 'wait');
+          assert.equal(dp.policy[t][1][1].action, expected);
+          const note = Lab.explainStage(dp, t).split('剩 1 次、冷却中。')[1];
+          assert.ok(note.includes('选' + actions[expected]));
+        }
+      }
+    }
+  }
 });

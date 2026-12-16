@@ -189,12 +189,13 @@ test('UI 挂载与 Lesson.attachPlayer 16 轮逐轮动画步进正常', () => {
   };
 
   let playerOpts = null;
+  const calls = [];
   const ctx = {
     document: { getElementById: id => els[id] || null },
     Lesson: {
       attachPlayer(opts) {
         playerOpts = opts;
-        return { play() {}, stop() {}, sync() {} };
+        return { play() {}, stop() { calls.push('stop'); }, sync() { calls.push('sync'); } };
       }
     }
   };
@@ -218,7 +219,28 @@ test('UI 挂载与 Lesson.attachPlayer 16 轮逐轮动画步进正常', () => {
   els.cepStrategy.value = 'naive_summary';
   els.cepStrategy.dispatch('change');
   assert.equal(els.cepVerdict.dataset.state, 'fail');
+  playerOpts.reset();
+  playerOpts.step();
+  assert.match(els.cepReadout.innerHTML,/C2 待提出/);
   els.cepReset.dispatch('click');
+  assert.deepEqual(calls.slice(-2),['stop','sync']);
+  assert.equal(playerOpts.current(),16);
   assert.equal(els.cepStrategy.value, 'context_engineering');
   assert.equal(els.cepVerdict.dataset.state, 'pass');
+});
+
+test('窗口溢出和交付验收各自保留证据',()=>{
+ const sim=Lab.simulateTrace({strategy:'full_stuff',budget:8000,toolMode:'bloated'});
+ assert.deepEqual(sim.history.filter(t=>t.overflow).map(t=>[t.turn,t.overflow]),[[4,200],[8,200],[12,200]]);
+ assert.equal(Lab.renderWindowSvg(sim,15).match(/>\+200</g).length,3);
+ const [full,summary,eng]=Lab.compareAllStrategies(12000,'progressive');
+ assert.deepEqual([full.peakTokens,summary.peakTokens,eng.contextPassed],[11920,3630,true]);
+ for(const fault of ['complete','missing','over','write']){
+  assert.equal(Lab.verifyDelivery(Lab.sampleDelivery(fault)).passed,fault==='complete');
+ }
+ const delivery=Lab.sampleDelivery('complete');
+ delivery.charges=[300,200];
+ assert.equal(Lab.verifyDelivery(delivery).passed,true);
+ delivery.rollback=['  '];
+ assert.equal(Lab.verifyDelivery(delivery).passed,false);
 });

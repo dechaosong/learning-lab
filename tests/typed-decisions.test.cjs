@@ -11,7 +11,7 @@ test('manual route returns manual_review, confidence errors do not leak Noul, an
  assert.match(C.compose('summary',false,1,true),/^denied/);
  assert.throws(()=>C.compose('catalog',false,1.5,true),err=>/confidence/.test(err.message)&&!/Noul/.test(err.message));
  class E{constructor(v=''){this.value=v;this.checked=false;this.disabled=false;this.textContent='';this.style={};this.children=[];this.events={};}append(...xs){this.children.push(...xs);}replaceChildren(...xs){this.children=xs;}addEventListener(t,f){(this.events[t]??=[]).push(f);}fire(t){for(const f of this.events[t]||[])f({});}}
- const ids=['decisionKind','probabilityInput','decisionOutput','probabilityBars','decisionCalculate','decisionReset','gateDataset','gateThreshold','gateFreeze','gateEvaluate','gateReset','gateStatus','gateMetrics','gateMetricRows','gateCurve','routeChoice','routeConfidence','requiresWrite','routeAllowed','routeCheck','routeReset','routeOutput'];
+ const ids=['decisionKind','probabilityInput','decisionOutput','decisionPrecision','probabilityBars','decisionCalculate','decisionReset','routeFromChoice','gateComparison','gateDataset','gateThreshold','gateFreeze','gateEvaluate','gateReset','gateStatus','gateMetrics','gateMetricRows','gateCurve','routeChoice','routeConfidence','requiresWrite','routeAllowed','routeCheck','routeReset','routeOutput'];
  const els=Object.fromEntries(ids.map(id=>[id,new E()]));
  els.decisionKind.value='choice';els.probabilityInput.value='0.6,0.3,0.1';els.gateDataset.value='validation';els.gateThreshold.value='0';els.routeChoice.value='catalog';els.routeConfidence.value='1';
  const ctx={window:{TypedDecisions:C,TypedDecisionData:D},document:{getElementById:id=>els[id],createElement:()=>new E()}};
@@ -23,4 +23,12 @@ test('manual route returns manual_review, confidence errors do not leak Noul, an
  els.decisionKind.value='choice';els.decisionKind.fire('change');
  assert.equal(els.probabilityInput.value,'0.5,0.3,0.2');
  assert.match(els.decisionOutput.textContent,/"top_probability": 0.5/);
+});
+
+test('Choice routing and evaluation agree at the floating point boundary and below it',()=>{
+ for(const [p,accepted] of [[[2/3,1/5,2/15],1],[[.66666,.2,.13334],0]]){
+  const score=C.choice(p).confidence;
+  assert.equal(C.evaluate([{id:'edge',choice_probabilities:p}],{edge:'catalog'},.5).accepted,accepted);
+  assert.match(C.compose('catalog',false,score,true),accepted?/^read_proposal/:/^abstain/);
+ }
 });

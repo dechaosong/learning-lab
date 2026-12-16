@@ -18,6 +18,7 @@
     .c14-svg-box svg{display:block;width:100%;height:auto;min-width:560px}
     .c14-svg-box figcaption{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7}
     .c14-panel{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:18px;margin:14px 0;min-width:0}
+    #c14StageNote{white-space:pre-line}
     .c14-panel h4{margin:0 0 8px;font-size:16px}
     .c14-top-row td{background:#eaf6f2}
     .c14-active-row td{background:#edf2ff;font-weight:600}
@@ -275,32 +276,35 @@
             </div>
           </div>
 
-          <div class="c14-svg-box" id="c14LiveSvg" aria-live="polite"></div>
+          <p class="small">高亮行按剩余额度和冷却状态区分。Q 列表示已经到达时的即时净收益加后续期望。未到只能等，等待与发送同分时也等。图表较宽时可左右滑动。</p>
+          <div tabindex="0" class="c14-svg-box" id="c14LiveSvg"  aria-live="polite"></div>
+          <p class="small" id="c14RowDetail" aria-live="polite"></p>
           <div id="c14DpTable"></div>
 
           <div class="c14-detective" id="c14DetectiveBox">
             <h4>侦探式故障题：为什么“神秘策略 X”在离线回放中暴涨 +35.7%？</h4>
-            <p class="small">在 6 条已校准到达率（中/晚实际到达率均严格等于 <code>3/6 = 0.50</code>、每日额度 <code>B = 1</code>）的用户日轨迹上，三套策略离线总收益如下。为什么策略 X 强得离谱？先选出你的假设，再逐层翻开 6 天审计日志！</p>
+            <p class="small">在 6 条固定教学轨迹（中/晚实际到达率均严格等于 <code>3/6 = 0.50</code>、每日额度 <code>B = 1</code>）上，三套策略离线总收益如下。为什么策略 X 强得离谱？先选出你的假设，再逐层翻开 6 天审计日志！</p>
             <div class="c14-grid">
               <div class="c14-stat"><small>① 固定低阈值策略 (r≥0.25)</small><strong id="c14AuditFixed">2.35</strong></div>
               <div class="c14-stat"><small>② 合法在线 Bellman 策略</small><strong id="c14AuditBellman">2.80</strong></div>
-              <div class="c14-stat"><small>③ 神秘策略 X（待审计）</small><strong id="c14AuditOracle">3.80</strong></div>
+              <div class="c14-stat"><small id="c14AuditLabel">③ 神秘策略 X（待审计）</small><strong id="c14AuditOracle">3.80</strong></div>
             </div>
             <div class="c14-hyp-list" id="c14Hypotheses" role="group" aria-label="选择神秘策略暴涨原因的假设"></div>
             <p class="c14-verdict" id="c14DetectiveVerdict" aria-live="polite"></p>
             <div class="toolbar">
-              <button class="btn" id="c14NextEvidence" type="button">展开下一层证据</button>
-              <button class="btn primary" id="c14StripLeakage" type="button">单变量重放：剥离未来到达字段重跑策略 X</button>
+              <button class="btn" id="c14NextEvidence" disabled type="button">展开下一层证据</button>
+              <button class="btn primary" id="c14StripLeakage" disabled type="button">改用在线策略对照</button>
             </div>
             <div class="c14-ev-grid" id="c14DetectiveEvidence"></div>
             <div id="c14AuditTable"></div>
           </div>
 
           <details>
-            <summary>提示：动手试出 3 次典型的决策翻转</summary>
+            <summary>提示：动手试出 3 次决策翻转和两次等待</summary>
             <ul>
               <li><strong>翻转 1（到达率下降）</strong>：保持 <code>B = 1, r1 = 0.30, r3 = 0.80</code>，把未来到达概率 <code>p</code> 从 <code>0.50</code> 往左拖到 <code>0.25</code>：等待期望 <code>V(2,1)</code> 跌到 <code>0.275 &lt; 0.30</code>，早晨最优动作立刻从“等待”翻转为“立刻发 C1”！</li>
               <li><strong>翻转 2（预算放宽）</strong>：恢复默认参数，把每日额度从 <code>B = 1</code> 切换到 <code>B = 2</code>：早晨立刻从“等待”翻转为“发 C1”，全天期望收益从 <code>0.450</code> 升至 <code>0.700</code>。</li>
+              <li>先猜再算。设 B=2，p=0.95，晚间 0.80，κ=0.25。中午只剩一次时，无冷却发得 0.50，冷却发得 0.25，等得 0.76。两行都等。再把晚间和 κ 都设成 0.30，晚间冷却后发得 0，与等待打平，仍等。</li>
               <li><strong>翻转 3（冷却惩罚拉开触达间隔）</strong>：在 <code>B = 2</code> 下，把冷却惩罚 <code>κ</code> 从 <code>0.25</code> 降到 <code>0.00</code>，看中午冷却行 <code>(t=2, b=1, 冷却中)</code> 从“不发等待”变成“继续连发 C1”；再拉回 <code>0.25</code>，冷却惩罚自动把第 2 次触达推到晚间！</li>
             </ul>
           </details>
@@ -372,13 +376,13 @@
         </form>
 
         <form class="quiz choice-exercise" id="c14-q6" data-answer="b" data-explanation="在时刻 t 利用 t+1..T 的真实到达结果违反了时间因果性，这样的回放指标属于线上不可能复现的 Oracle 事后上界，只能衡量理想预测空间，不能当作可上线收益。">
-          <h3>6 · 离线回放中，某策略能在早晨准确避开“晚间会到达”的用户，而在“中晚都不会来”的用户上果断早发，收益远超合法在线 Bellman。这说明什么？</h3>
+          <h3>6 · 策略 X 每天早晨读取当天中午、晚间实际到达结果，再选收益最高的时段。即使 D1 与在线策略动作相同，能据此判断什么？</h3>
           <label><input type="radio" name="c14-a6" value="a">该策略突破了 Bellman 最优方程的数学极限，可以直接全量发布到线上</label>
           <label><input type="radio" name="c14-a6" value="b">该策略在离线回放中发生了未来信息泄漏，实质是线上无法实现的事后先知上界（Oracle），只能作理论天花板参考</label>
           <label><input type="radio" name="c14-a6" value="c">说明只要离线指标足够高，就不再需要线上随机对照 A/B 实验</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 解析</summary><p>选 b。核对上方侦探审计表中的 D2、D4、D5：在早晨决策时，系统绝不可能预先看到当天晚间是否真的到达。任何使用未来结果的离线收益都会在线上彻底消失。</p></details>
+          <details><summary>提示 / 解析</summary><p>选 b。六天均读取未来，只有 D2、D4、D5 的动作不同。D1 只翻转晚间到达，在线早晨仍等，X 会改为早发。</p></details>
         </form>
       </section>
 
@@ -397,8 +401,8 @@
       <footer>学习实验室 · C.14 · 时机与内容联合决策 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
-  <script src="assets/lesson.js?v=2495e4a12492"></script>
-  <script src="assets/timing-budget-decisions.js"></script>
+  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/lesson.js?v=79bae6222f65"></script>
+  <script src="assets/timing-budget-decisions.js?v=3109f38d1aad"></script>
 </body>
 </html>

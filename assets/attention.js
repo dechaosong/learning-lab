@@ -158,13 +158,14 @@
     $('scaleDetail').textContent = '当前格：' + fmt(result.raw[selectedRow][selectedKey]) + ' / √2 = ' + fmt(result.scores[selectedRow][selectedKey]) + '。分母来自 Key 的 2 个坐标，不是 3 个 Token。';
     $('weightMatrix').innerHTML = matrixHTML(result.weights, 'A = softmax(L)，按行 · 3 × 3', true);
     const row = result.scores[selectedRow], max = Math.max(...row), exps = row.map(x => Math.exp(x-max)), total = exps.reduce((a,b) => a+b,0);
+    $('expCompare').innerHTML=`<table class="matrix-table"><caption>Query ${selectedRow+1} · 直接指数与稳定算法</caption><tr><th>来源</th><th>exp(L)</th><th>exp(L−m)</th><th>稳定分母</th><th>权重</th></tr>${row.map((v,i)=>`<tr><td>${i+1}</td><td>${Number.isFinite(Math.exp(v))?Math.exp(v).toExponential(3):'溢出'}</td><td>${fmt(exps[i])}</td><td>${fmt(total)}</td><td>${fmt(result.weights[selectedRow][i])}</td></tr>`).join('')}</table>`;
     $('softmaxDetail').textContent = '选中行 L = ' + vf(row) + '；m = ' + fmt(max) + '；exp(L − m) = ' + vf(exps) + '；分母 Σ exp = ' + fmt(total) + '；每项除分母 → ' + vf(result.weights[selectedRow]);
     $('rowSums').textContent = '三行各自求和：' + result.weights.map(row => row.reduce((a,b) => a+b,0).toFixed(6)).join(' / ') + '。整张矩阵的和为 3，不是 1。';
     $('outputMatrix').innerHTML = matrixHTML(result.output, 'Z = AV · 3 × 2');
     $('valueDetail').textContent = 'z' + (selectedRow+1) + ' = ' + result.weights[selectedRow].map((a,j) => fmt(a) + ' × ' + vf(data.V[j])).join(' + ') + ' = ' + vf(result.output[selectedRow]);
     $('contributionTable').innerHTML = '<table class="matrix-table"><caption>当前 Query 的各项贡献</caption><thead><tr><th>来源</th><th>aᵢⱼ</th><th>aᵢⱼ × Vⱼ[1]</th><th>aᵢⱼ × Vⱼ[2]</th></tr></thead><tbody>' + result.weights[selectedRow].map((a,j) => '<tr><th>' + names[j] + '</th><td>' + fmt(a) + '</td><td>' + fmt(a*data.V[j][0]) + '</td><td>' + fmt(a*data.V[j][1]) + '</td></tr>').join('') + '</tbody></table>';
     $('scaleCompare').textContent = '同一行，不缩放：' + vf(plain.weights[selectedRow]) + '；标准 √2 缩放：' + vf(result.weights[selectedRow]) + '。比较的是相同 Q/K 下的权重。';
-    $('snapshotCompare').textContent = snapshot ? '保存的 z' + (selectedRow+1) + ' = ' + vf(snapshot.output[selectedRow]) + '；当前 = ' + vf(result.output[selectedRow]) + '；差值 Δz = ' + vf(result.output[selectedRow].map((x,j) => x-snapshot.output[selectedRow][j])) + '。保存时的 Query：' + vf(snapshot.Q[selectedRow]) + '。' : '尚未保存对照。点击“保存当前输出作对照”，再改一个 Q/K/V 坐标，观察 Δz。';
+    $('snapshotCompare').textContent = snapshot ? '保存的 z' + (selectedRow+1) + ' = ' + vf(snapshot.output[selectedRow]) + '；当前 = ' + vf(result.output[selectedRow]) + '；Δ权重 = ' + vf(result.weights[selectedRow].map((v,i)=>v-snapshot.weights[selectedRow][i])) + '；差值 Δz = ' + vf(result.output[selectedRow].map((x,j) => x-snapshot.output[selectedRow][j])) + '。保存时的 Query：' + vf(snapshot.Q[selectedRow]) + '。' : '尚未保存对照。点击“保存当前输出作对照”，再改一个 Q/K/V 坐标，观察 Δz。';
     const out = result.output[selectedRow];
     $('outputDiagram').innerHTML = '<title>当前 Query 的加权汇总</title><desc>三个来源的注意力权重及输出向量，精确数值同时显示在表格中。</desc>' + result.weights[selectedRow].map((a,j) => '<path d="M118 ' + (40+j*70) + ' L260 110" stroke="#3866d9" stroke-width="' + (1+12*a) + '" opacity=".55"/><rect x="8" y="' + (20+j*70) + '" width="110" height="40" rx="9" fill="#edf2f8"/><text x="20" y="' + (45+j*70) + '">' + names[j] + ' · ' + a.toFixed(3) + '</text>').join('') + '<rect x="260" y="85" width="210" height="55" rx="10" fill="#e5f3ee"/><text x="272" y="108">输出 z' + (selectedRow+1) + '</text><text x="272" y="128" font-size="13">[' + out.map(x=>(Math.abs(x)<5e-4?0:x).toFixed(3)).join(', ') + ']</text>';
     if (animate && phase > 0) {
@@ -187,7 +188,7 @@
   $('attentionReset').addEventListener('click', () => { if (player) player.stop(); data=initial(); phase=0; selectedRow=0; selectedKey=0; snapshot=null; $('queryRow').value='0'; $('keyCol').value='0'; createInputs(); render(false); });
   $('pinAttention').addEventListener('click', () => {
     if (player) player.stop();
-    try { readInputs(); const result=attention(data.Q,data.K,data.V); snapshot={output:result.output,Q:data.Q.map(r=>r.slice())}; phase=4; render(true); } catch(e) { $('attentionError').textContent=e.message; }
+    try { readInputs(); const result=attention(data.Q,data.K,data.V); snapshot={weights:result.weights,output:result.output,Q:data.Q.map(r=>r.slice())}; phase=4; render(true); } catch(e) { $('attentionError').textContent=e.message; }
   });
   $('zeroQuery').addEventListener('click', () => { if (player) player.stop(); data.Q[selectedRow]=[0,0]; createInputs(); phase=4; render(true); });
   $('largeQuery').addEventListener('click', () => { if (player) player.stop(); data.Q[selectedRow]=[1000,0]; createInputs(); phase=4; render(true); });

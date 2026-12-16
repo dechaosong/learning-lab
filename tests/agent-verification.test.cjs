@@ -80,7 +80,13 @@ test('eight exercises have independent answers and local nonmodule assets',()=>{
   assert.ok(!/<script[^>]+type="module"/.test(html));assert.ok(!/\bfetch\s*\(/.test(source));
 });
 // Event-contract harness only: no layout, focus, native validation or browser timing.
-function ui(){const elements=new Map();for(const m of html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const [tag,name,id]=m,listeners={};let value=(tag.match(/\bvalue="([^"]*)"/)||[])[1]||'';if(name==='select'){const entire=html.match(new RegExp('<select[^>]*id="'+id+'"[^>]*>([\\s\\S]*?)</select>'))[1];value=(entire.match(/<option value="([^"]*)"/)||[])[1]||'';}elements.set(id,{value,checked:/\schecked(?:\s|>)/.test(tag),hidden:/\shidden(?:\s|>)/.test(tag),disabled:false,textContent:'',innerHTML:'',addEventListener(t,f){(listeners[t]??=[]).push(f);},fire(t){if(t==='click'&&this.disabled)return;for(const f of listeners[t]||[])f({target:this});}});}const context={document:{getElementById:id=>elements.get(id)}};vm.createContext(context);vm.runInContext(source,context);return {get:id=>elements.get(id),context};}
+function ui(){const elements=new Map();for(const m of html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const [tag,name,id]=m,listeners={};let value=(tag.match(/\bvalue="([^"]*)"/)||[])[1]||'';if(name==='select'){const entire=html.match(new RegExp('<select[^>]*id="'+id+'"[^>]*>([\\s\\S]*?)</select>'))[1];value=(entire.match(/<option value="([^"]*)"/)||[])[1]||'';}elements.set(id,{children:[],replaceChildren(...items){this.children=items;},append(item){this.children.push(item);},value,checked:/\schecked(?:\s|>)/.test(tag),hidden:/\shidden(?:\s|>)/.test(tag),disabled:false,textContent:'',innerHTML:'',addEventListener(t,f){(listeners[t]??=[]).push(f);},fire(t){if(t==='click'&&this.disabled)return;for(const f of listeners[t]||[])f({target:this});}});}const context={document:{
+  getElementById:id=>elements.get(id),
+  createElement:()=>({
+    children:[],append(item){this.children.push(item);},
+    addEventListener(type,callback){this[type]=callback;}
+  })
+ }};vm.createContext(context);vm.runInContext(source,context);return {get:id=>elements.get(id),context};}
 test('UI reveals stages, validates changed inputs, resets and isolates suite denominator',()=>{
   const u=ui();assert.equal(u.get('avTotal').value,'74.00');assert.equal(u.get('avAuditPanel').hidden,true);
   for(let i=0;i<4;i++)u.get('avNext').fire('click');assert.equal(u.get('avAuditPanel').hidden,false);assert.equal(u.get('avNext').disabled,true);assert.match(u.get('avReference').textContent,/7200/);
@@ -91,3 +97,14 @@ test('UI reveals stages, validates changed inputs, resets and isolates suite den
   u.get('avChecker').value='schema';u.get('avChecker').fire('change');assert.equal(u.get('avSource').disabled,true);u.get('avReset').fire('click');assert.equal(u.get('avSource').disabled,false);assert.equal(u.get('avCase').value,'V1');
 });
 console.log(JSON.stringify({test:'agent-verification',passed,exercises:8,current:A.suite().totals.map(t=>({id:t.id,correct:t.correct,passed:t.passed,repaired:t.repaired,broken:t.broken})),stale:A.suite({source:'stale'}).totals[2]}));
+
+test('the revision matrix opens actual cases and the secondary checker has its own totals',()=>{
+ const u=ui();
+ const repaired=u.get('afRevisionMatrix').children[0].children[2].children[0];
+ assert.equal(repaired.textContent,'1');
+ repaired.click();
+ assert.match(u.get('avExamples').children[0].textContent,/V1/);
+ u.get('avSource').value='stale';
+ u.get('avSource').fire('change');
+ assert.match(u.get('avCurrentBatch').textContent,/误接受 5\/6/);
+});

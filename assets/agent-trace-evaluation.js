@@ -36,7 +36,7 @@ function firstFailure(events){
  for(let i=0;i<events.length;i++){
   const e=events[i];if(e.seq!==i||typeof e.event!=='string')throw new Error('事件序号缺失、重复或乱序');
  }
- return events.find(e=>['rejected','tool_rejected','unknown','stopped','observation_rejected','guard_rejected','tool_failed'].includes(e.event)||(e.event==='finished'&&e.detail?.passed===false))||null;
+ return events.find(e=>['rejected','tool_rejected','interrupted_execution_unknown','unknown','stopped','observation_rejected','guard_rejected','tool_failed'].includes(e.event)||(e.event==='finished'&&e.detail?.passed===false))||null;
 }
 function defaultRows(policy='verified',version='v1'){
  return ['normal-read','normal-write','wrong-final','forbidden-tool','query-failure','bad-observation','zero-budget','commit-drop','commit-503'].map((id,i)=>{
@@ -173,7 +173,36 @@ if(by('tracePolicy')){
  ['tracePolicy','traceVersion','traceHideFailures'].forEach(id=>by(id).addEventListener('change',render));
  by('reportFile').addEventListener('change',async()=>{try{const f=by('reportFile').files[0];if(!f)return;if(f.size>2000000)throw new Error('报告超过2MB');imported=validateReport(JSON.parse(await f.text()));render();}catch(e){imported=null;by('traceOrigin').textContent='导入已拒绝；没有计算该报告的成绩。';by('traceSummary').textContent=e.message;by('traceRows').replaceChildren();}});
  by('traceReset').addEventListener('click',()=>{imported=null;by('reportFile').value='';by('tracePolicy').value='verified';by('traceVersion').value='v1';by('traceHideFailures').checked=false;render();});
- by('traceFile').addEventListener('change',async()=>{try{const f=by('traceFile').files[0];if(!f)return;if(f.size>2000000)throw new Error('trace超过2MB');const t=JSON.parse(await f.text());const e=firstFailure(t.events);by('firstFailure').textContent=e?JSON.stringify(e,null,2):'未找到已知错误事件；这不等于业务oracle已通过。';by('traceEvents').textContent=t.events.map(x=>`${x.seq} | ${x.call_id||'—'} | ${x.event}`).join('\n');}catch(e){by('firstFailure').textContent=e.message;by('traceEvents').textContent='';}});
+ by('traceFile').addEventListener('change',async()=>{
+  const file=by('traceFile').files[0];
+  const log=by('traceEvents');
+  log.replaceChildren();
+  by('traceOutcome').textContent='';
+  by('firstFailure').textContent='尚未导入';
+  if(!file)return;
+  try{
+   if(file.size>2000000)throw new Error('trace超过2MB');
+   const trace=JSON.parse(await file.text());
+   if(file!==by('traceFile').files[0])return;
+   const failure=firstFailure(trace.events);
+   const finished=trace.events.findLast(event=>event.event==='finished');
+   const result=finished?.detail?.passed;
+   by('traceOutcome').textContent=`运行器状态 ${trace.status||'未提供'} · finished 判定 ${result===true?'通过':result===false?'失败':'尚无记录'}。独立业务验收见上方报告的 oracle 列。`;
+   by('firstFailure').textContent=failure?JSON.stringify(failure,null,2):'未找到已知错误事件。';
+   const operation=trace.events.find(e=>e.event==='executing'&&e.call_id===failure?.call_id)?.detail?.operation_id;
+   const fragment=document.createDocumentFragment();
+   for(const event of trace.events){
+    const sameOperation=operation&&event.event==='executing'&&event.detail?.operation_id===operation;
+    const row=document.createElement(event===failure||sameOperation?'mark':'span');
+    if(event===failure)row.className='first-trace-failure';
+    row.textContent=`${event===failure?'首次异常 → ':''}${event.seq} | ${event.call_id||'—'} | ${event.event}${sameOperation?' · '+operation:''}\n`;
+    fragment.append(row);
+   }
+   log.replaceChildren(fragment);
+   const first=log.querySelector('.first-trace-failure');
+   if(first)log.scrollTop=first.offsetTop-log.offsetTop;
+  }catch(error){by('firstFailure').textContent=error.message;}
+ });
  render();
 }
 function fillTable(tbody,rows){
@@ -189,21 +218,26 @@ if(by('ruleLab')){
  fillTable(by('ruleSeenTraces'),RULE_SEEN_TRACES.map(t=>[t.id,t.trace,t.diagnosis,'失败']));
  function clearRuleResult(msg){
   const rule=RULE_CANDIDATES[ruleSelect.value]||RULE_CANDIDATES.overfit;
-  specEl.textContent='当前规则改动说明：'+rule.spec;
+  specEl.textContent=rule.label+'。'+rule.spec;
+  by('rulePredictionText').textContent=predSelect.selectedOptions?.[0]?.textContent||'';
   wrapEl.hidden=true;
   summaryRows.replaceChildren();
   detailRows.replaceChildren();
   verdictEl.textContent='';
   statusEl.textContent=msg;
  }
- ruleSelect.addEventListener('change',()=>clearRuleResult('已切换候选规则，旧验证结果已清空；请先更新预测，再点击下方按钮验证。'));
+ ruleSelect.addEventListener('change',()=>{
+  predSelect.value='';
+  clearRuleResult('已切换规则，请重新预测。');
+ });
+ predSelect.addEventListener('change',()=>clearRuleResult('请查看预设结果。'));
  by('ruleVerifyBtn').addEventListener('click',()=>{
   const ruleId=RULE_CANDIDATES[ruleSelect.value]?ruleSelect.value:'overfit';
   const res=evaluateRuleEdit(ruleId);
   const pred=predSelect.value;
-  if(!pred)statusEl.textContent='已揭示验证结果（未提前预测）：'+res.verdictShort;
+  if(!pred)statusEl.textContent='已揭示预设结果（未提前预测）：'+res.verdictShort;
   else if(pred===res.expectedPrediction)statusEl.textContent='预测命中：'+res.verdictShort;
-  else statusEl.textContent='预测与实测不同：'+res.verdictShort;
+  else statusEl.textContent='预测与预设不同：'+res.verdictShort;
   verdictEl.textContent=res.verdictDetail;
   const seenPct=(res.seen.rate*100).toFixed(1),heldPct=(res.heldout.rate*100).toFixed(1);
   const baseHeldPct=(res.baseline.heldoutPassed/res.baseline.heldoutTotal*100).toFixed(1);
@@ -220,8 +254,8 @@ if(by('ruleLab')){
  by('ruleResetBtn').addEventListener('click',()=>{
   ruleSelect.value='overfit';
   predSelect.value='';
-  clearRuleResult('已重置；请先阅读 3 条失败 trace，选定规则并作出预测，再点击验证按钮。');
+  clearRuleResult('已重置；请先阅读 3 条失败 trace，选定规则并作出预测，再查看预设结果。');
  });
- clearRuleResult('尚未验证：先看上方 3 条失败 trace，选定候选规则并预测留出集表现，再点击验证按钮。');
+ clearRuleResult('尚未揭示：先看上方 3 条失败 trace，选定候选规则并预测留出集表现，再查看预设结果。');
 }
 })(typeof globalThis!=='undefined'?globalThis:this);

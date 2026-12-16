@@ -50,6 +50,9 @@
     .c12-detective-ans{margin-top:10px;padding-top:10px;border-top:1px dashed #e2c7a7;color:#4a3928}
     .irs-bad-row td{background:#fff3f0}
     @media(max-width:600px){.irs-svg-box svg{min-width:480px}.c12-opt-body{padding:14px}}
+    #irsStagePills .active{background:#176f60;color:white}
+    #irsStagePills + .irs-controls{border-left:4px solid #3866d9}
+    #irsShares svg,#irsLossPath svg{display:block;width:100%;height:auto;max-width:550px}
   </style>
 </head>
 <body data-chapter="C.12">
@@ -224,7 +227,14 @@
 
         <h3>1. HSTU：把推荐改写成统一序列转导（Meta, ICML 2024）</h3>
         <p><strong>HSTU（Hierarchical Sequential Transduction Unit，层级序列转导单元）</strong>的核心思想是：不要把用户画像、点击历史、点赞动作、发生时间拆成几百个零散特征域，而是全部拉平成一条按时间排序的异构动作序列，用统一序列主干做预测（<a href="https://arxiv.org/abs/2402.17152">arXiv:2402.17152</a>）。</p>
-        <p>HSTU 做了一处非常关键的数学改动——<strong>用逐点门控聚合替代标准 Softmax 注意力</strong>。为什么？因为 Softmax 会把所有历史权重强行归一化成总和等于 1：不管用户最近看了 1 次科普视频还是狂刷了 20 次科普视频，Softmax 归一后的权重总和都是 1，<strong>行为频次与热情强度被抹平了</strong>！改用 SiLU 逐点激活后再乘以输出门控，就能天然累积“多次强互动”的强度，同时让负反馈自然抵消：</p>
+        <p>Softmax 让权重和为 1。假设每条历史打分相同，科普与故事各一次，科普占一半。只重复科普和复制整份历史，结果一样吗？</p>
+        <div class="toolbar">
+          <button class="btn" id="irsCopyOne" type="button">只把科普增至 20 次</button>
+          <button class="btn" id="irsCopyAll" type="button">两类都增至 20 次</button>
+          <button class="btn" id="irsCopyReset" type="button">各一次</button>
+        </div>
+        <div id="irsShares" aria-live="polite"></div>
+        <p>整份历史等倍复制且分数和值保持不变时，归一化平均保留相对构成，却分辨不出绝对次数。HSTU 用逐点权重聚合，归一化前可以累加强度。最终影响还取决于值向量、归一化和门控。下面的排序算例给划走行为手工指定了负权重。</p>
         <div class="formula">
           A(Q, K, V) = φ₂(Q Kᵀ + r<sup>pos,time</sup>) · V ，其中 φ₂(z) = SiLU(z) = z / (1 + e<sup>−z</sup>)<br>
           Y = Norm(A) ⊙ U（U 为线性投影门控，无 Softmax 行归一化）
@@ -244,7 +254,7 @@
 
       <section class="article-section" id="arch-lab">
         <h2>04 · 交互实验：四代精排架构排序对比与算力账本</h2>
-        <p>下方固定了一位典型用户的 <strong>5 条近期历史</strong>（3 次深度科普正反馈 + 1 次编程实战点赞 + 1 次娱乐热搜 2 秒划走负反馈）和 <strong>6 个候选物品（C1–C6）</strong>。你可以点击自动播放动画依次走完四代架构，也可以手动切换架构或拖动历史长度 L、候选数 M 和用户压缩开关，观察排序质量（NDCG@3）与硬件模拟吞吐如何同步变化。</p>
+        <p>下方固定了一位典型用户的 <strong>5 条近期历史</strong>（3 次深度科普正反馈 + 1 次编程实战点赞 + 1 次娱乐热搜 2 秒划走负反馈）和 <strong>6 个候选物品（C1–C6）</strong>。你可以点击自动播放动画依次走完四代架构，也可以手动切换架构或拖动历史长度 L、候选数 M 和用户压缩开关，切换架构时比较固定规则给出的排名和 NDCG@3。只调 L、M 或压缩开关时，观察成本和模拟吞吐的变化。</p>
 
         <div class="lab" id="irsArchLab">
           <div class="lab-head">
@@ -255,6 +265,8 @@
             <span class="badge">确定性离线算例 · 无随机采样</span>
           </div>
 
+          <p><strong style="color:#176f60">绿色 · 改分数和成本</strong>　切换架构会换一套手写打分规则。排序始终用同样的 5 条历史和 6 个候选。<br>
+          <strong style="color:#2c52a8">蓝色 · 只改成本</strong>　L、M 和压缩只进入计算量估算。试把 M 加倍，核对六个分数和吞吐各自怎样变。下方选做 A 可用同一批样本实际学习一个共享参数。</p>
           <div id="irsPlayerMount"></div>
           <div class="anim-stage-strip" id="irsStagePills" role="group" aria-label="选择精排架构阶段"></div>
 
@@ -302,7 +314,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="small">观察重点：① DLRM 因为高热度偏置把娱乐八卦 C2（真实相关度 0）排进 Top-2，NDCG@3 仅 0.5807；② HSTU 通过逐点累加把科普 C1/C5 拉到前二并把 C2 压到垫底（NDCG@3 升至 0.9595），但因缺少人工交叉特征把 C4（rel=3）排在第三；③ MTGR 与 RankMixer 同时融合序列与实时交叉信号，NDCG@3 达到 1.0000，而 RankMixer 借高 MFU 获得最高单卡模拟吞吐。</p>
+            <p class="small">观察重点：① DLRM 因为高热度偏置把娱乐八卦 C2（真实相关度 0）排进 Top-2，NDCG@3 仅 0.5807；② HSTU 通过逐点累加把科普 C1/C5 拉到前二并把 C2 压到垫底（NDCG@3 升至 0.9595），但因缺少人工交叉特征把 C4（rel=3）排在第三；③ MTGR 与 RankMixer 同时融合序列与实时交叉信号，NDCG@3 达到 1.0000，请结合当前每次请求的计算量和 MFU 比较四档模拟吞吐。</p>
           </details>
         </div>
 
@@ -343,12 +355,16 @@
             <div class="irs-grid">
               <div class="irs-stat"><small>中间张量形状校验</small><strong id="irsTraceShape">[6,4,4] → [6,2,8] ✅</strong></div>
               <div class="irs-stat"><small>双用户 Top-1 排序命中</small><strong id="irsTraceTop1">2 / 2 命中</strong></div>
-              <div class="irs-stat"><small>传回输入层梯度范数</small><strong id="irsTraceGradNorm">0.5004</strong></div>
-              <div class="irs-stat"><small>一步 SGD 前后平均 BCE Loss</small><strong id="irsTraceLossStep">0.0783 → 0.0714</strong></div>
+              <div class="irs-stat"><small>六行对 x₀ 的梯度范数</small><strong id="irsTraceGradNorm">0.5004</strong></div>
+              <div class="irs-stat"><small>逐行调整 x₀ 前后平均主损失</small><strong id="irsTraceLossStep">0.0783 → 0.0714</strong></div>
             </div>
 
             <div id="irsTraceSteps" class="c12-trace-steps" aria-live="polite"></div>
             <div id="irsTraceTable"></div>
+            <h4>同一批六行，换成一个共享参数会怎样？</h4>
+            <p>上表固定网络权重，模拟每行单独调整 x₀。现在让六行共用偏置 b，初值 −0.85。每行 x₀ = z₀ + z₁ + b，所以求 b 的梯度时，把六个 x₀ 梯度取平均。残差模式含权重 0.35 的辅助损失，表中只报告主任务二元交叉熵。两路学习率都为 0.25。</p>
+            <button class="btn" id="irsLearnBias" type="button">从初值学习一次共享偏置</button>
+            <p id="irsBiasResult" aria-live="polite"></p>
 
             <div class="c12-detective">
               <p><strong>轴变换侦探 · 先猜一猜：</strong>勾选“隐蔽轴错位故障”后，张量从 <code>[6, 4, 4]</code> 变成 <code>[6, 2, 8]</code> 的每一步形状校验全部合法通过、程序没有任何报错，为什么 U1 和 U2 的 Top-1 排序却集体翻转，把最不匹配的物品排到了第一？</p>
@@ -368,7 +384,7 @@
             <span class="c12-opt-sub">对比数据混合稀释、共享 Embedding 梯度冲突（余弦相似度）与冻结表征取数时差</span>
           </summary>
           <div class="c12-opt-body">
-            <p class="small">当主场景（Domain A，100 条/批）数据稀疏，而相邻辅场景（Domain B，400 条/批，占混合批 80%）流量巨大时，工程师常在“把两域拼进同一个模型联合训练（Cotrain）”与“离线预训练好辅域表征后冻结注入主模型”之间权衡。下面共享同一 2 维物品 Embedding <code>e = [0.20, 0.20]</code> 与独立任务头，精确计算每一步梯度方向与主场景损失变化。</p>
+            <p class="small">当主场景（Domain A，100 条/批）数据稀疏，而相邻辅场景（Domain B，400 条/批，占混合批 80%）流量巨大时，工程师常在“把两域拼进同一个模型联合训练（Cotrain）”与“离线预训练好辅域表征后冻结注入主模型”之间权衡。每个场景各用两个等权样本代表这批数据，100 和 400 用于计算混合权重。用固定特征向量与共享参数 e = [0.20, 0.20] 做点积。冻结注入时再加固定特征项 p·z。浏览器实际计算梯度，以学习率 0.35 更新 e 一次。这里比较同批训练损失，泛化还需留出样本。</p>
 
             <div class="irs-controls">
               <label for="irsCotrainMode">
@@ -404,12 +420,15 @@
             <div class="irs-grid">
               <div class="irs-stat"><small>主场景有效样本占比</small><strong id="irsCotrainShare">100.0%</strong></div>
               <div class="irs-stat"><small>主/辅原始梯度余弦 cos(g_A, g_B)</small><strong id="irsCotrainCosAB">-0.7667</strong></div>
-              <div class="irs-stat"><small>实际更新梯度对齐度 cos(g_upd, g_A)</small><strong id="irsCotrainCosTot">+1.0000</strong></div>
+              <div class="irs-stat"><small>更新梯度与未注入时主域梯度的余弦 cos(g_upd, g_A)</small><strong id="irsCotrainCosTot">+1.0000</strong></div>
               <div class="irs-stat"><small>主场景一步损失变化 ΔL_A</small><strong id="irsCotrainDelta">-0.0557</strong></div>
             </div>
 
             <p class="irs-verdict" id="irsCotrainVerdict" data-state="pass" aria-live="polite"></p>
             <div class="irs-svg-box" id="irsCotrainSvg" aria-live="polite"></div>
+            <h4>一次换输入，一次更新参数</h4>
+            <div id="irsLossPath" aria-live="polite"></div>
+            <p class="small">横轴为同批主任务平均二元交叉熵，从 0 到 0.8，越短越好。差值用未舍入的数计算。试选方案 ④ 与 24 小时，分两次判断损失升降。</p>
             <div id="irsCotrainTable"></div>
 
             <div class="c12-detective">
@@ -419,7 +438,7 @@
                 <p><strong>完全不同，看两个指标即可区分：</strong></p>
                 <p>1. <strong>数据混合稀释（Data-Mix Dilution，方案 ②）</strong>：看<strong>有效样本占比</strong>（跌到 20%）与<strong>更新梯度对齐度</strong>（仍为 <code>+1.0000</code>）。梯度方向完全正确、没有冲突，只是 80% 的 Batch 算力槽位被零损失辅域占满，把主域步长缩小成原来的 1/5，因此 ΔL_A 仍为负但变慢（<code>-0.0115</code> vs <code>-0.0557</code>）。</p>
                 <p>2. <strong>梯度冲突负迁移（Gradient Conflict，方案 ③ 冲突 + 高 λ）</strong>：看<strong>梯度余弦</strong>（<code>cos(g_A, g_B) = -0.7667</code>，实际更新对齐度翻负至 <code>-0.6394</code>）。大流量的辅域反向梯度把共享 Embedding 往主域的反方向拉，主域损失<strong>不降反升</strong>（ΔL_A = <code>+0.0269</code>）。</p>
-                <p>3. <strong>冻结表征注入（方案 ④）</strong>：通过停止反向传播把梯度冲突彻底清零（对齐度回到 <code>+1.0000</code>、主域样本占比 100%），但它把风险转移成了<strong>特征取数时差</strong>——实时对齐（0h）收益最好，而 T+1 离线漂移（24h）会带来推理分布偏移，使主域损失反升。</p>
+                <p>3. <strong>冻结表征注入（方案 ④）</strong>：冻结辅助向量，主任务梯度仍随输入改变。24 小时档换输入，损失从 0.6033 升至 0.7144。固定输入更新 e 后降至 0.6438，这一步降低约 0.0705，最终比原输入初值高约 0.0406。</p>
               </div>
             </div>
           </div>
@@ -455,9 +474,9 @@
           <div class="lab-head">
             <div>
               <h3>实验 2 · CUPED 方差缩减与 SRM 样本比例诊断器</h3>
-              <p>实时计算 CUPED 灵敏度收益与两桶卡方精确 p 值，体验“为什么 SRM 红灯必须一票否决”。</p>
+              <p>实时计算 CUPED 灵敏度收益与两桶卡方近似 p 值，体验“为什么 SRM 红灯必须一票否决”。</p>
             </div>
-            <span class="badge">精确公式复算</span>
+            <span class="badge">本地公式复算</span>
           </div>
 
           <div class="irs-two-col">
@@ -507,7 +526,7 @@
               </div>
               <div class="irs-grid">
                 <div class="irs-stat"><small>卡方统计量 χ² (df=1)</small><strong id="irsSrmChi2">25.600</strong></div>
-                <div class="irs-stat"><small>双侧精确 p 值</small><strong id="irsSrmP">4.20e-7</strong></div>
+                <div class="irs-stat"><small>卡方近似 p 值</small><strong id="irsSrmP">4.20e-7</strong></div>
                 <div class="irs-stat"><small>观测实验组占比</small><strong id="irsSrmObs">49.20%</strong></div>
               </div>
               <p class="irs-verdict" id="irsSrmVerdict" data-state="fail" aria-live="polite"></p>
@@ -593,8 +612,8 @@
       <footer>学习实验室 · C.12 · 工业推荐规模扩展与在线实验护栏 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=7a75a42066c8"></script>
-  <script src="assets/lesson.js?v=2495e4a12492"></script>
-  <script src="assets/industrial-rec-scaling.js"></script>
+  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/lesson.js?v=79bae6222f65"></script>
+  <script src="assets/industrial-rec-scaling.js?v=bc8a683cac39"></script>
 </body>
 </html>

@@ -14,8 +14,8 @@ function renderHand(){const r=handResult,T=r.p.T,u=$('ddHandUnit').value==='bits
  $('ddHandTerms').textContent='H(p_T)='+f(r.soft.h)+' '+u+'；CE(p_T,q_T)='+f(r.soft.ce)+' '+u+'；KL(p_T∥q_T)='+kl(r.soft.kl)+' '+u+'；CE−H−KL='+f(r.soft.residual)+'（浮点残差）。';
  $('ddHandGradient').textContent='T²='+f(T*T)+'；T²KL='+kl(r.softLoss)+' '+u+'；∂(T²KL)/∂z_student = T(q_T−p_T) × 单位因子 = '+vec(r.gradient)+'；x=0的φ=[1,0]，所以这里也是三个bias的单样本梯度，斜率梯度均0。';
  const next=r.q.z.map((z,i)=>z-.15*r.gradient[i]),after=C.point(r.p.z,next,1,{...C.DEFAULT,temperature:T,unit:$('ddHandUnit').value,mode:'soft'});
- $('ddHandUpdate').textContent='只用这一条x=0做η=.15的示范：新logits='+vec(next)+'；新T²KL='+kl(after.softLoss)+' '+u+'。下方训练会对全部选中训练样本的梯度求均值，不是重复这一个bias示范。';
- $('ddHandStatus').textContent='已揭示 '+handStep+'/4；教师固定为curved-v1在x=0的输出，真实标签B。';
+ $('ddHandUpdate').textContent='只用这一条x=0，T='+f(T)+'，做η=.15的示范：新logits='+vec(next)+'；新T²KL='+kl(after.softLoss)+' '+u+'。下方训练会对全部选中训练样本的梯度求均值，不是重复这一个bias示范。';
+ $('ddHandStatus').textContent='已揭示 '+handStep+'/4；T='+f(T)+'；教师固定为curved-v1在x=0的输出，真实标签B。';
 }
 function handRun(all){try{if(!handResult)handResult=C.hand($('ddHandT').value,[0,1,2].map(i=>$('ddHandZ'+i).value),$('ddHandUnit').value);handStep=all?4:Math.min(handStep+1,4);error('ddHandError','');renderHand();}catch(e){invalidateHand();error('ddHandError',e);}}
 ['ddHandT','ddHandZ0','ddHandZ1','ddHandZ2','ddHandUnit'].forEach(id=>['input','change'].forEach(event=>$(id).addEventListener(event,invalidateHand)));
