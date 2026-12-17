@@ -90,6 +90,48 @@ async function quizWiring(page) {
 }
 async function targeted(page, file) {
   const checks = await require('./lineage_browser_checks.cjs')(page, file);
+  if (file === 'recommendation-benchmark.html') {
+    const scores = page.locator('#benchScores tr td:nth-child(2)');
+    assert.deepEqual(await scores.allTextContents(), ['2 / 4', '0 / 4', '20 / 40', '24 / 40']);
+    assert.match(await page.innerText('#secondRank'), /第 2 名/);
+    await page.click('#benchNext');
+    assert.match(await page.innerText('#secondRank'), /第 1 名/);
+    await page.click('#benchPrev');
+    await page.selectOption('#benchReader', '3');
+    assert.match(await page.innerText('#benchCandidates'), /目标书 F/);
+    await page.focus('#benchNegatives');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await scores.last().innerText(), '16 / 40');
+    await page.keyboard.press('End');
+    assert(await page.isDisabled('#benchNext'));
+    await page.selectOption('#benchK', '2');
+    assert.deepEqual(await scores.allTextContents(), ['2 / 4', '4 / 4', '2 / 4', '4 / 4']);
+    assert.equal(await page.innerText('#benchScores tr:last-child td:last-child'), '0.631');
+    await page.click('#benchReset');
+    assert.match(await page.innerText('#benchSummary'), /全库中甲领先.*乙领先/);
+    checks.push('paired draws, change in winner, full-catalog agreement, discount and reset');
+  }
+  if (file === 'jepa.html') {
+    assert.match(await page.innerText('#jepaDistance'), / = 4\.25$/);
+    await page.click('#jepaStep');
+    assert.match(await page.innerText('#jepaDistance'), / = 4\.0625$/);
+    await page.selectOption('#jepaMode', 'position');
+    await page.selectOption('#jepaAction', '-1');
+    await page.click('#jepaStep');
+    assert.equal(await page.innerText('#jepaPrediction'), '[1.25, 0]');
+    await page.selectOption('#jepaMode', 'constant');
+    assert.equal(await page.innerText('#jepaStates'), '1 / 8');
+    assert.match(await page.innerText('#jepaDistance'), / = 0$/);
+    assert(await page.isDisabled('#jepaStep'));
+    await page.selectOption('#jepaMode', 'texture');
+    await page.selectOption('#jepaTexture', '1');
+    assert.equal(await page.innerText('#jepaStates'), '2 / 8');
+    assert.equal(await page.innerText('#jepaLocation'), '位置已丢失');
+    await page.click('#jepaReset');
+    assert.equal(await page.innerText('#jepaStates'), '8 / 8');
+    assert(await page.isEnabled('#jepaStep'));
+    checks.push('position update, reverse action, constant and texture-only encoders, reset');
+  }
   if (file === 'moe-paper.html') {
     assert.equal(await page.locator('#mpRouteTable tr').count(), 3);
     assert.match(await page.locator('#mpRouteSummary').innerText(), /y = 2；L = y²\/2 = 2/);

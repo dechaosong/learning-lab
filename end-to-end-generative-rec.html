@@ -27,7 +27,12 @@
     .e2e-stack-step{background:#fff;border:1px solid var(--line);border-top:3px solid var(--blue);border-radius:8px;padding:16px;font-size:14px}
     .e2e-stack-step h4{margin:0 0 8px;font-size:15px}
     .e2e-stack-step p:last-child{margin:0}
-    @media(max-width:600px){.e2e-svg-box svg{min-width:480px}}
+    #online-evidence th a{display:block;font-weight:400}
+    #online-evidence tr > :nth-child(n+3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    @media(max-width:600px){
+      .e2e-svg-box svg{min-width:480px}
+      #online-evidence th,#online-evidence td{padding:8px 5px}
+    }
   </style>
 </head>
 <body data-chapter="F.11">
@@ -46,7 +51,7 @@
         <p class="lede">一条精排分很高的视频，为什么连展示机会都没有？先用十条视频追踪候选在哪里消失，再看 OneRec 如何逐码生成物品，OneRec-V2 如何读取历史、利用观看反馈更新概率。</p>
         <ul class="objectives">
           <li>说清不同阶段的目标为何可能冲突，并算出早期漏掉正例后的召回率上限。</li>
-          <li>理解 OneRec 如何用语义 ID + Encoder-Decoder 会话级生成 + 迭代偏好对齐（IPA）把检索、排序和重排合而为一。</li>
+          <li>追踪 OneRec 如何生成列表，核对线上收益来自哪个版本、哪段流量和哪种对照。</li>
           <li>区分编码占比和总计算降幅，手算 OneRec-V2 的时长分位与 GBPO 梯度。</li>
           <li>对照 MiniOneRec 开源全栈，把 RQ-VAE、Qwen SFT、前缀树约束解码和 RL 串成一条初学者可亲手复现的路线。</li>
         </ul>
@@ -120,17 +125,17 @@
             <text x="656" y="194" text-anchor="middle" font-size="12" fill="#176f60">V03、V07、V09 有机会入选</text>
             <text x="656" y="214" text-anchor="middle" font-size="11" fill="#176f60">实际命中取决于模型和搜索</text>
           </svg>
-          <figcaption><strong>图 1：</strong>多阶段漏斗一旦在召回或粗排丢掉高价值物品，后面再精密的精排也无法补救。端到端生成式推荐用统一模型直接在全目录语义 ID 空间里生成最终列表。</figcaption>
+          <figcaption><strong>图 1：</strong>多阶段漏斗一旦在召回或粗排丢掉高价值物品，后面再精密的精排也无法补救。OneRec 尝试逐码提出整份列表，搜索时仍可能提前丢掉高分物品。</figcaption>
         </figure>
       </section>
 
       <section class="article-section" id="onerec-v1">
-        <h2>02 · OneRec：用单个生成模型替代整条漏斗（Kuaishou, 2025）</h2>
-        <p>2025 年初，快手团队发布的 <strong>OneRec</strong>（<a href="https://arxiv.org/abs/2502.18965">arXiv:2502.18965</a>）展示了端到端生成式推荐在十亿级短视频生产系统里的完整落地框架。它把前面在 <a href="semantic-id-quantization.html">F.06</a>–<a href="recommendation-training.html">F.08</a> 学到的组件组合成三步闭环：</p>
+        <h2>02 · OneRec 怎样生成一整份列表？</h2>
+        <p>2025 年初，Deng 等人把检索和排序合成一个生成任务。模型可以一次提出多份有顺序的列表。上线时还要决定采用哪份列表、让哪些请求使用它。先用 <a href="semantic-id-quantization.html">F.06</a> 到 <a href="recommendation-training.html">F.08</a> 的知识读懂最初的训练方案。<a href="https://arxiv.org/html/2502.18965v1#S3">OneRec 首篇论文 §3</a></p>
         <ol>
-          <li><strong>语义 ID 离散化（Semantic IDs）</strong>：把短视频的多模态内容特征与协同行为表征通过均衡量化（Balanced K-means / RQ）编成多层离散编码（如 <code>c0-s1-t0</code>），既压缩词表、又让相似内容共享前缀。</li>
-          <li><strong>Encoder-Decoder 会话级列表生成（Session-wise Generation）</strong>：Encoder 负责读取用户的静态画像、短期行为和超长历史；Decoder 逐码自回归生成<strong>整个会话（Session）的一组推荐物品</strong>。后面的物品以已经生成的物品为条件，是否更多样仍需评价。</li>
-          <li><strong>IPA（Iterative Preference Alignment，迭代偏好对齐）</strong>：只做下一物品模仿学习（SFT）容易复刻旧系统的曝光偏差。OneRec 引入奖励模型（Reward Model）评估生成列表的点击、完播和生态指标，持续构造“好列表 vs 差列表”偏好对做类 DPO 的迭代对齐训练，让生成概率主动向高体验列表倾斜。</li>
+          <li><strong>语义 ID。</strong>把视频表示量化成多层编码，例如 <code>c0-s1-t0</code>。相似视频可能共享前缀，每一步只需在当前层的词表里选择。</li>
+          <li><strong>会话级生成。</strong>编码器读取用户历史，解码器逐码生成视频序列。第二条视频以第一条为条件。把两条对调，整份列表的概率也可能改变。</li>
+          <li><strong>迭代偏好对齐（IPA）。</strong>用束搜索为同一段历史提出多份列表，让奖励模型（RM）根据观看、互动等目标估计偏好。取最高分和最低分的列表组成偏好对，在部分样本上把直接偏好优化（DPO）损失加到下一码预测损失中。这里两份列表的优劣来自模型估计。</li>
         </ol>
       </section>
 
@@ -186,7 +191,7 @@
 
 <h3>1. 先问百分比除以什么</h3>
 <p>教学账本假定每个位置都过 12 层、每层等成本。历史 960 个位置、生成 64 个位置，编码占旧结构的 960/(960+64)=93.75%。把历史缩到 128，比例降到 66.7%。轻量映射每个历史位置按 0.08 层计，这是本页假设。</p>
-<p>论文图 4 的 <strong>97.66%</strong> 是旧结构在长度 512 的例子中处理用户上下文的浮点运算占比，含交叉注意力中的上下文投影。论文约 <strong>94%</strong> 指换架构后总计算量的降幅。表 2 的 1B 组里，以编解码参数比 1∶1 作基准，1−18.89/296.36≈93.63%，换成 1∶2 则为 1−18.89/204.21≈90.75%。<a href="https://arxiv.org/html/2508.20900v1#S2">第 2 节、表 2</a></p>
+<p>论文图 4 的 <strong>97.66%</strong> 是旧结构在长度 512 的例子中处理用户上下文的浮点运算占比，含交叉注意力中的上下文投影。论文约 <strong>94%</strong> 指换架构后总计算量的降幅。表 2 的 1B 组里，以编解码参数比 1∶1 作基准，1−18.89/296.36≈93.63%，换成 1∶2 则为 1−18.89/204.21≈90.75%。<a href="https://arxiv.org/html/2508.20900v4#S2">第 2 节、表 2</a></p>
 <div class="table-scroll" tabindex="0" role="region" aria-label="可横向滚动的历史读取图"><svg viewBox="0 0 780 190" style="min-width:680px" role="img" aria-label="相邻两块各自用交叉注意力读取同组历史键值，目标损失沿两条路径反传">
 <title>历史键值按组共享</title><desc>上下文处理器生成一组键值，块一和块二都读取。块一输出是块二输入。</desc>
 <defs><marker id="kvTip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#286480"/></marker></defs>
@@ -200,9 +205,9 @@
 <path d="M600 136V156" stroke="#286480" stroke-width="2" marker-end="url(#kvTip)"/></svg></div>
 <p>窄屏可横滑。每个块的交叉注意力都读取历史，连续多个块可共用一组键和值（K、V），省去各块重复投影。目标码位计算损失，梯度也沿读取路径传回上下文处理器。</p>
 <h3>2. 从观看记录到优势 A</h3>
-<p>按视频自身时长分桶，在同一用户、同一桶内比较播放秒数。历史 5、10、20、40 秒，本次 20 秒，小于或等于它的有 3 条，分位得分为 3/4。空桶时这个分数无定义。批内按得分选高分组，超过上四分位筛选阈值且无明确负反馈才给 +1，等于阈值给 0。明确点踩优先给 −1，其余为 0。<a href="https://arxiv.org/html/2508.20900v1#S3.SS1.SSS1">第 3.1.1 节</a></p>
+<p>按视频自身时长分桶，在同一用户、同一桶内比较播放秒数。历史 5、10、20、40 秒，本次 20 秒，小于或等于它的有 3 条，分位得分为 3/4。空桶时这个分数无定义。批内按得分选高分组，超过上四分位筛选阈值且无明确负反馈才给 +1，等于阈值给 0。明确点踩优先给 −1，其余为 0。<a href="https://arxiv.org/html/2508.20900v4#S3.SS1.SSS1">第 3.1.1 节</a></p>
 <h3>3. 前向得分相同，梯度也相同吗？</h3>
-<p>看同一个用户和同一条完整输出。旧策略给它概率 q，新策略给 p，优势 A 表示要鼓励还是抑制。下面最大化单项得分，去掉论文损失前的负号和样本平均。摘要称 Adaptive Ratio Clipping，正文给出的算法是 GBPO（梯度有界策略优化）。<a href="https://arxiv.org/html/2508.20900v1#S3.SS1.SSS2">公式 11–12、图 9</a></p>
+<p>看同一个用户和同一条完整输出。旧策略给它概率 q，新策略给 p，优势 A 表示要鼓励还是抑制。下面最大化单项得分，去掉论文损失前的负号和样本平均。摘要称 Adaptive Ratio Clipping，正文给出的算法是 GBPO（梯度有界策略优化）。<a href="https://arxiv.org/html/2508.20900v4#S3.SS1.SSS2">公式 11–12、图 9</a></p>
 <div class="formula">PPO 对照　r = p/q，取 min(rA, clip(r, 0.87, 1.15)A)<br>GBPO　得分 = Ap/d<br>A ≥ 0 时 d = max(q, sg(p))<br>A &lt; 0 时 d = max(q, 1 − sg(p))</div>
 <p>sg 在前向保留数值，反向把它看作常数。取 p=0.29、q=0.20、A=1，r=1.45。PPO 取 1.15，继续增大 p 得分也不动，导数为 0。GBPO 的 d=0.29，得分为 1。反向固定 d，导数为 1/0.29≈3.45。若重新计算分母再做差分就丢掉了停止梯度的约定。对模型参数求导还要乘上 p 对参数的导数，最小化损失时再取负号。</p>
 <div class="lab"><h3>改变概率，核对局部导数</h3>
@@ -219,8 +224,48 @@
 
       </section>
 
+      <section class="article-section" id="online-evidence">
+        <h2>04 · OneRec 的对照组到底有没有降级？</h2>
+        <p>设想傍晚用户连续刷新。旧系统第一次算出一批视频，展示一部分，剩下的存起来。高峰时，下一次刷新可能直接取存货。换成 OneRec 重新计算，最新的滑动反馈就有机会影响结果。即使模型能力相同，<strong>结果更新得更及时</strong>也可能带来收益。</p>
+        <p>快手团队在技术报告附录 B 说明，<strong>旧系统在高峰时本来就会走缓存</strong>。V1 主实验用 OneRec 接手其中部分请求，另设一组让旧系统每次都实时计算。表中是作者报告的 App 停留时长变化。RM 指奖励模型，负责从生成结果里再做筛选。</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="OneRec 各实验的处理、对照与 App 停留时长变化">
+          <table>
+            <thead><tr><th scope="col">方案与原表</th><th scope="col">对照组</th><th scope="col">快手</th><th scope="col">极速版</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">V1 纯生成<a href="https://arxiv.org/html/2506.13695v4#S4.T12">表 12</a></th><td>旧系统含缓存</td><td>+0.01%</td><td>+0.06%</td></tr>
+              <tr><th scope="row">V1 加 RM 筛选<a href="https://arxiv.org/html/2506.13695v4#S4.T12">表 12</a></th><td>旧系统含缓存</td><td>+0.54%</td><td>+1.24%</td></tr>
+              <tr><th scope="row">V1 附录实验<a href="https://arxiv.org/html/2506.13695v4#A2.T13">附录 B 表 13</a></th><td>旧系统全实时</td><td>+0.20%</td><td>+0.55%</td></tr>
+              <tr><th scope="row">V2 主实验<a href="https://arxiv.org/html/2508.20900v4#S3.T8">表 8</a></th><td>OneRec-V1</td><td>+0.467%</td><td>+0.741%</td></tr>
+              <tr><th scope="row">V2 组内全量<a href="https://arxiv.org/html/2508.20900v4#A4.T9">附录 D 表 9</a></th><td>OneRec-V1</td><td>+0.405%</td><td>+0.958%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted">表 13 将实验方案统称为 OneRec。它相对原系统的两项停留时长增幅与表 12 的 RM 筛选列一致，表 13 没有单列纯生成对全实时旧系统的结果。</p>
+        <h3>逐行读，先找出改了什么</h3>
+        <ol>
+          <li><strong>是否额外筛选？</strong>表 12 两组都做了偏好对齐。纯生成的两项停留时长增幅均低于作者举出的 0.1% 显著提升参考值。快手的点赞、关注、评论分别下降 2.00%、2.88%、1.56%，极速版分别下降 2.64%、2.75%、2.23%。加入 RM 筛选后这六项都转正，作者报告停留时长显著提升。<a href="https://arxiv.org/html/2506.13695v4#S4.T12">技术报告表 12</a></li>
+          <li><strong>为何还常见 +1.68%？</strong>首篇论文用 1% 主页流量测试 1B + IPA，报告的是<strong>总观看时长</strong>。那张表没有拆出缓存口径，和本节的 App 停留时长也属于不同指标。<a href="https://arxiv.org/html/2502.18965v1#S5.SS5">首篇论文 §5.5 表 2</a></li>
+          <li><strong>哪些请求换了方案？</strong>V1 主实验观察一周，实验组占 5% 流量，组内降级请求中有 25% 改走 OneRec。表 13 额外的 1% 组让旧系统全部实时计算。正文另述实验后部署到约 25% 的总请求量。两个 25% 的分母和时点都不同。<a href="https://arxiv.org/html/2506.13695v4#S4.SS5">技术报告 §4.5</a> · <a href="https://arxiv.org/html/2506.13695v4#A2">附录 B</a></li>
+          <li><strong>谁关了缓存？</strong>V2 主实验也观察一周，用 5% 流量，组内降级请求的 25% 走 V2。表 9 另取 1% 流量，组内全部请求走 V2，表头的对手仍是 V1。此时两端冷启动视频播放量分别下降 44.704% 和 36.730%。只报停留时长会漏掉新内容的代价。<a href="https://arxiv.org/html/2508.20900v4#A4">V2 附录 D</a></li>
+        </ol>
+        <details>
+          <summary>试算一下，换对照后少了多少？能把差额都归给缓存吗？</summary>
+          <p>快手两项报告增幅相差 0.54 − 0.20 = 0.34 个百分点，极速版相差 1.24 − 0.55 = 0.69 个百分点。两个增幅的参照值不同。5% 的实验组只替换部分请求，1% 的旧系统对照组全部实时计算。要估算时效本身的贡献，需直接比较同一旧系统开关缓存的两组原始均值和误差范围。</p>
+          <p>表 13 中，极速版点赞相对原系统为 +1.49%，相对关闭缓存组为 −1.71%。收藏也从 +1.91% 变为 −1.03%。换对照甚至能改变指标方向。</p>
+        </details>
+        <h3>公开讨论提出了哪些可验证的问题？</h3>
+        <ul>
+          <li>快手负责人周国睿在 AICon 演讲中回应了降级流量的公平性质疑，称全量请求对比也有收益，描述了原系统、原系统全实时和 OneRec 三组。演讲与论文都来自项目方。<a href="https://www.infoq.cn/article/4O7KcKogofXH1LCm6EiR">InfoQ 演讲实录</a></li>
+          <li>Huiyu Chen 认为首篇论文的线上实验支持 OneRec 在快手主场景的效果，同时指出，训练时的偏好来自奖励模型打分，高观看和高互动的列表也更容易入选。要检验这些选择的影响，可以单独看低活跃用户和新视频。<a href="https://chenhuiyu.github.io/blog/generative-recommendation-17-onerec-zh/">Huiyu Chen 的论文解读</a></li>
+          <li>外部评论者 Evan Neural 提出，在相同推荐质量和吞吐下，逐项核算解码、过滤、候选补位和尾延迟。把这个问题放回表 13，可以再问两组每千次成功响应各花多少钱。<a href="https://www.ic.work/article/kuaishou-onerec-single-model-recommendation-cost">ic.work 评论</a></li>
+          <li>Shopify Engineering 在 X 发布的 ICML 2026 研讨会预告列出 OneRec 团队，议题包括单模型能否替代多阶段系统、怎样平衡多个目标。用表 9 讨论第二个问题时，可以同时看停留时长和新视频播放量。<a href="https://x.com/ShopifyEng/status/2072664960744730976">X 活动预告</a></li>
+          <li>Eric Seufert 在 X 比较 Netflix GenRec 和快手的另一项工作 OneRec-Think。前者用语言模型形成用户表示，再给目录里的物品打分，后者会生成代表物品的码。读到“生成式推荐”时，可以先追问最后一步如何选出视频。<a href="https://x.com/eric_seufert/status/2086556125797700061">X 架构评论</a> · <a href="https://aclanthology.org/2026.acl-long.123/">OneRec-Think 论文</a></li>
+        </ul>
+        <p class="note">截至 2026 年 12 月 17 日，能核实的材料支持“部分流量原先走缓存”。作者在全实时对照下也报告了正向的停留时长变化。公开检索到的 X 帖文讨论的是系统取舍，样本不足以判断降级质疑有多普遍。要验证同等资源下全量替换的净收益，还缺独立可复核的分组日志、实际路由比例、成本和置信区间。<a href="recommendation-benchmark.html#denominator">C.16 练习核对评测分母</a></p>
+      </section>
+
       <section class="article-section" id="minionerec">
-        <h2>04 · MiniOneRec：普通团队与初学者如何亲手复现全栈？（2025）</h2>
+        <h2>05 · MiniOneRec：普通团队与初学者如何亲手复现全栈？（2025）</h2>
         <p>工业论文动辄使用亿级闭源日志与大规模 GPU 集群，初学者往往“看得懂却跑不了”。2025 年底由中科大等团队开源的 <strong>MiniOneRec</strong>（<a href="https://arxiv.org/abs/2510.24431">arXiv:2510.24431</a>）把端到端生成式推荐完整拆成四步开源流水线，恰好与本课程 F 篇的各个实验一一对应：</p>
         <div class="e2e-stack">
           <div class="e2e-stack-step">
@@ -244,7 +289,7 @@
       </section>
 
       <section class="article-section" id="interactive-lab">
-        <h2>05 · 交互实验：漏斗与全目录打分</h2>
+        <h2>06 · 交互实验：漏斗与全目录打分</h2>
 <p>十条视频有四条标注相关度 ≥ 2（V03、V04、V07、V09）。前两幕按预设召回、粗排和精排分筛选，第三幕把十项直接按另一列预设分排序，第四幕再加 λ × 固定时长分。只有 λ 能改变第四幕的排名。上下文长度只改成本图，裁剪强度只改独立 PPO 算例。四幕均未执行模型训练或生成。</p>
 <div class="lab"><h3>先沿 V09 的编码走四步</h3><p>沿用 F.07 的前缀条件概率乘法。另取一个十叶等概率分布，每步条件概率等于该分支叶数除以当前叶数。先猜 c0 下有几条，再点到 EOS。这里指定要核对的路径，概率不参与下方排序。</p>
 <button class="btn" type="button" id="codeStep">读下一个码</button> <button class="btn" type="button" id="codeReset">回到根节点</button><ol id="codeTrace" aria-live="polite"></ol></div>
@@ -303,7 +348,7 @@
       </section>
 
       <section class="article-section" id="exercises">
-        <h2>06 · 练习 · 验算漏斗天花板、Encoder 占比与比率裁剪</h2>
+        <h2>07 · 练习 · 验算漏斗天花板、Encoder 占比与比率裁剪</h2>
 
         <form class="quiz numeric-exercise" id="e2e-q1" data-answer="93.75" data-tolerance="0.1" data-explanation="960 / (960 + 64) = 960 / 1024 = 93.75%。长上下文让重型 Encoder 占去绝大部分算力，这正是 OneRec-V2 转向 Lazy Decoder-Only 的核心动因。">
           <h3>1 · 重型 Encoder 的算力占比</h3>
@@ -366,11 +411,12 @@
       </section>
 
       <section class="article-section" id="sources">
-        <h2>07 · 参考来源与方法边界</h2>
+        <h2>08 · 参考来源与方法边界</h2>
         <p>以下为核心一手论文。本页 10 物品目录、漏斗截断演示、算力单位模型与裁剪算例均为面向初学者的原创可复算模拟，未复制任何闭源线上日志或业务实验数据。</p>
         <ol class="source-list">
           <li><strong>OneRec（Kuaishou, 2025）</strong>：Deng et al., <em>OneRec: Unifying Retrieve and Rank with Generative Recommender and Iterative Preference Alignment</em> — <a href="https://arxiv.org/abs/2502.18965" target="_blank" rel="noopener">arXiv:2502.18965</a>（端到端会话级语义 ID 生成与迭代偏好对齐 IPA）。</li>
-          <li><strong>OneRec-V2（Kuaishou, 2025）</strong>：Zhou et al., <em>OneRec-V2 Technical Report</em> — <a href="https://arxiv.org/abs/2508.20900" target="_blank" rel="noopener">arXiv:2508.20900</a>（Lazy Decoder-Only 架构、论文设置下 ~94% 计算削减与 8B 扩展、Duration-Aware Reward Shaping 与 Adaptive Ratio Clipping）。</li>
+          <li>OneRec Team，<a href="https://arxiv.org/abs/2506.13695v4" target="_blank" rel="noopener">OneRec Technical Report</a>，§4.5 与附录 B 说明奖励模型筛选、缓存和实时对照。</li>
+          <li>OneRec Team，<a href="https://arxiv.org/abs/2508.20900v4" target="_blank" rel="noopener">OneRec-V2 Technical Report</a>，分开看结构实验、用户反馈训练与附录 D 的生态指标。</li>
           <li><strong>MiniOneRec（USTC et al., 2025）</strong>：<em>MiniOneRec: An Open-Source Framework for Scaling Generative Recommendation</em> — <a href="https://arxiv.org/abs/2510.24431" target="_blank" rel="noopener">arXiv:2510.24431</a>（开源端到端复现栈：RQ-VAE SID → Qwen SFT → 前缀树约束解码 + RL）。</li>
           <li><strong>本课程关联章节</strong>：<a href="semantic-behavior.html">F.03 语义与行为</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 量化</a>、<a href="valid-item-generation.html">F.07 前缀树有效物品生成</a>、<a href="recommendation-training.html">F.08 推荐的 SFT 与偏好训练</a>。</li>
         </ol>
@@ -380,7 +426,7 @@
       <footer>学习实验室 · F.11 · 从多阶段漏斗到端到端生成式推荐 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
   <script src="assets/lesson.js?v=79bae6222f65"></script>
   <script src="assets/end-to-end-generative-rec.js"></script>
 </body>

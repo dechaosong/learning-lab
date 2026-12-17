@@ -66,18 +66,18 @@
       </div>
 
       <header class="lesson-hero">
-        <p class="eyebrow">C.12 · 从“堆稀疏查表”走向“吃满 GPU 算力的可扩展精排”</p>
+        <p class="eyebrow">C.12 · 推荐模型的 Scaling Up</p>
         <h1>工业推荐模型如何扩大规模：<br>HSTU、MTGR、RankMixer 与多任务长序列</h1>
-        <p class="lede">大语言模型靠“加大参数量与算力”一路飙升，为什么传统工业推荐模型一加卡就遇到瓶颈？本章先用餐厅点菜讲清四级漏斗与 GPU 利用率低下的根因，再逐层拆解多任务学习、超长序列检索，以及 2024–2025 年 HSTU、MTGR、RankMixer 三代扩展范式，最后亲手演练上线前必过的 CUPED 与 SRM 统计护栏。</p>
+        <p class="lede">把模型加宽一倍，为什么计算量可能变成四倍？先沿一次推荐找到精排的工作量，再追踪 HSTU、MTGR 和 RankMixer 分别把计算花在了哪里。最后，检验线上实验能否支持扩大规模的决定。</p>
         <ul class="objectives">
-          <li>理解工业四级漏斗的分工，以及传统 DLRM 为什么长期卡在低 GPU MFU（约 4.5%）的显存带宽墙上。</li>
+          <li>沿着召回、粗排、精排和重排追踪候选，算清精排模型扩大后，每次请求要读取多少参数、做多少次乘加。</li>
           <li>区分多任务学习（MMoE / PLE）缓解跷跷板效应的机制，以及超长序列两阶段检索（SIM / TWIN）如何把万级历史缩到精排预算内。</li>
           <li>对比 HSTU（逐点门控序列转导）、MTGR（保留人工交叉特征 + 分组归一化 + 用户级压缩）与 RankMixer（硬件对齐多头 Token 混合 + 稀疏 MoE）的核心取舍。</li>
           <li>掌握在线 A/B 实验的两道日常统计护栏：用 CUPED 缩减指标方差，用 SRM 卡方检验拦截分流异常。</li>
         </ul>
         <div class="lesson-meta">
           <span>建议 60–80 分钟</span>
-          <span>四代架构交互对比 · CUPED &amp; SRM 诊断台</span>
+          <span>四种架构交互对比 · CUPED &amp; SRM 诊断台</span>
           <span>6 道自动检验题 · 100% 离线可复算</span>
         </div>
         <p class="small muted">先修建议：<a href="two-tower-retrieval.html">C.07 双塔召回</a>、<a href="ranking-feature-interactions.html">C.08 精排特征交叉</a>、<a href="sequence-recommendation.html">C.09 序列推荐</a>、<a href="multi-objective-reranking.html">C.10 多目标与重排</a>、<a href="statistical-evidence.html">M.12 统计检验基础</a>。</p>
@@ -92,8 +92,8 @@
           <li><strong>精排（Ranking）</strong>：核心战场。利用完整用户画像、实时上下文、长行为序列和精细特征交叉，预测点击率（CTR）、完播时长、点赞转化率等多项指标。</li>
           <li><strong>重排（Reranking）</strong>：面向最终展示列表做打散去重、多样性控制与业务规则调整（衔接 <a href="multi-objective-reranking.html">C.10</a>）。</li>
         </ul>
-        <p>过去十年，工业精排的主力是 <strong>DLRM（Deep Learning Recommendation Model，深度推荐模型）</strong>。但当大模型进入“千亿参数、算力越多效果越好”的 Scaling Law 时代时，DLRM 却显得很吃力。根本原因不在算法不够多，而在于<strong>硬件计算模式错配</strong>：</p>
-        <p>在传统 DLRM 里，超过 90% 的参数并不是做矩阵乘法的神经网络权重，而是庞大的<strong>稀疏 ID Embedding 表（嵌入查表）</strong>——为每个用户 ID、视频 ID、作者 ID 存一行向量。推理或训练时，GPU 绝大部分时间都在等显存或网络随机搬运零散向量；真正交给 Tensor Core 做密集矩阵乘法（GEMM）的多层感知机（MLP）又薄又碎。衡量 GPU 是否真正干满活的指标叫 <strong>MFU（Model FLOPs Utilization，模型算力利用率）</strong>——实际有效算力占硬件理论峰值算力的比例。在 RankMixer 论文披露的工业基线中，传统复杂 DLRM 的 MFU 往往只有约 <strong>4.5%</strong>，就像雇了顶配赛车队却 95% 的时间堵在取食材的小巷里。</p>
+        <p>深度推荐模型（DLRM）可以给每个用户、视频、作者 ID 分配一行嵌入向量。表里有一亿行时，一次查询仍可能只读几十行。增加表的行数主要占用存储，扩大后续网络的矩阵则会改变每次请求的计算量。</p>
+        <p>模型算力利用率（MFU）用每秒完成的模型浮点运算量除以硬件理论峰值。稀疏查表、跨设备通信和大量很小的算子都可能让它降低。RankMixer 论文报告其对照系统的 MFU 约为 4.5%。要找出具体耗时，还要测量各个算子和数据传输。</p>
 
         <figure class="irs-svg-box">
           <svg viewBox="0 0 780 250" role="img" aria-label="工业推荐四级漏斗与传统 DLRM 低 MFU 瓶颈示意图">
@@ -141,7 +141,7 @@
             <text x="524" y="180" font-size="12" font-weight="600" fill="#ffffff">~45%（密集大矩阵乘）</text>
             <text x="514" y="212" font-size="11" fill="#65788c">注：图示比例引用 RankMixer 论文工业基准报告值。</text>
           </svg>
-          <figcaption><strong>图 1：</strong>精排必须在数十毫秒内对数百候选给出高精度多目标打分。传统 DLRM 瓶颈在于稀疏查表与碎片算子拉低 MFU，而非 GPU 本身算力不足。</figcaption>
+          <figcaption><strong>图 1</strong>　候选数随处理阶段减少，每个候选能分到的计算预算随之变化。右侧的利用率取自 RankMixer 论文的对照实验。</figcaption>
         </figure>
       </section>
 
@@ -166,13 +166,13 @@
       </section>
 
       <section class="article-section" id="scaling-paradigms">
-        <h2>03 · 三代工业扩展范式：HSTU、MTGR 与 RankMixer</h2>
-        <p>怎样把精排主干做成既能吸收更多数据与算力、又能在真实 GPU 集群跑得快的统一架构？2024–2025 年工业界出现了三条极具代表性的演进路线：</p>
+        <h2>03 · 三种扩大模型规模的思路：HSTU、MTGR 与 RankMixer</h2>
+        <p>三项工作各自选择了计算对象。看 HSTU 时追踪行为序列，看 MTGR 时找出可以复用的历史，看 RankMixer 时数一数每组特征用了多少参数。</p>
 
         <figure class="irs-svg-box">
-          <svg viewBox="0 0 780 300" role="img" aria-label="DLRM、HSTU、MTGR、RankMixer 四代工业精排架构核心差异对比">
+          <svg viewBox="0 0 780 300" role="img" aria-label="DLRM、HSTU、MTGR、RankMixer 四种工业精排架构核心差异对比">
             <rect x="0" y="0" width="780" height="300" rx="8" fill="#f8faff"/>
-            <text x="20" y="28" font-size="14" font-weight="700" fill="#23364b">四代工业精排主干对比：计算结构、特征形态与硬件友好度</text>
+            <text x="20" y="28" font-size="14" font-weight="700" fill="#23364b">四种工业精排主干对比：计算结构、特征形态与硬件友好度</text>
 
             <rect x="16" y="48" width="176" height="232" rx="8" fill="#ffffff" stroke="#d5e0ee"/>
             <rect x="16" y="48" width="176" height="34" rx="8" fill="#edf2f8"/>
@@ -222,7 +222,7 @@
             <text x="598" y="242" font-size="11" fill="#65788c">以高算术强度密集矩阵乘</text>
             <text x="598" y="260" font-size="11" fill="#65788c">把 GPU 算力真正吃满</text>
           </svg>
-          <figcaption><strong>图 2：</strong>从“保留序列行为强度”（HSTU），到“接回人工高价值交叉特征与用户压缩”（MTGR），再到“为 GPU 硬件对齐重写混合与 MoE 主干”（RankMixer）。</figcaption>
+          <figcaption><strong>图 2</strong>　HSTU 处理序列中的行为强度，MTGR 融合交叉特征并复用用户历史，RankMixer 用多头混合与逐 Token 前馈网络处理特征。</figcaption>
         </figure>
 
         <h3>1. HSTU：把推荐改写成统一序列转导（Meta, ICML 2024）</h3>
@@ -246,21 +246,46 @@
         <p>MTGR 提出了两项关键工程设计：① 把高价值人工交叉特征也保留为专用 Token 送入 HSTU 主干，并用 <strong>Group-Layer Normalization（GLN，分组层归一化）</strong>按特征域分组各自归一化，避免不同语义域数值尺度悬殊造成训练不稳；② 引入<strong>用户级压缩（User-level Compression）</strong>——一次请求要给 64 个候选打分，用户历史序列对这 64 个候选完全相同，所以把用户历史前缀只算 1 遍、各候选共享，避免算力乘以候选数 M 爆炸。</p>
 
         <h3>3. RankMixer：为 GPU 算力利用率而生的 Token Mixing 与稀疏 MoE（ByteDance, 2025）</h3>
-        <p><strong>RankMixer</strong>从硬件视角提出了一个尖锐观察：在精排场景里，异构特征压缩后的语义 Token 数量并不算长，真正拖慢 GPU 的是碎片化算子和访存占比高的注意力机制（<a href="https://arxiv.org/abs/2507.15551">arXiv:2507.15551</a>）。</p>
-        <p>因此 RankMixer 彻底拿掉了二次复杂度的自注意力，改用硬件高度友好的两步交替：① <strong>Multi-Head Token Mixing（多头 Token 混合）</strong>：将 T 个语义 Token 切分多头后做无参数的转置重排拼接，让不同特征组直接进行跨 Token 信息交互；② <strong>Per-Token FFN 与 Sparse-MoE（逐 Token 独立前馈与稀疏混合专家）</strong>：不同语义 Token 各自拥有独立前馈权重并可按需扩展稀疏专家。论文在其工业精排基准上报告，这一设计将 GPU MFU 从传统 DLRM 的 <strong>~4.5% 提升至 ~45%</strong>，使得模型参数与有效算力得以成倍扩展而不突破延迟上限。</p>
+        <p><strong>RankMixer</strong>把多种手写特征交叉模块换成两步重复的计算。先把每组特征向量切成多段，换顺序再拼接，让每个位置都读到其他组的信息。再给每个位置分配独立的前馈网络，也可以把这些网络扩展成多个专家。<a href="https://arxiv.org/abs/2507.15551">RankMixer 论文</a></p>
+        <p>论文表 6 在作者的服务环境中比较了 870 万参数的 DLRM 和 10 亿参数的 RankMixer。MFU 从 4.51% 升到 44.57%，延迟从 16.12 毫秒降到 14.3 毫秒。这次同时改变了结构、参数量和执行方式。想单独研究宽度，先固定其他条件。<a href="https://arxiv.org/html/2507.15551v1#S4.T6">表 6</a></p>
+
+        <h3 id="scaling-up">Scaling Up 到底扩大了什么？</h3>
+        <p>取两条待打分的用户与视频组合，批大小 B = 2。用户画像、候选视频、历史摘要和交叉特征各自投影到 8 维，叠成 <code>[B, T, D] = [2, 4, 8]</code>。T 是每条样本的特征 Token 数，D 是宽度。把每个 Token 切成 4 段，每段 2 个数。从四个 Token 各抽出第一段拼成新的 8 维向量，再对其余三段重复。形状依旧是 [2, 4, 8]，每行已经包含四种来源的信息。</p>
+        <p>接下来每个位置独享一套前馈网络（FFN），先将 D 维扩到 2D，再压回 D。固定一个位置，矩阵形状依次为 <code>[2, 8] × [8, 16] → [2, 16]</code> 和 <code>[2, 16] × [16, 8] → [2, 8]</code>。只计矩阵乘法，一次乘加记两次浮点运算。偏置、激活、归一化、特征投影和数据搬运单独核算。</p>
+        <div class="formula">每个位置的权重数 = 8 × 16 + 16 × 8 = 256<br>
+          四个位置共 4 × 256 = 1,024 个权重<br>
+          一批前向计算 = 2 × 1,024 = 2,048 次乘加，约 4,096 FLOPs</div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="同一批两条样本的前馈层计算量">
+          <table class="matrix-table">
+            <thead><tr><th scope="col">只改一个条件</th><th scope="col">权重数</th><th scope="col">每批乘加次数</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">四个位置共享一套权重</th><td>256</td><td>2,048</td></tr>
+              <tr><th scope="row">原方案，四套独立权重</th><td>1,024</td><td>2,048</td></tr>
+              <tr><th scope="row">Token 数变为 8，仍逐位置独立</th><td>2,048</td><td>4,096</td></tr>
+              <tr><th scope="row">宽度变为 16，中间层随之变为 32</th><td>4,096</td><td>8,192</td></tr>
+              <tr><th scope="row">每个位置备 4 套专家，推理时各选 1 套</th><td>4,096</td><td>2,048</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>最后一行是便于手算的固定路由例子，省略了选择专家的代价。RankMixer 的 ReLU 路由允许不同 Token 激活不同数量的专家，并研究了训练时密集、推理时稀疏的方案。多叠一层同样的网络会再增加一份参数和计算。延长用户历史则要先看序列模块，若它输出的仍是一行摘要，上表的 T 保持为 4。<a href="https://arxiv.org/html/2507.15551v1#S3.SS5">RankMixer §3.3–3.5，公式 6–12</a></p>
+        <details>
+          <summary>MFU 从 4.5% 提到 45%，每次请求也贵了 10 倍，吞吐会怎样？</summary>
+          <p>假设只受计算限制、峰值算力相同，每秒请求量约等于峰值算力 × MFU ÷ 每次请求的 FLOPs。分子与分母同增 10 倍，吞吐持平。上机还要看显存、通信和最慢 1% 请求的延迟。</p>
+        </details>
+        <p>怎样检验扩规模是否值得？先固定数据快照、样本顺序和训练步数，比较宽度 8、16、32 时留出集损失如何变化，同时记录耗时。再固定总训练预算，允许各自调整步数，检验同一笔预算能换来多少改善。用额外的大一档模型检查拟合曲线的外推误差。上线比较时让候选、超时与降级策略一致，同时报告成本和用户指标。<a href="scaling-compute-budget.html">E.03 计算预算与缩放规律</a> · <a href="recommendation-benchmark.html">C.16 基准评测</a></p>
 
         <aside class="warning"><strong>方法边界说明（论文报告结果 vs 本页模拟 vs 真实线上实测）：</strong>上文提到的 “MFU 从 ~4.5% 到 ~45%” 与 “HSTU 幂律扩展” 属于各论文在各自集群与业务数据上的<strong>论文报告结果</strong>；下方交互实验使用固定 6 候选与公开简化的计算公式，属于<strong>本页固定样例的可复算模拟</strong>，用于直观看清机制差异；任何业务最终是否提效，必须以目标硬件与真实线上 A/B 实测为准。</aside>
       </section>
 
       <section class="article-section" id="arch-lab">
-        <h2>04 · 交互实验：四代精排架构排序对比与算力账本</h2>
-        <p>下方固定了一位典型用户的 <strong>5 条近期历史</strong>（3 次深度科普正反馈 + 1 次编程实战点赞 + 1 次娱乐热搜 2 秒划走负反馈）和 <strong>6 个候选物品（C1–C6）</strong>。你可以点击自动播放动画依次走完四代架构，也可以手动切换架构或拖动历史长度 L、候选数 M 和用户压缩开关，切换架构时比较固定规则给出的排名和 NDCG@3。只调 L、M 或压缩开关时，观察成本和模拟吞吐的变化。</p>
+        <h2>04 · 交互实验：四种精排架构排序对比与算力账本</h2>
+        <p>下方固定了一位典型用户的 <strong>5 条近期历史</strong>（3 次深度科普正反馈 + 1 次编程实战点赞 + 1 次娱乐热搜 2 秒划走负反馈）和 <strong>6 个候选物品（C1–C6）</strong>。你可以点击自动播放动画依次走完四种架构，也可以手动切换架构或拖动历史长度 L、候选数 M 和用户压缩开关，切换架构时比较固定规则给出的排名和 NDCG@3。只调 L、M 或压缩开关时，观察成本和模拟吞吐的变化。</p>
 
         <div class="lab" id="irsArchLab">
           <div class="lab-head">
             <div>
-              <h3>实验 1 · 工业精排四代架构对比台（固定 6 候选可复算模拟）</h3>
-              <p>点击“自动播放演示”将依次演进 DLRM → HSTU → MTGR → RankMixer，同步刷新榜单与 MFU/QPS 图表。</p>
+              <h3>实验 1 · 工业精排四种架构对比台（固定 6 候选可复算模拟）</h3>
+              <p>点击“自动播放演示”将依次对比 DLRM → HSTU → MTGR → RankMixer，同步刷新榜单与 MFU/QPS 图表。</p>
             </div>
             <span class="badge">确定性离线算例 · 无随机采样</span>
           </div>
@@ -612,7 +637,7 @@
       <footer>学习实验室 · C.12 · 工业推荐规模扩展与在线实验护栏 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
   <script src="assets/lesson.js?v=79bae6222f65"></script>
   <script src="assets/industrial-rec-scaling.js?v=bc8a683cac39"></script>
 </body>

@@ -26,6 +26,7 @@ test('publication validates files, preserves all existing units and generates st
   assert.ok(course.guides.some(c=>c.code==='0.03'));assert.ok(course.mathematicsPages.some(c=>c.code==='M.14'));
   const route=course.routes.llmSteps.map(step=>step.code);
   assert.ok(course.studyLinks['C.09'].some(item=>item.href==='bookstore.html#update'));
+  assert.ok(course.studyLinks['C.16'].some(item=>item.href==='papers.html#paper-2512.24762'));
   assert.ok(course.studyLinks['F.08'].some(item=>item.href==='papers.html#paper-2612.01649'));
   assert.ok(route.indexOf('D.12')<route.indexOf('E.02'));
   assert.ok(route.indexOf('E.01')<route.indexOf('E.02'));
@@ -34,9 +35,10 @@ test('publication validates files, preserves all existing units and generates st
   assert(!route.includes('E.15'));
   assert(course.routes.llmAdvanced.some(step=>step.code==='E.15'));
   for (const [name, dependencies] of Object.entries({
-    mlRecSteps: [['B.02','C.05'],['B.03','C.07'],['B.09','C.07'],['D.07','C.09']],
+    llmAdvanced: [['H.09','H.10']],
+    mlRecSteps: [['B.02','C.05'],['B.03','C.07'],['B.09','C.07'],['D.07','C.09'],['C.15','C.16']],
     llmrecSteps: [['C.06','C.07'],['D.13','F.01'],['C.11','F.02'],['H.06','F.02'],
-      ['G.01','F.04'],['E.10','F.08'],['G.10','F.10'],['E.13','F.11'],['G.14','P.03']],
+      ['G.01','F.04'],['E.10','F.08'],['G.10','F.10'],['E.13','F.11'],['F.11','C.16'],['C.16','P.01'],['G.14','P.03']],
     agentSteps: [['D.02','D.09'],['D.09','D.13'],['G.08','G.09'],['G.14','P.03']],
     systemsSteps: [['H.01','I.03'],['H.05','I.03'],['D.15','I.03'],['H.02','I.P1']]
   })) {

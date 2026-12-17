@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>C.16 推荐基准评测 · 学习实验室</title>
+  <meta name="description" content="用同一组排序枚举全库与采样评测，复算 Recall 和 NDCG，检查推荐与语言模型的 benchmark 协议。">
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/recommendation-benchmark.css?v=71969e965f34">
+</head>
+<body data-chapter="C.16">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar"><a href="index.html#module-rec">学习实验室 / 推荐系统</a><span>C.16</span></div>
+    <header class="lesson-hero">
+      <p class="eyebrow">Benchmark · 基准评测</p>
+      <h1>模型没换，为什么榜首换了？</h1>
+      <p class="lede">青禾书店要给四位读者各选一本书。评测员为了节省计算，只给每道题留下三本候选。两套模型的分数都没动，胜负却翻了过来。试着找出哪本书的缺席改变了结果。</p>
+      <ul class="objectives">
+        <li>从原始排名复算命中率和位置折扣，解释全库与采样评测的差异。</li>
+        <li>拿到一张榜单时，能写出可重跑的任务、对照和评分规则。</li>
+      </ul>
+    </header>
+
+    <section class="article-section" id="protocol">
+      <h2>一套 benchmark 规定了什么？</h2>
+      <p>基准评测把任务、数据版本、允许使用的信息、运行预算和判分方法固定下来。<strong>基线（baseline）</strong>是按这套规则一起参赛的参照方法。换候选相当于改题，改用更弱的基线则会改变相对提升的幅度。</p>
+      <p>这里沿用 <a href="recommendation-comparison.html">F.02 的六本书 A–F</a>，为四位读者另造四条独立请求。每人只有一本在观察期内实际借走的目标书。用它作正例，另外五本仅按本题规则当作负例。借阅记录并没有告诉我们读者是否讨厌那五本书。</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="四道题的完整排序，可横向滚动">
+        <table class="matrix-table">
+          <thead><tr><th>读者</th><th>借走</th><th>甲从高到低</th><th>乙从高到低</th><th>目标名次 甲 / 乙</th></tr></thead>
+          <tbody>
+            <tr><td>小周</td><td>C</td><td>C B A D E F</td><td>B C D A F E</td><td>1 / 2</td></tr>
+            <tr><td>小吴</td><td>E</td><td>E D B C F A</td><td>D E A B F C</td><td>1 / 2</td></tr>
+            <tr><td>小陈</td><td>B</td><td>C D E A B F</td><td>A B D E C F</td><td>5 / 2</td></tr>
+            <tr><td>小李</td><td>F</td><td>A E B C D F</td><td>C F A B D E</td><td>6 / 2</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>每位读者等权，目标名次记作 r。只有一个正例时，Recall@K 就是目标进入前 K 名的读者占比。归一化折损累计增益（NDCG）还关心位置，理想榜单把目标排第一，理想得分为 1。</p>
+      <div class="formula">r ≤ K 时，单题 Recall = 1，NDCG = 1 / log₂(r + 1)<br>r &gt; K 时，两者都为 0</div>
+      <p>只展示第一本时，甲答对前两题，乙四题都差一名。展示两本时，乙四题全中，每题 NDCG@2 却只有 1/log₂(3) ≈ 0.631。先定清产品有几个展示位，再选 K。</p>
+    </section>
+
+    <section class="article-section" id="sampling">
+      <h2>拿走一本排在目标前面的书</h2>
+      <p>小周借走 C，乙把 B 放在 C 前面。保留 C，再从其余五本里等概率、无放回地选两本。有 B 时乙仍排错，只有抽不到 B，C 才会升到第一。先猜 B 会出现几次，再从第一组走到第二组。</p>
+      <div class="lab" id="benchLab">
+        <div class="lab-head">
+          <div><h3>逐题删选项，核对整张榜</h3><p>固定教学排名。两种方法共用每一组候选，汇总枚举全部组合。</p></div>
+          <button id="benchReset" class="btn" type="button">恢复示例</button>
+        </div>
+        <div class="controls">
+          <label>查看读者
+            <select id="benchReader">
+              <option value="0">小周 · C</option><option value="1">小吴 · E</option>
+              <option value="2">小陈 · B</option><option value="3">小李 · F</option>
+            </select>
+          </label>
+          <label><span>抽取负例 <output id="benchSize" for="benchNegatives">2</output> 本</span>
+            <input type="range" id="benchNegatives" min="1" max="5" step="1" value="2">
+          </label>
+          <label>展示位 K
+            <select id="benchK"><option value="1">只看第 1 名</option><option value="2">看前 2 名</option></select>
+          </label>
+        </div>
+        <p id="benchCandidates" aria-live="polite"></p>
+        <div class="bench-model"><strong>甲</strong><div class="bench-order" id="firstOrder"></div><span id="firstRank"></span></div>
+        <div class="bench-model"><strong>乙</strong><div class="bench-order" id="secondOrder"></div><span id="secondRank"></span></div>
+        <p class="small muted">绿色是借走的书。跳过划线的书，从左到右数剩下的名次。</p>
+        <div class="toolbar">
+          <button class="btn" id="benchPrev" type="button">上一组</button>
+          <span id="benchStep" aria-live="polite"></span>
+          <button class="btn primary" id="benchNext" type="button">下一组</button>
+        </div>
+        <h3>四位读者的总成绩</h3>
+        <p class="small">翻阅组合只改变上面的单题。调节负例数或 K，查看下表的变化。</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="全库与抽样评测结果">
+          <table>
+            <thead><tr><th>评法与模型</th><th>命中 / 组合总数</th><th id="benchRecall"></th><th id="benchNdcg"></th></tr></thead>
+            <tbody id="benchScores"></tbody>
+          </table>
+        </div>
+        <p id="benchSummary" class="note" aria-live="polite"></p>
+      </div>
+      <h3>把抽样的运气排除掉</h3>
+      <p>五本取二有 5×4/2 = 10 种，其中避开 B 的有 4×3/2 = 6 种。乙每题都排第二，都有 6/10 的机会升到第一。甲前两题总能命中，后两题排在目标后面的书最多一本，抽两本负例时一定会留下至少一个更强的对手。</p>
+      <div class="formula">全库 Recall@1　甲 2/4 = 50%　乙 0/4 = 0%<br>抽两本负例　甲 20/40 = 50%　乙 24/40 = 60%</div>
+      <p>这 40 次判分来自同样的 4 位读者。把它们当成 40 位独立读者会夸大证据。枚举消除了随机抽签的波动，仍然改变了题目难度。把负例调到 3 本，看看谁再次领先。调到 5 本，两种评法应逐项重合。</p>
+      <details><summary>换成任意名次，怎样手算期望？</summary>
+        <p>N 本书里目标排第 r，排在它后面的有 N−r 本。抽 m 本负例时，要排第一就得全部从这 N−r 本里取。等概率抽样下，命中概率是 C(N−r, m) / C(N−1, m)。C(n, m) 表示从 n 本选 m 本的组合数，n 小于 m 时取 0。若按热度抽取，要按实际抽取概率重新加权。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="denominator">
+      <h2>先核对分母，再看提升</h2>
+      <p>假设四道题沿真实召回链路运行，只有两本目标书进入候选，精排恰好把它们都排第一。精排在已召回样本上的命中率是 2/2，整条链路只命中 2/4。上面的采样题主动放回目标书，适合考查排序，掩盖了漏召回。</p>
+      <div class="cards">
+        <article class="card"><h3>近似检索</h3><p>固定用户向量和书库，以精确打分的前 K 本为参照。交集大小除以 K，衡量索引保留了多少邻居。<a href="ann-vq-retrieval.html#vq-retrieval">C.13 VQ 召回</a></p></article>
+        <article class="card"><h3>生成式召回</h3><p>以未来借阅为参照。限定束宽和解码步数，非法码、重复、超时要计入请求记录。另报有效唯一书号数和回退率。<a href="valid-item-generation.html">F.07 有效生成</a></p></article>
+        <article class="card"><h3>线上推荐</h3><p>在原始分流人群中比较人均停留时长，保留缓存和降级请求。要评价纯模型贡献，追加同资源、同服务策略的对照。<a href="end-to-end-generative-rec.html#online-evidence">F.11 OneRec 的对照组</a></p></article>
+      </div>
+      <h3>怎样复核一张公开榜单？</h3>
+      <ol>
+        <li><strong>锁定版本。</strong>记录数据快照、去重方法、训练截止时间和标签成熟窗口。用验证集选超参数，测试集留到最后。对照也给相同的调参机会。</li>
+        <li><strong>核对输入。</strong>同一请求只能用当时可见的信息。记录全库或采样、已读过滤、随机种子、并列规则，核查测试题是否出现在训练材料中。</li>
+        <li><strong>核对资源。</strong>固定每次可返回的条数、超时和硬件，记录每条路线的计算预算、延迟分位数及失败项。对语言模型还要记录提示词、示例、工具、生成次数与裁判版本。</li>
+        <li><strong>回到每道题。</strong>保留请求、两路原始输出和判分理由。复算宏平均，按冷启动与热门内容拆开，按独立用户配对估计差异和不确定性。<a href="llm-evaluation.html#extended">H.06 配对比较</a></li>
+      </ol>
+      <p>例如一条回答推荐了读者会点的书，却超过价格上限。下一本预测可以得分，遵守指令这项会失败。OpenOneRec 的 RecIF-Bench 设置了八项任务，从短视频预测延伸到交互和推理。读语言模型的 HELM 也可先定位场景，再看准确性、鲁棒性和效率各自的证据。<a href="papers.html#paper-2512.24762">动手核对价格约束</a></p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>换一个抽样预算</h2>
+      <form class="quiz numeric-exercise" id="bench-sampling-q" data-answer="0.4" data-explanation="避开唯一排在前面的书有四种组合。">
+        <label for="bench-sampling-a">乙仍排第二。五本负例抽三本，Recall@1 的期望是多少？填小数。</label>
+        <input type="text" inputmode="decimal" id="bench-sampling-a" required>
+        <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步推导</summary><p>C(4, 3) / C(5, 3) = 4/10。四题合起来，乙命中 16/40。</p></details>
+      </form>
+      <form class="quiz numeric-exercise" id="bench-discount-q" data-answer="0.63093" data-tolerance="0.0005" data-explanation="第二名命中时，位置折扣仍然生效。">
+        <label for="bench-discount-a">全库展示两本，乙的平均 NDCG@2 是多少？保留三位小数。</label>
+        <input type="text" inputmode="decimal" id="bench-discount-a" required>
+        <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
+        <details><summary>推导</summary><p>四位读者的目标都排第二，平均值仍是 1/log₂(3)。</p></details>
+      </form>
+      <form class="quiz choice-exercise" id="bench-audit-q" data-answer="b" data-explanation="四位读者都进入整条链路的评测。">
+        <h3>四次请求中，两次产生了非法书号，其余两次都命中。上线时没有回退，首位命中率怎么报？</h3>
+        <label><input type="radio" name="audit" value="a" data-feedback="剔除失败只回答了合法输出的表现。">只统计合法书号，报 100%</label>
+        <label><input type="radio" name="audit" value="b">以四次请求为分母，报 50%，另报两次非法输出</label>
+        <label><input type="radio" name="audit" value="c" data-feedback="强制补回正例会改变线上可用的候选。">先把目标书补进每次候选，再评分</label>
+        <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="article-section" id="sources">
+      <h2>回看原始实验</h2>
+      <p>复述一个结果时，至少说清给谁排、从哪本书里选、能选几本、失败怎么算。写全这些条件，才知道这次领先能否回答产品问题。</p>
+      <ul class="source-list">
+        <li>为什么抽样期望也能颠倒顺序？<a href="https://arxiv.org/abs/1912.02263">Rendle，Evaluation Metrics for Item Recommendation under Sampling</a></li>
+        <li>从单一领域预测走到多任务评测。<a href="https://arxiv.org/html/2512.24762v1#S3">OpenOneRec §3，RecIF-Bench</a></li>
+        <li>按使用场景和指标审阅语言模型。<a href="https://arxiv.org/abs/2211.09110">Liang 等，Holistic Evaluation of Language Models</a></li>
+      </ul>
+    </section>
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=d825c50e5cce"></script>
+<script src="assets/lesson.js?v=79bae6222f65"></script>
+<script src="assets/recommendation-comparison.js?v=ae1f4e03f406"></script>
+<script src="assets/recommendation-benchmark.js?v=03dbbc3151c1"></script>
+</body>
+</html>

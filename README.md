@@ -1,6 +1,6 @@
 # Learning Lab · 学习实验室
 
-一套可以离线学习的中文交互教程，共 155 个单元。动手调一条直线、给读者推荐下一本书，再看语言模型怎样逐词生成答案。
+一套可以离线学习的中文交互教程，共 157 个单元。动手调一条直线、给读者推荐下一本书，再看语言模型怎样逐词生成答案。
 
 ## 开始学习
 
@@ -15,6 +15,17 @@
 | [LLM 系统架构](index.html#systemsStart) | 一次请求要做多少计算、占多少内存？ |
 
 从一次曝光到推荐效果评估，可以用同一家书店的例子做 [6 个实验](bookstore.html)。[26 篇论文选读](papers.html)按问题组织，配有原文、练习和适用条件。
+
+## 从一个问题开始
+
+| 想弄清的问题 | 动手试一试 |
+| --- | --- |
+| VQ recall 为什么会漏掉精确打分第一名？ | [把粗选预算从 4 改到 6](ann-vq-retrieval.html#vq-merge) |
+| 生成式推荐（GR）预测的是动作、物品还是列表？ | [算一条被贪心搜索丢掉的书号路径](llm-recommendation-map.html#gr) |
+| OneRec 的线上对照用了缓存吗？ | [对读快手两份技术报告的主表与附录](end-to-end-generative-rec.html#online-evidence) |
+| Scaling Up 增加了多少计算？ | [从特征张量算到 RankMixer 的前馈层](industrial-rec-scaling.html#scaling-up) |
+| 同一对模型换个 benchmark，谁会领先？ | [枚举六本书的候选组合](recommendation-benchmark.html) |
+| Yann LeCun 提出的 JEPA 要预测什么？ | [改变小车的编码，观察零损失和表示坍塌](jepa.html) |
 
 ## 在本地运行
 

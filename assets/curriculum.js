@@ -520,6 +520,13 @@ globalThis.COURSE = {
         "href": "papers.html#paper-2601.19711"
       }
     ],
+    "C.16": [
+      {
+        "label": "论文选读",
+        "title": "会猜下一本，也会遵守用户条件吗？",
+        "href": "papers.html#paper-2512.24762"
+      }
+    ],
     "F.01": [
       {
         "label": "论文选读",
@@ -1389,9 +1396,9 @@ globalThis.COURSE = {
             "M.12（统计回补）"
           ],
           "practicePrerequisites": [],
-          "tags": "多阶段漏斗与传统 DLRM 的低 MFU 瓶颈 多任务（MMoE/PLE）与长序列两阶段检索（SIM/TWIN） HSTU：把用户行为写成动作序列 MTGR 与 RankMixer：特征融合与高 MFU Token-Mixing 在线实验护栏：CUPED 降方差与 SRM 检验",
+          "tags": "多阶段漏斗与传统 DLRM 的低 MFU 瓶颈 多任务（MMoE/PLE）与长序列两阶段检索（SIM/TWIN） HSTU：把用户行为写成动作序列 MTGR 与 RankMixer：特征融合与高 MFU Token-Mixing Scaling Up 从特征 Token 到前馈层参数、激活专家与每批计算量 在线实验护栏：CUPED 降方差与 SRM 检验",
           "kind": "chapter",
-          "description": "能区分 DLRM、HSTU、MTGR 与 RankMixer 的计算瓶颈，独立计算 MFU 吞吐收益、CUPED 方差缩减比例与 SRM 分桶告警。",
+          "description": "能从特征形状计算前馈层权重和乘加数，解释 MFU、吞吐与线上收益各需要什么证据。",
           "level": "",
           "status": "ready",
           "href": "industrial-rec-scaling.html"
@@ -1407,7 +1414,7 @@ globalThis.COURSE = {
             "M.13（EMA 回补）"
           ],
           "practicePrerequisites": [],
-          "tags": "千万级候选为何不能暴力扫描：穷举、图索引与分桶 HNSW：离线分层构图与在线跳表贪心搜索 学习型 VQ 召回：物品向量、EMA 码本、负载均衡与偏置 离线建库 vs 在线跨桶粗选与精排重排 交互实验与侦探故障题：精确第一名为何消失",
+          "tags": "千万级候选为何不能暴力扫描：穷举、图索引与分桶 HNSW：离线分层构图与在线跳表贪心搜索 学习型 VQ 召回：物品向量、EMA 码本、负载均衡与偏置 VQ recall 的跨桶归并与精确重排 交互实验与侦探故障题：精确第一名为何消失",
           "kind": "chapter",
           "description": "能分清物品梯度更新与码本 EMA 更新的不同信号来源，手算分桶距离、桶分加偏置粗选排序，并独立定位图搜索宽度与跨桶预算截断造成的召回损失。",
           "level": "",
@@ -1450,6 +1457,21 @@ globalThis.COURSE = {
           "level": "",
           "status": "ready",
           "href": "online-experiment-diagnostics.html"
+        },
+        {
+          "code": "C.16",
+          "title": "推荐基准评测（Benchmark）为何会改变模型排名？",
+          "prerequisites": [
+            "C.01",
+            "C.02"
+          ],
+          "practicePrerequisites": [],
+          "tags": "基准评测 benchmark 与基线 baseline 全库 Recall、NDCG 和位置折扣 负例采样和排序反转 候选分母、配对比较与 RecIF-Bench",
+          "kind": "chapter",
+          "description": "用四位读者的借阅记录，算出负例抽样怎样改变 Recall 和 NDCG，找出两套模型胜负翻转的原因。",
+          "level": "",
+          "status": "ready",
+          "href": "recommendation-benchmark.html"
         }
       ]
     },
@@ -1824,7 +1846,7 @@ globalThis.COURSE = {
           "code": "E.03",
           "title": "Scaling Law 与计算预算",
           "description": "算一个近似计算预算，列出从 FLOPs 推算 GPU 时间还缺少的变量。",
-          "tags": "参数、Token、FLOPs、时间四种量纲 6ND近似的由来与遗漏项 论文导读：早期Scaling Law与Chinchilla差异 固定预算的模型/数据分配及约束 真实小实验拟合、残差和外推区间 训练加推理生命周期账本 MoE的总参数/激活参数及Dense缩放式适用边界",
+          "tags": "参数、Token、FLOPs、时间四种量纲 6ND近似的由来与遗漏项 论文导读：早期Scaling Law与Chinchilla差异 固定预算的模型/数据分配及约束 真实小实验拟合、残差和外推区间 训练加推理生命周期账本 MoE的总参数/激活参数及Dense缩放式适用边界 推荐模型 Scaling Up 与训练预算分配",
           "level": "进阶",
           "status": "ready",
           "prerequisites": [
@@ -2238,7 +2260,7 @@ globalThis.COURSE = {
           "code": "H.06",
           "title": "如何评估模型，识别进步与退化",
           "description": "设计一个固定评测集和基线，报告收益、退化、波动及推理预算；训练前即可完成基础版。",
-          "tags": "首次入口：任务、基线、数据用途与指标 训练/验证/测试、同源分组与污染 总体、分组、PPL及成本不同口径 配对比较、重复生成与不确定性 论文导读：HELM评估维度与LLM裁判偏差 真实评测契约、逐题记录和退化报告",
+          "tags": "基准评测 benchmark 的任务、基线、数据用途与指标 训练/验证/测试、同源分组与污染 总体、分组、PPL及成本不同口径 配对比较、重复生成与不确定性 论文导读：HELM评估维度与LLM裁判偏差 真实评测契约、逐题记录和退化报告",
           "level": "核心",
           "status": "ready",
           "prerequisites": [
@@ -2297,6 +2319,21 @@ globalThis.COURSE = {
           "level": "",
           "status": "ready",
           "href": "multimodal-generation.html"
+        },
+        {
+          "code": "H.10",
+          "title": "JEPA 怎样预测表示，怎样识别坍塌？",
+          "prerequisites": [
+            "B.02",
+            "H.08"
+          ],
+          "practicePrerequisites": [],
+          "tags": "Yann LeCun 的世界模型与开放问题 I-JEPA 上下文编码、目标分支与 EMA 预测误差、梯度和表示坍塌 V-JEPA 2 动作规划、LeJEPA、SADL 与 JEPA4Rec",
+          "kind": "chapter",
+          "description": "亲手更新小车的位置预测，解释预测损失为零时为什么仍可能丢失位置，再检查真实任务的验证方法。",
+          "level": "",
+          "status": "ready",
+          "href": "jepa.html"
         }
       ]
     },
@@ -2565,7 +2602,7 @@ globalThis.COURSE = {
           "code": "F.01",
           "title": "LLM4Rec路线地图：语言能力放在哪一段",
           "description": "区分 LLM4Rec 与生成式推荐的重合及差异",
-          "tags": "特征、表示、重排、对话、生成接口 预训练语言模型与ID生成两个轴 参数、输入和索引更新对象 语义行为融合的尺度问题 TIGER、HSTU、OneRec演化地图",
+          "tags": "特征、表示、重排、对话、生成接口 预训练语言模型与ID生成两个轴 参数、输入和索引更新对象 语义行为融合的尺度问题 GR（Generative Recommendation）中 HSTU、TIGER 与 OneRec 各自的预测目标",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -2634,7 +2671,7 @@ globalThis.COURSE = {
           "code": "F.05",
           "title": "生成式推荐：从序列监督到物品ID",
           "description": "描述训练样本和目标，解释候选空间及生成次序",
-          "tags": "下一物品样本与时序边界 原子ID、变长编码与EOS Teacher forcing与token损失 计数平滑到神经模型接口 模型、目录、候选和搜索空间 贪心、beam及完整路径概率",
+          "tags": "生成式推荐 GR 的下一物品样本与时序边界 原子ID、变长编码与EOS Teacher forcing与token损失 计数平滑到神经模型接口 模型、目录、候选和搜索空间 贪心、beam及完整路径概率",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -2748,9 +2785,9 @@ globalThis.COURSE = {
             "F.08"
           ],
           "practicePrerequisites": [],
-          "tags": "多阶段级联漏斗的信息损耗与目标错位 OneRec：Session 级生成式列表推荐与迭代偏好对齐 OneRec-V2：Lazy Decoder-Only 与时长感知奖励对齐 MiniOneRec：开源可复现全栈落地路径",
+          "tags": "多阶段级联漏斗的信息损耗与目标错位 OneRec：Session 级生成式列表推荐与迭代偏好对齐 OneRec-V2：Lazy Decoder-Only 与时长感知奖励对齐 OneRec 缓存降级、实时对照、奖励模型筛选与冷启动代价 MiniOneRec：开源可复现全栈落地路径",
           "kind": "chapter",
-          "description": "能定量指出漏斗早筛误杀，算清 Lazy Decoder 相对 Encoder-Decoder 的算力节省与时长感知偏好对齐边界。",
+          "description": "追踪候选淘汰与策略更新，读懂 OneRec 的缓存降级、实时对照和冷启动视频播放量变化。",
           "level": "",
           "status": "ready",
           "href": "end-to-end-generative-rec.html"
@@ -3626,6 +3663,9 @@ globalThis.COURSE = {
       },
       {
         "code": "H.09"
+      },
+      {
+        "code": "H.10"
       }
     ],
     "mlRecSteps": [
@@ -3732,6 +3772,9 @@ globalThis.COURSE = {
       },
       {
         "code": "C.15"
+      },
+      {
+        "code": "C.16"
       }
     ],
     "llmrecSteps": [
@@ -3950,8 +3993,11 @@ globalThis.COURSE = {
         "code": "F.11"
       },
       {
-        "code": "P.01",
+        "code": "C.16",
         "phase": "做一轮自己的推荐对照"
+      },
+      {
+        "code": "P.01"
       },
       {
         "code": "G.04",

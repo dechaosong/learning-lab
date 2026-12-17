@@ -1333,6 +1333,7 @@
       "多任务（MMoE/PLE）与长序列两阶段检索（SIM/TWIN）",
       "HSTU：把用户行为写成动作序列",
       "MTGR 与 RankMixer：特征融合与高 MFU Token-Mixing",
+      "Scaling Up 从特征 Token 到前馈层参数、激活专家与每批计算量",
       "在线实验护栏：CUPED 降方差与 SRM 检验"
     ],
     "prerequisites": [
@@ -1365,7 +1366,7 @@
         "url": "https://dl.acm.org/doi/10.1145/2433396.2433413"
       }
     ],
-    "acceptance": "能区分 DLRM、HSTU、MTGR 与 RankMixer 的计算瓶颈，独立计算 MFU 吞吐收益、CUPED 方差缩减比例与 SRM 分桶告警。"
+    "acceptance": "能从特征形状计算前馈层权重和乘加数，解释 MFU、吞吐与线上收益各需要什么证据。"
   },
   {
     "id": "C.13",
@@ -1377,7 +1378,7 @@
       "千万级候选为何不能暴力扫描：穷举、图索引与分桶",
       "HNSW：离线分层构图与在线跳表贪心搜索",
       "学习型 VQ 召回：物品向量、EMA 码本、负载均衡与偏置",
-      "离线建库 vs 在线跨桶粗选与精排重排",
+      "VQ recall 的跨桶归并与精确重排",
       "交互实验与侦探故障题：精确第一名为何消失"
     ],
     "prerequisites": [
@@ -1403,6 +1404,11 @@
         "title": "Billion-scale similarity search with GPUs (Faiss)",
         "url": "https://arxiv.org/abs/1702.08734",
         "level": "延伸"
+      },
+      {
+        "title": "Real-time Indexing for Large-scale Recommendation by Streaming Vector Quantization Retriever",
+        "url": "https://arxiv.org/html/2501.08695v1#S3.SS4",
+        "level": "精读"
       }
     ],
     "further": [],
@@ -1477,6 +1483,43 @@
       }
     ],
     "acceptance": "能手算辛普森悖论加权反转、错剔超时请求对 ITT 全分母的偏差、延迟标签缺失对正例率的影响及 SRM 卡方，并按分层 SOP 定位线上指标下跌根因。"
+  },
+  {
+    "id": "C.16",
+    "title": "推荐基准评测（Benchmark）为何会改变模型排名？",
+    "status": "新增",
+    "file": "recommendation-benchmark.html",
+    "review": "用同一批完整排名做全库和采样评估，回到每一题定位分数变化。",
+    "sections": [
+      "基准评测 benchmark 与基线 baseline",
+      "全库 Recall、NDCG 和位置折扣",
+      "负例采样和排序反转",
+      "候选分母、配对比较与 RecIF-Bench"
+    ],
+    "prerequisites": [
+      "C.01",
+      "C.02"
+    ],
+    "practice": "从五本负例里无放回抽两本，逐个核对组合，换成三本再算一次，最后用全库校验。",
+    "papers": [
+      {
+        "title": "Evaluation Metrics for Item Recommendation under Sampling",
+        "url": "https://arxiv.org/abs/1912.02263",
+        "level": "精读"
+      },
+      {
+        "title": "OpenOneRec Technical Report",
+        "url": "https://arxiv.org/html/2512.24762v1#S3",
+        "level": "简述"
+      }
+    ],
+    "further": [
+      {
+        "title": "Holistic Evaluation of Language Models",
+        "url": "https://arxiv.org/abs/2211.09110"
+      }
+    ],
+    "acceptance": "用四位读者的借阅记录，算出负例抽样怎样改变 Recall 和 NDCG，找出两套模型胜负翻转的原因。"
   },
   {
     "id": "D.01",
@@ -2365,7 +2408,8 @@
       "固定预算的模型/数据分配及约束",
       "真实小实验拟合、残差和外推区间",
       "训练加推理生命周期账本",
-      "MoE的总参数/激活参数及Dense缩放式适用边界"
+      "MoE的总参数/激活参数及Dense缩放式适用边界",
+      "推荐模型 Scaling Up 与训练预算分配"
     ],
     "prerequisites": [
       "E.02",
@@ -3262,7 +3306,7 @@
     "file": "llm-evaluation.html",
     "review": "已有分组切分、总体/分组指标、NLL分母、配对bootstrap和规则裁判偏差；补统一真实模型评价产物与版本化脚本，基础部分继续在D.02后可进入。",
     "sections": [
-      "首次入口：任务、基线、数据用途与指标",
+      "基准评测 benchmark 的任务、基线、数据用途与指标",
       "训练/验证/测试、同源分组与污染",
       "总体、分组、PPL及成本不同口径",
       "配对比较、重复生成与不确定性",
@@ -3429,6 +3473,56 @@
     ],
     "further": [],
     "acceptance": "从预测对象、监督信号和回送状态认出两条输出通路，手算下一枚码的条件概率与一次潜变量更新。"
+  },
+  {
+    "id": "H.10",
+    "title": "JEPA 怎样预测表示，怎样识别坍塌？",
+    "status": "新增",
+    "file": "jepa.html",
+    "review": "从 LeCun 的研究问题出发，用小车实验理解双分支预测和表示坍塌，延伸到规划和推荐。",
+    "sections": [
+      "Yann LeCun 的世界模型与开放问题",
+      "I-JEPA 上下文编码、目标分支与 EMA",
+      "预测误差、梯度和表示坍塌",
+      "V-JEPA 2 动作规划、LeJEPA、SADL 与 JEPA4Rec"
+    ],
+    "prerequisites": [
+      "B.02",
+      "H.08"
+    ],
+    "practice": "改变动作和纹理，手算一步梯度，构造三种能得到零损失的表示并检查能否读出位置。",
+    "papers": [
+      {
+        "title": "A Path Towards Autonomous Machine Intelligence",
+        "url": "https://openreview.net/pdf/315d43ba26f55357a84cec9a7ed15a6610094f79.pdf#page=43",
+        "level": "简述"
+      },
+      {
+        "title": "Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture",
+        "url": "https://arxiv.org/abs/2301.08243",
+        "level": "精读"
+      },
+      {
+        "title": "V-JEPA 2",
+        "url": "https://arxiv.org/abs/2506.09985",
+        "level": "延伸"
+      }
+    ],
+    "further": [
+      {
+        "title": "LeJEPA",
+        "url": "https://arxiv.org/abs/2511.08544"
+      },
+      {
+        "title": "SADL",
+        "url": "https://arxiv.org/abs/2611.21596"
+      },
+      {
+        "title": "JEPA4Rec",
+        "url": "https://arxiv.org/abs/2504.10512"
+      }
+    ],
+    "acceptance": "亲手更新小车的位置预测，解释预测损失为零时为什么仍可能丢失位置，再检查真实任务的验证方法。"
   },
   {
     "id": "I.01",
@@ -4009,7 +4103,7 @@
       "预训练语言模型与ID生成两个轴",
       "参数、输入和索引更新对象",
       "语义行为融合的尺度问题",
-      "TIGER、HSTU、OneRec演化地图"
+      "GR（Generative Recommendation）中 HSTU、TIGER 与 OneRec 各自的预测目标"
     ],
     "prerequisites": [
       "C.01",
@@ -4169,7 +4263,7 @@
     "file": "generative-recommendation.html",
     "review": "已有真实计数/平滑模型、变长人工ID、EOS与beam评价；补与神经序列训练的接口映射，保持计数模型、概率表演示与真实神经模型的区分。",
     "sections": [
-      "下一物品样本与时序边界",
+      "生成式推荐 GR 的下一物品样本与时序边界",
       "原子ID、变长编码与EOS",
       "Teacher forcing与token损失",
       "计数平滑到神经模型接口",
@@ -4416,6 +4510,7 @@
       "多阶段级联漏斗的信息损耗与目标错位",
       "OneRec：Session 级生成式列表推荐与迭代偏好对齐",
       "OneRec-V2：Lazy Decoder-Only 与时长感知奖励对齐",
+      "OneRec 缓存降级、实时对照、奖励模型筛选与冷启动代价",
       "MiniOneRec：开源可复现全栈落地路径"
     ],
     "prerequisites": [
@@ -4432,6 +4527,11 @@
         "level": "简述"
       },
       {
+        "title": "OneRec Technical Report",
+        "url": "https://arxiv.org/html/2506.13695v4#A2",
+        "level": "精读"
+      },
+      {
         "title": "OneRec-V2 Technical Report",
         "url": "https://arxiv.org/abs/2508.20900",
         "level": "简述"
@@ -4443,7 +4543,7 @@
       }
     ],
     "further": [],
-    "acceptance": "能定量指出漏斗早筛误杀，算清 Lazy Decoder 相对 Encoder-Decoder 的算力节省与时长感知偏好对齐边界。"
+    "acceptance": "追踪候选淘汰与策略更新，读懂 OneRec 的缓存降级、实时对照和冷启动视频播放量变化。"
   },
   {
     "id": "G.01",

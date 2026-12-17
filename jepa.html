@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.10 JEPA 怎样预测表示 · 学习实验室</title>
+  <meta name="description" content="从 Yann LeCun 的研究问题到 I-JEPA、V-JEPA、LeJEPA 和 JEPA4Rec，亲手验证表示坍塌和下游可用性。">
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/jepa.css?v=a4dd7e9e7e58">
+</head>
+<body data-chapter="H.10">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar"><a href="index.html#module-inference">学习实验室 / 推理与扩展</a><span>H.10</span></div>
+    <header class="lesson-hero">
+      <p class="eyebrow">JEPA · 联合嵌入预测架构</p>
+      <h1>预测下一步，哪些细节可以丢？</h1>
+      <p class="lede">一辆小车向右走了一格，车身屏幕随机换了图案。要让机械臂接住它，你需要知道车停在哪里。要读出屏幕，你还需要知道图案。让模型自己决定保留什么，会发生什么？</p>
+      <ul class="objectives">
+        <li>沿两条计算路径找到上下文、预测量、目标和梯度的去向。</li>
+        <li>算一次权重更新，再构造预测误差为零却看不出位置的反例。</li>
+        <li>判断一项实验验证了表示学习、动作预测还是多步规划。</li>
+      </ul>
+    </header>
+
+    <section class="article-section" id="question">
+      <h2>Yann LeCun 当时问了什么？</h2>
+      <p>2022 年，Yann LeCun 在一篇立场论文中提出用不同抽象层次的世界模型支持预测和规划。世界模型要回答“处在这个状态，做这个动作，接下来可能怎样”。<strong>JEPA（Joint Embedding Predictive Architecture）</strong>给出一种做法，把可见信息和目标分别编码成向量，让预测器在这个表示空间里工作。</p>
+      <p>原文第 8.1 节列了多个开放问题。能否从视频学出分层的抽象概念？面对多种可能的未来，怎样限制额外隐变量 z 携带的信息，避免它直接带来答案？怎样从预测的后果中挑一串动作？这些问题各有验证办法。<a href="https://openreview.net/pdf/315d43ba26f55357a84cec9a7ed15a6610094f79.pdf#page=43">LeCun，2022，§8.1</a></p>
+      <p>小车的下一格可由动作确定，随机纹理却有两种可能。模型可以在表示里忽略纹理，也可以借助不同的 z 表达不同可能。若 z 直接装下整幅目标图，即使预测器忽略当前画面也能得高分。下方先试第一种办法。</p>
+      <p>LeCun 在 2026 年的访谈里还点出了一个训练难题。编码器和预测器一起学时，怎样让编码器舍弃无法预测的细节，又避免它对所有输入都输出同一向量？在小车实验里，只保留位置和把所有信息都删掉，哪一种能让损失更低？<a href="https://www.amacad.org/publication/daedalus/learning-abstractions-conversation-yann-lecun">LeCun 与 Manyika 的访谈</a></p>
+      <p>如果想找一个能做实验的<strong>猜想</strong>，可以看 Assran、LeCun 等人在 I-JEPA 中的表述。他们猜测，让目标编码器提取抽象特征，有助于舍去与语义无关的像素细节。可以固定主干，改变预测目标，再测学到的表示有多适合图像分类。<a href="https://arxiv.org/pdf/2301.08243#page=7">I-JEPA 的预测目标消融</a></p>
+    </section>
+
+    <section class="article-section" id="paths">
+      <h2>两条路径在哪里相遇？</h2>
+      <p>先看 I-JEPA 的图像任务。给出一部分图块 x 和目标区域的位置 m，要求预测遮住区域的特征。在训练时，同一张图还要走另一条路径来提供目标。下图省去批次轴，假设可见 6 块、目标 2 块、每块 4 个数。</p>
+      <div class="flow" aria-label="上下文路径">
+        <div class="card"><strong>可见图块 x</strong><p>上下文编码器 f 将它们变成 6 × 4 的向量表。</p></div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="card"><strong>预测器 g</strong><p>读取向量和两个位置 m，输出 2 × 4 的预测 ŷ。</p></div>
+      </div>
+      <div class="flow" aria-label="训练目标路径">
+        <div class="card"><strong>完整图像 y</strong><p>目标编码器先让各块结合全图信息，得到 8 × 4。</p></div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="card"><strong>取出目标两行</strong><p>按相同位置 m 取得 2 × 4 的目标 t，供损失计算。</p></div>
+      </div>
+      <div class="formula">ŷ = g(f(x), m)　　t = f̄(y)[m]<br>L = ‖ŷ − stopgrad(t)‖²
+        <small>这里写一个目标区域的平方误差和。论文对多个目标区域再取平均。</small>
+      </div>
+      <p>反向时，stopgrad 保留 t 的数值，把这条路径的梯度截住。优化器更新上下文编码器和预测器。目标编码器的权重由上下文编码器权重的指数移动平均（EMA）更新。例如旧权重 0.8，新上下文权重 1.0，旧值占 90%，更新后就是 0.82。位置 m 指示要预测哪里，与上节描述多种可能的 z 用途不同。<a href="https://arxiv.org/pdf/2301.08243#page=3">I-JEPA §3</a></p>
+      <p>对照 <a href="multimodal-generation.html#codes">H.09 的图码生成</a>，那里的标签是一个离散码，输出是各码的概率。这里每个目标位置要拟合一行连续向量。想看像素还需要额外的解码过程。</p>
+    </section>
+
+    <section class="article-section" id="collapse">
+      <h2>损失降到了零，车在哪一格？</h2>
+      <p>把任务换成带动作的下一步预测。以下是手写的二维编码器，只训练预测器里的一个权重 w。第一维记录格子编号，第二维把竖纹记为 +1、横纹记为 −1。切换编码规则会把两个分支中丢弃的坐标及其预测都置零。</p>
+      <p>起点为 [2, 1]，动作 a 为右移 +1 或左移 −1。预测器按 2 + wa 估计位置，沿用旧纹理。默认 w = 0.5，右移后换成横纹，预测 [2.5, 1]，目标 [3, −1]。</p>
+      <div class="formula">L = (2.5 − 3)² + (1 − (−1))² = 4.25<br>∂L/∂w = 2(2.5 − 3) × 1 = −1<br>w′ = 0.5 − 0.25 × (−1) = 0.75</div>
+      <div class="lab" id="jepaLab">
+        <div class="lab-head">
+          <div><h3>小车的下一步</h3><p>固定编码规则，学习率 0.25。每次改条件从初始权重重算。</p></div>
+          <button class="btn" type="button" id="jepaReset">恢复示例</button>
+        </div>
+        <div class="controls">
+          <label>编码保留什么
+            <select id="jepaMode">
+              <option value="both">位置和纹理</option><option value="position">只留位置</option>
+              <option value="texture">只留纹理</option><option value="constant">全变成零</option>
+            </select>
+          </label>
+          <label>动作
+            <select id="jepaAction"><option value="1">向右一格</option><option value="-1">向左一格</option></select>
+          </label>
+          <label>下一帧的纹理
+            <select id="jepaTexture"><option value="-1">横纹</option><option value="1">竖纹</option></select>
+          </label>
+        </div>
+        <div class="jepa-frames" aria-hidden="true">
+          <div>上下文 x<div class="jepa-track"></div></div>
+          <div>实际下一帧 y<div class="jepa-track" id="jepaFuture"></div></div>
+        </div>
+        <p id="jepaScene"></p>
+        <div class="jepa-vectors">
+          <div>编码 f(x)<strong id="jepaContext"></strong></div>
+          <div>预测 ŷ<strong id="jepaPrediction"></strong></div>
+          <div>目标 t<strong id="jepaTarget"></strong></div>
+        </div>
+        <p>逐维误差与平方和</p>
+        <div class="readout" aria-live="polite"><span id="jepaDistance"></span><span id="jepaGradient"></span></div>
+        <button class="btn primary" id="jepaStep" type="button">按梯度更新一步</button>
+        <p class="small muted">最多演算四步。丢掉位置后，w 对输出失去作用，更新按钮停用。</p>
+        <div class="jepa-checks">
+          <div>八幅图能编码出几种向量？<strong id="jepaStates"></strong></div>
+          <div>只读目标向量，车在哪？<strong id="jepaLocation"></strong></div>
+        </div>
+        <p class="note" id="jepaMeaning" aria-live="polite"></p>
+      </div>
+      <h3>做三个能区分原因的对照</h3>
+      <ol>
+        <li>默认条件走一步，损失降到 4.0625。保持动作和初始权重，改成只留位置，再走一步，损失是 0.0625。差的 4 来自目标里删掉的纹理。</li>
+        <li>改成全零。四个位置乘两种纹理，共八种画面，全得到 [0, 0]。预测和目标完全相同，损失为零。这叫<strong>表示坍塌</strong>。</li>
+        <li>只留纹理，下一帧也选竖纹。损失依然为零，编码器还能输出两个不同向量，却无法区分左右。检查方差之后还要检查任务需要的属性。</li>
+      </ol>
+      <p class="note">这里人为指定了编码器来构造反例。要检查训练出来的表示，可以冻结编码器，另用一批有位置标签的样本拟合简单线性读出器，再用留出的新画面测位置误差。若要判断能否接住小车，还得实际执行动作，统计成功率。</p>
+    </section>
+
+    <section class="article-section" id="evidence">
+      <h2>从图像到规划，怎样验收每一步？</h2>
+      <p><strong>图像和视频。</strong>I-JEPA 在图像内预测被遮挡区域的表示。V-JEPA 将目标扩展到视频中的时空区域，可以冻结主干，检验读出的动作类别。V-JEPA 2 先用图像和视频进行无动作预训练，再用机器人轨迹训练动作条件模型 V-JEPA 2-AC。后者能比较候选动作序列预测的结果与目标图像表示的距离，执行选中的动作后再观察。<a href="https://arxiv.org/abs/2404.08471">V-JEPA</a> · <a href="https://arxiv.org/abs/2506.09985">V-JEPA 2</a></p>
+      <p><strong>回看图像实验。</strong>I-JEPA 表 7 用相同的 ViT-L/16 主干和 1% 的 ImageNet-1K 标签训练线性分类器。预测编码器输出的模型预训练 500 轮，分类准确率为 66.9%。预测像素的模型预训练 800 轮，准确率为 40.7%。两种目标每轮所需的计算量可能不同。要检验相同算力预算下哪个目标更好，还得记录每轮开销，按总计算量对齐。<a href="https://arxiv.org/pdf/2301.08243#page=8">I-JEPA 表 7</a></p>
+      <h3>只看最后一层，能发现表示坍塌吗？</h3>
+      <p>假设小车编码器只保留纹理。即使下一层把纹理扩成一百个数，同一纹理的四个位置依然无法区分。<strong>有效秩</strong>衡量一批向量的变化分散在多少个方向上，可以用它追踪信息在第几层开始丢失。</p>
+      <p>LeJEPA 用正则项 SIGReg 沿多个方向检查输出的分布是否接近标准高斯。SADL（Supply and Demand Loss）又往前看了一层，检查编码器还能区分多少样本差异，以及这些差异能否传到输出。只有这些变化不足以满足输出要求时，它才给编码器增加一项惩罚。<a href="https://arxiv.org/abs/2511.08544">LeJEPA</a> · <a href="https://arxiv.org/html/2611.21596v1#S3.SS4">SADL §3.4</a></p>
+      <p>作者用世界模型 LeWorldModel（LeWM）做四项控制任务。每次用同一个随机种子训练两遍，比较普通注意力实现（MATH）和加速实现（FlashAttention），两边都用 SIGReg。第一轮训练后，10 对中有 5 对的加速版有效秩出现明显下降。给加速版加上 SADL 后，这一计数降至 0 对。这里统计的是相对 MATH 的下降。要判断机器能否完成动作，再看四项任务的平均成功率，加速版从 31.92% 提高到 64.97%。<a href="https://arxiv.org/html/2611.21596v1#A4.T13">SADL 附录 D 表 13</a></p>
+      <h3>推荐系统里，给模型看了哪部分书名？</h3>
+      <p>JEPA4Rec 把标题、品类等属性写成物品文本。预训练时，预测器看到历史和部分遮住的文本，目标编码器看到完整文本，训练还包含掩码语言建模。假设目标书是《星空科普》，输入里露出“星空”已给出线索。线上要从全库预测下一本时，未知答案的标题只能经由合法的候选或训练目标进入流程。</p>
+      <p>做一组对照，固定目录、借阅时间切分、物品文本和排序头，只改预训练目标。在同一批新书上，分别测冻结表示能否区分题材、全库能否命中下一本、换领域后能否保持优势。若换成逐码生成书号，还要检查解码预算和合法率。<a href="https://arxiv.org/abs/2504.10512">JEPA4Rec §3–4</a> · <a href="llm-recommendation-map.html#gr">F.01 生成式推荐</a> · <a href="recommendation-benchmark.html">C.16 基准评测</a></p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>三个判断，检验你读懂了哪一步</h2>
+      <form class="quiz numeric-exercise" id="jepa-ema-q" data-answer="0.74" data-explanation="目标参数沿上下文参数的方向移动了 0.04。">
+        <label for="jepa-ema-a">目标参数原为 0.7，上下文参数更新到 0.9。EMA 保留 80% 的旧值，新目标参数是多少？</label>
+        <input id="jepa-ema-a" type="text" inputmode="decimal" required>
+        <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
+        <details><summary>推导</summary><p>0.8 × 0.7 + 0.2 × 0.9 = 0.74。平均的是参数。</p></details>
+      </form>
+      <form class="quiz numeric-exercise" id="jepa-loss-q" data-answer="0.0625" data-explanation="改变方向时，位置误差会变号，平方值相同。">
+        <label for="jepa-loss-a">只留位置，向左一格，w = 0.75。此时平方误差是多少？</label>
+        <input id="jepa-loss-a" type="text" inputmode="decimal" required>
+        <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
+        <details><summary>推导</summary><p>预测位置 2 − 0.75 = 1.25，实际位置 1，差值 0.25 的平方是 0.0625。</p></details>
+      </form>
+      <form class="quiz choice-exercise" id="jepa-probe-q" data-answer="c" data-explanation="在新样本上读出位置，直接检验了这项任务需要的信息。">
+        <h3>哪种证据最能说明向量保留了车的位置？</h3>
+        <label><input type="radio" name="probe" value="a" data-feedback="试试把两个编码器的输出全置零。">预测损失很低</label>
+        <label><input type="radio" name="probe" value="b" data-feedback="只保留纹理也可以产生方差。">批内向量有方差</label>
+        <label><input type="radio" name="probe" value="c">冻结编码器，简单读出器在留出画面上准确定位，换纹理仍能定位</label>
+        <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="article-section" id="recap">
+      <h2>怎样读“解决了 JEPA”这样的说法？</h2>
+      <p>先请作者指明具体问题。对训练稳定性，查随机种子、坍塌定义和失败次数。对抽象表示，查换背景或纹理后的任务表现。对世界模型，查新动作的多步预测、规划预算与执行成功率。回到小车实验，三问分别对应“还剩几种向量”“能读出位置吗”“真能接住车吗”。</p>
+      <p>复习预测目标与可丢弃的信息，再对照原文列出的开放问题。<a href="https://ai.meta.com/blog/yann-lecun-advances-in-ai-research/">Yann LeCun 的研究说明</a> · <a href="https://openreview.net/pdf/315d43ba26f55357a84cec9a7ed15a6610094f79.pdf">A Path Towards Autonomous Machine Intelligence</a></p>
+    </section>
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=d825c50e5cce"></script>
+<script src="assets/lesson.js?v=79bae6222f65"></script>
+<script src="assets/jepa.js?v=8675d401a874"></script>
+</body>
+</html>

@@ -76,6 +76,18 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
     await page.fill('#courseSearch', '稀疏MoE');
     assert(await page.locator('#catalogList a[href="moe-paper.html"]').isVisible());
     await page.click('#clearSearch');
+    for (const [query, file] of [
+      ['VQ recall', 'ann-vq-retrieval.html'],
+      ['GR', 'llm-recommendation-map.html'],
+      ['OneRec 缓存降级', 'end-to-end-generative-rec.html'],
+      ['Scaling Up', 'industrial-rec-scaling.html'],
+      ['benchmark', 'recommendation-benchmark.html'],
+      ['JEPA', 'jepa.html']
+    ]) {
+      await page.fill('#courseSearch', query);
+      assert(await page.locator('#catalogList a[href="' + file + '"]').isVisible(), query);
+      await page.click('#clearSearch');
+    }
     for (const [query, file] of [['掩码扩散','diffusion-language-models.html'],['连续潜变量','multimodal-generation.html'],['Gated DeltaNet','architecture-evolution.html'],['在策略蒸馏','distillation.html'],['推测解码','speculative-decoding.html'],['ELMo','model-families.html'],['发展脉络','llm-introduction.html'],['DoReMi','training-data.html']]) {
       await page.fill('#courseSearch', query);
       assert(await page.locator('#catalogList a[href="'+file+'"]').isVisible());
@@ -173,6 +185,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       assert(reviewLinks.length > 0);
       assert.equal(new Set(reviewLinks).size, reviewLinks.length);
       await review.locator('a').first().click();
+      await tab.waitForURL(reviewLinks[0], {waitUntil: 'load'});
       assert.equal(tab.url(), reviewLinks[0]);
       assert(await tab.evaluate(() => document.getElementById(location.hash.slice(1)).open));
       await visit('extended');await mark();
@@ -187,7 +200,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       report.controls.push(`${steps.length} direct route entries and adjacent lesson links`, 'split evaluation visits, saved progress and legacy whole-chapter reads');
     }finally{await learner.close();}
     report.moduleRoutes=[];
-    for(const [start,expected] of [['inference-throughput.html',['H.02','H.P1','H.03']],['long-context.html',['H.05','H.06','H.07']],['scaling-compute-budget.html',['E.03','E.04','E.05']],['moe-routing.html',['D.16','D.P2','D.17']],['multimodal.html',['H.08','H.09']]]){
+    for(const [start,expected] of [['inference-throughput.html',['H.02','H.P1','H.03']],['long-context.html',['H.05','H.06','H.07']],['scaling-compute-budget.html',['E.03','E.04','E.05']],['moe-routing.html',['D.16','D.P2','D.17']],['multimodal.html',['H.08','H.09','H.10']],['online-experiment-diagnostics.html',['C.15','C.16']]]){
       await page.goto(new URL(start+'?preview=1',base).href);
       for(let i=0;i<expected.length;i++){
         assert.equal(await page.locator('body').getAttribute('data-chapter'),expected[i]);

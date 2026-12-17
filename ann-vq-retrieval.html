@@ -140,28 +140,27 @@
           </article>
         </div>
 
-        <p><strong>为什么 HNSW 的内存开销集中在邻接边？</strong>假设目录有 1,000 万本书、底层最大度数 <code>M<sub>0</sub> = 32</code>，每个邻居 ID 用 4 字节整数存储，仅 Layer 0 的邻接表就需要至少 <code>10<sup>7</sup> × 32 × 4B ≈ 1.28 GB</code>（加上多层索引、对齐与原始浮点向量后往往膨胀到数十 GB）。因此，HNSW 检索极快，但当目录上亿或内存受限时，团队常常需要转向更省内存的量化分桶索引。</p>
+        <p><strong>邻接边要占多少内存？</strong>假设目录有 1,000 万本书、底层最大度数 <code>M<sub>0</sub> = 32</code>，每个邻居 ID 用 4 字节整数存储。按每个节点预留 32 个槽位，底层邻居 ID 共占 <code>10<sup>7</sup> × 32 × 4 B = 1.28 GB</code>。若按实际边数存储，应换成平均度数计算。总内存还要加上其他层、元数据、对齐开销和向量。</p>
 
         <aside class="note"><strong>直觉提示：为什么底层不能也只用 efSearch = 1？</strong>在本页青禾书店样例中，读者在 Layer 1 降落到局部高峰 <code>A1 (0.924)</code>。如果 <code>efSearch = 1</code> 或 <code>2</code>，候选队列太窄，会在检查完 <code>A4 (0.892)</code> 后直接把连接 <code>A2</code> 的桥接点 <code>A3 (0.884)</code> 剪枝丢弃，导致永远走不到真正的第 1 名 <code>A2 (1.000)</code>！只要把 <code>efSearch</code> 放宽到 <code>3</code>，队列容得下桥接点 <code>A3</code>，搜索就会立刻跨过山谷找到 <code>A2</code> 和 <code>B1</code>。</aside>
       </section>
 
       <section class="article-section" id="vq-retrieval">
-        <h2>03 · 学习型 VQ 向量量化召回：把训练、建库与在线 Serving 彻底拆开</h2>
-        <p>传统 IVF 分桶（如 Faiss 中的离线 K-means）是等双塔模型训练完之后，再事后硬切桶。而<strong>学习型 VQ（Vector Quantization，向量量化）召回</strong>在训练阶段就引入码本，让物品表示与分桶结构协同演进。初学者读论文最容易晕在“到底谁用梯度更新、谁用 EMA 更新、静态偏置什么时候加上去”。</p>
-        <p>我们用<strong>“居民搬家 + 快递驿站跟着挪”</strong>的比喻，把三个机制拆得一清二楚：</p>
+        <h2>03 · VQ recall 怎样通过向量量化召回物品？</h2>
+        <p>用离线 K-means 建倒排索引时，可以等双塔训练完成再聚类。<strong>学习型 VQ（Vector Quantization，向量量化）召回</strong>在训练阶段就引入码本。码本里每行存一个桶的中心向量，书的表示和桶中心都能随训练更新。下面用同一批书追踪它们各自怎样移动，再看线上查询用到哪些值。</p>
 
         <div class="c13-three-col">
           <div class="c13-step-box">
             <h4>机制 1 · 物品向量与静态 bias（由点击梯度更新）</h4>
-            <p>每本书就是一位“居民”，拥有自己的 2D 坐标 <code>v<sub>i</sub></code> 和基础口碑加分 <code>bias<sub>i</sub></code>。当读者点击喜欢某本书时，<strong>监督损失的梯度只推着这本书的 <code>v<sub>i</sub></code> 和 <code>bias<sub>i</sub></code> 往读者方向挪</strong>——它回答的是“用户偏好什么”。</p>
+            <p>每本书有二维坐标 <code>v<sub>i</sub></code> 和标量偏置 <code>bias<sub>i</sub></code>。实验固定读者向量 u，只对一本书做一次正例更新。向量沿 u 移动，偏置增大。偏置在同一版索引内对所有读者相同。</p>
           </div>
           <div class="c13-step-box">
             <h4>机制 2 · 码本桶中心（由 EMA 跟随 + 负载均衡）</h4>
-            <p>每个桶中心 <code>c<sub>k</sub></code> 是一座“快递驿站”。居民搬家后，驿站<strong>不直接听点击梯度的指挥</strong>，而是通过 <strong>EMA（指数移动平均）</strong>缓慢向桶内居民的平均位置挪动。同时加入<strong>负载均衡惩罚</strong>，防止所有居民扎堆挤进同一个热门驿站造成<strong>码本坍缩（Codebook Collapse）</strong>。</p>
+            <p>书的向量更新后，先求原桶内的向量均值。桶中心 <code>c<sub>k</sub></code> 通过 <strong>EMA（指数移动平均）</strong>向这个均值移动。另做一次分桶试算，给过满的桶增加距离惩罚，观察有几本书改投别的桶。若大部分书挤进少数几个桶，很多码用不上，就出现了码本坍缩。</p>
           </div>
           <div class="c13-step-box">
-            <h4>机制 3 · 离线建库 vs 在线两阶段 Serving</h4>
-            <p>训练完成后<strong>冻结快照离线建库</strong>：为每本书记下所属桶号与静态 <code>bias<sub>i</sub></code> 写入倒排表。线上请求到来时分两步：<strong>① 跨桶粗选</strong>（只算 K 次桶心点积，加上每本书的 <code>bias<sub>i</sub></code> 选出前 C 本）；<strong>② 精细重排</strong>（只对这 C 本算完整向量 <code>u · v<sub>i</sub> + bias<sub>i</sub></code>）。</p>
+            <h4>机制 3 · 离线建库和线上检索</h4>
+            <p>实验先固定一版向量和码本，按桶把书号与静态偏置写入倒排表。线上先对 K 个桶心算点积，加上每本书的偏置，跨桶选出前 C 本。接着只对这 C 本用原向量重算 <code>u · v<sub>i</sub> + bias<sub>i</sub></code>。</p>
           </div>
         </div>
 
@@ -219,7 +218,23 @@
           <figcaption><strong>图 2：</strong>离线训练决定向量与码本位置，离线建库冻结倒排快照，在线 Serving 只执行“K 次桶心计算 + 跨桶粗选 C + C 次精确重排”。三个阶段职责清晰，排查召回丢失时也必须按阶段逐层核对。</figcaption>
         </figure>
 
-        <aside class="warning"><strong>方法边界说明（经典论文理论 vs 本页可复算模拟 vs 真实大规模系统）：</strong>HNSW（Malkov &amp; Yashunin, 2016）、VQ-VAE EMA 码本（van den Oord et al., 2017）和 Faiss 倒排量化（Johnson et al., 2017）属于<strong>经典论文与理论框架</strong>；下方交互实验台使用青禾书店 8 本书的 2D 确定性小样例，属于<strong>面向初学者的可复算教学模拟</strong>，方便手算每一步距离、梯度、EMA 和粗选截断；在千万级高维真实线上系统中，延迟、缓存命中率与硬件 SIMD 加速须以线上压测和 A/B 实测为准。</aside>
+        <h3 id="vq-merge">桶 B 的中心分更低，为什么 B1 最先出来？</h3>
+        <p>同桶共享一个点积，书与书之间只差静态偏置。建库时可以把每桶按偏置降序排好。请求到来，读者向量 <code>[0.8, 0.6]</code> 与 A、B、C 三个桶心的点积依次为 0.85、0.80、0.62。把每桶第一本放进一个总能取到最大值的队列（最大堆），取出一本就从该桶补一本。</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="跨桶逐本归并的前四轮">
+          <table class="matrix-table">
+            <thead><tr><th scope="col">轮次</th><th scope="col">A 桶首位</th><th scope="col">B 桶首位</th><th scope="col">C 桶首位</th><th scope="col">取出</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">1</th><td>A1 0.93</td><td>B1 0.96</td><td>C1 0.72</td><td>B1</td></tr>
+              <tr><th scope="row">2</th><td>A1 0.93</td><td>B2 0.91</td><td>C1 0.72</td><td>A1</td></tr>
+              <tr><th scope="row">3</th><td>A4 0.92</td><td>B2 0.91</td><td>C1 0.72</td><td>A4</td></tr>
+              <tr><th scope="row">4</th><td>A3 0.89</td><td>B2 0.91</td><td>C1 0.72</td><td>B2</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>B1 的偏置 0.16 弥补了桶心分差。再取两本才轮到 A3 和 A2。A2 的粗分为 0.85 + 0.02 = 0.87，用原向量重算却是 0.8 × 0.85 + 0.6 × 0.50 + 0.02 = 1.00。若偏置随读者变化，预排的桶内顺序就可能失效。</p>
+        <p>到<a href="#interactive-lab">下方实验台</a>选“模式 3”，再选第 ⑤ 步，保持静态偏置开启。把粗选预算 C 从 4 调到 6，观察 A2 从粗选第六进入精排第一，精确前两名的一致率从 1/2 变成 2/2。</p>
+        <p>实验为展示所有名次，把八本书的粗分全部排序。逐本归并在使用相同的并列规则时得到同样的前 C 本。Streaming VQ 论文把训练中的量化和索引更新联动，服务时还会整块取出候选，块大小为 8。批量取出能减少堆操作，也可能把本桶低分物品提前带出。<a href="https://arxiv.org/html/2501.08695v1#S3.SS4">Streaming Vector Quantization Retriever §3.3–3.4，式 11 与图 2</a></p>
+        <aside class="note">这里的码指向一桶物品，召回依靠点积和归并。若把多层量化结果当作一本书的地址，还可训练模型逐层预测该地址。此时要检查目标前缀能否留在搜索队列里。<a href="semantic-id-quantization.html">F.06 语义 ID</a> · <a href="llm-recommendation-map.html#gr">F.01 生成式推荐</a> · <a href="recommendation-benchmark.html#denominator">C.16 两种召回率的分母</a></aside>
       </section>
 
       <section class="article-section" id="interactive-lab">
@@ -394,6 +409,7 @@
           <li><strong>HNSW 原论文（Malkov &amp; Yashunin, 2016/2020）</strong>：Yu. A. Malkov &amp; D. A. Yashunin, <em>Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs</em> — <a href="https://arxiv.org/abs/1603.09320" target="_blank" rel="noopener">arXiv:1603.09320</a>（分层抽样、启发式邻居裁剪 M 与底层候选队列 Algorithm 2）。</li>
           <li><strong>VQ-VAE 与 EMA 码本（van den Oord et al., 2017）</strong>：A. van den Oord, O. Vinyals &amp; K. Kavukcuoglu, <em>Neural Discrete Representation Learning</em> — <a href="https://arxiv.org/abs/1711.00937" target="_blank" rel="noopener">arXiv:1711.00937</a>（离散向量量化码本与指数移动平均 EMA 码本更新基础）。</li>
           <li><strong>Faiss 大规模量化倒排（Johnson et al., 2017）</strong>：J. Johnson, M. Douze &amp; H. Jégou, <em>Billion-scale similarity search with GPUs</em> — <a href="https://arxiv.org/abs/1702.08734" target="_blank" rel="noopener">arXiv:1702.08734</a>（倒排分桶、量化压缩与两阶段重排的大规模检索工程范式）。</li>
+          <li><a href="https://arxiv.org/html/2501.08695v1#S3.SS4" target="_blank" rel="noopener">Streaming Vector Quantization Retriever</a> 的式 11 与图 2 给出跨桶打分和分块取候选的过程。可与本页的逐本归并对照。</li>
           <li><strong>本课程关联章节</strong>：<a href="two-tower-retrieval.html">C.07 双塔召回与索引</a>、<a href="clustering.html">A.11 聚类与 K-means</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 量化</a>。</li>
         </ol>
       </section>
@@ -402,7 +418,7 @@
       <footer>学习实验室 · C.13 · 图索引与向量量化召回 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=72f4e93dea26"></script>
+  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
   <script src="assets/lesson.js?v=79bae6222f65"></script>
   <script src="assets/ann-vq-retrieval.js?v=72cfb7beae7a"></script>
 </body>

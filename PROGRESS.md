@@ -1,5 +1,14 @@
 # 实现与验收进度
 
+## 2026-12-17 · 推荐系统的对照实验与 JEPA
+
+课程增至 157 个单元。[C.16 推荐基准评测](recommendation-benchmark.html)用同一批排名枚举负例组合，展示两套模型的名次怎样随候选变化。[H.10 JEPA](jepa.html)从 Yann LeCun 提出的开放问题出发，用小车的位置和纹理检验零预测误差下还保留了什么信息。
+
+- [C.13 VQ recall](ann-vq-retrieval.html#vq-merge)追踪精确第一名如何在跨桶粗选中漏掉。[F.01 生成式推荐](llm-recommendation-map.html#gr)对照 HSTU、TIGER 和 OneRec 的预测目标。[C.12 Scaling Up](industrial-rec-scaling.html#scaling-up)从特征张量算到前馈层的参数和计算量。
+- [F.11 OneRec 线上对照](end-to-end-generative-rec.html#online-evidence)对读技术报告的主表与附录，核对纯生成、奖励模型筛选、缓存降级与实时计算，并列出互动和冷启动视频播放量的变化。线上数字来自作者报告。公开评论和 X 帖文用于提出复核问题。
+- Chromium 151 在 6 档宽度下检查了 157 个单元的默认页面和展开全部详情后的页面，共 1,884 个布局，核对了 1,081 道通用练习的提交反馈和 157 个离线入口。逐步走通 5 条主路线共 205 步，并检查 30 个进阶选读入口。首页可检索上述六个主题。
+- 629 项 Node 测试通过。161 个 HTML 页面的本地引用、资源版本和锚点检查通过，重新生成目录后文件内容一致。
+
 ## 2026-12-16 · 学习路线、跨章实验与论文选读
 
 [首页](index.html#start)和[导学自测](learning-guide.html#route-lab)共用五条路线。LLM 入门先做一次参数更新再生成两个词。LLM4Rec 读完 F.01–F.03 后，可按问题进入表示与冷启动、重排与解释、生成式推荐。65 个相关单元可直达[书店实验](bookstore.html)或[论文选读](papers.html)。

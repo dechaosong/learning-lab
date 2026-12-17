@@ -1,0 +1,39 @@
+#benchLab .controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  align-items: end;
+}
+#benchLab .controls input { width: 100%; min-width: 0; }
+#benchLab .toolbar { align-items: center; }
+#benchStep { min-width: 7em; text-align: center; font: 14px var(--mono); }
+.bench-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.bench-order {
+  display: grid;
+  flex: 1 1 270px;
+  min-width: 0;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  font: 600 16px var(--mono);
+  text-align: center;
+}
+.bench-order span { padding: 10px 0; border-radius: 5px; }
+.bench-order .omitted { background: #f4f5f7; color: #657185; text-decoration: line-through; }
+.bench-order .kept { background: var(--blue-soft); color: #2c52a8; }
+.bench-order .target { background: var(--teal); color: white; }
+#benchLab table { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#benchLab tr:nth-child(3) > * { border-top: 2px solid #b6c7e2; }
+#benchLab meter { width: clamp(48px, 10vw, 128px); margin-right: 9px; vertical-align: middle; }
+#benchLab button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 550px) {
+  .bench-order { order: 1; flex-basis: 100%; }
+  .bench-model { gap: 6px; }
+  #benchLab meter { display: none; }
+  #benchLab th, #benchLab td { padding-inline: 4px; }
+  #benchLab thead th:nth-child(2) { white-space: normal; }
+}

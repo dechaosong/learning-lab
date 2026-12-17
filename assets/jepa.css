@@ -1,0 +1,46 @@
+#jepaLab .controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+}
+.jepa-frames, .jepa-vectors, .jepa-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+  font-size: 14px;
+}
+.jepa-track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px 25%);
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 5px;
+  margin-top: 8px;
+  height: 66px;
+}
+.jepa-track::before {
+  content: "";
+  grid-column: var(--position, 2);
+  margin: 6px;
+  background: repeating-linear-gradient(90deg, #3259ad 0 5px, #bfd0f9 5px 10px);
+  border-radius: 4px;
+}
+.jepa-track.horizontal::before {
+  background: repeating-linear-gradient(0deg, #3259ad 0 5px, #bfd0f9 5px 10px);
+}
+.jepa-vectors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.jepa-vectors div, .jepa-checks div {
+  background: var(--blue-soft);
+  border-radius: 7px;
+  padding: 14px;
+}
+.jepa-vectors div:last-child, .jepa-checks div { background: var(--teal-soft); }
+#jepaLab strong { display: block; margin-top: 5px; font: 600 16px/1.5 var(--mono); }
+#jepaLab .readout { margin: 8px 0 14px; }
+@media (max-width: 625px) {
+  .jepa-vectors, .jepa-checks { grid-template-columns: 1fr; gap: 6px; }
+  .jepa-vectors div, .jepa-checks div { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: space-between; padding: 9px; }
+  #jepaLab strong { margin: 0; font-size: 14px; }
+  .jepa-track { height: 48px; }
+  .jepa-track::before { margin: 4px; }
+}
