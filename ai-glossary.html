@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="按中文、英文和缩写查大模型与 AI 工具术语。用同一个书店助手分清 LLM、Agent、Skill、Tool 和 MCP，比较 CLI、GUI、TUI。">
+  <title>0.04 大模型与 AI 工具术语速查 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
+  <link rel="stylesheet" href="assets/ai-glossary.css?v=bd6a9bed3dbe">
+</head>
+<body data-chapter="0.04">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+  <div class="topbar"><a href="index.html#module-guides">学习实验室 / 导学</a><span>0.04 · 选读 · 无需先修</span></div>
+  <header class="lesson-hero">
+    <h1>大模型与 AI 工具术语速查</h1>
+    <p>第一次接触这些词？先看<a href="#bookshop">书店助手怎样查库存</a>，或直接<a href="#compare">对照容易混淆的概念</a>。</p>
+  </header>
+
+  <section class="article-section" id="lookup">
+    <h2 class="visually-hidden">分类查词</h2>
+    <div class="lookup-tools">
+      <label class="lookup-search">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 6 6"/>
+        </svg>
+        <span class="visually-hidden">搜索中文、英文、缩写或例子</span>
+        <input type="search" id="termSearch" placeholder="搜中文、英文、缩写或例子" autocomplete="off" spellcheck="false" enterkeyhint="search">
+      </label>
+      <select id="termGroup" aria-label="按主题或收藏筛选"></select>
+    </div>
+    <div class="quick-row">
+      <div class="term-links" id="frequent">常查</div>
+      <span id="termCount" role="status"></span>
+    </div>
+    <noscript>请在浏览器中启用 JavaScript 加载离线词库，也可以直接阅读下方书店示例和概念对照。</noscript>
+    <div class="dictionary" id="dictionary">
+      <nav id="termList" aria-label="词条索引，可用上下方向键切换"></nav>
+      <article id="entryPane" tabindex="-1" aria-labelledby="entryName">
+        <div class="entry-tools">
+          <span id="entryGroup"></span>
+          <button type="button" id="saveTerm" aria-pressed="false">☆ 收藏</button>
+        </div>
+        <h3 id="entryName" aria-live="polite" aria-atomic="true"><strong id="entryEn" lang="en"></strong> <span id="entryZh"></span></h3>
+        <p id="entryFull" lang="en"></p>
+        <p id="entryMeaning"></p>
+        <dl class="usage">
+          <dt>举个例子</dt><dd id="entryExample"></dd>
+          <dt>容易混淆</dt><dd id="entryContrast"></dd>
+        </dl>
+        <div class="term-links" id="entryLinks"></div>
+        <a id="entryLesson"></a>
+      </article>
+    </div>
+    <div id="emptyTerms" hidden>
+      <p id="emptyText"></p>
+      <button type="button" id="resetTerms" class="btn">查看全部词条</button>
+    </div>
+    <p class="lookup-hint" id="saveNotice" role="status">收藏保存在当前浏览器，可从分类菜单查看。也可以把选中的词条加入浏览器书签。</p>
+  </section>
+
+  <section class="article-section" id="bookshop">
+    <h2>一次查库存，谁做了什么？</h2>
+    <p>读者想知道“青禾书店的 B07 还有几本？”先换个界面，再关掉库存工具。试着预测，哪一步会改变助手能给出的答案？</p>
+    <div class="shop">
+      <div class="shop-controls">
+        <div id="uiModes" role="group" aria-label="切换书店助手的交互界面">
+          <button type="button" data-ui="gui" aria-pressed="true">GUI</button>
+          <button type="button" data-ui="cli" aria-pressed="false">CLI</button>
+          <button type="button" data-ui="tui" aria-pressed="false">TUI</button>
+        </div>
+        <label><input type="checkbox" id="useStock" checked> 允许查库存</label>
+      </div>
+      <div class="shop-grid">
+        <div>
+          <div class="surface" id="screen">
+            <div class="surface-top"><i></i><i></i><i></i><span id="surfaceTitle">青禾书店</span></div>
+            <div class="surface-main">
+              <div data-view="gui" class="mock-gui"><span>书号　<b>B07</b></span><strong>查库存</strong></div>
+              <div data-view="cli" hidden><code>$ books stock B07</code></div>
+              <div data-view="tui" hidden><div class="mock-tui"><span>　B06</span><b>› B07</b><span>　B08</span></div><small>↑ ↓ 选择　↵ 查询</small></div>
+              <div id="screenResult" role="status"></div>
+            </div>
+          </div>
+          <p id="uiCaption">图形界面用输入框和按钮发起查询。</p>
+        </div>
+        <ol class="steps">
+          <li><b>Agent 接收目标</b><span>智能体要查的是 B07。Skill 提醒它先核对书号，再引用查询时间和库存。</span></li>
+          <li><b>LLM 提出动作</b><span>模型建议查询 B07。写出请求时，模型还没有拿到库存数字。</span></li>
+          <li id="stockStep"><b id="stockTitle">Tool 执行查询</b><span id="stockDetail"></span></li>
+          <li><b>Agent 核对并答复</b><span id="stockAnswer"></span></li>
+        </ol>
+      </div>
+      <p class="shop-foot">离线示意使用同一份虚构的库存记录，界面中的命令和按钮只作展示。网页用固定规则演示决策，没有调用真实模型或连接书店。</p>
+    </div>
+    <p>这里直接调用本地工具。也可以用 <strong>MCP</strong> 连接提供库存工具的服务。换成这种连接方式，仍要核对权限和书号。只有“查库存”的权限时，就算 Skill 写了预留步骤，助手也不能替人留书。</p>
+    <p>想继续动手，可以在 <a href="tool-calling.html#walkthrough">G.03 追踪工具请求和结果</a>，再去 <a href="agent-workflows.html#controllers">G.04 看首选书缺货后谁决定下一步</a>。</p>
+  </section>
+
+  <section class="article-section" id="compare">
+    <h2>容易混淆的概念</h2>
+    <p>比较两个词时，先问它们各自解释了系统的哪一部分。点开一组看同一个例子，点词名回到详细解释。</p>
+    <div class="comparisons">
+      <details open>
+        <summary>LLM、Agent、Workflow　谁决定下一步？</summary>
+        <p>读者想买的书缺货了。<b>LLM</b> 可以生成“换一个版本”的建议。<b>Workflow</b> 可以预先规定缺货就查第二版。<b>Agent</b> 可以根据读者预算和刚查到的结果，让模型在换版本、换门店、询问读者之间选择。</p>
+        <p>看执行记录时，先找“缺货之后”这一处选择。固定规则和动态决策可以出现在同一系统里。</p>
+        <div class="term-links" data-terms="llm agent workflow"></div>
+      </details>
+      <details>
+        <summary>CLI、GUI、TUI、Terminal、Shell　我正在操作什么？</summary>
+        <p>打开一个带图标和标签页的终端应用，外层是 <b>GUI</b>。<b>Terminal</b> 显示文字并传递输入，<b>Shell</b> 解释键入的命令。用某程序的 <b>CLI</b> 指定书号，程序又可能打开一个用方向键翻阅的 <b>TUI</b>。</p>
+        <div class="term-links" data-terms="cli gui tui terminal shell"></div>
+      </details>
+      <details>
+        <summary>Skill、Tool、MCP、Plugin　装了插件就能下单吗？</summary>
+        <p>插件 <b>Plugin</b> 可以把一套报价步骤和工具配置一起交给应用。<b>Skill</b> 写明核对哪些项目。<b>Tool</b> 负责执行查询。<b>MCP</b> 是应用接入工具的一种协议。能否下单还要看是否有下单工具、用户是否授权、系统是否允许执行。</p>
+        <div class="term-links" data-terms="skill tool mcp plugin function-calling a2a"></div>
+      </details>
+      <details>
+        <summary>Prompt、Context、Memory　上次说过，这次就知道吗？</summary>
+        <p>“这次推荐短篇”是用户的 <b>Prompt</b>。应用把它同历史书单一起交给模型，这些信息进入本轮 <b>Context</b>。跨会话留存偏好靠 <b>Memory</b>。即使偏好已经保存，这次没有取回，模型也可能看不到。</p>
+        <div class="term-links" data-terms="prompt context memory context-window"></div>
+      </details>
+      <details>
+        <summary>RAG、微调、工具调用　政策更新后要重新训练吗？</summary>
+        <p>查新版退货条款，先用 <b>RAG</b> 找到生效原文。查某一笔订单是否已退款，用<b>工具调用</b>读取业务状态。长期需要按固定格式答复，先试提示和结构化输出，仍有系统性错误且有足够样本时再评估<b>微调</b>。</p>
+        <div class="term-links" data-terms="rag function-calling fine-tuning structured-output"></div>
+      </details>
+      <details>
+        <summary>API、SDK、Endpoint　我的代码连到了哪里？</summary>
+        <p>接口 <b>API</b> 约定查询需要书号、结果包含库存。<b>Endpoint</b> 指向具体的请求地址和操作。<b>SDK</b> 可以把构造请求、发送和解析的过程封装成一个函数。换编程语言往往只需换客户端代码。</p>
+        <div class="term-links" data-terms="api sdk endpoint provider"></div>
+      </details>
+      <details>
+        <summary>Inference、Reasoning、Training　“推理”到底指什么？</summary>
+        <p>模型根据书评判断好评或差评，已经在做 <b>Inference</b>。要从总预算推算单价上限，关注的是 <b>Reasoning</b>。若把这些题的反馈拿来更新可学习参数，才进入 <b>Training</b>。</p>
+        <div class="term-links" data-terms="inference reasoning training"></div>
+      </details>
+      <details>
+        <summary>首词元延迟、总延迟、吞吐量　哪种“快”对我有用？</summary>
+        <p>服务甲半秒开始显示，8 秒结束。乙两秒才开始，5 秒结束。想早点开始读就选甲，要尽快拿到完整结果就选乙。要判断哪台服务器适合更多读者，还得在相同负载下比较单位时间内完成的工作量。</p>
+        <div class="term-links" data-terms="ttft latency throughput streaming"></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="article-section" id="practice">
+    <h2>换个场景试一试</h2>
+    <form class="quiz choice-exercise" id="terms-ui" data-answer="b" data-explanation="输入命令用到 CLI，打开字符菜单后使用的是 TUI。">
+      <h3>1 · 开发者在终端里输入命令，随后用方向键在文件列表中选择。哪个说法更准确？</h3>
+      <label><input type="radio" name="ui" value="a" data-feedback="终端能显示字符菜单和面板。想想命令执行之后，用户怎样选择文件。">只要在终端里，就一直是 CLI。</label>
+      <label><input type="radio" name="ui" value="b">先通过 CLI 启动程序，再操作 TUI。</label>
+      <label><input type="radio" name="ui" value="c" data-feedback="界面变了，无法据此推断底层模型是否变化，程序也可能没有用模型。">界面一变，底层模型一定也变了。</label>
+      <button class="btn" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+    <form class="quiz choice-exercise" id="terms-tool" data-answer="c" data-explanation="先核对操作是否真正生效，再判断能否重试，避免重复预留。">
+      <h3>2 · 助手按技能说明发出预留请求，随后连接中断。怎样判断有没有留书成功？</h3>
+      <label><input type="radio" name="tool" value="a" data-feedback="技能说明只描述应该怎样操作，无法证明这一次的结果。">检查 Skill 里有没有预留步骤。</label>
+      <label><input type="radio" name="tool" value="b" data-feedback="即使模型正确生成了参数，也不能据此认定请求已生效。">检查 LLM 写出的书号是不是正确。</label>
+      <label><input type="radio" name="tool" value="c">通过请求编号查询实际预留记录。</label>
+      <button class="btn" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+    <form class="quiz choice-exercise" id="terms-context" data-answer="a" data-explanation="这次输入已经包含新地址，模型可以据此作答，无需更新权重。">
+      <h3>3 · 把新门店地址贴进对话后，模型立刻答对了。现在能确定什么？</h3>
+      <label><input type="radio" name="context" value="a">当前输入中有新地址。</label>
+      <label><input type="radio" name="context" value="b" data-feedback="是否完成微调要检查参数更新记录。仅改变输入也能改变答案。">模型刚刚完成了一轮微调。</label>
+      <label><input type="radio" name="context" value="c" data-feedback="本轮可用不能证明跨会话保存，还要检查存储和读取。">以后每次新对话都会记住这个地址。</label>
+      <button class="btn" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+    <form class="quiz choice-exercise" id="terms-retrieval" data-answer="b" data-explanation="正确文档没有进入候选集，重排只能调整已有候选的次序。">
+      <h3>4 · 新版规则已经入库，但第一轮找到的十篇候选全是旧版。先检查哪一步？</h3>
+      <label><input type="radio" name="retrieval" value="a" data-feedback="先看新文档有没有进入重排器能看到的范围。">只换重排模型。</label>
+      <label><input type="radio" name="retrieval" value="b">检查索引是否更新，以及检索条件是否排除了新版。</label>
+      <label><input type="radio" name="retrieval" value="c" data-feedback="温度影响生成采样，无法把缺失的候选文档补进来。">先降低采样温度。</label>
+      <button class="btn" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <section class="article-section" id="sources">
+    <h2>原始资料与延伸阅读</h2>
+    <p>不同产品对“助手”“插件”和“记忆”的用法会有差别。看具体系统时，可以沿着一次请求，分别找出模型的输入、程序执行的操作和最终可核实的结果。</p>
+    <ul class="source-list">
+      <li>模型与生成可查 <a href="https://developers.google.com/machine-learning/glossary">Google 机器学习术语表</a>、<a href="https://huggingface.co/docs/transformers/en/glossary">Transformers 术语表</a>和<a href="https://huggingface.co/docs/transformers/en/main_classes/text_generation">文本生成参数</a>。</li>
+      <li>智能体和工作流的划分参考 <a href="https://www.anthropic.com/engineering/building-effective-agents">Building effective agents</a>。技能格式见 <a href="https://agentskills.io/specification">Agent Skills 规范</a>，工具和智能体互联分别见 <a href="https://modelcontextprotocol.io/specification/2025-11-25">MCP 2025-11-25</a> 和 <a href="https://a2a-protocol.org/latest/">A2A 协议</a>。</li>
+      <li>对照 <a href="https://learn.microsoft.com/en-us/windows/terminal/faq">Windows Terminal 与 Shell 的关系</a>、<a href="https://cli.github.com/manual/gh">GitHub CLI 的命令</a>和 <a href="https://ratatui.rs/">Ratatui 的终端界面</a>。</li>
+      <li>程序接入可查 <a href="https://developer.mozilla.org/en-US/docs/Glossary/API">MDN 对 API 的说明</a>、<a href="https://json-schema.org/overview/what-is-jsonschema">JSON Schema</a>、<a href="https://www.rfc-editor.org/rfc/rfc6749#section-1.4">OAuth 访问令牌</a>和 <a href="https://cloud.google.com/docs/authentication/api-keys">Google Cloud 的 API 密钥示例</a>。</li>
+      <li>部署与评估可查 <a href="https://docs.nvidia.com/nim/benchmarking/llm/latest/metrics.html">NVIDIA 推理性能指标</a>和 <a href="https://owasp.org/www-project-top-10-for-large-language-model-applications/">OWASP 大模型应用风险</a>。训练与推荐各词条还附有本课程的原理和实验。</li>
+    </ul>
+    <a href="#lookup">回到分类查词 ↑</a>
+  </section>
+  <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
+<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/ai-terms.js?v=65a913eda498"></script>
+<script src="assets/ai-glossary.js?v=d06f76d666c9"></script>
+</body>
+</html>

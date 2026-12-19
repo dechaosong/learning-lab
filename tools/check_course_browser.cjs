@@ -90,6 +90,38 @@ async function quizWiring(page) {
 }
 async function targeted(page, file) {
   const checks = await require('./lineage_browser_checks.cjs')(page, file);
+  if (file === 'ai-glossary.html') {
+    await page.fill('#termSearch', 'Terminal User Interface');
+    assert.equal(await page.innerText('#entryEn'), 'TUI');
+    await page.click('#saveTerm');
+    await page.selectOption('#termGroup', 'saved');
+    assert.equal(await page.locator('#termList a').count(), 1);
+    assert.equal(await page.evaluate(() => localStorage.getItem('learning-lab-saved-terms-v1')), null);
+    await page.click('#saveTerm');
+    assert(await page.isVisible('#emptyTerms'));
+    await page.click('#resetTerms');
+    await page.selectOption('#termGroup', '界面与开发工具');
+    assert.equal(await page.innerText('#entryEn'), 'CLI');
+    await page.focus('#termList [aria-current]');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.innerText('#entryEn'), 'GUI');
+    await page.click('#frequent a[href="#term-skill"]');
+    await page.waitForFunction(() => document.querySelector('#entryEn').textContent === 'Skill');
+    assert.equal(await page.inputValue('#termGroup'), '');
+    assert.match(await page.locator('#entryLesson').getAttribute('href'), /context-engineering-protocols\.html\?preview=1#protocols$/);
+    await page.reload();
+    assert.equal(await page.innerText('#entryEn'), 'Skill');
+    for (const ui of ['cli','tui','gui']) {
+      await page.click('[data-ui="' + ui + '"]');
+      assert(await page.isVisible('[data-view="' + ui + '"]'));
+      assert.match(await page.innerText('#screenResult'), /可售 3 本/);
+    }
+    await page.uncheck('#useStock');
+    assert.equal(await page.innerText('#screenResult'), 'B07 · 尚未核实库存');
+    await page.check('#useStock');
+    assert.match(await page.innerText('#screenResult'), /可售 3 本/);
+    checks.push('search, ephemeral preview favorites, categories, keyboard, bookmark reload, interface and tool access');
+  }
   if (file === 'recommendation-benchmark.html') {
     const scores = page.locator('#benchScores tr td:nth-child(2)');
     assert.deepEqual(await scores.allTextContents(), ['2 / 4', '0 / 4', '20 / 40', '24 / 40']);

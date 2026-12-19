@@ -1,0 +1,131 @@
+/* The dictionary uses the chapter palette, with a scrollable index and a reading pane. */
+.lesson-main { max-width:1340px; }
+.lesson-hero { padding:32px 0 22px; border:0; }
+.lesson-hero h1 { margin:0 0 9px; max-width:none; font-size:clamp(29px,3vw,46px); }
+.lesson-hero p { margin:0; color:#526881; font-size:15px; }
+.lesson-hero a, .source-list a { text-decoration:underline; text-underline-offset:4px; }
+.visually-hidden { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+[hidden] { display:none !important; }
+#lookup { padding-top:0; scroll-margin-top:8px; }
+.lookup-tools { display:grid; grid-template-columns:minmax(0,1fr) 230px; gap:12px; }
+.lookup-search { position:relative; display:flex; align-items:center; }
+.lookup-search svg { position:absolute; left:16px; color:var(--blue); pointer-events:none; }
+#termSearch, #termGroup {
+  border:1px solid #b3c5df; border-radius:8px; background:white; min-height:49px;
+  width:100%; min-width:0; padding:9px 14px; line-height:1.5; font-size:16px;
+}
+#termSearch { padding-left:46px; }
+#termSearch::placeholder { color:#697e95; }
+.quick-row, .entry-tools, .shop-controls { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+.quick-row { margin:13px 0 17px; }
+.term-links, #termCount, .entry-tools, #lookup .lookup-hint { font-size:13px; color:#536b84; }
+.term-links { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 15px; }
+.term-links a { color:#2c59b8; font-weight:550; }
+.term-links a:hover { text-underline-offset:3px; }
+.dictionary {
+  display:grid; grid-template-columns:minmax(215px,30%) 1fr; overflow:hidden;
+  background:var(--surface); border:1px solid #c8d7e8; border-radius:10px;
+}
+#termList {
+  min-width:0; min-height:400px; position:relative; overflow-y:auto; height:100%;
+  contain:size; background:#f1f5fb; border-right:1px solid var(--line); scrollbar-color:#afc1da transparent;
+}
+#termList div { color:#536b84; font-size:12px; line-height:1.5; font-weight:600; padding:16px 18px 9px; }
+#termList a {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 10px; color:var(--ink);
+  padding:10px 14px 10px 15px; line-height:1.55; font-size:15px; font-weight:600; border-left:3px solid transparent;
+}
+#termList a span { font-weight:400; color:#526881; font-size:13px; }
+#termList a:hover { background:#e6edf9; text-decoration:none; }
+#termList a[aria-current] { border-left-color:var(--blue); color:#244fae; background:#fff; }
+#termList a[aria-current] span { color:#244fae; }
+#termList a:focus-visible, #entryPane:focus-visible { outline-offset:-3px; }
+#entryPane { padding:24px clamp(22px,3vw,46px) 25px; min-width:0; overflow-wrap:anywhere; }
+#entryGroup { color:#116f62; font-weight:600; }
+#saveTerm { color:#3b5980; border:none; background:transparent; font-size:14px; line-height:2; padding:1px 5px; }
+#saveTerm[aria-pressed=true] { color:#8c4a14; }
+#saveTerm:hover { text-decoration:underline; text-underline-offset:4px; }
+#entryPane h3 { font:600 clamp(22px,1.9vw,29px)/1.35 var(--display); margin:10px 0 2px; }
+#entryEn { font-size:1.36em; letter-spacing:-.02em; margin-right:6px; color:#294f98; }
+#entryFull { margin:0; font-size:15px; color:#536b84; line-height:1.6; }
+#entryMeaning { margin:19px 0; line-height:1.85; }
+.usage { display:grid; grid-template-columns:auto 1fr; gap:13px 16px; padding:18px 0; border-block:1px solid var(--line); font-size:15px; line-height:1.8; }
+.usage dt { color:#14695f; font-weight:600; }
+.usage dt:last-of-type { color:#9f5123; }
+.usage dd { margin:0; color:#354e69; }
+#entryLinks { margin:16px 0 8px; }
+#entryLesson { display:inline-block; font-size:14px; line-height:1.65; }
+#lookup .lookup-hint { max-width:none; margin:11px 0 0; }
+#emptyTerms { padding:36px 22px; text-align:center; background:white; border:1px solid var(--line); border-radius:10px; }
+.shop { background:#fff; padding:24px 28px 18px; margin:24px 0; border:1px solid var(--line); border-radius:10px; }
+.shop-controls { border-bottom:1px solid var(--line); padding-bottom:18px; font-size:15px; }
+.shop-controls input { accent-color:var(--teal); vertical-align:middle; width:17px; height:17px; }
+#uiModes { display:inline-flex; }
+#uiModes button { font:600 14px/1.6 var(--mono); padding:8px 18px; border:1px solid #b6c9e2; background:white; }
+#uiModes button:first-child { border-radius:6px 0 0 6px; }
+#uiModes button:last-child { border-radius:0 6px 6px 0; }
+#uiModes button[aria-pressed=true] { border-color:var(--blue); background:var(--blue); color:white; }
+.shop-grid { display:grid; grid-template-columns:4fr 5fr; gap:clamp(26px,3.4vw,58px); margin-top:25px; align-items:center; }
+.surface { border:1px solid #bed0e5; border-radius:8px; overflow:hidden; background:#f8faff; }
+.surface-top { display:flex; align-items:center; gap:5px; padding:10px 14px; color:#496483; background:#e5edf8; font:13px/1.7 var(--body); }
+.surface-top i { width:8px; height:8px; border-radius:50%; background:#94aaca; }
+.surface-top span { margin-left:7px; }
+.surface-main { display:flex; flex-direction:column; justify-content:center; min-height:192px; padding:18px; gap:17px; font-size:15px; }
+.mock-gui { display:flex; flex-wrap:wrap; gap:8px; }
+.mock-gui span, .mock-gui strong { padding:7px 12px; border-radius:5px; }
+.mock-gui span { flex:auto; background:white; border:1px solid #b6c9e2; }
+.mock-gui strong { color:white; background:#3464ca; }
+#screenResult { color:#126659; font-weight:600; }
+.console { border-color:#23364b; background:#192f46; color:#f0f5ff; font-family:var(--mono); }
+.console .surface-top { background:#2a435e; color:#f0f5ff; }
+.console code { background:none; padding:0; color:inherit; }
+.console #screenResult { color:#90e4d0; }
+.mock-tui { display:grid; line-height:1.65; border:1px solid #7a92b4; padding:4px; }
+.mock-tui b { background:#99d2cc; color:#162a40; }
+#uiCaption, .shop-foot { color:#536b84; font-size:14px; margin:10px 0 0; }
+.steps { padding:0; list-style:none; margin:0; }
+.steps li { border-left:2px solid #c1dad7; position:relative; padding:0 0 14px 20px; line-height:1.65; }
+.steps li::before { content:""; position:absolute; left:-6px; top:8px; height:10px; width:10px; border-radius:50%; background:var(--teal); }
+.steps li:last-child { padding-bottom:0; border-color:transparent; }
+.steps li.stopped { border-left-style:dashed; color:#8c4a14; }
+.steps li.stopped::before { background:var(--orange); }
+.steps span { display:block; font-size:14px; margin-top:3px; color:#425d76; }
+.shop-foot { margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.comparisons details { margin:0; border-width:1px 0 0; border-radius:0; background:none; }
+.comparisons details[open] { background:white; }
+.comparisons details summary { font-size:16px; font-weight:600; color:#254e9a; padding:16px 12px; }
+.comparisons details p { max-width:72ch; font-size:15px; }
+.comparisons .term-links { padding:0 0 18px; }
+.source-list { padding-left:20px; font-size:15px; }
+.source-list li { margin:10px 0; }
+@media(max-width:1020px) {
+  .shop-grid { grid-template-columns:1fr; }
+  .surface { max-width:460px; }
+  #entryPane { padding:18px 21px; }
+  .usage { display:block; }
+  .usage dd + dt { margin-top:10px; }
+}
+@media(max-width:700px) {
+  .lesson-hero { padding:20px 0 16px; }
+  .lesson-hero p { font-size:14px; line-height:1.75; }
+  .lookup-tools, .dictionary { grid-template-columns:1fr; gap:0; }
+  .lookup-tools { gap:8px; }
+  #termSearch, #termGroup { min-height:43px; padding-block:6px; }
+  .quick-row { margin:8px 0; gap:3px; }
+  .term-links { gap:4px 11px; }
+  #termList { border-right:0; border-bottom:1px solid var(--line); height:auto; min-height:0; max-height:150px; contain:none; }
+  #termList div { padding:8px 14px 4px; }
+  #termList a { padding:8px 13px; }
+  #entryPane { padding:12px 16px 20px; }
+  #entryPane h3 { margin-top:6px; }
+  #entryMeaning, .usage { margin:12px 0; }
+  .shop { padding:16px; }
+  .shop-controls { gap:12px; }
+  .surface-main { padding:14px; }
+  .comparisons details summary { padding:14px 6px; font-size:15px; }
+}
+@media(max-width:360px) {
+  .lesson-hero h1 { font-size:clamp(23px, 7.25vw, 26px); word-break:keep-all; text-wrap:balance; }
+  .quick-row { align-items:baseline; }
+  #termList { max-height:126px; }
+}

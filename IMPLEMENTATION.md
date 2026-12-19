@@ -1,5 +1,11 @@
 # 课程实现约定
 
+## 0.04 术语速查（2026-12-19）
+
+[首页](index.html)和[导学](ai-glossary.html)共用 [assets/ai-terms.js](assets/ai-terms.js)。在对应分类的 `items` 中添加词条，依次填写英文词名、中文名称、英文全称、解释、示例、易混点、课程编号（可带锚点）、相关词条 ID 和可选别名。别名用空格分隔，短语内部用连字符。词名生成的 ID 用于网址片段和收藏，改名时要保留既有链接。搜索只在本地进行，收藏单独保存词条 ID。预览模式不读写收藏，关闭本地存储时仅保留本页选择。
+
+新增或修改词条后，运行 `python3 tools/build_catalog.py` 刷新资源版本，运行 `node --test tests/ai-glossary.test.cjs` 和 `python3 tools/check_course_sources.py`。本地预览启动后，`node tools/check_course_browser.cjs --pages ai-glossary.html` 和 `node tools/check_home_browser.cjs` 检查查词、导航和交互。
+
 ## 完整课程升级（2026-10-29）
 
 本轮范围与逐章验收见 `docs/curriculum-v2/outline.json`、`sample-specs.md` 和 `implementation-status.json`。既有 104 个单元及其离线交互继续保留。Python 实操与 HTML 分离：`labs/<topic>/` 提供源码、指南和独立验证；项目 `.venv` 固定依赖，输出置于 `lab-runs/`。网页不发起外部模型请求，真实服务模式必须在独立实操中由学习者显式选择。

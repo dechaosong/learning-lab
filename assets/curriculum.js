@@ -4376,6 +4376,18 @@ globalThis.COURSE = {
       "level": "",
       "status": "ready",
       "href": "environment-setup.html"
+    },
+    {
+      "code": "0.04",
+      "title": "大模型与 AI 工具术语速查",
+      "prerequisites": [],
+      "practicePrerequisites": [],
+      "tags": "分类查词与术语表，支持中英文、缩写和别名 切换 CLI、GUI 和 TUI，比较 LLM、Agent、Skill、Tool 和 MCP 的作用 对照提示、上下文、记忆、检索与微调 在新场景中区分模型输出、工具请求和可验证的执行结果 术语来源与延伸阅读",
+      "kind": "guide",
+      "description": "按中英文或缩写查词，用一个例子分清模型、智能体、技能、工具和界面。",
+      "level": "",
+      "status": "ready",
+      "href": "ai-glossary.html"
     }
   ],
   "projects": [

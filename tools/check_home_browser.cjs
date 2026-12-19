@@ -56,7 +56,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
     assert.equal(await page.locator('.map-node').count(), 9);
     assert.equal(await page.locator('#mathCards article').count(), 14);
     assert.equal(await page.locator('#projectCards article').count(), 3);
-    for (const [code, file] of [['0.03', 'environment-setup.html'], ['M.14', 'numerical-stability.html'],
+    for (const [code, file] of [['0.03', 'environment-setup.html'], ['0.04', 'ai-glossary.html'], ['M.14', 'numerical-stability.html'],
       ['P.03', 'recommender-assistant-project.html'], ['d.p2', 'moe-paper.html']]) {
       await page.fill('#courseSearch', code);
       const matches = page.locator('#catalogList .chapter-row:visible, #extraRows .chapter-row:visible');
@@ -64,7 +64,13 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       assert.equal(await matches.getAttribute('href'), file);
       assert.match(await page.locator('#resultCount').innerText(), /找到 1 个单元/);
     }
+    for (const [query, id] of [['图形界面','gui'], ['terminal user interface','tui'], ['Cli','cli'], ['技能包','skill']]) {
+      await page.fill('#courseSearch', query);
+      assert.equal(await page.locator('#termMatches a').first().getAttribute('href'), 'ai-glossary.html?preview=1#term-' + id);
+      assert(await page.locator('#extraRows [data-code="0.04"]').isVisible());
+    }
     await page.fill('#courseSearch', '数值稳定');
+    assert(await page.locator('#termMatches').isHidden());
     assert(await page.locator('#extraRows a[href="numerical-stability.html"]').isVisible());
     await page.click('#clearSearch');
     await page.click('[data-filter="ready"]');

@@ -1,37 +1,109 @@
 # Learning Lab · 学习实验室
 
-一套可以离线学习的中文交互教程，共 157 个单元。动手调一条直线、给读者推荐下一本书，再看语言模型怎样逐词生成答案。
+用中文学机器学习、推荐系统、大语言模型（LLM）和智能体（Agent）。从调一条直线的斜率开始，也可以直接拆开一个书店助手，看看它怎样选书、查库存、核对执行结果。
 
-## 开始学习
+**[下载完整课程 ZIP](https://github.com/dechaosong/learning-lab/archive/refs/heads/main.zip)**　·　[选学习路线](#五条学习路线)　·　[查术语](#术语速查)　·　[跑本地实验](#本地实验)
 
-在 GitHub 选择 **Code → Download ZIP**，解压后用浏览器打开 [index.html](index.html)。首页会根据你已有的基础推荐起点。拿不准时，可以先做 [8 道先修自测](learning-guide.html#selftest)。
+解压后用浏览器打开根目录的 **`index.html`**，保留旁边的 `assets/` 文件夹。网页课程可以离线使用，无需安装 Python、配置 API 密钥或准备显卡。直接在 GitHub 点击下文的 HTML 链接会看到源码。
 
-| 学习路线 | 你会解决的问题 |
+![学习实验室首页，左侧是课程导航，右侧知识地图标出所选路线涉及的主题](docs/images/learning-lab-home.png)
+
+## 第一次打开
+
+- **想先试一题**，打开 [书店实验](bookstore.html#sample)。100 次展示有 10 次点击，为什么训练样本里的点击率却能达到 50%？
+- **想知道从哪学起**，在首页选择目标，勾选已有基础。也可以做 [8 道先修自测](learning-guide.html#selftest)，看看需要补哪些代数、概率、矩阵或 Python 知识。
+- **想弄清 AI 工具怎么配合**，打开 [术语速查里的书店助手](ai-glossary.html#bookshop)，切换界面，再关掉库存工具。观察哪一步改变了助手能给出的答案。
+
+<details>
+<summary>展开核对第一题 · 改变抽样比例，点击率会怎样变？</summary>
+
+保留全部 10 条点击记录，只改变 90 条未点击记录的抽样比例。先猜结果，再在页面的“未点击如何抽样”菜单中切换选项。
+
+| 未点击记录保留比例 | 保留的点击 / 未点击 | 样本点击率 | 按抽样概率还原后 |
+| --- | --- | --- | --- |
+| 1/9 | 10 / 10 | 50% | 10% |
+| 1/3 | 10 / 30 | 25% | 10% |
+
+第一行里，每条保留的未点击记录代表原来的 9 条。把它们还原，点击率就是 `10 ÷ (10 + 10 × 9) = 10%`。同一批展示，改变抽样方式就能改变样本里的比例。接着试试让两类未点击记录采用不同的抽样概率。
+
+</details>
+
+## 五条学习路线
+
+全站 **158 个单元**，包括 4 节导学、9 篇主课的 137 个单元、14 个数学专题和 3 个综合项目。各路线会复用同一章。沿首页的路线进入，页底的“下一章”会按所选路线继续。
+
+| 我想学什么 | 可以从这里开始 | 亲手验证 |
+| --- | --- | --- |
+| [机器学习与推荐](index.html#mlStart) | [A.01 线性回归](linear-regression.html) | 改变斜率看误差，再用读者的历史行为给候选书排序。 |
+| [LLM 入门](index.html#llmStart) | [D.01 从文字任务认识语言模型](llm-introduction.html) | 计算下一个词元的概率，改变采样参数，记录一句话如何生成。 |
+| [大语言模型与推荐（LLM4Rec）](index.html#llmrecStart) | 已熟悉推荐和文本生成时，直接看 [F.01 方法地图](llm-recommendation-map.html) | 对相同候选分别尝试用简介找书、重新排序和生成书号。 |
+| [Agent 工程](index.html#agentStart) | 已了解文本生成时，直接看 [G.01 单次报价](llm-application.html) | 追踪工具请求与回执，判断网络超时后书是否已经预留。 |
+| [LLM 系统架构](index.html#systemsStart) | [I.01 跟踪一次请求](llm-architecture-overview.html) | 计算一段对话占用的缓存，比较生成首个词元和整段回答分别要等多久。 |
+
+遇到数学问题可以随时查 [向量与点积](vectors-geometry.html)、[张量形状](matrix-shapes.html)、[条件概率](probability-bayes.html)或[交叉熵](entropy-cross-entropy-kl.html)，再回到原来的实验。
+
+## 术语速查
+
+[0.04 大模型与 AI 工具术语速查](ai-glossary.html) 收录 **13 类、132 个词条**。首页能按中文名、英文名和缩写查词。读课时点“术语速查”会打开新标签页，保留当前阅读位置。
+
+- 搜 `Skill`，看技能、工具、插件和 MCP 在一次报价中分别做什么。
+- 搜“推理”，对照运行模型的 Inference 和根据条件推导结论的 Reasoning。
+- 搜 `TUI`，看命令行、文本界面、图形界面、终端和 Shell 的关系。
+
+每条都有例子、易混点、相关词和延伸阅读。也可以集中看 [8 组概念对照](ai-glossary.html#compare)，再做 [4 道自测题](ai-glossary.html#practice)。点星号收藏后，从分类菜单选“我的收藏”即可复习。
+
+<details>
+<summary>预览词条 · Skill 和 Tool 有什么区别？</summary>
+
+![Skill 词条展示了书店报价步骤、与工具的区别，以及通往上下文工程章节的链接](docs/images/glossary-skill.png)
+
+</details>
+
+## 从一个问题走进实验
+
+[书店里的 6 个实验](bookstore.html)可以单独操作。从[两位读者共用一本书的向量](bookstore.html#update)，到[预留成功但回执丢失](bookstore.html#answer)，每一节都有接着学的入口。[26 篇论文选读](papers.html)按问题组织，附原文链接和对照练习。
+
+| 先猜一猜 | 到页面上试一试 |
 | --- | --- |
-| [机器学习与推荐](index.html#mlStart) | 模型怎样从预测误差中学习，最后排出一张推荐榜？ |
-| [LLM 入门](index.html#llmStart) | 给定一句话的开头，下一个词的概率怎么算？ |
-| [LLM4Rec](index.html#llmrecStart) | 语言模型怎样用简介找新书、给候选重排，或直接生成书号？ |
-| [Agent 工程](index.html#agentStart) | 助手说已经预留两本书，怎样查证？ |
-| [LLM 系统架构](index.html#systemsStart) | 一次请求要做多少计算、占多少内存？ |
+| 同样从“看”开始，为什么下一词会从“狗”变成“猫”？ | [固定随机数 u = 0.5，把 Top-k 从 0 改成 2](generation-sampling.html#workbench) |
+| 对话越长，缓存会增加多少？ | [改变序列长度，计算键值缓存占用](kv-cache.html#capacity) |
+| 向量量化召回为什么会漏掉精确打分第一名？ | [把粗选预算从 4 改到 6](ann-vq-retrieval.html#vq-merge) |
+| 生成式推荐预测的是动作、物品还是列表？ | [算一条被贪心搜索丢掉的书号路径](llm-recommendation-map.html#gr) |
+| OneRec 的线上对照用了缓存吗？ | [对读两份技术报告的主表与附录](end-to-end-generative-rec.html#online-evidence) |
+| 扩大推荐模型增加了多少计算？ | [从特征张量算到 RankMixer 的前馈层](industrial-rec-scaling.html#scaling-up) |
+| 换一套评测条件，模型排名会变吗？ | [枚举六本书的候选组合](recommendation-benchmark.html) |
+| JEPA 预测的是什么？ | [改变小车的编码，观察零损失和表示坍塌](jepa.html) |
 
-从一次曝光到推荐效果评估，可以用同一家书店的例子做 [6 个实验](bookstore.html)。[26 篇论文选读](papers.html)按问题组织，配有原文、练习和适用条件。
+## 三个综合项目
 
-## 从一个问题开始
+| 项目 | 要完成的任务 | 本地代码与复现说明 |
+| --- | --- | --- |
+| [P.01 小型推荐系统](small-recommender-project.html) | 用同一批音频和请求比较热门推荐、协同过滤、向量召回与重排，找出哪一步改变了榜单。 | [用 Node.js 训练、中断和恢复](labs/capstone_recommendation/README.md) |
+| [P.02 一个语言模型怎样学习](tiny-language-model-project.html) | 从分词和标签位置开始，训练小模型，在固定题目上对照微调前后的结果。 | [训练小型 Transformer](labs/transformer/README.md) · [打包与验证](labs/language_model_project/README.md) |
+| [P.03 能行动的推荐助手](recommender-assistant-project.html) | 让助手查询目录、根据结果调整行动，再用独立规则检查 12 个任务的结果和成本。 | [回放已有记录或运行本地模型](labs/capstone_assistant/README.md) |
 
-| 想弄清的问题 | 动手试一试 |
-| --- | --- |
-| VQ recall 为什么会漏掉精确打分第一名？ | [把粗选预算从 4 改到 6](ann-vq-retrieval.html#vq-merge) |
-| 生成式推荐（GR）预测的是动作、物品还是列表？ | [算一条被贪心搜索丢掉的书号路径](llm-recommendation-map.html#gr) |
-| OneRec 的线上对照用了缓存吗？ | [对读快手两份技术报告的主表与附录](end-to-end-generative-rec.html#online-evidence) |
-| Scaling Up 增加了多少计算？ | [从特征张量算到 RankMixer 的前馈层](industrial-rec-scaling.html#scaling-up) |
-| 同一对模型换个 benchmark，谁会领先？ | [枚举六本书的候选组合](recommendation-benchmark.html) |
-| Yann LeCun 提出的 JEPA 要预测什么？ | [改变小车的编码，观察零损失和表示坍塌](jepa.html) |
+## 本地实验
 
-## 在本地运行
+只看课程和操作网页时，打开 HTML 即可。学习进度和术语收藏保存在当前浏览器，换浏览器、文件位置或站点地址后可能无法沿用。想固定访问地址，可以在仓库根目录运行下面的命令，然后访问 [本机首页](http://127.0.0.1:8765/)。按 `Ctrl+C` 停止服务。
 
-想在同一地址保存学习进度，可以在仓库根目录运行 `python3 -m http.server 8765 --bind 127.0.0.1`，再打开 `http://127.0.0.1:8765/`。进度保存在当前浏览器中。
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1
+```
 
-想用 Python 训练小模型，可以在仓库根目录执行以下命令，先在 CPU 上跑一次梯度更新。示例适用于 macOS 和 Linux，其他平台见 [0.03 环境说明](environment-setup.html)。
+### 只用 Python 标准库查两本书的价格
+
+在仓库根目录使用 Python 3.9 或更高版本运行。实验用本地只读函数模拟书店服务，不调用外部模型。输出目录需要是新目录，重跑时换一个名字。
+
+```sh
+python3 labs/agent_foundations/run.py --unit g03 --output lab-runs/g03-first
+```
+
+打开 `lab-runs/g03-first/report.json`，先看 `received_order`。B 的报价先返回，但按请求编号配对后，A 含运费 38 元，B 含运费 33 元。可以从 [G.03 工具调用](tool-calling.html#walkthrough) 追踪一次往返，或继续做 [G.01–G.09 的本地实验](labs/agent_foundations/README.md)。
+
+<details>
+<summary>用 PyTorch 在 CPU 上验证一次梯度更新</summary>
+
+以下示例适用于 macOS 和 Linux，参考环境为 Python 3.12。Windows 命令和环境排查见 [0.03 实验环境](environment-setup.html#environment)。
 
 ```sh
 python3.12 -m venv .venv
@@ -39,4 +111,18 @@ python3.12 -m venv .venv
 .venv/bin/python labs/environment/check.py
 ```
 
-[各实验的代码与数据说明](labs/) · [实现约定](IMPLEMENTATION.md) · [更新与验证记录](PROGRESS.md)
+默认样例用三个数据点拟合 `y = 2x`。初始权重为 0，学习率为 0.1，更新后权重约为 0.9333，损失从 9.3333 降到 2.6548。对照输出中的 `gradient` 和 `analytic_gradient`，检查自动微分与手算结果是否一致。
+
+想接着训练模型，参见 [Transformer 实验](labs/transformer/README.md)。部分进阶实验需要额外依赖或预先下载模型，具体见[各实验说明](labs/)。
+
+</details>
+
+## 仓库导航
+
+| 位置 | 内容 |
+| --- | --- |
+| [index.html](index.html) · [assets/](assets/) | 课程首页、离线交互、图解和[术语词库](assets/ai-terms.js) |
+| [labs/](labs/) | 可运行的实验、数据说明、评测和复现步骤 |
+| [结构化课程大纲](docs/curriculum-v2/outline.json) · [开放状态](chapter-status.json) | 课程编号、先修关系、章节设计与页面入口 |
+| [tests/](tests/) · [tools/](tools/) | 单元测试、目录生成、链接与浏览器检查 |
+| [实现约定](IMPLEMENTATION.md) · [更新记录](PROGRESS.md) | 如何维护课程、扩充词库，以及各次验证覆盖的范围 |

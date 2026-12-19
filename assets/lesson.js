@@ -197,6 +197,17 @@
     const homeHref = preview ? 'index.html?preview=1' : 'index.html';
     const moduleHref = `${homeHref}#module-${escape(current ? current.moduleId : 'llm')}`;
     nav.innerHTML = `<a class="brand" href="${homeHref}"><span class="brandmark" aria-hidden="true">∂</span><span>学习实验室</span></a><button class="btn nav-mobile-toggle" type="button" aria-expanded="false" aria-controls="lessonToc">本章目录</button><div class="nav-chapter">${escape(chapter || '')} · ${escape(current ? current.moduleTitle : '交互式教程')}<b>${escape(current ? current.title : document.title)}</b></div><nav class="lesson-toc" id="lessonToc" aria-label="本章内容">${sections.map((s,i) => `<a href="#${escape(s.id)}"><span>${String(i+1).padStart(2,'0')}</span>${escape(sectionTitle(s))}</a>`).join('')}</nav><div class="nav-bottom"><span id="readingLabel">阅读位置</span><div class="reading-track" aria-hidden="true"><i id="readingBar"></i></div><span class="progress-summary" id="lessonProgress"></span><button class="btn" id="markRead" type="button">标记本章已阅读</button><a href="${moduleHref}">← 返回课程总目录</a><span>${preview?'预览模式：练习不会写入学习记录。':'练习记录仅保存在此浏览器。'}</span></div>`;
+    const glossary = chapters.find(c => c.code === '0.04');
+    if (glossary?.href && chapter !== glossary.code) {
+      const link = document.createElement('a');
+      link.className = 'glossary-link';
+      link.href = glossary.href + (preview ? '?preview=1' : '');
+      link.textContent = '术语速查';
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.title = '在新标签页查词，保留本章的阅读位置';
+      nav.querySelector('.brand').after(link);
+    }
     const toggle = nav.querySelector('.nav-mobile-toggle');
     toggle.addEventListener('click', () => {
       const expanded = toggle.getAttribute('aria-expanded') !== 'true';
