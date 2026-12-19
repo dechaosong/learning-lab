@@ -1,49 +1,379 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="在相同公开数据上实际训练单棵回归树、Bagging、随机森林和平方损失Gradient Boosting，追踪Bootstrap、节点特征抽样、残差与聚合。"><title>A.10 集成学习 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/ensemble-learning.css?v=887f27c0dc88"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="A.10"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-ml">学习实验室 / 机器学习</a><span>A.10 · 集成学习</span></div>
-<header class="lesson-hero"><p class="eyebrow">A.10 · 多棵树怎样成为一个模型</p><h1>让不同的树一起判断，<br>或让下一棵补上残差</h1><p class="lede">一棵树会对个别记录很敏感。多训练几棵就一定更好吗？如果每棵树读同样的样本、问同样的问题，平均后可能什么也没改变。另一条路则让新树专门拟合当前没解释好的部分。本章把这两种学习过程拆开，逐轮看到样本、阈值、残差和最后的预测。</p><ul class="objectives"><li>区分Bagging的独立重抽样、随机森林的节点特征抽样与Boosting的顺序残差拟合。</li><li>实际训练并聚合多个回归树，手算平均预测与加法更新。</li><li>核查重复抽样、袋外覆盖、训练/验证分母及不同方法的实际工作量。</li><li>用相同数据、基树约束和固定轮数比较收益及失败，不把“更多模型”当作效果保证。</li></ul><div class="lesson-meta"><span>建议75–90分钟</span><span>3种集成实际训练 + 单树基线</span><span>qinghe-ensemble-v1 · 公开合成数据</span></div><p class="small muted">承接<a href="decision-trees.html">A.09 决策树</a>的划分与过拟合，复用<a href="data-experiments.html">A.02</a>和<a href="error-analysis.html">A.08</a>的实验职责。本章改用回归任务，让四种方法在同一目标、同一MSE上比较；不直接与上一章二分类错率比大小。没有在线模型、外部训练或隐藏测试。</p><p id="mg-prerequisites">先修：<a href="decision-trees.html">A.09 决策树</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>。实操使用公开合成数据；原浏览器实验与独立CPU脚本各自计算，不共享状态。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="在同一组公开数据上训练单棵回归树、Bagging、随机森林和梯度提升回归树，拆解 Bootstrap 抽样、特征子集抽样、残差拟合与工业级 GBDT（XGBoost / LightGBM）的核心升级。">
+  <title>A.10 集成学习 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/ensemble-learning.css?v=887f27c0dc88">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="A.10">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-ml">学习实验室 / 机器学习</a>
+        <span>A.10 · 集成学习</span>
+      </div>
 
-<section class="article-section" id="one-tree"><h2>01 · 先把单棵树的输出改为叶内均值</h2><p>青禾书店用两个请求前已知的合成信号x、z，预测一个连续需求分值y，单位为本页任意分值。x取1、2、3、4，z取0、1、2、3，两两组合形成16条训练记录T1–T16。作者先定义y=2×1[x&gt;2]+1[z&gt;1]，默认只把T11=(3,2)的y从3改为7，作为预置扰动。8个固定验证点位于各区域内部，标签按原公式构造；这是特意设计的机制对照，不是现实业务收益。</p><p>上一章叶里存多数类，本章<strong>回归树（regression tree）</strong>存叶内均值。当前节点搜索使左右残差平方和最小的阈值，每个特征都可以被考察；相同改进先x后z，再选较小阈值。根深度0、等号向左，只有平方和下降大于10⁻¹²才分裂。默认每棵树深度最多1，是只问一个问题的<strong>树桩（stump）</strong>。</p><div class="formula">叶预测 μ = (1/n_leaf)Σ<sub>叶内</sub>yᵢ<br>SSE(叶) = Σ<sub>叶内</sub>(yᵢ−μ)²<br>划分目标 = SSE(左)+SSE(右)<br>MSE = (1/N)Σ(ŷᵢ−yᵢ)²<small>SSE用于当前节点训练搜索；MSE用指定完整评价集N归一化。本页叶均值不做概率解释，分值可能大于1，不能当点击概率。</small></div><p>默认16个训练y之和为28，常数基线F₀=28/16=1.75，训练MSE为2.9375。单树在x=2.5划分，左8条均值0.5，右8条均值3；训练MSE1.375、验证MSE0.375。这个树桩主要学到了x的作用，还无法同时表达两个区域中的z差异。设深度2可以进一步划分，但仍会受T11影响。</p><p>回归与分类都能用集成；分类可对类别或概率聚合，但具体方式要声明。本页四路全部使用回归均值，避免一会儿多数投票、一会儿平均分数却混为同一机制。叶频率与校准的讨论仍可回到A.09/A.06；这里先把数值相加的过程看清。</p></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">A.10 · 多棵树怎样成为一个模型</p>
+        <h1>让不同的树一起判断，<br>或让下一棵补上残差</h1>
+        <p class="lede">上一章我们看到，单棵决策树很容易被个别噪声样本带偏。那多训练几棵树就一定更好吗？如果每棵树看的样本完全一样、问的问题也完全一样，平均起来其实和一棵树毫无差别。要想让集成真正发挥威力，要么刻意制造各棵树之间的差异再取平均，要么让下一棵树专门去修补前面模型还没拟合好的误差。本章把这两种路线彻底拆开，逐轮追踪样本抽样、阈值选择、残差更新与最终预测。</p>
+        <ul class="objectives">
+          <li>分清 Bagging 的有放回重抽样、随机森林的节点特征抽样，以及梯度提升（Gradient Boosting）的顺序残差拟合。</li>
+          <li>动手追踪多棵回归树的训练与聚合，能手算并行平均预测和顺序加法修正。</li>
+          <li>掌握袋外（OOB）评估的覆盖分母规则，理解为什么“同样 8 棵树”不等于相同的计算开销。</li>
+          <li>建立从基础梯度提升树（GBDT）到现代工业库（XGBoost / LightGBM）的核心桥梁。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 75–90 分钟</span>
+          <span>3 种集成实训 + 单树基线 + 10 题</span>
+          <span>公开合成数据集</span>
+        </div>
+        <p class="small muted">本章承接 <a href="decision-trees.html">A.09 决策树</a> 的切分与过拟合问题，沿用 <a href="data-experiments.html">A.02</a> 与 <a href="error-analysis.html">A.08</a> 的实验规范。本章改用连续目标回归任务，让四种方法在同一个均方误差（MSE）指标下直接比较；本页仅使用训练集与 8 个固定验证点，没有测试集。</p>
+        <p id="mg-prerequisites">先修：<a href="decision-trees.html">A.09 决策树</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>。本章同时提供浏览器交互实验和本地 Python 复现脚本。</p>
+      </header>
 
-<section class="article-section" id="bagging"><h2>02 · Bagging：换一份重抽样，再把树的预测平均</h2><p><strong>Bagging（Bootstrap aggregating）</strong>为每棵树从训练集有放回抽取N条记录，再独立拟合。抽完放回意味着同一条可能出现多次，也有原记录一次都没抽到。每棵仍有16次抽取，不能去重成更少记录后再称为同一个Bootstrap训练集；重复次数会改变节点均值和阈值评分。</p><div class="formula">D_b = 从16个训练ID中有放回抽16次<br>f̄_B(x,z) = (1/B)Σ<sub>b=1…B</sub>f_b(x,z)<small>不同树只使用各自的训练重抽样，不读取验证标签。预测平均不是先平均树的阈值，也不是把16B条记录重新训练成一棵树。</small></div><p>若三个树对同一输入给出1、2、5，Bagging预测为8/3≈2.666667。平均可以减弱不完全一致的估计波动，但不会自动抵消共同的偏差或数据泄漏。一个有用的条件公式是：若在重复训练数据的随机性下，各估计误差方差都为σ²，且任意两者相关系数都为ρ，则</p><div class="formula">Var(平均误差) = σ²[ρ+(1−ρ)/B]<small>这是等方差、等相关的假设模型，不是用本页8个验证点估出了ρ，也不是本页性能保证。B增大时，相关的共同部分仍存在；误差均值还可能造成偏差。</small></div><p>B=5、σ²=1、ρ=0时，方差为0.2；若ρ=0.8，则为0.84。把完全相同的确定性树复制八份，预测仍与单树相同。实验中取消行重抽样，Bagging每棵都读完整16条，阈值同分规则也相同，实际得到相同的树；随机森林仍有特征抽样，不应因此也叫“完全克隆”。</p><h3>袋外记录：每个样本有自己的可用树集合</h3><p>记录Tᵢ对某棵树未被抽中时，称为该树的<strong>袋外（out-of-bag, OOB）</strong>记录。给Tᵢ做袋外预测，只能平均那些没有在各自重抽样中见过Tᵢ的树。某条尚无可用树时，预测与误差为未定义，不补0；袋外MSE只汇总已覆盖记录，并同时报告覆盖数/16。</p><p>一次16抽后，某条未抽中的概率为(15/16)¹⁶≈0.356074；实际数量和每条可用树数都随种子与轮数变化。袋外记录仍来自训练样本，不是额外收集的独立数据。本页标签公开，OOB也不是盲测；若一直按OOB挑配置，它也参与了选择。</p></section>
+      <section class="article-section" id="one-tree">
+        <h2>01 · 先把单棵树的输出改为叶内均值</h2>
+        <p>在青禾书店的模拟回归任务里，每条记录有两个请求前已知的特征 x ∈ {1, 2, 3, 4} 和 z ∈ {0, 1, 2, 3}，共构成 16 条训练记录 T1–T16。我们预设的底层规律是连续需求分值 y = 2 × 1[x &gt; 2] + 1[z &gt; 1]，默认情况下把样本 T11 = (3, 2) 的标签从 3 改成 7，制造一个明显的异常扰动。另外准备 8 个落在各象限内部的固定验证点，标签按原始规律生成，用来观察各模型对局部异常的抗干扰能力。</p>
+        <p>上一章分类树的叶节点输出多数类，本章的<strong>回归树（regression tree）</strong>在每个叶节点输出该叶内所有训练样本的均值 μ。分裂节点时，算法枚举特征的候选阈值，选择使左右两子叶的<strong>误差平方和（Sum of Squared Errors，简称 SSE）</strong>之和最小的切分（同分时先选 x 后选 z，再选较小阈值；要求 SSE 下降大于 10⁻¹²）。默认每棵树的最大深度限制为 1，也就是只切一刀的<strong>决策树桩（stump）</strong>。</p>
+        <div class="formula">叶预测值 μ = (1 / n<sub>leaf</sub>) Σ<sub>叶内</sub> yᵢ<br>SSE(叶) = Σ<sub>叶内</sub> (yᵢ − μ)²<br>划分目标 = SSE(左) + SSE(右)<br>MSE = (1 / N) Σ (ŷᵢ − yᵢ)²<small>建树搜索时在节点内最小化 SSE；评估整份数据集时用样本数 N 归一化得到均方误差（MSE）。这里的回归预测值是连续需求分值，不作概率解释。</small></div>
+        <p>先算两个基准数字：16 条默认训练标签的总和是 28，因此常数基线（只预测均值）为 F₀ = 28 / 16 = 1.75，训练 MSE 为 47 / 16 = 2.9375。长出一棵深度为 1 的单树桩时，算法在 x = 2.5 切分：左 8 条均值为 0.5，右 8 条均值为 3；训练 MSE 降为 1.375，验证 MSE 降为 0.375。这棵树桩抓住了主要特征 x，但还顾不上次要特征 z；如果把深度放宽到 2，单树就能同时切出 x 和 z，却也会把异常点 T11 = 7 的影响写进右叶的均值里。</p>
+        <p>分类任务和回归任务都可以做集成。为了避免“一会多数投票、一会平均概率”分散注意力，本章四路模型统一采用回归数值预测，让并行取平均和顺序做加法两种聚合逻辑一目了然。</p>
+      </section>
 
-<section class="article-section" id="forest"><h2>03 · 随机森林：每个节点，再限制一次可看的特征</h2><p>即便重抽样不同，只要某个强特征始终占优，很多树仍会先问相似的问题。<strong>随机森林（random forest）</strong>在重抽样之外，为每个待搜索节点抽一个候选特征子集，使树之间有机会形成不同结构。这里两个特征x/z，每节点只随机看一个；Bagging在同节点可看两个。</p><p>本页不是每棵树永久选一个特征：深度2时，根、左子、右子会各自抽取。实验表逐节点列出“允许的特征、候选阈值、左右SSE、改进”，可以看到同一棵树内部也会改变。若本次抽到的特征没有合法正改进，本教学实现直接停为叶，不再额外查另一个；这是一项明确约定，不声称与所有库的边界行为一致。</p><div class="formula">Bagging：重抽记录 → 每节点搜索{x,z} → 拟合树 → 平均<br>本页随机森林：同一重抽记录 → 每节点抽{x}或{z} → 拟合树 → 平均</div><p>为了把“行抽样”与“特征抽样”分开对照，本页Bagging和随机森林在同一轮使用<strong>完全相同的16个抽样索引</strong>；特征随机数使用另一条状态流。改变树的深度不会偷偷改变后续轮的行抽样序列。这样能定位差异来自允许的特征；它不保证随机森林验证误差更低。</p><p>特征抽样可能减弱某些树间相关性，也可能让单棵树更弱，整体要看两者的权衡。只有两个特征、浅树和少量样本时，模型排名会明显依赖种子。本页不通过挑最好种子来宣称算法优胜；“完美单树”对照取消T11扰动且设深度2，单树已能表达构造规律，再多的平均也不可能把0误差降得更低。</p></section>
+      <section class="article-section" id="bagging">
+        <h2>02 · Bagging：换一份重抽样，再把树的预测平均</h2>
+        <p>既然单棵树容易跟着训练集的偶然扰动摆动，一个很自然的想法是：多构造几份略有差异的训练集，分别长出一棵树，预测时把所有树的结果平均起来。<strong>Bagging（Bootstrap Aggregating，自助聚合）</strong>正是这样做的：对于第 b 棵树，从包含 N = 16 条样本的原训练集中<strong>有放回地随机抽取 16 次</strong>，得到自助样本集 D<sub>b</sub>，然后各自独立拟合一棵回归树。</p>
+        <p>由于是有放回抽样，某些样本会在同一份 D<sub>b</sub> 里出现两三次，而另一些样本一次也没被抽中。注意：每份重抽样必须按 16 条（含重复次数）去训练，绝不能把重复样本去重——重复次数本身就是自助抽样的权重，会直接影响叶均值和切分阈值。</p>
+        <div class="formula">D<sub>b</sub> = 从 16 条训练记录中有放回抽取 16 次<br>f̄<sub>B</sub>(x, z) = (1 / B) Σ<sub>b=1…B</sub> f<sub>b</sub>(x, z)<small>各棵树只在各自的自助样本集上训练，彼此互不依赖，因此可以完全并行。最终聚合的是各棵树的预测输出，而不是去平均树的切分阈值。</small></div>
+        <p>举个简单例子：如果三棵回归树对同一个输入分别输出 1、2 和 5，Bagging 的最终预测就是它们的算术平均 (1 + 2 + 5) / 3 = 8 / 3 ≈ 2.666667。平均操作能有效压低各棵树之间互不相关的随机波动，但无法消除所有树共有的系统偏差。在理想化的等方差、等相关假设下——即假设每棵树的预测误差方差均为 σ²，任意两棵树误差之间的相关系数均为 ρ——B 棵树平均后的误差方差为：</p>
+        <div class="formula">Var(平均误差) = σ² [ρ + (1 − ρ) / B]<small>当树之间完全独立（ρ = 0）时，方差按 1 / B 迅速缩小；但当树之间高度相关（ρ 接近 1）时，哪怕 B 很大，方差也会被下界 ρσ² 卡住。</small></div>
+        <p>代入数字立刻能看出差别：设 σ² = 1、B = 5，如果各棵树彼此独立（ρ = 0），平均方差降为 0.2；但如果各棵树高度相似（ρ = 0.8），平均方差仍高达 0.8 + 0.2 / 5 = 0.84。极端情况下，如果把重抽样关掉，让 8 棵确定性树读取一模一样的 16 条训练样本，每棵树会长得完全一样（ρ = 1），平均结果与单棵树分毫不差——下方实验台的“取消重抽样对照”按钮就能直观验证这一点。</p>
 
-<section class="article-section" id="boosting"><h2>04 · Gradient Boosting：下一棵学的是还没解释好的部分</h2><p><strong>Boosting</strong>是顺序构造集成的一类方法，不是把已有树随便改一个权重。本页实现平方损失的<strong>梯度提升回归（Gradient Boosting regression）</strong>，与AdaBoost按误分类更新样本权重的机制分开。平方损失的负梯度恰好是残差，所以可以逐条看见新树的训练目标从哪里来。</p><div class="formula">ℓ(y,F)=½(y−F)²，−∂ℓ/∂F = y−F<br>F₀ = 训练y均值<br>rᵢ⁽ᵐ⁾ = yᵢ−F<sub>m−1</sub>(xᵢ,zᵢ)<br>h_m = 用全部训练(x,z,r⁽ᵐ⁾)拟合的回归树<br>F_m = F<sub>m−1</sub> + ηh_m<small>η是学习率，不是按树数归一化的平均权重。本页没有随机子采样Boosting、二阶近似或分类logit目标；MSE评价不带½，最小化位置相同。</small></div><p>默认F₀=1.75，第一棵残差树在x=2.5划分，左叶残差均值−1.25，右叶+1.25。η=0.3时，新预测分别1.75−0.375=1.375与1.75+0.375=2.125；训练MSE从2.9375降到2.140625，验证从1.3125降到0.703125。T1的y=0，更新前残差−1.75，但所在叶h=−1.25，因为同叶记录一起拟合；不能把单个残差当成整叶输出。</p><p>下一轮会重新计算所有训练残差，不能反复训练第一轮的r。与Bagging可独立训练每棵不同，Boosting的第m棵依赖前面的F，所以训练存在顺序。预测时则保存F₀和全部ηh之和，不必重新读取训练标签。若F₀=1、两棵h分别2和−1、η=0.3，最终F=1+0.3×(2−1)=1.3，不是两树平均0.5。</p><details><summary>最小训练过程：平均与加法分别写清</summary><pre class="el-code"><code>// fitTree只读取传入的训练记录，叶输出为目标均值。
-// predictTree(tree, point)只做前向。
+        <h3>袋外（OOB）样本：顺手得到的免费诊断工具</h3>
+        <p>在每轮有放回抽样中，总有一部分原训练样本恰好一次也没被抽中，它们相对于这棵树就称为<strong>袋外（Out-of-Bag，简称 OOB）</strong>样本。一次 16 抽之后，某条样本落入袋外的概率为 (15 / 16)¹⁶ ≈ 0.356（样本量大时趋近于 1/e ≈ 36.8%）。给某条训练样本 Tᵢ 做袋外预测时，只把“训练时没见过 Tᵢ 的那些树”的预测拿来取平均。</p>
+        <p>如果在有限轮数里恰好所有树都抽中过 Tᵢ，那么 Tᵢ 就没有可用的袋外树，它的 OOB 预测与平方误差必须记为<strong>未定义</strong>，不能补 0 稀释分母——汇报袋外 MSE 时要同时写清“已覆盖样本数 / 16”。同时也要记住，袋外评估仍基于原训练集，反复盯着 OOB 挑超参数同样会让它失去独立性。</p>
+      </section>
+
+      <section class="article-section" id="forest">
+        <h2>03 · 随机森林：每个节点，再限制一次可看的特征</h2>
+        <p>Bagging 虽然给每棵树换了样本，但如果数据里存在一两个特别强势的特征（比如本例中跨度更大的 x），大多数自助样本集在根节点依然会优先按 x 切分，导致长出来的树大同小异、相关性 ρ 居高不下。<strong>随机森林（random forest）</strong>在有放回行抽样的基础上再加了一层随机性：每当一个节点准备寻找切分阈值时，只从全部特征中随机抽取一个特征子集供本次搜索，从而强迫树去探索不同的特征组合，进一步压低树间相关性。</p>
+        <p>需要特别注意的是，<strong>特征子集是在每个待分裂节点重新抽取的，而不是整棵树只抽一次</strong>。在本章的两个特征 {x, z} 中，随机森林每次只随机挑 1 个特征考察（<code>mtry = 1</code>），而 Bagging 每个节点都可以同时考察 {x, z} 两个特征。当树深度为 2 时，根节点、左子节点、右子节点各自独立抽签，因此同一棵树里完全可能根部按 x 切、子树按 z 切。本教学实现还有一个明确约定：如果节点抽中的那个特征不存在合法的正增益切分，该节点直接停为叶节点，不再额外查另一个特征。</p>
+        <div class="formula">Bagging：有放回抽样本 → 每节点考察全部 {x, z} → 独立建树 → 预测取平均<br>随机森林：同一份重抽样 → 每节点随机抽 {x} 或 {z} → 独立建树 → 预测取平均</div>
+        <p>为了把“行抽样”与“特征抽样”的影响彻底拆开对照，实验台让同一轮的 Bagging 与随机森林共享完全相同的 16 个行抽样索引，特征抽样则使用另一条独立的随机数流。从权衡角度看，限制节点可见特征可以降低树间相关性 ρ，却也可能让单棵树变弱（增大单树偏差或方差）；因此在只有两个特征、浅树且样本很少的玩具数据上，随机森林并不保证每一组种子都胜过 Bagging，实验结果会如实呈现两种可能。</p>
+      </section>
+
+      <section class="article-section" id="boosting">
+        <h2>04 · Gradient Boosting：下一棵学的是还没解释好的部分</h2>
+        <p>Bagging 和随机森林都是“并行建树、平均减方差”的思路；<strong>Boosting（提升法）</strong>则走上了另一条道路——<strong>顺序建树，每一棵新树专门去修补前面所有树合起来留下的错误</strong>，逐步压低整体偏差。本章聚焦平方损失下的<strong>梯度提升回归树（Gradient Boosting Decision Trees，简称 GBDT）</strong>（不同于早期 AdaBoost 通过调整样本权重来关注错分样本的做法）。之所以叫“梯度提升”，是因为在函数空间中沿损失函数的负梯度方向更新当前预测；当损失函数取半平方误差 ℓ(y, F) = ½(y − F)² 时，负梯度 −∂ℓ / ∂F 恰好就等于直观的<strong>残差 y − F</strong>：</p>
+        <div class="formula">ℓ(y, F) = ½ (y − F)²，负梯度 −∂ℓ / ∂F = y − F<br>F₀ = 训练标签均值<br>rᵢ⁽ᵐ⁾ = yᵢ − F<sub>m−1</sub>(xᵢ, zᵢ)<br>h<sub>m</sub> = 用全部训练样本 (xᵢ, zᵢ, rᵢ⁽ᵐ⁾) 拟合的回归树<br>F<sub>m</sub>(x, z) = F<sub>m−1</sub>(x, z) + η h<sub>m</sub>(x, z)<small>学习率 η 控制每轮修正的步长，而不是按树数 1 / B 归一化的平均系数。注意训练目标里乘 ½ 是为了让导数干净，评估用的 MSE 不带 ½，二者取得最小值的位置完全一致。</small></div>
+        <p>我们来手算默认配置的第一轮更新：初始常数模型 F₀ = 1.75，此时样本 T1（y = 0）的残差为 r₁⁽¹⁾ = 0 − 1.75 = −1.75。把全部 16 条样本的残差交给第一棵残差树 h₁ 拟合，它在 x = 2.5 处切分：左叶 8 条残差的均值是 0.5 − 1.75 = −1.25，右叶 8 条残差的均值是 3 − 1.75 = +1.25（可见虽然 T1 自己的残差是 −1.75，但落入左叶后同叶共享均值 −1.25）。</p>
+        <p>接着以学习率 η = 0.3 更新预测：左叶预测变成 1.75 + 0.3 × (−1.25) = 1.375，右叶变成 1.75 + 0.3 × 1.25 = 2.125。这一轮更新后，训练 MSE 从 2.9375 降至 2.140625，验证 MSE 从 1.3125 降至 0.703125。</p>
+        <p>进入第二轮时，程序必须根据更新后的 F₁ 重新计算所有 16 条训练样本的新残差，再拟合第二棵树 h₂——因此 Boosting 的训练是强顺序依赖的，不能像 Bagging 那样并行训练 8 棵树再取平均。预测新样本时，结果则是把初始基准和各棵树的步长修正<strong>累加</strong>起来：例如 F₀ = 1、η = 0.3，两棵残差树对新输入分别输出 2 和 −1，最终预测为 1 + 0.3 × (2 − 1) = 1.3，绝不能除以树数 2。</p>
+        <details>
+          <summary>最小训练代码：并排对比“并行平均”与“顺序累加”</summary>
+          <pre class="el-code"><code>// fitTree 只读取传入的训练记录，叶输出为目标均值；predictTree 做前向预测。
+// 1) Bagging：独立重抽样建树，预测时取平均
 const bagTrees = bootstrapSamples.map(sample =&gt; fitTree(sample));
 const bagPredict = point =&gt;
-  bagTrees.reduce((s,t) =&gt; s+predictTree(t,point),0)/bagTrees.length;
-let F = train.map(() =&gt; train.reduce((s,r) =&gt; s+r.y,0)/train.length);
+  bagTrees.reduce((s, t) =&gt; s + predictTree(t, point), 0) / bagTrees.length;
+
+// 2) Gradient Boosting：顺序拟合最新残差，预测时累加
+let F = train.map(() =&gt; train.reduce((s, r) =&gt; s + r.y, 0) / train.length);
 const corrections = [];
-for (let m=0; m&lt;B; m++) {
-  const residualRows = train.map((r,i) =&gt; ({...r,y:r.y-F[i]}));
+for (let m = 0; m &lt; B; m++) {
+  const residualRows = train.map((r, i) =&gt; ({...r, y: r.y - F[i]}));
   const h = fitTree(residualRows);
   corrections.push(h);
-  F = train.map((r,i) =&gt; F[i]+eta*predictTree(h,r));
+  F = train.map((r, i) =&gt; F[i] + eta * predictTree(h, r));
 }
-// 预测新点：训练均值 + eta*corrections各树前向之和。
-// 本页完整可运行实现见assets/ensemble-learning-core.js。</code></pre></details><p>η控制每次修正的幅度。较小学习率通常需要更多轮，不能只缩小η却不增加轮数就认定效果更好。实验允许η=2作为边界反例：对本页平方损失、精确叶均值树，第一步会把拟合方向走到另一侧，训练MSE并不下降，默认验证反而变差；不因此宣称η=2对所有目标都会有同样结果。</p></section>
+// 新样本预测：F0 + eta * Σ predictTree(h, point)</code></pre>
+        </details>
+        <p>学习率 η 决定了每轮向残差迈出多大的步子。较小的 η 往往更稳健、不易过拟合，但需要配合更多轮数 B；如果只把 η 调小却不增加轮数，模型可能还没拟合到位。反过来，若把步长调得过大——比如实验台里的“η = 2 反例”——对平方损失下的精确叶均值树，第一步修正就会直接把预测甩到残差另一侧的对称位置，导致训练 MSE 停滞不降、验证误差反而恶化。</p>
 
-<figure class="course-figure" id="cf-a10-aggregate"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="多棵树的预测取平均，或逐轮修正残差，可横向滚动"><img src="assets/course-figures/cf-a10-aggregate.svg" alt="两种集成都有多棵树，但新树的训练目标和最终组合方式不同。上方各树可并行拟合，图中取它们对同一输入的平均预测。不同树的预测误差仍可相关。下方的树拟合上一轮留下的残差。" loading="lazy"></div><figcaption><strong>图：多棵树的预测取平均，或逐轮修正残差。</strong>上方各树可并行拟合，图中取它们对同一输入的平均预测。不同树的预测误差仍可相关。下方的树拟合上一轮留下的残差。 <a class="course-figure-open" href="assets/course-figures/cf-a10-aggregate.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="comparison"><h2>05 · 比较时，既看目标，也看用了什么资源</h2><p>四路共享16训练、8固定验证、相同深度/minLeaf以及每种集成B棵的上限。单树是一次拟合的基线，不假装使用了B棵的预算。Bagging/森林每棵读重抽记录，Boosting每轮读完整训练并拟合新残差；候选特征数、叶数和实际阈值评分次数可能不同。相同B不等于相同计算量，本页把工作次数单列，不把它换算成耗时或金钱。</p><p>训练曲线说明对已知训练目标的拟合；验证曲线用于固定记录上的比较。两者都不保证未来质量，也不能把回归误差与上一章分类错率混用。反复调种子、轮数、深度、η后，这8条验证已参与选择；真实交付仍需要未参与选择的测试。本页没有创造一个“看不见所以独立”的测试面板。</p><p>本页把共同误差来源与算法区别显式保留：取消抽样时Bagging与单树完全相同；随机森林不保证胜过Bagging；平方损失对大扰动较敏感；完美单树不能靠增加模型数把0误差继续降低。遇到不满意的结果，回到A.08检查数据与任务，再决定换模型、补数据或调参数。</p><h3 id="mg-a10-cost">把“8棵树”拆成可比较的资源账本</h3><p>新增CPU实操在原16训练/8验证上比较深度1与2，各跑单树、Bagging、森林m=1、森林m=2、Boosting，共10配置。每种集成最多8棵；单树只有1棵，不假装同预算。Bagging和森林共用种子7的bootstrap序列，特征抽样单独用种子17，因此改变候选特征数不会顺带改变后续抽样数据。Boosting仍顺序拟合新的残差，不能并行训练8棵旧目标树再求平均冒充它。</p><p>账本分别记根训练读取量、全部节点的拟合行访问、合法阈值评分次数、候选特征次数与实际树数。8棵集成根读取16×8=128条，重复抽到的行也计入；单树为16。节点访问还取决于深度，评分量又取决于特征/唯一阈值，所以“同样128次读取”仍不等价于同样计算。</p><p>实际elapsed包括拟合、前向、OOB与Python记录构建，不含导入、数据生成和最终序列化；它只是共享电脑负载下的一次观察，不用来排列算法速度。优先比较确定的工作次数，再在专门受控环境测硬件性能。当前训练输入上的预测相关性也只是描述，不能替代总体误差相关性。</p><p>每个bootstrap成员保留抽样索引和OOB次数。未被任何OOB树覆盖的行，其预测记null；误差只在已覆盖行计算，并另报覆盖数/全部16。若只覆盖15条，不能把第16条补成0误差，再用16稀释结果；Boosting没有这个bootstrap OOB统计，不给它借一个数字。</p></section>
+        <h3 id="gbdt-to-modern">从基础 GBDT 到工业级实现：XGBoost 与 LightGBM 做了哪些升级？</h3>
+        <p>在表格数据竞赛和工业界的风控、排序、预估系统里，大家真正调用的往往不是上面这种最朴素的一阶残差树，而是 <strong>XGBoost</strong>、<strong>LightGBM</strong> 等现代梯度提升树库。它们共享本章讲的“加法模型 + 顺序建树”骨架，但在数学目标和工程算法上做了三项关键升级：</p>
+        <ul>
+          <li><strong>一阶 + 二阶泰勒近似：</strong>基础 GBDT 只用损失函数的一阶负梯度来拟合残差；而 XGBoost 与 LightGBM 把任意二阶可微损失（如二元交叉熵、排序损失）在当前预测 F<sub>m−1</sub>(xᵢ) 处做二阶泰勒展开：
+            <div class="formula">ℓ(yᵢ, F<sub>m−1</sub>(xᵢ) + f<sub>m</sub>(xᵢ)) ≈ ℓ(yᵢ, F<sub>m−1</sub>(xᵢ)) + gᵢ f<sub>m</sub>(xᵢ) + ½ hᵢ f<sub>m</sub>(xᵢ)²<small>其中一阶梯度 gᵢ = ∂ℓ / ∂F，二阶梯度（曲率）hᵢ = ∂²ℓ / ∂F²。对平方损失而言 hᵢ = 1，直接退化回本章的残差拟合；对对数损失等非二次目标，引入 hᵢ 相当于在叶节点做了一步牛顿法，能更准确地确定步长。</small></div>
+          </li>
+          <li><strong>显式叶子权重正则化与解析最优叶值：</strong>为了防止单棵树给稀疏叶子输出极端数值，现代 GBDT 在每轮目标里直接加入叶数惩罚 γT 和叶子输出权重的 L2 正则项 ½λ Σ wⱼ²。对二次近似目标求导即可得到每片叶子 j 的闭式最优输出权重：
+            <div class="formula">wⱼ* = − (Σ<sub>i∈Iⱼ</sub> gᵢ) / (Σ<sub>i∈Iⱼ</sub> hᵢ + λ)<small>分母里的 +λ 会把样本稀少（Σhᵢ 很小）的叶子权重平滑拉向 0；同时切分增益也会自动扣除新增加一片叶子的复杂度代价 γ，增益为负就直接停止分裂。</small></div>
+          </li>
+          <li><strong>直方图分桶加速（Histogram-based Splitting）与生长策略：</strong>当数据达到百万行、数百列特征时，像本章这样在每个节点对连续特征排序并枚举全部中点开销极高。LightGBM（以及现代 XGBoost 的 <code>hist</code> 模式）先把连续特征离散成固定数量（例如 256 个）的分桶直方图，建树时只需累加每个桶内的梯度和 Σgᵢ、Σhᵢ，就能把寻找分裂点的复杂度从“样本数级”降到“分桶数级”，同时大幅节省内存。在此基础上，LightGBM 还引入了<strong>按叶生长（leaf-wise）</strong>——优先分裂全局增益最大的那片叶子（配合最大深度约束防止过拟合），并与列采样、行采样及缺失值自动路由相结合，成为表格任务中兼顾精度与速度的主力工具。</li>
+        </ul>
+        <p>理解了本章的一阶平方残差树，你已经掌握了 GBDT 的全部核心直觉；当你下次在项目里调 XGBoost 的 <code>reg_lambda</code>、<code>gamma</code> 或 LightGBM 的 <code>max_bin</code>、<code>num_leaves</code> 时，就能立刻把这些超参数和上面三条原理一一对应起来。</p>
+      </section>
 
-<section class="article-section" id="lab"><h2>实验 · 每轮训练三棵，再看如何合成</h2><div class="lab"><div class="lab-head"><h3>一份数据、三种学习过程</h3><p>初始化先拟合单树与Boosting常数F₀。之后每次单步各训练Bagging/森林/Boosting一棵，直到B；检查历史轮不会重新训练。所有随机状态、抽样ID和中间值公开。</p></div><div class="el-controls"><label for="elRounds">每种集成最多B棵（1–20）<input id="elRounds" value="8" inputmode="numeric"></label><label for="elDepth">每棵最大深度<select id="elDepth"><option value="1">1 · 树桩</option><option value="2">2</option></select></label><label for="elMinLeaf">每叶最少记录（1–4）<input id="elMinLeaf" value="1" inputmode="numeric"></label><label for="elSeed">种子（0–4294967295）<input id="elSeed" value="7" inputmode="numeric"></label><label for="elEta">Boosting学习率η（0&lt;η≤2）<input id="elEta" value="0.3" inputmode="decimal"></label><label for="elBootstrap">行抽样方式<select id="elBootstrap"><option value="yes">每棵16次有放回</option><option value="no">每棵完整16条，不重抽</option></select></label><label for="elNoise">T11标签对照<select id="elNoise"><option value="yes">默认 · y=7</option><option value="no">反事实 · y=3</option></select></label></div><div class="el-toolbar"><button class="btn primary" id="elInit">只初始化</button><button class="btn" id="elNext">训练下一轮</button><button class="btn" id="elAll">完成剩余轮</button><button class="btn" id="elReset">恢复默认</button></div><div class="el-toolbar"><button class="btn" id="elClone">取消重抽样对照</button><button class="btn" id="elLargeEta">η=2反例</button><button class="btn" id="elPerfect">完美单树对照</button></div><p class="el-error" id="elError" role="alert"></p><p id="elStatus" class="el-contract" aria-live="polite">尚未初始化。先猜第一轮会改变什么。</p><details><summary>完整训练与固定验证数据</summary><div class="table-scroll" id="elData"></div></details>
-<div id="elResults" class="el-results" hidden><div class="el-stage"><h4>1 · 当前同一评价集的MSE</h4><div class="table-scroll" id="elSummary"></div><div class="el-scroll" id="elCurve" tabindex="0" role="region" aria-label="固定验证MSE学习曲线；窄屏方向键横滚"></div><p class="small muted">横轴已完成轮数；纵轴验证MSE（任意分值的平方）。单树只训练一次，虚线延长便于比较；空集成尚无预测，留空不补0。完整数值见下表。</p><details><summary>完整逐轮数值与累计工作</summary><div class="table-scroll" id="elHistory"></div><p id="elWork" class="el-contract"></p></details></div>
-<div class="el-stage"><h4>2 · 追踪一次真实训练</h4><div class="el-controls"><label for="elRound">检查哪一轮<select id="elRound"></select></label><label for="elMethod">检查该轮哪棵树<select id="elMethod"><option value="bag">Bagging树</option><option value="forest">随机森林树</option><option value="boost">残差树</option></select></label></div><p id="elNoRound">尚无集成树；先执行一轮。</p><div id="elRoundResults" hidden><p id="elSampleNote" class="el-contract"></p><div id="elTraceOne" class="formula"></div><div id="elFeatures" class="table-scroll" tabindex="0" aria-label="同轮节点可选特征"></div><div class="table-scroll" id="elSample"></div><details><summary>随机状态、完整抽样顺序与节点候选</summary><p id="elRng"></p><p id="elDrawOrder"></p><div class="table-scroll" id="elNodeTrace"></div></details><p id="elTreeNote"></p><div class="el-scroll" id="elTree" tabindex="0" role="region" aria-label="当前选择的子树；窄屏可横滚"></div><div class="table-scroll" id="elLeaves"></div><details open><summary>本轮Boosting：更新前、残差、树输出、更新后</summary><div class="table-scroll" id="elResiduals"></div></details></div></div>
-<div class="el-stage"><h4>3 · 新输入：是平均，还是F₀加修正？</h4><div class="el-controls"><label for="elProbeX">新输入x（−10至10）<input id="elProbeX" value="3.5" inputmode="decimal"></label><label for="elProbeZ">新输入z（−10至10）<input id="elProbeZ" value="2.5" inputmode="decimal"></label></div><div class="el-toolbar"><button class="btn" id="elPredict">逐棵追踪预测</button></div><p class="el-error" id="elProbeError" role="alert"></p><div id="elProbeResults" hidden><div class="table-scroll" id="elComponents"></div><p id="elProbeNote" class="el-contract"></p></div></div>
-<div class="el-stage"><h4>4 · 袋外评价：先检查每条是否有可用树</h4><div class="el-controls"><label for="elOobMethod">袋外使用哪组树<select id="elOobMethod"><option value="bag">Bagging</option><option value="forest">随机森林</option></select></label></div><p id="elOobSummary" class="el-contract"></p><div class="table-scroll" id="elOob"></div><p class="small muted">一行一个原始训练ID；只汇总未在对应树重抽样中出现的记录。覆盖不足不作0误差，OOB分母与8条固定验证分开；Boosting没有在这里复用该OOB算法。</p></div></div></div><div class="note"><strong>先预测，再运行：</strong><ol><li>先初始化，手算第一轮F与残差，再实际训练一轮。</li><li>取消重抽样，观察Bagging每棵相同的树与零OOB覆盖；森林仍可能不同。</li><li>比较η=0.3与η=2，以及反事实干净标签/深度2。记录模型数、工作次数与验证结果，不能只挑最好曲线。</li></ol></div></section>
+      <figure class="course-figure" id="cf-a10-aggregate">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="多棵树的预测取平均，或逐轮修正残差，可横向滚动">
+          <img src="assets/course-figures/cf-a10-aggregate.svg" alt="集成学习两种聚合机制对比：上方 Bagging 将多棵并行训练的树对同一输入的预测取平均；下方 Boosting 在基准预测 F0 上叠加学习率乘以残差树的修正量。" loading="lazy">
+        </div>
+        <figcaption><strong>图：多棵树的预测取平均，或逐轮修正残差。</strong>上方各树可并行拟合，对同一输入取平均（但误差之间仍可能相关）；下方每棵新树顺序拟合上一轮留下的残差，再按学习率累加修正。 <a class="course-figure-open" href="assets/course-figures/cf-a10-aggregate.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
 
-<section class="article-section" id="exercises"><h2>练习 · 分清谁在平均，谁在加法修正</h2>
-<form class="numeric-exercise quiz" id="el-q1" data-answer="2.6666666667"><h3>1 · 三棵树的平均</h3><p>同一输入的回归树输出1、2、5，等权Bagging预测是多少？</p><label for="el-a1">你的答案<input id="el-a1" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>(1+2+5)/3=8/3，不平均阈值。</p></details></form>
-<form class="numeric-exercise quiz" id="el-q2" data-answer="0.84"><h3>2 · 共同波动还在</h3><p>等方差等相关假设下，σ²=1、ρ=0.8、B=5，平均误差的方差是多少？</p><label for="el-a2">你的答案<input id="el-a2" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>0.8+(1−0.8)/5=0.84；不是本页估出的经验方差。</p></details></form>
-<form class="numeric-exercise quiz" id="el-q3" data-answer="1.75"><h3>3 · Boosting从哪里开始</h3><p>16条训练标签和为28，平方损失常数F₀是多少？</p><label for="el-a3">你的答案<input id="el-a3" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>F₀=28/16=1.75，只用训练标签。</p></details></form>
-<form class="numeric-exercise quiz" id="el-q4" data-answer="-1.75"><h3>4 · 一条记录的残差</h3><p>T1的y=0，F₀=1.75，第一轮残差y−F₀是多少？</p><label for="el-a4">你的答案<input id="el-a4" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>0−1.75=−1.75。叶输出还要平均同叶残差。</p></details></form>
-<details><summary>从 A.01 的误差方向走到首轮修正 · T1 的导数、负梯度和下一轮目标各是多少？</summary><p>对半平方损失求导，F₀−y=1.75。负梯度 y−F₀=−1.75。左叶八行的残差和为 −10，平均 −1.25。以 η=0.3 更新到 1.375，下一轮 T1 的目标为 0−1.375=−1.375。</p></details><form class="numeric-exercise quiz" id="el-q5" data-answer="1.375"><h3>5 · 修正后的预测</h3><p>F₀=1.75，当前输入落入h₁=−1.25的叶，η=0.3，F₁是多少？</p><label for="el-a5">你的答案<input id="el-a5" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>1.75+0.3×(−1.25)=1.375。</p></details></form>
-<form class="numeric-exercise quiz" id="el-q6" data-answer="1.3"><h3>6 · 两棵修正树</h3><p>F₀=1、η=0.3，两棵树对新点输出2和−1，最终F是多少？</p><label for="el-a6">你的答案<input id="el-a6" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>1+0.3×(2−1)=1.3，不除以树数。</p></details></form>
-<form class="choice-exercise quiz" id="el-q7" data-answer="node" data-explanation="随机森林在各待搜索节点重新抽候选特征；本页每节点看一个，不是每树永久只看一个。"><h3>7 · 特征何时抽</h3><p>本页随机森林深度2时，候选特征如何决定？</p><label><input type="radio" name="el-c7" value="tree">每树只抽一次，所有节点永远相同。</label><label><input type="radio" name="el-c7" value="node">每个待搜索节点各自抽取。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="el-q8" data-answer="missing" data-explanation="未覆盖记录的OOB预测/误差未定义；只汇总已覆盖行并报告覆盖数。"><h3>8 · 一条记录没有袋外树</h3><p>所有树的训练重抽样都含T1，怎样处理T1的OOB误差？</p><label><input type="radio" name="el-c8" value="zero">填0，说明误差很小。</label><label><input type="radio" name="el-c8" value="missing">保留未定义，不进入已覆盖MSE分母。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="el-q9" data-answer="count" data-explanation="Bootstrap的重复次数是训练权重的一部分；去重会改变均值、SSE和模型。"><h3>9 · 抽到同一ID三次</h3><p>一次16抽中T11出现三次，应怎样拟合？</p><label><input type="radio" name="el-c9" value="dedup">去重成一条，其他不变。</label><label><input type="radio" name="el-c9" value="count">按三次记录或等价整数权重计入训练。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="el-q10" data-answer="work" data-explanation="树数相同不代表候选数、叶数、残差计算和实际时间相同；控制条件与工作量都要说明。"><h3>10 · 同样八棵，比较已经足够公平吗</h3><p>合理的比较声明是哪项？</p><label><input type="radio" name="el-c10" value="equal">八棵意味着耗时、费用、训练难度完全一样。</label><label><input type="radio" name="el-c10" value="work">固定数据/约束/轮数，再报告实际结构与工作差异。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<h3 id="mg-A10-practice">CPU代码桥与独立迁移</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。普通电脑或Mac的CPU即可，不需要GPU；固定公开合成数据、单线程float64。配置、算法差异和输出字段见<a href="labs/ml_generalization/README.md">A.07–A.12实操指南</a>，读取报告<code>A10</code>。本次实际框架桥接使用PyTorch基础运算，没有运行scikit-learn估计器。</p><pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre><p>提交ensemble-costs.csv、逐轮预测和OOB覆盖。独立复算第一轮Boosting：F₀=训练均值，r=y−F₀，F₁=F₀+.3h₁。若15个有OOB预测的样本平方误差和30，第16个无预测，该怎样报告？</p><details><summary>独立迁移验收与反馈</summary><p>覆盖15/16、覆盖部分MSE=30/15=2；第16行误差未知，不能填0得到1.875。实操逐行验证OOB计数来自未抽到的成员。另把同一树重复8次，平均预测仍等于单树；模型数量增加没有创造独立信息。若某配置验证更差，也保留在10配置表中；固定公开验证不作最终盲测。</p></details></section><section class="article-section" id="recap"><h2>回顾 · 多样性与顺序，各自改变了什么</h2><ul><li>回归 Bagging 对训练集分别有放回抽样，保留重复样本，最后平均各模型的预测。</li><li>随机森林额外限制节点候选特征，强弱与相关性共同影响集成结果。</li><li>平方损失Boosting顺序拟合当前残差，最终是F₀加ηh，不是平均。</li><li>OOB先看覆盖；固定验证参与选择；树数不是实际计算预算，也不能证明业务收益。</li></ul><p>接下来到<a href="clustering.html">A.11 聚类与无标签结构</a>，从“有目标y，学习预测”转向“没有标签，按距离寻找分组”。随后A.12讨论投影与PCA。也可回到<a href="decision-trees.html">A.09</a>观察单树的结构与剪枝，或到<a href="statistical-evidence.html">M.12</a>理解重复实验能提供哪些证据。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">2026-10-25实际阅读以下官方相关说明。数据、随机协议、手算与练习均原创；JS实现不依赖框架，不宣称复现某个库的全部策略或默认参数。</p><ul class="source-list"><li><a href="https://scikit-learn.org/stable/modules/ensemble.html" target="_blank" rel="noreferrer">scikit-learn · Ensemble methods</a>：核对Bagging、森林与梯度提升的学习方式。</li><li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html" target="_blank" rel="noreferrer">RandomForestRegressor</a>：节点候选特征、Bootstrap与OOB。本页对抽中特征无合法增益的处理单独声明，未照搬库的扩展搜索行为。</li><li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.GradientBoostingRegressor.html" target="_blank" rel="noreferrer">GradientBoostingRegressor</a>：负梯度、学习率和平方损失；本页只做确定性平方残差树，不实现全部损失。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/ensemble-learning-core.js?v=7d03d3eb78b2"></script><script src="assets/ensemble-learning.js?v=e17d096bc55e"></script></body></html>
+      <section class="article-section" id="comparison">
+        <h2>05 · 比较时，既看误差，也看投入了什么资源</h2>
+        <p>本章四路方法共享同一份 16 条训练数据、8 条验证数据、相同的树深度和最小叶样本约束，三种集成各自训练相同的树数上限 B。单棵回归树只拟合 1 次作为基线，不假装使用了 B 棵树的预算。更重要的是，<strong>树数 B 相同并不意味着计算工作量相同</strong>：Bagging 每节点考察 2 个特征，随机森林每节点只考察 1 个特征，而 Boosting 每轮要读取完整 16 条最新残差并维护累加预测，各方法实际生成的叶数与评估过的候选阈值次数都有明显差异。</p>
+        <p>观察下方实验曲线时，训练 MSE 反映模型对训练数据的拟合程度，验证 MSE 反映在 8 条固定样本上的对照表现。如果在实验台里反复更换种子、深度、轮数与学习率，这 8 条验证样本就已经参与了选型；真实项目中仍需留出未参与选择的测试集来评估最终表现。</p>
+        <p>对照中还能看到几类很有教学价值的边界情形：取消行重抽样时 Bagging 会退化成单树的复制品；平方损失对异常大值 T11 = 7 格外敏感；而在“完美单树对照”（去掉 T11 扰动且设深度为 2）中，单棵树已经把底层规律学到 0 误差，再增加模型数量也不可能把 0 误差降得更低。遇到不满意的表现时，别只想着堆更多树——回到 <a href="error-analysis.html">A.08 错误分析</a> 检查数据和特征，往往比盲目加树更有效。</p>
+
+        <h3 id="mg-a10-cost">把“8 棵树”拆成透明的计算工作量清单</h3>
+        <p>在文末配套的本地 Python 脚本中，我们在同样的 16 条训练与 8 条验证样本上，分别在深度 1 与深度 2 下对比单树、Bagging、随机森林（<code>mtry = 1</code> 与 <code>mtry = 2</code>）和梯度提升共 10 组配置。每组不仅汇报训练与验证 MSE，还把隐藏在“8 棵树”背后的工作量逐项列出：根节点样本读取总量（8 棵树为 16 × 8 = 128 条，含重复抽样；单树为 16 条）、所有节点累计访问的样本行数、合法候选阈值的评分次数、候选特征考察次数，以及实际叶节点总数。</p>
+        <p>为什么优先记录这些确定的操作计数，而不是直接拿一次本地墙钟耗时（elapsed time）给算法排快慢？因为单机负载波动、Python 解释器开销与数据序列化都会干扰毫秒级的计时；把计算操作数与预测误差并列记录，才能在公平的条件下讨论精度与开销的权衡。同时，脚本还会逐行核对 Bagging 与随机森林的袋外（OOB）覆盖情况，对未覆盖样本保留 <code>null</code>（绝不填 0），也不会给没有自助抽样的 Boosting 硬造一个 OOB 数字。</p>
+      </section>
+
+      <section class="article-section" id="lab">
+        <h2>实验 · 每轮训练三棵，再看如何合成</h2>
+        <div class="lab">
+          <div class="lab-head">
+            <h3>一份数据、三种学习过程</h3>
+            <p>点击“只初始化”会先拟合单树基线与 Boosting 初始常数 F₀；之后每训练一轮，会同步为 Bagging、随机森林和 Gradient Boosting 各新增一棵树。切换查看历史轮次不会改写当前集成状态。</p>
+          </div>
+          <div class="el-controls">
+            <label for="elRounds">每种集成轮数 B（1–20）<input id="elRounds" value="8" inputmode="numeric"></label>
+            <label for="elDepth">单树最大深度<select id="elDepth"><option value="1">1 · 决策树桩</option><option value="2">2</option></select></label>
+            <label for="elMinLeaf">每叶最少记录 <code>minLeaf</code>（1–4）<input id="elMinLeaf" value="1" inputmode="numeric"></label>
+            <label for="elSeed">随机种子（0–4294967295）<input id="elSeed" value="7" inputmode="numeric"></label>
+            <label for="elEta">Boosting 学习率 η（0 &lt; η ≤ 2）<input id="elEta" value="0.3" inputmode="decimal"></label>
+            <label for="elBootstrap">行抽样方式<select id="elBootstrap"><option value="yes">每棵 16 次有放回抽样</option><option value="no">每棵完整 16 条（不重抽）</option></select></label>
+            <label for="elNoise">T11 标签对照<select id="elNoise"><option value="yes">默认 · y = 7（含异常扰动）</option><option value="no">反事实 · y = 3（无扰动）</option></select></label>
+          </div>
+          <div class="el-toolbar">
+            <button class="btn primary" id="elInit">只初始化</button>
+            <button class="btn" id="elNext">训练下一轮</button>
+            <button class="btn" id="elAll">完成剩余轮</button>
+            <button class="btn" id="elReset">恢复默认</button>
+          </div>
+          <div class="el-toolbar">
+            <button class="btn" id="elClone">取消重抽样对照</button>
+            <button class="btn" id="elLargeEta">η = 2 过大步长反例</button>
+            <button class="btn" id="elPerfect">完美单树对照</button>
+          </div>
+          <p class="el-error" id="elError" role="alert"></p>
+          <p id="elStatus" class="el-contract" aria-live="polite">尚未初始化。先预测第一轮会发生什么，再点击运行。</p>
+          <details>
+            <summary>展开完整训练与验证数据</summary>
+            <div class="table-scroll" id="elData"></div>
+          </details>
+          <div id="elResults" class="el-results" hidden>
+            <div class="el-stage">
+              <h4>1 · 同一评价集上的 MSE 对比</h4>
+              <div class="table-scroll" id="elSummary"></div>
+              <div class="el-scroll" id="elCurve" tabindex="0" role="region" aria-label="验证 MSE 学习曲线；窄屏可用方向键横向滚动"></div>
+              <p class="small muted">横轴为已完成轮数，纵轴为验证 MSE。单树基线只训练一次，用虚线水平延伸便于对照；尚未训练任何树的集成留空不补 0。</p>
+              <details>
+                <summary>展开完整逐轮误差与累计搜索次数</summary>
+                <div class="table-scroll" id="elHistory"></div>
+                <p id="elWork" class="el-contract"></p>
+              </details>
+            </div>
+            <div class="el-stage">
+              <h4>2 · 追踪某一轮的真实训练过程</h4>
+              <div class="el-controls">
+                <label for="elRound">查看哪一轮<select id="elRound"></select></label>
+                <label for="elMethod">查看该轮哪棵树<select id="elMethod"><option value="bag">Bagging 树</option><option value="forest">随机森林树</option><option value="boost">Boosting 残差树</option></select></label>
+              </div>
+              <p id="elNoRound">尚无集成树，请先训练至少一轮。</p>
+              <div id="elRoundResults" hidden>
+                <p id="elSampleNote" class="el-contract"></p>
+                <div id="elTraceOne" class="formula"></div>
+                <div id="elFeatures" class="table-scroll" tabindex="0" aria-label="同轮各节点可选特征"></div>
+                <div class="table-scroll" id="elSample"></div>
+                <details>
+                  <summary>查看随机流状态、完整抽样顺序与全部节点候选</summary>
+                  <p id="elRng"></p>
+                  <p id="elDrawOrder"></p>
+                  <div class="table-scroll" id="elNodeTrace"></div>
+                </details>
+                <p id="elTreeNote"></p>
+                <div class="el-scroll" id="elTree" tabindex="0" role="region" aria-label="当前选中的子树；窄屏可横向滚动"></div>
+                <div class="table-scroll" id="elLeaves"></div>
+                <details open>
+                  <summary>本轮 Boosting 逐样本残差与更新明细</summary>
+                  <div class="table-scroll" id="elResiduals"></div>
+                </details>
+              </div>
+            </div>
+            <div class="el-stage">
+              <h4>3 · 新输入预测：是各树平均，还是 F₀ 逐步累加？</h4>
+              <div class="el-controls">
+                <label for="elProbeX">新输入 x（−10 至 10）<input id="elProbeX" value="3.5" inputmode="decimal"></label>
+                <label for="elProbeZ">新输入 z（−10 至 10）<input id="elProbeZ" value="2.5" inputmode="decimal"></label>
+              </div>
+              <div class="el-toolbar">
+                <button class="btn" id="elPredict">逐棵追踪预测</button>
+              </div>
+              <p class="el-error" id="elProbeError" role="alert"></p>
+              <div id="elProbeResults" hidden>
+                <div class="table-scroll" id="elComponents"></div>
+                <p id="elProbeNote" class="el-contract"></p>
+              </div>
+            </div>
+            <div class="el-stage">
+              <h4>4 · 袋外（OOB）评估：先看每条样本有没有可用树</h4>
+              <div class="el-controls">
+                <label for="elOobMethod">查看哪组树的袋外表现<select id="elOobMethod"><option value="bag">Bagging</option><option value="forest">随机森林</option></select></label>
+              </div>
+              <p id="elOobSummary" class="el-contract"></p>
+              <div class="table-scroll" id="elOob"></div>
+              <p class="small muted">每行对应一条原训练记录，仅汇总未抽中该记录的树；尚无可用树时留空，不计作 0 误差。Boosting 没有自助重抽样，因此不适用该 OOB 计算。</p>
+            </div>
+          </div>
+        </div>
+        <div class="note">
+          <strong>推荐按顺序做完这三组对照：</strong>
+          <ol>
+            <li>先点击“只初始化”，手算第一轮的初始预测 F₀ 与样本 T1 的残差，再点击“训练下一轮”核对明细表。</li>
+            <li>点击“取消重抽样对照”，确认 Bagging 的 8 棵树完全相同、OOB 覆盖为 0 / 16，而随机森林由于节点特征抽样仍能长出不同的树。</li>
+            <li>分别点击“η = 2 过大步长反例”和“完美单树对照”，观察过大步长导致的震荡以及零误差基线下集成不再有降错空间。</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="article-section" id="exercises">
+        <h2>练习 · 分清谁在平均，谁在累加修正</h2>
+
+        <form class="numeric-exercise quiz" id="el-q1" data-answer="2.6666666667">
+          <h3>1 · 三棵树的平均预测</h3>
+          <p>同一输入进入 Bagging 的三棵回归树，输出分别为 1、2、5，等权聚合后的最终预测是多少？</p>
+          <label for="el-a1">你的答案<input id="el-a1" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>(1 + 2 + 5) / 3 = 8 / 3 ≈ 2.666667；Bagging 平均的是各树预测值，而非树内阈值。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="el-q2" data-answer="0.84">
+          <h3>2 · 树间相关性卡住方差下界</h3>
+          <p>在等方差等相关模型下，设单树误差方差 σ² = 1、树间相关系数 ρ = 0.8、树数 B = 5，平均误差的方差是多少？</p>
+          <label for="el-a2">你的答案<input id="el-a2" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>σ²[ρ + (1 − ρ) / B] = 1 × [0.8 + (1 − 0.8) / 5] = 0.84。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="el-q3" data-answer="1.75">
+          <h3>3 · Boosting 的起点</h3>
+          <p>16 条训练样本的标签总和为 28，平方损失下梯度提升的常数初始预测 F₀ 是多少？</p>
+          <label for="el-a3">你的答案<input id="el-a3" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>F₀ = 28 / 16 = 1.75，只由训练标签求均值得到。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="el-q4" data-answer="-1.75">
+          <h3>4 · 单条样本的首轮残差</h3>
+          <p>训练样本 T1 的真实标签 y = 0，初始预测 F₀ = 1.75，第一轮的残差 r = y − F₀ 是多少？</p>
+          <label for="el-a4">你的答案<input id="el-a4" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>0 − 1.75 = −1.75。注意回归树输出的是同叶所有残差的均值，而非单条残差本身。</p></details>
+        </form>
+
+        <details>
+          <summary>衔接回顾：从梯度方向走到第一轮修正——T1 的导数、负梯度和下一轮目标各是多少？</summary>
+          <p>对半平方损失 ½(y − F)² 求导，得到 ∂ℓ / ∂F = F₀ − y = 1.75，因此负梯度为 y − F₀ = −1.75。落入左叶的 8 条记录残差之和为 −10，叶均值 h₁ = −1.25。按 η = 0.3 更新后 F₁ = 1.75 + 0.3 × (−1.25) = 1.375，于是下一轮样本 T1 要拟合的新残差目标变为 0 − 1.375 = −1.375。</p>
+        </details>
+
+        <form class="numeric-exercise quiz" id="el-q5" data-answer="1.375">
+          <h3>5 · 首轮累加更新</h3>
+          <p>已知 F₀ = 1.75，当前输入落入 h₁ = −1.25 的叶节点，学习率 η = 0.3，更新后的预测 F₁ 是多少？</p>
+          <label for="el-a5">你的答案<input id="el-a5" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>1.75 + 0.3 × (−1.25) = 1.375。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="el-q6" data-answer="1.3">
+          <h3>6 · 两棵残差树的累加预测</h3>
+          <p>已知 F₀ = 1、学习率 η = 0.3，两棵残差树对某新样本的输出分别为 2 和 −1，最终预测值 F₂ 是多少？</p>
+          <label for="el-a6">你的答案<input id="el-a6" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>F₂ = 1 + 0.3 × (2 + (−1)) = 1.3；Boosting 是按学习率累加，不除以树数。</p></details>
+        </form>
+
+        <form class="choice-exercise quiz" id="el-q7" data-answer="node" data-explanation="随机森林在每个待搜索节点重新抽取候选特征子集，而不是整棵树只抽一次。">
+          <h3>7 · 特征子集在何时抽取</h3>
+          <p>随机森林在树深度为 2 时，各节点的候选特征是如何确定的？</p>
+          <label><input type="radio" name="el-c7" value="tree">每棵树建树前只抽一次特征，整棵树所有节点都用同一特征。</label>
+          <label><input type="radio" name="el-c7" value="node">每个待分裂的节点各自独立重新抽取候选特征子集。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise quiz" id="el-q8" data-answer="missing" data-explanation="没有袋外树覆盖的样本无法做袋外预测，必须保留为未定义，不计入已覆盖 MSE 的分母。">
+          <h3>8 · 样本没有袋外树时怎么算</h3>
+          <p>如果所有已训练的树都抽中了训练样本 T1，应该怎样处理 T1 的袋外（OOB）误差？</p>
+          <label><input type="radio" name="el-c8" value="zero">把误差填成 0，代表这条样本表现很好。</label>
+          <label><input type="radio" name="el-c8" value="missing">记为未定义，不进入已覆盖样本的 OOB MSE 分母，同时汇报覆盖数。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise quiz" id="el-q9" data-answer="count" data-explanation="自助抽样中某样本的重复次数是权重的一部分，去重会直接改变叶均值、SSE 与最优切分。">
+          <h3>9 · 同一条样本被抽中三次</h3>
+          <p>某轮有放回抽样中，T11 出现了 3 次，拟合这棵树时应该怎样处理？</p>
+          <label><input type="radio" name="el-c9" value="dedup">先去重成 1 条，避免它权重过大。</label>
+          <label><input type="radio" name="el-c9" value="count">保留全部 3 条记录（或等价地赋予整数权重 3）参与拟合。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise quiz" id="el-q10" data-answer="work" data-explanation="树数相同不等于候选特征数、节点搜索次数、叶数和内存开销相同，比较时必须把控制条件与工作量一同说明。">
+          <h3>10 · 同样 8 棵树，算完全公平吗</h3>
+          <p>横向对比单树、Bagging、随机森林与 Boosting 时，哪种汇报方式更严谨？</p>
+          <label><input type="radio" name="el-c10" value="equal">只要每种集成都取 8 棵树，说明它们的耗时与计算成本完全一致。</label>
+          <label><input type="radio" name="el-c10" value="work">在固定数据、树深度与轮数的基础上，同时报告叶数、阈值评分次数等实际工作量差异。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <h3 id="mg-A10-practice">延伸练习：在本地运行 Python 代码</h3>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，导出 10 组集成配置的误差与计算工作量表（<code>ensemble-costs.csv</code>）及逐行 OOB 统计。脚本使用 PyTorch 基础张量运算（<code>float64</code>），详见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A10</code> 小节）：</p>
+        <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
+        <p>运行后请核对第一轮 Boosting 的手动更新（F₀ → r → F₁），并思考一题：如果在 16 条样本中有 15 条存在袋外预测且平方误差之和为 30，第 16 条没有可用袋外树，应该如何汇报袋外 MSE？</p>
+        <details>
+          <summary>参考解析与自查要点</summary>
+          <p>应明确汇报：袋外覆盖 15 / 16 条，已覆盖样本的袋外 MSE = 30 / 15 = 2。第 16 条样本误差未知，绝不能补成 0 后用 30 / 16 = 1.875 压低误差。此外，如果把同一棵树简单复制 8 份取平均，预测值与单树完全相同——模型数量本身并不会自动创造独立信息，真正起作用的是树之间的多样性或顺序残差修正。</p>
+        </details>
+      </section>
+
+      <section class="article-section" id="recap">
+        <h2>回顾 · 多样性与顺序，各自改变了什么</h2>
+        <ul>
+          <li><strong>Bagging</strong> 通过有放回重抽样（保留重复样本）并行拟合多棵树再取平均，核心目的是降低模型方差。</li>
+          <li><strong>随机森林</strong> 在每个节点进一步随机限制候选特征子集，降低树间相关性 ρ，效果取决于单树强度与树间多样性的权衡。</li>
+          <li><strong>梯度提升（GBDT）</strong> 顺序拟合当前损失的负梯度（平方损失下即残差），最终预测是 F₀ + η Σ h<sub>m</sub>，而非各树平均；现代库（XGBoost / LightGBM）进一步引入二阶泰勒展开、叶子权重正则化与直方图分桶加速。</li>
+          <li>评估集成时要核对 OOB 覆盖分母与计算工作量，不要把“树数更多”直接等同于效果更好。</li>
+        </ul>
+        <p>至此，我们完成了监督学习（有目标标签 y）的主线。下一章 <a href="clustering.html">A.11 聚类与无标签结构</a> 将视角转向无标签数据，看看没有答案 y 时如何按距离把样本分组；随后的 <a href="pca.html">A.12 降维与 PCA</a> 则讨论连续低维投影。你也可以回看 <a href="decision-trees.html">A.09 决策树</a> 或前往 <a href="statistical-evidence.html">M.12 统计证据</a>。</p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>参考与延伸</h2>
+        <p class="small muted">以下参考资料可作延伸阅读；本章合成数据、手算算例与交互实验台均为配套教学实现。</p>
+        <ul class="source-list">
+          <li><a href="https://scikit-learn.org/stable/modules/ensemble.html" target="_blank" rel="noreferrer">scikit-learn · Ensemble methods</a>：系统介绍 Bagging、随机森林与梯度提升的核心原理与适用边界。</li>
+          <li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html" target="_blank" rel="noreferrer">scikit-learn · RandomForestRegressor</a>：节点候选特征抽样、自助抽样与 OOB 评估细节。</li>
+          <li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.GradientBoostingRegressor.html" target="_blank" rel="noreferrer">scikit-learn · GradientBoostingRegressor</a>：负梯度、学习率与平方损失提升树的经典实现。</li>
+          <li><a href="https://arxiv.org/abs/1603.02754" target="_blank" rel="noreferrer">Chen &amp; Guestrin (2016) · XGBoost: A Scalable Tree Boosting System</a>：提出二阶梯度近似、显式叶子权重正则化与稀疏感知分裂查找。</li>
+          <li><a href="https://papers.nips.cc/paper/6907-lightgbm-a-highly-efficient-gradient-boosting-decision-tree" target="_blank" rel="noreferrer">Ke et al. (2017) · LightGBM: A Highly Efficient Gradient Boosting Decision Tree</a>：提出直方图分桶加速、按叶生长（leaf-wise）与基于梯度的单边采样。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/ensemble-learning-core.js?v=7d03d3eb78b2"></script>
+  <script src="assets/ensemble-learning.js?v=6538da7dafa0"></script>
+</body>
+</html>

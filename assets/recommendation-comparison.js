@@ -91,7 +91,7 @@ function render(){
   '<p>候选 '+r.pool.length+' 项，K='+r.config.k+'，实际取 '+Math.min(r.pool.length,r.config.k)+' 项。</p>'+bars(r);
  $('rcMetrics').innerHTML=r.scoreBase?table(['方法','Top-K','命中/完整正例数','Recall','DCG','IDCG','NDCG'],[['基线',r.baseOrder.slice(0,r.config.k).join('、')||'空',r.scoreBase.hits+'/'+r.scoreBase.positives,fmt(r.scoreBase.recall),fmt(r.scoreBase.dcg),fmt(r.scoreBase.idcg),fmt(r.scoreBase.ndcg)],['增强',r.enhancedOrder.slice(0,r.config.k).join('、')||'空',r.scoreEnhanced.hits+'/'+r.scoreEnhanced.positives,fmt(r.scoreEnhanced.recall),fmt(r.scoreEnhanced.dcg),fmt(r.scoreEnhanced.idcg),fmt(r.scoreEnhanced.ndcg)]]):'<p>标签尚未成熟；不填零、不补标签、不计算指标。</p>';
  $('rcTerms').innerHTML=r.scoreBase?table(['方法','位置','物品','二元标签','折扣','计入DCG'],[['基线',r.scoreBase],['增强',r.scoreEnhanced]].flatMap(([name,s])=>s.rows.map(x=>[name,x.position,x.id,x.label,fmt(x.discount),fmt(x.contribution)]))):'';
- $('rcMetricNote').textContent=r.scoreBase?'完整正例分母=2；IDCG使用完整任务的正例，即使E被候选过滤也不缩小分母。当前是单请求示例，没有总体置信区间或真实业务结论。':'等待观察到时刻50后才能按本页口径评分。';
+ $('rcMetricNote').textContent=r.scoreBase?'完整正例分母=2；IDCG使用完整任务的正例，即使E被候选过滤也不缩小分母。当前是单请求示例，没有总体置信区间或真实业务结论。':'等待观察到时刻 50 后，才能按本页标准评分。';
  const c=r.cost;$('rcCostSummary').innerHTML=table(['方法','合成p50 / ms','合成p95 / ms','合成平均在线时长 / ms'],[['基线',c.baseline.p50,c.baseline.p95,c.baseline.mean],['增强',c.enhanced.p50,c.enhanced.p95,c.enhanced.mean]])+'<p>本版本服务 '+c.requests+' 次请求：离线预处理 '+c.offline+' 服务工作毫秒，摊销 '+fmt(c.amortized,3)+' /请求；在线均值+摊销='+fmt(c.workPerRequest,3)+' 工作毫秒/请求。离线调用 '+c.offlineCalls+' 次，在线调用 '+c.onlineCalls+' 次；缓存 '+c.cachedValues+' 个合成标量。</p>';
  const ordered=key=>c.logs.map(row=>row[key]).sort((a,b)=>a-b).map((ms,i)=>
   i===9?'<mark>第 10 项 '+ms+' ms</mark>':ms).join(' → ');

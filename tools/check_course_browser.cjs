@@ -238,7 +238,7 @@ async function targeted(page, file) {
     await page.selectOption('#cpActualTask', 'Q12');
     assert.match(await page.locator('#cpAgentSummary').innerText(), /第2轮[\s\S]*失败5/);
     await page.selectOption('#cpRecoveryCase', 'lost');
-    assert.match(await page.locator('#cpRecoveryResult').innerText(), /unknown[\s\S]*3条/);
+    assert.match(await page.locator('#cpRecoveryResult').innerText(), /unknown[\s\S]*3\s*条/);
     await page.selectOption('#cpRecoveryCase', 'replaced');
     assert.match(await page.locator('#cpRecoveryResult').innerText(), /拒绝/);
     checks.push('actual finite-menu model responses and failed tasks remain in full denominator; persisted unknown and ledger replacement rejection');
@@ -390,7 +390,7 @@ async function targeted(page, file) {
   if (file === 'lora.html') {
     await page.selectOption('#amMethod', 'qv');
     await page.selectOption('#amSeed', '33');
-    assert.match(await page.locator('#amSummary').innerText(), /112参数[\s\S]*1920[\s\S]*2\/48/);
+    assert.match(await page.locator('#amSummary').innerText(), /112\s*参数[\s\S]*1920[\s\S]*2\/48/);
     assert.equal(await page.locator('#amRows tr').count(), 8);
     await page.click('#amReset');
     assert.equal(await page.locator('#amMethod').inputValue(), 'full');
@@ -399,7 +399,7 @@ async function targeted(page, file) {
   }
   if (file === 'qlora.html') {
     await page.selectOption('#amMerge', 'requant');
-    assert.match(await page.locator('#amSummary').innerText(), /1\.083267e-2[\s\S]*没有运行bitsandbytes/);
+    assert.match(await page.locator('#amSummary').innerText(), /1\.083267e-2[\s\S]*(?:没有运行|未调用)\s*bitsandbytes/);
     await page.click('#amReset');
     assert.match(await page.locator('#amSummary').innerText(), /2\.428613e-17/);
     checks.push('actual packed NF4 CPU example distinguishes float merge from requantization');

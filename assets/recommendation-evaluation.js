@@ -113,7 +113,7 @@
     if(!['all_neg','mixed','all_pos'].includes(u3Mode))throw Error('U3 标签模式须为 all_neg、mixed 或 all_pos。');
     const m=GAUC_FIXTURE[model];
     const u3Labels=u3Mode==='all_neg'?[0,0,0,0]:u3Mode==='all_pos'?[1,1,1,1]:[1,0,0,0];
-    const u3Role=u3Mode==='all_neg'?'低活跃·全负单标签':u3Mode==='all_pos'?'高频点击·全正单标签':'低活跃·混合标签';
+    const u3Role=u3Mode==='all_neg'?'低活跃 · 全负单标签':u3Mode==='all_pos'?'高频点击 · 全正单标签':'低活跃 · 混合标签';
     const groups=[
       {user:'U1',role:'高活跃用户（3 正 1 负）',items:[1,1,1,0].map((label,i)=>({item:'I'+(i+1),title:GAUC_ITEM_NAMES[i],label,score:m.U1[i]}))},
       {user:'U2',role:'中低活跃用户（1 正 3 负）',items:[1,0,0,0].map((label,i)=>({item:'I'+(i+1),title:GAUC_ITEM_NAMES[i],label,score:m.U2[i]}))},
@@ -134,7 +134,7 @@
     let r;try{r=run(read(),manual||undefined);$('ceError').textContent='';}catch(e){stage=0;result=null;$('ceStage').textContent='0/4 · 配置无效，旧结果已隐藏。';$('ceError').textContent=e.message;$('ceProtocol').textContent='修正配置后重新冻结协议。';$('ceTimeline').innerHTML='';['ceFitPanel','ceCandidatePanel','ceRankPanel','ceScorePanel'].forEach(id=>{$(id).hidden=true;});$('ceNext').disabled=true;$('ceAll').disabled=true;$('ceBack').disabled=true;$('ceBatch').disabled=true;return;}
     result=r;$('ceNext').disabled=stage===4;$('ceAll').disabled=false;$('ceBack').disabled=stage===0;$('ceBatch').disabled=false;
     $('ceStage').textContent=stage+'/4 · '+['冻结协议','选择训练记录','冻结候选并计分','检查排序','独立计算指标'][stage];
-    $('ceProtocol').textContent=`${r.version} · ${r.config.split==='time'?'按时间：训练用户可在后续评估出现':'按用户：仅 U1/U2 训练，U3 验证，U4/U0 测试'}；训练截止 t=30；${r.query.id}/${r.query.user} 请求 t=${r.query.at}，标签窗口 (${r.query.at},${r.query.end}]，观察至 ${r.observedAt}。${r.config.leak?'故障注入已开：未来日志污染训练，数字只供诊断。':''}`;
+    $('ceProtocol').textContent=`${r.config.split==='time'?'按时间切分：训练用户可在后续评估中再次出现':'按用户切分：仅 U1、U2 参与训练，U3 验证，U4、U0 测试'}；训练截止 t = 30；当前查询 ${r.query.id}（${r.query.user}，请求时刻 t = ${r.query.at}，标签窗口 (${r.query.at}, ${r.query.end}]，观察至 t = ${r.observedAt}）。${r.config.leak?'注意：已开启未来日志泄漏故障，以下指标仅作诊断，不可作为有效结论。':''}`;
     const x=t=>45+t*7,ys={U1:55,U2:85,U3:115,U4:145},used=new Set(r.training.records.map(e=>e.id));
     $('ceTimeline').innerHTML=`<svg viewBox="0 0 650 200" role="img" aria-label="横轴逻辑时刻，纵轴用户；实心点是本次训练使用的记录，橙色点是越过截止的泄漏。"><title>训练记录与查询时间轴</title><rect x="45" y="32" width="210" height="125" fill="#eaf6f2"/>${Object.entries(ys).map(([u,y])=>`<text x="8" y="${y+4}">${u}</text><path d="M45 ${y}H605" stroke="#dae3ed"/>`).join('')}<path d="M255 25V166" stroke="#188778" stroke-dasharray="4 3"/><path d="M${x(r.query.at)} 25V166" stroke="#3866d9"/>${EVENTS.map(e=>`<circle cx="${x(e.time)}" cy="${ys[e.user]}" r="5" fill="${used.has(e.id)?e.time>CUT?'#b96532':'#188778':'#fff'}" stroke="${used.has(e.id)?'#566a80':'#a5b1c0'}"><title>${e.id} ${e.item} t=${e.time} ${used.has(e.id)?'进入训练':'未进入训练'}</title></circle>`).join('')}${[0,10,20,30,40,50,60,70,80].map(t=>`<text x="${x(t)}" y="185" text-anchor="middle">${t}</text>`).join('')}<text x="255" y="18" text-anchor="middle">训练截止 30</text><text x="${x(r.query.at)}" y="18" text-anchor="middle">请求 ${r.query.at}</text></svg>`;
     $('ceFit').innerHTML=table(['进入训练的记录','用户','物品','时刻'],r.training.records.map(e=>[e.id,e.user,e.item,e.time]))+`<p class="small">本次 ${r.training.records.length} 条；训练用户 ${esc(r.training.users.join('、')||'无')}。超过训练截止的记录：${esc(r.training.future.join('、')||'无')}。分数只来自这些计数，不接收查询标签。</p>`;
@@ -144,14 +144,14 @@
     $('ceOrderMode').textContent=manual?'当前为手动次序；计分仍用同一候选与标签。换设置将恢复计数基线。':'当前为计数基线：分数降序，并列按字母 ID。';
     const s=r.score;$('ceScores').innerHTML=s?`<div class="ce-score"><p>Recall@${s.k}<strong>${num(s.recall)}</strong><small>${s.hits} / ${s.positives} 个已记录正反馈命中</small></p><p>NDCG@${s.k}<strong>${num(s.ndcg)}</strong><small>${num(s.dcg)} / ${num(s.idcg)}</small></p></div><p>${s.positives?'使用 '+s.effectiveK+' 个返回位置；标签 0 只表示本窗口没有记录正反馈。':'没有已记录正反馈：Recall 分母与 IDCG 都是 0，本页保留该查询，指标记未定义。'}</p>`:'<p>标签窗口未结束，暂不计分。即使已经看到一些反馈，也不能当作完整评估。</p>';
     $('ceTerms').innerHTML=s?table(['位置','物品','相关等级 r','增益 2^r−1','折扣 1/log₂(i+1)','计入 DCG'],s.rows.map(x=>[x.position,x.id,x.relevance,x.gain,num(x.discount),num(x.contribution)])):'';
-    $('ceValidity').textContent=r.training.future.length?'无效协议：训练混入未来记录。显示的指标用于理解泄漏，不能作为推荐改进证据。':r.mature?'信息时序检查通过；这仍只是固定合成日志上的离线结果。':'未成熟：需等到窗口截止再冻结标注。';
+    $('ceValidity').textContent=r.training.future.length?'无效实验：训练阶段混入了未来记录，以下指标仅用于观察泄漏的影响，不能作为改进依据。':r.mature?'时序检查通过：训练、候选与标签边界均未越界。':'标签尚未成熟：需等到观察窗口结束后再统一计分。';
   }
   $('ceSplit').addEventListener('change',()=>{queries();clear();});
   ['ceQuery','ceCandidates','ceMaturity','ceLeak'].forEach(id=>$(id).addEventListener('change',clear));['ceNegatives','ceSeed','ceK'].forEach(id=>$(id).addEventListener('input',clear));
   $('ceNext').addEventListener('click',()=>{stage=Math.min(4,stage+1);render();});$('ceAll').addEventListener('click',()=>{stage=4;render();});$('ceBack').addEventListener('click',()=>{stage=Math.max(0,stage-1);render();});
   $('ceRanking').addEventListener('click',e=>{const b=e.target.closest('button[data-from]');if(!b||b.disabled||!result)return;manual=move(result.order,b.dataset.from,b.dataset.to);stage=Math.max(stage,3);$('ceBatchResult').innerHTML='';render();});
   $('ceOriginal').addEventListener('click',()=>{manual=null;stage=Math.max(stage,3);render();});
-  $('ceBatch').addEventListener('click',()=>{try{const b=batch(read()),s=b.summary;$('ceBatchResult').innerHTML=table(['查询','用户','候选数','Recall','NDCG','协议'],b.rows.map(r=>[r.query.id,r.query.user,r.pool.selected.length,r.score?num(r.score.recall):'未成熟',r.score?num(r.score.ndcg):'未成熟',r.training.future.length?'未来泄漏':'无未来训练记录']))+`<p>${b.fold}组：保留 ${s.total} 条查询，正反馈非空可计分 ${s.scored}，零正反馈 ${s.zeroPositive}，未成熟 ${s.pending}；无效协议 ${s.invalid}。宏平均 Recall=${num(s.macroRecall)}，NDCG=${num(s.macroNdcg)}（分母 ${s.scored}）。${s.invalid?'存在泄漏，平均数不作为有效评估。':''}</p><p class="small">本表始终运行计数基线，不混入上方的手动重排。公开合成“测试”可反复查看，不能称作独立盲测。</p>`;}catch(e){$('ceError').textContent=e.message;}});
+  $('ceBatch').addEventListener('click',()=>{try{const b=batch(read()),s=b.summary;$('ceBatchResult').innerHTML=table(['查询','用户','候选数','Recall','NDCG','协议'],b.rows.map(r=>[r.query.id,r.query.user,r.pool.selected.length,r.score?num(r.score.recall):'未成熟',r.score?num(r.score.ndcg):'未成熟',r.training.future.length?'未来泄漏':'无未来训练记录']))+`<p>${b.fold}组：保留 ${s.total} 条查询，正反馈非空可计分 ${s.scored} 条，零正反馈 ${s.zeroPositive} 条，未成熟 ${s.pending} 条；存在泄漏 ${s.invalid} 条。宏平均 Recall = ${num(s.macroRecall)}，NDCG = ${num(s.macroNdcg)}（分母 ${s.scored}）。${s.invalid?'存在时间泄漏，平均数不能作为有效评估结果。':''}</p><p class="small">本表始终运行计数基线，不包含上方的手动调序。</p>`;}catch(e){$('ceError').textContent=e.message;}});
   $('ceReset').addEventListener('click',()=>{$('ceSplit').value='time';queries();$('ceQuery').value='Q1';$('ceCandidates').value='full';$('ceNegatives').value='1';$('ceSeed').value='42';$('ceK').value='3';$('ceLeak').checked=false;$('ceMaturity').value='closed';clear();});
   queries();render();
   const fmt4=x=>x===null?'未定义':x.toFixed(4);
@@ -169,7 +169,7 @@
       row.modelName, counts(row.within), counts(row.across), counts(row.global)
     ]));
     $('ceGaucCards').innerHTML=
-      `<div class="ce-gauc-card ${isInv?'warn':''}"><small>全局 Global AUC</small><strong>${fmt4(cur.global.auc)}</strong><small>${cur.global.wins} / ${cur.global.pairs} （同分算半对）</small></div>`+
+      `<div class="ce-gauc-card ${isInv?'warn':''}"><small>全局 AUC（Global AUC）</small><strong>${fmt4(cur.global.auc)}</strong><small>${cur.global.wins} / ${cur.global.pairs} （同分算半对）</small></div>`+
       `<div class="ce-gauc-card ${isInv?'warn':'good'}"><small>Macro GAUC（有效用户等权 UAUC）</small><strong>${fmt4(cur.macroGauc)}</strong><small>有效用户 ${cur.validUsers} / ${cur.totalUsers} 位</small></div>`+
       `<div class="ce-gauc-card ${isInv?'warn':'good'}"><small>Sample-weighted GAUC（样本量加权）</small><strong>${fmt4(cur.sampleWeightedGauc)}</strong><small>有效样本分母 ${cur.totalValidSamples} 条</small></div>`+
       `<div class="ce-gauc-card"><small>剔除单标签用户数</small><strong>${cur.excludedSingleLabel} 位</strong><small>${cur.excludedSingleLabel?'全正或全负用户不计入 GAUC 分母':'全部 3 位用户均有正负对'}</small></div>`;
@@ -177,7 +177,7 @@
     $('ceGaucVerdict').textContent=isInv
       ?`反例警报：相比正常模型，全局 AUC 从 ${fmt4(base.global.auc)} 虚涨到 ${fmt4(inv.global.auc)}（+${dGlobal.toFixed(4)}），但每位有效用户的内部 AUC 全部跌至 0.3333（低于随机猜测 0.50），Macro GAUC 暴跌 ${dGauc.toFixed(4)}！原因：反例靠“按用户活跃度抬高/压低整体基线”赢下了大量跨用户正负对，却把单次请求内部的排序彻底排错。`
       :`正常模型基线：全局 AUC = ${fmt4(base.global.auc)}，Macro GAUC = ${fmt4(base.macroGauc)}（U1 排对 3/3 = 1.0000，U2 排对 2/3 = 0.6667${u3Mode==='mixed'?'，U3 排对 2/3 = 0.6667':'，U3 为单标签用户已剔除'}）。点击上方按钮切到反例模型，观察全局 AUC 上涨与 GAUC 暴跌的背离。`;
-    $('ceGaucUserTable').innerHTML=table(['用户','画像与标签构成','样本数 n_u','正例 / 负例','正负对数 (P×N)','折算胜对 / 总对数','用户内 AUC','GAUC 状态'],cur.perUser.map(u=>[u.user,u.role,u.sampleCount,`${u.positives} 正 / ${u.negatives} 负`,u.pairs,u.valid?`${u.wins} / ${u.pairs}`:'0 / 0（无正负对）',fmt4(u.auc),u.valid?'计入有效分母':'剔除：'+u.singleLabelType]));
+    $('ceGaucUserTable').innerHTML=table(['用户','画像与标签构成','用户样本数','正例 / 负例','正负对数 (P×N)','折算胜对 / 总对数','用户内 AUC','GAUC 状态'],cur.perUser.map(u=>[u.user,u.role,u.sampleCount,`${u.positives} 正 / ${u.negatives} 负`,u.pairs,u.valid?`${u.wins} / ${u.pairs}`:'0 / 0（无正负对）',fmt4(u.auc),u.valid?'计入有效分母':'剔除：'+u.singleLabelType]));
     const flatRows=[];
     cur.perUser.forEach(u=>{
       const sorted=u.items.slice().sort((a,b)=>b.score-a.score||a.item.localeCompare(b.item,'en'));

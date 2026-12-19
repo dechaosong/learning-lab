@@ -773,7 +773,7 @@ globalThis.COURSE = {
           "code": "A.02",
           "title": "数据集、基线与有效实验",
           "description": "找出泄漏；区分训练、调参和最终评估的数据职责",
-          "tags": "预测时点与数据可见性 训练、验证、测试的职责 随机、实体和时间切分 缺失填补、缩放与Pipeline 基线、超参选择与实验账本 独立评估与重复使用测试的代价 按实体做嵌套交叉验证，折内拟合与外层评估",
+          "tags": "预测时点与数据可见性 训练、验证、测试的职责 随机、实体和时间切分 缺失填补、缩放与Pipeline 基线、超参选择与实验记录表 独立评估与重复使用测试的代价 按实体做嵌套交叉验证，折内拟合与外层评估",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -1011,7 +1011,7 @@ globalThis.COURSE = {
           "code": "B.04",
           "title": "完整训练循环与自动微分",
           "description": "比较手算、数值差分与自动微分；小数据过拟合测试能定位实现问题",
-          "tags": "数据迭代、前向、损失与backward 叶张量、计算图与梯度缓冲 zero_grad与optimizer.step边界 train/eval与no_grad职责 单batch过拟合与标签对齐诊断 评估、保存及新进程加载入口",
+          "tags": "数据迭代、前向、损失与backward 叶张量、计算图与梯度缓冲 zero_grad与optimizer.step边界 train/eval与no_grad职责 单batch过拟合与标签位置对应诊断 评估、保存及新进程加载入口",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -1185,7 +1185,7 @@ globalThis.COURSE = {
             "M.14"
           ],
           "practicePrerequisites": [],
-          "tags": "任务契约、数据快照与基线 单batch过拟合和独立梯度核对 loss、梯度、更新与激活诊断 不等微批、有效元素与累积 NaN、模式错误和错误标签定位 完整checkpoint、复现与实验报告",
+          "tags": "输入输出规范、数据快照与基线 单batch过拟合和独立梯度核对 loss、梯度、更新与激活诊断 不等微批、有效元素与累积 NaN、模式错误和错误标签定位 完整checkpoint、复现与实验报告",
           "kind": "chapter",
           "description": "能从最后一个正确中间量定位错误；区分单元正确、训练成功和泛化有效。",
           "level": "",
@@ -1206,7 +1206,7 @@ globalThis.COURSE = {
           "code": "C.01",
           "title": "推荐任务与反馈：先定义一次推荐",
           "description": "解释未曝光不等于不喜欢，区分标签、目标与约束",
-          "tags": "请求、用户、物品与链路 显式反馈与隐式代理目标 曝光实例键、去重和错误关联 标签窗口、成熟与迟到日志 样本契约与目标、约束",
+          "tags": "请求、用户、物品与链路 显式反馈与隐式代理目标 曝光实例键、去重和错误关联 标签窗口、成熟与迟到日志 样本规范与目标、约束",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -1227,7 +1227,7 @@ globalThis.COURSE = {
           "prerequisites": [
             "C.01",
             "A.02",
-            "M.12概念层"
+            "M.12（基础概念）"
           ],
           "practicePrerequisites": [],
           "kind": "chapter",
@@ -1319,9 +1319,9 @@ globalThis.COURSE = {
         },
         {
           "code": "C.08",
-          "title": "排序与特征交互：LR、FM及深度扩展",
+          "title": "排序与特征交互：LR、FM 及深度扩展",
           "description": "手算一个二阶交互，说明召回与排序的输入/输出差别",
-          "tags": "请求与候选的特征契约 LR logit与概率校准边界 FM二阶展开与高效恒等式 一次训练更新与参数共享 DeepFM和DCN的表达差异 同候选排序实验",
+          "tags": "请求与候选的特征格式规范 LR logit与概率校准边界 FM二阶展开与高效恒等式 一次训练更新与参数共享 DeepFM和DCN的表达差异 同候选排序实验",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -1336,9 +1336,9 @@ globalThis.COURSE = {
         },
         {
           "code": "C.09",
-          "title": "兴趣与序列推荐：池化、DIN和SASRec",
+          "title": "兴趣与序列推荐：池化、DIN 和 SASRec",
           "description": "构造不偷看未来的序列样本，解释池化、DIN、SASRec 的差别",
-          "tags": "历史窗口与序列监督 均值和近期加权的假设 候选条件兴趣与DIN 因果自注意力与SASRec 位置、padding及标签对齐 顺序扰动与未来泄漏实验",
+          "tags": "历史窗口与序列监督 均值和近期加权的假设 候选条件兴趣与DIN 因果自注意力与SASRec 位置、padding及标签位置对应 顺序扰动与未来泄漏实验",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -1371,7 +1371,7 @@ globalThis.COURSE = {
         {
           "code": "C.11",
           "title": "反馈偏差、探索与线上评估",
-          "description": "识别仅靠日志不能回答的问题；制定指标和检验口径，IPS/Bandit 作为进阶入口",
+          "description": "识别仅靠日志不能回答的问题；制定指标和检验标准，IPS/Bandit 作为进阶入口",
           "tags": "曝光与位置选择机制 探索、利用与反馈回路 日志倾向概率和支持集 IPS、方差与截断偏差 随机化单位、主指标和护栏 重复模拟与结论边界",
           "level": "",
           "status": "ready",
@@ -1393,7 +1393,7 @@ globalThis.COURSE = {
             "C.08",
             "C.09",
             "C.11",
-            "M.12（统计回补）"
+            "M.12（按需查阅）"
           ],
           "practicePrerequisites": [],
           "tags": "多阶段漏斗与传统 DLRM 的低 MFU 瓶颈 多任务（MMoE/PLE）与长序列两阶段检索（SIM/TWIN） HSTU：把用户行为写成动作序列 MTGR 与 RankMixer：特征融合与高 MFU Token-Mixing Scaling Up 从特征 Token 到前馈层参数、激活专家与每批计算量 在线实验护栏：CUPED 降方差与 SRM 检验",
@@ -1411,7 +1411,7 @@ globalThis.COURSE = {
             "A.11",
             "B.09",
             "B.02",
-            "M.13（EMA 回补）"
+            "M.13（按需查阅）"
           ],
           "practicePrerequisites": [],
           "tags": "千万级候选为何不能暴力扫描：穷举、图索引与分桶 HNSW：离线分层构图与在线跳表贪心搜索 学习型 VQ 召回：物品向量、EMA 码本、负载均衡与偏置 VQ recall 的跨桶归并与精确重排 交互实验与侦探故障题：精确第一名为何消失",
@@ -1448,7 +1448,7 @@ globalThis.COURSE = {
             "C.02",
             "C.11",
             "C.12",
-            "M.12（统计回补）"
+            "M.12（按需查阅）"
           ],
           "practicePrerequisites": [],
           "tags": "五层排障漏斗：大盘红灯背后的五种不同根因 离线 Batch 预热 vs 在线 Stream 流式训练的三大陷阱 四大高频线上实验事故可手算对照 交互式线上事故侦探台：先猜假设、逐层查证与单变量修复",
@@ -1506,7 +1506,7 @@ globalThis.COURSE = {
           "status": "ready",
           "prerequisites": [
             "D.01",
-            "A.05（Softmax按需回补）"
+            "A.05（Softmax 按需查阅）"
           ],
           "practicePrerequisites": [],
           "kind": "chapter",
@@ -1535,7 +1535,7 @@ globalThis.COURSE = {
           "status": "ready",
           "prerequisites": [
             "D.03",
-            "B.09（表示学习按需回补）"
+            "B.09（表示学习按需查阅）"
           ],
           "practicePrerequisites": [],
           "kind": "chapter",
@@ -1616,7 +1616,7 @@ globalThis.COURSE = {
           "practicePrerequisites": [],
           "tags": "RNN/CNN 的序列建模背景与论文提出的问题 原图：Encoder、Decoder、self/cross-attention 与 Post-Norm 缩放点积、多头和位置编码的证据链 teacher forcing、训练设置、结果表与消融的读法 后续 Decoder、RoPE、RMSNorm、GQA 的改变和未解决问题 Value 维度 d_v 与输出坐标，布尔 mask 的 API 约定",
           "kind": "paper",
-          "description": "能解释cross-attention的Q/K/V、原论文Post-Norm及输入/目标索引；识别参考实现的Pre-Norm改动，不混用数值契约。",
+          "description": "能解释cross-attention的Q/K/V、原论文Post-Norm及输入/目标索引；识别参考实现的Pre-Norm改动，不混用数值规范。",
           "level": "论文精读",
           "status": "ready",
           "href": "transformer-paper.html"
@@ -1625,7 +1625,7 @@ globalThis.COURSE = {
           "code": "D.09",
           "title": "拼起一个教学 Decoder：从 ID 到概率",
           "description": "从输入 ID 追踪到词表概率；解释 FFN 和跨位置 Attention 各承担什么计算。",
-          "tags": "承接D.P1：原始Encoder–Decoder与本章Decoder-only差异 固定词表、Embedding、位置与模型配置 Pre-Norm Attention、残差、FFN与最终Norm 隐藏状态、词表头、权重共享及logits 212参数全流程逐节点追踪与未来泄漏反例 从一层一头迁移到多层多头及E.15实现契约",
+          "tags": "承接D.P1：原始Encoder–Decoder与本章Decoder-only差异 固定词表、Embedding、位置与模型配置 Pre-Norm Attention、残差、FFN与最终Norm 隐藏状态、词表头、权重共享及logits 212参数全流程逐节点追踪与未来泄漏反例 从一层一头迁移到多层多头及E.15实现规范",
           "level": "核心",
           "status": "ready",
           "prerequisites": [
@@ -1650,7 +1650,7 @@ globalThis.COURSE = {
           "prerequisites": [
             "D.07",
             "D.09",
-            "D.12（标签回补）"
+            "D.12（标签与损失按需查阅）"
           ],
           "practicePrerequisites": [],
           "kind": "chapter",
@@ -1660,7 +1660,7 @@ globalThis.COURSE = {
           "code": "D.11",
           "title": "现代 Decoder 的结构细节",
           "description": "补全一个 SwiGLU 的维度表，解释为何不能只看层数判断模型大小。",
-          "tags": "现代Decoder局部改动地图及配置字段示例；完整配置账本转I.02 LN/RMSNorm统计量与数值边界 ReLU/GELU/SiLU到SwiGLU两支路 Pre/Post-Norm与残差梯度连接 论文导读：RMSNorm和GLU变体的动机与消融 完整Decoder替换与参数/FLOPs公平预算",
+          "tags": "现代Decoder局部改动地图及配置字段示例；完整配置记录表转I.02 LN/RMSNorm统计量与数值边界 ReLU/GELU/SiLU到SwiGLU两支路 Pre/Post-Norm与残差梯度连接 论文导读：RMSNorm和GLU变体的动机与消融 完整Decoder替换与参数/FLOPs公平预算",
           "level": "进阶",
           "status": "ready",
           "prerequisites": [
@@ -1678,7 +1678,7 @@ globalThis.COURSE = {
           "code": "D.12",
           "title": "语言模型的一次训练",
           "description": "独立算一个不同长度 batch 的有效 Token 平均损失，修复标签错位和 padding 计入损失。",
-          "tags": "从原文构造只shift一次的输入与目标 Teacher forcing与自回归生成 Padding/EOS/ignore index及有效Token分母 Softmax交叉熵到LM head梯度 冻结底座更新与全模型反传的差别 手写损失和框架损失逐位置对账 标签对齐、概率分布与head-only梯度更新路径图",
+          "tags": "从原文构造只shift一次的输入与目标 Teacher forcing与自回归生成 Padding/EOS/ignore index及有效Token分母 Softmax交叉熵到LM head梯度 冻结底座更新与全模型反传的差别 手写损失和框架损失逐位置对账 标签位置对应、概率分布与head-only梯度更新路径图",
           "level": "核心",
           "status": "ready",
           "prerequisites": [
@@ -1710,7 +1710,7 @@ globalThis.COURSE = {
           "code": "D.14",
           "title": "上下文学习、指令与推理能力",
           "description": "指出哪种操作改变权重；用反例检验“说得更长就是推理更强”的判断。",
-          "tags": "ICL与参数学习：条件分布的变化 Base、指令适配与模板契约 论文导读：few-shot与Chain-of-Thought的任务证据 候选采样、自一致与外部验证的差别 独立成功概率假设及验证器漏判 模型/提示/采样预算固定的迁移实验 归纳头、隐式贝叶斯、自一致与测试时计算预算路径 按题推理预算、oracle 覆盖与验证器选答",
+          "tags": "ICL与参数学习：条件分布的变化 Base、指令适配与模板格式规范 论文导读：few-shot与Chain-of-Thought的任务证据 候选采样、自一致与外部验证的差别 独立成功概率假设及验证器漏判 模型/提示/采样预算固定的迁移实验 归纳头、隐式贝叶斯、自一致与测试时计算预算路径 按题推理预算、oracle 覆盖与验证器选答",
           "level": "核心",
           "status": "ready",
           "prerequisites": [
@@ -1739,7 +1739,7 @@ globalThis.COURSE = {
         {
           "code": "D.16",
           "title": "MoE：总参数与激活参数",
-          "description": "计算一个简化 MoE 的参数账本和专家使用次数，区分存储规模与每 Token 使用量。",
+          "description": "计算一个简化 MoE 的参数统计与专家使用次数，区分存储规模与每 Token 计算量。",
           "tags": "共享FFN、稀疏专家与全专家混合 Router、top-k、gate与输出手算 容量、丢弃、队列与请求守恒 负载辅助项及均匀概率硬选择失衡 论文导读：Switch原式与教学约定对照 可训练路由小实验及专家并行接口 论文回访：importance/load、主任务梯度与负载反例",
           "level": "进阶",
           "status": "ready",
@@ -1754,14 +1754,14 @@ globalThis.COURSE = {
         },
         {
           "code": "D.P2",
-          "title": "论文插页：稀疏MoE，从2017门控到现代专家模型",
+          "title": "论文插页：稀疏 MoE，从 2017 门控到现代专家模型",
           "prerequisites": [
             "D.16",
             "A.05",
             "B.02"
           ],
           "practicePrerequisites": [],
-          "tags": "条件计算、原论文LSTM背景与总/激活容量 noisy top-k、支持集softmax与固定扰动 两种top-1门值、局部梯度和选择边界 importance与条件入选概率的双CV²目标 Switch辅助项的并列与无并列反例 Mixtral、共享/细粒度专家、V3选择偏置与系统边界 专家路由计算图与硬负载/软概率可视化",
+          "tags": "条件计算、原论文LSTM背景与总/激活容量 noisy top-k、支持集softmax与固定扰动 两种top-1门值、局部梯度和选择边界 importance与条件入选概率的双CV²目标 Switch辅助项的并列与无并列反例 Mixtral、共享/细粒度专家、V3选择偏置与系统边界 专家路由计算图与硬负载/软概率可视化 稀疏MoE 门控与负载均衡",
           "kind": "paper",
           "description": "能区分2017与Switch门函数、门值总量/硬负载/条件负载估计，复算主任务梯度与均衡反例，并说明总参数、激活计算和多设备效率的不同证据要求。 能用新增图解解释机制及其适用边界，不以模型名字或单项数值替代理解。",
           "level": "论文精读",
@@ -1829,7 +1829,7 @@ globalThis.COURSE = {
           "code": "E.02",
           "title": "从零训练一个小语言模型",
           "description": "区分搭结构、加载权重与恢复优化器；用数值和验证对照提出故障假设，核对恢复结果。",
-          "tags": "Tokenizer、config、参数、数据的身份契约 文档边界、packing、标签与有效Token 从自动微分到裁剪、动量和调度 单batch过拟合与固定留出评估 完整checkpoint、采样器/RNG与下一步恢复 从浏览器引擎到PyTorch实操的对照表",
+          "tags": "Tokenizer、config、参数、数据的身份规范 文档边界、packing、标签与有效Token 从自动微分到裁剪、动量和调度 单batch过拟合与固定留出评估 完整checkpoint、采样器/RNG与下一步恢复 从浏览器引擎到PyTorch实操的对照表",
           "level": "核心",
           "status": "ready",
           "prerequisites": [
@@ -1846,7 +1846,7 @@ globalThis.COURSE = {
           "code": "E.03",
           "title": "Scaling Law 与计算预算",
           "description": "算一个近似计算预算，列出从 FLOPs 推算 GPU 时间还缺少的变量。",
-          "tags": "参数、Token、FLOPs、时间四种量纲 6ND近似的由来与遗漏项 论文导读：早期Scaling Law与Chinchilla差异 固定预算的模型/数据分配及约束 真实小实验拟合、残差和外推区间 训练加推理生命周期账本 MoE的总参数/激活参数及Dense缩放式适用边界 推荐模型 Scaling Up 与训练预算分配",
+          "tags": "参数、Token、FLOPs、时间四种量纲 6ND近似的由来与遗漏项 论文导读：早期Scaling Law与Chinchilla差异 固定预算的模型/数据分配及约束 真实小实验拟合、残差和外推区间 训练加推理生命周期记录表 MoE的总参数/激活参数及Dense缩放式适用边界 推荐模型 Scaling Up 与训练预算分配",
           "level": "进阶",
           "status": "ready",
           "prerequisites": [
@@ -2038,7 +2038,7 @@ globalThis.COURSE = {
           "code": "E.14",
           "title": "训练工程与显存去哪了",
           "description": "定位一份简化 OOM 报告的主要项，给出可验证的改动及其速度/内存代价。",
-          "tags": "单卡权重、梯度、优化器、激活和workspace 混合精度、GradScaler与有限值排错 有效Token加权累积、裁剪与调度顺序 激活重算和训练状态checkpoint两义 DP/TP/PP/ZeRO账本复盘及I篇接口 估算与实测为何不同；完整profiler与OOM报告转I.06",
+          "tags": "单卡权重、梯度、优化器、激活和workspace 混合精度、GradScaler与有限值排错 有效Token加权累积、裁剪与调度顺序 激活重算和训练状态checkpoint两义 DP/TP/PP/ZeRO记录表复盘及I篇接口 估算与实测为何不同；完整profiler与OOM报告转I.06",
           "level": "进阶",
           "status": "ready",
           "prerequisites": [
@@ -2049,14 +2049,14 @@ globalThis.COURSE = {
           ],
           "practicePrerequisites": [
             "0.03",
-            "真实模型账本在E.15后回访；完整测量在I.06验收"
+            "真实模型内存分析见 E.15，完整显存与耗时剖析见 I.06"
           ],
           "kind": "chapter",
           "href": "training-memory-engineering.html"
         },
         {
           "code": "E.15",
-          "title": "PyTorch小Decoder：从数据到可恢复训练",
+          "title": "PyTorch 小 Decoder：从数据到可恢复训练",
           "prerequisites": [
             "0.03",
             "Python函数/类/文件/命令行",
@@ -2072,14 +2072,14 @@ globalThis.COURSE = {
           "practicePrerequisites": [],
           "tags": "锁定环境、设备探测与CPU最小路径 数据manifest、Tokenizer与可检查batch 手写小Decoder对齐浏览器前向和梯度 AdamW参数组、warmup、裁剪及训练日志 单batch过拟合、固定留出与故障诊断 文件checkpoint、新进程恢复和生成报告",
           "kind": "chapter",
-          "description": "无需网页即可完成数据到生成闭环，说明可训练参数、监督位置、恢复状态及设备差异；不以toy质量证明LLM能力。",
+          "description": "无需网页即可完成数据到生成完整回路，说明可训练参数、监督位置、恢复状态及设备差异；不以toy质量证明LLM能力。",
           "level": "",
           "status": "ready",
           "href": "pytorch-decoder-lab.html"
         },
         {
           "code": "E.16",
-          "title": "预训练小模型适配：SFT、LoRA与交付",
+          "title": "预训练小模型适配：SFT、LoRA 与交付",
           "prerequisites": [
             "E.15",
             "E.05",
@@ -2098,7 +2098,7 @@ globalThis.COURSE = {
         },
         {
           "code": "E.17",
-          "title": "真实生成式RLVR：采样、验证与有限预算更新",
+          "title": "真实生成式 RLVR：采样、验证与有限预算更新",
           "prerequisites": [
             "E.13",
             "E.15",
@@ -2107,7 +2107,7 @@ globalThis.COURSE = {
             "Python自动化检查与日志读取"
           ],
           "practicePrerequisites": [],
-          "tags": "任务、独立判卷器与训练/留出隔离 底座能力和奖励分布预检 真实rollout、Token logprob与冻结old/reference 组优势、loss归约、clip/KL的实现契约 有限预算训练与奖励漏洞对抗样例 固定推理预算评估、失败分析和恢复",
+          "tags": "任务、独立判卷器与训练/留出隔离 底座能力和奖励分布预检 真实rollout、Token logprob与冻结old/reference 组优势、loss归约、clip/KL的实现规范 有限预算训练与奖励漏洞对抗样例 固定推理预算评估、失败分析和恢复",
           "kind": "chapter",
           "description": "能重算一个组的目标并核对参数变化，识别奖励漏洞、零方差与长度效应；日志复算不计为完成真实RL训练。",
           "level": "",
@@ -2177,7 +2177,7 @@ globalThis.COURSE = {
           "code": "H.02",
           "title": "推理为什么慢，怎样提高吞吐",
           "description": "从 trace 算一个 TTFT/TPOT；说明一次优化主要减少了什么开销。",
-          "tags": "TTFT、TPOT、吞吐、尾延迟与失败分母 串行、固定batch和连续batch事件比较 FlashAttention的IO直觉；进阶精读转I.P1 论文导读：PagedAttention页表与共享边界 推测解码接受/拒绝、分布与成本 从合成事件到实测指标的口径；真实trace与性能报告转I.10/I.11",
+          "tags": "TTFT、TPOT、吞吐、尾延迟与失败分母 串行、固定batch和连续batch事件比较 FlashAttention的IO直觉；进阶精读转I.P1 论文导读：PagedAttention页表与共享边界 推测解码接受/拒绝、分布与成本 从合成事件到实测指标的计算标准；真实trace与性能报告转I.10/I.11",
           "level": "进阶",
           "status": "ready",
           "prerequisites": [
@@ -2260,13 +2260,13 @@ globalThis.COURSE = {
           "code": "H.06",
           "title": "如何评估模型，识别进步与退化",
           "description": "设计一个固定评测集和基线，报告收益、退化、波动及推理预算；训练前即可完成基础版。",
-          "tags": "基准评测 benchmark 的任务、基线、数据用途与指标 训练/验证/测试、同源分组与污染 总体、分组、PPL及成本不同口径 配对比较、重复生成与不确定性 论文导读：HELM评估维度与LLM裁判偏差 真实评测契约、逐题记录和退化报告",
+          "tags": "基准评测 benchmark 的任务、基线、数据用途与指标 训练/验证/测试、同源分组与污染 总体、分组、PPL及成本不同统计标准 配对比较、重复生成与不确定性 论文导读：HELM评估维度与LLM裁判偏差 完整评测规则、逐题记录和退化报告",
           "level": "核心",
           "status": "ready",
           "prerequisites": [
             "D.02（基础部分）",
             "D.13（扩展部分）",
-            "M.12（统计回补）"
+            "M.12（按需查阅）"
           ],
           "practicePrerequisites": [],
           "kind": "chapter",
@@ -2372,9 +2372,9 @@ globalThis.COURSE = {
             "M.03"
           ],
           "practicePrerequisites": [],
-          "tags": "固定模型 revision：配置、权重与 tokenizer 的对应关系 层数、隐藏宽度、头数、KV 头数和 FFN 宽度 嵌入、共享权重、归一化与残差支路 逐层 tensor shape 与参数账本 配置能说明什么：不能从 config 推断完整训练配方",
+          "tags": "固定模型 revision：配置、权重与 tokenizer 的对应关系 层数、隐藏宽度、头数、KV 头数和 FFN 宽度 嵌入、共享权重、归一化与残差支路 逐层 tensor shape 与参数统计表 配置能说明什么：不能从 config 推断完整训练配方",
           "kind": "chapter",
-          "description": "配置推导与模块账本一致，明确bias、tie、norm、GQA约定；正确区分结构检查、实际存储与已加载权重后的数值证据。",
+          "description": "配置推导与模块记录表一致，明确bias、tie、norm、GQA约定；正确区分结构检查、实际存储与已加载权重后的数值证据。",
           "level": "",
           "status": "ready",
           "href": "model-config-architecture.html"
@@ -2405,7 +2405,7 @@ globalThis.COURSE = {
             "I.02"
           ],
           "practicePrerequisites": [],
-          "tags": "Dense 与 MoE 的参数/激活账本 router、top-k、容量与负载不均衡回顾 token dispatch、专家计算和 combine 专家放在哪些设备：EP 与复制 掉 token、排队、跨设备通信和部署权衡 训练反向回传、同参数副本同步与设备负载",
+          "tags": "Dense 与 MoE 的参数/激活记录表 router、top-k、容量与负载不均衡回顾 token dispatch、专家计算和 combine 专家放在哪些设备：EP 与复制 掉 token、排队、跨设备通信和部署权衡 训练反向回传、同参数副本同步与设备负载",
           "kind": "chapter",
           "description": "能追踪一个 token 的 dispatch/compute/combine，解释少算专家为何不等于少存全部权重。",
           "level": "",
@@ -2443,7 +2443,7 @@ globalThis.COURSE = {
           ],
           "tags": "CPU、GPU、HBM、片上存储和数据传输 一次 step：前向、反向、同步、更新的时间线 参数/梯度/优化器/激活与临时工作区 混合精度、累积、重计算与数值边界 读 profiler：算力瓶颈、带宽瓶颈和数据等待",
           "kind": "chapter",
-          "description": "能用profile提出有证据的热点/峰值假设，并用对照测量讨论收益与代价；CPU与CUDA指标分开，缺失项标未测，不将一种内存口径替代另一种。",
+          "description": "能用profile提出有证据的热点/峰值假设，并用对照测量讨论收益与代价；CPU与CUDA指标分开，缺失项标未测，不将一种内存计算标准替代另一种。",
           "level": "",
           "status": "ready",
           "href": "single-device-training.html"
@@ -2600,7 +2600,7 @@ globalThis.COURSE = {
       "chapters": [
         {
           "code": "F.01",
-          "title": "LLM4Rec路线地图：语言能力放在哪一段",
+          "title": "LLM4Rec 路线地图：语言能力放在哪一段",
           "description": "区分 LLM4Rec 与生成式推荐的重合及差异",
           "tags": "特征、表示、重排、对话、生成接口 预训练语言模型与ID生成两个轴 参数、输入和索引更新对象 语义行为融合的尺度问题 GR（Generative Recommendation）中 HSTU、TIGER 与 OneRec 各自的预测目标",
           "level": "",
@@ -2618,9 +2618,9 @@ globalThis.COURSE = {
         },
         {
           "code": "F.02",
-          "title": "LLM4Rec比较协议：信息、候选与成本对齐",
-          "description": "给出可复现的效果/延迟/资源口径；识别未来信息与文本泄漏",
-          "tags": "任务契约与传统基线 行为、文本和模型的信息截止 候选协议与完整正例 热启动、冷启动与长尾切片 离线编码和在线调用成本 调参与冻结测试报告",
+          "title": "LLM4Rec 比较协议：统一信息、候选与成本标准",
+          "description": "给出可复现的效果、延迟与资源评估标准；识别未来信息与文本泄漏",
+          "tags": "输入输出规范与传统基线 行为、文本和模型的信息截止 候选协议与完整正例 热启动、冷启动与长尾切片 离线编码和在线调用成本 调参与冻结测试报告",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -2652,7 +2652,7 @@ globalThis.COURSE = {
         },
         {
           "code": "F.04",
-          "title": "LLM重排与推荐解释：排名和依据分别验收",
+          "title": "LLM 重排与推荐解释：排名和依据分别验收",
           "description": "区分排序效果和解释质量，检查输出是否对应真实候选",
           "tags": "固定候选与请求约束 Pointwise、pairwise、listwise接口 顺序、篇幅与位置对照 JSON、ID、重复遗漏校验 排序效果与解释支持两轴 真实模型实验接口",
           "level": "",
@@ -2669,7 +2669,7 @@ globalThis.COURSE = {
         },
         {
           "code": "F.05",
-          "title": "生成式推荐：从序列监督到物品ID",
+          "title": "生成式推荐：从序列监督到物品 ID",
           "description": "描述训练样本和目标，解释候选空间及生成次序",
           "tags": "生成式推荐 GR 的下一物品样本与时序边界 原子ID、变长编码与EOS Teacher forcing与token损失 计数平滑到神经模型接口 模型、目录、候选和搜索空间 贪心、beam及完整路径概率",
           "level": "",
@@ -2689,7 +2689,7 @@ globalThis.COURSE = {
         },
         {
           "code": "F.06",
-          "title": "Semantic ID与残差量化：编码的语义来自哪里",
+          "title": "Semantic ID 与残差量化：编码的语义来自哪里",
           "description": "手算小例子的残差量化；理解重构好不必然推荐好",
           "tags": "连续内容向量与离散身份 最近码字、K-means和码本利用 残差逐级编码与重构 RQ-VAE中的编码器和训练损失 碰撞、后缀和身份唯一 TIGER方法与实验边界精读",
           "level": "",
@@ -2708,7 +2708,7 @@ globalThis.COURSE = {
           "code": "F.07",
           "title": "有效物品生成：约束解码、目录与版本",
           "description": "排除无效 ID，解释码本/索引更新和冷启动条件",
-          "tags": "语法合法、目录存在和唯一身份 前缀树、EOS与允许token 路径分数与约束重归一口径 贪心、beam和搜索漏召回 新物品、后缀稳定与目录更新 模型、词表、码本和索引一致性 前缀局部归一化与全序列条件分布",
+          "tags": "语法合法、目录存在和唯一身份 前缀树、EOS与允许token 路径分数与约束重归一计算标准 贪心、beam和搜索漏召回 新物品、后缀稳定与目录更新 模型、词表、码本和索引一致性 前缀局部归一化与全序列条件分布",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -2722,7 +2722,7 @@ globalThis.COURSE = {
         },
         {
           "code": "F.08",
-          "title": "推荐SFT、偏好和排序目标",
+          "title": "推荐 SFT、偏好和排序目标",
           "description": "选择适合任务的目标，用 F.02 协议检验效果与成本",
           "tags": "监督示范、成对偏好与曝光数据 六候选模型的SFT/BPR/DPO推导 参考策略、β与概率支持 多token ID和响应归约 目标、负例和特征消融 真实推荐适配实验设计",
           "level": "",
@@ -2760,7 +2760,7 @@ globalThis.COURSE = {
         },
         {
           "code": "F.10",
-          "title": "真实LLM重排与可选适配实验",
+          "title": "真实 LLM 重排与可选适配实验",
           "prerequisites": [
             "F.02",
             "F.04",
@@ -2804,7 +2804,7 @@ globalThis.COURSE = {
       "chapters": [
         {
           "code": "G.01",
-          "title": "单次LLM应用：任务契约与三层校验",
+          "title": "单次 LLM 应用：输入输出规范与三层校验",
           "description": "定义可验收任务结果，识别单次调用已足够的任务",
           "tags": "任务、输入、未知分支和完成条件 消息角色与证据边界 提示与少量示例的作用 JSON、schema和任务正确性 确定性基线与真实调用接口",
           "level": "",
@@ -2829,7 +2829,7 @@ globalThis.COURSE = {
           "status": "ready",
           "prerequisites": [
             "G.01",
-            "B.09概念层",
+            "B.09（基础概念）",
             "C.07可选"
           ],
           "practicePrerequisites": [
@@ -2843,7 +2843,7 @@ globalThis.COURSE = {
           "code": "G.03",
           "title": "工具调用：模型建议到实际执行",
           "description": "区分模型建议与实际执行；验证参数、结果、执行次数和消息完整性",
-          "tags": "工具描述与参数契约 提议、校验、执行和观察 call ID与请求身份 并发返回和依赖排序 错误结果、超时与拒绝 真实接口适配与只读白名单",
+          "tags": "工具描述与参数规范 提议、校验、执行和观察 call ID与请求身份 并发返回和依赖排序 错误结果、超时与拒绝 真实接口适配与只读白名单",
           "level": "",
           "status": "ready",
           "prerequisites": [
@@ -2860,7 +2860,7 @@ globalThis.COURSE = {
         },
         {
           "code": "G.04",
-          "title": "工作流与Agent循环：ReAct到有界执行",
+          "title": "工作流与 Agent 循环：从 ReAct 到有界执行",
           "description": "解释每次动作的依据与终止条件，保持任务目标一致",
           "tags": "任务目标、计划、状态和观察 代码工作流与模型动态控制 ReAct方法图与实验边界精读 最小行动—观察循环 预算、重复动作与停止条件 固定工作流和模型循环对照",
           "level": "",
@@ -2903,7 +2903,7 @@ globalThis.COURSE = {
           "prerequisites": [
             "G.04",
             "D.03",
-            "H.05概念层"
+            "H.05（基础概念）"
           ],
           "practicePrerequisites": [
             "首访完成概念、规则或给定记录实验",
@@ -2945,14 +2945,14 @@ globalThis.COURSE = {
           ],
           "practicePrerequisites": [
             "首访完成规则恢复实验",
-            "真实进程与业务账本故障在G.12后回访；代码层共同先修0.03"
+            "真实进程崩溃与持久化业务记录故障见 G.12，动手运行代码可先读 0.03"
           ],
           "kind": "chapter",
           "href": "agent-recovery.html"
         },
         {
           "code": "G.08",
-          "title": "Agent评估：结果、过程、重复性和成本",
+          "title": "Agent 评估：结果、过程、重复性和成本",
           "description": "从最终任务结果评分，定位失败步骤，报告波动和成本",
           "tags": "任务、trial、grader和环境 最终结果与过程诊断 失败分母、重复通过与配对对照 组件消融和错误分类 成本、时延分位数与不确定性 冻结回归集和真实运行 pass@k 与 pass^k，至少一次通过与每次通过",
           "level": "",
@@ -2972,9 +2972,9 @@ globalThis.COURSE = {
         },
         {
           "code": "G.09",
-          "title": "多Agent协作：分工收益与协调代价",
+          "title": "多 Agent 协作：分工收益与协调代价",
           "description": "说明协作是否带来收益；知道失败放大与重复工作的代价",
-          "tags": "角色、上下文和执行结构 独立任务、依赖图和并行条件 派工契约、共享证据与消息 重复工作、版本冲突与合并 协调成本与失败传播 单Agent并发基线及消融",
+          "tags": "角色、上下文和执行结构 独立任务、依赖图和并行条件 派工规范、共享证据与消息 重复工作、版本冲突与合并 协调成本与失败传播 单Agent并发基线及消融",
           "level": "进阶",
           "status": "ready",
           "prerequisites": [
@@ -3007,7 +3007,7 @@ globalThis.COURSE = {
         },
         {
           "code": "G.11",
-          "title": "最小Agent harness：运行系统的责任分工",
+          "title": "最小 Agent 运行框架（Harness）：系统的责任分工",
           "prerequisites": [
             "G.04",
             "G.05",
@@ -3015,7 +3015,7 @@ globalThis.COURSE = {
             "G.10"
           ],
           "practicePrerequisites": [],
-          "tags": "harness边界与组件职责 不可变任务和动作提议接口 执行前的工具白名单、schema、对象范围与业务契约 状态转换、预算与停止 上下文构建和trace事件 手写运行器与框架对照",
+          "tags": "harness边界与组件职责 不可变任务和动作提议接口 执行前的工具白名单、schema、对象范围与业务规范 状态转换、预算与停止 上下文构建和trace事件 手写运行器与框架对照",
           "kind": "chapter",
           "description": "同任务可替换控制器而不绕过业务守卫；检查器不依赖模型自报成功。",
           "level": "",
@@ -3024,7 +3024,7 @@ globalThis.COURSE = {
         },
         {
           "code": "G.12",
-          "title": "持久执行与恢复：checkpoint和业务账本",
+          "title": "持久执行与恢复：检查点与持久化业务记录",
           "prerequisites": [
             "G.07",
             "G.11",
@@ -3032,16 +3032,16 @@ globalThis.COURSE = {
             "SQL事务基础"
           ],
           "practicePrerequisites": [],
-          "tags": "状态与业务事实分开持久化 事件、checkpoint和恢复位置 幂等键、参数身份与事务账本 调用前后及回执丢失故障 客户端/服务端分别重启 恢复校验、取消与到期策略",
+          "tags": "状态与业务事实分开持久化 事件、checkpoint和恢复位置 幂等键、参数身份与事务记录表 调用前后及回执丢失故障 客户端/服务端分别重启 恢复校验、取消与到期策略",
           "kind": "chapter",
-          "description": "首次执行前持久化操作键与参数，重启沿用原键；能从业务账本证明未知回执重试不重复写入，异参冲突拒绝。 收到5xx或超时不自动等于未提交；无明确未提交证据时保持unknown。重启沿用原业务账本，存储丢失另作故障。",
+          "description": "首次执行前持久化操作键与参数，重启沿用原键；能从持久化业务记录证明未知回执重试不重复写入，异参冲突拒绝。 收到5xx或超时不自动等于未提交；无明确未提交证据时保持unknown。重启沿用原持久化业务记录，存储丢失另作故障。",
           "level": "",
           "status": "ready",
           "href": "durable-agent-execution.html"
         },
         {
           "code": "G.13",
-          "title": "Agent工具边界：隔离、权限和不可信输入",
+          "title": "Agent 工具边界：隔离、权限和不可信输入",
           "prerequisites": [
             "G.03",
             "G.07",
@@ -3057,7 +3057,7 @@ globalThis.COURSE = {
         },
         {
           "code": "G.14",
-          "title": "harness观测与回归：从trace找到第一处失败",
+          "title": "运行框架观测与回归：从 Trace 找到第一处失败",
           "prerequisites": [
             "G.08",
             "G.10",
@@ -3074,7 +3074,7 @@ globalThis.COURSE = {
         },
         {
           "code": "G.15",
-          "title": "MCP与A2A：互操作不替代运行责任",
+          "title": "MCP 与 A2A：互操作不替代运行责任",
           "prerequisites": [
             "G.03",
             "G.11",
@@ -3092,7 +3092,7 @@ globalThis.COURSE = {
         },
         {
           "code": "G.16",
-          "title": "长期Agent任务：初始化、交接与增量验收",
+          "title": "长期 Agent 任务：初始化、交接与增量验收",
           "prerequisites": [
             "G.05",
             "G.12",
@@ -3136,7 +3136,7 @@ globalThis.COURSE = {
             "G.16"
           ],
           "practicePrerequisites": [],
-          "tags": "从 Prompt Engineering 到 Context Engineering 长任务上下文四原语：写、选、压、隔 MCP 协议栈、Skill 渐进披露与前缀缓存友好性 上下文预算账本与最终任务独立验收",
+          "tags": "从 Prompt Engineering 到 Context Engineering 长任务上下文四原语：写、选、压、隔 MCP 协议栈、Skill 渐进披露与前缀缓存友好性 上下文预算分配与最终任务独立验收",
           "kind": "chapter",
           "description": "能计算前缀缓存命中率与工具定义上下文开销，辨别破坏缓存与丢弃原始约束的压缩反模式。",
           "level": "",
@@ -3164,7 +3164,7 @@ globalThis.COURSE = {
     [
       "AB",
       "矩阵乘法、转置、张量形状与轴",
-      "行列乘加高亮；判断合法形状与归约轴",
+      "行列乘加高亮；判断合法形状与按轴汇总",
       "A.03 / B.03 / D.05–D.06",
       "M.03"
     ],
@@ -3240,7 +3240,7 @@ globalThis.COURSE = {
     ],
     [
       "≈",
-      "数值稳定、浮点精度与可靠归约",
+      "数值稳定、浮点精度与可靠求和",
       "能区分模型错误与数值误差；不用逐位相等作为跨设备一致性的通用要求。",
       "B.11、B.14、I.06、I.P1",
       "M.14"
@@ -3274,7 +3274,7 @@ globalThis.COURSE = {
     {
       "code": "M.03",
       "title": "矩阵乘法、转置、张量形状与轴",
-      "description": "行列乘加高亮；判断合法形状与归约轴",
+      "description": "行列乘加高亮；判断合法形状与按轴汇总",
       "status": "ready",
       "prerequisites": [
         "M.01",
@@ -3429,7 +3429,7 @@ globalThis.COURSE = {
     },
     {
       "code": "M.14",
-      "title": "数值稳定、浮点精度与可靠归约",
+      "title": "数值稳定、浮点精度与可靠求和",
       "prerequisites": [
         "M.01",
         "M.03",
@@ -3460,13 +3460,13 @@ globalThis.COURSE = {
       "D.09",
       "D.12",
       "D.13",
-      "E.04",
       "E.01",
       "E.02",
       "D.10",
       "D.14",
       "H.01",
       "H.07",
+      "E.04",
       "E.05",
       "E.06",
       "E.07",
@@ -3524,11 +3524,8 @@ globalThis.COURSE = {
         "code": "D.13"
       },
       {
-        "code": "E.04",
-        "phase": "决定用什么方法，准备数据并训练"
-      },
-      {
-        "code": "E.01"
+        "code": "E.01",
+        "phase": "准备预训练数据，认识不同架构"
       },
       {
         "code": "E.02"
@@ -3538,7 +3535,7 @@ globalThis.COURSE = {
       },
       {
         "code": "D.14",
-        "phase": "比较答案、缓存与评估结果"
+        "phase": "提示引导、推理缓存与系统评估"
       },
       {
         "code": "H.01"
@@ -3553,8 +3550,11 @@ globalThis.COURSE = {
         "code": "H.07"
       },
       {
-        "code": "E.05",
-        "phase": "用示例和偏好调整回答"
+        "code": "E.04",
+        "phase": "先选改进方案，再用示例和偏好微调"
+      },
+      {
+        "code": "E.05"
       },
       {
         "code": "E.06"
@@ -3584,7 +3584,13 @@ globalThis.COURSE = {
         "code": "B.05"
       },
       {
+        "code": "B.06"
+      },
+      {
         "code": "B.08"
+      },
+      {
+        "code": "B.14"
       },
       {
         "code": "E.15"
@@ -3619,7 +3625,7 @@ globalThis.COURSE = {
       },
       {
         "code": "E.03",
-        "phase": "训练成本与强化学习"
+        "phase": "训练成本、优化器与强化学习"
       },
       {
         "code": "E.14"
@@ -3635,6 +3641,12 @@ globalThis.COURSE = {
       },
       {
         "code": "E.17"
+      },
+      {
+        "code": "B.10"
+      },
+      {
+        "code": "B.11"
       },
       {
         "code": "E.18"
@@ -3675,6 +3687,9 @@ globalThis.COURSE = {
       },
       {
         "code": "A.02"
+      },
+      {
+        "code": "A.03"
       },
       {
         "code": "A.04"
@@ -3739,11 +3754,8 @@ globalThis.COURSE = {
         "code": "P.01"
       },
       {
-        "code": "A.03",
-        "phase": "按需回顾回归、正则化、树和降维"
-      },
-      {
-        "code": "A.07"
+        "code": "A.07",
+        "phase": "按需回顾正则化、树模型、聚类与降维"
       },
       {
         "code": "A.08"
@@ -3759,6 +3771,25 @@ globalThis.COURSE = {
       },
       {
         "code": "A.12"
+      },
+      {
+        "code": "B.06",
+        "phase": "深度学习进阶：初始化、优化器、视觉/序列与训练诊断"
+      },
+      {
+        "code": "B.10"
+      },
+      {
+        "code": "B.11"
+      },
+      {
+        "code": "B.12"
+      },
+      {
+        "code": "B.13"
+      },
+      {
+        "code": "B.14"
       },
       {
         "code": "C.12",
@@ -3784,6 +3815,9 @@ globalThis.COURSE = {
       },
       {
         "code": "A.02"
+      },
+      {
+        "code": "A.03"
       },
       {
         "code": "A.04"
@@ -4330,13 +4364,13 @@ globalThis.COURSE = {
     },
     {
       "code": "0.03",
-      "title": "实验环境与 Python / PyTorch 代码桥接",
+      "title": "实验环境与 Python / PyTorch 入门",
       "prerequisites": [
         "0.02",
         "外部Python基础"
       ],
       "practicePrerequisites": [],
-      "tags": "Python函数、数组、文件与异常回补 独立环境、依赖版本与运行命令 NumPy到Tensor：shape、dtype与device 配置、随机种子、日志与输出目录 复算网页例子及最小自动检查 CPU主路径与可选加速设备检查",
+      "tags": "Python函数、数组、文件与异常查阅 独立环境、依赖版本与运行命令 NumPy到Tensor：shape、dtype与device 配置、随机种子、日志与输出目录 复算网页例子及最小自动检查 CPU主路径与可选加速设备检查",
       "kind": "guide",
       "description": "能从干净课程环境按命令生成指定产物；知道设备可用性与数值一致性需要分别检查。",
       "level": "",
@@ -4354,7 +4388,7 @@ globalThis.COURSE = {
       "prerequisites": [
         "C.01至C.10",
         "B.03",
-        "C.11概念层"
+        "C.11（基础概念）"
       ],
       "practicePrerequisites": [],
       "tags": "版本化数据与时点审计 热门、协同和MF训练 召回与冻结排序特征 MMR约束和候选上限 端到端评价与单组件消融 工件保存、恢复与交付报告",
@@ -4364,8 +4398,8 @@ globalThis.COURSE = {
     {
       "code": "P.02",
       "title": "一个语言模型怎样学习",
-      "description": "D.02 / H.06 基础与基线 → D.03 分词 → D.09/D.12 小模型 → E.04 选择方案 → E.01–E.02 预训练 → E.05–E.07 SFT/LoRA → H.06 扩展 / H.07 对照",
-      "assessment": "输入/标签/损失对齐正确；固定评测；收益和退化都有记录；详细分阶段规格见 LLM 配套文档",
+      "description": "D.02 / H.06 基础与基线 → D.03 分词 → D.09/D.12 小模型 → E.01–E.02 预训练 → E.04 方案选择 → E.05–E.07 SFT/LoRA → H.06 扩展 / H.07 对照",
+      "assessment": "输入、标签与损失位置一一对应；固定评测；收益和退化都有记录；详细分阶段规格见 LLM 配套文档",
       "status": "ready",
       "prerequisites": [
         "D.02",
@@ -4378,7 +4412,7 @@ globalThis.COURSE = {
         "E.15/E.16（框架路线）"
       ],
       "practicePrerequisites": [],
-      "tags": "任务契约、固定词表/公开语料与数据切分 浏览器路线：标签、全模型训练和基线 生成、错误诊断、完整恢复与训练报告 框架路线：E.15模型及文件/新进程恢复 适配扩展：E.16全参数与LoRA公平对照 复现包、证据边界与独立口头答辩",
+      "tags": "输入输出规范、固定词表/公开语料与数据切分 浏览器路线：标签、全模型训练和基线 生成、错误诊断、完整恢复与训练报告 框架路线：E.15模型及文件/新进程恢复 适配扩展：E.16全参数与LoRA公平对照 复现包、证据边界与独立口头答辩",
       "kind": "project",
       "href": "tiny-language-model-project.html"
     },
@@ -4389,7 +4423,7 @@ globalThis.COURSE = {
       "assessment": "12任务×4模式完整48记录；来源/成本/轨迹JSON严格重放；保留安全拒绝、失败与Q10预算反例",
       "status": "ready",
       "prerequisites": [
-        "P.01概念层",
+        "P.01（基础概念）",
         "G.03",
         "G.08",
         "G.10",

@@ -1,16 +1,303 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MHA、MQA 与 GQA · 学习实验室</title><meta name="description" content="把八个Query头分到八、二、一个KV头：逐头计算因果注意力，定位repeat/reshape错误，独立核算投影与KV载荷。"><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/grouped-query-attention.css?v=282ceebcf935"><link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="D.15"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<header class="topbar"><a href="index.html#module-llm">学习实验室 / 理解语言模型</a><span>D.15 · 进阶结构</span></header>
-<section class="lesson-hero"><p class="eyebrow">八位读者，可以共用几套索引？</p><h1>MHA、MQA 与 GQA</h1><p class="lede">生成越长，过去的 Key 和 Value 越多。保留八种提问方式，同时让一些提问共用资料，能省下什么，又会改变什么？先沿一张头映射走完真实计算，再打开缓存账本。</p><ul class="objectives"><li>把八个 Query 头正确映射到 8、2、1 个 KV 头，逐头解释 QKᵀ 与 AV。</li><li>手算投影形状、参数和 KV 字节，说明 8:2:1 比例的适用条件。</li><li>用数值反例定位错误的 repeat 与 reshape，区分存储、工作量和实际速度。</li></ul><p class="small">先修 <a href="multi-head-attention.html">D.06 多头注意力</a>；缓存回补 <a href="kv-cache.html">H.01 KV Cache</a>。本章为原创人工参数的本地前向实验，无训练、在线模型或硬件测速。</p></section>
-<section class="article-section" id="head-sharing"><h2>01 · 提问的头与保管资料的头，分别计数</h2><div class="prose"><p>想象八位读者同时查一排卡片。Query（查询）是每位读者这次想找的线索；Key（键）是卡片用来匹配的标签；Value（值）是匹配后取回的内容。普通多头注意力给每位读者一套独立的 K/V 投影。共享 KV 则让几位读者查同一套卡片，<strong>他们的 Query 和各自的注意力权重仍然可以不同</strong>。</p><figure class="course-figure" id="cf-d15-q-kv-wiring"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="并排画出8对8、8对2连续分组、8对1共享映射，左侧Q保持8个而右侧KV节点减少。，可横向滚动"><img src="assets/course-figures/cf-d15-q-kv-wiring.svg" alt="并排画出8对8、8对2连续分组、8对1共享映射，左侧Q保持8个而右侧KV节点减少。" loading="lazy"></div><figcaption><strong>图：八个 Query 头，三种 K/V 连线。</strong>此图按本页8个Q头与连续分组规则绘制；固定其他尺寸时KV载荷随KV头数变化，不据此推导延迟或质量。<a class="course-figure-open" href="assets/course-figures/cf-d15-q-kv-wiring.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>这个类比只解释共享关系。精确定义是：设 Query 头数 Hq=8，KV 头数 Hkv，每头维数 d=2。本章两者整除，组大小 r=Hq/Hkv。全部头与位置从 0 编号，采用连续分组 g(h)=⌊h/r⌋。每个 Query 头 h 使用自己的 Qʰ，和 KV 头 g(h) 的 K、V 做注意力。共享的不是最后八个头输出，更不是把八个 Query 先平均。</p></div><div class="gqa-wide" tabindex="0" role="region" aria-label="三种结构的连续分组"><table class="matrix-table"><thead><tr><th>结构</th><th>Hq / Hkv</th><th>Q0…Q7 对应的 KV 编号</th><th>同组读者数 r</th></tr></thead><tbody><tr><td>MHA：Multi-Head Attention</td><td>8 / 8</td><td>0,1,2,3,4,5,6,7</td><td>1</td></tr><tr><td>GQA-2：Grouped-Query Attention</td><td>8 / 2</td><td>0,0,0,0,1,1,1,1</td><td>4</td></tr><tr><td>MQA：Multi-Query Attention</td><td>8 / 1</td><td>0,0,0,0,0,0,0,0</td><td>8</td></tr></tbody></table></div><div class="formula">sʰₜⱼ = Qʰₜ · Kᵍ⁽ʰ⁾ⱼ / √d， j ≤ t<br>aʰₜ = softmax(sʰₜ)， zʰₜ = Σⱼ₌₀ᵗ aʰₜⱼ Vᵍ⁽ʰ⁾ⱼ<br>Oₜ = Concat(z⁰ₜ,…,z⁷ₜ) Wᴼ</div><p>因果条件 j≤t 限制可以读哪些位置；头映射限制每个头读哪套 K/V。这是两个独立问题。固定方形自注意力中，Q 形状为 [B,Hq,T,d]，K/V 为 [B,Hkv,T,d]。分数仍是 [B,Hq,T,T]，输出头数跟着 Q 走。</p></section>
-<section class="article-section" id="worked-example"><h2>02 · 一套公开参数，把共享真正算出来</h2><div class="prose"><p>原创版本 <code>d15-original-v1</code> 使用四个位置，可称作“春、风、又、绿”，这里只是行标签，没有学到的词义。输入 X 的四行固定为 [1,0,0,0]、[0,1,0,0]、[1,1,1,0]、[0,1,0,1]。B=1，输入/输出宽度 d_model=4；中间八头共 16 维。真实模型常令 d_model=Hq×d，本例特意先扩到16再投回4，缩小手算输入，不改变多头公式。</p><p>所有参数均人工设置，不含 bias。下面每个方括号是按行列出的矩阵，x 为行向量，投影使用 xW。h=0…7 是 Query 头；b 是八头原始参数池中的编号。先公开八个候选 K/V 头，再按规则选取：MHA 用 b=0…7；GQA-2 的两头用 b=0、4；MQA 用 b=0。三种模式固定 X、WQ 和 WO，只有 K/V 结构与选头变化。<strong>这不是把一个已训练模型无损切换结构</strong>，也不是论文的组内均值转换后继续训练。</p></div><div class="formula">WQʰ = [[1,h/8], [0,1], [h/8,0], [0,−1/2]]<br>WKᵇ = [[1,b/4], [b/8,1], [b/4,0], [0,−b/8]]<br>WVᵇ = [[2,b/4], [−b/4,2], [1,−1+b/8], [−1+b/8,1]]<small>每个矩阵均为 4×2。GQA 中的 KV 编号 g=0/1 对应参数池编号 b=0/4；不要把 g=1 误当作 b=1。</small></div><p>WO 是 16×4。头 h 的第一坐标所在行为 [1/8,0,(−1)ʰ/8,0]，第二坐标所在行为 [0,1/8,0,(−1)ʰ/8]。因此前两个输出坐标分别平均八个头的第一、第二坐标，后两个输出坐标计算偶数头与奇数头的带符号差。这里的正负和平均是公开参数选择，输出不是概率。</p><h3>手算位置 1、Q头 0：先看两张卡片</h3><div class="prose"><p>采用默认 GQA-2。Q0 使用 KV0（b=0）。x₁=[0,1,0,0]，所以 q=[0,1]；可见位置只有 0、1。K0 的两行是 [1,0]、[0,1]，V0 是 [2,0]、[0,2]。每头只有2个坐标，缩放除数是 √2，不能除 √8 或 √16。</p></div><div class="formula">s = [0,1/√2] ≈ [0,0.707107]<br>p = 1/(1+exp(1/√2)) ≈ 0.330238451<br>a = [p,1−p] ≈ [0.330238451,0.669761549]<br>z⁰₁ = p[2,0]+(1−p)[0,2]<br>　　≈ [0.660476901,1.339523099]</div><p>这一位置 Q0…Q3 都得到同样的 q、K/V 和输出；这是当前输入恰好使 Q 相同，不代表共享 KV 会强制权重相同。Q4…Q7 读取 KV1（b=4）：K 的两行是 [1,1]、[0.5,1]，分数相同，权重 [0.5,0.5]；V 两行 [2,1]、[−1,2]，得到 z=[0.5,1.5]。接着拼接八个二维头，再乘 WO：</p><div class="formula">O₁ = [(4×0.660476901+4×0.5)/8,<br>　　　 (4×1.339523099+4×1.5)/8, 0, 0]<br>　 ≈ [0.580238451,1.419761549,0,0]</div><p>位置 2 能打破前面的对称性：同用 KV0，Q0=[1,1]，Q1=[1.125,1.125]，权重不同，头输出第一坐标分别约 2.006980 与 2.051129。共享资料仍可有不同读取方式。完整默认输出的第三行（位置2）为 [1.996297936,1.707261328,−0.015895811,−0.004459082]，实验和最小代码都可复算。</p></section>
-<section class="article-section" id="workbench"><h2>实验 · 找到那根接错的头连线</h2><p>先预测：GQA-2 的 Q1 应该读 KV0 还是 KV1？把 Q 头设为1、位置设为0，完整运行，再开启交错 repeat。V 从 [2,0] 变成 [2,1]，即使只有一张可见卡片，输出已经改变。数值核省略恒为1的batch轴，页面形状标注补回B=1。所有表格来自实际前向数值；四阶段是逐步揭示，点击运行时会同步算完这条小序列，不是逐 Token 增量解码或训练。</p><div class="lab gqa-lab" id="gqaLab"><div class="lab-head"><h3>八头连线与数值工作台</h3><span class="small">原创固定权重 · Number 前向 · 无后台计时器</span></div><div class="controls"><label for="gqaMode">KV结构<select id="gqaMode"><option value="8">MHA · 8个KV头</option><option value="2" selected>GQA-2 · 2个KV头</option><option value="1">MQA · 1个KV头</option></select></label><label for="gqaFault">实现路径<select id="gqaFault"><option value="none">正确：连续分组</option><option value="repeat">故障：交错repeat</option><option value="reshape">故障：reshape漏转置</option></select></label><label for="gqaInput" class="gqa-input-label">输入 X · JSON · 1–5行，每行4个有限数，绝对值≤100<textarea id="gqaInput" rows="3" spellcheck="false">[[1,0,0,0],[0,1,0,0],[1,1,1,0],[0,1,0,1]]</textarea></label></div><div class="toolbar"><button class="btn primary" type="button" id="gqaNext">下一步</button><button class="btn" type="button" id="gqaRun">完整运行</button><button class="btn" type="button" id="gqaReset">重置</button></div><p id="gqaStatus" class="readout" role="status" aria-live="polite"></p><p id="gqaError" class="gqa-error" role="alert"></p><div class="gqa-probe"><label for="gqaToken">Token位置探针<select id="gqaToken"><option value="0">位置0</option><option value="1" selected>位置1</option><option value="2">位置2</option><option value="3">位置3</option></select></label><label for="gqaHead">Query头探针<select id="gqaHead"><option value="0">Q0</option><option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option><option value="5">Q5</option><option value="6">Q6</option><option value="7">Q7</option></select></label></div><div class="gqa-stages" id="gqaStage1" hidden><h3>第1步 · 连线与投影</h3><details><summary>默认位置 0，Q1 的权重和输出第一维能暴露错接吗？</summary><p>仅一个来源，权重恒为 1。连续映射读 KV0 的 [2,0]，交错复制读 KV1 的 [2,1]。必须看第二维。再到位置 2 比较同组 Q0、Q1 的权重。默认四位置共享 64 B，展开为 256 B。</p></details><p class="note" id="gqaWiring"></p>
-<div id="gqaMapping" class="gqa-routes"></div><p id="gqaShapes" class="small"></p><div id="gqaProjected"></div><div id="gqaExpanded"></div></div><div class="gqa-stages" id="gqaStage2" hidden><h3>第2步 · 当前Token/头的分数与权重</h3><div id="gqaWeights"></div><p id="gqaMask" class="readout"></p></div><div class="gqa-stages" id="gqaStage3" hidden><h3>第3步 · 拼接八个头，投影回4维</h3><div id="gqaOutput"></div></div><div class="gqa-stages" id="gqaStage4" hidden><h3>第4步 · 固定规则三模式对照</h3><p id="gqaWork" class="readout"></p><p id="gqaProjection" class="readout"></p><p id="gqaStorage" class="readout"></p><div id="gqaModes"></div><p id="gqaCompare" class="readout" role="status"></p></div></div><ol><li><strong>先验证手算：</strong>默认运行，探针选位置1/Q0，核对 [0,0.707107] 和 [0.660477,1.339523]。再选位置2/Q1，观察同组Q头也能产生不同权重。</li><li><strong>制造错误：</strong>在GQA-2选择交错repeat，点击运行，用位置0/Q1观察实值变化。它仍有八个头、每头两个坐标，形状通过并不证明映射正确。</li><li><strong>识别退化测试：</strong>切到MQA或MHA，交错repeat与正确映射恰好一样，误差为0。这两个端点不能单独证明中间分组正确。</li><li><strong>挑战轴顺序：</strong>选漏转置，比较Q表与xW。再把X改成单行，轴错误可能消失；需要多Token且多头不对称的测试数据。</li></ol><aside class="note gqa-facts">编辑结构、故障或输入会立即隐藏旧结果；Token/头探针只换观察位置。重置恢复数值实验，不清除课程练习记录。没有连续动画或后台任务，因此每次同步按钮调用结束即停止。工程账本单独重置、单独报错，不更改上方模型。</aside></section>
-<section class="article-section" id="shape-memory"><h2>03 · 省的是哪一项：投影参数与KV载荷分账</h2><div class="prose"><p>把所有头投影沿列合并，WQ=[d_model,Hq×d]，WK/WV=[d_model,Hkv×d]，WO=[Hq×d,d_model]。Hq 固定时，Q 和 O 参数不随 KV 头数减少。以下均无 bias，只统计本层四个投影，不包含 Embedding、归一化或 FFN。</p></div><div class="gqa-wide" tabindex="0" role="region" aria-label="投影参数账本"><table class="matrix-table"><thead><tr><th>结构</th><th>WQ</th><th>WK / WV 各自</th><th>WO</th><th>参数总数</th></tr></thead><tbody><tr><td>MHA</td><td>4×16=64</td><td>4×16=64</td><td>16×4=64</td><td>256</td></tr><tr><td>GQA-2</td><td>4×16=64</td><td>4×4=16</td><td>16×4=64</td><td>160</td></tr><tr><td>MQA</td><td>4×16=64</td><td>4×2=8</td><td>16×4=64</td><td>144</td></tr></tbody></table></div><p>缓存只需要保存历史K/V，常见自回归实现不会为每步永久保存所有历史Query。原浏览器工作台没有增量解码器，下面是给定缓存配置的<strong>理论有效载荷</strong>：</p><div class="formula">KV字节 = 2 × B × L × T × Hkv × d × s<small>2：K和V两份；B：独立序列数量；L：层数；T：每条序列缓存长度；Hkv：每层KV头数；d：每个头坐标数；s：每个元素字节。各序列等长、所有层配置相同；不等长时应按各序列长度求和。</small></div><p>在上方小例子 B=L=1、T=4、d=2、FP16为2字节，MHA/GQA/MQA依次为256/64/32 B，即8:2:1。这个比值只在其余条件固定时指 KV 载荷，既不是所有参数比例，也不是设备总内存、延迟或质量比例。浏览器实际使用 JavaScript Number 与嵌套数组，无法用“元素数×2”冒充浏览器实测内存。</p><div class="lab gqa-lab gqa-ledger"><div class="lab-head"><h3>独立工程账本</h3><span class="small">不改变上方 d=2 的教学模型</span></div><div class="controls"><label for="gqaBatch">Batch B<input type="number" id="gqaBatch" min="1" max="64" step="1" value="1"></label><label for="gqaLayers">层数 L<input type="number" id="gqaLayers" min="1" max="128" step="1" value="32"></label><label for="gqaLength">缓存长度 T<input type="number" id="gqaLength" min="0" max="131072" step="1" value="4096"></label><label for="gqaDim">每头维数 d<input type="number" id="gqaDim" min="1" max="1024" step="1" value="128"></label><label for="gqaBytes">每元素字节 s<select id="gqaBytes"><option value="2" selected>2 · FP16/BF16载荷</option><option value="4">4 · FP32载荷</option></select></label></div><div class="toolbar"><button class="btn" id="gqaLedgerReset" type="button">重置工程账本</button></div><p id="gqaLedgerError" class="gqa-error" role="alert"></p><div id="gqaLedger" aria-live="polite"></div></div><p>默认工程账本沿用本页 Hq=8，给出 MHA (Hkv=Hq=8)=536870912 B（512 MiB），GQA-2 (Hkv=2)=134217728 B（128 MiB），MQA (Hkv=1)=67108864 B（64 MiB）；若按典型 7B 模型的 Hq=32 计算，对应 MHA (Hkv=32) 为 4 倍即 2048 MiB。真实分配还可能包括块管理、对齐、量化元数据、复制、工作区和空闲容量。本页只算公式中的载荷。</p><aside class="warning"><strong>复制展示不能当节省存储的实现。</strong>纯核保留 Hkv 份投影，又为观察真的复制了八份头索引后的 expandedK/expandedV。GQA小例子共享投影32元素，复制展示128元素：若同时持有，仅按FP16载荷也有64+256=320 B。页面还保留其他计算结果，因此这也不是浏览器总内存。生产实现可让内核按头索引读取共享KV，是否物化复制要检查实际算子与内存分配。</aside></section>
-<section class="article-section" id="faults-speed"><h2>04 · 形状相同，也可能接错；省带宽，也不等于八倍快</h2><h3>错误一：repeat 的顺序</h3><p>GQA-2需要连续展开 [K0,K0,K0,K0,K1,K1,K1,K1]。若沿整个头列表做重复，得到 [K0,K1,K0,K1,K0,K1,K0,K1]，Q1就读错了。后者可用于另一套重新定义、重新训练的头排列，但与本页固定Q/WO和连续分组契约不相等。实验故障直接把 g(h) 换成 h mod Hkv，再用错误的真实K/V重新算分和聚合，绝非只改连线标签。</p><h3>错误二：reshape 不负责交换Token轴和头轴</h3><p>投影后先形成 [B,T,H,d]，需要 transpose 才得到 [B,H,T,d]。保持平铺元素次序直接 reshape，会把别的Token/头坐标当作当前Token；元素总数和最后形状都能正确。实验把Q/K/V按 [T,H,d] 真正平铺再误读为 [H,T,d]，连输入位置含义也错了。之后即使套下三角Mask，也不能恢复被错放的时间信息。用T=1或各头完全相同的数据，很容易漏掉这个错误。</p><h3>工作账本：KV减少，八个Query仍要算</h3><p>对当前T=4的因果序列，每头有1+2+3+4=10个可见配对；八个Query头共80个分数。每次点积d=2，QK总计160个乘法；AV还要160个乘法。三种结构的这两项相同。K/V投影的乘法才随Hkv减少；单层完整四投影的乘法数分别为T×256、T×160、T×144，即1024、640、576。工作台的三模式对照、表格和复制展示产生额外教学计算，不能拿按钮耗时测推理性能。</p><p>生成阶段，缓存数据反复从设备内存送到计算单元可能受带宽限制，减少KV载荷有机会减少读写等待；是否更快取决于序列长度、batch、硬件、内核是否支持共享、并行切分以及其他层计算。Prefill能并行处理许多Token，与逐步Decode的瓶颈可能不同。一次decode若缓存长度为T，仍有8T个QK配对；KV变1头不让它自动变T个。</p><aside class="note"><strong>框架落地边界：</strong>核对的PyTorch 2.14 SDPA文档以 <code>repeat_interleave</code> 描述GQA的等价数学路径，并要求Hq % Hkv == 0、K和V头数相同。等价代码不保证每个后端以相同方式分配内存。原浏览器工作台不调用PyTorch；新增CPU桥另行执行框架对照。真实使用时核对安装版本、后端限制与 <code>dropout_p=0.0</code>。非方形因果Mask还有位置对齐约定，不能直接拿这里等长方形Mask套增量缓存。</aside><h3>质量取舍：只在训练和测量条件内成立</h3><p>GQA原论文v3的Table 1比较T5.1.1系列：T5-XXL的MHA、MQA、GQA-8在CNN/Daily Mail、arXiv、PubMed、MediaSum、Multi-News、WMT14英德翻译与TriviaQA七项任务的平均开发集指标分别为47.2、46.6、47.1，表列每样本每TPUv4芯片的推理时间为1.51、0.24、0.28秒。MQA/GQA由公开检查点组内均值转换，再按原预训练配方与数据继续5%步骤，约600 TPUv3 chip-days。微调在各任务开发集选点、贪心解码；计时为8个TPUv4、每芯片最大可容纳batch且上限32，各模型分别优化并行。平均指标混合不同任务口径，不能理解为正确率。</p><p>该结果支持论文测量条件下的结构折中，不是任意模型的质量保证或速度承诺；论文的GQA-8是8个KV组，和本页GQA-2不是同一个配置。本页没有训练语料、留出语言任务或加速器测量，所以玩具输出之间的数值差异不能排出语言质量高低。把已训练头直接合并通常需要适应训练，原论文也把转换与继续训练分成两步。</p></section>
-<section class="article-section" id="minimal-code"><h2>最小代码 · 同一个8→2因果前向</h2><p>保存为 <code>gqa-demo.cjs</code>，用Node执行，无依赖。代码直接写出上文公开投影的逐坐标形式，使用相同输入、连续映射和WO。无需网页、模型下载或训练；输出第二行应与手算一致。完整页面纯核另保留真实中间张量与故障路径。</p><pre class="gqa-code" id="gqa-minimal-code" tabindex="0" aria-label="可运行的GQA最小代码"><code>'use strict';
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MHA、MQA 与 GQA · 学习实验室</title>
+  <meta name="description" content="把八个 Query 头分别映射到 8、2、1 个 KV 头：逐头手算因果注意力，定位 repeat 与 reshape 实现错误，分别核算投影参数、KV 缓存与计算量，并衔接到 MLA 多头潜变量注意力。">
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/grouped-query-attention.css?v=282ceebcf935">
+  <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="D.15">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <header class="topbar">
+        <a href="index.html#module-llm">学习实验室 / 理解语言模型</a>
+        <span>D.15 · 进阶结构</span>
+      </header>
+
+      <section class="lesson-hero">
+        <p class="eyebrow">八位读者，可以共用几套索引？</p>
+        <h1>MHA、MQA 与 GQA</h1>
+        <p class="lede">自回归生成越长，模型需要缓存的历史 Key（键）与 Value（值）就越多。如果保留 8 个独立的提问视角，但让若干个 Query（查询）头共享同一套 K/V 资料，究竟能省下什么、又会改变什么？本章带你走完一次完整的前向计算，算清参数与显存的每一笔开销，再进一步看它如何演进到 MLA。</p>
+        <ul class="objectives">
+          <li>掌握 MHA、GQA 与 MQA 的头映射规则，逐头手算因果注意力的得分与输出。</li>
+          <li>分别计算投影参数量、KV Cache 字节数与注意力计算量，明确 8:2:1 比例的适用前提。</li>
+          <li>通过数值反例定位 <code>repeat</code> 错序与 <code>reshape</code> 漏转置两类常见实现错误。</li>
+          <li>理解从“共享 KV 头”（GQA / MQA）走向“压缩 KV 潜变量”（MLA）的设计思路。</li>
+        </ul>
+        <p class="small">建议先修：<a href="multi-head-attention.html">D.06 多头注意力</a>；与缓存复用相关的延伸阅读见 <a href="kv-cache.html">H.01 KV Cache</a>。为方便手算与逐步核对，本章前半部分采用一组公开的 4 维小权重演示前向过程。</p>
+      </section>
+
+      <section class="article-section" id="head-sharing">
+        <h2>01 · 提问的头与保管资料的头，分开计数</h2>
+        <div class="prose">
+          <p>在标准的 <strong>MHA（Multi-Head Attention，多头注意力）</strong>中，每个注意力头都配有一套专属的 Query（查询）、Key（键）和 Value（值）投影。你可以把多头注意力想象成 8 位读者同时翻阅一排资料卡片：Query 是每位读者此刻想查找的线索，Key 是卡片上的索引标签，Value 是查中后取回的内容。当序列越来越长时，为了避免每生成一个新词都重算历史，推理系统会把历史 token 的 Key 和 Value 存在显存里，这就是 <strong>KV Cache（键值缓存）</strong>。</p>
+          <p>问题随之而来：在标准 MHA 里，8 位读者要各自复印并保管一整套卡片，KV Cache 很快就成为长文本推理的显存与带宽瓶颈。于是人们提出了一个自然的想法——能否让多位读者共用同一套卡片？<strong>MQA（Multi-Query Attention，多查询注意力）</strong>走到了极致，让所有 Query 头共享唯一一套 K/V；<strong>GQA（Grouped-Query Attention，分组查询注意力）</strong>则取二者折中，把 Query 头分成若干组，每组共享一套 K/V。要注意，<strong>共享 K/V 并不意味着共享注意力权重</strong>：每位读者手里的 Query 依然不同，查同一套卡片时算出的关注分布也可以完全不同。</p>
+          <figure class="course-figure" id="cf-d15-q-kv-wiring">
+            <div class="course-figure-scroll" tabindex="0" role="region" aria-label="并排画出 8 对 8、8 对 2 连续分组、8 对 1 共享映射，左侧 Q 保持 8 个而右侧 KV 节点减少，可横向滚动">
+              <img src="assets/course-figures/cf-d15-q-kv-wiring.svg" alt="并排画出 8 对 8、8 对 2 连续分组、8 对 1 共享映射，左侧 Q 保持 8 个而右侧 KV 节点减少。" loading="lazy">
+            </div>
+            <figcaption><strong>图：8 个 Query 头与三种 K/V 连线方式。</strong>按连续分组规则，固定其他维度时 KV Cache 大小与 KV 头数成正比；它本身不直接决定最终延迟或模型质量。<a class="course-figure-open" href="assets/course-figures/cf-d15-q-kv-wiring.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+          </figure>
+          <p>用公式写清楚这一映射：设 Query 头数为 Hq = 8，KV 头数为 Hkv，每个头的维度为 d = 2。这里要求 Hq 能被 Hkv 整除，记每组共享同一套 K/V 的 Query 头数为 r = Hq / Hkv。所有头与位置均从 0 开始编号，并采用<strong>连续分组</strong>映射 g(h) = ⌊h / r⌋。第 h 个 Query 头用自己的 Qʰ 去和第 g(h) 套 K、V 计算注意力；最后仍把全部 8 个头的输出拼接起来，而不是把 Query 提前求平均。</p>
+        </div>
+
+        <div class="gqa-wide" tabindex="0" role="region" aria-label="三种结构的连续分组对照表">
+          <table class="matrix-table">
+            <thead>
+              <tr><th>结构</th><th>Hq / Hkv</th><th>Q0…Q7 对应的 KV 编号</th><th>同组 Query 头数 r</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>MHA（Multi-Head Attention）</td><td>8 / 8</td><td>0, 1, 2, 3, 4, 5, 6, 7</td><td>1</td></tr>
+              <tr><td>GQA-2（Grouped-Query Attention）</td><td>8 / 2</td><td>0, 0, 0, 0, 1, 1, 1, 1</td><td>4</td></tr>
+              <tr><td>MQA（Multi-Query Attention）</td><td>8 / 1</td><td>0, 0, 0, 0, 0, 0, 0, 0</td><td>8</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="formula">sʰₜⱼ = Qʰₜ · Kᵍ⁽ʰ⁾ⱼ / √d，j ≤ t<br>aʰₜ = softmax(sʰₜ)，zʰₜ = Σⱼ₌₀ᵗ aʰₜⱼ Vᵍ⁽ʰ⁾ⱼ<br>Oₜ = Concat(z⁰ₜ, …, z⁷ₜ) Wᴼ</div>
+        <p>请把两个问题分开看：因果条件 j ≤ t 决定了“当前位置能看哪些历史位置”，头映射 g(h) 决定了“当前 Query 头去读哪一套 K/V”。在等长因果自注意力中，张量形状分别是 Q 为 [B, Hq, T, d]，K 和 V 为 [B, Hkv, T, d]。注意力分数矩阵仍然是 [B, Hq, T, T]，最终拼接前的头数始终跟着 Hq 走。</p>
+      </section>
+
+      <section class="article-section" id="worked-example">
+        <h2>02 · 用一套公开小权重，把共享算一遍</h2>
+        <div class="prose">
+          <p>为了把每个数字都算清楚，我们构造一条长度为 4 的教学序列（可以临时记作位置 0–3，对应“春、风、又、绿”，这里仅作行标签，不涉及词义）。输入矩阵 X 固定为四行：[1, 0, 0, 0]、[0, 1, 0, 0]、[1, 1, 1, 0]、[0, 1, 0, 1]。批大小 B = 1，输入输出宽度 d_model = 4，中间 8 个头拼起来共 16 维。真实大模型通常令 d_model = Hq × d，这里故意把输入维度缩小到 4、中间扩到 16 再投影回 4，既便于手算，又完整保留了多头公式。</p>
+          <p>所有线性投影都无偏置（bias），向量按行右乘矩阵（即 xW）。记 h = 0…7 为 Query 头编号，b 为 8 套候选 K/V 参数池中的编号：MHA 取 b = 0…7，GQA-2 的两套 KV 取 b = 0 与 b = 4，MQA 取 b = 0。三种结构共享同一份输入 X、WQ 和 WO，仅改变 K/V 的数量与取法。需要注意，这样构造是为了在相同基准上观察结构差异，并不代表已训练好的 MHA 模型可以直接删头无损切换为 GQA——实际工程中把 MHA 转成 GQA 通常需要按组平均权重并继续训练。</p>
+        </div>
+
+        <div class="formula">WQʰ = [[1, h/8], [0, 1], [h/8, 0], [0, −1/2]]<br>WKᵇ = [[1, b/4], [b/8, 1], [b/4, 0], [0, −b/8]]<br>WVᵇ = [[2, b/4], [−b/4, 2], [1, −1 + b/8], [−1 + b/8, 1]]<small>每个矩阵形状均为 4 × 2。在 GQA-2 中，KV 编号 g = 0、1 分别对应参数池编号 b = 0、4，切勿把 g = 1 误代成 b = 1。</small></div>
+
+        <p>输出投影 WO 形状为 16 × 4：第 h 个头的两个坐标所在行分别是 [1/8, 0, (−1)ʰ/8, 0] 和 [0, 1/8, 0, (−1)ʰ/8]。因此，最终输出的前两维恰好是 8 个头各自坐标的平均值，后两维则是偶数头与奇数头的带符号差，方便我们直观检验各个头是否对称。</p>
+
+        <h3>手算位置 1、Q 头 0：先看两张卡片</h3>
+        <div class="prose">
+          <p>以默认的 GQA-2 为例。Q0 对应 KV0（参数池编号 b = 0）。位置 1 的输入是 x₁ = [0, 1, 0, 0]，投影得到 q = [0, 1]。在因果掩码下，位置 1 只能看到位置 0 和位置 1。KV0 在这两个位置上的 Key 是 [1, 0] 与 [0, 1]，Value 是 [2, 0] 与 [0, 2]。由于每个头只有 d = 2 个坐标，点积缩放因子是 √2（而不是 √8 或 √16）：</p>
+        </div>
+
+        <div class="formula">s = [0, 1/√2] ≈ [0, 0.707107]<br>p = 1 / (1 + exp(1/√2)) ≈ 0.330238451<br>a = [p, 1 − p] ≈ [0.330238451, 0.669761549]<br>z⁰₁ = p[2, 0] + (1 − p)[0, 2]<br>　　≈ [0.660476901, 1.339523099]</div>
+
+        <p>在位置 1，由于 x₁ 只有第 2 个坐标非零，Q0…Q3 碰巧得到完全相同的 q、K/V 和头输出；但这只是特殊输入造成的巧合。再看另一组 Q4…Q7，它们读取的是 KV1（b = 4）：K 的前两行是 [1, 1] 与 [0.5, 1]，与 q = [0, 1] 的点积恰好相等，因此注意力权重为 [0.5, 0.5]；V 的前两行是 [2, 1] 与 [−1, 2]，加权后得到 z = [0.5, 1.5]。把 8 个二维头拼接再乘以 WO：</p>
+
+        <div class="formula">O₁ = [(4 × 0.660476901 + 4 × 0.5) / 8,<br>　　　 (4 × 1.339523099 + 4 × 1.5) / 8, 0, 0]<br>　 ≈ [0.580238451, 1.419761549, 0, 0]</div>
+
+        <p>换到位置 2（x₂ = [1, 1, 1, 0]），这种对称性立刻被打破：同样共用 KV0，Q0 = [1, 1]，而 Q1 = [1.125, 1.125]，两者算出的注意力权重并不相同，头输出的第一坐标分别约 2.006980 与 2.051129。可见，<strong>共用一套 K/V 资料依然允许同组 Query 头各自关注不同的位置</strong>。位置 2 最终乘 WO 后的完整输出为 [1.996297936, 1.707261328, −0.015895811, −0.004459082]，你可以在下面的工作台或最小代码中直接核对。</p>
+      </section>
+
+      <section class="article-section" id="workbench">
+        <h2>实验 · 找到那根接错的头连线</h2>
+        <p>动手之前先猜一下：在 GQA-2 中，Q1 应该连到 KV0 还是 KV1？把下方探针选到“位置 0 / Q1”，先用正确路径完整运行，再切到“故障：交错 repeat”。你会发现，哪怕只有一个可见位置，Q1 读到的 Value 也已经从 [2, 0] 变成了 [2, 1]。下面四阶段会逐步展示同一次完整前向的中间结果（核心数组省略恒为 1 的 batch 维，页面说明里会标出 B = 1）。</p>
+        <div class="lab gqa-lab" id="gqaLab">
+          <div class="lab-head">
+            <h3>八头连线与数值工作台</h3>
+            <span class="small">固定小权重 · 本地双精度前向计算</span>
+          </div>
+          <div class="controls">
+            <label for="gqaMode">KV 结构
+              <select id="gqaMode">
+                <option value="8">MHA · 8 个 KV 头</option>
+                <option value="2" selected>GQA-2 · 2 个 KV 头</option>
+                <option value="1">MQA · 1 个 KV 头</option>
+              </select>
+            </label>
+            <label for="gqaFault">实现路径
+              <select id="gqaFault">
+                <option value="none">正确：连续分组</option>
+                <option value="repeat">故障：交错 repeat</option>
+                <option value="reshape">故障：reshape 漏转置</option>
+              </select>
+            </label>
+            <label for="gqaInput" class="gqa-input-label">输入 X（JSON 二维数组，1–5 行，每行 4 个数，绝对值 ≤ 100）
+              <textarea id="gqaInput" rows="3" spellcheck="false">[[1,0,0,0],[0,1,0,0],[1,1,1,0],[0,1,0,1]]</textarea>
+            </label>
+          </div>
+          <div class="toolbar">
+            <button class="btn primary" type="button" id="gqaNext">下一步</button>
+            <button class="btn" type="button" id="gqaRun">完整运行</button>
+            <button class="btn" type="button" id="gqaReset">重置</button>
+          </div>
+          <p id="gqaStatus" class="readout" role="status" aria-live="polite"></p>
+          <p id="gqaError" class="gqa-error" role="alert"></p>
+          <div class="gqa-probe">
+            <label for="gqaToken">观察位置
+              <select id="gqaToken">
+                <option value="0">位置 0</option>
+                <option value="1" selected>位置 1</option>
+                <option value="2">位置 2</option>
+                <option value="3">位置 3</option>
+              </select>
+            </label>
+            <label for="gqaHead">观察 Query 头
+              <select id="gqaHead">
+                <option value="0">Q0</option>
+                <option value="1">Q1</option>
+                <option value="2">Q2</option>
+                <option value="3">Q3</option>
+                <option value="4">Q4</option>
+                <option value="5">Q5</option>
+                <option value="6">Q6</option>
+                <option value="7">Q7</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="gqa-stages" id="gqaStage1" hidden>
+            <h3>第 1 步 · 头连线与 Q/K/V 投影</h3>
+            <details>
+              <summary>在默认位置 0，只看 Q1 的注意力权重和输出第 1 维能发现接错吗？</summary>
+              <p>不能。位置 0 只有一个可见来源，权重恒为 1；而且 KV0 的 [2, 0] 与 KV1 的 [2, 1] 第一维碰巧都是 2，必须检查第二维才能发现错接。再切到位置 2，比较同组的 Q0 与 Q1，可以看到共享 KV 下两者的权重并不相同。另外，这 4 个位置的共享 KV 仅占 64 B，若显式复制展开为 8 份则会占 256 B。</p>
+            </details>
+            <p class="note" id="gqaWiring"></p>
+            <div id="gqaMapping" class="gqa-routes"></div>
+            <p id="gqaShapes" class="small"></p>
+            <div id="gqaProjected"></div>
+            <div id="gqaExpanded"></div>
+          </div>
+
+          <div class="gqa-stages" id="gqaStage2" hidden>
+            <h3>第 2 步 · 当前位置与当前头的分数和权重</h3>
+            <div id="gqaWeights"></div>
+            <p id="gqaMask" class="readout"></p>
+          </div>
+
+          <div class="gqa-stages" id="gqaStage3" hidden>
+            <h3>第 3 步 · 拼接 8 个头并投影回 4 维</h3>
+            <div id="gqaOutput"></div>
+          </div>
+
+          <div class="gqa-stages" id="gqaStage4" hidden>
+            <h3>第 4 步 · 三种结构对照与误差核对</h3>
+            <p id="gqaWork" class="readout"></p>
+            <p id="gqaProjection" class="readout"></p>
+            <p id="gqaStorage" class="readout"></p>
+            <div id="gqaModes"></div>
+            <p id="gqaCompare" class="readout" role="status"></p>
+          </div>
+        </div>
+
+        <ol>
+          <li><strong>核对手算结果：</strong>保持默认配置并点击“完整运行”，将探针选为位置 1 / Q0，核对分数 [0, 0.707107] 和头输出 [0.660477, 1.339523]。再切到位置 2 / Q1，验证同组 Query 头可以拥有不同的注意力分布。</li>
+          <li><strong>观察交错映射错误：</strong>在 GQA-2 下把实现路径改为“故障：交错 repeat”并运行，切换到位置 0 / Q1。尽管张量形状完全合法，实际输出已经改变。</li>
+          <li><strong>识破端点测试盲区：</strong>把结构切到 MQA 或 MHA，交错 repeat 的结果会与正确映射完全一致（误差为 0）。只测这两个极端情况，无法保证中间的 GQA 分组逻辑是对的。</li>
+          <li><strong>排查轴顺序错乱：</strong>选择“故障：reshape 漏转置”，把投影表与正常 xW 对比；再试着把输入改成单行（T = 1），你会发现错误暂时“隐身”了——检验轴转置必须使用多 token 且多头不对称的测试样本。</li>
+        </ol>
+        <aside class="note gqa-facts">修改结构、故障路径或输入矩阵时，旧的计算结果会自动收起，防止与当前配置混淆；切换“观察位置”和“观察 Query 头”只是查看同一次前向的不同切片，无需重算。</aside>
+      </section>
+
+      <section class="article-section" id="shape-memory">
+        <h2>03 · 省下来的究竟是哪一项：投影参数与 KV 缓存分别计算</h2>
+        <div class="prose">
+          <p>把各个头的投影矩阵沿列拼在一起，整层注意力包含四个权重矩阵：WQ 形状为 [d_model, Hq × d]，WK 与 WV 均为 [d_model, Hkv × d]，WO 为 [Hq × d, d_model]。当 Hq 固定时，只有 WK 和 WV 随 Hkv 缩小，WQ 与 WO 的参数量纹丝不动。下表只统计本层四个无偏置线性投影，不含词嵌入、归一化或前馈网络（FFN）。</p>
+        </div>
+
+        <div class="gqa-wide" tabindex="0" role="region" aria-label="本例三种结构的投影参数对比">
+          <table class="matrix-table">
+            <thead>
+              <tr><th>结构</th><th>WQ</th><th>WK、WV（各自）</th><th>WO</th><th>本层投影参数总数</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>MHA</td><td>4 × 16 = 64</td><td>4 × 16 = 64</td><td>16 × 4 = 64</td><td>256</td></tr>
+              <tr><td>GQA-2</td><td>4 × 16 = 64</td><td>4 × 4 = 16</td><td>16 × 4 = 64</td><td>160</td></tr>
+              <tr><td>MQA</td><td>4 × 16 = 64</td><td>4 × 2 = 8</td><td>16 × 4 = 64</td><td>144</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>在自回归推理中，模型需要缓存的是每个历史位置的 K 和 V（Query 只在当前步用到，用完即弃）。对于批大小为 B、层数为 L、缓存长度为 T、每层有 Hkv 个 KV 头、每头维度为 d、每个标量占 s 字节的典型模型，KV Cache 的理论数据量为：</p>
+
+        <div class="formula">KV Cache 字节数 = 2 × B × L × T × Hkv × d × s<small>因子 2 表示同时存 Key 和 Value；各序列长度不等时应按每条序列的实际长度分别求和。</small></div>
+
+        <p>代入上方小例子的尺寸（B = L = 1、T = 4、d = 2、FP16 半精度占 2 字节），MHA、GQA-2、MQA 的 KV 缓存分别是 256 B、64 B 和 32 B，恰好成 <strong>8:2:1</strong>。请牢记这个比值的边界：它只在其余维度和精度全部相同时描述 KV 缓存的纯数据量，既不是总参数量之比（上面是 256 : 160 : 144），也不是整机显存、推理延迟或生成质量之比。</p>
+
+        <div class="lab gqa-lab gqa-ledger">
+          <div class="lab-head">
+            <h3>KV Cache 容量计算器</h3>
+            <span class="small">按真实大模型尺寸估算（独立于上方 d = 2 示例）</span>
+          </div>
+          <div class="controls">
+            <label for="gqaBatch">批大小 B<input type="number" id="gqaBatch" min="1" max="64" step="1" value="1"></label>
+            <label for="gqaLayers">层数 L<input type="number" id="gqaLayers" min="1" max="128" step="1" value="32"></label>
+            <label for="gqaLength">缓存长度 T<input type="number" id="gqaLength" min="0" max="131072" step="1" value="4096"></label>
+            <label for="gqaDim">每头维数 d<input type="number" id="gqaDim" min="1" max="1024" step="1" value="128"></label>
+            <label for="gqaBytes">每元素字节 s
+              <select id="gqaBytes">
+                <option value="2" selected>2 · FP16 / BF16</option>
+                <option value="4">4 · FP32</option>
+              </select>
+            </label>
+          </div>
+          <div class="toolbar">
+            <button class="btn" id="gqaLedgerReset" type="button">重置计算器</button>
+          </div>
+          <p id="gqaLedgerError" class="gqa-error" role="alert"></p>
+          <div id="gqaLedger" aria-live="polite"></div>
+        </div>
+
+        <p>在默认配置（B = 1、L = 32、T = 4096、d = 128、FP16）下，如果沿用 Hq = 8，三种结构的 KV Cache 依次为 512 MiB（536,870,912 B）、128 MiB（134,217,728 B）和 64 MiB（67,108,864 B）。如果是常见的 7B 模型（Hq = 32），标准 MHA（Hkv = 32）的 KV Cache 会达到 4 倍，即 2048 MiB（2 GiB）；若改用 8 组 KV 的 GQA（Hkv = 8），显存立刻回落到 512 MiB。真实推理引擎的实际显存还会包含分页块管理、内存对齐、量化元数据与工作区等额外开销。</p>
+
+        <aside class="warning"><strong>别在推理算子里“先复制展开再算”。</strong>上方工作台为了让你看清连线，特意把共享的 K/V 复制展开成了 8 份（<code>expandedK</code> 与 <code>expandedV</code>）：小例子里共享存储是 32 个元素（64 B），复制展开后却变成了 128 个元素（256 B），如果同时持有两者就要占 320 B，反而得不偿失。高性能推理内核（如 FlashAttention、PagedAttention）会直接在读取索引时映射 <code>g(h) = ⌊h / r⌋</code>，不在显存里物化复制后的 K/V。</aside>
+      </section>
+
+      <section class="article-section" id="faults-speed">
+        <h2>04 · 形状合法也会接错；省下带宽也不等于八倍加速</h2>
+
+        <h3>常见错误一：把分组重复写成了交错重复</h3>
+        <p>GQA-2 要求连续展开，也就是把 [K0, K1] 变成 [K0, K0, K0, K0, K1, K1, K1, K1]（在 PyTorch 中对应 <code>repeat_interleave</code>）。如果不小心用了整体拼接式的重复（如 <code>repeat</code>），就会得到 [K0, K1, K0, K1, K0, K1, K0, K1]，导致 Q1 错读了 KV1。虽然从头到尾重新训练时另一种编号规则也能自洽，但只要加载的是按连续分组训练的权重，这种错位就会在形状完全不报错的情况下悄悄破坏数值。在工作台里开启“交错 repeat”，底层会真实把映射换成 h mod Hkv 重新计算整条前向链路。</p>
+
+        <h3>常见错误二：用 reshape 代替 transpose 交换维度</h3>
+        <p>线性投影后，张量通常先整理成 [B, T, H, d]，接着需要<strong>交换（transpose）</strong>时间维 T 和头维 H，才能变成注意力计算所需的 [B, H, T, d]。如果省略转置而直接 <code>reshape</code>，内存里平铺的元素顺序完全没变，系统只是按新形状重新切片，把原本属于其他位置或其他头的坐标混进了当前位置。此时总元素数和最终形状全都合法，即使后面套上因果下三角掩码，也救不回已经串位的时间信息。若只拿单 token（T = 1）或全相等的假数据做单元测试，这类错误很容易漏网。</p>
+
+        <h3>计算量统计：KV 头少了，8 个 Query 的点积依然一个不少</h3>
+        <p>在 T = 4 的因果序列里，每个 Query 头需要计算的可见位置对数是 1 + 2 + 3 + 4 = 10，8 个头合计 80 个注意力分数。因为 d = 2，计算 QK 点积共需 160 次乘法，计算权重乘 V 同样需要 160 次乘法——<strong>无论 MHA、GQA 还是 MQA，这两项核心注意力计算量完全相同</strong>。真正随 Hkv 减少的只有 K/V 投影的乘法次数（单层四个投影的乘法总数分别为 T × 256 = 1024、T × 160 = 640 与 T × 144 = 576）。</p>
+        <p>那为什么 MQA 和 GQA 在实际解码时往往明显更快？因为在自回归逐词生成（Decode）阶段，每步只新算 1 个 token，计算密度很低，主要瓶颈在于<strong>把庞大的历史 KV Cache 从显存反复搬运到计算单元</strong>（内存带宽受限）。KV 头数减少后，每步搬运的数据量成倍下降，等待显存读写的时间随之缩短；而在并行处理整段提示词的预填充（Prefill）阶段，计算往往是算力受限而非带宽受限，收益就没那么明显。实际加速比取决于序列长度、批大小、硬件带宽、算子是否原位支持共享以及模型其余层的开销。</p>
+
+        <aside class="note"><strong>PyTorch 接口提示：</strong>在 PyTorch 2.9 的 <code>scaled_dot_product_attention</code>（SDPA）文档中，设置 <code>enable_gqa=True</code> 时，语义等价于按 <code>repeat_interleave</code> 做连续分组展开，并要求 Hq 能被 Hkv 整除且 K 与 V 的头数一致。不过，数学等价不代表每个硬件后端都真的分配复制内存；实际部署时应核对所用版本、后端支持范围以及非方形增量缓存掩码的定位方式。</aside>
+
+        <h3>质量与速度的折中：来自 GQA 原论文的实测参考</h3>
+        <p>Ainslie 等人在 GQA 原论文（v3，Table 1）中以 T5-XXL 模型为基准，比较了 MHA、MQA 与 GQA-8（8 组 KV）在 7 项任务（CNN/Daily Mail、arXiv、PubMed、MediaSum、Multi-News、WMT14 英德翻译与 TriviaQA）开发集上的综合平均指标：三者分别为 47.2、46.6 与 47.1；在 8 颗 TPUv4 芯片上测得的每样本推理耗时分别为 1.51 秒、0.24 秒与 0.28 秒。</p>
+        <p>其中的 MQA 和 GQA 权重并非从零训练，而是先把已训练的 MHA 检查点按组内求平均合并，再用原预训练数据的 5% 继续适应训练（uptraining，约消耗 600 TPUv3 chip-days）。</p>
+        <p>这组结果清晰说明了 GQA 流行的原因：它在保留接近 MHA 质量的同时，获得了接近 MQA 的推理速度。但也要注意它的成立前提——它依赖“组内均值初始化 + 5% 规模继续训练”的转换流程，而且论文测的是 8 组 KV 的 GQA-8，并非任意模型随便减少 KV 头都能无损提速。</p>
+      </section>
+
+      <section class="article-section" id="mla-bridge">
+        <h2>05 · 进一步压缩：从共享 KV 头（GQA）到潜变量压缩（MLA）</h2>
+        <div class="prose">
+          <p>回顾一下我们走过的路：MHA 为每个 Query 头各存一套 K/V，表达力强但 KV Cache 太大；GQA 和 MQA 通过<strong>减少 KV 头数</strong>大幅瘦身，可一旦把 Hkv 压到接近 1，所有头被迫看同一套粗糙的键与值，表达能力就会受限。能不能打破“省显存就必须牺牲多头多样性”的僵局？</p>
+          <p>DeepSeek-V2 提出、并在 DeepSeek-V3 中延续使用的 <strong>MLA（Multi-Head Latent Attention，多头潜变量注意力）</strong>换了一条思路：不再沿着“减少头数”硬砍，而是对 K 和 V 做<strong>低秩联合压缩（Low-Rank Joint Compression）</strong>。</p>
+          <ol>
+            <li><strong>先压缩再缓存：</strong>对每个位置 t 的隐藏向量 hₜ，MLA 不直接生成庞大的多头 K 和 V，而是先用下投影矩阵 W<sup>DKV</sup> 把它压成一个很窄的联合潜向量 cₜ<sup>KV</sup> = hₜ W<sup>DKV</sup>（维度为 d<sub>c</sub>，远小于 2 × Hq × d）。推理时，KV Cache <strong>只存这份压缩后的潜向量 cₜ<sup>KV</sup></strong>。</li>
+            <li><strong>上投影与矩阵吸收：</strong>逻辑上，多头 K 和 V 可以用上投影矩阵还原：Kₜ<sup>C</sup> = cₜ<sup>KV</sup> W<sup>UK</sup>，Vₜ<sup>C</sup> = cₜ<sup>KV</sup> W<sup>UV</sup>。但推理时根本不必真的还原出庞大的 K、V 矩阵！利用矩阵乘法结合律，计算注意力打分时有 qₜ<sup>C</sup> (cⱼ<sup>KV</sup> W<sup>UK</sup>)ᵀ = (qₜ<sup>C</sup> (W<sup>UK</sup>)ᵀ) (cⱼ<sup>KV</sup>)ᵀ，可以把 W<sup>UK</sup> 提前“吸收”进 Query 端；同理，输出聚合时可以把 W<sup>UV</sup> 吸收进输出投影 W<sup>O</sup>。这样每步只需直接从显存读取极小的 cⱼ<sup>KV</sup>，完全避免展开缓存。</li>
+            <li><strong>解耦 RoPE（旋转位置编码）：</strong>唯一的小障碍是，位置编码 RoPE（Rotary Position Embedding）与位置下标强相关，插在中间会阻断 W<sup>UK</sup> 的矩阵吸收。MLA 的解法非常巧妙——把位置信息单独拆出来，只额外保留一条极窄的、所有头共享的携带 RoPE 的键向量 kₜ<sup>R</sup>（维度 d<sub>h</sub><sup>R</sup>，DeepSeek-V2 中仅 64 维）。</li>
+          </ol>
+          <p>这样一来，每个历史 token 在每层只需缓存 cₜ<sup>KV</sup> 与 kₜ<sup>R</sup>，总计 d<sub>c</sub> + d<sub>h</sub><sup>R</sup> 个标量。拿 DeepSeek-V2/V3 的典型超参数（Hq = 128、每头 d = 128，MLA 取 d<sub>c</sub> = 512、d<sub>h</sub><sup>R</sup> = 64）横向对比，差距一目了然：</p>
+        </div>
+
+        <div class="gqa-wide" tabindex="0" role="region" aria-label="MHA、GQA、MQA 与 MLA 每 token 每层 KV 缓存大小对比">
+          <table class="matrix-table">
+            <thead>
+              <tr><th>注意力机制</th><th>每 token 每层缓存内容</th><th>每 token 每层标量数（Hq = 128, d = 128）</th><th>核心思路</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>MHA</td><td>128 组 K 与 V</td><td>2 × 128 × 128 = 32,768</td><td>每头独立 K/V，表达力强、缓存最大</td></tr>
+              <tr><td>GQA-8</td><td>8 组共享 K 与 V</td><td>2 × 8 × 128 = 2,048（1/16）</td><td>按组共享 KV 头，工程实现简洁</td></tr>
+              <tr><td>MQA</td><td>1 组共享 K 与 V</td><td>2 × 1 × 128 = 256（1/128）</td><td>全体共享 1 套 KV，压缩极致但表达受限</td></tr>
+              <tr><td>MLA</td><td>联合潜向量 c<sup>KV</sup> + 共享 k<sup>R</sup></td><td>512 + 64 = 576（约 1/57）</td><td>低秩联合压缩 + 矩阵吸收，保留全部多头表达</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>可以看到，MLA 把每 token 缓存压到了约等于 2.25 个 MHA 头的体积——比 GQA-8 还小了 3 倍多——同时因为每个 Query 头拥有独立的上投影空间，模型在长上下文与复杂推理上保持了接近甚至优于 MHA 的表现。想进一步查看矩阵吸收的代数恒等式，以及 GQA、MLA 与滑动窗口、线性递推状态在统一序列上的对比，可以接着阅读 <a href="architecture-evolution.html#state">I.03 架构演进（第 3 节）</a>。</p>
+      </section>
+
+      <section class="article-section" id="minimal-code">
+        <h2>最小代码 · 用 30 行 JavaScript 复现 8→2 因果前向</h2>
+        <p>将下方代码保存为 <code>gqa-demo.cjs</code>，用 Node.js 即可直接运行（零外部依赖）。它用与正文完全相同的公开投影、输入和连续分组映射计算 GQA-2，输出的第二行应与第 2 节手算结果一致。</p>
+<pre class="gqa-code" id="gqa-minimal-code" tabindex="0" aria-label="可运行的 GQA 最小代码"><code>'use strict';
 const X = [[1,0,0,0],[0,1,0,0],[1,1,1,0],[0,1,0,1]];
 const Hq = 8, Hkv = 2, d = 2;
 const map = Array.from({length:Hq}, (_,h) =&gt; Math.floor(h/(Hq/Hkv)));
@@ -40,18 +327,190 @@ const O = X.map((_,t) =&gt; {
 });
 console.log(map);
 console.log(O);
-</code></pre><p class="small">省略：batch循环、位置编码、残差、归一化、FFN、反向传播、增量cache、加速器内核和张量内存管理。数值核为JavaScript双精度Number；FP16仅用于账本，未模拟FP16舍入。</p></section>
-<section class="article-section" id="practice"><h2>练习 · 十个能定位具体误解的问题</h2><p>先作答，再开提示。数值题用完整公式计算；显示提示不会自动标记通过。</p><div class="quiz">
-<form class="numeric-exercise" id="gqa-ex-map" data-answer="1" data-tolerance="0"><label for="gqa-answer-map">1. 连续GQA-2中，Q头6使用哪个KV编号？</label><input id="gqa-answer-map" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>每组8/2=4个Q头，⌊6/4⌋=1。不是参数池编号4；g=1对应b=4。</p></details></form>
-<form class="numeric-exercise" id="gqa-ex-head-value" data-answer="0.6604769013466862" data-tolerance="0.000001"><label for="gqa-answer-head">2. 默认位置1、Q0的头输出第一坐标是多少？</label><input id="gqa-answer-head" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>先用√2缩放，p=1/(1+exp(1/√2))。V第一坐标是[2,0]，结果2p≈0.660476901。直接平均得到1，漏缩放得到约0.537883；二者都没有按本题公式计算。</p></details></form>
-<form class="numeric-exercise" id="gqa-ex-output" data-answer="0.5802384506733431" data-tolerance="0.000001"><label for="gqa-answer-output">3. 默认位置1乘WO后的第一坐标是多少？</label><input id="gqa-answer-output" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>四个头第一坐标2p，另四个为0.5。WO每头第一坐标权重1/8，得到(4×2p+4×0.5)/8=p+0.25≈0.580238451。头输出不是最终投影输出。</p></details></form>
-<form class="numeric-exercise" id="gqa-ex-parameters" data-answer="160" data-tolerance="0"><label for="gqa-answer-parameters">4. 本例GQA-2四个无bias投影共有多少参数？</label><input id="gqa-answer-parameters" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>WQ=4×16=64；WK/WV各4×4=16；WO=16×4=64。总计64+16+16+64=160。不要漏掉输出投影，也不要把Q头缩成2个。</p></details></form>
-<form class="numeric-exercise" id="gqa-ex-bytes" data-answer="64" data-tolerance="0"><label for="gqa-answer-bytes">5. 小例子B=L=1、T=4、Hkv=2、d=2、FP16，KV有效载荷多少字节？</label><input id="gqa-answer-bytes" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>2(K/V)×1×1×4×2×2×2字节=64 B。32是元素数；只算K也会误得32 B。复制展示另计。</p></details></form>
-<form class="numeric-exercise" id="gqa-ex-work" data-answer="80" data-tolerance="0"><label for="gqa-answer-work">6. T=4的MQA完整因果前向，八个Q头共计算多少个可见QK分数？</label><input id="gqa-answer-work" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>每头1+2+3+4=10，共8×10=80。10把八个Query误当作一个；128是含未来的完整方阵槽位数。</p></details></form>
-<form class="choice-exercise" id="gqa-ex-repeat" data-answer="contiguous" data-explanation="连续分组必须让每个KV头连续服务四个Query头。"><p>7. 固定本页Q/WO时，哪一条是GQA-2正确展开顺序？</p><label><input type="radio" name="gqa-repeat" value="contiguous">0,0,0,0,1,1,1,1</label><label><input type="radio" name="gqa-repeat" value="alternating" data-feedback="这是h mod 2的交错映射。Q1被换到KV1，形状仍合法但数值已变。">0,1,0,1,0,1,0,1</label><label><input type="radio" name="gqa-repeat" value="mean" data-feedback="先平均KV会把GQA-2进一步改成一套KV；不是保留两组。">先将两个KV头平均，再复制八份</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>反例</summary><p>位置0/Q1：正确读取V0=[2,0]；交错读取V1=[2,1]，单个可见位置也能揭示错误。</p></details></form>
-<form class="choice-exercise" id="gqa-ex-reshape" data-answer="transpose" data-explanation="reshape保持平铺次序；交换Token与头轴要transpose。"><p>8. [B,T,H,d]变为[B,H,T,d]应做什么？</p><label><input type="radio" name="gqa-reshape" value="transpose">交换T和H两轴，再按需要合并/拆分坐标。</label><label><input type="radio" name="gqa-reshape" value="reshape" data-feedback="元素数量相同不足以证明语义一致；直接reshape会把Token与头坐标串在一起。">只改shape，不改变元素次序。</label><label><input type="radio" name="gqa-reshape" value="mask" data-feedback="Mask限制位置可见性，不负责恢复已被错放的投影坐标。">先加因果Mask，轴就自动正确。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>排查要点</summary><p>选择多个Token、不同头不同投影的输入；逐项对照xW，不只检查维度。</p></details></form>
-<form class="choice-exercise" id="gqa-ex-sharing" data-answer="different" data-explanation="Query仍独立，分数由每个Query与共享Key分别计算。"><p>9. 两个Query头共用K/V，能推出什么？</p><label><input type="radio" name="gqa-sharing" value="different">它们可以有不同权重与头输出，是否相同取决于实际Q/K/V。</label><label><input type="radio" name="gqa-sharing" value="same" data-feedback="位置2的Q0与Q1是反例：共享KV0，但Query不同，头输出不同。">它们所有位置的权重一定相同。</label><label><input type="radio" name="gqa-sharing" value="fewer" data-feedback="共享的是KV头；Q头与拼接后的16维仍保留。">八个Query头会自动变成两个。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>数值反例</summary><p>默认位置2，Q0/Q1同读KV0，头输出第一坐标约2.006980/2.051129。</p></details></form>
-<form class="choice-exercise" id="gqa-ex-speed" data-answer="payload" data-explanation="该比例只在B、L、T、d和每元素字节一致时描述KV载荷；时延与质量需要额外测量。"><p>10. MHA:GQA-2:MQA=8:2:1，应如何解释？</p><label><input type="radio" name="gqa-speed" value="payload">固定其余配置时的KV载荷比。</label><label><input type="radio" name="gqa-speed" value="time" data-feedback="省下KV不等于其余层和全部attention计算消失；未测硬件延迟不能给加速倍数。">所有请求的真实延迟比。</label><label><input type="radio" name="gqa-speed" value="quality" data-feedback="本页没有语言任务评测；输出变化不是质量高低或正确率比例。">模型能力和答案正确率之比。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>迁移问题</summary><p>若将MHA缓存改为FP32、MQA保持FP16，其他条件不变，字节比成为16:1，已不再是8:1。</p></details></form>
-</div></section>
-<section class="article-section tf-bridge" id="if-foundation"><h2>框架回访 · 把分组映射接到两层增量缓存</h2><p>先修D.06与H.01。旧8头工作台保留；新增两层真实Decoder用4个Q头和4/2/1个KV头、每头4维，float64、非对称6token输入。保留各层未复制K/V，再在SDPA计算时按正确头映射展开；没有按错误reshape把Token轴当成头轴。</p><figure class="tf-figure" tabindex="0"><svg viewBox="0 0 820 290" role="img" aria-label="中间GQA必须单独检验：正确分组与错误repeat"><title>中间GQA必须单独检验：正确分组与错误repeat</title><defs><marker id="if-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="360" height="94" rx="9"/><text x="200.0" y="44" text-anchor="middle">Q头0 1 2 3 → KV 0 0 1 1</text><text x="200.0" y="66" text-anchor="middle">repeat_interleave(2)</text><text x="200.0" y="88" text-anchor="middle">每个KV头连续对应一组Query</text><rect class="alt" x="440" y="20" width="360" height="94" rx="9"/><text x="620.0" y="44" text-anchor="middle">错误repeat(2)：0 1 0 1</text><text x="620.0" y="66" text-anchor="middle">MHA、MQA端点可碰巧无差</text><text x="620.0" y="88" text-anchor="middle">Hkv=2真实logits差0.287261</text><rect class="box" x="20" y="180" width="780" height="72" rx="9"/><text x="410.0" y="204" text-anchor="middle">两层完整Decoder / T6 / d_head4 / float64</text><text x="410.0" y="226" text-anchor="middle">Hkv=4、2、1的实际KV载荷：3072、1536、768 B</text></svg><figcaption>载荷按2×B×L×T×Hkv×d×bytes核对；所有模式均与自己的全前缀路径比较，不要求不同模型输出相同。</figcaption></figure><div class="lab" id="ifBridge" data-page="gqa"><h3>已保存真实CPU结果：保留全部成功与失败</h3><div class="tf-controls"><label for="ifSelect">对照条件</label><select id="ifSelect"><option value="4">MHA：4个KV头</option><option value="2">GQA：2个KV头</option><option value="1">MQA：1个KV头</option></select><button class="btn" id="ifReset">恢复默认</button></div><div id="ifSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details></div><p>每个模式先做整段前向，再逐token增量，最大logits差均低于5×10⁻¹⁶；prefill3token后一次decode余下3token的chunk路径也相同。用PyTorch 2.9.1的<code>scaled_dot_product_attention(enable_gqa=True)</code>与显式repeat_interleave比较，当前CPU路径差为0。框架结果与自定义完整模型检查分开记录。</p><p>错误repeat在Hkv=4与1时差为0，却在Hkv=2产生0.287261。这正是只测试MHA/MQA两个端点不够的原因。头数整除只是形状约束，无法证明映射正确；应同时用不同位置、不同头、不同值的输入检查数值。</p><p>GQA原论文的checkpoint转换包括分组处理与继续训练，在其条件下使用约原预训练计算的5%作uptraining；论文质量/速度结果不能改写成“改头数即可无损”。本例重新初始化小模型，不做原论文转换训练；更少KV头的载荷比不等于CPU或GPU加速比。论文版本见<a href="https://arxiv.org/abs/2305.13245v3">GQA v3</a>，框架接口见<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html">PyTorch 2.9 SDPA</a>。</p><form class="quiz numeric-exercise" id="if-gqa-byte" data-answer="1536"><label for="if-gqa-byte-answer">B1、L2、T6、Hkv2、d4、float64每数8B，KV总字节是多少？</label><input id="if-gqa-byte-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>2×1×2×6×2×4×8=1536B。不包含展开、Attention临时张量或分配器。</p></details></form><p>普通电脑CPU路径见<a href="labs/inference_foundations/README.md">运行指南与完整证据</a>；环境回补<a href="environment-setup.html">0.03</a>。保存记录不要求在浏览器安装Python。GPU和大型部署为选修，不是本章核心验收前置条件。</p></section><section class="article-section" id="recap"><h2>回顾与来源 · 先画映射，再分账，最后测量</h2><div class="flow"><span>固定Q头</span><span>声明KV头与映射</span><span>逐头因果Attention</span><span>拼接与WO</span><span>分算参数 / KV / 工作 / 实测</span></div><p>迁移到新模型时，先查Hq和Hkv，明确组内排列；再核对投影、缓存和数据类型。用不对称数据检查repeat/reshape，别让端点或对称输入替错误实现过关。随后回到<a href="kv-cache.html">H.01</a>核查缓存模型身份、前缀和位置，再进入<a href="inference-throughput.html">H.02推理吞吐与延迟</a>，沿固定请求trace观察排队、Token发射与页分配；本页载荷公式和后章合成时间均不替代硬件测量。</p><ul class="source-list"><li><a href="https://arxiv.org/html/2305.13245v3">Ainslie等，GQA原论文，v3（2023-12-23），§2、§3及Table 1</a>：分组定义、检查点均值转换/继续训练和受条件约束的实验结果。</li><li><a href="https://arxiv.org/html/1911.02150v1">Shazeer，Fast Transformer Decoding: One Write-Head is All You Need，v1（2019-11-06），§2.4–3</a>：多Query共享K/V与增量解码的带宽动机。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.functional.scaled_dot_product_attention.html">PyTorch 2.14官方SDPA文档</a>：GQA等价repeat_interleave、头数约束、后端与Mask边界。</li></ul><p class="small">2026-10-25实际联网核对。页面解释、输入、权重、代码和反例均为原创；没有使用预训练权重、真实任务质量测试或GPU/TPU计时。本页投影数据不复用D.09/H.01固定Decoder；所有实验状态只在页面内存，学习记录由公共课程脚本管理。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/grouped-query-attention-core.js?v=a5ffbbffbdd8"></script><script src="assets/grouped-query-attention.js?v=8c38e72e349a"></script><script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script><script src="assets/inference-foundations.js?v=2699aac069c3"></script></body></html>
+</code></pre>
+        <p class="small">为了聚焦注意力分组本身，这段最小代码省略了批循环、位置编码、残差归一化、FFN、增量缓存和硬件算子。代码以 JavaScript 双精度浮点运行；前文的 FP16 仅用于估算缓存字节数，未模拟 FP16 舍入。</p>
+      </section>
+
+      <section class="article-section" id="practice">
+        <h2>练习 · 十道题排查常见误区</h2>
+        <p>建议先独立手算或推理，再点击“检查”核对思路。</p>
+        <div class="quiz">
+          <form class="numeric-exercise" id="gqa-ex-map" data-answer="1" data-tolerance="0">
+            <label for="gqa-answer-map">1. 在 8 个 Query 头、2 个 KV 头的连续分组 GQA-2 中，Q 头 6 使用哪个 KV 编号？</label>
+            <input id="gqa-answer-map" type="text" inputmode="numeric">
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>提示 / 推导</summary><p>每组包含 8 / 2 = 4 个 Query 头，因此 g(6) = ⌊6 / 4⌋ = 1。注意题问的是 KV 编号 g = 1，而不是参数池编号 b = 4。</p></details>
+          </form>
+
+          <form class="numeric-exercise" id="gqa-ex-head-value" data-answer="0.6604769013466862" data-tolerance="0.000001">
+            <label for="gqa-answer-head">2. 默认输入下，位置 1、Q0 的头输出第一坐标是多少？</label>
+            <input id="gqa-answer-head" type="text" inputmode="decimal">
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>提示 / 推导</summary><p>先除以 √2 得到得分 [0, 1/√2]，位置 0 的权重 p = 1 / (1 + exp(1/√2)) ≈ 0.330238451。V0 第一坐标为 [2, 0]，故结果为 2p ≈ 0.660476901。若直接平均会误得 1，若漏掉 √2 缩放会误得约 0.537883。</p></details>
+          </form>
+
+          <form class="numeric-exercise" id="gqa-ex-output" data-answer="0.5802384506733431" data-tolerance="0.000001">
+            <label for="gqa-answer-output">3. 默认输入下，位置 1 拼接 8 个头并乘以 WO 后的第一坐标是多少？</label>
+            <input id="gqa-answer-output" type="text" inputmode="decimal">
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>提示 / 推导</summary><p>Q0…Q3 的第一坐标均为 2p，Q4…Q7 均为 0.5。WO 对 8 个头的第一坐标各取权重 1/8，因此 (4 × 2p + 4 × 0.5) / 8 = p + 0.25 ≈ 0.580238451。</p></details>
+          </form>
+
+          <form class="numeric-exercise" id="gqa-ex-parameters" data-answer="160" data-tolerance="0">
+            <label for="gqa-answer-parameters">4. 本例 GQA-2 的四个无偏置投影矩阵（WQ、WK、WV、WO）共有多少个参数？</label>
+            <input id="gqa-answer-parameters" type="text" inputmode="numeric">
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>提示 / 推导</summary><p>WQ = 4 × 16 = 64，WK 与 WV 各为 4 × 4 = 16，WO = 16 × 4 = 64，合计 64 + 16 + 16 + 64 = 160。切勿漏算 WO，也不要把 Query 头数也缩成 2 个。</p></details>
+          </form>
+
+          <form class="numeric-exercise" id="gqa-ex-bytes" data-answer="64" data-tolerance="0">
+            <label for="gqa-answer-bytes">5. 在小例子（B = 1、L = 1、T = 4、Hkv = 2、d = 2、FP16 每元素 2 字节）中，共享 KV 缓存占多少字节？</label>
+            <input id="gqa-answer-bytes" type="text" inputmode="numeric">
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>提示 / 推导</summary><p>2（K 与 V）× 1 × 1 × 4 × 2 × 2 × 2 字节 = 64 B。32 是元素个数（或只算了 K），不要漏乘 2。</p></details>
+          </form>
+
+          <form class="numeric-exercise" id="gqa-ex-work" data-answer="80" data-tolerance="0">
+            <label for="gqa-answer-work">6. 当 T = 4 且采用 MQA（8 个 Q 头、1 个 KV 头）时，完整因果前向总共需要计算多少个可见的 QK 注意力分数？</label>
+            <input id="gqa-answer-work" type="text" inputmode="numeric">
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>提示 / 推导</summary><p>每个 Query 头要算 1 + 2 + 3 + 4 = 10 个下三角分数，8 个 Query 头共 8 × 10 = 80 个。虽然只有 1 套 KV，但 8 个 Query 仍要各自打分。</p></details>
+          </form>
+
+          <form class="choice-exercise" id="gqa-ex-repeat" data-answer="contiguous" data-explanation="连续分组要求每个 KV 头连续服务同一组内的 4 个 Query 头。">
+            <p>7. 在固定本页 WQ、WO 的前提下，哪一条是 GQA-2 正确的 KV 展开顺序？</p>
+            <label><input type="radio" name="gqa-repeat" value="contiguous">0, 0, 0, 0, 1, 1, 1, 1</label>
+            <label><input type="radio" name="gqa-repeat" value="alternating" data-feedback="这是 h mod 2 的交错映射：Q1 被错接到了 KV1，形状虽合法但数值已经出错。">0, 1, 0, 1, 0, 1, 0, 1</label>
+            <label><input type="radio" name="gqa-repeat" value="mean" data-feedback="先对两个 KV 头求平均会把 GQA-2 退化成只有 1 套 KV 的 MQA。">先把两个 KV 头求平均，再复制 8 份</label>
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>反例提示</summary><p>在位置 0 / Q1，正确连续映射读到 V0 = [2, 0]，交错映射却读到 V1 = [2, 1]，即使只有一个可见位置也会产生偏差。</p></details>
+          </form>
+
+          <form class="choice-exercise" id="gqa-ex-reshape" data-answer="transpose" data-explanation="reshape 不会重新排列底层元素次序，交换时间维 T 与头维 H 必须使用 transpose。">
+            <p>8. 将投影后的张量从 [B, T, H, d] 变换为注意力所需的 [B, H, T, d]，应该怎么做？</p>
+            <label><input type="radio" name="gqa-reshape" value="transpose">先转置交换 T 和 H 两轴，再按需要整理其他维度。</label>
+            <label><input type="radio" name="gqa-reshape" value="reshape" data-feedback="总元素数相同不代表维度语义一致，直接 reshape 会把不同位置和不同头的坐标混在一起。">直接 reshape 改形状，不改变元素次序。</label>
+            <label><input type="radio" name="gqa-reshape" value="mask" data-feedback="因果掩码只负责屏蔽未来位置，无法修正已经串位的张量坐标。">先加上因果掩码，维度就会自动修正。</label>
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>排查要点</summary><p>测试张量变换时，务必使用多 token 且多头权重不对称的输入，逐项核对结果而不要只检查 shape。</p></details>
+          </form>
+
+          <form class="choice-exercise" id="gqa-ex-sharing" data-answer="different" data-explanation="同组内的 Query 投影各自独立，与同一套 Key 点积后可以产生不同的注意力权重和头输出。">
+            <p>9. 两个 Query 头共享同一套 K/V，由此可以推出什么？</p>
+            <label><input type="radio" name="gqa-sharing" value="different">它们仍可以有不同的注意力权重与头输出，是否相同取决于各自的 Query。</label>
+            <label><input type="radio" name="gqa-sharing" value="same" data-feedback="位置 2 的 Q0 与 Q1 就是一个反例：两者同读 KV0，但 Query 不同，头输出并不相同。">它们在所有位置上的注意力权重一定完全相同。</label>
+            <label><input type="radio" name="gqa-sharing" value="fewer" data-feedback="减少的是 KV 头数，8 个 Query 头和拼接后的 16 维中间表示依然保留。">8 个 Query 头会自动合并成 2 个。</label>
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>数值反例</summary><p>在默认位置 2，Q0 与 Q1 同读 KV0，头输出第一坐标分别约 2.006980 与 2.051129。</p></details>
+          </form>
+
+          <form class="choice-exercise" id="gqa-ex-speed" data-answer="payload" data-explanation="8:2:1 只在批大小、层数、序列长度、每头维度和数据类型全部相同时成立，且仅表示 KV 缓存数据量之比。">
+            <p>10. 对于 MHA : GQA-2 : MQA = 8 : 2 : 1，下列哪种解读是准确的？</p>
+            <label><input type="radio" name="gqa-speed" value="payload">其余配置与精度完全相同时，三者的理论 KV Cache 字节数之比。</label>
+            <label><input type="radio" name="gqa-speed" value="time" data-feedback="省下 KV 读写并不代表其他层和注意力点积消失，实际延迟必须按真实硬件实测。">所有线上请求的真实推理延迟之比。</label>
+            <label><input type="radio" name="gqa-speed" value="quality" data-feedback="头数比例与模型语言能力或任务准确率之间没有线性换算关系。">模型能力与回答准确率之比。</label>
+            <button class="btn primary" type="submit">检查</button>
+            <p class="feedback" aria-live="polite"></p>
+            <details><summary>思考题</summary><p>如果 MHA 的 KV Cache 用 FP32、MQA 用 FP16，其他条件不变，两者的字节数之比会变成 16:1，不再是 8:1。</p></details>
+          </form>
+        </div>
+      </section>
+
+      <section class="article-section tf-bridge" id="if-foundation">
+        <h2>延伸实践 · 在 PyTorch 两层 Decoder 中验证增量缓存与 GQA</h2>
+        <p>结合 <a href="kv-cache.html">H.01 KV Cache</a> 的增量解码思路，下面是一组在本地 PyTorch 2.9.1（CPU、<code>float64</code>）上运行的实测记录：一个 2 层因果 Decoder（Hq = 4、每头 d = 4、非对称 6 token 输入）分别在 Hkv = 4（MHA）、2（GQA）、1（MQA）下执行前向。缓存里只保存未经复制的各层 K/V，在调用 SDPA 时再按连续分组映射展开。</p>
+
+        <figure class="tf-figure" tabindex="0">
+          <svg viewBox="0 0 820 290" role="img" aria-label="中间 GQA 必须单独检验：正确分组与错误 repeat 对比">
+            <title>中间 GQA 必须单独检验：正确分组与错误 repeat 对比</title>
+            <defs>
+              <marker id="if-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="360" height="94" rx="9"/>
+            <text x="200.0" y="44" text-anchor="middle">Q 头 0 1 2 3 → KV 0 0 1 1</text>
+            <text x="200.0" y="66" text-anchor="middle">repeat_interleave(2)</text>
+            <text x="200.0" y="88" text-anchor="middle">每个 KV 头连续对应一组 Query</text>
+            <rect class="alt" x="440" y="20" width="360" height="94" rx="9"/>
+            <text x="620.0" y="44" text-anchor="middle">错误 repeat(2)：0 1 0 1</text>
+            <text x="620.0" y="66" text-anchor="middle">MHA 与 MQA 端点碰巧无差</text>
+            <text x="620.0" y="88" text-anchor="middle">Hkv = 2 真实 logits 差 0.287261</text>
+            <rect class="box" x="20" y="180" width="780" height="72" rx="9"/>
+            <text x="410.0" y="204" text-anchor="middle">两层完整 Decoder · T = 6 · d = 4 · float64</text>
+            <text x="410.0" y="226" text-anchor="middle">Hkv = 4、2、1 的实际 KV 缓存：3072、1536、768 B</text>
+          </svg>
+          <figcaption>缓存大小按 2 × B × L × T × Hkv × d × s 核对；每种结构均拿自身的“整段前向”与“逐 token 增量缓存”作比较。</figcaption>
+        </figure>
+
+        <div class="lab" id="ifBridge" data-page="gqa">
+          <h3>本地 PyTorch 运行结果对照</h3>
+          <div class="tf-controls">
+            <label for="ifSelect">切换 KV 头数</label>
+            <select id="ifSelect">
+              <option value="4">MHA：4 个 KV 头</option>
+              <option value="2">GQA：2 个 KV 头</option>
+              <option value="1">MQA：1 个 KV 头</option>
+            </select>
+            <button class="btn" id="ifReset">恢复默认</button>
+          </div>
+          <div id="ifSummary" aria-live="polite"></div>
+          <details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details>
+        </div>
+
+        <p>从本地实测可以看到三项关键验证结果：</p>
+        <ul>
+          <li><strong>增量解码等价：</strong>三种结构下，“整段前向”、“逐 token 增量解码”以及“先 Prefill 3 个 token 再一次性解码剩余 3 个 token”三条路径的最大 logits 误差均低于 5 × 10⁻¹⁶。</li>
+          <li><strong>官方接口一致：</strong>PyTorch 2.9.1 的 <code>scaled_dot_product_attention(..., enable_gqa=True)</code> 与显式 <code>repeat_interleave</code> 的输出差为 0。</li>
+          <li><strong>端点盲区复现：</strong>把展开方式故意改成错误的 <code>repeat</code> 后，在 MHA（Hkv = 4）和 MQA（Hkv = 1）两端误差恰好为 0，但在中间的 GQA（Hkv = 2）上立即暴露出 <strong>0.287261</strong> 的明显偏差——再次印证了测试 GQA 不能只测两个极端端点。</li>
+        </ul>
+
+        <form class="quiz numeric-exercise" id="if-gqa-byte" data-answer="1536">
+          <label for="if-gqa-byte-answer">当批大小 B = 1、层数 L = 2、缓存长度 T = 6、KV 头数 Hkv = 2、每头维度 d = 4，且使用 float64（每个数占 8 字节）时，KV Cache 总字节数是多少？</label>
+          <input id="if-gqa-byte-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p>2 × 1 × 2 × 6 × 2 × 4 × 8 = 1536 B（仅计 KV 缓存本身，不含展开副本或临时注意力矩阵）。</p></details>
+        </form>
+
+        <p>如果你想亲手在自己电脑的 CPU 上复现这组实验，可以按 <a href="labs/inference_foundations/README.md">本地运行指南</a> 操作（环境配置见 <a href="environment-setup.html">0.03 开发环境准备</a>）。</p>
+      </section>
+
+      <section class="article-section" id="recap">
+        <h2>回顾与参考来源</h2>
+        <div class="flow">
+          <span>固定 Q 头数</span>
+          <span>确定 KV 头与分组映射</span>
+          <span>逐头因果注意力</span>
+          <span>拼接并乘 WO</span>
+          <span>分别核对参数、KV 缓存与计算量</span>
+        </div>
+        <p>遇到一个新模型架构时，不妨按这个顺序快速读懂它的注意力设计：先看 Hq 与 Hkv 以及头映射顺序（或是否采用 MLA 低秩潜变量压缩），再算清楚投影参数、KV Cache 字节数与数据类型，最后用多 token、非对称数据验证 <code>repeat</code> 与 <code>transpose</code> 是否正确。接下来，可以回到 <a href="kv-cache.html">H.01 KV Cache</a> 串联增量缓存管理，再进入 <a href="inference-throughput.html">H.02 推理吞吐与延迟</a> 了解批量调度与显存分页，或前往 <a href="architecture-evolution.html#state">I.03 架构演进</a> 深入比较 GQA、MLA 与状态空间模型。</p>
+        <ul class="source-list">
+          <li><a href="https://arxiv.org/html/2305.13245v3">Ainslie 等，GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints（v3，2023-12-23），§2–3 与 Table 1</a>：分组查询注意力定义、均值转换与继续训练（uptraining）及 T5-XXL 实测结果。</li>
+          <li><a href="https://arxiv.org/html/1911.02150v1">Shazeer，Fast Transformer Decoding: One Write-Head is All You Need（v1，2019-11-06），§2.4–3</a>：多查询注意力（MQA）的提出及增量解码的内存带宽分析。</li>
+          <li><a href="https://arxiv.org/abs/2405.04434">DeepSeek-AI，DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model（2024），§2.1</a>：多头潜变量注意力（MLA）的低秩 KV 联合压缩、矩阵吸收与解耦 RoPE。</li>
+          <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html">PyTorch 2.9 官方 SDPA 文档</a>：<code>enable_gqa=True</code> 的 <code>repeat_interleave</code> 等价语义、头数整除要求与因果掩码说明。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/grouped-query-attention-core.js?v=a5ffbbffbdd8"></script>
+  <script src="assets/grouped-query-attention.js?v=1486b292901c"></script>
+  <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
+  <script src="assets/inference-foundations.js?v=786788698106"></script>
+</body>
+</html>

@@ -44,7 +44,7 @@
     const chains=REQUESTS.filter(r=>r.time<=c.cutoff).map(pipeline),exposures=[],exposureMap=new Map(),pairs=new Set();
     for(const e of unique.filter(e=>e.type==='exposure')){const chain=chains.find(r=>r.request===e.request),key=e.request+'/'+e.item;
       if(!chain||chain.user!==e.user||e.time<chain.time||!chain.reranked.includes(e.item)){issues.push({id:e.id,reason:'曝光与请求、用户、重排结果或时间不匹配'});continue;}
-      if(pairs.has(key)){issues.push({id:e.id,reason:'本快照每请求每物品只允许一次曝光；额外曝光隔离'});continue;}
+      if(pairs.has(key)){issues.push({id:e.id,reason:'本章每条请求、每件物品只允许一次曝光；额外曝光已隔离'});continue;}
       pairs.add(key);exposures.push(e);exposureMap.set(e.id,e);
     }
     const feedback=[];
@@ -114,8 +114,8 @@
         label=used.length?1:0;
         anomalous=true;
         reason=missingClick
-          ? `故障：无点击却改用曝光窗 [${exp.time}, ${exp.time+win}] 提前入训。`
-          : '故障：窗口尚未闭合就入训。';
+          ? `故障：无点击却改用曝光窗口 [${exp.time}, ${exp.time+win}] 提前进入训练。`
+          : '故障：观察窗口尚未闭合就进入训练。';
         if(hasMisattributed)reason+='错误接收 S1 的 v2。';
       }else if(missingClick){
         reason='无点击，条件标签不可观测。即使有错挂的转化也跳过损失。';
@@ -139,7 +139,7 @@
       return {
         exposure:exp.id,session:exp.session,time:exp.time,clicked:Boolean(click),clickId:click?click.id:null,clickTime:click?click.time:null,
         startTime,endTime,mature,entersTraining,label,anomalous,hasMisattributed,
-        bound:bound.map(v=>v.misattributed?v.id+'(错连自'+v.trueExposure+')':v.id),
+        bound:bound.map(v=>v.misattributed?v.id+'（错连自 '+v.trueExposure+'）':v.id),
         bypassed,hits:used.map(v=>v.id),
         lateMissed:lateMissed.map(v=>v.id),reason
       };
@@ -170,7 +170,7 @@
     if(stage>=1){table('rfChainRows',r.chains.map(x=>[x.request+' / '+x.user,x.time,x.recalled.join('、'),x.ranked.map(k=>k+'('+x.scores[k]+')').join(' → '),x.reranked.join(' → ')]));$('rfCounts').textContent=s.requests+' 次请求 / '+s.users+' 位用户 / '+s.recalled+' 个请求-候选对 / '+s.reranked+' 个重排位置。当前任务：'+TASKS[r.config.task].name+'；截止 '+r.config.cutoff+' 分钟。';}
     if(stage>=2){table('rfEventRows',r.visible.map(e=>[e.id,e.type,e.time,e.request+'/'+e.user+'/'+e.item,e.exposure||'—',e.seconds!==undefined?e.seconds+' 秒':e.stars!==undefined?e.stars+' 星':'—']));$('rfDiagnostics').textContent='可见原始事件 '+s.raw+' 条；相同 ID 同内容重复 '+s.duplicates+' 条；去重并隔离 ID 冲突后 '+s.unique+' 条；有效曝光 '+s.exposures+' 次。\n'+(r.issues.map(e=>e.id+'：'+e.reason).join('\n')||'没有绑定或 ID 冲突。');}
     if(stage>=3){table('rfSampleRows',r.samples.map(x=>[x.exposure+' / '+x.request+'/'+x.item,x.start+' → '+x.deadline,x.mature?'已成熟':'等待窗口',x.hits.join('、')||'无',x.outside.join('、')||'无',x.label===null?'未知':x.label,x.ratings.map(e=>e.stars+' 星').join('、')||'未评分']));$('rfSampleSummary').textContent='成熟 '+s.mature+' = 正例 '+s.positive+' + 负例 '+s.negative+'；等待 '+s.pending+'；无有效曝光记录的请求-候选对 '+s.noExposure+'。正例占比 '+s.positive+'/'+s.mature+' = '+percent(s.rate)+'（仅成熟曝光）。';}
-    if(stage>=4){table('rfComparisonRows',[['契约：只用成熟曝光',s.positive,s.mature,percent(s.rate)],['错误：窗口未满也标 0',s.observedPositive,s.exposures,percent(s.prematureRate)],['错误：所有召回候选都标 0/1',s.observedPositive,s.recalled,percent(s.allCandidateRate)]]);$('rfComparisonNote').textContent='错误分支把当前可见的命中记 1，其余记 0：等待窗口、未曝光都被擅自补零。分母和样本年龄不同，不可把占比差异叫模型提升。当前隔离问题 '+r.issues.length+' 条；有日志缺损时，即使窗口走完也不能证明数据完整。';}}
+    if(stage>=4){table('rfComparisonRows',[['正确方式：只用成熟曝光',s.positive,s.mature,percent(s.rate)],['错误：窗口未满也标 0',s.observedPositive,s.exposures,percent(s.prematureRate)],['错误：所有召回候选都标 0/1',s.observedPositive,s.recalled,percent(s.allCandidateRate)]]);$('rfComparisonNote').textContent='两种错误做法把当前已看到的正反馈记为 1，其余一律补 0，把等待中的曝光甚至未曝光的候选都算进了分母。分母和样本成熟度都不一致，绝不能把占比变化当成模型效果差异。当前已隔离日志异常 '+r.issues.length+' 条；存在缺损时，即使观察窗口走完也不能断定日志完整。';}}
   function run(all){try{result=analyze(read());stage=all?4:Math.min(4,stage+1);render();$('rfError').textContent='';}catch(e){invalidate();$('rfError').textContent=e.message;}}
   $('rfNext').addEventListener('click',()=>run(false));$('rfRun').addEventListener('click',()=>run(true));$('rfCompare').addEventListener('click',()=>run(true));
   $('rfReset').addEventListener('click',()=>{$('rfCutoff').value='26';$('rfTask').value='consume';$('rfScenario').value='clean';invalidate();});
@@ -224,8 +224,8 @@
       if(s.anomalous)tr.className='rf-row-alert';
       else if(s.label==='ignore')tr.className='rf-row-mask';
       const winText=s.startTime===null?(s.bypassed?'无点击，误用曝光起点':'无点击起点（条件屏蔽）'):(origin==='click'?'点击 t=':'曝光 t=')+s.startTime+' → ['+s.startTime+', '+s.endTime+']'+(s.mature?'（已闭合）':'（未闭合）');
-      const labelText=s.label==='ignore'?'ignore（掩码）':s.label===1?(s.anomalous?'1（错连假正例！）':'正例 1'):s.bypassed?'0（错误入训）':'负例 0';
-      const cells=[s.exposure+' (t='+s.time+')',s.session+' / '+(s.clicked?'已点击 '+s.clickId+'@'+s.clickTime:'未点击'),winText,s.bound.join('、')||'无',s.entersTraining?'进入训练':'不入训（跳过损失）',labelText,s.reason];
+      const labelText=s.label==='ignore'?'ignore（掩码）':s.label===1?(s.anomalous?'1（错连假正例！）':'正例 1'):s.bypassed?'0（错误进入训练）':'负例 0';
+      const cells=[s.exposure+' (t='+s.time+')',s.session+' / '+(s.clicked?'已点击 '+s.clickId+'@'+s.clickTime:'未点击'),winText,s.bound.join('、')||'无',s.entersTraining?'进入训练':'不进入训练（跳过损失）',labelText,s.reason];
       for(const val of cells){const td=document.createElement('td');td.textContent=String(val);tr.appendChild(td);}
       tbody.appendChild(tr);
     }

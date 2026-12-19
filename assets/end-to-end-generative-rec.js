@@ -6,7 +6,7 @@
   // Fixed 10-item toy catalog (all scores & durations public and deterministic).
   // High-value targets (trueRel >= 2): V03 (3), V07 (3), V04 (2), V09 (2) => 4 relevant items total.
   const CATALOG = Object.freeze([
-    Object.freeze({ id: 'V01', title: '3秒震惊！AI 即将取代所有程序员？', sid: 'c2-s0-t0', durationSec: 15, retrievalScore: 0.95, prerankScore: 0.91, rankScore: 0.68, oneRecScore: 0.52, trueRel: 0, expectedWatchSec: 4, durationNormScore: -0.35, baseRatio: 0.72, advantage: -0.60 }),
+    Object.freeze({ id: 'V01', title: '3 秒速看！AI 即将取代所有程序员？', sid: 'c2-s0-t0', durationSec: 15, retrievalScore: 0.95, prerankScore: 0.91, rankScore: 0.68, oneRecScore: 0.52, trueRel: 0, expectedWatchSec: 4, durationNormScore: -0.35, baseRatio: 0.72, advantage: -0.60 }),
     Object.freeze({ id: 'V02', title: '热门搞笑反转剪辑合集', sid: 'c2-s1-t0', durationSec: 22, retrievalScore: 0.91, prerankScore: 0.87, rankScore: 0.66, oneRecScore: 0.56, trueRel: 0, expectedWatchSec: 7, durationNormScore: -0.20, baseRatio: 0.85, advantage: -0.40 }),
     Object.freeze({ id: 'V03', title: 'Transformer 显存瓶颈与 FlashAttention 深度图解', sid: 'c0-s0-t0', durationSec: 140, retrievalScore: 0.54, prerankScore: 0.82, rankScore: 0.96, oneRecScore: 0.94, trueRel: 3, expectedWatchSec: 126, durationNormScore: 0.94, baseRatio: 1.42, advantage: 0.90 }),
     Object.freeze({ id: 'V04', title: 'PyTorch 分布式训练工程实战课', sid: 'c0-s0-t1', durationSec: 110, retrievalScore: 0.88, prerankScore: 0.84, rankScore: 0.86, oneRecScore: 0.86, trueRel: 2, expectedWatchSec: 88, durationNormScore: 0.78, baseRatio: 1.18, advantage: 0.55 }),
@@ -23,25 +23,25 @@
       id: 'funnel-retrieval',
       stepLabel: '① 漏斗 · 召回 (10→6)',
       title: '传统四级漏斗 · 召回阶段（按预设召回分取 Top-6）',
-      note: '高价值深内容 V03（rel=3）与 V09（rel=2）按预设召回分排列，在第一关就被不可逆淘汰，后续精排永远见不到它们。'
+      note: '高价值内容 V03（相关度 3）与 V09（相关度 2）因召回分偏低，在第一阶段就被不可逆截断，后续精排永远见不到它们。'
     }),
     Object.freeze({
       id: 'funnel-final',
       stepLabel: '② 漏斗 · 粗排→精排 (6→4)',
       title: '传统四级漏斗 · 粗排 Top-5 再精排 Top-4',
-      note: 'V07（rel=3）在粗排排第 6，精排只能从留下的 5 条中选 4 条。'
+      note: '高价值内容 V07（相关度 3）在粗排排第 6 被淘汰，精排只能在剩下的 5 条候选中选出 4 条。'
     }),
     Object.freeze({
       id: 'onerec-v1',
       stepLabel: '③ 全目录预设分',
       title: '全目录按预设分排序',
-      note: '十项一起参加排序。'
+      note: '全部 10 条视频直接参与排序，不再经过早期漏斗截断。'
     }),
     Object.freeze({
       id: 'onerec-v2',
       stepLabel: '④ 加时长分',
       title: '按预设分 + λ × 固定时长分排序',
-      note: '仅 λ 改变本幕排序。'
+      note: '叠加时长分权重 λ 后重新排序（本幕中仅 λ 会改变排名）。'
     })
   ]);
 
@@ -306,7 +306,7 @@
 
     return '<svg viewBox="0 0 780 212" role="img" aria-label="OneRec Encoder-Decoder 与 OneRec-V2 Lazy Decoder 算力占比对比">' +
       '<rect x="0" y="0" width="780" height="212" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
-      '<text x="18" y="24" font-size="13" font-weight="700" fill="#23364b">前向计算账本（橙=Encoder，蓝/青=Decoder/轻量投影，基于 L_ctx=' + ledger.contextTokens + ' / L_gen=' + ledger.genTokens + '）</text>' +
+      '<text x="18" y="24" font-size="13" font-weight="700" fill="#23364b">前向计算量对照（橙 = Encoder，蓝 / 青 = Decoder 与轻量映射，L_ctx = ' + ledger.contextTokens + '，L_gen = ' + ledger.genTokens + '）</text>' +
       body + '</svg>';
   }
 
@@ -357,7 +357,7 @@
         const passed = idx < 6;
         const missedGem = !passed && item.trueRel >= 2;
         const cls = missedGem ? ' class="e2e-drop-gem"' : passed ? ' class="e2e-pass-row"' : '';
-        const tag = passed ? '通过召回 (#' + (idx + 1) + ')' : (missedGem ? '高价值被召回误杀！' : '召回过滤');
+        const tag = passed ? '通过召回 (#' + (idx + 1) + ')' : (missedGem ? '高价值被召回截断' : '召回过滤');
         return '<tr' + cls + '><td><strong>' + esc(item.id) + '</strong> ' + esc(item.title) + '</td><td><code>' + esc(item.sid) + '</code></td><td>' + item.durationSec + 's</td><td>' + item.trueRel + '</td><td>' + item.retrievalScore.toFixed(2) + '</td><td>' + esc(tag) + '</td></tr>';
       }).join('');
     } else if (stage.id === 'funnel-final') {
@@ -389,8 +389,8 @@
     const order = [funnel.retrievalPass, funnel.finalTop4, v1.ranked, v2.ranked][activeStage];
     const rank = order.findIndex(item => item.id === 'V09') + 1;
     const v09 = rank ? '第 ' + rank + ' 名' : funnel.statusById.V09;
-    const cost = activeStage === 2 ? '等层近似下，编码占 ' + (ledger.v1EncShare * 100).toFixed(1) + '%。'
-      : activeStage === 3 ? '独立成本例中总量降低 ' + (ledger.computeReductionRatio * 100).toFixed(1) + '%。' : '';
+    const cost = activeStage === 2 ? ' 等层近似下，编码阶段占 ' + (ledger.v1EncShare * 100).toFixed(1) + '%。'
+      : activeStage === 3 ? ' 独立成本估算中，总计算量降低 ' + (ledger.computeReductionRatio * 100).toFixed(1) + '%。' : '';
     $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。前四名 ' +
       order.slice(0, 4).map(item => item.id).join(' → ') + '，命中 ' + metrics.hits + '/' + metrics.relevantTotal + '。' + cost;
     $('e2eRecall').textContent = (metrics.recallAtK * 100).toFixed(0) + '% (' + metrics.hits + '/' + metrics.relevantTotal + ')';
@@ -402,7 +402,7 @@
         ? '较 V1 省算力 ' + (ledger.computeReductionRatio * 100).toFixed(1) + '%'
         : '4 套异构服务串联';
 
-    $('e2eClipReadout').textContent = '独立 PPO 式对照，教学上界为 1 + 0.20 × (1 − 0.25 × 收紧强度)（V03 正优势 A=0.90，原比率 r=1.42）：安全上界 1+ε+ = ' +
+    $('e2eClipReadout').textContent = '独立 PPO 式对照，教学上界为 1 + 0.20 × (1 − 0.25 × 收紧强度)（V03 正优势 A = 0.90，原比率 r = 1.42）：安全上界 1 + ε+ = ' +
       clipSample.upperBound.toFixed(3) + ' → 裁剪后有效比率 ' + clipSample.clippedRatio.toFixed(3) +
       '（代理目标从 ' + clipSample.unclippedObj.toFixed(3) + ' 约束至 ' + clipSample.surrogateObj.toFixed(3) + '，不参与排名）。';
 

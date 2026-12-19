@@ -1,4 +1,327 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="从在线softmax到反向重算，用真实CPU输出与梯度检查理解IO优化的边界。"><title>I.P1 FlashAttention：少搬中间结果，仍算同一个注意力。 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/flash-attention-paper.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="I.P1"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.P1 · 训练与推理系统</span></div><header class="lesson-hero"><p class="eyebrow">I.P1 · 机制、证据与可执行代码</p><h1>FlashAttention：<br>少搬中间结果，仍算同一个注意力。</h1><p class="lede">从在线softmax到反向重算，用真实CPU输出与梯度检查理解IO优化的边界。</p></header><section class="article-section" id="start"><h2>01 · 算式相同，为什么运行代价不同？</h2><p>先修：<a href="attention.html">D.05 注意力</a>、<a href="attention-masks.html">D.07 因果掩码</a>、<a href="inference-throughput.html">H.02 推理吞吐</a>、<a href="single-device-training.html">I.06 单设备测量</a>与<a href="numerical-stability.html">M.14 数值稳定</a>。实操先完成<a href="environment-setup.html">0.03 环境</a>。本插页位于I.06之后，是系统进阶选读；不要求先写GPU kernel。</p><p>假设你已得到单头Q、K、V，能算出每行注意力。现在的问题是：长序列产生的中间表，要在计算单元与显存之间搬多少次？像把每道菜的半成品反复放进仓库，即使切菜次数不变，搬运也可能成为耗时来源。HBM是GPU的大容量高带宽存储，SRAM是片上较小的存储；两者的容量和访问成本不同。</p><div class="flash-contract"><strong>实验契约：</strong>原创CPU PyTorch教学核，二维单头Q[N,d]、K[M,d]、V[M,dᵥ]，输出[N,dᵥ]；无bias、dropout、padding、GQA或位置变换。非因果允许N≠M；因果仅支持N=M且key列j≤query行i。多batch、多head可逐组应用数学，但本代码不实现这些接口。</div><div class="formula">S = QKᵀ / √d + mask；P = softmax(S, axis=key)；O = PV</div><p>FlashAttention的“exact”指在相同输入、mask、缩放等条件下，计算同一稠密注意力函数，没有以稀疏或低秩近似替代它。浮点加法不满足结合律；分块改变归约次序，所以输出与梯度用误差容限比较，不能要求不同内核逐位相等。</p><figure class="flash-figure" tabindex="0"><svg viewBox="0 0 820 295" role="img" aria-label="同一 Attention：中间矩阵在哪里存放？"><title>同一 Attention：中间矩阵在哪里存放？</title><defs><marker id="flash-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="350" height="72" rx="9"/><text x="195.0" y="44" text-anchor="middle">朴素多kernel路径：HBM</text><text x="195.0" y="66" text-anchor="middle">Q、K、V 与 N×N 的 S、P</text><path class="line" d="M195 95 L195 127" marker-start="url(#flash-arrow-1)" marker-end="url(#flash-arrow-1)"/><text x="206.0" y="116.0">读写</text><rect class="box" x="20" y="130" width="350" height="94" rx="9"/><text x="195.0" y="154" text-anchor="middle">片上工作区</text><text x="195.0" y="176" text-anchor="middle">QKᵀ → 写S；softmax → 写P</text><text x="195.0" y="198" text-anchor="middle">读P与V → O</text><rect class="alt" x="450" y="20" width="350" height="72" rx="9"/><text x="625.0" y="44" text-anchor="middle">分块路径：HBM</text><text x="625.0" y="66" text-anchor="middle">Q、K、V、O 与逐行统计</text><path class="line" d="M625 95 L625 127" marker-start="url(#flash-arrow-1)" marker-end="url(#flash-arrow-1)"/><text x="636.0" y="116.0">分块搬入/更新</text><rect class="alt" x="450" y="130" width="350" height="94" rx="9"/><text x="625.0" y="154" text-anchor="middle">有限SRAM / 寄存器</text><text x="625.0" y="176" text-anchor="middle">小块S → 小块P → 更新O</text><text x="625.0" y="198" text-anchor="middle">不向HBM写完整N×N矩阵</text><text x="25" y="265">HBM：容量大但搬运有成本；SRAM：片上、较小。箭头不是本机实测带宽。</text></svg><figcaption>原创机制图。融合与分块减少中间结果跨存储层搬运；仍需读取输入并写输出。CPU教学循环未控制GPU SRAM，也没有测量HBM流量。</figcaption></figure><p>原论文§2–3强调IO模型；附录B给出前向和反向细节。先读算式与数据流，再看实验表：任何速度数字都绑定设备、长度、dtype、batch和基线。本页不搬用论文加速倍数作为本机结果。</p></section><section class="article-section" id="online"><h2>02 · 只见过一部分key，怎样保留正确答案？</h2><p>每行从m=−∞、l=0、a=0开始。m记录已见最大score；l记录Σexp(score−m)；向量a记录Σexp(score−m)V。初始或前几块全部被遮住时，l=0，部分输出尚未定义。读到第一个合法 key 后，a/l 才给出已读位置的注意力输出；处理完全部合法 key 后得到整行结果。</p><div class="formula">m′ = max(m, max(s新块))；α = exp(m−m′)<br>p新块 = exp(s新块−m′)<br>l′ = αl + Σp新块；a′ = αa + Σp新块 V新块<br>O = a/l；LSE = m + log(l)</div><p>为什么缩放旧量？exp(s−m′)=exp(s−m)exp(m−m′)，每个旧项都乘相同α。分母和分子必须一起缩放；只缩放一边会改变比值。已有合法 key 且最大值不变时 α=1；它变大时α≤1，避免直接计算巨大的指数。有了有限的归一化基准，屏蔽项的指数贡献为 0。若目前与新块都没有合法 key，保持初态并跳过这次更新，避免计算 −∞−(−∞)。整个块都被mask可跳过；整行无合法key则本页拒绝计算，不能把空分布静默修成均匀分布。</p><figure class="flash-figure" tabindex="0"><svg viewBox="0 0 820 220" role="img" aria-label="在线归一化必须统一指数的基准"><title>在线归一化必须统一指数的基准</title><defs><marker id="flash-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="235" height="94" rx="9"/><text x="137.5" y="44" text-anchor="middle">第1块 scores=[0,0]</text><text x="137.5" y="66" text-anchor="middle">values=[0,2]</text><text x="137.5" y="88" text-anchor="middle">m=0，l=2，a=2</text><path class="line" d="M255 65 L290 65" marker-end="url(#flash-arrow-2)"/><rect class="alt" x="290" y="20" width="240" height="94" rx="9"/><text x="410.0" y="44" text-anchor="middle">第2块 scores=[ln2,ln2]</text><text x="410.0" y="66" text-anchor="middle">新基准 m′=ln2</text><text x="410.0" y="88" text-anchor="middle">旧量缩放 α=1/2</text><path class="line" d="M530 65 L565 65" marker-end="url(#flash-arrow-2)"/><rect class="box" x="565" y="20" width="235" height="94" rx="9"/><text x="682.5" y="44" text-anchor="middle">新块指数=[1,1]</text><text x="682.5" y="66" text-anchor="middle">l′=(1/2)×2+2=3</text><text x="682.5" y="88" text-anchor="middle">a′=(1/2)×2+10=11</text><text x="25" y="155">最终 O=a′/l′=11/3；直接全行权重=[1,1,2,2]/6，得到同一结果。</text><text x="25" y="190">错误：只更新max却不缩放旧量 → l=4、a=12、O=3，数值有限但结果错误。</text></svg><figcaption>l是平移后的指数和，a是同一基准下的加权值之和。不能把不同基准的累加器直接相加。</figcaption></figure>
-<figure class="course-figure" id="cf-ip1-causal-tiles"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="分块不改变可见位置，可横向滚动"><img src="assets/course-figures/cf-ip1-causal-tiles.svg" alt="八行八列的因果矩阵按 2 × 2 分块。每个对角块右上角有一个未来 key，仍须遮挡，其余三格可参与计算。" loading="lazy"></div><figcaption><strong>图：分块不改变可见位置。</strong>先挑一个对角块，指出其中被遮住的格子，再回到在线softmax公式。灰格不参与归一化；实际CPU循环可能先算完整块再mask，不能把图面积当实测FLOPs。 <a class="course-figure-open" href="assets/course-figures/cf-ip1-causal-tiles.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<div class="lab"><div class="lab-head"><h3>逐块观察 m、l、a</h3><p>JavaScript真实计算一行score=[0,0,ln2,ln2]、value=[0,2,4,6]；不是GPU计时。</p></div><div class="controls"><label for="flashBlock">每块key数<select id="flashBlock"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label><label for="flashMode">规则<select id="flashMode"><option value="correct">正确在线归一化</option><option value="broken">故障：漏缩放旧量</option><option value="causal">query0：只读key0</option><option value="prefixMask">自定义遮挡：先跳过 K0、K1</option><option value="empty">故障：所有key被mask</option></select></label></div><div class="toolbar"><button class="btn primary" id="flashNext" type="button">处理下一块</button><button class="btn" id="flashReset" type="button">重置</button></div><div id="flashKeys" class="flash-keys" aria-label="四个 key 的分块进度"></div><p class="small">蓝框为本次处理的块。横条按 0 到 4 的固定尺度画出分母 l，实心是换到当前基准的旧质量，斜纹是这次新加入的质量。</p><p>分母 l（0～4）</p><div class="flash-mass" aria-hidden="true"><i id="flashCarried"></i><i id="flashAdded"></i></div><p>分子 a（0～12）</p><div class="flash-mass" aria-hidden="true"><i id="flashOldA"></i><i id="flashNewA"></i></div><p id="flashScale"></p><p id="flashReading" aria-live="polite"></p><details><summary>核对累积量和完整数值</summary><pre class="flash-output" id="flashOutput"></pre></details></div><p>先预测第二块α，再按按钮。切换规则或块大小会清除旧进度；结束后禁止继续，重置恢复默认。试把块大小改成3：尾块只有1项，完整结果仍应是11/3。错误规则在某些块划分下可能偶然通过，因此测试不能只用一个块。</p></section><details><summary>为什么故障模式下把块长改成 4，也能得到 11/3？</summary><p>块长 2 时第二块把 m 从 0 提到 ln 2，旧分母、旧分子都从 2 缩到 1。分别加上 2 和 10，商为 11/3。块长 4 时一次处理整行，旧量全为 0，漏缩放的错误不会暴露。再试先遮 K0、K1。这里是整个首块为空，因果图的 2×2 对角块则只有右上角是未来格。</p></details><section class="article-section" id="backward"><h2>03 · 反向需要P，但不一定需要保存P</h2><p>普通自动微分可能保存前向的中间矩阵供反向使用。另一条路是保存较小的逐行LSE和输出，在反向重新算当前块的分数与概率，再立即用于梯度累加。保存空间减少，代价是重复部分乘法和指数；不能把它称为“免费反向”。</p><figure class="flash-figure" tabindex="0"><svg viewBox="0 0 820 295" role="img" aria-label="反向不保存完整P：按块重算局部概率"><title>反向不保存完整P：按块重算局部概率</title><defs><marker id="flash-arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="350" height="94" rx="9"/><text x="195.0" y="44" text-anchor="middle">前向保存 Q、K、V、O、LSE</text><text x="195.0" y="66" text-anchor="middle"><tspan style="fill:#196b59;font-weight:bold">LSEᵢ=mᵢ+log(lᵢ)</tspan></text><text x="195.0" y="88" text-anchor="middle">不保存完整S/P</text><rect class="alt" x="450" y="20" width="350" height="72" rx="9"/><text x="625.0" y="44" text-anchor="middle">上游提供 dO</text><text x="625.0" y="66" text-anchor="middle">Dᵢ=Σₐ dOᵢₐ Oᵢₐ</text><path class="line" d="M195 114 L195 143" marker-end="url(#flash-arrow-3)"/><path class="line" d="M625 92 L625 143" marker-end="url(#flash-arrow-3)"/><rect class="box" x="20" y="145" width="350" height="72" rx="9"/><text x="195.0" y="169" text-anchor="middle">重算 Sᵢⱼ = QᵢKⱼᵀ / √d + mask</text><text x="195.0" y="191" text-anchor="middle">Pᵢⱼ = exp(Sᵢⱼ − <tspan style="fill:#196b59;font-weight:bold">LSEᵢ</tspan>)</text><path class="line" d="M370 181 L448 181" marker-end="url(#flash-arrow-3)"/><rect class="alt" x="450" y="145" width="350" height="72" rx="9"/><text x="625.0" y="169" text-anchor="middle">局部 dS=P ⊙ (dO Vᵀ − D)</text><text x="625.0" y="191" text-anchor="middle">累加 dQ、dK、dV</text><text x="25" y="268">局部P用完即释放；以额外运算换保存空间。梯度buffer仍然占内存。</text></svg><figcaption>这里省略dropout、bias和高阶导数。带dropout时重算必须复用同一随机mask；我们的CPU核只支持一阶梯度、无dropout，不能直接替换任意生产注意力。</figcaption></figure><div class="formula">dV += Pᵀ dO；dP = dO Vᵀ<br>Dᵢ = Σⱼ Pᵢⱼ dPᵢⱼ = Σₐ dOᵢₐ Oᵢₐ<br>dS = P ⊙ (dP − D[:,None])<br>dQ += dS K / √d；dK += dSᵀ Q / √d</div><p>dS来自softmax的雅可比：一项score升高会改变整行归一化，所以不能直接令dS=dP。等式D=dO·O让我们不用先存整行dP。每个块都把贡献累加到共享的dK/dV；漏掉“+=”会丢掉其他query块的梯度。因果mask使未来项P=0，对应梯度也应为0。</p><p>CPU实现用自定义torch.autograd.Function，前向不保留内部运算图，反向按上述公式重算。若仅把Python分块循环交给普通autograd，框架可能把所有块的中间结果留到反向，不能因此自动声称已得到节省空间的实现。</p></section><section class="article-section" id="cost"><h2>04 · 三本账：运算、存储、时间</h2><p>当N=M、d=dᵥ且单头时，QKᵀ和PV合计约2N²d次乘加；若一次乘与一次加各算一个FLOP，就是约4N²d FLOPs，忽略softmax等低阶项。因果三角可减少常数，但稠密问题仍有二次规模。本CPU循环先计算整块再mask，不能把三角理论数量冒充实际执行数量。</p><div class="table-scroll" tabindex="0"><table><thead><tr><th>口径</th><th>能说什么</th><th>不能据此推断什么</th></tr></thead><tbody><tr><td>完整S/P元素</td><td>各N²项；FP32各4N²字节</td><td>两项大小不等于整个程序峰值</td></tr><tr><td>保存给反向的张量</td><td>本核Q/K/V/O/LSE，规模线性于长度</td><td>引用不等于额外拷贝；不等于RSS或allocator峰值</td></tr><tr><td>块工作区</td><td>score/probability约Br×Bc，各块还有输出/梯度buffer</td><td>不能仅数S块而遗漏其他临时量</td></tr><tr><td>GPU HBM访问</td><td>受片上容量、分块和循环顺序约束</td><td>CPU逻辑元素数不能证明真实HBM读写量</td></tr><tr><td>耗时</td><td>需相同输入/模式、预热与重复测量</td><td>FLOPs少或中间表小不保证更快</td></tr></tbody></table></div><p>选读原论文定理2：以可存标量数Mₛ表示SRAM容量，N为长度，d为头维，假设d≤Mₛ≤Nd。论文模型中朴素HBM访问为Θ(Nd+N²)，分块为Θ(N²d²/Mₛ)。这里是访问元素量的渐近模型，不能把Mₛ当字节直接代入，也不是本CPU循环的测量结果。</p><p>FlashAttention-2进一步调整并行与工作划分，FlashAttention-3面向特定硬件优化；阅读实现时必须固定版本和设备。PagedAttention重点是服务场景KV cache的分页存储与共享，处理碎片和重复，不等同于在线softmax推导；系统可以组合这些思想。H.01/H.02解释KV与吞吐，I篇后续系统章承接服务。</p></section><section class="article-section" id="practice"><h2>05 · 运行真实CPU对照，保留慢的结果</h2><p>从仓库根运行，使用统一环境，不安装flash-attn包：</p><pre class="flash-code" tabindex="0">.venv/bin/python -m unittest labs.flash_attention.test_attention -v
-.venv/bin/python -m labs.flash_attention.run --out lab-runs/flash-attention</pre><p>源码<a href="labs/flash_attention/attention.py">attention.py</a>、<a href="labs/flash_attention/README.md">中文指南</a>与<a href="labs/flash_attention/evidence/report.json">实际CPU记录</a>可直接检查。12组比较涵盖float64/float32、因果17×17与非因果13×19、块大小1/4/32及尾块。上游梯度是固定种子的非均匀张量，分别核对Q/K/V；独立gradcheck用有限差分，不只比较两份同源公式。</p><p>本次torch2.9.1 CPU单线程实测：全部组前向最大绝对差2.3842×10⁻⁷，梯度最大差4.7684×10⁻⁷；float64梯度最大差8.88e-16。预先设定绝对容差分别是float64的10⁻¹⁰和float32的5×10⁻⁶。另有均匀注意力前缀均值、未来梯度为零、大logits稳定性、保存张量shape检查。</p><p>64×64、d=dᵥ=16、块16、float32、仅前向，预热1次、交替顺序9次：朴素中位30125ns，分块中位281250ns。这个小CPU例子分块更慢；Python循环与小矩阵调用有开销。记录包括所有重复值，未做GPU测量，也不以此预测GPU性能。</p><p><strong>GPU选做验收：</strong>在另行准备的兼容环境固定官方版本、GPU、驱动、CUDA、torch、dtype、shape、mask、dropout；与float64或合适精度参考比较输出和三组梯度。时间测量预热并同步设备，至少多次重复；内存单列输入/输出与max_memory_allocated，allocated/reserved不可混为同一个量。测试独立进程与统一基线，保留失败。本站没有运行这一步，没有安装或编译官方kernel。</p></section><section class="article-section" id="exercises"><h2>06 · 手算、辨析与独立变式</h2><form class="quiz numeric-exercise" id="flash-q1" data-answer="3"><label for="flash-q1-answer">默认第二块处理后，归一化分母l是多少？</label><input id="flash-q1-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>旧分母2乘1/2，再加新块1+1，得到3。</p></details></form><form class="quiz numeric-exercise" id="flash-q2" data-answer="65536"><label for="flash-q2-answer">N=128，单个FP32完整score表有多少字节？</label><input id="flash-q2-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>128×128×4=65536字节；这是一个逻辑表，不是实测峰值。</p></details></form><form class="quiz choice-exercise" id="flash-q3" data-answer="b" data-explanation="分块改变舍入次序；保存空间和IO可以减少，稠密二次运算仍存在。"><h3>exact意味着什么？</h3><label><input type="radio" name="flash-q3" value="a">跨设备逐位一致</label><label><input type="radio" name="flash-q3" value="b">相同条件下计算同一个稠密注意力数学函数</label><label><input type="radio" name="flash-q3" value="c">计算量变为线性</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><form class="quiz choice-exercise" id="flash-q4" data-answer="c" data-explanation="本核没有dropout；扩展时须保证重算与前向相同的随机mask。"><h3>反向重算必须保留哪项约束？</h3><label><input type="radio" name="flash-q4" value="a">任意更换mask也可</label><label><input type="radio" name="flash-q4" value="b">有dropout时随意抽新mask</label><label><input type="radio" name="flash-q4" value="c">重用相同数学条件，包含mask与随机性</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>独立变式与故障定位</summary><p>①把默认values改成[1,3,5,7]，先不用程序推导输出14/3，再验证平移不变量。②把softmax缩放误写为除N，找一个d≠N的输入让前向/梯度检查失败。③在反向把dK累加改成覆盖，设计至少两个query块暴露错误。④从样例删掉因果mask，验证query0依赖未来value；解释只检查loss有限为什么抓不到泄漏。⑤把block从1改到大于序列长度，结果应近似一致，但保存/临时工作区与时间不必一致。</p></details><h3>回顾</h3><p>能解释旧分母为何需要重标定，能从softmax雅可比推到局部dS，能分别给出数学误差、张量存储和实测时间，才算完成本插页。CPU通过证明本教学核的这些检查通过；官方GPU实现、硬件IO和端到端模型训练仍是另一层证据。</p></section><section class="article-section" id="sources"><h2>原论文与官方延伸</h2><ul class="source-list"><li><a href="https://arxiv.org/html/2205.14135v2">FlashAttention v2正文：§3、定理2、附录B前向与反向</a>；本文图为原创教学图，不复制论文图。</li><li><a href="https://github.com/Dao-AILab/flash-attention/tree/v2.8.3">作者实现固定标签v2.8.3</a>：README的接口、硬件要求和容差测试；它包含后续版本实现，不等同于原论文逐行代码。</li><li><a href="https://arxiv.org/abs/2309.06180">PagedAttention原论文：KV cache内存管理</a>，用于辨析系统职责。</li><li><a href="https://docs.pytorch.org/docs/2.9/notes/numerical_accuracy.html">PyTorch 2.9数值精度</a>；<a href="single-device-training.html">I.06测量口径</a>；<a href="kv-cache.html">H.01 KV cache</a>。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/flash-attention-paper.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从在线 Softmax 分块归一化到反向重算，结合手算交互演示与本地 CPU 代码对照，理解 FlashAttention 如何减少显存读写搬运。">
+  <title>I.P1 FlashAttention：少搬中间结果，仍算同一个注意力 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/flash-attention-paper.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.P1">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">学习实验室</a>
+      <span>I.P1 · 训练与推理系统</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">I.P1 · 机制、证据与可执行代码</p>
+      <h1>FlashAttention：<br>少搬中间结果，仍算同一个注意力</h1>
+      <p class="lede">标准注意力要把庞大的 <code>N × N</code> 中间矩阵在显存和计算核心之间来回搬运。本章从在线 Softmax 分块算法讲到反向梯度重算，结合手算交互台和本地 CPU 对比实验，带你真正看清内存读写（IO）优化的原理与边界。</p>
+    </header>
+
+    <section class="article-section" id="start">
+      <h2>01 · 算式完全相同，为什么运行代价天差地别？</h2>
+      <p>建议先熟悉 <a href="attention.html">D.05 注意力</a>、<a href="attention-masks.html">D.07 因果掩码</a>、<a href="inference-throughput.html">H.02 推理吞吐</a>、<a href="single-device-training.html">I.06 单设备测量</a> 与 <a href="numerical-stability.html">M.14 数值稳定</a>；如果要在本地跑配套脚本，先完成 <a href="environment-setup.html">0.03 环境搭建</a>。本节位于 I.06 之后，属于系统进阶选读，不需要你先会写 GPU 内核代码。</p>
+      <p>假设你已经拿到了单头注意力的查询 <code>Q</code>、键 <code>K</code> 和值 <code>V</code>，也会按行算出注意力输出。真正的问题出在序列变长之后：中间生成的注意力分数矩阵 <code>S</code> 和概率矩阵 <code>P</code> 都有 <code>N × N</code> 那么大，它们要在计算核心和显存之间搬运多少次？</p>
+      <p>打个比方，这就像在厨房做菜：切菜的总刀数（算术运算次数）没变，但如果你每切完一道半成品就放回远处的冷库，下一步再重新搬回来加工，光走路搬运就会占掉绝大部分时间。在 GPU 硬件上，<strong>HBM（High Bandwidth Memory，高带宽显存）</strong>就像是容量大但距离较远的冷库，而 <strong>SRAM（Static RAM，片上静态高速缓存）</strong>则是紧挨着计算核心、速度极快但容量很小的料理台。减少 HBM 和 SRAM 之间的数据读写搬运（<strong>IO，Input/Output</strong>），正是 FlashAttention 的出发点。</p>
+      <div class="flash-contract"><strong>配套教学核的输入范围：</strong>本章配套的本地 PyTorch CPU 教学实现采用二维单头张量 <code>Q[N, d]</code>、<code>K[M, d]</code>、<code>V[M, dᵥ]</code>，输出形状为 <code>[N, dᵥ]</code>，暂不含偏置项、Dropout、Padding、分组查询注意力（GQA）或位置编码变换。非因果模式下允许 <code>N ≠ M</code>；因果模式下限定 <code>N = M</code> 且仅保留 <code>j ≤ i</code> 的合法键。多批次和多头场景在数学上逐组独立适用，本代码聚焦单头核心逻辑。</div>
+      <div class="formula">S = QKᵀ / √d + mask；　P = softmax(S, axis = key)；　O = PV</div>
+      <p>论文称 FlashAttention 为“精确注意力（Exact Attention）”，意思是在相同的输入、掩码和缩放系数下，它计算的仍是<strong>同一个稠密注意力数学函数</strong>，并没有用稀疏采样或低秩近似去偷工减料。需要注意一个浮点计算常识：计算机的浮点加法不满足严格结合律，分块改变了累加求和的次序，因此分块实现与朴素实现的输出和梯度通常在极小误差容限内一致，而不会要求逐比特完全相等。</p>
+      <figure class="flash-figure" tabindex="0">
+        <svg viewBox="0 0 820 295" role="img" aria-label="同一 Attention：中间矩阵在哪里存放？">
+          <title>同一 Attention：中间矩阵在哪里存放？</title>
+          <defs>
+            <marker id="flash-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="350" height="72" rx="9"/>
+          <text x="195.0" y="44" text-anchor="middle">朴素多 Kernel 路径：HBM</text>
+          <text x="195.0" y="66" text-anchor="middle">存 Q、K、V 以及完整的 N × N 矩阵 S、P</text>
+          <path class="line" d="M195 95 L195 127" marker-start="url(#flash-arrow-1)" marker-end="url(#flash-arrow-1)"/>
+          <text x="206.0" y="116.0">反复读写</text>
+          <rect class="box" x="20" y="130" width="350" height="94" rx="9"/>
+          <text x="195.0" y="154" text-anchor="middle">片上工作区</text>
+          <text x="195.0" y="176" text-anchor="middle">算 QKᵀ → 写回 S；算 Softmax → 写回 P</text>
+          <text x="195.0" y="198" text-anchor="middle">再读回 P 与 V → 算出 O</text>
+          <rect class="alt" x="450" y="20" width="350" height="72" rx="9"/>
+          <text x="625.0" y="44" text-anchor="middle">分块融合路径：HBM</text>
+          <text x="625.0" y="66" text-anchor="middle">只存 Q、K、V、O 与逐行统计量</text>
+          <path class="line" d="M625 95 L625 127" marker-start="url(#flash-arrow-1)" marker-end="url(#flash-arrow-1)"/>
+          <text x="636.0" y="116.0">按块搬入 / 累加</text>
+          <rect class="alt" x="450" y="130" width="350" height="94" rx="9"/>
+          <text x="625.0" y="154" text-anchor="middle">片上高速 SRAM / 寄存器</text>
+          <text x="625.0" y="176" text-anchor="middle">小块 S → 小块 P → 立即更新 O</text>
+          <text x="625.0" y="198" text-anchor="middle">不向 HBM 写回完整 N × N 矩阵</text>
+          <text x="25" y="265">HBM 容量大但搬运成本高；SRAM 在片上但容量有限。图示展示数据流，非实测带宽。</text>
+        </svg>
+        <figcaption>内核融合与分块大幅减少了庞大中间矩阵跨存储层的往返搬运，但输入和最终输出本身仍需读写。配套的 CPU 教学循环用于验证算法与数值正确性，不模拟 GPU 片上 SRAM 流量。</figcaption>
+      </figure>
+      <p>原论文 §2–3 重点分析了显存 IO 复杂度，附录 B 给出了完整的前向与反向推导。阅读这类系统论文时，先看懂公式和数据流，再结合硬件看性能表：具体加速倍数高度依赖 GPU 型号、序列长度、数据类型、批大小与对比基线，不能直接照搬到其他环境。</p>
+    </section>
+
+    <section class="article-section" id="online">
+      <h2>02 · 只见过一部分 Key，怎样保持结果精确？</h2>
+      <p>既然不能把整行分数一次性写进显存，就必须把 <code>K</code> 和 <code>V</code> 切成小块逐块读入。难点立刻出现了：Softmax 的分母需要整行所有位置的指数之和，并且为了防止指数溢出，还要先减去整行的最大值。如果只看到了前一半 Key，后面的块突然冒出一个更大的分数，前面已经累加好的结果岂不是作废了？</p>
+      <p><strong>在线 Softmax（Online Softmax）</strong>用一个极其巧妙的“重标定（Rescaling）”技巧化解了这个问题。对每一行 Query，我们只维护三个随时更新的小状态：已见过分数的最大值 <code>m</code>（初值 <code>−∞</code>）、当前基准下的指数和分母 <code>l</code>（初值 0），以及当前基准下的加权值累加分子 <code>a</code>（初值 0 向量）。在遇到第一个合法 Key 之前，<code>l = 0</code>，部分输出尚未定义；一旦读入合法 Key，<code>a / l</code> 就是已见范围内的精确注意力输出，等扫描完所有合法 Key，就自然得到了整行的最终结果：</p>
+      <div class="formula">
+        m′ = max(m, max(s<sub>新块</sub>))；　α = exp(m − m′)<br>
+        p<sub>新块</sub> = exp(s<sub>新块</sub> − m′)<br>
+        l′ = α l + Σ p<sub>新块</sub>；　a′ = α a + Σ p<sub>新块</sub> V<sub>新块</sub><br>
+        最终输出 O = a / l；　对数指数和 LSE = m + ln(l)
+      </div>
+      <p>为什么只需给旧的分母和分子同乘一个缩放因子 <code>α = exp(m − m′)</code>，就能无缝切换到新基准 <code>m′</code>？把指数拆开一看便知：<code>exp(s − m′) = exp(s − m) · exp(m − m′) = α · exp(s − m)</code>，所有旧项都只需要乘上同一个 <code>α</code>！这里必须同时缩放分子 <code>a</code> 和分母 <code>l</code>，漏掉任何一边都会把比值算错。</p>
+      <p>从数值稳定性来看，只要已有合法 Key，最大值不变时 <code>α = 1</code>，最大值变大时 <code>0 &lt; α ≤ 1</code>，因此既不会溢出也不会放大误差。被掩码遮挡的位置（分数为 <code>−∞</code>）在有限基准下指数贡献自然是 0；如果目前累积状态和新块里全都是被遮挡的键，就直接保持初态跳过这一块，避免出现 <code>−∞ − (−∞)</code> 的无效运算。若整行没有任何合法 Key，空分布无法定义概率，实现应直接报错拒绝，而不能悄悄替换成均匀分布。</p>
+      <figure class="flash-figure" tabindex="0">
+        <svg viewBox="0 0 820 220" role="img" aria-label="在线归一化必须统一指数的基准">
+          <title>在线归一化必须统一指数的基准</title>
+          <defs>
+            <marker id="flash-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="235" height="94" rx="9"/>
+          <text x="137.5" y="44" text-anchor="middle">第 1 块 scores = [0, 0]</text>
+          <text x="137.5" y="66" text-anchor="middle">values = [0, 2]</text>
+          <text x="137.5" y="88" text-anchor="middle">m = 0，l = 2，a = 2</text>
+          <path class="line" d="M255 65 L290 65" marker-end="url(#flash-arrow-2)"/>
+          <rect class="alt" x="290" y="20" width="240" height="94" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">第 2 块 scores = [ln 2, ln 2]</text>
+          <text x="410.0" y="66" text-anchor="middle">新基准 m′ = ln 2</text>
+          <text x="410.0" y="88" text-anchor="middle">旧量缩放系数 α = 1/2</text>
+          <path class="line" d="M530 65 L565 65" marker-end="url(#flash-arrow-2)"/>
+          <rect class="box" x="565" y="20" width="235" height="94" rx="9"/>
+          <text x="682.5" y="44" text-anchor="middle">新块指数 = [1, 1]</text>
+          <text x="682.5" y="66" text-anchor="middle">l′ = (1/2) × 2 + 2 = 3</text>
+          <text x="682.5" y="88" text-anchor="middle">a′ = (1/2) × 2 + 10 = 11</text>
+          <text x="25" y="155">最终 O = a′ / l′ = 11/3；整行直接计算权重 = [1, 1, 2, 2] / 6，得到完全相同的结果。</text>
+          <text x="25" y="190">反例：只更新 max 却不缩放旧量 → l = 4、a = 12、O = 3，数值正常但结果错误。</text>
+        </svg>
+        <figcaption><code>l</code> 是平移后的指数之和，<code>a</code> 是同一基准下的加权值之和。不同基准下的累加器必须先换算到同一基准再相加。</figcaption>
+      </figure>
+
+      <figure class="course-figure" id="cf-ip1-causal-tiles">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="分块不改变可见位置，可横向滚动">
+          <img src="assets/course-figures/cf-ip1-causal-tiles.svg" alt="八行八列的因果矩阵按 2 × 2 分块。每个对角块右上角有一个未来 key，仍须遮挡，其余三格可参与计算。" loading="lazy">
+        </div>
+        <figcaption><strong>图：分块不改变每个 Query 的可见位置。</strong>先挑一个对角块，找出其中必须遮挡的右上角未来格，再回到在线 Softmax 公式。灰色格子不参与归一化；教学循环可能先算出整块再应用掩码，因此不能简单把有效面积直接等同于实测 FLOPs。<a class="course-figure-open" href="assets/course-figures/cf-ip1-causal-tiles.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>动手实验：逐块观察 m、l、a 的变化</h3>
+          <p>实时计算单行 <code>scores = [0, 0, ln 2, ln 2]</code>、<code>values = [0, 2, 4, 6]</code> 的在线归一化过程。</p>
+        </div>
+        <div class="controls">
+          <label for="flashBlock">每块 Key 数
+            <select id="flashBlock">
+              <option>1</option>
+              <option selected>2</option>
+              <option>3</option>
+              <option>4</option>
+            </select>
+          </label>
+          <label for="flashMode">计算规则
+            <select id="flashMode">
+              <option value="correct">正确在线归一化</option>
+              <option value="broken">故障：漏缩放旧量</option>
+              <option value="causal">Query 0：仅可见 Key 0</option>
+              <option value="prefixMask">自定义遮挡：先跳过 K0、K1</option>
+              <option value="empty">故障：全部 Key 被遮挡</option>
+            </select>
+          </label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="flashNext" type="button">处理下一块</button>
+          <button class="btn" id="flashReset" type="button">重置</button>
+        </div>
+        <div id="flashKeys" class="flash-keys" aria-label="四个 key 的分块进度"></div>
+        <p class="small">蓝框标出本次处理的块。下方横条按固定刻度展示分母 <code>l</code> 与分子 <code>a</code>：实心部分代表换算到新基准后的旧累积量，斜纹部分代表当前块新加入的贡献。</p>
+        <p>分母 l（0～4）</p>
+        <div class="flash-mass" aria-hidden="true"><i id="flashCarried"></i><i id="flashAdded"></i></div>
+        <p>分子 a（0～12）</p>
+        <div class="flash-mass" aria-hidden="true"><i id="flashOldA"></i><i id="flashNewA"></i></div>
+        <p id="flashScale"></p>
+        <p id="flashReading" aria-live="polite"></p>
+        <details>
+          <summary>核对累积量和完整数值</summary>
+          <pre class="flash-output" id="flashOutput"></pre>
+        </details>
+      </div>
+      <p>建议在按“处理下一块”之前，先心算第二块的缩放系数 <code>α</code>，再对照横条变化。你也可以把每块 Key 数改成 3——此时尾块只剩 1 个元素，但最终结果依然精确等于 <code>11/3</code>。顺手试试故障模式，你会发现某些分块划分下错误甚至会隐藏起来，这也是写单元测试时不能只测单一块大小的原因。</p>
+      <details>
+        <summary>思考 · 为什么故障模式下把块长改成 4，也能得到 11/3？</summary>
+        <p>块长为 2 时，第二块把基准 <code>m</code> 从 0 抬高到 <code>ln 2</code>，旧分母和旧分子本该各自减半（从 2 缩到 1），再加上新块的 2 和 10 才得到 <code>11/3</code>；漏缩放就错成了 <code>12/4 = 3</code>。但当块长改成 4 时，整行只用一块就处理完了，没有“上一块留下的旧量”需要重标定，漏缩放的漏洞也就藏了起来。再切换“先跳过 K0、K1”观察一下：那里是整个首块为空，而上面因果矩阵图中的 2 × 2 对角块则只有右上角一格被遮挡。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="backward">
+      <h2>03 · 反向传播需要概率矩阵 P，但并不需要提前存下它</h2>
+      <p>前向计算省掉了保存 <code>N × N</code> 矩阵 <code>S</code> 和 <code>P</code>，但训练时还要做反向传播——算梯度明明要用到注意力概率矩阵 <code>P</code>，怎么办？</p>
+      <p>普通自动微分会直接把前向生成的完整中间矩阵留在显存里等反向读取。FlashAttention 走了另一条路：前向结束时，除了输入输出 <code>Q、K、V、O</code>，只额外保存一个极小的逐行统计向量 <strong><code>LSE</code>（Log-Sum-Exp，对数指数和，<code>LSEᵢ = mᵢ + ln lᵢ</code>）</strong>，大小只有 <code>O(N)</code>。到了反向传播，内核按块重新算出当前小块的分数 <code>Sᵢⱼ</code>，借助保存好的 <code>LSEᵢ</code> 一步恢复出局部概率 <code>Pᵢⱼ = exp(Sᵢⱼ − LSEᵢ)</code>，马上累加完梯度就把这块临时概率丢弃。</p>
+      <p>这是典型的<strong>以少量额外计算换取大幅显存读写节省</strong>：它重复了部分乘法和指数运算，并非“零开销免费反向”，但在显存带宽受限的 GPU 上，少读一次庞大的 <code>N × N</code> 矩阵省下的时间，往往远大于重算一小块矩阵的耗时。</p>
+      <figure class="flash-figure" tabindex="0">
+        <svg viewBox="0 0 820 295" role="img" aria-label="反向不保存完整P：按块重算局部概率">
+          <title>反向不保存完整 P：按块重算局部概率</title>
+          <defs>
+            <marker id="flash-arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="350" height="94" rx="9"/>
+          <text x="195.0" y="44" text-anchor="middle">前向只保存 Q、K、V、O、LSE</text>
+          <text x="195.0" y="66" text-anchor="middle"><tspan style="fill:#196b59;font-weight:bold">LSEᵢ = mᵢ + ln(lᵢ)</tspan></text>
+          <text x="195.0" y="88" text-anchor="middle">不保存完整 S 与 P</text>
+          <rect class="alt" x="450" y="20" width="350" height="72" rx="9"/>
+          <text x="625.0" y="44" text-anchor="middle">上游传入梯度 dO</text>
+          <text x="625.0" y="66" text-anchor="middle">预计算 Dᵢ = Σₐ dOᵢₐ Oᵢₐ</text>
+          <path class="line" d="M195 114 L195 143" marker-end="url(#flash-arrow-3)"/>
+          <path class="line" d="M625 92 L625 143" marker-end="url(#flash-arrow-3)"/>
+          <rect class="box" x="20" y="145" width="350" height="72" rx="9"/>
+          <text x="195.0" y="169" text-anchor="middle">按块重算 Sᵢⱼ = Qᵢ Kⱼᵀ / √d + mask</text>
+          <text x="195.0" y="191" text-anchor="middle">恢复 Pᵢⱼ = exp(Sᵢⱼ − <tspan style="fill:#196b59;font-weight:bold">LSEᵢ</tspan>)</text>
+          <path class="line" d="M370 181 L448 181" marker-end="url(#flash-arrow-3)"/>
+          <rect class="alt" x="450" y="145" width="350" height="72" rx="9"/>
+          <text x="625.0" y="169" text-anchor="middle">局部 dS = P ⊙ (dO Vᵀ − D)</text>
+          <text x="625.0" y="191" text-anchor="middle">向共享缓冲累加 dQ、dK、dV</text>
+          <text x="25" y="268">局部 P 用完即释放，以少量重算换取显存与 IO 节省；梯度缓冲区本身仍需占用内存。</text>
+        </svg>
+        <figcaption>图中略去了 Dropout、偏置和高阶导数。如果开启了 Dropout，反向重算时必须复用与前向完全相同的随机掩码状态（通常通过保存随机数种子实现）。</figcaption>
+      </figure>
+      <div class="formula">
+        dV += Pᵀ dO；　dP = dO Vᵀ<br>
+        Dᵢ = Σⱼ Pᵢⱼ dPᵢⱼ = Σₐ dOᵢₐ Oᵢₐ<br>
+        dS = P ⊙ (dP − D[:, None])<br>
+        dQ += dS K / √d；　dK += dSᵀ Q / √d
+      </div>
+      <p>这里的 <code>dS</code> 来自 Softmax 的雅可比矩阵：提高一行中某一个分数，会同时拉高整行分母，把其他位置的概率往下压，因此不能直接令 <code>dS = dP</code>，必须减去加权均值 <code>Dᵢ</code>。更妙的是，利用 <code>O = PV</code> 可以化简出 <code>Dᵢ = Σₐ dOᵢₐ Oᵢₐ</code>——也就是说，只需拿到 <code>dO</code> 和前向输出 <code>O</code> 就能先算出每行的 <code>Dᵢ</code>，完全不必提前拼出整行 <code>dP</code>！</p>
+      <p>代码实现时有两个容易踩的坑：第一，每个小块都要用 <code>+=</code> 把贡献<strong>累加</strong>到共享的 <code>dK</code>、<code>dV</code> 和 <code>dQ</code> 缓冲区里，如果误写成覆盖赋值，就会把其他块的梯度冲掉；第二，如果只是在普通 PyTorch 里写了个 Python 分块循环却不自定义 <code>torch.autograd.Function</code>，自动微分引擎依然会把每个块的中间张量全留到反向，白白浪费内存。因此配套实现通过自定义 <code>autograd.Function</code> 显式控制了前向仅保存 <code>Q、K、V、O、LSE</code>，并在反向按上述公式逐块重算。</p>
+    </section>
+
+    <section class="article-section" id="cost">
+      <h2>04 · 分清三个维度：计算量、存储占用与实际耗时</h2>
+      <p>很多初学者容易把“省显存、跑得快”误解成“计算量变成了线性”。我们先算清 <strong>FLOPs（Floating Point Operations，浮点运算次数）</strong>：当单头注意力满足 <code>N = M</code>、<code>d = dᵥ</code> 时，<code>QKᵀ</code> 和 <code>PV</code> 两个矩阵乘法合起来约有 <code>2 N² d</code> 次乘加操作；若把一次乘法和一次加法各记为 1 FLOP，忽略 Softmax 等低阶项，总计算量约 <code>4 N² d</code> FLOPs。因果掩码在理想跳过上三角时可以省去约一半常数，但稠密注意力的算术复杂度<strong>依然是关于序列长度 <code>N</code> 的二次方</strong>。</p>
+      <p>既然算术量没变少，FlashAttention 到底省了什么？下面把五个经常混淆的指标拆开对照：</p>
+      <div class="table-scroll" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th>指标 / 维度</th>
+              <th>能说明什么</th>
+              <th>不能据此直接推断什么</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>完整 <code>S / P</code> 张量元素</td>
+              <td>各含 <code>N²</code> 个元素；FP32（32 位单精度浮点，每元素 4 字节）下各占 <code>4 N²</code> 字节</td>
+              <td>这两张表的大小不等于整个程序的内存峰值</td>
+            </tr>
+            <tr>
+              <td>保存给反向的张量</td>
+              <td>仅保留 <code>Q、K、V、O、LSE</code>，空间随序列长度 <code>N</code> 线性增长</td>
+              <td>张量引用不等于额外拷贝，也不等同于进程常驻物理内存（RSS）或分配器峰值</td>
+            </tr>
+            <tr>
+              <td>分块临时工作区</td>
+              <td>单块分数与概率约 <code>B<sub>r</sub> × B<sub>c</sub></code>，另加输出与梯度临时缓冲</td>
+              <td>统计片上占用时不能只数 <code>S</code> 块而漏掉其他临时缓冲</td>
+            </tr>
+            <tr>
+              <td>GPU HBM 读写量</td>
+              <td>取决于片上 SRAM 容量、分块尺寸与内外循环顺序</td>
+              <td>CPU 上的逻辑元素计数不能代表真实 GPU 的 HBM 硬件搬运量</td>
+            </tr>
+            <tr>
+              <td>端到端运行耗时</td>
+              <td>必须在相同输入、预热与多次重复条件下实测</td>
+              <td>FLOPs 更少或中间表更小，都不自动保证一定更快</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>延伸推导（原论文定理 2）：</strong>设片上 SRAM 最多可容纳 <code>Mₛ</code> 个标量元素，序列长度为 <code>N</code>、单头维度为 <code>d</code>，并满足 <code>d ≤ Mₛ ≤ N d</code>。在论文的 IO 模型下，朴素注意力的 HBM 访问次数为 <code>Θ(N d + N²)</code>，而分块融合后的 FlashAttention 把它压到了 <code>Θ(N² d² / Mₛ)</code>。只要 <code>Mₛ ≫ d²</code>（例如常见 <code>d = 64</code> 或 <code>128</code>，SRAM 足以放下几万个浮点数），分块版本的显存读写量就会比 <code>N²</code> 小一个数量级。需要注意，这里的 <code>Mₛ</code> 单位是“标量个数”而非字节数。</p>
+      <p>再顺手理清几个相近的系统名词：<strong>FlashAttention-2</strong> 在初代基础上进一步优化了序列维度的线程并行与工作划分，减少了非矩阵乘法开销；<strong>FlashAttention-3</strong> 则面向 Hopper 等新一代 GPU 的异步搬运与低精度硬件特性深度调优。而常被一起提起的 <strong>PagedAttention</strong>（分页注意力）解决的是另一个层面的问题——它面向推理服务阶段，把不断增长的 <strong>KV Cache（键值缓存）</strong>像操作系统内存页一样分块管理与共享，消除显存碎片，与在线 Softmax 并非同一层面的算法，实际推理引擎通常会把两者结合使用（相关内容见 <a href="kv-cache.html">H.01 KV Cache</a>、<a href="inference-throughput.html">H.02 推理吞吐</a> 与后续的 <a href="inference-service-architecture.html">I.10 推理服务架构</a>、<a href="inference-performance.html">I.11 推理性能</a>）。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>05 · 动手在本地运行代码：核对误差，也看清 Python 开销</h2>
+      <p>在仓库根目录使用课程的本地 Python 环境即可直接运行对比测试，不需要额外安装 <code>flash-attn</code> CUDA 包：</p>
+      <pre class="flash-code" tabindex="0">.venv/bin/python -m unittest labs.flash_attention.test_attention -v
+.venv/bin/python -m labs.flash_attention.run --out lab-runs/flash-attention</pre>
+      <p>你可以直接翻看实现源码 <a href="labs/flash_attention/attention.py">attention.py</a>、<a href="labs/flash_attention/README.md">中文说明</a> 以及已保存的 <a href="labs/flash_attention/evidence/report.json">CPU 测试记录</a>。测试集覆盖了 12 组场景，包括 <code>float64</code> 与 <code>float32</code> 精度、因果 <code>17 × 17</code> 与非因果 <code>13 × 19</code> 矩阵、块大小 1 / 4 / 32 以及除不尽的尾块；反向核对采用固定种子的非均匀上游梯度，并用有限差分 <code>gradcheck</code> 做独立交叉验证，确保不是“拿同一套公式自己验自己”。</p>
+      <p>在 PyTorch 2.9.1 单线程 CPU 上的实测结果中：全部测试组的前向最大绝对误差为 <code>2.3842 × 10⁻⁷</code>，梯度最大绝对误差为 <code>4.7684 × 10⁻⁷</code>（其中 <code>float64</code> 梯度最大误差仅 <code>8.88 × 10⁻¹⁶</code>），远低于预设容差（<code>float64</code> 为 <code>10⁻¹⁰</code>，<code>float32</code> 为 <code>5 × 10⁻⁶</code>）。同时，测试也逐一验证了均匀注意力均值、未来位置梯度严格为零、超大输入分数下的数值稳定性，以及前向保存张量的形状。</p>
+      <p>有意思的是耗时对照：在 <code>64 × 64</code>、<code>d = dᵥ = 16</code>、块长 16、<code>float32</code> 仅前向的小矩阵测试里（预热 1 次、交替测量 9 次），朴素实现的中位耗时是 <strong>30,125 ns</strong>，而分块实现是 <strong>281,250 ns</strong>——在这个 CPU 小例子里，分块版反而慢了约 9 倍！原因很直白：Python 循环调度和多次小矩阵切片的框架开销远远盖过了数据搬运，而且 CPU 上的纯 Python 循环并没有把小块固定在 GPU 片上高速 SRAM 里执行。这也恰恰印证了上一节的结论：算法正确性和硬件加速是两回事，后者高度依赖底层融合内核与硬件存储层级。</p>
+      <p><strong>延伸建议（在 GPU 上亲自验证）：</strong>如果你手头有支持 CUDA 的 GPU 环境，可以安装固定版本的官方 <code>flash-attn</code> 库做一组严谨的端到端对比——先固定 GPU 型号、驱动、CUDA 与 PyTorch 版本、精度、形状与掩码，与高精度参考核对前向和 <code>dQ / dK / dV</code> 梯度；测耗时前先预热并在计时两端做 <code>torch.cuda.synchronize()</code> 设备同步、保留多次重复分布；测显存时把输入输出张量、<code>max_memory_allocated</code> 与 <code>reserved</code> 分别列出，不要把分配器预留池混当成实际张量占用。</p>
+    </section>
+
+    <section class="article-section" id="exercises">
+      <h2>06 · 手算、辨析与延伸思考</h2>
+      <form class="quiz numeric-exercise" id="flash-q1" data-answer="3">
+        <label for="flash-q1-answer">1 · 在默认示例（<code>scores = [0, 0, ln 2, ln 2]</code>、块长 2）处理完第二块之后，在线 Softmax 的归一化分母 <code>l</code> 是多少？</label>
+        <input id="flash-q1-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p>第一块后 <code>m = 0, l = 2</code>；第二块新基准 <code>m′ = ln 2</code>，缩放系数 <code>α = exp(−ln 2) = 1/2</code>。旧分母缩为 <code>2 × 1/2 = 1</code>，加上新块的 <code>1 + 1 = 2</code>，得到 <code>l = 3</code>。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="flash-q2" data-answer="65536">
+        <label for="flash-q2-answer">2 · 当序列长度 <code>N = 128</code> 时，单张完整的 FP32 注意力分数矩阵 <code>S</code>（形状 <code>128 × 128</code>）占用多少字节？</label>
+        <input id="flash-q2-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p><code>128 × 128 × 4 = 65,536</code> 字节（64 KiB）。注意这只是单张中间矩阵的逻辑大小，不等于整段程序的峰值内存。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="flash-q3" data-answer="b" data-explanation="分块会改变浮点加法次序，因此不要求逐位一致；稠密注意力的二次算术量仍在，减少的是显存读写与保存空间。">
+        <h3>3 · FlashAttention 所说的“Exact（精确）”准确含义是什么？</h3>
+        <label><input type="radio" name="flash-q3" value="a">跨硬件和内核实现结果逐比特完全一致</label>
+        <label><input type="radio" name="flash-q3" value="b">在相同条件下计算同一个稠密注意力数学函数，而非稀疏或低秩近似</label>
+        <label><input type="radio" name="flash-q3" value="c">把注意力的总浮点运算次数从二次降为了线性</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <form class="quiz choice-exercise" id="flash-q4" data-answer="c" data-explanation="反向重算出的局部概率必须与前向完全一致，否则梯度对应的是另一套前向函数；带 Dropout 时必须复用同一随机掩码。">
+        <h3>4 · 反向按块重算注意力概率 <code>P</code> 时，必须严格满足哪项约束？</h3>
+        <label><input type="radio" name="flash-q4" value="a">反向阶段可以任意更换掩码形状</label>
+        <label><input type="radio" name="flash-q4" value="b">如果前向用了 Dropout，反向再重新随机抽一套掩码即可</label>
+        <label><input type="radio" name="flash-q4" value="c">必须复用与前向完全一致的数学条件，包括掩码、缩放系数与随机性状态</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <details>
+        <summary>延伸练习：五个动手改代码的小挑战</summary>
+        <p>① 把默认 <code>values</code> 改成 <code>[1, 3, 5, 7]</code>，先手算推导出最终输出 <code>14/3</code>，再验证给所有分数同加常数 1000 时输出保持不变。② 故意把缩放系数写错成除以序列长度 <code>N</code>，构造一个 <code>d ≠ N</code> 的输入，看前向和梯度检查如何立刻报警。③ 在反向循环里把 <code>dK</code> 的累加 <code>+=</code> 改成直接覆盖 <code>=</code>，设计至少两个 Query 块的样例把错误暴露出来。④ 删掉因果掩码，验证 Query 0 确实依赖了未来位置的 Value，并思考为什么“只检查 Loss 是有限值”根本抓不到这类信息泄漏。⑤ 把块大小从 1 调到大于序列长度，验证输出几乎不变，但工作区占用和耗时表现完全不同。</p>
+      </details>
+
+      <h3>小结</h3>
+      <p>读完这一节，试着用自己的话串起三件事：第一，为什么在线 Softmax 在遇到更大分数时必须用 <code>α = exp(m − m′)</code> 同时重标定旧分母和旧分子；第二，为什么反向仅凭 <code>LSE</code> 和 <code>Dᵢ = Σₐ dOᵢₐ Oᵢₐ</code> 就能不存完整 <code>P</code> 而精确还原梯度；第三，分清数学精度、显存读写 IO 与真实硬件耗时三个维度，把算法验证和 GPU 内核实测放回各自的位置。看完单卡存储层级上的算子优化后，下一章 <a href="distributed-data-parallel.html">I.07 分布式数据并行（DDP）</a> 将把训练扩展到多进程，拆解多卡同步梯度时的目标等价与通信细节。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>原论文与延伸参考</h2>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/2205.14135v2">FlashAttention 论文正文（Dao et al., 2022）</a>：重点对照 §3 在线分块算法、定理 2 的 IO 复杂度分析与附录 B 的前向/反向推导。</li>
+        <li><a href="https://github.com/Dao-AILab/flash-attention/tree/v2.8.3">官方代码仓库（v2.8.3 标签）</a>：查看 README 中的接口规范、硬件要求与数值容差测试（仓库同时包含 FlashAttention-2/3 的工程演进）。</li>
+        <li><a href="https://arxiv.org/abs/2309.06180">PagedAttention 原论文（vLLM, Kwon et al., 2023）</a>：对比推理阶段 KV Cache 分页管理与注意力内核融合各自的系统职责。</li>
+        <li>延伸工具与前置章节：<a href="https://docs.pytorch.org/docs/2.9/notes/numerical_accuracy.html">PyTorch 2.9 数值精度说明</a> · <a href="single-device-training.html">I.06 单设备测量</a> · <a href="kv-cache.html">H.01 KV Cache</a>。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · I.P1 FlashAttention 论文导读与实验</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/flash-attention-paper.js"></script>
+</body>
+</html>

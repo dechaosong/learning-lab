@@ -1,6 +1,216 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用真实CPU profiler和重复计时检验训练状态、激活重计算及测量边界；GPU项目明确单列。"><title>I.06 一次训练用了什么：把内存账本放到真实时间线上。 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/transformer-paper.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="I.06"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.06 · Transformer 纵向实操</span></div><header class="lesson-hero"><p class="eyebrow">I.06 · 机制、证据与可执行代码</p><h1>一次训练用了什么：<br>把内存账本放到真实时间线上。</h1><p class="lede">用真实CPU profiler和重复计时检验训练状态、激活重计算及测量边界；GPU项目明确单列。</p></header><section class="article-section" id="start"><h2>01 · 从资源公式，走到测量对象</h2><p>概念先修：E.14训练内存、B.05优化器、M.14数值精度；代码先修：<a href="environment-setup.html">0.03环境</a>与<a href="pytorch-decoder-lab.html">E.15训练脚本</a>。E.14负责账本与更新顺序，本章负责真实事件、张量生命周期及估算偏差，不重新训练另一套语言模型。</p><div class="transformer-contract"><strong>实验契约：</strong>复用E.15 Decoder，69,248参数、两层64宽、B=4、输入T=10、float32、CPU一线程、无dropout。先预热一次建立AdamW状态，再记录一步。另做9对不带profiler的重复计时；不启GPU，不把CPU结果推成GPU收益。</div><p>“用了多少内存”必须先说对象：参数元素字节、实际tensor backing storage、框架allocator持有的块、进程RSS或整张设备占用，是不同统计。张量视图可以共享一块storage；同一权重的两个名字也可能指向同一对象，不能重复求和。</p><figure class="transformer-figure"><svg viewBox="0 0 820 290" role="img" aria-label="CPU和GPU存储层次：只标结构，不臆造硬件带宽"><title>CPU和GPU存储层次：只标结构，不臆造硬件带宽</title><defs><marker id="systems-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="218" height="72" rx="9"/><text x="129.0" y="44" text-anchor="middle">CPU寄存器 / cache</text><text x="129.0" y="66" text-anchor="middle">CPU计算反复使用局部数据</text><path class="line" d="M241 56 L297 56" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/><text x="269.0" y="45" text-anchor="middle">读写</text><rect class="alt" x="300" y="20" width="218" height="72" rx="9"/><text x="409.0" y="44" text-anchor="middle">主存 RAM</text><text x="409.0" y="66" text-anchor="middle">数据 / CPU张量 / 运行时</text><path class="line" d="M521 56 L577 56" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/><text x="549.0" y="45" text-anchor="middle">传输</text><rect class="box" x="580" y="20" width="220" height="72" rx="9"/><text x="690.0" y="44" text-anchor="middle">GPU设备内存</text><text x="690.0" y="66" text-anchor="middle">HBM / GDDR取决于设备</text><path class="line" d="M690 95 L690 127" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/><rect class="box" x="580" y="130" width="220" height="94" rx="9"/><text x="690.0" y="154" text-anchor="middle">GPU片上存储</text><text x="690.0" y="176" text-anchor="middle">cache / shared memory</text><text x="690.0" y="198" text-anchor="middle">寄存器</text><rect class="alt" x="20" y="130" width="498" height="72" rx="9"/><text x="269.0" y="154" text-anchor="middle">箭头是数据搬运关系，不是延迟比例</text><text x="269.0" y="176" text-anchor="middle">容量 C、带宽 BW、延迟 L 需查设备规格或实测</text><text x="25" y="265">本章实测只有CPU：没有把RAM读数命名成HBM显存，也没有测PCIe/NVLink带宽。</text></svg><figcaption>传统离散GPU图是结构说明；统一内存设备的CPU/GPU可能共享物理内存，但访问、同步和API统计口径仍需单独确认。不能把所有GPU都写成HBM。</figcaption></figure><p>算力瓶颈、内存带宽瓶颈和数据等待是待验证的解释。某个算子耗时最多，只说明它在这次记录中是热点；判断受算力还是带宽限制，还需要算术强度、设备上限、传输与重复测量。一次小CPU profile不能证明GPU已经达到某个硬件瓶颈。</p></section><section class="article-section" id="step"><h2>02 · 先读时间线，再看一张排序表</h2><figure class="transformer-figure"><svg viewBox="0 0 820 295" role="img" aria-label="一次更新中的张量生命周期与重计算代价"><title>一次更新中的张量生命周期与重计算代价</title><defs><marker id="systems-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="180" height="72" rx="9"/><text x="110.0" y="44" text-anchor="middle">zero_grad</text><text x="110.0" y="66" text-anchor="middle">可释放梯度</text><path class="line" d="M200 55 L225 55" marker-end="url(#systems-arrow-2)"/><rect class="box" x="225" y="20" width="180" height="72" rx="9"/><text x="315.0" y="44" text-anchor="middle">forward</text><text x="315.0" y="66" text-anchor="middle">保存部分激活</text><path class="line" d="M405 55 L430 55" marker-end="url(#systems-arrow-2)"/><rect class="alt" x="430" y="20" width="180" height="94" rx="9"/><text x="520.0" y="44" text-anchor="middle">backward</text><text x="520.0" y="66" text-anchor="middle">激活被消费</text><text x="520.0" y="88" text-anchor="middle">梯度逐步形成</text><path class="line" d="M610 55 L635 55" marker-end="url(#systems-arrow-2)"/><rect class="box" x="635" y="20" width="165" height="72" rx="9"/><text x="717.5" y="44" text-anchor="middle">optimizer</text><text x="717.5" y="66" text-anchor="middle">读写参数与m/v</text><rect class="alt" x="20" y="155" width="780" height="72" rx="9"/><text x="410.0" y="179" text-anchor="middle">重计算：forward少保存部分中间值 → backward额外执行对应forward片段</text><text x="410.0" y="201" text-anchor="middle">是否降低整体峰值取决于峰值发生位置；参数/梯度/优化器状态不会因此消失</text><text x="25" y="270">本图是逻辑阶段图，无时间比例；真实事件与memory timeline由独立报告提供。</text></svg><figcaption>同一批B=4、T=10、同一69,248参数Decoder比较。实际该小负载两路CPU追踪峰值相同，不能把“重计算会省激活”推成“总峰值一定下降”。</figcaption></figure><p><code>profile_step.py</code>为forward、backward、optimizer标记事件，同时保存Chrome trace与CPU内存timeline。算子的<strong>total time</strong>可能包含子调用，<strong>self time</strong>排除子调用；把所有嵌套total time相加会重复记账。Profiler本身也有采集开销，不能把它测到的一步时间直接当生产吞吐。</p><p>本次原始记录中，基线的<code>aten::bmm</code>调用12次，重计算16次；这是额外计算的证据。真实追踪CPU峰值两路都是1,239,508 bytes。重计算后梯度和下一步参数与基线最大差0，这支持指定无随机性小负载的数值一致性，不表示任何重计算设置都无风险。</p><p>如果改成带Dropout或有状态模块，重放必须处理随机状态与副作用；不要在重算函数里追加日志、修改计数器或改变采样结果。保存训练checkpoint是落盘恢复；激活checkpoint是反向期间重算，两者名称相近、目的不同。</p>
-<figure class="course-figure" id="cf-i06-profiler-nesting"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="先看调用树，再看耗时总和，可横向滚动"><img src="assets/course-figures/cf-i06-profiler-nesting.svg" alt="串行调用树中，forward 历时 10 单位，两个子调用各占 3 和 4；扣除子调用后，父调用自身占 3。" loading="lazy"></div><figcaption><strong>图：先看调用树，再看耗时总和。</strong>对齐纵向虚线，找出子调用落在父调用的哪一段。这里用简化时间单位演示统计关系；真实异步CPU/GPU事件要分别按其时钟与嵌套语义解释。 <a class="course-figure-open" href="assets/course-figures/cf-i06-profiler-nesting.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-</section><section class="article-section" id="memory"><h2>03 · 四种内存读数不能混成一列</h2><div class="table-scroll"><table><thead><tr><th>口径</th><th>本实验怎样获取</th><th>没有包含什么</th></tr></thead><tbody><tr><td>静态元素载荷</td><td>参数数量×dtype字节；显式列m/v和step</td><td>激活、临时工作区、allocator和运行时</td></tr><tr><td>实际唯一CPU storage</td><td>按storage身份去重后读nbytes</td><td>未枚举的激活、Python对象、profiler开销</td></tr><tr><td>Profiler追踪峰值</td><td>CPU memory timeline中同时存活的追踪字节</td><td>不是整进程/设备峰值，也不是CUDA reserved</td></tr><tr><td>进程生命周期峰值RSS</td><td>操作系统高水位；平台单位转换</td><td>不是本step增量；包含导入与此前运行</td></tr><tr><td>CUDA allocated / reserved / peak</td><td>本次未测，报告为null</td><td>不能拿CPU值代填</td></tr></tbody></table></div><div class="formula">float32参数载荷 P×4 = 69,248×4 = 276,992 bytes<br>梯度同样为276,992 bytes<br>AdamW两份矩 + 25个float32 step标量<br>= 2×276,992 + 25×4 = 554,084 bytes</div><p>AdamW状态通常延迟到首次更新才建立；首次forward之前测到0字节状态不意味着后续不需要它。<code>zero_grad(set_to_none=True)</code>后梯度引用可被释放，但allocator仍可能保留空闲块。CUDA的allocated统计活跃tensor占用，reserved统计缓存分配器管理量，二者都不是单凭参数公式算出的理论显存。</p><div class="lab"><div class="lab-head"><h3>沿生命周期读账本</h3><p>实际读数来自保存的CPU报告；dtype选项中的2字节分支只是明确假设的静态反事实。</p></div><div class="controls"><label for="profileMode">实测路径<select id="profileMode"><option value="baseline">普通前向</option><option value="checkpoint">激活重计算</option></select></label><label for="parameterDtype">估算中的参数元素字节<select id="parameterDtype"><option value="4">4：对应实测float32</option><option value="2">2：仅静态假设</option></select></label></div><div class="toolbar"><button class="btn primary" id="memoryNext" type="button">下个生命周期节点</button><button class="btn" id="memoryReset" type="button">重置</button></div><div class="transformer-output" id="memoryResult" aria-live="polite"></div>
-<details><summary>从清梯度到反向结束，多出来的内存属于谁？</summary><p>预热后参数和优化器状态共 831,076 B，加上 69,248 × 4 = 276,992 B 梯度，得到 1,108,068 B。改为每个参数 2 B 时只减去 138,496 B，梯度和优化器状态仍按原配方计算。</p></details></div><p>把参数改成2字节，并不自动让梯度、AdamW状态或master weights也减半。本页反事实明确只改参数字节，其余保持4字节且未计master weights；真实混合精度必须查实际张量dtype与实现，不采用一个万能“每参数字节数”。</p></section><section class="article-section" id="measurement"><h2>04 · 将优化假设变成可复算的对照</h2><p>本章先提出假设：“少保存激活，可能降低峰值，但会增加反向计算。”用相同模型、数据、初值与预热状态比较，再用独立多次计时检验代价。9对计时交替先运行基线/重计算，模型重建和状态复制放在计时区间外；保存每次记录，允许重计算更慢或不省整体峰值。</p><p>本次CPU不带profiler计时中位数：基线0.6965 ms，重计算1.217875 ms；各有9次观察。这个小负载中重计算增加了时间而没有降低被测整体峰值。它不是跨设备结论，也不是吞吐承诺；测量区间是forward+backward+AdamW，没有数据加载或GPU同步。</p><p>GPU选做应先确认设备与精度支持，再用CUDA事件或前后同步确定计时边界，并分别采集当前/峰值allocated与reserved。重复次数、预热、输入输出shape、是否包含主机传输和数据加载都必须写清。显存峰值要在正确窗口重置；不要把上一个任务的高水位当本次结果。</p><div class="warning">负例：只看模型文件大小就宣称训练能装下；把reserved减去allocated当作“内存泄漏”；只测冷启动一次就宣布加速；在混合精度中先裁剪缩放后的梯度。诊断时分别核对对象、时间窗口、随机性和更新顺序；AMP通常应先unscale再裁剪。</div></section><section class="article-section" id="practice"><h2>05 · 运行、检查与提交</h2><pre class="transformer-code">.venv/bin/python labs/training_systems/profile_step.py --output lab-runs/training-systems/profile
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用真实的 PyTorch CPU 性能分析器（Profiler）与重复计时，把训练状态内存、激活重计算和调用树耗时放到真实时间线上核对。">
+  <title>I.06 一次训练用了什么：把内存统计放到真实时间线上 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/transformer-paper.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.06">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">学习实验室</a>
+      <span>I.06 · 训练与推理系统</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">I.06 · 单设备训练的内存、计算与性能剖析</p>
+      <h1>一次训练用了什么：<br>把内存统计放到真实时间线上。</h1>
+      <p class="lede">前面算过参数的理论字节数，但真正跑起一个训练步（step）时，内存会在哪些时刻暴涨？开启激活重计算一定能压低峰值吗？性能分析器（Profiler）里的耗时表又该如何读才不会把子调用算重？本章用真实的单步采样记录带你看清训练的物理全貌。</p>
+    </header>
+
+    <section class="article-section" id="start">
+      <h2>01 · 从理论公式走向真实测量对象</h2>
+      <p>前面五章（<a href="llm-architecture-overview.html">I.01</a>–<a href="multimodal-architecture.html">I.05</a>）一直在模型结构层推导张量形状与理论参数字节数；从本章开始，我们进入<strong>训练系统层</strong>，把镜头拉进真实的单步执行过程，观察张量的生命周期、调用树耗时以及理论估算与实测读数之间的偏差。学习本章前，建议先熟悉 <a href="training-memory-engineering.html">E.14 训练显存工程</a>、<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a> 和 <a href="numerical-stability.html">M.14 数值稳定与精度</a>；本地运行代码需先准备好 <a href="environment-setup.html">0.03 开发环境</a> 与 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 脚本</a>。</p>
+      <div class="transformer-contract"><strong>本章实测设定：</strong>复用 E.15 的教学 Decoder（69,248 个参数、2 层、隐藏宽度 64），批大小 <code>B = 4</code>、输入长度 <code>T = 10</code>、float32 精度、单线程 CPU、关闭 Dropout。先执行一次预热步初始化 AdamW 优化器状态，再采集一个完整训练步的性能剖析轨迹，并额外执行 9 组不带 Profiler 开销的交替计时。</div>
+      <p>谈“训练占了多少内存”之前，必须先说清楚你在统计哪一层对象：<strong>参数理论字节数</strong>、PyTorch 底层<strong>实际唯一存储块（tensor storage）</strong>、框架缓存分配器（allocator）持有的内存池、操作系统看到的<strong>进程常驻内存（RSS，Resident Set Size）</strong>，以及 GPU 的显存占用，这五者往往相差甚远。例如，张量切片（view）与共享权重（tied embedding）只是指向同一块底层 storage，统计时必须按存储对象去重，否则会反复累加。</p>
+
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 290" role="img" aria-label="CPU 和 GPU 存储层次结构图">
+          <title>CPU 和 GPU 存储层次结构</title>
+          <defs><marker id="systems-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs>
+          <rect class="box" x="20" y="20" width="218" height="72" rx="9"/>
+          <text x="129.0" y="44" text-anchor="middle">CPU 寄存器 / Cache</text>
+          <text x="129.0" y="66" text-anchor="middle">核心近旁，复用高频局部数据</text>
+          <path class="line" d="M241 56 L297 56" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/>
+          <text x="269.0" y="45" text-anchor="middle">读写</text>
+          <rect class="alt" x="300" y="20" width="218" height="72" rx="9"/>
+          <text x="409.0" y="44" text-anchor="middle">主机内存（RAM）</text>
+          <text x="409.0" y="66" text-anchor="middle">数据加载 / CPU 张量 / 运行时</text>
+          <path class="line" d="M521 56 L577 56" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/>
+          <text x="549.0" y="45" text-anchor="middle">PCIe 传输</text>
+          <rect class="box" x="580" y="20" width="220" height="72" rx="9"/>
+          <text x="690.0" y="44" text-anchor="middle">GPU 全局显存</text>
+          <text x="690.0" y="66" text-anchor="middle">HBM 或 GDDR（视硬件而定）</text>
+          <path class="line" d="M690 95 L690 127" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/>
+          <rect class="box" x="580" y="130" width="220" height="94" rx="9"/>
+          <text x="690.0" y="154" text-anchor="middle">GPU 片上高速存储</text>
+          <text x="690.0" y="176" text-anchor="middle">SRAM / Shared Memory</text>
+          <text x="690.0" y="198" text-anchor="middle">与寄存器</text>
+          <rect class="alt" x="20" y="130" width="498" height="72" rx="9"/>
+          <text x="269.0" y="154" text-anchor="middle">越靠近计算单元：带宽越高、延迟越低，但容量越小</text>
+          <text x="269.0" y="176" text-anchor="middle">具体容量 C、带宽 BW 与延迟 L 取决于真实硬件规格</text>
+          <text x="25" y="265">注：本章实测在 CPU 上运行；GPU 显存与片上存储结构将在 I.P1 FlashAttention 中进一步展开。</text>
+        </svg>
+        <figcaption>离散 GPU 的典型存储层级示意（Apple Silicon 等统一内存架构虽共享物理内存，但访问延迟与 API 统计方式仍需单独区分）。</figcaption>
+      </figure>
+
+      <p>理解存储层级后，就能用<strong>屋顶线模型（Roofline Model）</strong>来思考性能瓶颈：一个算子每从主存/显存（RAM 或 HBM，高带宽显存）搬运 1 字节数据所执行的浮点运算次数，称为<strong>算术强度（Arithmetic Intensity，单位 FLOPs / byte）</strong>。把芯片的峰值算力除以显存带宽，就得到硬件的平衡临界点——算术强度高于临界点的大矩阵乘法通常受限于算力（<strong>compute-bound，计算受限</strong>），而算术强度很低的逐元素操作、归一化或标准注意力读写则往往受限于显存带宽（<strong>memory-bound，访存受限</strong>）。在性能分析器里看到某个算子耗时排第一，只说明它是当前热点；要判断它究竟卡在算力、访存还是数据等待，还需要结合算术强度、硬件上限与对照实验来证实。</p>
+    </section>
+
+    <section class="article-section" id="step">
+      <h2>02 · 先看时间线上的调用树，再看耗时排行</h2>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 295" role="img" aria-label="一次更新中的张量生命周期与重计算代价">
+          <title>一次更新中的张量生命周期与重计算代价</title>
+          <defs><marker id="systems-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs>
+          <rect class="box" x="20" y="20" width="180" height="72" rx="9"/>
+          <text x="110.0" y="44" text-anchor="middle">zero_grad</text>
+          <text x="110.0" y="66" text-anchor="middle">释放上一步梯度</text>
+          <path class="line" d="M200 55 L225 55" marker-end="url(#systems-arrow-2)"/>
+          <rect class="box" x="225" y="20" width="180" height="72" rx="9"/>
+          <text x="315.0" y="44" text-anchor="middle">forward</text>
+          <text x="315.0" y="66" text-anchor="middle">暂存反向所需激活</text>
+          <path class="line" d="M405 55 L430 55" marker-end="url(#systems-arrow-2)"/>
+          <rect class="alt" x="430" y="20" width="180" height="94" rx="9"/>
+          <text x="520.0" y="44" text-anchor="middle">backward</text>
+          <text x="520.0" y="66" text-anchor="middle">消费激活并释放</text>
+          <text x="520.0" y="88" text-anchor="middle">逐步累积参数梯度</text>
+          <path class="line" d="M610 55 L635 55" marker-end="url(#systems-arrow-2)"/>
+          <rect class="box" x="635" y="20" width="165" height="72" rx="9"/>
+          <text x="717.5" y="44" text-anchor="middle">optimizer.step</text>
+          <text x="717.5" y="66" text-anchor="middle">更新参数与 m / v</text>
+          <rect class="alt" x="20" y="155" width="780" height="72" rx="9"/>
+          <text x="410.0" y="179" text-anchor="middle">激活重计算（Checkpointing）：前向少存中间激活 → 反向临时重跑对应前向片段</text>
+          <text x="410.0" y="201" text-anchor="middle">总峰值是否下降取决于峰值出现在哪一阶段；参数、梯度与优化器状态不会因此减少</text>
+          <text x="25" y="270">图示为单步逻辑阶段流转，不按真实时间比例绘制。</text>
+        </svg>
+        <figcaption>在同一批 <code>B = 4, T = 10</code>、69,248 参数的小模型对比中，由于持久状态占比远大于激活，开启重计算并未压低实测总峰值——“省激活”并不自动等于“总峰值一定下降”。</figcaption>
+      </figure>
+
+      <p>运行 <code>profile_step.py</code> 可以为前向（forward）、反向（backward）与优化器更新（optimizer）打上阶段标签，并导出 Chrome Trace 时间线与内存轨迹。阅读性能分析表时，最容易踩的坑是混淆 <strong>total time</strong> 与 <strong>self time</strong>：<code>total time</code> 包含该函数内部触发的所有子算子耗时，而 <code>self time</code> 只统计函数自身扣除子调用后的净耗时。如果你把表里每一行的 <code>total time</code> 直接相加，就会把嵌套调用重复计算好几遍。此外，Profiler 采集本身会带来显著插桩开销，因此测真实吞吐时必须关掉 Profiler 单独计时。</p>
+      <p>再看<strong>激活重计算（Activation Checkpointing，常称梯度检查点）</strong>的实际代价：在本次实测轨迹中，普通训练一步调用了 12 次批量矩阵乘法 <code>aten::bmm</code>，开启激活重计算后增加到了 16 次——多出的 4 次正是反向传播时重跑前向片段的铁证。因为这个小模型关闭了 Dropout，两路算出的梯度和更新后参数最大差值为 0，严格等价；而在真实大模型里如果包含 Dropout 或带状态的层（如 BatchNorm），重计算框架必须小心保存并恢复随机数生成器状态，并避免在重算块内夹带修改全局计数器的副作用。还要注意区分两个名字相近但用途完全不同的概念：<strong>保存训练 Checkpoint</strong> 是把权重和优化器状态落盘以便断点续训，而<strong>激活 Checkpointing</strong> 是在单步反向传播里用计算换显存。</p>
+
+      <figure class="course-figure" id="cf-i06-profiler-nesting">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="先看调用树，再看耗时总和，可横向滚动">
+          <img src="assets/course-figures/cf-i06-profiler-nesting.svg" alt="串行调用树中，forward 历时 10 单位，两个子调用各占 3 和 4；扣除子调用后，父调用自身占 3。" loading="lazy">
+        </div>
+        <figcaption><strong>图：先看调用树嵌套，再解读耗时统计。</strong>顺着纵向虚线观察子调用 A（3 单位）和 B（4 单位）落在父调用 forward（10 单位）的哪一段，可知父调用自身净耗时为 <code>10 − 3 − 4 = 3</code>；直接把 <code>10 + 3 + 4 = 17</code> 相加会重复记账。 <a class="course-figure-open" href="assets/course-figures/cf-i06-profiler-nesting.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+    </section>
+
+    <section class="article-section" id="memory">
+      <h2>03 · 五种内存统计方式，切忌混为一谈</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>统计方式</th><th>获取方法</th><th>未包含的部分 / 注意事项</th></tr></thead>
+          <tbody>
+            <tr><td>静态理论字节</td><td>参数个数 × dtype 字节；另列优化器 <code>m, v</code> 与 <code>step</code> 标量</td><td>未包含激活、临时计算工作区、内存分配器与运行时对象</td></tr>
+            <tr><td>实际唯一 CPU Storage</td><td>遍历张量并按底层存储对象去重后读取 <code>nbytes</code></td><td>不包含未登记的临时激活、Python 对象头与 Profiler 开销</td></tr>
+            <tr><td>Profiler 追踪峰值</td><td>从内存时间线读取同时存活的被追踪张量字节最大值</td><td>不等同于整个操作系统进程峰值，也不是 CUDA <code>reserved</code></td></tr>
+            <tr><td>进程高水位 RSS</td><td>向操作系统查询整个进程生命周期内的最大常驻内存</td><td>混入了库导入与历史任务的高水位，不能当作单步净增量</td></tr>
+            <tr><td>CUDA allocated / reserved</td><td>仅在真实 GPU 运行时通过 <code>torch.cuda</code> API 采集</td><td>本实验在 CPU 上运行，报告记为 <code>null</code>，绝不用 CPU 读数代填</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="formula">float32 参数：P × 4 = 69,248 × 4 = 276,992 bytes<br>float32 梯度：276,992 bytes<br>AdamW 状态（一、二阶矩 + 25 个 float32 步数标量）= 2 × 276,992 + 25 × 4 = 554,084 bytes</div>
+      <p>留意两个实战细节：第一，PyTorch 的 AdamW 优化器状态通常是<strong>惰性初始化</strong>的——在第一次调用 <code>optimizer.step()</code> 之前，优化器状态占用为 0 字节，所以千万不要在首步前向之前量了一下显存就误以为训练不会爆显存。第二，执行 <code>zero_grad(set_to_none=True)</code> 后，活跃张量的梯度引用会被释放，但底层内存分配器为了避免频繁向操作系统申请/归还内存，往往会把这块空间保留在空闲池里复用。在 GPU 上，这直接表现为 <code>memory_allocated</code>（活跃张量实际占用）下降，而 <code>memory_reserved</code>（分配器向显存预留的总池子）保持高位——两者之差是缓存池余量，并不是内存泄漏。</p>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>沿单步生命周期追踪内存变化</h3>
+          <p>逐步推进训练阶段，观察实测 CPU 存储占用与静态理论估算的变化（切换到 2 字节参数属于静态对比假设，用于体会混合精度中仅压缩参数权重的效果）。</p>
+        </div>
+        <div class="controls">
+          <label for="profileMode">实测前向策略
+            <select id="profileMode">
+              <option value="baseline">普通前向（保存激活）</option>
+              <option value="checkpoint">激活重计算（Checkpointing）</option>
+            </select>
+          </label>
+          <label for="parameterDtype">估算中的参数元素字节
+            <select id="parameterDtype">
+              <option value="4">4 bytes：对应实测 float32</option>
+              <option value="2">2 bytes：仅静态对比假设</option>
+            </select>
+          </label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="memoryNext" type="button">下个生命周期节点</button>
+          <button class="btn" id="memoryReset" type="button">重置</button>
+        </div>
+        <div class="transformer-output" id="memoryResult" aria-live="polite"></div>
+        <details>
+          <summary>思考题：从清梯度到反向传播结束，多出来的内存属于谁？</summary>
+          <p>预热并清空梯度后，常驻内存包含参数和优化器状态，共 <code>276,992 + 554,084 = 831,076 B</code>；反向传播结束后，新增了 <code>69,248 × 4 = 276,992 B</code> 的参数梯度，合计达到 <code>1,108,068 B</code>。如果把参数估算改为 2 字节（BF16/FP16），这里仅减少参数的 <code>138,496 B</code>，梯度与 FP32 优化器状态仍按原精度保留。</p>
+        </details>
+      </div>
+      <p>这一点在工程上非常关键：把模型权重降成 2 字节的 BF16/FP16，<strong>并不会自动把梯度、AdamW 状态或 FP32 主权重（master weights）一起减半</strong>。评估真实混合精度训练时，必须逐项查清每个张量的实际 dtype，而不能套用一个粗略的“每参数固定字节数”。</p>
+    </section>
+
+    <section class="article-section" id="measurement">
+      <h2>04 · 用严谨对照实验检验优化假设</h2>
+      <p>做系统优化时，先写下明确且可被证伪的假设——例如：“开启激活重计算能降低内存峰值，代价是反向耗时增加。”然后严格控制模型初值、批数据与预热状态，在关闭 Profiler 的前提下交替运行多轮基线与重计算，把模型重建和状态拷贝彻底排除在计时窗口之外。</p>
+      <p>在本章的 9 组交替 CPU 计时中，普通训练的单步中位数耗时为 <strong>0.6965 ms</strong>，开启激活重计算后变为 <strong>1.217875 ms</strong>（慢了约 75%），同时两者追踪到的整体内存峰值完全一样（1,239,508 bytes）。这个“反直觉”的结果很有教学价值：当模型很小、批大小和序列长度都很短时，激活显存原本就不占大头，强行开启重计算反而白白付出了重算时间，却没换来峰值下降；只有当序列很长、批很大、激活显存成为绝对主导时，激活重计算的收益才会真正显现。</p>
+      <p>如果把这套测量方法迁移到真实 GPU 环境，还需要额外守住三条工程纪律：① GPU 核函数提交是异步的，计时前后必须调用 <code>torch.cuda.synchronize()</code> 或使用 CUDA Event（GPU 事件计时器）框定准确边界；② 在进入被测窗口前调用 <code>torch.cuda.reset_peak_memory_stats()</code>，避免把上一轮或热身阶段的高水位混进本次读数；③ 清晰注明是否包含数据加载与主机到显存的拷贝耗时。</p>
+      <div class="warning"><strong>四个经典排错陷阱：</strong>① 仅看硬盘上的权重文件大小就断定单卡能装下训练；② 把 <code>reserved − allocated</code> 误判成显存泄漏；③ 只测一次包含冷启动编译开销的步长就宣布加速或变慢；④ 使用自动混合精度（AMP，Automatic Mixed Precision）并开启梯度缩放（GradScaler）时，忘记先做 <code>unscale</code> 就直接裁剪梯度。</div>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>05 · 本地运行代码与自测练习</h2>
+      <p>你可以在本地复现本章的 Profiler 采样、9 组无插桩交替计时以及单元测试（详细说明见 <a href="labs/training_systems/README.md">实操指南</a>）：</p>
+      <pre class="transformer-code">.venv/bin/python labs/training_systems/profile_step.py --output lab-runs/training-systems/profile
 .venv/bin/python labs/training_systems/benchmark_step.py --repeats 9 --output lab-runs/training-systems/benchmark.json
-.venv/bin/python -m unittest discover -s labs/training_systems -p 'test_*.py' -v</pre><p>详见<a href="labs/training_systems/README.md">实操指南</a>。提交配置、实际dtype、唯一storage账本、原始trace、重复计时记录，以及一条可能被反驳的优化假设。独立测试核对共享view不重复计数、AdamW标量状态、重计算梯度一致性。未测GPU项目单列，不以设备图或估算替代。</p><form class="quiz numeric-exercise" id="systems-state" data-answer="1608"><label for="systems-state-answer">100个float32参数，梯度也是float32；AdamW含两份同形矩及2个float32 step标量：这三组tensor总字节是多少？</label><input id="systems-state-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>权重400+梯度400+两份矩800+标量8=1608 bytes；仍未计激活与框架开销。</p></details></form><form class="quiz choice-exercise" id="systems-peak" data-answer="b" data-explanation="重计算改变激活保存与额外计算，不能保证整个step的峰值一定下降。"><h3>重计算后激活保存减少，但整体峰值没变，哪种解释成立？</h3><label><input type="radio" name="systems-peak" value="a">只要使用checkpoint，峰值不下降就必然是错误实现。</label><label><input type="radio" name="systems-peak" value="b">峰值可能由其他阶段或持久状态主导，应检查timeline。</label><label><input type="radio" name="systems-peak" value="c">应该删除这次结果，换一个更好的图。</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>迁移练习量规</summary><p>只改变batch或序列长度一项，先写静态预期再测；记录哪种口径改变、哪种不变。不能靠一次时长宣称受带宽限制。提交至少一个不支持原假设的结果或明确说明本次未观察到该情况；下一步实验必须有可检验标准。</p></details></section><section class="article-section" id="sources"><h2>回顾与来源</h2><p>公式给预算，trace给事件，重复测量才支持限定范围的收益判断。下一章<a href="distributed-data-parallel.html">I.07</a>把同一目标分到两个CPU进程，检查梯度是否仍是同一个目标。</p><ul class="source-list"><li><a href="labs/training_systems/evidence/README.md">本次真实CPU证据与限制</a></li><li><a href="https://docs.pytorch.org/docs/2.9/profiler.html">PyTorch 2.9 Profiler</a>：事件与memory timeline。</li><li><a href="https://docs.pytorch.org/docs/2.9/notes/cuda.html#memory-management">CUDA内存管理</a>：allocated/reserved的区别。</li><li><a href="https://docs.pytorch.org/docs/2.9/checkpoint.html">Activation checkpoint</a>：重计算及随机状态。</li><li><a href="https://arxiv.org/abs/1604.06174">Training Deep Nets with Sublinear Memory Cost</a>：重计算与存储权衡的原论文延伸。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/training-systems-evidence.js"></script><script src="assets/training-systems.js"></script><script src="assets/single-device-training.js"></script></body></html>
+.venv/bin/python -m unittest discover -s labs/training_systems -p 'test_*.py' -v</pre>
+
+      <form class="quiz numeric-exercise" id="systems-state" data-answer="1608">
+        <label for="systems-state-answer">设模型有 100 个 float32 参数（分布在 2 个参数张量中），梯度也是 float32；AdamW 维护两份同形 float32 矩以及 2 个 float32 步数标量。这三类张量合计占多少 bytes？</label>
+        <input id="systems-state-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p>权重 <code>100 × 4 = 400 B</code> + 梯度 <code>400 B</code> + 一、二阶矩 <code>800 B</code> + 2 个步数标量 <code>8 B</code> = <code>1608 bytes</code>（不含前向激活与分配器开销）。</p></details>
+      </form>
+      <form class="quiz choice-exercise" id="systems-peak" data-answer="b" data-explanation="激活重计算只缩减前向保留的中间激活；如果总峰值由优化器状态、大输出头 logits 或其他阶段主导，整体峰值可能保持不变。">
+        <h3>开启激活重计算后，中间激活保存量确实变少了，但整步内存峰值却没有下降。以下哪种解释最合理？</h3>
+        <label><input type="radio" name="systems-peak" value="a">只要开启了 Checkpointing，峰值没降就一定是代码写错了。</label>
+        <label><input type="radio" name="systems-peak" value="b">整步峰值可能由其他阶段或持久状态主导，应打开内存时间线核对峰值发生时刻。</label>
+        <label><input type="radio" name="systems-peak" value="c">说明这次测试不理想，应该删掉记录换一组更好看的数据。</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <details>
+        <summary>延伸练习：做一次受控缩放实验</summary>
+        <p>尝试在本地脚本中只调大批大小 <code>B</code> 或序列长度 <code>T</code>（例如把 <code>T</code> 从 10 调到 128），先写下你的预期：参数、梯度、优化器状态和追踪峰值分别会怎么变？然后再运行 Profiler 核对哪些读数随之暴涨、哪些读数纹丝不动，并观察激活重计算在多大负载下才开始真正压低总峰值。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>回顾与参考资料</h2>
+      <p>理论公式帮你看清结构下界，Profiler 调用树帮你定位热点事件，而无插桩的重复对照计时才能给出站得住脚的优化结论。紧接着的论文插页 <a href="flash-attention-paper.html">I.P1 FlashAttention 精读</a> 会把本章的存储层级与 Roofline 思路落到注意力算子中；随后的 <a href="distributed-data-parallel.html">I.07 分布式数据并行（DDP）</a> 将把单设备训练扩展到多进程，剖析梯度同步与有效 token 分母的一致性问题。</p>
+      <ul class="source-list">
+        <li><a href="labs/training_systems/evidence/README.md">本章实测数据说明与范围记录</a></li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/profiler.html">PyTorch 2.9 Profiler 官方文档</a>：调用树事件采集与内存时间线导出。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/notes/cuda.html#memory-management">PyTorch CUDA 内存管理说明</a>：理解 <code>allocated</code> 与 <code>reserved</code> 及缓存分配器机制。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/checkpoint.html">PyTorch Activation Checkpointing 文档</a>：重计算接口与随机数生成器（RNG）状态保护。</li>
+        <li><a href="https://arxiv.org/abs/1604.06174">Training Deep Nets with Sublinear Memory Cost（Chen 等，2016）</a>：激活重计算时间-空间权衡的奠基论文。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · I.06 单设备训练剖析与内存测量</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/training-systems-evidence.js"></script>
+<script src="assets/training-systems.js"></script>
+<script src="assets/single-device-training.js"></script>
+</body>
+</html>

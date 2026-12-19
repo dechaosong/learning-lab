@@ -1,56 +1,358 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="逐个枚举阈值、计算加权Gini、实际生长分类树，追踪预测路径并比较预剪枝和代价复杂度后剪枝。"><title>A.09 决策树 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/decision-trees.css?v=7cb15a514ff6"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="A.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-ml">学习实验室 / 机器学习</a><span>A.09 · 决策树</span></div>
-<header class="lesson-hero"><p class="eyebrow">A.09 · 让每一个问题都对划分有帮助</p><h1>不用一条直线，<br>用一串问题做预测</h1><p class="lede">“兴趣分数不超过4.5吗？”只问一次，就能把大部分样本分开。但为了记住一条特殊记录，模型还会继续追问“超过8.5吗”“不超过7.5吗”。问题越来越多，训练错得越来越少，新样本却可能更容易被误判。本章让你比较每一刀、看树长出来，再决定哪些枝条值得保留。</p><ul class="objectives"><li>从训练样本枚举候选阈值，手算父节点、子节点及加权Gini。</li><li>逐步生长二叉分类树，沿同一棵树追踪新输入的路径与叶频率。</li><li>用最大深度、最小叶样本数和代价复杂度剪枝控制复杂度，区别训练目标与验证错误率。</li><li>解释局部贪心、纯叶、概率估计和规则解释各自的局限。</li></ul><div class="lesson-meta"><span>建议65–80分钟</span><span>实际枚举 / 逐次划分 / 后剪枝</span><span>qinghe-tree-v1 · 公开合成数据</span></div><p class="small muted">承接 <a href="data-experiments.html">A.02 数据职责</a>、<a href="classification-metrics.html">A.06 分类评价</a>、<a href="generalization-regularization.html">A.07 泛化</a>与<a href="error-analysis.html">A.08 错误分析</a>。所有模型从12条训练记录实际拟合；8条固定验证只前向判分。本章没有测试集，不把验证选择后的成绩称为独立测试。</p><p id="mg-prerequisites">先修：<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>、<a href="classification-metrics.html">A.06 指标、阈值与概率可靠性</a>、<a href="generalization-regularization.html">A.07 泛化、偏差方差与正则化</a>。实操使用公开合成数据；原浏览器实验与独立CPU脚本各自计算，不共享状态。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="逐一枚举候选阈值、计算加权 Gini 不纯度、逐步生长二叉分类树，追踪预测路径并比较预剪枝与代价复杂度后剪枝。">
+  <title>A.09 决策树 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/decision-trees.css?v=7cb15a514ff6">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="A.09">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-ml">学习实验室 / 机器学习</a>
+        <span>A.09 · 决策树</span>
+      </div>
 
-<section class="article-section" id="rules"><h2>01 · 一条路径，就是一组同时成立的条件</h2><p>青禾书店想预测下一窗口是否点开一本书。每条记录有事先可见的兴趣分数x和成熟标签y：点开为1，未点开为0。本章的分数无单位，数据完全由作者构造，只练习机制；不代表真实用户行为。与逻辑回归的连续概率曲线不同，<strong>决策树（decision tree）</strong>把输入空间切成若干区域，每个区域使用一份固定预测。</p><p><strong>根节点</strong>接收全部训练记录；<strong>内部节点</strong>提出一个规则；<strong>分支</strong>把记录送到下一节点；<strong>叶节点</strong>给出结果。本页所有规则都是“x≤t向左，否则向右”，等号归左。根深度为0，走一条边深度加1。四个叶子不是深度4，树深度取最长路径的边数。</p><div class="formula">p̂(y=1 | 当前叶) = 叶内训练正例数 / 叶内训练样本数<br>ŷ = 叶内多数类；本页平票固定判0<small>这是未平滑的训练频率估计，不自动等于真实点击概率或校准后的置信度。纯叶的0/1估计尤其可能来自很少的样本。</small></div><p>完整树会把7.5&lt;x≤8.5单独切成负类区域。新输入x=8.25时，路径是x&gt;4.5、x≤8.5、x&gt;7.5，最终进入只含T8的负类叶。三个条件共同定义这个区域，不是三次投票。画出树能解释<strong>当前模型怎样计算</strong>，不能证明兴趣分数造成点击，也不能证明规则对未来仍成立。</p><div class="note"><strong>先猜再验：</strong>训练里x=8那条记录为0，但两个相近验证点都为1。若树把T8单独隔离，它的训练表现和验证表现会分别怎样变化？先写预测，再比较。</div></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">A.09 · 让每一个问题都对划分有帮助</p>
+        <h1>不用一条直线，<br>用一串问题做预测</h1>
+        <p class="lede">“兴趣分数不超过 4.5 吗？”只问这一个问题，就能把大部分样本干净地分开。可为了记住一条特殊的训练记录，树模型还会继续追问“超过 8.5 吗？”“不超过 7.5 吗？”。问题越追越多，训练集错得越来越少，新样本却可能反而更容易被误判。本章带你亲手比较每一刀、观察树如何长出来，再通过剪枝决定哪些枝条值得保留。</p>
+        <ul class="objectives">
+          <li>从训练样本枚举候选切分阈值，手算父节点、子节点及加权 Gini 不纯度。</li>
+          <li>逐步生长二叉分类树，沿同一棵树追踪新输入的判断路径与叶节点频率。</li>
+          <li>用最大深度、最小叶样本数和代价复杂度后剪枝控制树复杂度，分清训练风险与验证错误率。</li>
+          <li>理解局部贪心搜索、纯叶、未平滑概率估计与规则可解释性各自的局限。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 65–80 分钟</span>
+          <span>候选枚举 / 逐步生长 / 代价复杂度后剪枝</span>
+          <span>公开合成数据集</span>
+        </div>
+        <p class="small muted">本章承接 <a href="data-experiments.html">A.02 数据职责</a>、<a href="classification-metrics.html">A.06 分类评估</a>、<a href="generalization-regularization.html">A.07 泛化与正则化</a> 与 <a href="error-analysis.html">A.08 错误分析</a>。实验基于 12 条公开训练记录与 8 条固定验证记录展开；本章没有测试集，验证集仅用来比较候选复杂度。</p>
+        <p id="mg-prerequisites">先修：<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>、<a href="classification-metrics.html">A.06 指标、阈值与概率可靠性</a>、<a href="generalization-regularization.html">A.07 泛化、偏差方差与正则化</a>。本章同时提供浏览器交互实验和本地 Python 复现脚本。</p>
+      </header>
 
-<section class="article-section" id="impurity"><h2>02 · 哪一刀更好？比较分完后的混杂程度</h2><p>节点里若0和1各半，只凭多数类难以判断；若全为同类，当前训练记录就很纯。<strong>Gini不纯度（Gini impurity）</strong>衡量类别混合，不是收入不平等的基尼系数，也不是分类错误率。</p><div class="formula">G(S) = 1−p₀²−p₁² = 2p₁(1−p₁)<br>G_split(t) = (n_L/n)G(S_L) + (n_R/n)G(S_R)<br>ΔG(t) = G(S)−G_split(t)<small>S是当前节点训练集，n=n_L+n_R；p₀、p₁来自该节点类别频率。二分类Gini在0到0.5之间；空子节点不是合法划分。</small></div><p>默认训练标签按x=1…12排列为 <code>0,0,0,0,1,1,1,0,1,1,1,1</code>，正例7条、负例5条。根Gini为1−(5/12)²−(7/12)²=35/72≈0.486111。t=4.5时，左边4条全为0，右边8条有7正1负：</p><div class="formula">G_L=0，G_R=1−(7/8)²−(1/8)²=7/32<br>G_split = (4/12)×0 + (8/12)×(7/32) = 7/48≈0.145833<br>ΔG = 35/72−7/48 = 49/144≈0.340278</div><p>不能把两个子节点的Gini做等权平均：左边4条、右边8条，后一项代表更多记录。t=8.5分成8条与4条，加权Gini为5/16=0.3125，下降25/144≈0.173611，弱于4.5。实验会把11个中点全部重算，而不是只显示这两个例子。</p><p>连续特征先排序，同一x不能靠阈值分开。相邻不同值的中点足以枚举不同训练划分；在两个相邻训练值之间移动阈值，训练分组不变，却可能改变间隙中新输入的路由。多特征树会在每个特征上搜索，再比较“特征+阈值”；原浏览器树工作台只实现<strong>单个数值特征、二元标签、无样本权重</strong>；新增CPU代码桥另在每节点搜索两列特征。熵是另一种不纯度，不能把不同准则数值直接相减；回归树通常用平方误差等准则。</p></section>
+      <section class="article-section" id="rules">
+        <h2>01 · 一条路径，就是一组同时成立的条件</h2>
+        <p>回到青禾书店的点击预测问题：每条记录有一个请求前已知的兴趣分数 x，以及观察窗口结束后的标签 y（1 表示点击，0 表示未点击）。与逻辑回归给出平滑连续的概率曲线不同，<strong>决策树（decision tree）</strong>用一系列是非判断把输入空间切分成若干互不重叠的区域，落入同一个区域的新样本共享同一份预测结果。</p>
+        <p>一棵二叉树由四类部件组成：<strong>根节点</strong>接收全部训练样本；<strong>内部节点</strong>提出一个切分条件；<strong>分支</strong>把样本送往左子树或右子树；<strong>叶节点</strong>给出最终输出。本章约定所有切分规则均采用“x ≤ t 向左，x &gt; t 向右”（等号归左）。根节点深度记为 0，每向下走一条边深度加 1；整棵树的深度是所有叶节点深度的最大值，因此 4 片叶子并不意味着深度是 4。</p>
+        <div class="formula">p̂(y = 1 | 当前叶) = 叶内训练正例数 / 叶内训练样本数<br>ŷ = 叶内多数类（本页平票时固定判为 0）<small>这里的 p̂ 是未平滑的叶内训练频率，并不自动等于校准后的真实点击概率；尤其是只含一两条样本的纯叶，给出 0 或 1 并不代表未来万无一失。</small></div>
+        <p>在稍后的完整树里，算法会把区间 7.5 &lt; x ≤ 8.5 单独切成一个负类区域。当新输入 x = 8.25 进入模型时，它依次满足 x &gt; 4.5、x ≤ 8.5 和 x &gt; 7.5，最终落入只包含训练样本 T8 的叶节点。注意，这三条判断是<strong>同时成立的“且”关系</strong>，共同界定了这片区域，而不是三次独立投票。画出决策路径能够透明地解释“模型为什么这样算”，但无法证明兴趣分数与点击之间存在因果关系，也无法保证这条规则在未来数据上依然成立。</p>
+        <div class="note"><strong>先猜再验：</strong>在默认训练集中，x = 8 的样本 T8 标签是 0，而紧邻它的两条验证样本（x = 7.75 与 8.25）标签都是 1。如果决策树多切两刀把 T8 单独框出来，它的训练错误数和验证错误数分别会怎样变化？先记下你的预测，稍后在实验台里验证。</div>
+      </section>
 
-<section class="article-section" id="growing"><h2>03 · 每个节点重新搜索，局部最优不保证整棵树最优</h2><p><strong>CART风格的贪心生长</strong>从当前节点的训练记录出发，选择加权Gini最小的合法划分，再对子节点重复。本页同分选较小阈值，只接受Gini下降大于10⁻¹²的划分。“最优”只指当前节点候选集合，不是搜索了所有可能的树。局部没有正增益就停止，也可能错过需要连续两次划分才显现的关系，例如某些异或结构。</p><ol class="step-list"><li>计算当前节点类别计数、频率与Gini。</li><li>枚举不同x间中点；任一子叶少于minLeaf条则不合法。</li><li>选最大正下降，保存阈值与左右记录；若已达最大深度、节点纯净或无合法正增益，则保留为叶。</li><li>在子节点重复；预测时只走一条路径，不重新拟合。</li></ol><p>默认最大深度3、minLeaf=1时，先在根划4.5，再在右子节点划8.5，最后把右左子节点按7.5划开。深度3、四叶，训练0/12错，验证2/8错。第一刀后的两叶树训练1/12错、验证0/8错：更复杂的树记住了预置异常，却错过相近验证点。这只证明当前公开构造中的现象，不能推出所有深树都更差。</p><details><summary>把一层搜索写成最小代码</summary><pre class="dt-code"><code>// rows只含当前节点训练记录。gini接收记录数组。
+      <section class="article-section" id="impurity">
+        <h2>02 · 哪一刀更好？比较切分后的混杂程度</h2>
+        <p>如果一个节点里正例和负例各占一半，不管猜 0 还是猜 1 都会错一半，说明节点很“混杂”；如果里面全是同一类，节点就非常“纯净”。决策树选切分点时，需要一个量化混杂程度的指标。本章使用 <strong>CART（Classification and Regression Trees，分类与回归树）</strong> 最常用的 <strong>Gini 不纯度（Gini impurity）</strong>——它衡量从节点中随机抽两条样本时分属不同类别的概率（注意不要和经济学里衡量收入不平等的基尼系数混淆，它也不同于分类错误率）：</p>
+        <div class="formula">G(S) = 1 − p₀² − p₁² = 2p₁(1 − p₁)<br>G<sub>split</sub>(t) = (n<sub>L</sub> / n) G(S<sub>L</sub>) + (n<sub>R</sub> / n) G(S<sub>R</sub>)<br>ΔG(t) = G(S) − G<sub>split</sub>(t)<small>S 表示当前节点的训练样本集，样本数 n = n<sub>L</sub> + n<sub>R</sub>；p₀、p₁ 为该节点内两类样本的频率。二分类下 Gini 不纯度取值在 [0, 0.5] 之间；切出空子节点的阈值不合法。</small></div>
+        <p>来看本章默认的 12 条训练数据：按 x = 1, 2, …, 12 排列，标签依次为 <code>0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1</code>，共 7 个正例、5 个负例。根节点的 Gini 不纯度为 1 − (5/12)² − (7/12)² = 35/72 ≈ 0.486111。如果我们试着在 t = 4.5 切一刀，左侧 4 条全是 0，右侧 8 条含 7 正 1 负：</p>
+        <div class="formula">G<sub>L</sub> = 0，G<sub>R</sub> = 1 − (7/8)² − (1/8)² = 7/32<br>G<sub>split</sub> = (4/12) × 0 + (8/12) × (7/32) = 7/48 ≈ 0.145833<br>ΔG = 35/72 − 7/48 = 49/144 ≈ 0.340278</div>
+        <p>切记不能把左右子节点的 Gini 直接做简单平均：左边只有 4 条记录，右边有 8 条记录，必须按各分支占当前节点的样本比例加权。再试另一刀 t = 8.5：左侧 8 条（3 正 5 负，G<sub>L</sub> = 15/32），右侧 4 条全正（G<sub>R</sub> = 0），加权 Gini 为 (8/12) × (15/32) = 5/16 = 0.3125，下降量 ΔG = 25/144 ≈ 0.173611，明显不如 t = 4.5。下方实验台会把全部 11 个候选阈值逐一算给你看。</p>
+        <p>为什么只需枚举相邻不同特征值的中点？先把当前节点的连续特征 x 排序，相同 x 值的样本无法靠单一阈值分开；而在任意两个相邻不同取值之间移动阈值，落入左右分支的训练样本完全不变（当然，落在该间隙中的新测试样本的走向可能会受中点位置影响）。除了 Gini 不纯度，分类树也常用<strong>信息熵</strong> H(S) = −p₀ log₂ p₀ − p₁ log₂ p₁ 来衡量混杂程度，并最大化加权熵的下降量（即<strong>信息增益</strong>）；两者的变化趋势高度相似，但数值尺度不同，不能直接相减比较。若是连续目标的回归树，则改用平方误差（SSE）作为切分准则——我们会在下一章集成学习中用到它。</p>
+      </section>
+
+      <section class="article-section" id="growing">
+        <h2>03 · 每个节点重新搜索，局部最优不保证整棵树最优</h2>
+        <p>标准的 <strong>CART 贪心生长</strong>策略非常直观：在当前节点遍历所有合法候选阈值，选出使加权 Gini 最小（即 ΔG 最大）的一刀，然后对切出来的左右子节点各自重复这一过程。为了结果确定，本页约定同分时选较小阈值，且只接受 ΔG &gt; 10⁻¹² 的严格正增益。</p>
+        <ol class="step-list">
+          <li>统计当前节点的样本数、正例频率与 Gini 不纯度。</li>
+          <li>枚举所有相邻不同 x 值的中点；若切分后任一侧样本数少于最小叶样本数 <code>minLeaf</code>，则剔除该候选。</li>
+          <li>挑出 ΔG 最大的合法切分，将样本分入左右子节点；若已达最大深度、节点已纯或不存在合法的正增益切分，则停为叶节点。</li>
+          <li>对尚未停止的子节点重复上述步骤；建树完成后，新样本预测只需沿路径走到叶节点，不再重新拟合。</li>
+        </ol>
+        <p>在默认配置（最大深度 3、<code>minLeaf = 1</code>）下，树先在根处切 x ≤ 4.5，接着在右子节点切 x ≤ 8.5，最后在右左子节点切 x ≤ 7.5。最终长出深度为 3、共 4 片纯叶的树：训练集 0 / 12 错，验证集却有 2 / 8 错（V6 和 V7 落进了专门为 T8 切出的负类叶）。相比之下，只切第一刀得到的 2 叶树桩在训练集错 1 / 12，验证集反而 0 / 8 错。这清晰地说明：更深的树确实把训练异常点记牢了，却降低了在邻近新样本上的泛化表现。</p>
+        <details>
+          <summary>把单层贪心搜索写成最小代码</summary>
+          <pre class="dt-code"><code>// rows 为当前节点的训练记录，gini 计算二分类不纯度
 const gini = rs =&gt; {
-  const p = rs.reduce((sum,r) =&gt; sum+r.y,0)/rs.length;
-  return 2*p*(1-p); // 本段只对非空、二元标签记录调用
+  const p = rs.reduce((sum, r) =&gt; sum + r.y, 0) / rs.length;
+  return 2 * p * (1 - p);
 };
-const xs = [...new Set(rows.map(r =&gt; r.x))].sort((a,b) =&gt; a-b);
+const xs = [...new Set(rows.map(r =&gt; r.x))].sort((a, b) =&gt; a - b);
 let best = null;
-for (let i=0; i&lt;xs.length-1; i++) {
-  const t = xs[i] + (xs[i+1]-xs[i])/2;
+for (let i = 0; i &lt; xs.length - 1; i++) {
+  const t = xs[i] + (xs[i + 1] - xs[i]) / 2;
   const left = rows.filter(r =&gt; r.x &lt;= t);
   const right = rows.filter(r =&gt; r.x &gt; t);
-  if (Math.min(left.length,right.length) &lt; minLeaf) continue;
-  const after = (left.length*gini(left)+right.length*gini(right))/rows.length;
-  const gain = gini(rows)-after;
-  if (gain &gt; 1e-12 &amp;&amp; (!best || gain &gt; best.gain+1e-12))
-    best = {t,gain,left,right}; // 按t递增，同分保留前者
+  if (Math.min(left.length, right.length) &lt; minLeaf) continue;
+  const after = (left.length * gini(left) + right.length * gini(right)) / rows.length;
+  const gain = gini(rows) - after;
+  if (gain &gt; 1e-12 &amp;&amp; (!best || gain &gt; best.gain + 1e-12))
+    best = {t, gain, left, right}; // 按 t 递增扫描，同分保留前者
 }
-// 再检查深度等条件，递归处理左右子集。
-// 完整可运行实现见assets/decision-trees-core.js。</code></pre></details><p>树通常不需要为了阈值搜索而标准化特征：严格递增且保序的变换保留可实现的训练分组。但有限精度、阈值插值和间隙中的新样本仍需检查。类别也不是随便编号后当连续量切；缺失值需要明确路由或填补策略，本页不支持这些情况，非法数值直接拒绝。</p><h3 id="mg-a09-multifeature">多个特征不是把几棵一维树拼起来</h3><p>CPU实操给原12行增加一列周期特征，每个节点同时枚举各列相邻唯一值的中点，再在全部合法候选里选择加权Gini最小的一刀。某节点选择x₀，下一节点可以改选x₁；每个叶代表沿途所有条件的交集。独立四角AND例中，右叶判1需要同时满足x₀&gt;.5和x₁&gt;.5，不能把路径条件误写成“或”。</p><pre><code>根：x₀ ≤ .5 ?
-  是 → 类0（2条）
-  否 → x₁ ≤ .5 ?
-          是 → 类0（1条）
-          否 → 类1（1条）</code></pre><p>本实现并列键是加权Gini保留12位、较小特征索引、较小阈值；叶概率.5判0。PyTorch的one-hot计数/掩码独立计算所有根候选作数值桥接。真实框架可能随机排列特征并使用不同dtype/近似比较，这种教学tie-break不是统一标准。</p><p>同样四角改成XOR时，每个轴的第一刀Gini增益为0。我们的生长规则只接受严格正增益，因此停在根、错2/4，尽管深度2的表示能力足够。它暴露贪心搜索与可表达函数集合之间的差别；不能据此宣称所有决策树实现都无法学XOR。</p></section>
+// 随后检查深度等停止条件，递归处理 left 与 right。</code></pre>
+        </details>
+        <p>顺带一提，决策树通常不需要像线性模型或距离模型那样对数值特征做标准化：任何严格单调递增的变换都会保持样本排序不变，因此切分出的训练子集结构也完全一致。不过，对无序类别特征不能随便编上 1、2、3 当作连续数切分，遇到缺失值也需要专门的分支或填补策略。</p>
 
-<section class="article-section" id="pruning"><h2>04 · 少长一点，还是长完再剪？先说清优化什么</h2><p><strong>预剪枝（pre-pruning）</strong>在生长前限制复杂度：最大深度1只允许根再问一次，minLeaf=2禁止单样本叶。它们可能降低方差，也可能过早截断有用结构。<strong>后剪枝（post-pruning）</strong>先长出候选树，再把内部节点下面的整棵子树折成一个叶；新叶的类别与频率仍从该节点训练记录得到，不能照抄验证标签。</p><div class="formula">R(T) = Σ<sub>叶ℓ</sub> (n_ℓ/N_train) G(ℓ)<br>J_α(T) = R(T) + αL(T)，α≥0<br>α_eff(t) = [R(t)−R(T_t)] / [L(T_t)−1]<small>L是叶数，T_t是以t为根的子树。R(t)和R(T_t)均以整份训练N_train归一化。本页R采用加权Gini，与分类错率分栏；不是把验证错率塞进剪枝公式。</small></div><p><strong>弱环节剪枝</strong>先剪α_eff最小的分支，重新计算剩余内部节点，再继续直到根叶。它在当前已长出的树内构造嵌套子树序列，不回头换掉原先贪心阈值。本页临界值相等时选更简单的子树。</p><p>默认完整树四叶，R=0；把右侧三叶折成一个叶后，全树两叶，R=7/48。两树的J相等于α=(7/48)/(4−2)=7/96≈0.072917。再折成根一叶的临界值为35/72−7/48=49/144≈0.340278。α=0.08时，四叶J=0.32，两叶J≈0.305833，一叶J≈0.566111，所以选两叶。7/96是整条三叶分支的比较，不能误以为每次只删除一个叶。</p><p>路径与临界α只由训练树生成；<strong>验证用于比较候选复杂度</strong>。默认验证喜欢两叶，但八个点有限，反复尝试也会过拟合验证。实际应预先确定切分和指标，用验证集或内层交叉验证选参数，再在未参与选择的样本上评价。把树的最大深度当作候选参数，可以沿用 <a href="data-experiments.html#cross-validation">A.02 的折轮换实验</a>来检查每次拟合究竟看到了哪些样本。实验会同时显示所有子树在固定验证的成绩，明确属于选择材料。</p><aside class="warning">“干净标签”对照只将作者事先指定的T8从0改为1，观察树对标签的敏感性。不是模型发现真标签，不能凭验证涨分就决定改掉真实异常；这正是A.08要求独立审校证据的原因。</aside></section>
+        <h3 id="mg-a09-multifeature">多特征决策树与贪心搜索的盲区</h3>
+        <p>浏览器实验台为了画出一维分区图，只使用了单个数值特征 x。当数据有多个特征时，树并不是“给每个特征各建一棵树再拼起来”，而是在<strong>每个节点同时枚举所有特征的候选阈值</strong>，从中挑出全局加权 Gini 最小的一刀。因此，根节点可能按 x₀ 切分，下一层子节点可以改按 x₁ 切分，每片叶子对应沿途所有特征条件的交集。例如在二维四个角点的逻辑“与（AND）”任务中，只有同时满足 x₀ &gt; 0.5 且 x₁ &gt; 0.5 的右下叶才预测为 1：</p>
+        <pre><code>根：x₀ ≤ 0.5 ?
+  是 → 预测 0（2 条）
+  否 → x₁ ≤ 0.5 ?
+          是 → 预测 0（1 条）
+          否 → 预测 1（1 条）</code></pre>
+        <p>然而，贪心策略只看“眼前这一刀”的收益，无法预见需要连切两刀才能显现的结构。如果把上面四个角点的标签改成“异或（XOR）”——即 (0, 0) 与 (1, 1) 为 0，(0, 1) 与 (1, 0) 为 1——那么沿 x₀ 或 x₁ 无论在哪切第一刀，左右子节点的正负比例都是 1 : 1，Gini 增益 ΔG = 0。只接受严格正增益的贪心算法会在根节点直接停下（错 2 / 4），尽管深度为 2 的树在表达能力上完全可以无误差地表示异或函数。这正是<strong>“函数类能表达”与“贪心搜索能找到”之间的差别</strong>（文末的本地 Python 练习包含完整的多特征 AND / XOR 复现实验）。</p>
+      </section>
 
-<figure class="course-figure" id="cf-a09-pruning"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="剪枝为什么会在一个临界值换树？，可横向滚动"><img src="assets/course-figures/cf-a09-pruning.svg" alt="训练不纯度是截距，叶子数是代价线的斜率。沿粗线读最低代价，依次是四叶、两叶、根一叶。临界点选叶子更少的树。" loading="lazy"></div><figcaption><strong>图：剪枝为什么会在一个临界值换树？。</strong>沿粗线读最低代价，依次是四叶、两叶、根一叶。临界点选叶子更少的树。 <a class="course-figure-open" href="assets/course-figures/cf-a09-pruning.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="lab"><h2>实验 · 一刀一刀看见模型的选择</h2><div class="lab"><div class="lab-head"><h3>12条训练，8条固定验证</h3><p>每次单步实际展开一个可划分节点；手选根阈值只作独立对照，不改变自动策略。图、表与预测使用同一当前模型。</p></div><div class="dt-controls"><label for="dtDepth">最大深度（根为0）<select id="dtDepth"><option value="0">0 · 只有根叶</option><option value="1">1 · 只问一次</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label><label for="dtMinLeaf">每叶最少训练记录（1–6）<input id="dtMinLeaf" value="1" inputmode="numeric"></label><label for="dtNoise">训练标签对照<select id="dtNoise"><option value="noisy">默认 · T8为0</option><option value="clean">反事实 · T8改为1</option></select></label></div><div class="dt-toolbar"><button class="btn primary" id="dtNext">单步生长</button><button class="btn" id="dtAll">长到停止</button><button class="btn" id="dtReset">恢复默认</button><button class="btn" id="dtStump">只问一次</button><button class="btn" id="dtOverfit">观察过拟合</button></div><p class="dt-error" id="dtError" role="alert"></p><p id="dtStatus" class="dt-contract" aria-live="polite">尚未生长。先猜第一刀，再单步验证。</p><details><summary>展开完整训练与验证数据</summary><div class="table-scroll" id="dtData"></div><p class="small muted">ID不重合、记录公开；没有测试集。验证标签不进入阈值、叶频率或剪枝路径。</p></details><div id="dtResults" class="dt-results" hidden>
-<div class="dt-stage"><h4>1 · 根的11个候选</h4><div class="dt-controls"><label for="dtThreshold">手选根阈值（对照，不改自动树）<select id="dtThreshold"></select></label></div><p id="dtSplitReadout" class="dt-contract"></p><div class="table-scroll" id="dtCandidates"></div></div>
-<div class="dt-stage"><h4>2 · 当前树与预测区域</h4><p id="dtGrowthNote"></p><details><summary>最近节点的候选与完整生长记录</summary><p class="small muted">这里的加权Gini以本次节点的样本数为分母；与后剪枝按全部训练归一化的R分开。</p><div class="table-scroll" id="dtLocalCandidates"></div><div class="table-scroll" id="dtTrace"></div></details><div class="dt-scroll" id="dtTree" tabindex="0" role="region" aria-label="当前决策树；窄屏可用方向键横向滚动"></div><p class="small muted">树叶绿色为预测1、灰色为0；下方分区图浅蓝为1、灰色为0。圆点为训练，三角为验证，纵向仅分行，不是另一个特征；图与当前树同源。</p><div class="dt-scroll" id="dtRegions" tabindex="0" role="region" aria-label="预测区域与样本；窄屏可横向滚动"></div><div class="dt-summary" id="dtMetrics"></div><details><summary>逐条验证预测与叶样本</summary><div class="table-scroll" id="dtValidation"></div><div class="table-scroll" id="dtLeaves"></div></details><div class="dt-controls"><label for="dtProbe">新输入x（−100至100）<input id="dtProbe" value="8.5" inputmode="decimal"></label></div><div class="dt-toolbar"><button class="btn" id="dtPredict">追踪这条路径</button></div><p class="dt-error" id="dtProbeError" role="alert"></p><ol id="dtPath" class="dt-path" aria-live="polite"></ol></div>
-<div class="dt-stage"><h4>3 · 长完后构造剪枝路径</h4><p id="dtPrunePending">完成生长后开放剪枝。当前训练树仍在变化。</p><div id="dtPruneResults" hidden><div class="dt-controls"><label for="dtAlpha">复杂度代价α（0–1）<input id="dtAlpha" value="0.08" inputmode="decimal"></label></div><div class="dt-toolbar"><button class="btn primary" id="dtPrune">按α剪枝</button><button class="btn" id="dtNoPrune">α=0，不剪</button><button class="btn" id="dtCollapse">α=0.4，强剪枝</button></div><p class="dt-error" id="dtPruneError" role="alert"></p><div id="dtPruned" hidden><p id="dtPruneReadout" class="dt-contract"></p><div class="table-scroll" id="dtPruneTable"></div><div class="dt-scroll" id="dtPrunedTree" tabindex="0" role="region" aria-label="剪枝后决策树；窄屏可横向滚动"></div><p id="dtPrunedProbe"></p><p class="small muted">上方保留原树；这里独立显示剪后树。编辑α只使旧剪枝结果失效，不重训原树；编辑生长配置使全部旧结果失效。</p></div></div></div></div></div><div class="note"><strong>三次小任务：</strong><ol><li>选8.5，比较手选得分与自动4.5；观察为什么要按样本数加权。</li><li>长到停止，用8.25追踪单样本叶；再“只问一次”，比较训练与验证各自的错误数。</li><li>恢复默认并长完，比较α=0、0.08、0.4，再把minLeaf改2。预剪枝与后剪枝的结构一定相同吗？以计算为准。</li></ol></div></section>
+      <section class="article-section" id="pruning">
+        <h2>04 · 少长一点，还是长完再剪？先说清优化什么</h2>
+        <p>为了防止树把噪声点逐个包进小叶子里，有两条主流思路。<strong>预剪枝（pre-pruning）</strong>在生长过程中提前设限，例如限制最大深度为 1，或要求每片叶至少包含 <code>minLeaf = 2</code> 条训练样本；它简单高效，但有时可能因为当下增益不大而过早截断了后面本有价值的分支。<strong>后剪枝（post-pruning）</strong>则先让树长完整，再把某些内部节点下方的整棵子树折叠回一片叶子——折叠后的新叶仍然用该节点自身的训练样本计算多数类和正例频率，绝不读取验证标签。</p>
+        <p>CART 最经典的方法是<strong>最小代价复杂度剪枝（Minimal Cost-Complexity Pruning）</strong>：在训练总风险 R(T) 后面加上与叶节点数 L(T) 成正比的惩罚项 αL(T)，超参数 α ≥ 0 越大，对复杂树的惩罚就越重：</p>
+        <div class="formula">R(T) = Σ<sub>叶 ℓ</sub> (n<sub>ℓ</sub> / N<sub>train</sub>) G(ℓ)<br>J<sub>α</sub>(T) = R(T) + α L(T)，α ≥ 0<br>α<sub>eff</sub>(t) = [R(t) − R(T<sub>t</sub>)] / [L(T<sub>t</sub>) − 1]<small>L(T) 为叶节点数，T<sub>t</sub> 是以内部节点 t 为根的子树。R(t) 与 R(T<sub>t</sub>) 均以整份训练集样本数 N<sub>train</sub> 归一化。这里的风险 R 使用加权 Gini 不纯度，与分类错误率分开统计。</small></div>
+        <p>怎么算出每个内部节点 t 何时值得被剪掉？把整棵子树 T<sub>t</sub> 折成单叶 t，训练风险会增加 R(t) − R(T<sub>t</sub>)，但叶节点数会减少 L(T<sub>t</sub>) − 1；二者的比值就是“每减少一片叶子要多付出的平均风险”，称为有效复杂度参数 α<sub>eff</sub>(t)。<strong>弱环节剪枝（weakest-link pruning）</strong>每次找出当前树中 α<sub>eff</sub> 最小的内部节点并将其折叠，不断重复直到只剩根节点，从而生成一条随 α 递增的嵌套子树序列（若在临界点处两棵子树代价相等，本页选择叶子更少的那棵）。</p>
+        <p>动手核对本章默认的 4 叶树（R = 0），它有三个内部节点：<code>root</code>、<code>R</code> 和 <code>RL</code>。我们先比较剪掉 <code>RL</code> 与剪掉 <code>R</code> 各自每减少一片叶子的平均代价：</p>
+        <ul>
+          <li><strong>只折掉 <code>RL</code>（4 叶 → 3 叶）：</strong><code>RL</code> 有 4 条训练样本（3 正 1 负，G = 3/8），风险增加 R(RL) = (4/12) × (3/8) = 1/8，每减一片叶子的代价是 α<sub>eff</sub>(RL) = (1/8) / (2 − 1) = 12/96 = 0.125。</li>
+          <li><strong>直接折掉 <code>R</code>（4 叶 → 2 叶）：</strong><code>R</code> 下方整棵 3 叶分支折成 1 叶，风险变为 7/48，减少 2 片叶子，平均每叶代价只有 α<sub>eff</sub>(R) = (7/48) / (3 − 1) = 7/96 ≈ 0.072917，比 12/96 更小！</li>
+        </ul>
+        <p>因此 <code>R</code> 才是最弱环节，第一刀剪枝直接从 4 叶跳到 2 叶。继续从 2 叶折到根 1 叶，临界值为 α<sub>eff</sub>(root) = 35/72 − 7/48 = 49/144 ≈ 0.340278。于是当 α = 0.08 时，四叶代价 J = 0.32，两叶代价 J = 7/48 + 0.16 ≈ 0.305833，一叶代价 J = 35/72 + 0.08 ≈ 0.566111，最优选择是两叶树。</p>
+        <p>请务必分清训练集和验证集的职责：整条剪枝路径和临界 α 完全由训练树算出，<strong>验证用于比较候选复杂度</strong>（挑选最终保留哪棵子树）。由于本页只有 8 条验证记录，反复尝试也会在验证集上过拟合；在实际工程中，应当配合交叉验证（例如 <a href="data-experiments.html#cross-validation">A.02 的折轮换实验</a>）选择 α 或深度，再留出一份独立的测试集做最终评测。</p>
+        <aside class="warning"><strong>反事实对照说明：</strong>实验台提供“反事实 · T8 改为 1”开关，仅用来观察单个异常标签如何改变整棵树的结构。在真实项目里，绝不能只因为改掉某条样本后验证分数变高就删改数据——正如 A.08 强调的，修改标签必须依据独立的原始审校证据。</aside>
+      </section>
 
-<section class="article-section" id="exercises"><h2>练习 · 先算一刀，再判断一棵树</h2>
-<details><summary>加上根叶 J=35/72+α，α=0.08 与 0.4 各选几叶？</summary><p>根叶风险 2×7×5/12²=35/72。两叶与一叶的交点为 35/72−7/48=49/144。0.08 在两个交点之间，选两叶。0.4 时三种代价依次为 1.6、约 0.946、约 0.886，选一叶。</p></details>
+      <figure class="course-figure" id="cf-a09-pruning">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="剪枝为什么会在一个临界值换树？可横向滚动">
+          <img src="assets/course-figures/cf-a09-pruning.svg" alt="代价复杂度 J = R + αL 随 α 变化的三条直线：训练不纯度 R 是截距，叶数 L 是斜率。沿下方粗包络线读取最低代价，依次在 α = 7/96 和 49/144 处从四叶切换为两叶和一叶。" loading="lazy">
+        </div>
+        <figcaption><strong>图：剪枝为什么会在临界值处换树？</strong>训练风险 R 是直线截距，叶数 L 是直线斜率。沿下方粗线读取最低代价，依次从四叶切到两叶，再到根一叶；在交点处选叶子更少的树。 <a class="course-figure-open" href="assets/course-figures/cf-a09-pruning.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
 
-<form class="numeric-exercise quiz" id="dt-q1" data-answer="0.4861111111"><h3>1 · 根的Gini</h3><p>12条里7正5负，根Gini是多少？填小数。</p><label for="dt-a1">你的答案<input id="dt-a1" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>1−(7/12)²−(5/12)²=35/72。</p></details></form>
-<form class="numeric-exercise quiz" id="dt-q2" data-answer="0.1458333333"><h3>2 · 划分后的加权Gini</h3><p>t=4.5时，左4条全负，右8条7正1负，加权Gini是多少？</p><label for="dt-a2">你的答案<input id="dt-a2" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>(4/12)×0+(8/12)×[2×(7/8)×(1/8)]=7/48。</p></details></form>
-<form class="numeric-exercise quiz" id="dt-q3" data-answer="0.3402777778"><h3>3 · 不纯度下降</h3><p>用前两题的精确分数，根在4.5划分的ΔG是多少？</p><label for="dt-a3">你的答案<input id="dt-a3" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>35/72−7/48=49/144。</p></details></form>
-<form class="choice-exercise quiz" id="dt-q4" data-answer="weighted" data-explanation="按当前节点n_L/n、n_R/n加权；等权平均回答另一个问题。"><h3>4 · 不能忘掉分母</h3><p>左右Gini应如何合并？</p><label><input type="radio" name="dt-c4" value="average">无论样本数，简单平均。</label><label><input type="radio" name="dt-c4" value="weighted">按左右样本占当前节点的比例加权。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="numeric-exercise quiz" id="dt-q5" data-answer="0.875"><h3>5 · 频率不等于保证</h3><p>只问一次，x&gt;4.5叶有7正1负，未平滑p̂₁是多少？</p><label for="dt-a5">你的答案<input id="dt-a5" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>7/8=0.875，不是未来点击的保证。</p></details></form>
-<form class="numeric-exercise quiz" id="dt-q6" data-answer="0"><h3>6 · 等号走哪边</h3><p>默认完整树中x=8.5按“≤向左”路由，最后预测类别是多少？</p><label for="dt-a6">你的答案<input id="dt-a6" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>根向右，8.5处向左，再在7.5处向右，到T8负类叶。</p></details></form>
-<form class="numeric-exercise quiz" id="dt-q7" data-answer="0.0729166667"><h3>7 · 第一次剪枝临界值</h3><p>四叶R=0，两叶R=7/48，让二者J相等的α是多少？</p><label for="dt-a7">你的答案<input id="dt-a7" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>4α=7/48+2α，所以α=7/96。</p></details></form>
-<form class="numeric-exercise quiz" id="dt-q8" data-answer="0.3058333333"><h3>8 · 两叶的代价</h3><p>α=0.08，两叶树R=7/48，J是多少？</p><label for="dt-a8">你的答案<input id="dt-a8" inputmode="decimal" autocomplete="off"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>7/48+0.08×2≈0.305833。</p></details></form>
-<form class="choice-exercise quiz" id="dt-q9" data-answer="train" data-explanation="阈值、叶频率与路径来自训练；验证只比较前向成绩。没有独立测试，不报告测试泛化结论。"><h3>9 · 剪枝路径用谁的标签</h3><p>R(T)与临界α由谁计算？</p><label><input type="radio" name="dt-c9" value="validation">验证记录，直接剪到验证最优。</label><label><input type="radio" name="dt-c9" value="train">训练记录，随后用固定验证比较。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="dt-q10" data-answer="limited" data-explanation="单样本纯叶只描述训练计数；路径可解释也不证明因果，仍要验证、检查稳定性并谨慎估计概率。"><h3>10 · 纯叶能说明什么</h3><p>一个叶只有T8且y=0，因此p̂₁=0。合理结论是哪项？</p><label><input type="radio" name="dt-c10" value="certain">未来绝不会点击，已找到因果规律。</label><label><input type="radio" name="dt-c10" value="limited">当前训练叶纯，未来概率与泛化仍需证据。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<h3 id="mg-A09-practice">CPU代码桥与独立迁移</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。普通电脑或Mac的CPU即可，不需要GPU；固定公开合成数据、单线程float64。配置、算法差异和输出字段见<a href="labs/ml_generalization/README.md">A.07–A.12实操指南</a>，读取报告<code>A09</code>。本次实际框架桥接使用PyTorch基础运算，没有运行scikit-learn估计器。</p><pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre><p>导出多特征完整规则、训练生成的剪枝路径和验证错误曲线。原噪声任务4叶训练0错、验证2/8；2叶训练1/12、验证0/8。独立由两棵树的风险与叶数求第一个剪枝临界α。</p><details><summary>独立迁移验收与反馈</summary><p>全树R=0，2叶R=7/48，叶数从4减到2，α=(7/48)/(4−2)=7/96。临界值按整份训练N=12归一，不是以被剪节点局部样本数替代。训练只生成候选，验证选复杂度；规则表里的叶频率不等于校准概率。保留完整树在验证上更差的反例，不只导出被选树。</p></details><p>实现边界见<a href="https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeClassifier.html">官方DecisionTreeClassifier参数与随机性说明</a>；本实验未执行该估计器。</p></section><section class="article-section" id="recap"><h2>回顾 · 会读规则，也要会质疑规则</h2><ul><li>树把空间切成区域；预测沿一条路径到叶，训练频率不保证校准。</li><li>按样本加权不纯度；贪心最优只针对当前节点候选。</li><li>预剪枝限制生长，后剪枝折叠已有分支；训练Gini、复杂度目标与验证错率分开读。</li><li>纯叶与零训练错误不能证明未来正确；修标签、独立评价和因果解释需要各自证据。</li></ul><p>下一章 <a href="ensemble-learning.html">A.10 集成学习</a>承接单树对样本敏感的问题，比较Bagging、随机森林和Boosting的训练与聚合。也可回到<a href="error-analysis.html">A.08</a>解释T8的证据职责，或到<a href="statistical-evidence.html">M.12</a>区分一次分数与统计证据。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">2026-10-25实际阅读官方相关部分；12+8条记录、阈值、噪声对照与练习为原创，未复用资料的数据或性能数字。原生JS不依赖scikit-learn，也不声称与其全部停止条件、浮点细节完全一致。</p><ul class="source-list"><li><a href="https://scikit-learn.org/stable/modules/tree.html" target="_blank" rel="noreferrer">scikit-learn · Decision Trees，数学形式与Minimal Cost-Complexity Pruning</a>：类别频率、加权Gini、贪心与剪枝；本页R用样本加权不纯度。</li><li><a href="https://scikit-learn.org/stable/auto_examples/tree/plot_cost_complexity_pruning.html" target="_blank" rel="noreferrer">scikit-learn · Post pruning decision trees</a>：弱环节路径与复杂度控制。本章明确用验证选择，没有照搬示例中的测试选参做法。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/decision-trees-core.js?v=f8b26f846f6d"></script><script src="assets/decision-trees.js?v=1eedf68a41c6"></script></body></html>
+      <section class="article-section" id="lab">
+        <h2>实验 · 一刀一刀看见模型的选择</h2>
+        <div class="lab">
+          <div class="lab-head">
+            <h3>12 条训练样本，8 条固定验证样本</h3>
+            <p>每次点击“单步生长”都会按广度优先顺序展开一个待划分节点；下方的“手选根阈值”仅用于对比评分，不会篡改自动生长的树。</p>
+          </div>
+          <div class="dt-controls">
+            <label for="dtDepth">最大深度（根为 0）<select id="dtDepth"><option value="0">0 · 只有根叶</option><option value="1">1 · 只问一次</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label>
+            <label for="dtMinLeaf">每叶最少训练记录 <code>minLeaf</code>（1–6）<input id="dtMinLeaf" value="1" inputmode="numeric"></label>
+            <label for="dtNoise">训练标签对照<select id="dtNoise"><option value="noisy">默认 · T8 为 0</option><option value="clean">反事实 · T8 改为 1</option></select></label>
+          </div>
+          <div class="dt-toolbar">
+            <button class="btn primary" id="dtNext">单步生长</button>
+            <button class="btn" id="dtAll">长到停止</button>
+            <button class="btn" id="dtReset">恢复默认</button>
+            <button class="btn" id="dtStump">只问一次（树桩）</button>
+            <button class="btn" id="dtOverfit">观察过拟合</button>
+          </div>
+          <p class="dt-error" id="dtError" role="alert"></p>
+          <p id="dtStatus" class="dt-contract" aria-live="polite">尚未生长。先猜第一刀切在哪里，再点击单步验证。</p>
+          <details>
+            <summary>展开完整训练与验证数据</summary>
+            <div class="table-scroll" id="dtData"></div>
+            <p class="small muted">12 条训练与 8 条验证样本 ID 互不重合；验证标签绝不参与阈值搜索、叶频率估计或剪枝路径生成。</p>
+          </details>
+          <div id="dtResults" class="dt-results" hidden>
+            <div class="dt-stage">
+              <h4>1 · 根节点的 11 个候选阈值</h4>
+              <div class="dt-controls">
+                <label for="dtThreshold">手选根阈值（对照评分，不改自动树）<select id="dtThreshold"></select></label>
+              </div>
+              <p id="dtSplitReadout" class="dt-contract"></p>
+              <div class="table-scroll" id="dtCandidates"></div>
+            </div>
+            <div class="dt-stage">
+              <h4>2 · 当前树结构与一维预测区域</h4>
+              <p id="dtGrowthNote"></p>
+              <details>
+                <summary>查看最近切分节点的候选表与完整生长记录</summary>
+                <p class="small muted">生长阶段每个节点的加权 Gini 按该节点自身样本数归一化，与后剪枝按全训练集 N<sub>train</sub> = 12 归一化的风险 R 有所区分。</p>
+                <div class="table-scroll" id="dtLocalCandidates"></div>
+                <div class="table-scroll" id="dtTrace"></div>
+              </details>
+              <div class="dt-scroll" id="dtTree" tabindex="0" role="region" aria-label="当前决策树；窄屏可用方向键横向滚动"></div>
+              <p class="small muted">树图中绿色叶预测 1、灰色叶预测 0；下方分区图中浅蓝区域预测 1、灰色区域预测 0。圆点表示训练样本，三角形表示验证样本（红边代表验证判错），上下分行只为避免重叠，并非第二个特征。</p>
+              <div class="dt-scroll" id="dtRegions" tabindex="0" role="region" aria-label="预测区域与样本；窄屏可横向滚动"></div>
+              <div class="dt-summary" id="dtMetrics"></div>
+              <details>
+                <summary>查看逐条验证预测与全部叶节点明细</summary>
+                <div class="table-scroll" id="dtValidation"></div>
+                <div class="table-scroll" id="dtLeaves"></div>
+              </details>
+              <div class="dt-controls">
+                <label for="dtProbe">输入一个新值 x（−100 至 100）<input id="dtProbe" value="8.5" inputmode="decimal"></label>
+              </div>
+              <div class="dt-toolbar">
+                <button class="btn" id="dtPredict">追踪预测路径</button>
+              </div>
+              <p class="dt-error" id="dtProbeError" role="alert"></p>
+              <ol id="dtPath" class="dt-path" aria-live="polite"></ol>
+            </div>
+            <div class="dt-stage">
+              <h4>3 · 生长完成后执行代价复杂度后剪枝</h4>
+              <p id="dtPrunePending">请先让决策树完整生长到停止条件，之后再构造剪枝路径。</p>
+              <div id="dtPruneResults" hidden>
+                <div class="dt-controls">
+                  <label for="dtAlpha">复杂度惩罚系数 α（0–1）<input id="dtAlpha" value="0.08" inputmode="decimal"></label>
+                </div>
+                <div class="dt-toolbar">
+                  <button class="btn primary" id="dtPrune">按 α 剪枝</button>
+                  <button class="btn" id="dtNoPrune">α = 0（不剪）</button>
+                  <button class="btn" id="dtCollapse">α = 0.4（强剪枝）</button>
+                </div>
+                <p class="dt-error" id="dtPruneError" role="alert"></p>
+                <div id="dtPruned" hidden>
+                  <p id="dtPruneReadout" class="dt-contract"></p>
+                  <div class="table-scroll" id="dtPruneTable"></div>
+                  <div class="dt-scroll" id="dtPrunedTree" tabindex="0" role="region" aria-label="剪枝后决策树；窄屏可横向滚动"></div>
+                  <p id="dtPrunedProbe"></p>
+                  <p class="small muted">上方保留未剪枝的原树，此处独立显示剪枝后的子树。调整 α 只会重新剪枝而不重训原树；修改生长超参数则会清空全部旧结果。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="note">
+          <strong>推荐完成的三次小探索：</strong>
+          <ol>
+            <li>在根节点候选下拉框里选 t = 8.5，对比它和自动选出的 t = 4.5 的得分，体会为什么左右不纯度必须按样本数加权。</li>
+            <li>让默认树长到停止，输入 x = 8.25 追踪如何落入单样本叶；再点击“只问一次”，对比两棵树的训练与验证错误数。</li>
+            <li>恢复默认并长完，依次尝试 α = 0、0.08、0.4，再把 <code>minLeaf</code> 调为 2 做预剪枝，观察预剪枝与后剪枝得到的结构是否一致。</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="article-section" id="exercises">
+        <h2>练习 · 先算一刀，再判断一棵树</h2>
+        <details>
+          <summary>课前自测：加上根叶代价 J = 35/72 + α，α = 0.08 与 α = 0.4 时分别选几片叶？</summary>
+          <p>根叶风险为 2 × 7 × 5 / 12² = 35/72。两叶与一叶的交点在 α = 35/72 − 7/48 = 49/144 ≈ 0.340278。0.08 落在 7/96 与 49/144 之间，因此选两叶；当 α = 0.4 时，四叶、两叶、一叶的代价依次约为 1.600、0.946、0.886，选根一叶。</p>
+        </details>
+
+        <form class="numeric-exercise quiz" id="dt-q1" data-answer="0.4861111111">
+          <h3>1 · 根节点的 Gini 不纯度</h3>
+          <p>默认 12 条训练记录中有 7 条正例、5 条负例，根节点的 Gini 不纯度是多少？（填小数）</p>
+          <label for="dt-a1">你的答案<input id="dt-a1" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>1 − (7/12)² − (5/12)² = 35/72 ≈ 0.486111。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="dt-q2" data-answer="0.1458333333">
+          <h3>2 · 划分后的加权 Gini</h3>
+          <p>在 t = 4.5 处切分后，左侧 4 条全负，右侧 8 条含 7 正 1 负，加权 Gini 是多少？</p>
+          <label for="dt-a2">你的答案<input id="dt-a2" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>(4/12) × 0 + (8/12) × [2 × (7/8) × (1/8)] = 7/48 ≈ 0.145833。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="dt-q3" data-answer="0.3402777778">
+          <h3>3 · 不纯度下降量 ΔG</h3>
+          <p>利用前两题的精确分数，计算根节点在 t = 4.5 处切分带来的 Gini 下降量 ΔG。</p>
+          <label for="dt-a3">你的答案<input id="dt-a3" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>35/72 − 7/48 = 49/144 ≈ 0.340278。</p></details>
+        </form>
+
+        <form class="choice-exercise quiz" id="dt-q4" data-answer="weighted" data-explanation="合并左右子节点不纯度时必须按左右样本占比 n_L / n 与 n_R / n 加权；简单平均会忽略两边样本量的悬殊差异。">
+          <h3>4 · 不能忘掉样本数权重</h3>
+          <p>评估一个切分阈值时，应该如何合并左右两个子节点的 Gini 不纯度？</p>
+          <label><input type="radio" name="dt-c4" value="average">不管两边各有多少条记录，直接取算术平均。</label>
+          <label><input type="radio" name="dt-c4" value="weighted">按左右子节点样本数占当前节点的比例加权求和。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="numeric-exercise quiz" id="dt-q5" data-answer="0.875">
+          <h3>5 · 叶内频率不等于概率保证</h3>
+          <p>深度为 1 的树桩中，x &gt; 4.5 这片叶包含 7 正 1 负，它的未平滑正例频率 p̂₁ 是多少？</p>
+          <label for="dt-a5">你的答案<input id="dt-a5" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>7 / 8 = 0.875；这是训练叶内频率，不保证未来点击率严格等于 87.5%。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="dt-q6" data-answer="0">
+          <h3>6 · 恰好落在阈值上怎么走</h3>
+          <p>在默认的 4 叶完整树中，按“x ≤ t 向左”的规则路由新输入 x = 8.5，最终预测类别是多少？</p>
+          <label for="dt-a6">你的答案<input id="dt-a6" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>根处 8.5 &gt; 4.5 向右，节点 R 处 8.5 ≤ 8.5 向左，节点 RL 处 8.5 &gt; 7.5 向右，落入只含 T8 的负类叶，预测为 0。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="dt-q7" data-answer="0.0729166667">
+          <h3>7 · 第一次剪枝的临界 α</h3>
+          <p>完整 4 叶树风险 R = 0，剪成 2 叶树后风险 R = 7/48，让两者代价 J = R + αL 相等的临界 α 是多少？</p>
+          <label for="dt-a7">你的答案<input id="dt-a7" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>令 0 + 4α = 7/48 + 2α，解得 α = 7/96 ≈ 0.072917。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="dt-q8" data-answer="0.3058333333">
+          <h3>8 · 计算剪枝代价 J</h3>
+          <p>当 α = 0.08 时，2 叶树（R = 7/48）的代价复杂度目标 J = R + αL 是多少？</p>
+          <label for="dt-a8">你的答案<input id="dt-a8" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>7/48 + 0.08 × 2 ≈ 0.145833 + 0.16 = 0.305833。</p></details>
+        </form>
+
+        <form class="choice-exercise quiz" id="dt-q9" data-answer="train" data-explanation="切分阈值、叶频率与剪枝路径全部由训练集生成；验证集仅用来在候选子树中选择合适复杂度。">
+          <h3>9 · 剪枝路径使用哪份标签</h3>
+          <p>代价复杂度后剪枝中，风险 R(T) 与临界值 α<sub>eff</sub> 是用哪份数据计算的？</p>
+          <label><input type="radio" name="dt-c9" value="validation">直接用验证集标签计算，直到剪出验证错误率最低的树。</label>
+          <label><input type="radio" name="dt-c9" value="train">由训练集生成整条候选子树路径，再在验证集上比较各候选复杂度。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise quiz" id="dt-q10" data-answer="limited" data-explanation="单样本纯叶只反映训练集上的局部计数，既不证明未来概率一定为 0，也不代表发现了因果规律。">
+          <h3>10 · 纯叶能说明什么</h3>
+          <p>一片叶子只包含训练样本 T8（y = 0），因此叶内频率 p̂₁ = 0。下面哪项判断更合理？</p>
+          <label><input type="radio" name="dt-c10" value="certain">该区间未来绝不会发生点击，说明找到了确切的因果规律。</label>
+          <label><input type="radio" name="dt-c10" value="limited">仅说明当前训练叶样本纯净，真实概率与泛化表现仍需更多样本和验证证据。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <h3 id="mg-A09-practice">延伸练习：在本地运行 Python 代码</h3>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，体验多特征切分搜索（含 AND 与 XOR 对照）以及完整剪枝路径导出。脚本使用 PyTorch 基础张量运算在 <code>float64</code> 下独立验证根候选 Gini，详情见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A09</code> 小节）：</p>
+        <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
+        <p>运行后请核对导出的多特征规则树、训练剪枝路径及验证错误率曲线，并独立根据“4 叶树 R = 0，2 叶树 R = 7/48”重新推导第一个临界值 α。</p>
+        <details>
+          <summary>参考解析与自查要点</summary>
+          <p>从 4 叶折到 2 叶，训练风险增加 7/48 − 0 = 7/48，减少 4 − 2 = 2 片叶子，故临界值 α = (7/48) / 2 = 7/96。注意 R(t) 必须按全训练集 N = 12 归一化，不能错用被折叠子树的局部样本数。汇报实验结果时，应把完整树在验证集上表现更差的反例一并保留，而不要只导出被选中的最优子树。</p>
+        </details>
+        <p class="small muted">工业级决策树实现的参数细节与随机平票策略可查阅 <a href="https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeClassifier.html" target="_blank" rel="noreferrer">scikit-learn · DecisionTreeClassifier 官方文档</a>。</p>
+      </section>
+
+      <section class="article-section" id="recap">
+        <h2>回顾 · 会读规则，也要会质疑规则</h2>
+        <ul>
+          <li>决策树把输入空间切分成若干矩形区域，新样本沿一条“且”条件路径落入叶节点；未平滑的叶频率不等于校准概率。</li>
+          <li>选阈值时按样本数加权计算子节点 Gini 不纯度（或信息熵）；贪心搜索只保证当前节点最优，可能错过异或等需要联合切分的结构。</li>
+          <li>预剪枝在生长阶段设限，后剪枝先长完整再按代价复杂度 J = R + αL 折叠弱环节；训练风险与验证错误率应分开阅读。</li>
+          <li>纯叶与零训练误差往往意味着记住了局部噪声，泛化能力仍需要独立验证检验。</li>
+        </ul>
+        <p>单棵决策树很容易受个别样本扰动而剧烈变形——下一章 <a href="ensemble-learning.html">A.10 集成学习</a> 将把多棵树组合起来，系统对比 Bagging、随机森林和梯度提升（Gradient Boosting）的训练与预测机制。你也可以回到 <a href="error-analysis.html">A.08 错误分析</a> 或前往 <a href="statistical-evidence.html">M.12 统计证据</a> 深化实验判断。</p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>参考与延伸</h2>
+        <p class="small muted">以下参考资料可作延伸阅读；本章算例、噪声对照与交互树工作台均为配套教学实现。</p>
+        <ul class="source-list">
+          <li><a href="https://scikit-learn.org/stable/modules/tree.html" target="_blank" rel="noreferrer">scikit-learn · Decision Trees（数学形式与最小代价复杂度剪枝）</a>：涵盖类别频率、加权 Gini / 信息熵、贪心分裂与代价复杂度剪枝原理。</li>
+          <li><a href="https://scikit-learn.org/stable/auto_examples/tree/plot_cost_complexity_pruning.html" target="_blank" rel="noreferrer">scikit-learn · Post pruning decision trees with cost complexity pruning</a>：展示弱环节剪枝路径与复杂度随 α 的演变（实际工程中建议用独立验证集而非测试集选择 α）。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/decision-trees-core.js?v=f8b26f846f6d"></script>
+  <script src="assets/decision-trees.js?v=b982c5eccaed"></script>
+</body>
+</html>

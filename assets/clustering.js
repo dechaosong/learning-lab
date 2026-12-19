@@ -181,14 +181,14 @@ function render() {
   const s=state;$('clResults').hidden=false;$('clCorners').innerHTML=corners(s.config.scale);
   $('clNext').disabled=s.done;$('clAll').disabled=s.done;
   $('clNext').textContent=s.done?'已停止':s.phase==='assign'?'① 重新分配所有点':'② 更新所有中心';
-  $('clStatus').textContent='已更新'+s.round+'轮 / 上限'+s.config.maxRounds+'轮；最近完成'+(s.lastAction==='assign'?'分配':'中心更新')+'。'+(s.reason==='stable'?'归属与上一轮相同，达到本页停止条件；不保证全局最优。':s.reason==='limit'?'已达上限，最后已重新分配；未证明收敛。中心未必是当前簇均值。':s.phase==='update'?'归属已定，接下来固定归属求均值。':'中心已更新，旧归属暂时保留，接下来重新分配。');
-  $('clInitReadout').textContent='初始化C1…CK依次取 '+s.init.indices.map(i=>'P'+(i+1)).join(' → ')+'；初始中心 '+s.init.centers.map((p,j)=>'C'+(j+1)+'=('+p.map(fmt).join(', ')+')').join('；')+'。'+(s.config.mode==='seeded'?'LCG初始种子='+s.config.seed+'，调用'+s.init.draws+'次，末状态='+s.init.state+'；无放回抽行，不保证坐标互异。':'此方式不使用伪随机数；种子字段不参与。');
-  $('clSummary').textContent='当前SSE='+fmt(s.sse)+'；每样本平均平方距离=SSE/'+s.points.length+'='+fmt(s.sse/s.points.length)+'；非空簇='+s.counts.filter(n=>n>0).length+'/'+s.config.k+'。';
-  $('clDiagnostic').textContent=(s.empty.length?'空簇 '+s.empty.map(j=>'C'+(j+1)).join('、')+'：更新时保留该簇旧中心，不新增点、不偷换归属。':'当前没有空簇。')+(new Set(s.points.map(p=>p.join(','))).size<s.config.k?' 不同坐标数少于K；按本页并列规则，不可能填满所有簇。':'')+(s.lastAction==='update'?' 逐点表的距离使用新中心，但归属沿用刚才分配；高亮簇不一定是该行最小值。':' 逐点表归属是当前中心的最近簇；并列取小簇号。');
+  $('clStatus').textContent='已更新 '+s.round+' 轮（上限 '+s.config.maxRounds+' 轮）；最近一步：'+(s.lastAction==='assign'?'分配':'更新中心')+'。'+(s.reason==='stable'?'归属与上一轮相同，已达归属稳定（不保证全局最优）。':s.reason==='limit'?'已达更新轮数上限并完成末次分配，尚未收敛（中心未必等于最新簇均值）。':s.phase==='update'?'归属已确定，下一步固定归属计算新中心。':'中心已更新，暂保留旧归属，下一步重新分配。');
+  $('clInitReadout').textContent='初始中心依次取自 '+s.init.indices.map(i=>'P'+(i+1)).join(' → ')+'，变换后坐标 '+s.init.centers.map((p,j)=>'C'+(j+1)+' = ('+p.map(fmt).join(', ')+')').join('，')+'。'+(s.config.mode==='seeded'?'LCG 种子 = '+s.config.seed+'，共调用 '+s.init.draws+' 次，末状态 = '+s.init.state+'（无放回抽行，坐标仍可能重复）。':'当前初始化方式不使用随机数，种子项不参与计算。');
+  $('clSummary').textContent='当前 SSE='+fmt(s.sse)+'；每样本平均平方距离 = SSE / '+s.points.length+' = '+fmt(s.sse/s.points.length)+'；非空簇 '+s.counts.filter(n=>n>0).length+'/'+s.config.k+'。';
+  $('clDiagnostic').textContent=(s.empty.length?'空簇 '+s.empty.map(j=>'C'+(j+1)).join('、')+'：更新时保留旧中心，不凭空新增样本。':'当前没有空簇。')+(new Set(s.points.map(p=>p.join(','))).size<s.config.k?' 互异坐标数少于 K，按本页并列规则无法填满所有簇。':'')+(s.lastAction==='update'?' 下表中的平方距离基于刚更新的新中心，而归属仍沿用更新前结果。':' 下表中的归属均为距当前中心最近的簇（距离相等时取较小簇号）。');
   $('clScatter').innerHTML=scatter(s);$('clCurve').innerHTML=curve(s);
-  $('clCenters').innerHTML=table(['中心','当前x′','当前y′','已分配行数','当前成员'],s.centers.map((c,j)=>['<span style="color:'+colors[j]+'">C'+(j+1)+'</span>',fmt(c[0]),fmt(c[1]),s.counts[j],s.labels.flatMap((label,i)=>label===j?['P'+(i+1)]:[]).join('、')||'空']),'当前中心与归属；更新阶段归属暂不重分配');
-  $('clDistances').innerHTML=table(['点','原坐标(x,y)','变换坐标(x′,y′)',...s.centers.map((_,j)=>'到C'+(j+1)+'的d²'),'当前归属','SSE贡献'],s.points.map((p,i)=>['P'+(i+1),'('+s.config.points[i].map(fmt).join(', ')+')','('+p.map(fmt).join(', ')+')',...s.distances[i].map(fmt),'C'+(s.labels[i]+1),fmt(s.contributions[i])]),'平方距离逐项计算；SSE为最后一列之和，不开平方');
-  $('clHistory').innerHTML=table(['事件','动作','已更新轮数','SSE','SSE/n','中心快照'],s.history.map((h,i)=>[i+1,h.action==='assign'?'分配':'更新',h.round,fmt(h.sse),fmt(h.sse/s.points.length),h.centers.map((p,j)=>'C'+(j+1)+'=('+p.map(fmt).join(',')+')').join('；')]),'曲线与这张历史表共用state.history，显示保留6位小数');
+  $('clCenters').innerHTML=table(['中心','当前 x′','当前 y′','已分配行数','当前成员'],s.centers.map((c,j)=>['<span style="color:'+colors[j]+'">C'+(j+1)+'</span>',fmt(c[0]),fmt(c[1]),s.counts[j],s.labels.flatMap((label,i)=>label===j?['P'+(i+1)]:[]).join('、')||'空']),'当前中心与归属（更新阶段暂保留旧归属）');
+  $('clDistances').innerHTML=table(['样本','原坐标 (x, y)','变换坐标 (x′, y′)',...s.centers.map((_,j)=>'到 C'+(j+1)+' 的 d²'),'当前归属','SSE 贡献'],s.points.map((p,i)=>['P'+(i+1),'('+s.config.points[i].map(fmt).join(', ')+')','('+p.map(fmt).join(', ')+')',...s.distances[i].map(fmt),'C'+(s.labels[i]+1),fmt(s.contributions[i])]),'逐点平方距离明细；SSE 为最后一列总和（不开平方）');
+  $('clHistory').innerHTML=table(['事件','动作','已更新轮数','SSE','SSE / n','中心快照'],s.history.map((h,i)=>[i+1,h.action==='assign'?'分配':'更新',h.round,fmt(h.sse),fmt(h.sse/s.points.length),h.centers.map((p,j)=>'C'+(j+1)+' = ('+p.map(fmt).join(', ')+')').join('；')]),'上方曲线与本表共享同一历史记录，显示保留 6 位小数');
   $('clProbeResult').textContent='';$('clProbeError').textContent='';
 }
 function advance(all) {
@@ -203,7 +203,7 @@ function compare() {
   try {
     const raw=read(),base=validate(raw),modes=['first','farthest','seeded','same'];
     const runs=modes.map(mode=>run(create({...base,mode})));
-    $('clComparison').innerHTML=table(['初始化','初始行序','最终SSE','SSE/n','更新轮数','最终空簇数','停止原因'],runs.map((s,i)=>[{'first':'前K行','farthest':'确定性最远','seeded':'固定种子','same':'全部P1'}[modes[i]],s.init.indices.map(j=>'P'+(j+1)).join(' → '),fmt(s.sse),fmt(s.sse/s.points.length),s.round,s.empty.length,s.reason==='stable'?'归属稳定':'上限，未证收敛']),'独立重启4次：点、尺度、K、上限相同；不会覆盖主实验当前状态');
+    $('clComparison').innerHTML=table(['初始化方式','初始行序','最终 SSE','SSE / n','更新轮数','最终空簇数','停止原因'],runs.map((s,i)=>[{'first':'前 K 行','farthest':'确定性最远点','seeded':'固定种子抽行','same':'全部取 P1'}[modes[i]],s.init.indices.map(j=>'P'+(j+1)).join(' → '),fmt(s.sse),fmt(s.sse/s.points.length),s.round,s.empty.length,s.reason==='stable'?'归属稳定':'达上限（未收敛）']),'在相同点集、尺度、K 与轮数上限下独立运行 4 次初始化（不覆盖上方当前实验状态）');
     $('clComparison').hidden=false;$('clError').textContent='';
   } catch(e) { $('clComparison').hidden=true;$('clError').textContent=e.message; }
 }
@@ -216,7 +216,7 @@ $('clRectangle').addEventListener('click',()=>{setPreset('rectangle');$('clInit'
 $('clDuplicate').addEventListener('click',()=>setPreset('duplicate'));
 ['clProbeX','clProbeY'].forEach(id=>$(id).addEventListener('input',()=>{$('clProbeResult').textContent='';$('clProbeError').textContent='';}));
 function showProbe(){
-  try {const p=probe(state,[$('clProbeX').value,$('clProbeY').value]);$('clProbeError').textContent='';$('clProbeResult').textContent='探针变换坐标=('+p.point.map(fmt).join(', ')+')；到各当前中心d²=['+p.distances[0].map(fmt).join(', ')+']；最近C'+(p.labels[0]+1)+'。探针未加入数据，不更新中心、SSE或历史；簇号不是业务类别。';}
+  try {const p=probe(state,[$('clProbeX').value,$('clProbeY').value]);$('clProbeError').textContent='';$('clProbeResult').textContent='探针变换坐标 = ('+p.point.map(fmt).join(', ')+')；到各当前中心 d² = ['+p.distances[0].map(fmt).join(', ')+']；最近C'+(p.labels[0]+1)+'（探针不加入训练集，也不改变中心或 SSE）。';}
   catch(e){$('clProbeResult').textContent='';$('clProbeError').textContent=e.message;}
 }
 $('clPredict').addEventListener('click',showProbe);

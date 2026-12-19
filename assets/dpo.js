@@ -69,33 +69,33 @@
     try {
       const v = four(number('dpoPc'), number('dpoPr'), number('dpoQc'), number('dpoQr'), number('dpoHandBeta'));
       $('dpoHandError').textContent = '';
-      $('dpoHandResult').textContent = 'chosen logratio = ' + f(v.chosenRatio) + '\nrejected logratio = ' + f(v.rejectedRatio) + '\nΔ = ' + f(v.margin) + '；z = βΔ = ' + f(v.z) + '\nσ(z) = ' + f(v.preference) + '；loss = ' + f(v.loss) + '\n其他完整响应余量：当前 ' + f(v.policyRest) + '；参考 ' + f(v.refRest);
+      $('dpoHandResult').textContent = 'chosen 对数概率比 = ' + f(v.chosenRatio) + '\nrejected 对数概率比 = ' + f(v.rejectedRatio) + '\n相对优势 Δ = ' + f(v.margin) + '；偏好打分 z = βΔ = ' + f(v.z) + '\n偏好拟合概率 σ(z) = ' + f(v.preference) + '；DPO 损失 = ' + f(v.loss) + '\n其他完整响应的概率余量：当前策略 ' + f(v.policyRest) + '；参考策略 ' + f(v.refRest);
     } catch (e) { $('dpoHandError').textContent = e.message; $('dpoHandResult').textContent = '输入无效，未计算。'; }
   }
   $('dpoHandCalc').addEventListener('click', hand);
   $('dpoHandReset').addEventListener('click', () => { ['dpoPc', 'dpoPr', 'dpoQc', 'dpoQr', 'dpoHandBeta'].forEach((id, i) => { $(id).value = [0.4, 0.2, 0.25, 0.25, 0.1][i]; }); hand(); });
   let weights = clone(initial), reference = clone(initial), step = 0, phase = 0, last = null, beta = 0.5, rate = 0.3;
-  const names = ['b（共享偏置）', 'u（prompt 特征）', 'v简（上个 Token=简）', 'v详（上个 Token=详）'];
+  const names = ['b（共享偏置）', 'u（prompt 特征）', 'v简（上个 Token = 简）', 'v详（上个 Token = 详）'];
   function rowsHTML(v, label, ref) { return v.rows.map(r => '<tr><td>' + label + '</td><td>' + (r.index + 1) + '</td><td>' + (r.previous === null ? '起始' : vocab[r.previous]) + '</td><td>' + vocab[r.token].replace('<EOS>', '&lt;EOS&gt;') + '</td><td>' + r.probs.map(p => f(p, 4)).join(' / ') + '</td><td>' + f(r.logp) + '</td><td>' + f(r.cumulative) + '</td><td>'+f(ref.rows[r.index].cumulative)+'</td></tr>').join(''); }
   function render() {
     const v = evaluate(weights, reference, train, beta), h = evaluate(weights, reference, held, beta);
-    $('dpoState').textContent = '第 ' + step + ' / 60 步 · β=' + beta + ' · η=' + rate + ' · 固定参考 toy-dpo-v1 · 阶段 ' + phase + '/3';
+    $('dpoState').textContent = '第 ' + step + ' / 60 步 · β = ' + beta + ' · η = ' + rate + ' · 展示阶段 ' + phase + ' / 3';
     $('dpoTokens').hidden = phase < 1; $('dpoMargin').hidden = phase < 2; $('dpoGradient').hidden = phase < 3;
     $('dpoTokenRows').innerHTML = rowsHTML(v.chosen, 'chosen',v.refChosen) + rowsHTML(v.rejected, 'rejected',v.refRejected);
-    $('dpoMarginText').textContent = '当前 lnπc=' + f(v.chosen.logp) + '；lnπr=' + f(v.rejected.logp) + '\n固定 lnπref,c=' + f(v.refChosen.logp) + '；lnπref,r=' + f(v.refRejected.logp) + '\nΔ=(' + f(v.chosenRatio) + ')−(' + f(v.rejectedRatio) + ')=' + f(v.margin) + '\nz=' + f(v.z) + '；loss=' + f(v.loss) + '；−βσ(−z)=' + f(v.factor);
+    $('dpoMarginText').textContent = '当前策略：ln π(y⁺|x) = ' + f(v.chosen.logp) + '；ln π(y⁻|x) = ' + f(v.rejected.logp) + '\n固定参考：ln π_ref(y⁺|x) = ' + f(v.refChosen.logp) + '；ln π_ref(y⁻|x) = ' + f(v.refRejected.logp) + '\n相对优势 Δ = (' + f(v.chosenRatio) + ') − (' + f(v.rejectedRatio) + ') = ' + f(v.margin) + '\nz = ' + f(v.z) + '；loss = ' + f(v.loss) + '；梯度系数 −βσ(−z) = ' + f(v.factor);
     $('dpoParameterRows').innerHTML = weights.map((r, i) => r.map((w, j) => '<tr><td>' + names[i] + ' → ' + vocab[j].replace('<EOS>', '&lt;EOS&gt;') + '</td><td>' + f(reference[i][j]) + '</td><td>' + f(w) + '</td><td>' + f(v.gradient[i][j]) + '</td><td>' + f(w - rate * v.gradient[i][j]) + '</td></tr>').join('')).join('');
-    $('dpoMetrics').innerHTML = [[v, '训练'], [h, '留出']].map(([a, name]) => '<tr><th>' + name + '</th><td>' + f(a.chosen.probability) + '</td><td>' + f(a.rejected.probability) + '</td><td>' + f(a.margin) + '</td><td>' + f(a.loss) + '</td><td>' + f(1 - a.chosen.probability - a.rejected.probability) + '</td></tr>').join('');
+    $('dpoMetrics').innerHTML = [[v, '训练集'], [h, '留出集']].map(([a, name]) => '<tr><th>' + name + '</th><td>' + f(a.chosen.probability) + '</td><td>' + f(a.rejected.probability) + '</td><td>' + f(a.margin) + '</td><td>' + f(a.loss) + '</td><td>' + f(1 - a.chosen.probability - a.rejected.probability) + '</td></tr>').join('');
     $('dpoReveal').disabled = phase >= 3; $('dpoUpdate').disabled = phase < 3 || step >= 60; $('dpoRepeat').disabled = step >= 60;
-    $('dpoLast').textContent = last || '尚未更新；当前策略等于参考时，两对的 Δ=0、loss=ln 2，尽管响应长度不同、绝对概率不同。';
+    $('dpoLast').textContent = last || '尚未更新。当当前策略等于参考策略时，尽管两条响应长度和绝对概率不同，Δ 仍为 0，损失为 ln 2。';
   }
   function takeStep() {
     const oldHeld = evaluate(weights, reference, held, beta), u = update(weights, reference, train, beta, rate);
     weights = u.weights; step++; const newHeld = evaluate(weights, reference, held, beta);
     if(step===30){
       const ratio=x=>x.chosen.probability/x.rejected.probability;
-      $('dpoPinned').textContent=`固定第 29→30 步 · chosen ${f(u.before.chosen.probability)} → ${f(u.after.chosen.probability)}，rejected ${f(u.before.rejected.probability)} → ${f(u.after.rejected.probability)}，两条完整响应概率比 ${f(ratio(u.before))} → ${f(ratio(u.after))}。`;
+      $('dpoPinned').textContent=`第 29 → 30 步现象记录：chosen 绝对概率 ${f(u.before.chosen.probability)} → ${f(u.after.chosen.probability)}（略有下降），rejected 绝对概率 ${f(u.before.rejected.probability)} → ${f(u.after.rejected.probability)}（降幅更大），两者概率比仍从 ${f(ratio(u.before))} 升至 ${f(ratio(u.after))}。`;
     }
-    last = '最近一步 ' + (step - 1) + '→' + step + '：训练 Δ ' + f(u.before.margin) + '→' + f(u.after.margin) + '；loss ' + f(u.before.loss) + '→' + f(u.after.loss) + '。chosen p ' + f(u.before.chosen.probability) + '→' + f(u.after.chosen.probability) + '；rejected p ' + f(u.before.rejected.probability) + '→' + f(u.after.rejected.probability) + '。留出 loss ' + f(oldHeld.loss) + '→' + f(newHeld.loss) + '。';
+    last = '第 ' + (step - 1) + ' → ' + step + ' 步：训练 Δ ' + f(u.before.margin) + ' → ' + f(u.after.margin) + '；训练 loss ' + f(u.before.loss) + ' → ' + f(u.after.loss) + '；chosen 绝对概率 ' + f(u.before.chosen.probability) + ' → ' + f(u.after.chosen.probability) + '；rejected 绝对概率 ' + f(u.before.rejected.probability) + ' → ' + f(u.after.rejected.probability) + '；留出 loss ' + f(oldHeld.loss) + ' → ' + f(newHeld.loss) + '。';
   }
   $('dpoReveal').addEventListener('click', () => { phase = Math.min(3, phase + 1); render(); });
   $('dpoUpdate').addEventListener('click', () => { if (step < 60 && phase === 3) { takeStep(); render(); } });

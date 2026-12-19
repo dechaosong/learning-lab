@@ -114,9 +114,9 @@
         const cx=slotX(i);
         parts.push('<rect x="'+(cx-34)+'" y="82" width="68" height="44" rx="8" fill="#f3f5f8" stroke="#b9c5d4" stroke-dasharray="4 3"/><text x="'+cx+'" y="101" text-anchor="middle" font-size="12" fill="#7c8b9e">PAD</text><text x="'+cx+'" y="118" text-anchor="middle" font-size="10" fill="#9aa8ba">屏蔽 ×</text>');
       }
-      parts.push('<text x="24" y="168" font-size="13" fill="#52677f">当前有效历史为 0 条：无右移监督对，输出零占位 [0, 0]（不构造成立的因果泄漏）。</text></svg>');
+      parts.push('<text x="24" y="168" font-size="13" fill="#52677f">当前有效历史为 0 条：没有可用的下一项监督对，输出零向量占位 [0, 0]。</text></svg>');
       host.innerHTML=parts.join('');
-      if(note)note.textContent='空历史边界：所有权重与输出为零占位，无个人证据。';
+      if(note)note.textContent='空历史情形：所有权重与输出均为 0（占位值），没有个人兴趣证据。';
       return;
     }
     const validIndices=[];
@@ -197,16 +197,16 @@
   function update(){if(player)player.stop();session.update({record:$('sqRecord').value,history:$('sqHistory').value,candidate:$('sqCandidate').value,decay:$('sqDecay').value.trim()===''?NaN:Number($('sqDecay').value),temperature:$('sqTemperature').value.trim()===''?NaN:Number($('sqTemperature').value),padding:$('sqPadding').value===''?NaN:Number($('sqPadding').value),positions:$('sqPositions').checked});clear('输入已改变，旧结果已清除；请重新运行。');}
   function render(animate){const r=session.result;if(!r)return;for(let i=1;i<=4;i++)$('sqPanel'+i).hidden=i>session.stage;
     const names=r.history.map((v,i)=>v===null?'PAD':r.ids[i-session.config.padding]);
-    $('sqOutput1').innerHTML=table('输入完整快照 · 从旧到新；PAD 不是一次行为',['槽位','ID','e（二维）','x=e+p','有效'],r.history.map((v,i)=>[i+1,names[i],v===null?'—':vec(v),vec(r.causal.input[i]),v===null?'否':'是']))+'<p>候选 '+r.candidate.id+' '+r.candidate.name+' = '+vec(r.candidate.vector)+'；有效历史 '+r.pooled.count+' 条。位置 '+(session.config.positions?'开启':'关闭')+'；ρ='+fmt(session.config.decay)+'；τ='+fmt(session.config.temperature)+'。</p>';
-    $('sqOutput2').innerHTML=table('两种不依赖候选的摘要',['槽位 / ID','均值权重','近期权重'],names.map((name,i)=>[(i+1)+' / '+name,fmt(r.pooled.meanWeights[i]),fmt(r.pooled.recentWeights[i])]))+'<p>均值 = '+vec(r.pooled.mean)+'；近期 = '+vec(r.pooled.recent)+'。'+(r.pooled.count?'顺序反转后比较这两个向量。':'没有个人证据；零向量仅为数值占位，应回退热门/编辑推荐。')+'</p>';
-    const weightChart='<div class="sq-weight-chart" role="img" aria-label="候选条件注意力，各条横条长度表示0到1的归一化权重">'+names.map((name,i)=>'<div class="sq-weight-row"><span>'+name+'</span><div class="sq-weight-track"><i style="width:'+100*r.pooled.attentionWeights[i]+'%"></i></div><b>'+(100*r.pooled.attentionWeights[i]).toFixed(1)+'%</b></div>').join('')+'</div><p class="small muted">横条共用0–100%刻度；PAD权重为0。改变候选后，先预测哪些历史会变得更相关。</p>';
-    $('sqOutput3').innerHTML=weightChart+table('候选条件：每行直接读取 e，不读取 p 或近期权重',['槽位 / ID','logit = q·e / τ','softmax 权重'],names.map((name,i)=>[(i+1)+' / '+name,r.history[i]===null?'屏蔽':fmt(r.pooled.logits[i]),fmt(r.pooled.attentionWeights[i])]))+'<p>候选条件摘要 = '+vec(r.pooled.attention)+'；与目标候选点积 = '+fmt(dot(r.pooled.attention,r.candidate.vector))+'。权重是本历史内的相对份额，不是点击概率或因果解释。</p>';
+    $('sqOutput1').innerHTML=table('输入明细（按从旧到新排列；PAD 仅用于补齐长度，不代表阅读行为）',['槽位','ID','e（二维）','x = e + p','有效'],r.history.map((v,i)=>[i+1,names[i],v===null?'—':vec(v),vec(r.causal.input[i]),v===null?'否':'是']))+'<p>候选 '+r.candidate.id+' '+r.candidate.name+' = '+vec(r.candidate.vector)+'；有效历史 '+r.pooled.count+' 条。位置向量 '+(session.config.positions?'开启':'关闭')+'；ρ = '+fmt(session.config.decay)+'；τ = '+fmt(session.config.temperature)+'。</p>';
+    $('sqOutput2').innerHTML=table('两种不依赖候选的兴趣摘要',['槽位 / ID','均值权重','近期权重'],names.map((name,i)=>[(i+1)+' / '+name,fmt(r.pooled.meanWeights[i]),fmt(r.pooled.recentWeights[i])]))+'<p>均值摘要 = '+vec(r.pooled.mean)+'；近期加权摘要 = '+vec(r.pooled.recent)+'。'+(r.pooled.count?'不妨点击“反转历史”，观察这两个向量谁变、谁不变。':'没有个人证据；零向量仅作占位，实际系统应回退到热门或编辑推荐。')+'</p>';
+    const weightChart='<div class="sq-weight-chart" role="img" aria-label="候选条件注意力，各条横条长度表示 0 到 1 的归一化权重">'+names.map((name,i)=>'<div class="sq-weight-row"><span>'+name+'</span><div class="sq-weight-track"><i style="width:'+100*r.pooled.attentionWeights[i]+'%"></i></div><b>'+(100*r.pooled.attentionWeights[i]).toFixed(1)+'%</b></div>').join('')+'</div><p class="small muted">横条共用 0–100% 刻度，PAD 权重为 0。切换待评候选前，不妨先预测哪几条历史的权重会升高。</p>';
+    $('sqOutput3').innerHTML=weightChart+table('候选条件注意力（直接基于原始向量 e 计算，不读取位置向量 p 或近期权重）',['槽位 / ID','logit = q·e / τ','softmax 权重'],names.map((name,i)=>[(i+1)+' / '+name,r.history[i]===null?'屏蔽':fmt(r.pooled.logits[i]),fmt(r.pooled.attentionWeights[i])]))+'<p>候选条件摘要 = '+vec(r.pooled.attention)+'；与待评候选点积 = '+fmt(dot(r.pooled.attention,r.candidate.vector))+'。权重只表示本段历史中的相对占比，不代表点击概率或因果关系。</p>';
     const leakOn=$('sqLeakToggle').checked;
     const visibleState=leakOn?r.bidirectional:r.causal;
     const matrixRows=visibleState.weights.map((row,i)=>[(i+1)+' / '+names[i],...row.map((w,j)=>visibleState.visible[i][j]?fmt(w):'×'),vec(visibleState.output[i])]);
-    const checks=r.diagnostics.length?table('只把最后有效行为替换为 [3,−2] · 比较更早的状态',['更早槽位','因果原状态 → 扰动后','因果最大差','双向原状态 → 扰动后','双向最大差'],r.diagnostics.map(d=>[d.index+1,vec(r.causal.output[d.index])+' → '+vec(r.causalChanged.output[d.index]),fmt(d.causalDelta),vec(r.bidirectional.output[d.index])+' → '+vec(r.bidirectionalChanged.output[d.index]),fmt(d.bidirectionalDelta)])):'<p>至少两条有效行为，才能比较“更早位置”和“被改的未来位置”；当前无可验证的行。</p>';
-    const maskGrid='<div class="sq-mask-scroll"><div class="sq-mask-grid" role="img" aria-label="注意力图，行是Query列是Key，蓝色深浅表示当前权重，叉号代表屏蔽" style="grid-template-columns:80px repeat('+names.length+',minmax(52px,1fr))"><span>Query / Key</span>'+names.map((name,i)=>'<b>'+String(i+1)+' '+name+'</b>').join('')+visibleState.weights.map((row,i)=>'<b>'+String(i+1)+' '+names[i]+'</b>'+row.map((w,j)=>'<span class="sq-mask-cell '+(visibleState.visible[i][j]?'':'sq-masked')+'" style="background:rgba(56,102,217,'+(visibleState.visible[i][j]?(0.08+.4*w):0)+')">'+(visibleState.visible[i][j]?(100*w).toFixed(0)+'%':'×')+'</span>').join('')).join('')+'</div></div><p class="small muted">'+(leakOn?'双向模式允许读取后面的有效行为。':'每行只看当前与更早的有效行为。')+'PAD Query整行屏蔽。颜色之外保留百分数与×，精确值见下表。</p>';
-    $('sqOutput4').innerHTML=maskGrid+table('原始缩放分数 xₜ·xⱼ / √2 · × 为不进入分母的列',['Query / Key',...names.map((x,i)=>(i+1)+' '+x)],r.causal.scores.map((row,i)=>[(i+1)+' / '+names[i],...row.map((v,j)=>visibleState.visible[i][j]?fmt(v):'×')]))+table((leakOn?'双向':'因果')+'权重矩阵 · 行为 Query、列为 Key，× 表示屏蔽',['Query / Key',...names.map((x,i)=>(i+1)+' '+x),'状态 h'],matrixRows)+checks+table('固定五本候选的点积分数排序 · 全部保留，含已读；不评价真实效果',['摘要方法','目标候选分数','完整次序'],r.rankings.map(x=>[x.name==='候选条件'?'候选条件（逐候选重算）':x.name,fmt(dot(x.profile,r.candidate.vector)),x.scores.map(s=>s.id+': '+fmt(s.score)).join(' → ')]))+'<p>候选条件排名为每本候选单独重算 u(q)，不共用 u(目标候选)；更换候选只改变上方选中候选的展示。因果分支只看本行及此前；双向分支是故意取消未来屏蔽的负面对照。'+(r.pooled.count?'':'空历史所有分数相同，按 ID 展示的次序只是稳定排序。')+'</p>';
+    const checks=r.diagnostics.length?table('仅将最后一条有效行为替换为 [3, −2]，对比更早位置的状态变化',['更早槽位','因果模式（原状态 → 扰动后）','因果最大差','双向模式（原状态 → 扰动后）','双向最大差'],r.diagnostics.map(d=>[d.index+1,vec(r.causal.output[d.index])+' → '+vec(r.causalChanged.output[d.index]),fmt(d.causalDelta),vec(r.bidirectional.output[d.index])+' → '+vec(r.bidirectionalChanged.output[d.index]),fmt(d.bidirectionalDelta)])):'<p>至少需要两条有效行为，才能区分“更早位置”与“被扰动的未来位置”；当前无可验证的行。</p>';
+    const maskGrid='<div class="sq-mask-scroll"><div class="sq-mask-grid" role="img" aria-label="注意力权重热力图，行是 Query、列是 Key，蓝色深浅表示权重大小，叉号表示屏蔽" style="grid-template-columns:80px repeat('+names.length+',minmax(52px,1fr))"><span>Query / Key</span>'+names.map((name,i)=>'<b>'+String(i+1)+' '+name+'</b>').join('')+visibleState.weights.map((row,i)=>'<b>'+String(i+1)+' '+names[i]+'</b>'+row.map((w,j)=>'<span class="sq-mask-cell '+(visibleState.visible[i][j]?'':'sq-masked')+'" style="background:rgba(56,102,217,'+(visibleState.visible[i][j]?(0.08+.4*w):0)+')">'+(visibleState.visible[i][j]?(100*w).toFixed(0)+'%':'×')+'</span>').join('')).join('')+'</div></div><p class="small muted">'+(leakOn?'双向模式允许读取后续有效行为（已产生未来泄漏）。':'每行只能读取当前及更早的有效行为。')+'PAD 所在行整行屏蔽；格子中除颜色深浅外还标有百分比与 ×，精确数值见下表。</p>';
+    $('sqOutput4').innerHTML=maskGrid+table('原始缩放分数 xₜ·xⱼ / √2（× 表示不进入 Softmax 分母）',['Query / Key',...names.map((x,i)=>(i+1)+' '+x)],r.causal.scores.map((row,i)=>[(i+1)+' / '+names[i],...row.map((v,j)=>visibleState.visible[i][j]?fmt(v):'×')]))+table((leakOn?'双向':'因果')+'权重矩阵（行为 Query、列为 Key，× 表示屏蔽）',['Query / Key',...names.map((x,i)=>(i+1)+' '+x),'状态 h'],matrixRows)+checks+table('5 本候选书的点积排序（保留全部目录，包括已读图书）',['摘要方法','待评候选分数','完整排序'],r.rankings.map(x=>[x.name==='候选条件'?'候选条件（逐候选重算）':x.name,fmt(dot(x.profile,r.candidate.vector)),x.scores.map(s=>s.id+': '+fmt(s.score)).join(' → ')]))+'<p>候选条件分支会为每本候选单独重算 u(q)，而不是复用当前选中候选的向量；因此切换待评候选只改变上面板展示，不改变全目录排名。因果分支仅读取当前及更早历史，双向分支则用于演示取消屏蔽后的信息泄漏。'+(r.pooled.count?'':'空历史时所有候选同为 0 分，按 ID 顺序排列。')+'</p>';
     $('sqStage').textContent='已完成 '+session.stage+' / 4 步：'+['','核对输入','均值与近期性','候选条件兴趣','因果与未来扰动对照'][session.stage]+'。';
     renderFlow(r,animate);
     updatePills();
@@ -255,11 +255,11 @@
       },
       describe:(idx,max)=>{
         const notes=[
-          '准备就绪 · 点击播放演示右移监督 → 因果 Mask → 泄漏对照 → 兴趣排序',
+          '准备就绪 · 点击播放，逐步查看右移监督 → 因果 Mask → 泄漏对照 → 兴趣排序',
           '① 构造右移 1 位的 (输入, 目标) 对与有效位置编号',
-          '② 施加因果 Mask，同步核对均值与近期加权基线',
-          '③ 对比候选条件权重、Padding 隔离与未来泄漏风险',
-          '④ 计算最终兴趣表示，核对因果零泄漏与全目录排序'
+          '② 计算均值池化与近期加权，并施加因果 Mask',
+          '③ 查看候选条件权重，并检查填充位隔离与未来泄漏风险',
+          '④ 计算最终兴趣表示，验证因果零泄漏与全目录排序'
         ];
         return idx+' / '+max+' · '+(notes[idx]||'');
       },

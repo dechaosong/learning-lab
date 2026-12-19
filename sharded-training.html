@@ -1,5 +1,261 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="运行真实CPU FSDP2，核对聚集、释放、梯度归约和新进程重分片恢复。"><title>I.08 分片训练：权重何时完整，峰值何时出现？ · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4"><link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4"><link rel="stylesheet" href="assets/course-figures.css"><style>.shard-mode-pick{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#4a6074;margin-left:auto}.shard-mode-pick select{min-height:36px;padding:4px 10px;font-size:13px}.shard-anim-panel{margin:14px 0 18px;padding:16px 18px;border:1px solid #c9d9ee;border-radius:10px;background:#f8fbff}.shard-rank-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,.85fr) minmax(0,1fr);gap:12px;margin-top:12px;align-items:stretch}.shard-rank-card{background:#fff;border:1px solid #d5e2f0;border-radius:9px;padding:12px 13px;font-size:12.5px;min-width:0}.shard-rank-card h5{margin:0 0 8px;font-size:13px;color:#213d61;display:flex;justify-content:space-between;align-items:center}.shard-layer-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;border:1px solid #dce6f3;background:#f7faff;margin:5px 0;font:11.5px/1.4 var(--mono)}.shard-layer-row.full{border-color:#188778;background:#e6f6f2;color:#115d52;font-weight:600}.shard-layer-row.opt-active{border-color:#3866d9;background:#e8f0ff;color:#1e4299;font-weight:600}.shard-stack-track{display:flex;height:14px;border-radius:999px;background:#e8eff7;overflow:hidden;margin:8px 0 4px}.shard-seg-p{background:#3866d9;transition:width .3s ease}.shard-seg-g{background:#c9733c;transition:width .3s ease}.shard-seg-o{background:#188778;transition:width .3s ease}.shard-bus{background:#fff;border:1px dashed #9cb5dc;border-radius:9px;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:8px;font-size:12.5px;color:#2b476b}.shard-bus.gather{background:#eef4ff;border-style:solid;border-color:#3866d9}.shard-bus.reduce{background:#fff5eb;border-style:solid;border-color:#c9733c;color:#874118}.shard-bus.local{background:#eaf6f2;border-style:solid;border-color:#188778;color:#115d52}.shard-packet{display:inline-block;padding:4px 10px;border-radius:999px;background:#3866d9;color:#fff;font:600 11.5px/1.4 var(--mono)}.shard-bus.reduce .shard-packet{background:#c9733c}.shard-bus.local .shard-packet{background:#188778}.shard-ledger-box{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid #d5e2f0;border-radius:9px}.shard-ledger-box h5{margin:0 0 8px;font-size:13px;color:#213d61}.shard-ledger-row{display:grid;grid-template-columns:76px minmax(0,1fr) 74px;align-items:center;gap:8px;margin:5px 0;padding:3px 6px;border-radius:6px;font:12px/1.5 var(--mono)}.shard-ledger-row.active{background:#eef4ff;font-weight:700}.shard-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:#546a82;margin-top:6px}.shard-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}@media(max-width:860px){.shard-rank-grid{grid-template-columns:1fr}.shard-mode-pick{margin-left:0}}#shardLab .shard-mode-pick{min-width:0;flex-wrap:wrap}#shardLab select{max-width:100%;min-width:0}#shardLab{overflow-wrap:anywhere}</style></head><body data-chapter="I.08"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.08 · LLM架构与系统</span></div><header class="lesson-hero"><p class="eyebrow">I.08 · 机制、证据与可执行代码</p><h1>分片训练：<br>权重何时完整，峰值何时出现？</h1><p class="lede">运行真实CPU FSDP2，核对聚集、释放、梯度归约和新进程重分片恢复。</p></header><section class="article-section" id="start"><h2>01 · 从“每卡除以N”走到完整生命周期</h2><p>先修：<a href="distributed-data-parallel.html">I.07 DDP</a>、<a href="single-device-training.html">I.06单设备测量</a>。本章继续相同的有效目标与归约约定，学习训练状态何时需要完整、何时可以分片。环境见<a href="environment-setup.html">0.03</a>。</p><p>DDP每个rank有完整模型、梯度和优化器状态，处理不同数据。分片数据并行让rank只长期保存其中一部分状态，计算需要时再交换。它像分开保管账本：不再人人保留所有页，但计算某一页涉及的函数之前，必须拿到完整所需内容。</p><div class="architecture-contract">本机torch2.9.1的官方FSDP2 <code>fully_shard</code>已实际在双CPU进程Gloo上运行，通信仅loopback。模型4→4→2、Tanh、30个FP32参数；每rank2样本、全局4样本、MSE按全部输出元素mean。AdamW lr0.01、decay0.01、无混合精度/随机dropout/调度/洗牌。GPU显存、NCCL、多机和CPU offload均未测试。</div><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 235" role="img" aria-label="相同逻辑模型，不同训练状态所有权"><title>相同逻辑模型，不同训练状态所有权</title><defs><marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="180" height="116" rx="9"/><text x="110.0" y="44" text-anchor="middle">DDP</text><text x="110.0" y="66" text-anchor="middle">P：复制</text><text x="110.0" y="88" text-anchor="middle">G：复制</text><text x="110.0" y="110" text-anchor="middle">Adam m/v：复制</text><rect class="box" x="220" y="20" width="180" height="116" rx="9"/><text x="310.0" y="44" text-anchor="middle">ZeRO-1</text><text x="310.0" y="66" text-anchor="middle">P：复制</text><text x="310.0" y="88" text-anchor="middle">G：复制</text><text x="310.0" y="110" text-anchor="middle">m/v：分片</text><rect class="box" x="420" y="20" width="180" height="116" rx="9"/><text x="510.0" y="44" text-anchor="middle">ZeRO-2</text><text x="510.0" y="66" text-anchor="middle">P：复制</text><text x="510.0" y="88" text-anchor="middle">G：分片</text><text x="510.0" y="110" text-anchor="middle">m/v：分片</text><rect class="alt" x="620" y="20" width="180" height="116" rx="9"/><text x="710.0" y="44" text-anchor="middle">ZeRO-3</text><text x="710.0" y="66" text-anchor="middle">P：分片</text><text x="710.0" y="88" text-anchor="middle">G：分片</text><text x="710.0" y="110" text-anchor="middle">m/v：分片</text><text x="25" y="170">P=参数，G=归约后的梯度；计算时仍可能临时拥有完整参数或梯度。</text><text x="25" y="205">FSDP2是具体框架实现；不能把这张ZeRO阶段概念表当作它的全部API模式。</text></svg><figcaption>所有权图描述稳态，不描述瞬间峰值。混合精度、master参数和offload需要另列。</figcaption></figure><p>若只计FP32参数P、同精度梯度G、Adam两份矩m/v，30参数分别120/120/240B。2rank下DDP每rank480B；ZeRO-1为360B；ZeRO-2为300B；ZeRO-3为240B。这忽略了Adam每参数张量的step标量、padding、激活、聚集buffer等；本例实际更新后可见参数/梯度/优化器共256B，而整步CPU profiler峰值516B。</p></section><section class="article-section" id="lifecycle"><h2>02 · all-gather与reduce-scatter发生在哪里</h2><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 330" role="img" aria-label="reshard_after_forward=true：两次聚集，一次梯度分片"><title>reshard_after_forward=true：两次聚集，一次梯度分片</title><defs><marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="235" height="94" rx="9"/><text x="137.5" y="44" text-anchor="middle">前向前：参数分片</text><text x="137.5" y="66" text-anchor="middle">all-gather本组参数</text><text x="137.5" y="88" text-anchor="middle">完整参数可用于前向</text><path class="line" d="M255 65 L290 65" marker-end="url(#arch-arrow-1)"/><rect class="box" x="290" y="20" width="240" height="94" rx="9"/><text x="410.0" y="44" text-anchor="middle">前向后：释放完整参数</text><text x="410.0" y="66" text-anchor="middle">保留激活与本地分片</text><text x="410.0" y="88" text-anchor="middle">为反向保留需要的图</text><path class="line" d="M530 65 L565 65" marker-end="url(#arch-arrow-1)"/><rect class="alt" x="565" y="20" width="235" height="94" rx="9"/><text x="682.5" y="44" text-anchor="middle">反向前：再次all-gather</text><text x="682.5" y="66" text-anchor="middle">计算完整局部梯度</text><text x="682.5" y="88" text-anchor="middle">reduce-scatter归约</text><path class="line" d="M682.5 114 V147 H410 V178" marker-end="url(#arch-arrow-1)"/><rect class="alt" x="180" y="180" width="460" height="94" rx="9"/><text x="410.0" y="204" text-anchor="middle">反向后：每rank拥有自己的归约梯度分片</text><text x="410.0" y="226" text-anchor="middle">优化器只更新本地参数与状态分片</text><text x="410.0" y="248" text-anchor="middle">下次聚集得到更新后的完整参数</text><text x="25" y="300">预取可能使相邻组同时存活；释放完整参数不等于释放激活/所有通信buffer。</text></svg><figcaption>本CPU实际两组Linear，每组前向和反向各一次all-gather，共4次；每组一次reduce-scatter，共2次。</figcaption></figure><p>all-gather把各rank的参数分片拼成当前组的完整参数；各rank据不同输入算自己的局部梯度。reduce-scatter把这些梯度归约，再将不同片段留给相应owner；不能只切片却忘记跨数据的归约。这里各rank有效目标相等，FSDP默认平均与全局mean匹配；不等分母问题仍回到I.07。</p><p>FSDP2用DTensor表达分片，默认沿参数第0维。必须自底向上包装：先两层Linear，再根模块，避免重复归属。我们的两层参数总数20和10，rank稳态各15个元素60B。在第一层forward内部，模型暴露该层完整参数，参数对象存储合计100B；第二层内部80B；前向结束回到60B。暴露对象统计不含FSDP内部仍持有的旧分片或通信buffer，因此不是总占用。</p><p><code>reshard_after_forward=true</code>前向释放完整参数，反向再聚集；false会保留完整参数以减少反向聚集，代价是更长存活时间。2.9 API的默认值还区分root与非root，本例显式全设true，不能把我们的4次聚集写成所有FSDP配置固定次数。</p>
-<figure class="course-figure" id="cf-i08-reduce-scatter"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="归约和分片是两件事，可横向滚动"><img src="assets/course-figures/cf-i08-reduce-scatter.svg" alt="两个 rank 将四项梯度逐项加为 [11,22,33,44]。reduce-scatter 让 rank 0 保留前两项、rank 1 保留后两项。" loading="lazy"></div><figcaption><strong>图：归约和分片是两件事。</strong>颜色追踪数据来源，位置追踪参数归属。中间完整数组只表示数学结果，不要求通信库先在某一rank构造完整副本；本图SUM手算也不是FSDP实测梯度值。 <a class="course-figure-open" href="assets/course-figures/cf-i08-reduce-scatter.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-</section><section class="article-section" id="peak"><h2>03 · 分片粒度、预取与offload改变峰值</h2><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 320" role="img" aria-label="真实rank0 CPU profiler张量内存轨迹"><title>真实rank0 CPU profiler张量内存轨迹</title><defs><marker id="arch-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><path class="line" d="M55 35 V235 H780"/><polyline points="55.0,149.9 55.0,122.0 57.0,122.0 117.8,94.1 118.0,122.0 120.8,94.1 141.7,94.1 142.0,94.1 142.2,122.0 152.1,99.7 152.7,94.1 155.9,94.1 196.4,82.9 204.8,105.2 205.1,110.8 211.2,99.7 211.5,110.8 219.4,96.9 219.9,96.9 225.3,96.9 229.6,82.9 246.8,82.9 247.1,96.9 253.7,85.7 254.2,82.9 256.2,82.9 261.0,110.8 287.7,105.2 291.8,116.4 292.1,119.2 298.0,133.1 299.0,127.6 299.2,133.1 300.0,127.6 301.0,126.2 301.7,123.4 302.0,122.0 302.4,126.2 302.5,131.7 328.6,130.3 355.3,127.6 355.6,126.2 355.9,122.0 356.1,124.8 356.9,119.2 357.3,116.4 357.8,115.0 357.9,110.8 358.1,113.6 358.3,130.3 358.8,130.3 366.7,116.4 367.2,116.4 372.4,116.4 373.9,102.4 388.7,102.4 389.0,102.4 389.2,116.4 395.6,105.2 395.9,102.4 397.9,102.4 402.1,116.4 408.2,88.5 408.7,88.5 412.9,88.5 414.2,60.6 430.7,60.6 431.0,60.6 431.2,88.5 439.6,77.3 440.2,66.2 440.7,63.4 441.2,69.0 443.9,69.0 450.3,80.1 450.6,82.9 457.9,69.0 461.4,80.1 461.9,73.1 465.1,59.2 497.5,59.2 497.7,56.4 498.0,55.0 498.2,59.2 500.2,73.1 507.7,75.9 511.1,64.8 511.3,87.1 514.6,64.8 515.1,59.2 517.1,59.2 521.5,87.1 523.5,64.8 524.0,59.2 524.4,70.3 531.2,92.7 531.4,98.3 533.6,112.2 535.9,84.3 536.8,84.3 537.8,106.6 538.3,92.7 539.6,64.8 571.5,62.0 571.9,60.6 572.1,64.8 573.4,64.8 573.9,92.7 580.3,98.3 583.8,126.2 585.8,127.6 621.1,124.8 621.3,124.8 621.6,123.4 621.8,124.8 621.9,127.6 622.3,124.8 632.0,122.0 632.3,120.6 632.5,122.0 632.7,124.8 633.5,127.6 638.6,127.6 639.6,124.8 644.6,122.0 644.8,120.6 644.9,122.0 645.1,124.8 645.4,127.6 649.6,127.6 654.5,116.4 657.2,113.6 660.2,110.8 660.4,109.4 660.5,98.3 660.7,102.4 662.4,105.2 662.6,116.4 662.7,113.6 666.4,110.8 666.6,110.8 666.8,109.4 666.9,113.6 667.3,116.4 671.1,116.4 672.0,113.6 672.1,112.2 672.3,116.4 672.5,113.6 675.3,110.8 675.7,109.4 675.8,113.6 676.2,116.4 679.4,116.4 679.9,113.6 682.5,110.8 682.7,109.4 682.9,113.6 683.2,116.4 686.4,116.4 689.8,113.6 691.4,110.8 694.1,108.0 694.3,106.6 694.5,108.0 696.0,110.8 696.1,113.6 696.3,110.8 698.8,108.0 699.0,106.6 699.2,110.8 699.5,113.6 699.7,124.8 702.9,124.8 703.4,122.0 703.5,120.6 703.7,124.8 703.9,122.0 706.9,119.2 707.1,119.2 707.2,119.2 707.4,122.0 707.7,124.8 710.8,124.8 711.3,122.0 713.8,119.2 713.9,119.2 714.1,122.0 714.5,124.8 717.6,124.8 721.0,119.2 722.7,116.4 725.5,113.6 725.7,112.2 725.9,110.8 727.6,119.2 727.7,116.4 730.4,113.6 730.6,112.2 730.7,116.4 731.1,122.0 734.4,122.0 734.9,119.2 735.1,119.2 735.3,117.8 735.4,122.0 735.6,119.2 738.0,116.4 738.1,115.0 738.3,119.2 738.6,122.0 741.5,122.0 742.2,119.2 744.8,116.4 745.0,119.2 745.4,122.0 748.5,122.0 751.7,120.6 753.4,117.8 755.9,115.0 756.1,113.6 756.3,116.4 757.8,120.6 757.9,117.8 760.6,115.0 760.8,113.6 761.0,117.8 761.3,126.2 764.5,126.2 765.0,127.6" fill="none" stroke="#3866d9" stroke-width="2"/><text x="55" y="25">峰值 516 bytes</text><text x="55" y="265">step内相对时间；采样点直接取自保存的profiler memory timeline</text><text x="55" y="295">不是CUDA显存、RSS或分配器reserved；已含跟踪到的临时张量。</text></svg><figcaption>纵轴CPU追踪字节，横轴真实事件时间归一到图宽；运行与profiler有开销，不作为性能对比。</figcaption></figure><p>包装组太大，一次聚集的完整参数大，峰值可能高；组太小会增加collective调用与调度开销。预取下一组可能隐藏等待，却使当前和下一组同时存在。CPU offload把某些分片移到主存，牵涉H2D/D2H和CPU优化器，不等于参数消失，也不等于本页“全程CPU”实验。</p><p>峰值必须看时间上的同时存活。I.06的allocated/reserved/RSS口径继续适用：本图仅CPU profiler追踪的张量分配，不能称为显存峰值。逐阶段表统计model当前暴露参数、梯度、优化器张量的去重storage，不包含所有激活和框架内部buffer。两张表解决不同问题。</p><div class="lab" id="shardLab"><div class="lab-head"><h3>选择通信方式，逐步看每个进程保留什么</h3><p>DDP、ZeRO-1、ZeRO-2 按估算进程数演示。全分片视角播放固定的双进程 CPU 记录。切换视角可对照同一阶段。</p></div><label for="shardWorld">估算进程数 W（全分片回放固定为 2）<select id="shardWorld"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label><div class="toolbar"><button class="btn primary" id="shardNext">下一阶段</button><button class="btn" id="shardReset">重置</button><label class="shard-mode-pick" for="shardZeroMode">分片视角<select id="shardZeroMode"><option value="ZeRO3" selected>ZeRO-3 / FSDP2 实测（P+G+Opt 全分片）</option><option value="ZeRO2">ZeRO-2 对照（G+Opt 分片，P 复制）</option><option value="ZeRO1">ZeRO-1 对照（仅 Opt 分片，P+G 复制）</option><option value="DDP">DDP 基线（P+G+Opt 全部复制）</option></select></label></div><div class="shard-anim-panel" id="shardAnimPanel"><div class="anim-stage-strip" id="shardAnimStages" role="list" aria-label="分片训练阶段"></div><div id="shardPlayerMount"></div><div id="shardRankVisual" aria-live="polite"></div></div><h4>固定实测 · FSDP2，W=2，Rank 0</h4><p>下表按相同阶段回放。预热后测一步，Rank 0 记录到 4 次 All-Gather、2 次 Reduce-Scatter，整步 CPU 追踪峰值 516 B。可先选单进程 DDP，预测反向后哪一项比这份记录多 60 B。</p><div id="shardOutputSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="architecture-output" id="shardOutput"></pre></details><h4>按 W 估算各方案的每进程持久状态</h4><div id="shardComparison"></div><div id="shardEstimateSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="architecture-output" id="shardEstimate"></pre></details></div></section><section class="article-section" id="checkpoint"><h2>04 · 恢复模型，还要恢复状态的归属</h2><p>只存rank0的本地分片，不等于保存完整模型；只恢复权重，也不能恢复Adam的下一步。我们在第1次更新完成后，使用官方Distributed Checkpoint保存分片模型、AdamW状态和完成步数；全新进程构造相同模型与优化器，先读取DCP再继续第2步。</p><p>实测2rank→新2rank的参数、梯度和优化器状态差异均0；2rank→新1rank重新分片后的参数最大差9.31×10⁻¹⁰、梯度1.49×10⁻⁸、优化器状态1.86×10⁻⁹。与独立单进程全局batch从头两步的最大差也小于2×10⁻⁶预设容差。</p><p>这里全局样本、目标分母和更新次数不变，且没有dropout、调度器或洗牌。真实训练换world size还要保存/恢复采样进度、随机状态、scheduler、累积边界，并协调每rank batch，让全局目标保持一致。DCP能重分片张量不等于它能自动重建这些训练语义；更不保证不同设备逐位相等。</p><p>本协议只在完整step边界保存，不支持中途梯度累积恢复。改架构、参数名或optimizer组也不能靠同一checkpoint无条件继续。检查逻辑模型身份、字段完整性、目标数据和恢复后多步轨迹，不能只看load没有报错。</p></section><section class="article-section" id="practice"><h2>05 · 运行官方路径，并选择合适的方案</h2><pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.parallel_systems.fsdp_probe
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="以 PyTorch FSDP2 双进程实测为基础，拆解 ZeRO 与全分片数据并行中参数收集、释放、梯度汇总分片与分布式检查点恢复。">
+  <title>I.08 分片训练：权重何时完整，峰值何时出现？ · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4">
+  <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
+  <link rel="stylesheet" href="assets/course-figures.css">
+  <style>.shard-mode-pick{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#4a6074;margin-left:auto}.shard-mode-pick select{min-height:36px;padding:4px 10px;font-size:13px}.shard-anim-panel{margin:14px 0 18px;padding:16px 18px;border:1px solid #c9d9ee;border-radius:10px;background:#f8fbff}.shard-rank-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,.85fr) minmax(0,1fr);gap:12px;margin-top:12px;align-items:stretch}.shard-rank-card{background:#fff;border:1px solid #d5e2f0;border-radius:9px;padding:12px 13px;font-size:12.5px;min-width:0}.shard-rank-card h5{margin:0 0 8px;font-size:13px;color:#213d61;display:flex;justify-content:space-between;align-items:center}.shard-layer-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;border:1px solid #dce6f3;background:#f7faff;margin:5px 0;font:11.5px/1.4 var(--mono)}.shard-layer-row.full{border-color:#188778;background:#e6f6f2;color:#115d52;font-weight:600}.shard-layer-row.opt-active{border-color:#3866d9;background:#e8f0ff;color:#1e4299;font-weight:600}.shard-stack-track{display:flex;height:14px;border-radius:999px;background:#e8eff7;overflow:hidden;margin:8px 0 4px}.shard-seg-p{background:#3866d9;transition:width .3s ease}.shard-seg-g{background:#c9733c;transition:width .3s ease}.shard-seg-o{background:#188778;transition:width .3s ease}.shard-bus{background:#fff;border:1px dashed #9cb5dc;border-radius:9px;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:8px;font-size:12.5px;color:#2b476b}.shard-bus.gather{background:#eef4ff;border-style:solid;border-color:#3866d9}.shard-bus.reduce{background:#fff5eb;border-style:solid;border-color:#c9733c;color:#874118}.shard-bus.local{background:#eaf6f2;border-style:solid;border-color:#188778;color:#115d52}.shard-packet{display:inline-block;padding:4px 10px;border-radius:999px;background:#3866d9;color:#fff;font:600 11.5px/1.4 var(--mono)}.shard-bus.reduce .shard-packet{background:#c9733c}.shard-bus.local .shard-packet{background:#188778}.shard-ledger-box{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid #d5e2f0;border-radius:9px}.shard-ledger-box h5{margin:0 0 8px;font-size:13px;color:#213d61}.shard-ledger-row{display:grid;grid-template-columns:76px minmax(0,1fr) 74px;align-items:center;gap:8px;margin:5px 0;padding:3px 6px;border-radius:6px;font:12px/1.5 var(--mono)}.shard-ledger-row.active{background:#eef4ff;font-weight:700}.shard-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:#546a82;margin-top:6px}.shard-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}@media(max-width:860px){.shard-rank-grid{grid-template-columns:1fr}.shard-mode-pick{margin-left:0}}#shardLab .shard-mode-pick{min-width:0;flex-wrap:wrap}#shardLab select{max-width:100%;min-width:0}#shardLab{overflow-wrap:anywhere}</style>
+</head>
+<body data-chapter="I.08">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html">学习实验室</a>
+        <span>I.08 · LLM 架构与系统</span>
+      </div>
+
+      <header class="lesson-hero">
+        <p class="eyebrow">I.08 · 机制、实测与可执行代码</p>
+        <h1>分片训练：<br>权重何时完整，峰值何时出现？</h1>
+        <p class="lede">在双进程 CPU 上运行 PyTorch FSDP2，追踪参数收集、释放、梯度汇总分片，以及跨进程数的检查点恢复。</p>
+      </header>
+
+      <section class="article-section" id="start">
+        <h2>01 · 从“每卡除以 N”走到完整生命周期</h2>
+        <p>先修建议：<a href="distributed-data-parallel.html">I.07 分布式数据并行（DDP）</a> 与 <a href="single-device-training.html">I.06 单设备训练与内存测量</a>。本地运行环境准备见 <a href="environment-setup.html">0.03 本地实操环境</a>。本章延续相同的损失定义与梯度平均规则，重点回答一个常见误区：分片训练把状态分摊到多张卡后，每张卡上的内存占用为什么不会简单等于“单卡除以卡数”？</p>
+        <p>在标准 <strong>DDP（Distributed Data Parallel，分布式数据并行）</strong> 中，每个参与训练的进程（称为 <strong>rank</strong>）都完整保存一份模型参数、梯度和优化器状态，只在输入数据上做切分。模型变大后，这种全量复制很快会把单卡显存撑满。<strong>ZeRO（Zero Redundancy Optimizer，零冗余优化器）</strong> 与 PyTorch 的 <strong>FSDP（Fully Sharded Data Parallel，全分片数据并行）</strong> 采用另一种思路：把训练状态切分后分别保存在不同进程里，每个进程长期只维护自己负责的那一份，等到某一层真正要做前向或反向计算时，再通过集体通信临时拼出这一层的完整参数，算完立即释放。</p>
+        <div class="architecture-contract"><strong>本章实验配置：</strong>所有实测数据均由本机 PyTorch 2.9.1 的官方 FSDP2 接口 <code>fully_shard</code> 在双 CPU 进程（Gloo 本地回环通信）上运行得到。教学模型为两层全连接网络（<code>4 → 4 → 2</code>，激活函数 Tanh，共 30 个 FP32 参数），每个进程处理 2 条样本、全局共 4 条样本，损失为均方误差（MSE）对全部输出元素取均值，使用 AdamW 优化器（学习率 0.01、权重衰减 0.01，无混合精度与随机丢弃）。这套最小环境方便逐字节复算状态生命周期，不用于衡量多卡 GPU 或 NCCL（NVIDIA 集合通信库）网络速度。</div>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 235" role="img" aria-label="相同逻辑模型，不同训练状态所有权">
+            <title>相同逻辑模型，不同训练状态所有权</title>
+            <defs>
+              <marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="180" height="116" rx="9"/>
+            <text x="110.0" y="44" text-anchor="middle">DDP</text>
+            <text x="110.0" y="66" text-anchor="middle">参数 P：复制</text>
+            <text x="110.0" y="88" text-anchor="middle">梯度 G：复制</text>
+            <text x="110.0" y="110" text-anchor="middle">Adam m/v：复制</text>
+            <rect class="box" x="220" y="20" width="180" height="116" rx="9"/>
+            <text x="310.0" y="44" text-anchor="middle">ZeRO-1</text>
+            <text x="310.0" y="66" text-anchor="middle">参数 P：复制</text>
+            <text x="310.0" y="88" text-anchor="middle">梯度 G：复制</text>
+            <text x="310.0" y="110" text-anchor="middle">m/v：分片</text>
+            <rect class="box" x="420" y="20" width="180" height="116" rx="9"/>
+            <text x="510.0" y="44" text-anchor="middle">ZeRO-2</text>
+            <text x="510.0" y="66" text-anchor="middle">参数 P：复制</text>
+            <text x="510.0" y="88" text-anchor="middle">梯度 G：分片</text>
+            <text x="510.0" y="110" text-anchor="middle">m/v：分片</text>
+            <rect class="alt" x="620" y="20" width="180" height="116" rx="9"/>
+            <text x="710.0" y="44" text-anchor="middle">ZeRO-3</text>
+            <text x="710.0" y="66" text-anchor="middle">参数 P：分片</text>
+            <text x="710.0" y="88" text-anchor="middle">梯度 G：分片</text>
+            <text x="710.0" y="110" text-anchor="middle">m/v：分片</text>
+            <text x="25" y="170">P = 参数，G = 汇总后的梯度；计算某一层时仍会临时拥有完整参数或局部梯度。</text>
+            <text x="25" y="205">注：ZeRO 三个阶段是概念划分；FSDP2 在框架中还支持按层分组、混合分片等配置。</text>
+          </svg>
+          <figcaption>状态归属图描述的是稳态持久占用，而不是计算过程中的瞬间峰值。如果开启混合精度训练（主权重 FP32 + 计算权重 BF16）或主机内存卸载（CPU offload），还需另行计入对应缓冲。</figcaption>
+        </figure>
+
+        <p>我们先用这个 30 参数的小模型算一笔理想静态账：如果只统计 FP32 参数 <code>P</code>、同精度梯度 <code>G</code> 以及 Adam 的一阶和二阶动量 <code>m / v</code>，三者完整占用分别是 120 B、120 B 和 240 B（合计 480 B）。当进程数 <code>W = 2</code> 时：</p>
+        <ul>
+          <li><strong>DDP</strong>：三者全量复制，每进程持久占用 <code>120 + 120 + 240 = 480 B</code>；</li>
+          <li><strong>ZeRO-1</strong>：仅切分优化器状态 <code>m / v</code>，每进程占 <code>120 + 120 + 240 / 2 = 360 B</code>；</li>
+          <li><strong>ZeRO-2</strong>：切分梯度和优化器状态，每进程占 <code>120 + (120 + 240) / 2 = 300 B</code>；</li>
+          <li><strong>ZeRO-3 / FSDP</strong>：参数、梯度、优化器状态全部分片，每进程理想持久占用降到 <code>480 / 2 = 240 B</code>。</li>
+        </ul>
+        <p>但这个 240 B 只是理想下界，它忽略了 Adam 为每个参数张量保存的 <code>step</code> 计数标量、内存对齐填充（padding）、前向保存的激活值，以及集体通信时的临时缓冲区。在我们的双进程 FSDP2 实测中，更新完成后模型可见的参数、梯度和优化器状态合计为 <strong>256 B</strong>（多了 4 个 FP32 <code>step</code> 标量共 16 B），而整步训练过程中 CPU 剖析器（profiler）追踪到的张量峰值达到 <strong>516 B</strong>——是理想静态值 240 B 的两倍以上。</p>
+      </section>
+
+      <section class="article-section" id="lifecycle">
+        <h2>02 · All-Gather 与 Reduce-Scatter 发生在哪里</h2>
+        <p>把参数切散之后，计算时必须靠两类集体通信把数据重新串联起来：</p>
+        <ul>
+          <li><strong>All-Gather（全收集）</strong>：把每个进程手里的参数分片拼接起来，让组内每个进程暂时都拿到当前层的完整权重，用来做前向或反向矩阵乘法。</li>
+          <li><strong>Reduce-Scatter（归约散射）</strong>：先把各进程在不同样本上算出的局部梯度按相同位置相加（或求平均，即“归约”），再把汇总结果切分，只把每个进程负责的那一段留给对应的所有者。</li>
+        </ul>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 330" role="img" aria-label="reshard_after_forward=true：两次全收集，一次梯度归约散射">
+            <title>reshard_after_forward=true：两次全收集，一次梯度归约散射</title>
+            <defs>
+              <marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="235" height="94" rx="9"/>
+            <text x="137.5" y="44" text-anchor="middle">前向前：参数分片</text>
+            <text x="137.5" y="66" text-anchor="middle">All-Gather 本层参数</text>
+            <text x="137.5" y="88" text-anchor="middle">拼出完整权重用于前向</text>
+            <path class="line" d="M255 65 L290 65" marker-end="url(#arch-arrow-1)"/>
+            <rect class="box" x="290" y="20" width="240" height="94" rx="9"/>
+            <text x="410.0" y="44" text-anchor="middle">前向后：释放完整参数</text>
+            <text x="410.0" y="66" text-anchor="middle">仅留激活与本地分片</text>
+            <text x="410.0" y="88" text-anchor="middle">保留反向所需计算图</text>
+            <path class="line" d="M530 65 L565 65" marker-end="url(#arch-arrow-1)"/>
+            <rect class="alt" x="565" y="20" width="235" height="94" rx="9"/>
+            <text x="682.5" y="44" text-anchor="middle">反向前：再次 All-Gather</text>
+            <text x="682.5" y="66" text-anchor="middle">算出本卡完整局部梯度</text>
+            <text x="682.5" y="88" text-anchor="middle">Reduce-Scatter 汇总分片</text>
+            <path class="line" d="M682.5 114 V147 H410 V178" marker-end="url(#arch-arrow-1)"/>
+            <rect class="alt" x="180" y="180" width="460" height="94" rx="9"/>
+            <text x="410.0" y="204" text-anchor="middle">反向后：每个 rank 只持有自己的汇总梯度分片</text>
+            <text x="410.0" y="226" text-anchor="middle">优化器只更新本地参数与状态分片（零通信）</text>
+            <text x="410.0" y="248" text-anchor="middle">下一步前向再次收集时，即得到更新后的完整参数</text>
+            <text x="25" y="300">预取（prefetch）会让相邻两层同时处于完整状态；释放完整参数不等于释放激活与全部缓冲。</text>
+          </svg>
+          <figcaption>本例包含 2 个全连接层（Linear）分组，每层在前向和反向各执行 1 次 All-Gather，共 4 次；每层在反向结束时执行 1 次 Reduce-Scatter，共 2 次。</figcaption>
+        </figure>
+
+        <p>理解 Reduce-Scatter 有一个关键点：<strong>汇总梯度与切分归属是两件不能省其一的事</strong>。每个进程处理的是不同的输入样本，如果只是把本地梯度直接切一半留给自己，就会丢失其他进程上样本的梯度贡献。只有在所有进程上先把同一参数的局部梯度相加（或按有效样本数加权平均），再把不同区间分给各自负责更新的进程，优化器更新才与单卡大批量训练等价。当各进程有效目标数不相等时，如何按总目标数加权仍适用 <a href="distributed-data-parallel.html">I.07</a> 讨论的规则。</p>
+        <p>从通信总量的角度看，这种设计也有很清晰的代价换算。设全模型参数总字节数为 <code>Φ</code>（在同精度通信下）：</p>
+        <ul>
+          <li><strong>DDP</strong> 每步对梯度做一次 All-Reduce，通信量约为 <code>2Φ</code>（在环形算法中相当于 1 次 Reduce-Scatter 加 1 次 All-Gather）；</li>
+          <li><strong>ZeRO-1 / ZeRO-2</strong> 用 1 次梯度 Reduce-Scatter（<code>Φ</code>）加 1 次更新后参数的 All-Gather（<code>Φ</code>），总通信量仍约为 <code>2Φ</code>，<strong>与 DDP 持平</strong>；</li>
+          <li><strong>ZeRO-3 / FSDP2（开启 <code>reshard_after_forward=True</code>）</strong> 在前向 All-Gather（<code>Φ</code>）、反向再次 All-Gather（<code>Φ</code>）和反向梯度 Reduce-Scatter（<code>Φ</code>）三处通信，总通信量约为 <code>3Φ</code>，相当于用 <strong>1.5 倍通信量</strong> 换取参数本身也能分片。如果把 <code>reshard_after_forward</code> 设为 <code>False</code>，前向结束后会保留完整参数直到反向结束，省去反向那次 All-Gather（通信量回落到 <code>2Φ</code>），代价是参数占用持续更久。</li>
+        </ul>
+        <p>在代码实现上，PyTorch FSDP2 用 <strong>DTensor（Distributed Tensor，分布式张量）</strong> 表达分片状态，默认沿参数张量的第 0 维切分。包装模块时必须自底向上：先对两层 <code>Linear</code> 分别调用 <code>fully_shard</code>，最后再包装根模块，确保每个参数归属清晰。由于 PyTorch 2.9 对根模块和子模块的默认重分片策略不同，本例显式对所有包装层设置 <code>reshard_after_forward=True</code>，以便清晰观察每次收集与释放。</p>
+        <p>对照本例的精确字节数，动态起伏一目了然：第 1 层有 20 个参数（80 B），第 2 层有 10 个参数（40 B），双进程稳态下每进程各持有 15 个元素（60 B）。当程序进入第 1 层前向时，第 1 层被临时拼成完整 80 B，第 2 层仍保持 20 B 分片，模型暴露出的参数总存储涨到 <strong>100 B</strong>；切到第 2 层前向时，第 1 层释放回 40 B、第 2 层拼成完整 40 B，暴露参数变为 <strong>80 B</strong>；前向结束后再次回到 <strong>60 B</strong>。</p>
+
+        <figure class="course-figure" id="cf-i08-reduce-scatter">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="归约和分片是两件事，可横向滚动">
+            <img src="assets/course-figures/cf-i08-reduce-scatter.svg" alt="两个 rank 将四项梯度逐项加为 [11, 22, 33, 44]。Reduce-Scatter 让 rank 0 保留前两项、rank 1 保留后两项。" loading="lazy">
+          </div>
+          <figcaption><strong>图：汇总梯度与切分归属是两件事。</strong>颜色追踪梯度来自哪份数据，位置追踪参数归哪个进程负责。中间画出的完整数组只是为了直观展示数学等价结果，实际通信库会分段流水完成，无需先在单卡拼出完整副本。 <a class="course-figure-open" href="assets/course-figures/cf-i08-reduce-scatter.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+      </section>
+
+      <section class="article-section" id="peak">
+        <h2>03 · 分片粒度、预取与卸载如何改变峰值</h2>
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 320" role="img" aria-label="真实 rank 0 CPU 剖析器张量内存轨迹">
+            <title>真实 rank 0 CPU 剖析器张量内存轨迹</title>
+            <defs>
+              <marker id="arch-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <path class="line" d="M55 35 V235 H780"/>
+            <polyline points="55.0,149.9 55.0,122.0 57.0,122.0 117.8,94.1 118.0,122.0 120.8,94.1 141.7,94.1 142.0,94.1 142.2,122.0 152.1,99.7 152.7,94.1 155.9,94.1 196.4,82.9 204.8,105.2 205.1,110.8 211.2,99.7 211.5,110.8 219.4,96.9 219.9,96.9 225.3,96.9 229.6,82.9 246.8,82.9 247.1,96.9 253.7,85.7 254.2,82.9 256.2,82.9 261.0,110.8 287.7,105.2 291.8,116.4 292.1,119.2 298.0,133.1 299.0,127.6 299.2,133.1 300.0,127.6 301.0,126.2 301.7,123.4 302.0,122.0 302.4,126.2 302.5,131.7 328.6,130.3 355.3,127.6 355.6,126.2 355.9,122.0 356.1,124.8 356.9,119.2 357.3,116.4 357.8,115.0 357.9,110.8 358.1,113.6 358.3,130.3 358.8,130.3 366.7,116.4 367.2,116.4 372.4,116.4 373.9,102.4 388.7,102.4 389.0,102.4 389.2,116.4 395.6,105.2 395.9,102.4 397.9,102.4 402.1,116.4 408.2,88.5 408.7,88.5 412.9,88.5 414.2,60.6 430.7,60.6 431.0,60.6 431.2,88.5 439.6,77.3 440.2,66.2 440.7,63.4 441.2,69.0 443.9,69.0 450.3,80.1 450.6,82.9 457.9,69.0 461.4,80.1 461.9,73.1 465.1,59.2 497.5,59.2 497.7,56.4 498.0,55.0 498.2,59.2 500.2,73.1 507.7,75.9 511.1,64.8 511.3,87.1 514.6,64.8 515.1,59.2 517.1,59.2 521.5,87.1 523.5,64.8 524.0,59.2 524.4,70.3 531.2,92.7 531.4,98.3 533.6,112.2 535.9,84.3 536.8,84.3 537.8,106.6 538.3,92.7 539.6,64.8 571.5,62.0 571.9,60.6 572.1,64.8 573.4,64.8 573.9,92.7 580.3,98.3 583.8,126.2 585.8,127.6 621.1,124.8 621.3,124.8 621.6,123.4 621.8,124.8 621.9,127.6 622.3,124.8 632.0,122.0 632.3,120.6 632.5,122.0 632.7,124.8 633.5,127.6 638.6,127.6 639.6,124.8 644.6,122.0 644.8,120.6 644.9,122.0 645.1,124.8 645.4,127.6 649.6,127.6 654.5,116.4 657.2,113.6 660.2,110.8 660.4,109.4 660.5,98.3 660.7,102.4 662.4,105.2 662.6,116.4 662.7,113.6 666.4,110.8 666.6,110.8 666.8,109.4 666.9,113.6 667.3,116.4 671.1,116.4 672.0,113.6 672.1,112.2 672.3,116.4 672.5,113.6 675.3,110.8 675.7,109.4 675.8,113.6 676.2,116.4 679.4,116.4 679.9,113.6 682.5,110.8 682.7,109.4 682.9,113.6 683.2,116.4 686.4,116.4 689.8,113.6 691.4,110.8 694.1,108.0 694.3,106.6 694.5,108.0 696.0,110.8 696.1,113.6 696.3,110.8 698.8,108.0 699.0,106.6 699.2,110.8 699.5,113.6 699.7,124.8 702.9,124.8 703.4,122.0 703.5,120.6 703.7,124.8 703.9,122.0 706.9,119.2 707.1,119.2 707.2,119.2 707.4,122.0 707.7,124.8 710.8,124.8 711.3,122.0 713.8,119.2 713.9,119.2 714.1,122.0 714.5,124.8 717.6,124.8 721.0,119.2 722.7,116.4 725.5,113.6 725.7,112.2 725.9,110.8 727.6,119.2 727.7,116.4 730.4,113.6 730.6,112.2 730.7,116.4 731.1,122.0 734.4,122.0 734.9,119.2 735.1,119.2 735.3,117.8 735.4,122.0 735.6,119.2 738.0,116.4 738.1,115.0 738.3,119.2 738.6,122.0 741.5,122.0 742.2,119.2 744.8,116.4 745.0,119.2 745.4,122.0 748.5,122.0 751.7,120.6 753.4,117.8 755.9,115.0 756.1,113.6 756.3,116.4 757.8,120.6 757.9,117.8 760.6,115.0 760.8,113.6 761.0,117.8 761.3,126.2 764.5,126.2 765.0,127.6" fill="none" stroke="#3866d9" stroke-width="2"/>
+            <text x="55" y="25">峰值 516 bytes</text>
+            <text x="55" y="265">横轴：单步训练内的相对时间（采样自 PyTorch Profiler 内存时间线）</text>
+            <text x="55" y="295">纵轴：剖析器追踪到的 CPU 张量分配字节（含临时通信缓冲，不等同于 CUDA 显存或进程 RSS）</text>
+          </svg>
+          <figcaption>纵轴为 CPU 剖析器追踪到的张量字节数，横轴按事件时间归一到图宽。可以看到峰值出现在反向传播与通信缓冲区重叠存活的瞬间。</figcaption>
+        </figure>
+
+        <p>在工程配置里，有三个杠杆会直接拉高或压低训练时的瞬间峰值：</p>
+        <ul>
+          <li><strong>分片包装粒度</strong>：如果把很多层打进同一个 <code>fully_shard</code> 分组，单次 All-Gather 拼出的完整参数块就会很大，拉高峰值；反之，分得太碎又会增加集体通信次数和调度开销。生产训练通常以单个 Transformer Block 为粒度。</li>
+          <li><strong>参数预取（Prefetch）</strong>：为了不让计算单元干等通信，框架常常在算当前层的同时提前发起下一层的 All-Gather。这能隐藏等待时间，但也会让“当前层 + 下一层”两份完整参数同时驻留显存。</li>
+          <li><strong>主机内存卸载（CPU Offload）</strong>：把暂不使用的参数或优化器状态卸载到主机内存，可以省下 GPU 显存，但会引入主机与显存之间的 PCIe 拷贝（H2D / D2H，即主机到显存 / 显存到主机）以及 CPU 侧优化器开销；参数并没有凭空消失，只是搬了地方。</li>
+        </ul>
+        <p>因此，判断显存是否够用，必须看<strong>同一时刻有哪些对象同时存活</strong>。正如 <a href="single-device-training.html">I.06</a> 所区分的，剖析器追踪到的张量分配（类似于 PyTorch <code>allocated</code>）、分配器预留池（<code>reserved</code>）以及操作系统进程常驻内存（<code>RSS</code>）衡量的层面各不相同。下方实验台同时展示“模型当前暴露的持久状态”与“整步追踪峰值”，帮你把静态估算和动态峰值彻底区分开。</p>
+
+        <div class="lab" id="shardLab">
+          <div class="lab-head">
+            <h3>选择分片方式，逐步观察每个进程保留什么</h3>
+            <p>切换 ZeRO-3 / FSDP2 实测回放与 ZeRO-2、ZeRO-1、DDP 对照，逐步查看各阶段的参数形态、梯度通信和持久状态变化。</p>
+          </div>
+          <label for="shardWorld">估算进程数 W（FSDP2 实测回放固定为 2）<select id="shardWorld"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
+          <div class="toolbar">
+            <button class="btn primary" id="shardNext">下一阶段</button>
+            <button class="btn" id="shardReset">重置</button>
+            <label class="shard-mode-pick" for="shardZeroMode">分片视角<select id="shardZeroMode"><option value="ZeRO3" selected>ZeRO-3 / FSDP2 实测（P+G+Opt 全分片）</option><option value="ZeRO2">ZeRO-2 对照（G+Opt 分片，P 复制）</option><option value="ZeRO1">ZeRO-1 对照（仅 Opt 分片，P+G 复制）</option><option value="DDP">DDP 基线（P+G+Opt 全部复制）</option></select></label>
+          </div>
+          <div class="shard-anim-panel" id="shardAnimPanel">
+            <div class="anim-stage-strip" id="shardAnimStages" role="list" aria-label="分片训练阶段"></div>
+            <div id="shardPlayerMount"></div>
+            <div id="shardRankVisual" aria-live="polite"></div>
+          </div>
+          <h4>固定实测 · FSDP2，W = 2，Rank 0</h4>
+          <p>下表回放预热 1 步后的完整训练步：Rank 0 共记录到 4 次 All-Gather、2 次 Reduce-Scatter，整步 CPU 追踪峰值 516 B。你可以先切到单进程 DDP，预测反向结束后哪一项状态比这份双进程记录正好多了 60 B。</p>
+          <div id="shardOutputSummary" aria-live="polite"></div>
+          <details><summary>查看原始记录</summary><pre class="architecture-output" id="shardOutput"></pre></details>
+          <h4>按进程数 W 估算各方案的每进程持久状态</h4>
+          <div id="shardComparison"></div>
+          <div id="shardEstimateSummary" aria-live="polite"></div>
+          <details><summary>查看原始记录</summary><pre class="architecture-output" id="shardEstimate"></pre></details>
+        </div>
+      </section>
+
+      <section class="article-section" id="checkpoint">
+        <h2>04 · 恢复模型，还要恢复状态的归属</h2>
+        <p>训练被中断后要续训，如果只保存 rank 0 的本地分片，实际上只存了半个模型；即便把权重拼完整存下来，漏掉优化器状态也会让 Adam 的动量 <code>m / v</code> 和步数 <code>step</code> 清零，导致续训后的第一步更新轨迹偏离。为此，我们在第 1 步更新结束后，使用 PyTorch 的 <strong>DCP（Distributed Checkpoint，分布式检查点）</strong> 完整保存分片模型权重、AdamW 状态和步数；随后启动全新的进程，构造相同模型与优化器，读取 DCP 后继续执行第 2 步。</p>
+        <p>实测结果验证了跨进程数重分片的准确性：</p>
+        <ul>
+          <li><strong>2 进程 → 新 2 进程恢复</strong>：第 2 步结束后的参数、梯度和优化器状态与原流程最大差值均为 <code>0</code>；</li>
+          <li><strong>2 进程 → 新 1 进程重分片恢复</strong>：第 2 步结束后的最大差值分别为参数 <code>9.31 × 10⁻¹⁰</code>、梯度 <code>1.49 × 10⁻⁸</code>、优化器状态 <code>1.86 × 10⁻⁹</code>（源于浮点加法结合律的微小舍入差异）；</li>
+          <li><strong>对比单进程全局批参考</strong>：所有误差均小于预设容差 <code>2 × 10⁻⁶</code>。</li>
+        </ul>
+        <p>需要强调的是，DCP 负责把分布式张量按新拓扑重新切分并映射到对应分片，但它<strong>不会自动重建全部训练语义</strong>。真实大模型训练在更改卡数续训时，除了模型和优化器状态，还必须保存和恢复数据采样器进度、随机数生成器状态、学习率调度器（scheduler）以及梯度累积边界，并同步调整每卡批大小以维持全局有效批大小不变。此外，检查点通常只在完整的优化器更新边界保存；如果中途改动模型结构、参数命名或优化器参数组，也必须做字段完整性校验，不能只因为加载函数没报错就认为续训无误。</p>
+      </section>
+
+      <section class="article-section" id="practice">
+        <h2>05 · 动手在本地运行代码，并选对并行方案</h2>
+        <p>你可以在仓库根目录运行以下命令，在本机重新跑一遍双进程 FSDP2 探测、单步剖析与跨进程数检查点恢复测试（需允许本机回环 loopback 通信）：</p>
+        <pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.parallel_systems.fsdp_probe
 .venv/bin/python -m labs.parallel_systems.fsdp_step
-.venv/bin/python -m unittest labs.parallel_systems.test_parallel -v</pre><p>命令从仓库根执行，需允许本机loopback通信。<a href="labs/parallel_systems/evidence/fsdp.json">实际报告</a>、<a href="labs/parallel_systems/evidence/fsdp-trace-excerpt.json">真实事件摘录</a>与<a href="labs/parallel_systems/evidence/original-w2-rank0-memory.json">完整轻量CPU内存轨迹</a>可读。完整Chrome trace和本地checkpoint输出到lab-runs/parallel-systems/fsdp。异常必须保留失败，不允许把CPU教学算术记录改标签成官方运行。</p><p>若DDP已装得下、通信简单且吞吐合适，不必为了缩写增加复杂性；如果优化器状态主导，可先考虑状态分片；若参数本身放不下，再看更完整分片、offload或TP/PP。选择依据是持久与峰值内存、通信带宽、模型粒度、检查点与运维成本，而不是“阶段编号越大越好”。</p><form class="quiz numeric-exercise" id="shard-q1" data-answer="240"><label for="shard-q1-answer">本例2rank，FP32参数/梯度/Adam两矩的ZeRO-3理想持久字节？</label><input id="shard-q1-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>(120+120+240)/2=240；不含16B step标量和临时量。</p></details></form><form class="quiz choice-exercise" id="shard-q2" data-answer="b" data-explanation="反向所需参数取决于算子；本例两层Linear按FSDP2既定生命周期重新聚集。"><h3>前向后参数已重分片，反向可以只用自己那一片吗？</h3><label><input type="radio" name="shard-q2" value="a">总可以，不用通信</label><label><input type="radio" name="shard-q2" value="b">本例需要再次聚集完整组参数</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>独立trace阅读与故障练习</summary><p>在真实摘录中找出4次gloo all_gather与2次reduce_scatter，标注哪两次聚集对应反向。用模型shape独立算60B稳态参数和136B优化器：两矩120B加4个FP32 step标量16B。解释为什么516B峰值不等于240B理想账本。再设计一个只存权重、一个改变全局batch的恢复负例，分别指出丢失的状态和目标变化；本页不宣称已运行这两个扩展。</p></details><p>完成标准：能逐时刻说清owner、完整参数可用时刻、通信与释放；能分开状态估算、当前可见张量和整步追踪峰值；恢复验证必须核对下一步。</p></section><section class="article-section" id="sources"><h2>官方文档与论文</h2><ul><li><a href="https://arxiv.org/abs/1910.02054v3">ZeRO v3原论文</a>：阶段概念与状态冗余。</li><li><a href="https://docs.pytorch.org/docs/2.9/distributed.fsdp.fully_shard.html">PyTorch 2.9 FSDP2 API</a>与<a href="https://docs.pytorch.org/docs/2.9/distributed.checkpoint.html">DCP API</a>：本次运行版本语义参考。</li><li><a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">官方FSDP2教程</a>：在线文档版本会更新，其GPU运行和时间线只作为外部阅读，不能替代本机证据。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/sharded-training-evidence.js?v=3b723d23d0a6"></script><script src="assets/sharded-training.js?v=7484ee5621da"></script><script src="assets/architecture-results.js?v=790f57856b42"></script></body></html>
+.venv/bin/python -m unittest labs.parallel_systems.test_parallel -v</pre>
+        <p>本次运行的归档数据也可直接查看：<a href="labs/parallel_systems/evidence/fsdp.json">完整实测报告</a>、<a href="labs/parallel_systems/evidence/fsdp-trace-excerpt.json">通信事件摘录</a> 与 <a href="labs/parallel_systems/evidence/original-w2-rank0-memory.json">CPU 内存时间线</a>。本地运行生成的 Chrome Trace 与检查点文件会输出到 <code>lab-runs/parallel-systems/fsdp</code>。</p>
+        <p>在实际项目中选择并行方案时，并不是“ZeRO 阶段号越大越好”：</p>
+        <ul>
+          <li>如果 <strong>DDP</strong> 已经放得下且吞吐理想，优先保持简单；</li>
+          <li>如果显存主要被 Adam 优化器状态和梯度吃掉，先尝试 <strong>ZeRO-1 / ZeRO-2</strong>（通信量与 DDP 相同）；</li>
+          <li>只有当模型权重本身在单卡放不下时，再开启 <strong>ZeRO-3 / FSDP</strong>（承担 1.5 倍通信量），或者与<a href="hybrid-parallelism.html">下一章（I.09 混合并行）</a>介绍的张量并行（TP）、流水线并行（PP）组合使用。</li>
+        </ul>
+
+        <form class="quiz numeric-exercise" id="shard-q1" data-answer="240">
+          <label for="shard-q1-answer">1 · 在本例 2 个 rank、30 个 FP32 参数的模型中，仅计参数、梯度和 Adam 一二阶矩，ZeRO-3 每进程的理想持久占用是多少字节？</label>
+          <input id="shard-q1-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p>完整参数 120 B、梯度 120 B、Adam 两份动量 240 B，合计 480 B；2 个 rank 均匀分片得 <code>480 / 2 = 240 B</code>（不含 16 B 的 <code>step</code> 标量与临时缓冲）。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="shard-q2" data-answer="b" data-explanation="全连接层的反向传播需要用完整权重计算对输入激活的梯度，因此在 reshard_after_forward=True 下必须再次执行 All-Gather。">
+          <h3>2 · 前向结束后参数已经重新分片释放，反向传播时可以只用本进程手里的那一片权重吗？</h3>
+          <label><input type="radio" name="shard-q2" value="a">总可以，无需再做任何跨进程通信</label>
+          <label><input type="radio" name="shard-q2" value="b">不可以，本例两层 Linear 在反向时都需要再次 All-Gather 拼出完整参数</label>
+          <button class="btn primary" type="submit">检查判断</button>
+          <output class="feedback" aria-live="polite"></output>
+        </form>
+
+        <details>
+          <summary>延伸练习：读懂真实 Trace 与设计故障反例</summary>
+          <p>① 打开上面的通信事件摘录，找出 4 次 <code>gloo:all_gather</code> 与 2 次 <code>_reduce_scatter_base_</code>，标出哪两次全收集发生在反向传播阶段。② 根据两层权重形状 <code>[4, 4]</code>、<code>[4]</code>、<code>[2, 4]</code>、<code>[2]</code>，独立推算出稳态 60 B 参数和 136 B 优化器状态（120 B 一二阶矩 + 4 个 FP32 <code>step</code> 标量共 16 B），并解释为什么整步峰值 516 B 远大于 240 B 的静态估算。③ 试着思考两个恢复负例：如果续训时只加载权重不加载优化器状态，或者改变卡数后忘了调整每卡批大小，分别会破坏训练中的什么？</p>
+        </details>
+
+        <p><strong>本章回顾：</strong>能按时间顺序讲清参数归属、All-Gather 与 Reduce-Scatter 发生的时机；能区分静态持久估算、模型暴露张量与整步内存峰值；验证分布式检查点时，能检查跨进程数续训一步后的参数、梯度与优化器状态。当单层矩阵或超长序列大到单卡连一层计算都放不下时，就需要进入下一章 <a href="hybrid-parallelism.html">I.09 混合并行</a>，把矩阵、层深、序列长度与专家四个切分维度组合起来。</p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>官方文档与论文</h2>
+        <ul>
+          <li><a href="https://arxiv.org/abs/1910.02054v3">ZeRO: Memory Optimizations Toward Training Trillion Parameter Models (v3)</a>：提出 ZeRO-1/2/3 分阶段消除训练状态冗余。</li>
+          <li><a href="https://docs.pytorch.org/docs/2.9/distributed.fsdp.fully_shard.html">PyTorch 2.9 FSDP2 API</a> 与 <a href="https://docs.pytorch.org/docs/2.9/distributed.checkpoint.html">PyTorch 2.9 Distributed Checkpoint (DCP) API</a>：本章实验所用接口规范。</li>
+          <li><a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">PyTorch 官方 FSDP2 教程</a>：包含多卡 GPU 上的实战配置与时间线分析，适合作为延伸阅读。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · I.08 分片训练（ZeRO 与 FSDP2）</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/sharded-training-evidence.js?v=3b723d23d0a6"></script>
+  <script src="assets/sharded-training.js?v=416a40809f4b"></script>
+  <script src="assets/architecture-results.js?v=55d573baf41b"></script>
+</body>
+</html>

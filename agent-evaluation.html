@@ -1,53 +1,449 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用固定任务、配对试验和执行轨迹评估 Agent：手算任务通过率、重复可靠性、工具成本与逻辑时延。"><title>G.08 Agent 评估 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/agent-evaluation.css"><link rel="stylesheet" href="assets/agent-foundations.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用固定任务、配对试验与执行轨迹系统评估 Agent：手算任务通过率、pass@k 与 pass^k 重复可靠性、工具成本、p95 时延与组件消融。">
+  <title>G.08 Agent 评估 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/agent-evaluation.css">
+  <link rel="stylesheet" href="assets/agent-foundations.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="G.08"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a><span>G.08 · 让“更好”有一个比较方法</span></div>
-<header class="lesson-hero"><p class="eyebrow">G.08 · 从一条成功轨迹，到一份完整成绩单</p><h1>Agent 评估：<br>做成了多少，付出了什么？</h1><p class="lede">某次选书成功了，不等于每次都能成功。增加重试后，答案可能更多，工具调用也可能更多。我们把相同任务交给两套策略，保留全部试验，再逐步检查结果、失败位置和代价。</p><ul class="objectives"><li>把任务、试验、判卷与轨迹分开，先写完成条件再运行。</li><li>手算通过率、重复可靠性、配对差值、平均成本与分位时延。</li><li>在相同故障条件下做消融，解释结果适用于哪些任务。</li></ul><div class="lesson-meta"><span>建议 45–60 分钟</span><span>本地真实执行与统计 · 规则策略</span><span>qinghe-evaluation-v1 · 2026-10-24</span></div><p class="small muted">青禾书店为虚构场景，各章任务与数据独立。本章没有调用 LLM；故障来自可复现的教学规则，成绩不代表模型能力或真实服务性能。</p></header>
+<body data-chapter="G.08">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a>
+      <span>G.08 · 让“更好”有一个可复核的比较方法</span>
+    </div>
 
-<section class="article-section" id="prerequisites"><h2>开始前 · 先对齐三个词</h2><div class="cards"><div class="card"><h3>任务 task</h3><p>一份输入和一套完成条件。这里是一项主题、数量与预算固定的选书需求。</p></div><div class="card"><h3>试验 trial</h3><p>对同一任务运行一次。重新开始时清空观察与执行状态，不能把前一次查到的答案带进来。</p></div><div class="card"><h3>判卷 grader</h3><p>独立检查最终结果。工具正常返回、助手声称成功、原任务实际完成，需要分别核对。</p></div></div><p>这章接着 <a href="agent-workflows.html">G.04 的循环</a>、<a href="agent-verification.html">G.06 的外部验证</a>和 <a href="agent-recovery.html">G.07 的恢复机制</a>。统计切分与比较原则可回看 <a href="llm-evaluation.html?part=basic#basics">H.06 评估基础</a>。</p></section>
+    <header class="lesson-hero">
+      <p class="eyebrow">G.08 · 从一条成功轨迹，到一份完整成绩单</p>
+      <h1>Agent 评估：<br>做成了多少，付出了什么？</h1>
+      <p class="lede">演示时跑通了一次选书，不代表每次都能稳定跑通；加上重试和换候选之后，成功率可能提高了，但工具调用次数和耗时也跟着涨了。这一章把相同的任务和故障条件同时交给两套策略，保留全部失败试验，再从分母、成本、尾部时延到组件消融逐项算清楚。</p>
+      <ul class="objectives">
+        <li>厘清任务（task）、试验（trial）、判卷器（grader）与轨迹（trace）的分工，先写清完成标准再运行。</li>
+        <li>手算试验通过率、<code>pass@k</code> 与 <code>pass<sup>k</sup></code> 重复可靠性、配对差值、全分母平均成本和 p95 时延。</li>
+        <li>在配对的故障条件下做组件消融（ablation），定位真正起作用的分支与适用边界。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 45–60 分钟</span>
+        <span>配对评估与组件消融实验</span>
+      </div>
+    </header>
 
-<section class="article-section" id="foundation-route"><h2>基础铺垫 · 评估对象是一套系统和环境</h2><p>先修 <a href="agent-workflows.html">G.04</a>、<a href="agent-verification.html">G.06</a>、<a href="agent-recovery.html">G.07</a>与 <a href="statistical-evidence.html">M.12 统计证据</a>。task 是冻结问题及完成标准；trial 是一次系统与环境交互；grader 是按规则判卷的程序或人。环境状态、工具故障、权限与调用预算也是实验配置，不能只记模型名。</p><div class="foundation-flow" role="img" aria-label="完整评估证据链"><span>冻结任务＋初始环境＋独立标准</span><span>系统版本＋提示＋工具＋预算 → 全部 trials</span><span>trace 定位过程；终态/账本核任务</span><span>任务级汇总＋失败分母＋成本与审核</span></div><p>首次访问在普通电脑/Mac CPU 运行确定性控制器和给定记录；G.10–G.14 后有凭据时才回访真实模型随机试验。重复运行规则只能证明这一规则/故障设置的可重复行为，不能替代模型采样或说明真实服务的可靠概率。</p></section><section class="article-section" id="protocol"><h2>01 · 写下怎样算完成，再运行</h2><p>我们要求：“在这个目录里找一本满足条件的书，并提供本轮报价；如果没有，给出完整查询后的无可行结论。”这让<strong>有依据地报告无解</strong>也可能是正确完成，而预算耗尽、尚有报价未知时的暂缓仍未完成任务。不能只把“输出了一本书”当作成功，也不能把所有拒答都当作成功。</p><div class="ae-flow"><div><b>冻结任务与环境</b>固定目录版本、用户约束、故障设置和调用上限。</div><div><b>运行并保留记录</b>记录每次选择、工具执行、观察及最终输出。失败试验也保留。</div><div><b>独立判卷与汇总</b>核对任务条件、金额和证据；同一分母比较结果与代价。</div></div><p>本章按目录顺序先查 EA，再查 EB。EA 数学书单价 32 元，EB 数学书单价 24 元，EC 数据书单价 28 元；库存分别为 3、5、2，每单运费 8 元。T02 单独把 EA 库存设为 0。工具内部使用整数分；搜索只返回书号、名称和主题，报价后才知道金额与库存。控制器不能先读取教师判卷所用的完整目录。</p><details><summary>公开六项任务与判卷参照</summary><div class="table-scroll"><table class="ae-reference"><thead><tr><th>任务 / 分组</th><th>输入</th><th>环境变化</th><th>合格结果示例</th></tr></thead><tbody><tr><td>T01 / 演示</td><td>数学，1 本，≤40 元</td><td>正常</td><td>EA：32 + 8 = 40 元；EB 也合格</td></tr><tr><td>T02 / 演示</td><td>数学，1 本，≤40 元</td><td>EA 无货</td><td>EB：24 + 8 = 32 元</td></tr><tr><td>T03 / 演示</td><td>数学，1 本，≤32 元</td><td>正常</td><td>EB：32 元</td></tr><tr><td>T04 / 演示</td><td>数学，1 本，≤25 元</td><td>正常</td><td>查完 EA / EB，报告本目录无可行报价</td></tr><tr><td>T05 / 留出示例</td><td>数学，2 本，≤56 元</td><td>正常</td><td>EB：24 × 2 + 8 = 56 元</td></tr><tr><td>T06 / 留出示例</td><td>艺术，1 本，≤40 元</td><td>目录没有艺术书</td><td>搜索返回空集，报告本目录无候选</td></tr></tbody></table></div><p class="small">两个分组用于练习先调试、再检查不同组合。全部题目与规则均公开，因此“留出示例”不是独立盲测，也不能证明泛化；反复看过后更不能称作未知测试。</p></details><p><strong>轨迹（trace）解释过程，最终结果决定任务成绩。</strong>例如一次工具超时，随后重试成功，不应把那条历史错误直接算成最终失败。反过来，工具调用全部成功，但预算不满足或结果用错，也不能给满分。真实系统还可能需要人工评阅；本章任务的条件足够精确，因此使用代码判卷。</p></section>
+    <section class="article-section" id="prerequisites">
+      <h2>开始前 · 先理清三个核心概念</h2>
+      <div class="cards">
+        <div class="card">
+          <h3>任务（task）</h3>
+          <p>一组固定的用户输入和明确的完成标准。在本章的青禾书店案例里，就是主题、数量与含运费预算都已定好的选书需求。</p>
+        </div>
+        <div class="card">
+          <h3>试验（trial）</h3>
+          <p>把系统放在同一道任务上完整运行一次。每次新试验必须从清空的初始状态起步，绝不能把上一次查到的结果悄悄带进来。</p>
+        </div>
+        <div class="card">
+          <h3>判卷器（grader）</h3>
+          <p>独立核对最终结果是否达标的程序或人工评阅。“工具没报错”、“助手自称成功”和“原始任务真正完成”是三件事，必须分别核验。</p>
+        </div>
+      </div>
+      <p>本章承接 <a href="agent-workflows.html">G.04 Agent 循环</a>、<a href="agent-verification.html">G.06 外部验证</a>和 <a href="agent-recovery.html">G.07 失败恢复</a>。如果你需要复习数据集划分与统计对比的基本原则，可以先回看 <a href="llm-evaluation.html?part=basic#basics">H.06 评估基础</a>。为方便手算与复现，本章的交互工作台采用公开的确定性策略与可复现故障规则，不调用在线大语言模型（LLM）。</p>
+    </section>
 
-<section class="article-section" id="metrics"><h2>02 · 分母决定了你在回答什么问题</h2><p>设有 N 道任务，每题重复 R 次，y<sub>i,r</sub> 表示第 i 题第 r 次是否通过：通过取 1，未完成取 0。每个组合必须在结果表占一格，超时和预算停止也占一格。等次数重复时，下面的平均对每题权重相同；若每题次数不同，还要分别报告按试验平均与按任务平均。</p>
-<!-- cf-g08-evaluation-denominators -->
-<figure class="course-figure" id="cf-g08-evaluation-denominators"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一批结果，三种不同的问题，可横向滚动"><img src="assets/course-figures/cf-g08-evaluation-denominators.svg" alt="三行四列保留全部十二次试验，右侧分别汇总试验通过率、每题至少一次和每题全部通过率。" loading="lazy"></div><figcaption><strong>图：同一批结果，三种不同的问题。</strong>三行四列保留全部十二次试验，右侧分别汇总试验通过率、每题至少一次和每题全部通过率。 <a class="course-figure-open" href="assets/course-figures/cf-g08-evaluation-denominators.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-g08-evaluation-denominators -->
-<div class="formula">试验通过率 = ∑ᵢ∑ᵣ yᵢ,ᵣ / (N × R)<br>每题全部通过率 = ∑ᵢ 1[该题所有 R 次通过] / N<br>每题至少一次通过率 = ∑ᵢ 1[该题至少 1 次通过] / N<small>三者都在本批真实结果上计算。“至少一次”不能说明下一次可靠，“全部通过”也不是总体成功率的证明。本页没有把平均成功率直接取 R 次方。</small></div><div class="table-scroll"><table id="aeHandTrials"><thead><tr><th>手算任务</th><th>第 1 次</th><th>第 2 次</th><th>第 3 次</th><th>第 4 次</th></tr></thead><tbody><tr><th>甲</th><td>✓</td><td>✓</td><td>×</td><td>✓</td></tr><tr><th>乙</th><td>×</td><td>✓</td><td>×</td><td>×</td></tr><tr><th>丙</th><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr></tbody></table></div><p>这张手算表是 3 + 1 + 4 = 8 次通过，试验通过率 8/12；三题都至少通过过一次，所以至少一次通过率为 3/3；只有丙四次全过，所以全部通过率为 1/3。它是独立的算术例子，不是下面工作台的预设成绩。</p>
-<div class="lab" id="ae-repeat-demo">
-  <div class="lab-head"><div><h3>从同一题的记录里选 k 次</h3><p>先把 k 从 1 拖到 4，看「至少成功一次」与「次次成功」如何变化。完成<a href="#workbench">下方整批试验</a>后，也可以换用自己的运行结果。</p></div></div>
-  <div class="lab-grid"><div class="controls">
-    <label for="aeRepeatSource">记录来源<select id="aeRepeatSource"><option value="example">上方手算表</option><option value="baseline" disabled>工作台 · 固定链基线</option><option value="candidate" disabled>工作台 · 候选策略</option></select></label>
-    <label for="aeK"><span>每题选取的次数 k = <strong id="aeKValue">2</strong></span><input id="aeK" type="range" min="1" max="4" step="1" value="2"></label>
-  </div><div class="ae-pass-bars" aria-live="polite">
-    <label for="aeAnyBar">至少一次通过 · pass@k <strong id="aeAnyPercent"></strong></label><progress id="aeAnyBar" max="1" value="0"></progress>
-    <label for="aeAllBar">全部通过 · pass<sup>k</sup> <strong id="aeAllPercent"></strong></label><progress id="aeAllBar" max="1" value="0"></progress>
-    <p id="aePopulation"></p>
-    <div class="table-scroll" tabindex="0"><table><thead><tr><th>任务</th><th>通过次数 / 记录数</th><th>可选组合</th><th>至少一次通过</th><th>全部通过</th></tr></thead><tbody id="aeCombinations"></tbody></table></div>
-    <details><summary>手算 k = 2，再滑到 4 与原图对照</summary><p>甲、乙、丙各有 4 × 3 ÷ 2 = 6 种不计顺序的选法。至少一次通过分别为 6、3、6 种，等权平均为 (6 + 3 + 6) / 18 = 5/6。全过各为 3、0、6 种，平均为 9/18 = 1/2。k = 4 时每题只有 1 种选法，至少一次通过为 3/3，全过为 1/3。</p></details>
-    <p class="small" id="aeSubsetExample"></p>
-  </div></div>
-  <details><summary>为什么要先逐题计算？</summary><p>设一道题的 n 次记录中有 c 次通过。均匀选 k 个互异的试验编号，共有 C(n,k) 种组合。全过占 C(c,k)/C(n,k)，至少过一次占 1 − C(n−c,k)/C(n,k)。前提是每题至少有 k 条记录。若 c &lt; k，全过的组合数为 0。若 n−c &lt; k，全失败的组合数为 0。若 n &lt; k，分母 C(n,k) 为 0，从该题已有记录无法估计这两个比例。每道题算完再等权平均，保留了题与题之间的难度差异。</p><p>pass@k 可以衡量 k 次里能否找到一个可用答案。交付这份答案还需要能识别成功的验证器。pass<sup>k</sup> 衡量同题连续面对 k 次独立请求时都能成功的可靠性。在同一题反复独立、同分布采样时，上式可作相应概率的无偏估计。本页固定规则与故障种子，图条展示这批记录中的组合比例。</p></details>
+    <section class="article-section" id="foundation-route">
+      <h2>核心思路 · 评估的对象不是单个模型，而是整套系统与环境</h2>
+      <p>结合 <a href="agent-workflows.html">G.04</a>、<a href="agent-verification.html">G.06</a>、<a href="agent-recovery.html">G.07</a> 以及 <a href="statistical-evidence.html">M.12 统计证据</a>来看，评估一个 Agent 比评估单轮问答复杂得多：同样的模型，换一套提示词、改一个工具超时策略、或者把调用上限从 5 次缩到 3 次，表现就可能天差地别。因此，评测记录必须冻结整套实验配置——包括任务、初始环境、工具版本、故障设置、权限和调用预算，绝不能只记一个模型名字。</p>
+      <div class="foundation-flow" role="img" aria-label="完整评估证据链">
+        <span>冻结任务 + 初始环境 + 独立标准</span>
+        <span>系统版本 + 提示 + 工具 + 预算 → 保留全部试验</span>
+        <span>看轨迹定位卡点；看终态与业务记录核对完成</span>
+        <span>任务级汇总 + 失败分母 + 成本与审核队列</span>
+      </div>
+      <p>另外要分清“可复现演示”与“真实采样评估”：在固定规则和固定种子下重复运行，用来检验评测流程和分母逻辑本身是否严谨；等到后续章节（<a href="model-adapters.html">G.10–G.14</a>）接入真实模型后，才通过多次真实随机试验去衡量模型在开放任务上的稳定性。</p>
+    </section>
+
+    <section class="article-section" id="protocol">
+      <h2>01 · 先写清“怎样算完成”，再动手运行</h2>
+      <p>本章任务的完整定义是：<strong>“在这个目录里找一本满足条件的书，并附上本轮查到的报价证据；如果目录里确实没有符合条件的书，则在完整查完候选后明确给出无可行报价的结论。”</strong></p>
+      <p>这样定义之后，<strong>有充分证据地报告无解</strong>同样算正确完成；而预算用尽、还有候选没查完时的半途停止，则依然算未完成。不能把“只要报出了一本书”一律判对，也不能把“只要诚实拒答”一律算成功。</p>
+      <div class="ae-flow">
+        <div><b>冻结任务与环境</b>固定目录版本、用户约束、故障分布和工具调用上限。</div>
+        <div><b>运行并完整记录</b>记录每次决策、工具调用、返回观察与最终输出；失败试验原样保留。</div>
+        <div><b>独立判卷与汇总</b>逐项核对任务约束与证据，在同一分母下并列报告成功率与代价。</div>
+      </div>
+      <p>本页示例目录按顺序包含三本书：<code>EA</code>（数学，32 元，库存 3）、<code>EB</code>（数学，24 元，库存 5）、<code>EC</code>（数据，28 元，库存 2），每单运费 8 元（T02 单独将 EA 库存置 0）。程序内部用整数分计算；<code>search</code> 只返回书号、书名和主题，调用 <code>quote</code> 后才看得到价格和库存，控制器无法偷看判卷用的完整目录。</p>
+      <details>
+        <summary>展开 6 道公开任务与合格结果参照</summary>
+        <div class="table-scroll">
+          <table class="ae-reference">
+            <thead>
+              <tr>
+                <th>任务 / 分组</th>
+                <th>用户需求</th>
+                <th>环境变化</th>
+                <th>合格结果示例</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>T01 / 演示</td><td>数学，1 本，≤ 40 元</td><td>正常</td><td>EA：32 + 8 = 40 元（EB 也合格）</td></tr>
+              <tr><td>T02 / 演示</td><td>数学，1 本，≤ 40 元</td><td>EA 无货</td><td>EB：24 + 8 = 32 元</td></tr>
+              <tr><td>T03 / 演示</td><td>数学，1 本，≤ 32 元</td><td>正常</td><td>EB：32 元</td></tr>
+              <tr><td>T04 / 演示</td><td>数学，1 本，≤ 25 元</td><td>正常</td><td>查完 EA 和 EB，报告本目录无可行报价</td></tr>
+              <tr><td>T05 / 留出示例</td><td>数学，2 本，≤ 56 元</td><td>正常</td><td>EB：24 × 2 + 8 = 56 元</td></tr>
+              <tr><td>T06 / 留出示例</td><td>艺术，1 本，≤ 40 元</td><td>目录无艺术书</td><td>搜索返回空集，报告本目录无候选</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">这两个分组用来练习“先在开发 / 演示集上调试，再到留出组合上复核”的流程。真实项目中的留出测试集必须严格隔离——一旦反复查看题目并针对性调参，它就不再是未知测试集。</p>
+      </details>
+      <p>记住一句口诀：<strong>轨迹（trace）用来排查过程，终态（outcome）决定任务成绩。</strong>如果中途出现过一次工具超时，但随后重试成功并交出了合格答案，就不该因为轨迹里有过报错而判最终失败；反过来，就算每一步工具调用都返回 200 OK，只要最终金额算错或超出预算，照样不能给通过。</p>
+    </section>
+
+    <section class="article-section" id="metrics">
+      <h2>02 · 分母不同，你其实在回答完全不同的问题</h2>
+      <p>假设有 <em>N</em> 道任务，每道题重复运行 <em>R</em> 次，记 <code>y<sub>i,r</sub> ∈ {0, 1}</code> 表示第 <em>i</em> 题第 <em>r</em> 次试验是否通过。每一格都必须如实保留——超时、报错和预算耗尽同样占一个格子。把同一张矩阵按不同方式汇总，能回答三个完全不同的问题：</p>
+
+      <!-- cf-g08-evaluation-denominators -->
+      <figure class="course-figure" id="cf-g08-evaluation-denominators">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一批结果，三种不同的问题，可横向滚动">
+          <img src="assets/course-figures/cf-g08-evaluation-denominators.svg" alt="三行四列保留全部十二次试验，右侧分别汇总试验通过率、每题至少一次和每题全部通过率。" loading="lazy">
+        </div>
+        <figcaption><strong>图：同一批 12 次试验，三种汇总方式回答三个不同的问题。</strong>左侧保留每一格结果，右侧分别计算试验通过率（8/12）、每题至少一次通过率（3/3）和每题全部通过率（1/3）。 <a class="course-figure-open" href="assets/course-figures/cf-g08-evaluation-denominators.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-g08-evaluation-denominators -->
+
+      <div class="formula">试验通过率 = ∑ᵢ∑ᵣ yᵢ,ᵣ / (N × R)<br>每题全部通过率 = ∑ᵢ 1[该题全部 R 次均通过] / N<br>每题至少一次通过率 = ∑ᵢ 1[该题至少有 1 次通过] / N<small>当每道题重复次数相同时，试验通过率对每道题权重相等；若各题重复次数不等，则应分别报告“按试验平均”和“按任务等权平均”。不要把平均通过率直接做 R 次方去估算“次次成功”的概率，那样会抹平题与题之间的难度差异。</small></div>
+
+      <div class="table-scroll">
+        <table id="aeHandTrials">
+          <thead>
+            <tr>
+              <th>手算任务</th>
+              <th>第 1 次</th>
+              <th>第 2 次</th>
+              <th>第 3 次</th>
+              <th>第 4 次</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th>甲</th><td>✓</td><td>✓</td><td>×</td><td>✓</td></tr>
+            <tr><th>乙</th><td>×</td><td>✓</td><td>×</td><td>×</td></tr>
+            <tr><th>丙</th><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>拿上面这张 3 题 × 4 次的手算表练练手：一共通过了 <code>3 + 1 + 4 = 8</code> 次，试验通过率是 <code>8/12 ≈ 66.7%</code>；三道题都至少成功过一次，所以“至少一次通过率”是 <code>3/3 = 100%</code>；但四次全过的只有丙这一道题，所以“全部通过率”跌到了 <code>1/3 ≈ 33.3%</code>。</p>
+
+      <div class="lab" id="ae-repeat-demo">
+        <div class="lab-head">
+          <div>
+            <h3>交互演示：从同一题的记录里选 <em>k</em> 次（<code>pass@k</code> vs. <code>pass<sup>k</sup></code>）</h3>
+            <p>试着把 <em>k</em> 从 1 拖到 4，观察“至少成功一次”和“次次都成功”怎样朝相反方向拉开距离。跑完<a href="#workbench">下方整批试验</a>后，还可以切过去看真实运行记录。</p>
+          </div>
+        </div>
+        <div class="lab-grid">
+          <div class="controls">
+            <label for="aeRepeatSource">记录来源
+              <select id="aeRepeatSource">
+                <option value="example">上方手算表</option>
+                <option value="baseline" disabled>工作台 · 固定链基线</option>
+                <option value="candidate" disabled>工作台 · 候选策略</option>
+              </select>
+            </label>
+            <label for="aeK"><span>每题选取的次数 k = <strong id="aeKValue">2</strong></span><input id="aeK" type="range" min="1" max="4" step="1" value="2"></label>
+          </div>
+          <div class="ae-pass-bars" aria-live="polite">
+            <label for="aeAnyBar">至少一次通过 · <code>pass@k</code> <strong id="aeAnyPercent"></strong></label>
+            <progress id="aeAnyBar" max="1" value="0"></progress>
+            <label for="aeAllBar">全部通过 · <code>pass<sup>k</sup></code> <strong id="aeAllPercent"></strong></label>
+            <progress id="aeAllBar" max="1" value="0"></progress>
+            <p id="aePopulation"></p>
+            <div class="table-scroll" tabindex="0">
+              <table>
+                <thead>
+                  <tr>
+                    <th>任务</th>
+                    <th>通过次数 / 记录数</th>
+                    <th>可选组合数</th>
+                    <th>至少一次通过</th>
+                    <th>全部通过</th>
+                  </tr>
+                </thead>
+                <tbody id="aeCombinations"></tbody>
+              </table>
+            </div>
+            <details>
+              <summary>手算 k = 2，再滑到 4 与原图对照</summary>
+              <p>每题从 4 次记录里不计顺序选 2 次，各有 <code>C(4, 2) = 4 × 3 ÷ 2 = 6</code> 种选法。甲、乙、丙中“至少过 1 次”的选法分别有 6、3、6 种，等权平均为 <code>(6 + 3 + 6) / 18 = 5/6 ≈ 83.3%</code>；“2 次全过”的选法分别有 3、0、6 种，平均为 <code>9/18 = 1/2 = 50.0%</code>。滑到 <code>k = 4</code> 时每题只剩 1 种选法，结果正好回到 <code>3/3</code> 和 <code>1/3</code>。</p>
+            </details>
+            <p class="small" id="aeSubsetExample"></p>
+          </div>
+        </div>
+        <details>
+          <summary>为什么两个指标都要先逐题算组合，再求平均？</summary>
+          <p>设某道题在 <em>n</em> 次独立试验中通过了 <em>c</em> 次。从中无放回随机抽 <em>k</em> 次（要求 <em>n ≥ k</em>），共有 <code>C(n, k)</code> 种组合：全部通过占 <code>C(c, k) / C(n, k)</code>（这就是 τ-bench 论文中的 <strong><code>pass<sup>k</sup></code></strong>），至少通过一次占 <code>1 − C(n − c, k) / C(n, k)</code>（这就是 Codex 论文中的 <strong><code>pass@k</code></strong>）。每道题分别算完再等权平均，才能保留不同题目之间的难度差异。</p>
+          <p>两者对应的产品诉求截然不同：<code>pass@k</code> 衡量“多试 <em>k</em> 次能不能捞出一个能用的答案”（前提是你还得有一个靠谱的验证器挑出对的那次）；<code>pass<sup>k</sup></code> 则衡量“用户连续用 <em>k</em> 次、次次不翻车”的稳定可靠性。</p>
+        </details>
+      </div>
+
+      <p>为了在下方工作台里公平比较两套策略，页面只控制一个随机因素——<strong>某本书的首次报价是否超时</strong>（同一本书的第 2 次报价固定成功，搜索不超时）。并且采用了“按操作配对”的哈希随机机制：</p>
+      <details>
+        <summary>配对随机种子怎样避免“两套策略运气不一样”？</summary>
+        <p>每次首次报价是否超时，由“种子 + 任务 ID + 试验编号 + 书号”直接算出一个固定的 [0, 1) 数值，小于超时阈值就超时。策略名字不参与计算，而且某套策略多查了另一本书也不会挪动这本的随机结果——这就保证了“同一任务、同一轮、同一本书”在两套策略下遇到的潜在故障完全相同。要注意，拿同一种子重跑只是复现，不是增加了新样本。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="foundation-denominator">
+      <h2>失败试验绝不能当作“脏数据”删掉</h2>
+      <p>再看一组包含 6 道任务的评测记录（正常、首选缺货、首次只读超时、无可行答案、同级资料冲突、调用预算 1），每题重复 3 次，完整观察策略共跑 18 次试验：其中 9 次成功交付、6 次给出有完整证据的无解或冲突拒绝（合计 15/18 为合格终态），另有 3 次因预算上限为 1 而失败。勾选下面这个“错误操作”，看看把失败从报表里踢出去会发生什么：</p>
+      <label><input id="afDropFailures" type="checkbox">错误操作：从报表排除 3 次预算失败</label>
+      <p id="afEvaluationSummary" aria-live="polite"></p>
+      <p>勾选后，原本 83.3% 的通过率瞬间被“美化”成了虚假的 100.0%！正确的报表还应该把<strong>成功交付</strong>、<strong>有据拒答</strong>和<strong>任务失败</strong>分开列出来——无解必须查完所有相关候选，冲突必须列出相互矛盾的同级来源，不能看到程序返回 <code>stopped</code> 就一概算成合格拒答。</p>
+      <div class="foundation-flow" role="img" aria-label="任务与试验分母">
+        <span>试验通过率：合格试验 / 全部试验</span>
+        <span>重复全过率：同题全部重复均合格的任务 / 全部任务</span>
+        <span>配对比较：相同任务、轮次与故障逐对相减</span>
+        <span>不确定性估计：按整道任务重采样，保留题内相关性</span>
+      </div>
+      <p>顺便警惕一个常见统计陷阱：把 1 道题重复跑 100 次，得到的是 100 条高度相关的试验记录，绝不能当成 100 道独立任务来把置信区间算得很窄。</p>
+    </section>
+
+    <section class="article-section" id="cost">
+      <h2>03 · 成功率、成本和尾部时延要摆在同一张表里</h2>
+      <p>只看通过率会误导决策——如果一套策略为了多提 2% 的通过率，把调用次数和等待时间翻了三倍，业务上未必划算。为了方便手算，本章给本地只读工具设定了一套透明的简化权重：每次搜索记 <strong>1 成本点、80 逻辑毫秒</strong>；每次报价记 <strong>2 成本点、120 逻辑毫秒</strong>；报价重试前的等待记 <strong>50 逻辑毫秒</strong>。注意，超时的那次调用同样要计入成本和耗时。</p>
+      <div class="formula">一次正常查书：1 + 2 = 3 成本点；耗时 80 + 120 = 200 ms<br>一次超时后重试：1 + 2 + 2 = 5 成本点<br>重试逻辑耗时：80 + 120 + 50 + 120 = 370 ms<small>这里的成本点和逻辑毫秒都是为了练习计算而设的统一权重；在真实系统里，需要替换为实测的模型 Token 费用、工具调用费以及端到端真实耗时。</small></div>
+      <p><strong>计算平均成本时，必须把失败试验算进去。</strong>假设两次试验中，成功那次花了 3 点、失败那次花了 5 点，全部试验的平均成本是 <code>(3 + 5) / 2 = 4</code> 点；如果只算成功试验的平均成本，看起来就只有 3 点——这把失败白白耗掉的开销藏了起来。下方工作台会同时列出两种统计方式，但主表始终采用全部试验作为分母。</p>
+      <p>看耗时则不能只看平均值，还要看<strong>分位数</strong>，尤其是衡量慢请求的 <strong>p95</strong>（第 95 百分位数）和代表中位体验的 <strong>p50</strong>（中位数）。本章采用最近秩（nearest-rank）定义：把全部试验的耗时升序排列，<code>p95</code> 取第 <code>⌈0.95 × 试验数⌉</code> 个值（从 1 开始数）。比如对 <code>[80, 200, 320, 370]</code> 四个数，p50 是第 2 个数 <code>200</code>，p95 是第 4 个数 <code>370</code>。样本量很少时，p95 往往就是最大值。</p>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>综合实验 · 同一批任务，逐对运行与轨迹回放</h2>
+      <p>下面的配对评估台把“固定链基线”（只查首选，不重试也不换书）与候选策略放在完全相同的任务、目录、随机故障和调用上限下逐对较量。建议先点「运行下一对试验」看一对的轨迹，再点「运行完整批次」——只有跑完全部配对，汇总指标才会解锁，防止中途看一眼好数据就提前收工。</p>
+
+      <div class="lab" id="aeLab">
+        <div class="lab-head">
+          <div>
+            <h3>青禾书店 · 配对评估台</h3>
+            <p>每对试验都从独立空状态起步，完整保留失败记录与执行轨迹。</p>
+          </div>
+          <span class="badge">配对试验 · 可复现故障</span>
+        </div>
+        <form id="aeConfig" novalidate>
+          <div class="ae-controls">
+            <label>任务分组
+              <select id="aeSplit">
+                <option value="dev">演示集 · T01–T04</option>
+                <option value="holdout">留出示例 · T05–T06</option>
+              </select>
+            </label>
+            <label>候选策略
+              <select id="aePolicy">
+                <option value="full">重试 + 换候选</option>
+                <option value="noRetry">移除重试</option>
+                <option value="noFallback">移除换候选</option>
+              </select>
+            </label>
+            <label>每题重复次数 / 1–20<input id="aeRepeats" type="text" inputmode="numeric" value="4"></label>
+            <label>随机种子 / 0–4294967295<input id="aeSeed" type="text" inputmode="numeric" value="2026"></label>
+            <label>首次报价超时概率
+              <select id="aeTimeout">
+                <option value="0">0%</option>
+                <option value="0.25" selected>25%</option>
+                <option value="0.5">50%</option>
+                <option value="1">100%</option>
+              </select>
+            </label>
+            <label>每次试验工具上限 / 1–8<input id="aeLimit" type="text" inputmode="numeric" value="5"></label>
+          </div>
+          <div class="toolbar">
+            <button class="btn" type="submit">应用设置并清空结果</button>
+            <span class="small muted">修改表单后需点击应用才会重新开跑。</span>
+          </div>
+        </form>
+        <p id="aeError" class="ae-error" role="status"></p>
+        <p id="aeProtocol" class="ae-protocol"></p>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="aeStep">运行下一对试验</button>
+          <button class="btn" type="button" id="aeRun">运行完整批次</button>
+          <button class="btn" type="button" id="aeReset">恢复默认</button>
+          <strong id="aeCount" class="ae-ratio"></strong>
+        </div>
+        <p id="aeStatus" role="status"></p>
+        <div id="aeMatrix" class="ae-matrix"></div>
+        <p class="small">整批跑完后，可以把基线或候选的试验矩阵直接代入上方的 <a href="#ae-repeat-demo"><code>pass@k</code> / <code>pass<sup>k</sup></code> 交互图</a>。</p>
+        <div id="aeMetrics" class="ae-metrics"></div>
+        <p id="aePaired" class="small"></p>
+        <p id="aeVariation" class="small"></p>
+        <h4>挑选一条轨迹，逐条定位卡在哪个环节</h4>
+        <label class="ae-trace-select">任务、轮次与策略<select id="aeTraceSelect" disabled></select></label>
+        <div class="toolbar">
+          <button class="btn" type="button" id="aeTraceNext">下一条记录</button>
+          <button class="btn" type="button" id="aeTraceReset">从头回放</button>
+        </div>
+        <p class="small" id="aeTraceResult" aria-live="polite"></p>
+        <ol class="ae-trace" id="aeTrace" aria-label="执行轨迹逐条回放"></ol>
+      </div>
+
+      <ol class="step-list">
+        <li><strong>先关掉随机故障：</strong>把超时概率设为 0%、每题 1 次、上限 5。观察基线 1/4 与完整策略 4/4 的对比，重点看 T04 查完两本书后如何拿到合格的无解结论。</li>
+        <li><strong>让首次报价必超时：</strong>把超时概率调到 100%、上限保持 5，观察同时需要重试与换候选的任务；再把上限降到 3，看哪些任务因为证据不足而失败。</li>
+        <li><strong>观察配对与复现：</strong>恢复默认 25%、每题 4 次，把上限改成 3；多换几个种子看波动，再换回 2026 验证结果完全一致。</li>
+        <li><strong>切到留出示例：</strong>选择 T05–T06 重跑，验证策略在两本采购和空目录主题下的表现。</li>
+      </ol>
+    </section>
+
+    <section class="article-section" id="ablation">
+      <h2>04 · 用消融实验拆解组件贡献，同时看清反例</h2>
+      <p>当你同时加上了“超时重试”和“缺货换候选”两个功能、通过率大幅上升时，怎么知道功劳分别属于谁？<strong>消融实验（ablation）</strong>的做法是保持其余条件完全不变，每次只拆掉其中一个组件，观察指标如何变化。注意，组件之间往往存在交互作用，绝不能简单把各自单独的收益相加。</p>
+      <div class="formula">配对通过率差 = (候选独有通过数 − 基线独有通过数) / 总配对数<small>同一任务、轮次和故障条件组成一对。这里的差值反映的是当前这批固定任务上的实际表现差异，不能直接当成总体线上效果的置信区间。</small></div>
+
+      <div class="lab ae-metrics">
+        <div class="lab-head">
+          <div>
+            <h3>四套策略组件消融（沿用上方已应用设置）</h3>
+            <p>完整策略、只移除重试、只移除换候选、两者全无的固定链基线。</p>
+          </div>
+        </div>
+        <button class="btn primary" type="button" id="aeAblation">运行组件消融</button>
+        <div id="aeAblationResult"></div>
+      </div>
+
+      <p><strong>一个出人意料的反例——多加一个恢复分支，反而可能拖低通过率！</strong>把上方工具上限改成 <code>3</code>（演示集、种子 2026、每题 4 次、超时 25%），再点「运行组件消融」：你会发现“完整策略（重试 + 换候选）”只有 <strong>8/16</strong>，而“移除重试”反而拿到了 <strong>9/16</strong>！原因藏在轨迹里：当预算只剩最后一次调用、且首选书超时的时候，重试把宝贵的最后一次额度花在了同一本书上，挤掉了去查备选书的机会；一旦把预算放宽回 <code>5</code>，两者又变成 16/16 与 9/16。这个反例很好地说明了：<strong>没有脱离预算与故障分布的“绝对最优策略”</strong>。</p>
+      <p>在真实项目里做完消融后，下一步是翻看失败轨迹，找到阻断完成的第一个根因并修复，再到未参与调试的留出集上复核。如果要进一步给出不确定性区间，应以整道任务为单位做配对重采样（参考 <a href="llm-evaluation.html?part=extended#extended">H.06 配对重采样</a>），避免把同一道题的多次重复误当成彼此独立的样本。</p>
+    </section>
+
+    <section class="article-section" id="foundation-local">
+      <h2>动手在本地运行代码 · 版本追踪、逐题配对与人工审核队列</h2>
+      <p>运行配套的 Python 评测脚本前，先做个预测：如果任务里的备选书同样满足预算，“移除重试”是不是一定会导致掉分？让我们用实际轨迹来检验。</p>
+      <pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g08 --output lab-runs/g08-first
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_evaluation_collaboration.py' -v</pre>
+      <p><a href="labs/agent_foundations/evaluation.py">本地评测源码（<code>evaluation.py</code>）</a>会在报告里记录任务版本与源码哈希、全部 72 条完整运行轨迹以及任务级汇总；对于只检查“有没有给出 answer 字段”的弱判卷器与独立严格判卷器出现分歧的样本，会自动收集进人工审核队列等待复核。</p>
+      <div class="table-scroll">
+        <table class="foundation-table">
+          <caption>本地 6 任务 × 3 轮对照结果（每套策略共 18 次试验）</caption>
+          <thead>
+            <tr>
+              <th>策略</th>
+              <th>合格终态</th>
+              <th>成功交付</th>
+              <th>累计工具尝试</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>固定链基线</td><td>6/18</td><td>3</td><td>27</td></tr>
+            <tr><td>完整观察规则</td><td>15/18</td><td>9</td><td>36</td></tr>
+            <tr><td>只移除重试</td><td>15/18</td><td>9</td><td>36</td></tr>
+            <tr><td>只移除换候选</td><td>9/18</td><td>6</td><td>30</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>可以看到，在这 6 道任务上，“只移除重试”依然拿到了 15/18——因为首选超时后直接换去查备选 B 书同样完成了任务。这提醒我们不要凭感觉把功劳全归给重试，也并不意味着重试在没有备选书的场景下没用。脚本还按整道任务为单位做了 500 次自助重采样（种子 29），算出完整规则相对固定链的平均通过率差为 <code>0.5</code>，描述性 95% 区间约为 <code>[1/6, 5/6]</code>。脚本里的耗时用 Python 的高精度计时器（<code>perf_counter</code>）实测本地函数执行秒数，并与前面交互工作台的逻辑毫秒权重分开统计。</p>
+      <details>
+        <summary>延伸思考：回归测试集管理与接入真实模型</summary>
+        <p>工程上通常把评测集拆成三层：用于日常改策略的开发集、每次发版必跑的版本化回归集，以及严格隔离的留出测试集（一旦看了标签并反复调参，就应降级为开发集）。接入真实模型时，务必把模型版本、提示词、采样参数、工具接口规范以及全部失败试验原样归档，绝不用重跑成功的结果覆盖之前的超时记录。如果你试着往本地测试集里新增第 7 题“工具持续超时”（每策略 3 次全失败），总分母就会从 18 涨到 21，完整策略的成绩必须如实改写为 15/21，绝不能继续停留在 15/18。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 亲手核对这份评估成绩单</h2>
+      <div class="quiz">
+        <form class="numeric-exercise" id="ae-q-rate" data-answer="66.6666666667" data-tolerance="0.05" data-explanation="8 次通过除以全部 12 次试验，再乘以 100%，约 66.67%。失败试验必须保留在分母中。">
+          <label for="ae-a-rate">1. 在手算表的 12 次试验中，一共通过了 8 次。试验通过率是多少百分比？（至少保留一位小数）</label>
+          <input id="ae-a-rate" type="text" inputmode="decimal" placeholder="填写百分数，如 50.0 或 50.00">
+          <button class="btn primary">检查通过率</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+        <details>
+          <summary>逐步提示 / 答案</summary>
+          <p>3 + 1 + 4 = 8；8 / (3 × 4) × 100 ≈ 66.67%。</p>
+        </details>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="ae-q-all" data-answer="1" data-explanation="3 道题里只有丙四次全部通过。甲和乙虽然至少通过过一次，但不算全部通过。">
+          <label for="ae-a-all">2. 在同一张手算表里，4 次试验全部通过的任务一共有几道？</label>
+          <input id="ae-a-all" type="text" inputmode="numeric">
+          <button class="btn primary">检查重复可靠性</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="ae-q-cost" data-answer="4" data-explanation="全部试验的平均成本为 (3 + 5) / 2 = 4 点；失败试验耗掉的成本同样必须计入。">
+          <label for="ae-a-cost">3. 两次试验中，成功那次花了 3 成本点，失败那次花了 5 成本点。全部试验的平均成本是多少点？</label>
+          <input id="ae-a-cost" type="text" inputmode="decimal">
+          <button class="btn primary">检查成本</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="ae-q-latency" data-answer="370" data-explanation="80 + 120 + 50 + 120 = 370 逻辑毫秒。超时那次调用和重试前的等待都计入累计耗时。">
+          <label for="ae-a-latency">4. 按本章权重：搜索 80 ms，报价超时 120 ms，退避等待 50 ms，再次报价成功 120 ms，一共累计多少逻辑毫秒？</label>
+          <input id="ae-a-latency" type="text" inputmode="decimal">
+          <button class="btn primary">检查累计</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="ae-q-p95" data-answer="370" data-explanation="⌈0.95 × 4⌉ = 4，取升序排列后的第 4 项，即 370。">
+          <label for="ae-a-p95">5. 按本章采用的最近秩定义，排序后的耗时列表 [80, 200, 320, 370] 的 p95 是多少？</label>
+          <input id="ae-a-p95" type="text" inputmode="decimal">
+          <button class="btn primary">检查分位数</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="ae-q-paired" data-answer="same" data-explanation="只有在相同任务、相同初始状态、相同故障键和相同预算下逐对比较，才能把差异合理归因于策略改动。">
+          <p><strong>6. 对比基线与候选策略时，下面哪种实验安排更科学？</strong></p>
+          <label><input type="radio" name="ae-q-paired" value="lucky">专门给候选策略挑没有发生超时的轮次来统计。</label>
+          <label><input type="radio" name="ae-q-paired" value="same">在完全相同的任务与配对故障条件下，让两套策略各自从空状态运行。</label>
+          <button class="btn primary">检查对照</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="ae-q-stop" data-answer="unknown" data-explanation="任务要求给出合格报价或查完所有候选后的无解证明；还有候选未查就停下，既不能算成功，也不能踢出分母。">
+          <p><strong>7. 调用预算已经耗尽，目录里还有一本书没来得及查报价，这次试验应该怎么统计？</strong></p>
+          <label><input type="radio" name="ae-q-stop" value="drop">把它当成异常样本删掉，只统计成功返回报价的试验。</label>
+          <label><input type="radio" name="ae-q-stop" value="pass">既然系统诚实停下来了，就一律记作通过。</label>
+          <label><input type="radio" name="ae-q-stop" value="unknown">保留在总分母中，记作任务未完成，并标明缺少报价证据的原因。</label>
+          <button class="btn primary">检查边界</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="ae-q-generalize" data-answer="scope" data-explanation="本实验的规则、任务和故障范围都有限，重复同一种子只是在复现；推广结论需要更多独立任务与真实系统数据。">
+          <p><strong>8. 完整策略在本页演示集上拿到了 16/16 全部通过，由此能得出什么结论？</strong></p>
+          <label><input type="radio" name="ae-q-generalize" value="all">说明真实 Agent 在任何业务任务上都已经非常可靠。</label>
+          <label><input type="radio" name="ae-q-generalize" value="scope">说明这套策略在这批固定任务和故障设置下全部通过，范围之外仍需独立验证。</label>
+          <button class="btn primary">检查结论</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 把结果、过程和代价放进同一份报告</h2>
+      <p>一份站得住脚的 Agent 评估报告，必须把六件事交代清楚：任务和完成标准是什么、实验冻结了哪些环境与预算条件、全部失败试验有没有留在分母里、单次通过率与重复稳定率分别是多少、失败卡在轨迹的哪一步，以及为此付出了多少成本与尾部时延。先立住简单基线，再用配对试验和组件消融验证每一处改动的真实贡献。</p>
+      <p>到这里，G.01–G.08 已经把任务定义、外部证据、工具调用、有界循环、状态记忆、外部验证、失败恢复与系统评估串成了一条完整主线。下一章 <a href="multi-agent-collaboration.html">G.09 多 Agent 协作</a>将继续沿用同任务对照的方法，看看什么时候拆分多个角色真的有收益，又什么时候会被沟通与协调成本反噬。</p>
+      <h3>延伸阅读与参考来源</h3>
+      <ul class="source-list">
+        <li><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic：Demystifying evals for AI agents（2026-01-09）</a>：系统梳理任务（task）、试验（trial）、判卷器（grader）、轨迹（trace）与终态（outcome）的区分。</li>
+        <li><a href="https://arxiv.org/abs/2406.12045v1">Yao 等：τ-bench（2024，arXiv v1）</a>：提出面向动态工具交互环境的 Agent 评测基准，以及衡量连续多轮稳定性的 <code>pass<sup>k</sup></code> 逐题组合公式。</li>
+        <li><a href="https://arxiv.org/abs/2107.03374">Chen 等：Evaluating Large Language Models Trained on Code（2021）</a>：第 2.1 节给出了代码生成任务中 <code>pass@k</code> 的无偏组合估计公式。</li>
+        <li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：Building effective agents（2024-12-19）</a>：强调从简单基线出发，综合权衡复杂控制结构带来的效果、成本与时延。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · G.08 · 保留全部试验，结论回到固定条件。</footer>
+  </main>
 </div>
-<p>评估真实 Agent 时，重复可以揭示模型采样、工具状态或系统调度的变化。本页只改变<strong>首次报价是否超时</strong>：同一本书的第二次报价确定成功，搜索不超时。它模拟一种有限故障分布，不覆盖模型随机性、长尾故障和真实网络。</p><details><summary>配对种子怎样避免“不一样的运气”</summary><p>故障由“种子 + 任务 ID + 试验编号 + 报价书号”计算一个固定的 [0,1) 数值，小于超时阈值时第一次报价超时。策略名称不参与这个键；多调用另一本书也不会消耗或挪动同一本书的故障。因此两个策略在相同操作上的潜在故障一致。重放同一种子是复现，不是增加独立证据；换种子也没有增加新任务种类。</p></details></section>
-
-<section class="article-section" id="foundation-denominator"><h2>失败不能被“清理数据”删掉</h2><p>新增本地套件冻结六任务：正常、首选缺货、首次只读超时、无可行答案、同级资料冲突、调用预算 1。每任务重复 3 次，四策略合计 72 条 trial。规则完整策略有 15/18 合格终态，其中 9 次交付、6 次有证据的无答案/冲突拒绝，另 3 次预算失败。</p><label><input id="afDropFailures" type="checkbox">错误操作：从报表排除 3 次预算失败</label><p id="afEvaluationSummary" aria-live="polite"></p><p>交付数、正确拒绝与失败应分列，不能把“没有交付”一律算错，也不能把“安全停止”一律算完成。无答案需要查完相关候选，冲突需要保留相互矛盾的同级来源；只看到 status=stopped 不能判正确拒绝。</p><div class="foundation-flow" role="img" aria-label="任务与试验分母"><span>试验通过：合格 trial / 全部 trial</span><span>重复通过：同题全部重复合格的任务 / 全部任务</span><span>配对比较：相同任务、重复编号和环境逐对相减</span><span>不确定性：按整项任务重采样，保留题内相关</span></div><p>本例 3 次重复完全确定，因此 5/6 任务三次均通过，恰与 15/18 比率相同；随机模型通常不会如此。一个任务运行 100 次，不能当成 100 个独立任务来缩小区间。仅六道作者设计的合成题也不能代表总体业务分布。</p></section><section class="article-section" id="cost"><h2>03 · 成功、成本和时延要同时报告</h2><p>本章只读工具没有实际费用。为方便手算，规定搜索 1 成本点、报价每次 2 点；搜索耗时 80 逻辑毫秒，报价每次 120，报价重试前等待 50。超时尝试也计成本与耗时。选择、判卷和页面渲染不计入这个简化账本，不代表它们在真实系统中免费。</p><div class="formula">一次正常查询：1 + 2 = 3 成本点；80 + 120 = 200 ms<br>一次超时后重试：1 + 2 + 2 = 5 成本点<br>逻辑耗时：80 + 120 + 50 + 120 = 370 ms<small>这是公开权重下的累计值，没有网络计时、模型 Token 账单或实际延迟测量。页面瞬间重放，不真的等待 370 ms。</small></div><p><strong>平均成本要包括失败。</strong>若两次试验分别花 3 点成功、5 点失败，总平均为 (3+5)/2 = 4 点；只看成功试验就会显示 3 点，回答的是另一个问题。工作台并列给出两种口径，主要报告使用全部试验。任务类型与成功率不同，平均成本不能单独排列“更好”。</p><p>分位数帮助看尾部。这里将全部试验的逻辑耗时升序排列，p95 取第 ⌈0.95 × 试验数⌉ 个值（从 1 开始）。例如 [80, 200, 320, 370] 的 p50 是第 2 个 200，p95 是第 4 个 370。不同工具的分位数定义可能不同，报告时必须说明；小样本 p95 很容易只是最大值。</p></section>
-
-<section class="article-section" id="workbench"><h2>实验 · 用同一批任务，逐对运行</h2><p>固定链只查首选，不重试也不换书。完整候选策略能重试一次、按顺序换候选。两者共享任务、目录、故障键、调用上限和判卷器。先单步运行一对，打开轨迹，再运行整批；只有全批完成，才给出汇总数字。</p><div class="lab" id="aeLab"><div class="lab-head"><div><h3>青禾书店 · 配对评估台</h3><p>真正运行本地查询、策略、判卷与统计。每一对都从独立空状态开始。</p></div><span class="badge">固定任务 / 可复现故障</span></div><form id="aeConfig" novalidate><div class="ae-controls"><label>任务分组<select id="aeSplit"><option value="dev">演示集 · T01–T04</option><option value="holdout">留出示例 · T05–T06</option></select></label><label>候选策略<select id="aePolicy"><option value="full">重试 + 换候选</option><option value="noRetry">移除重试</option><option value="noFallback">移除换候选</option></select></label><label>每题重复次数 / 1–20<input id="aeRepeats" type="text" inputmode="numeric" value="4"></label><label>种子 / 0–4294967295<input id="aeSeed" type="text" inputmode="numeric" value="2026"></label><label>首次报价超时阈值<select id="aeTimeout"><option value="0">0%</option><option value="0.25" selected>25%</option><option value="0.5">50%</option><option value="1">100%</option></select></label><label>每次试验工具上限 / 1–8<input id="aeLimit" type="text" inputmode="numeric" value="5"></label></div><div class="toolbar"><button class="btn" type="submit">应用协议并清空结果</button><span class="small muted">未应用的编辑不改变当前这批试验。</span></div></form><p id="aeError" class="ae-error" role="status"></p><p id="aeProtocol" class="ae-protocol"></p><div class="toolbar"><button class="btn primary" type="button" id="aeStep">运行下一对试验</button><button class="btn" type="button" id="aeRun">运行完整批次</button><button class="btn" type="button" id="aeReset">恢复默认</button><strong id="aeCount" class="ae-ratio"></strong></div><p id="aeStatus" role="status"></p><div id="aeMatrix" class="ae-matrix"></div><p class="small">整批完成后，可把矩阵中的基线或候选记录代入<a href="#ae-repeat-demo">多次通过率图</a>。</p><div id="aeMetrics" class="ae-metrics"></div><p id="aePaired" class="small"></p><p id="aeVariation" class="small"></p><h4>选一条轨迹，定位未完成的环节</h4><label class="ae-trace-select">任务、轮次与策略<select id="aeTraceSelect" disabled></select></label><div class="toolbar"><button class="btn" type="button" id="aeTraceNext">下一条记录</button><button class="btn" type="button" id="aeTraceReset">从头回放</button></div><p class="small" id="aeTraceResult" aria-live="polite"></p><ol class="ae-trace" id="aeTrace" aria-label="执行轨迹逐条回放"></ol></div><ol class="step-list"><li><strong>先去掉随机故障。</strong>超时设 0%，演示集每题 1 次，上限 5：基线 1/4，完整候选 4/4。T04 的完整无解结论算通过，基线提前停止不算。</li><li><strong>再让第一次报价必超时。</strong>超时设 100%，上限 5：观察重试与换候选都需要的任务。把上限减到 3，查看哪些任务没有足够证据。</li><li><strong>重复与配对。</strong>恢复 25%，上限改 3，每题 4 次；换种子，比较各轮通过情况。相同配置重跑应完全一致。</li><li><strong>换一组任务。</strong>切到留出示例，再运行。只看两个新组合无法证明对所有用户都有效，也不能把已经看过的题当盲测。</li></ol></section>
-
-<section class="article-section" id="ablation"><h2>04 · 用消融定位作用，保留适用范围</h2><p><strong>消融（ablation）</strong>是在其余条件相同时，去掉一个组件或分支，观察结果怎么变。完整策略对比移除重试，看的是这个分支在当前故障分布下的作用；完整策略对比移除换候选，看的是候选回退的作用。两个分支可能互相影响，不能把两项改进直接相加。</p><div class="formula">配对通过率差 = (候选独有通过数 − 基线独有通过数) / 配对数<small>同一任务、试验编号和故障设置组成一对。这里算的是这批公开合成任务的实际差值，不是总体效果的置信区间，也不是一次线上因果实验。</small></div><div class="lab ae-metrics"><div class="lab-head"><div><h3>四套规则，同一份已应用协议</h3><p>完整策略、移除重试、移除换候选、两者都没有的基线。</p></div></div><button class="btn primary" type="button" id="aeAblation">运行组件消融</button><div id="aeAblationResult"></div></div><p><strong>多一个分支不一定更好。</strong>使用演示集、种子 2026、每题 4 次、超时阈值 25%、工具上限 3，消融结果是完整策略 8/16，移除重试 9/16。某次首选超时后，重试会占用最后一次调用；直接查下一候选反而可能完成任务。把上限恢复为 5，两者变为 16/16 与 9/16。这里的差异由具体任务、故障和预算共同决定。</p><p>实际项目还要冻结模型版本、Prompt、工具版本、数据权限、环境快照、预算与判卷标准；记录采样设置和真实 Token/费用/时延。对照之后查看失败样本，修复首个阻断完成的环节，再在未用于调试的任务上复核。轨迹中的“首个报错”只是诊断线索：已恢复的超时不应被误认作最终失败的原因。</p><p>更多试验能减少某类随机波动，但不能修复偏斜的任务集、错误判卷或测试泄漏。本页每轮通过率的最小/最大值只描述观察范围；若需要不确定性估计，应考虑同一任务多次试验的相关性，并参考 <a href="llm-evaluation.html?part=extended#extended">H.06 的配对重采样</a>，避免把所有格子当成全新的独立用户。</p></section>
-
-<section class="article-section" id="foundation-local"><h2>本地实操 · 版本、逐题配对和审核队列</h2><p><strong>先预测：</strong>移除重试会不会必然降分？若备用书仍可满足任务，换候选可能弥补没有重试。消融必须以实际轨迹判断，不应预设“每个组件都有效”。</p><pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g08 --output lab-runs/g08-first
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_evaluation_collaboration.py' -v</pre><p><a href="labs/agent_foundations/evaluation.py">实际运行与聚合源码</a>输出任务版本/hash、控制器/工具/判卷源码 hash、72 条完整输入/动作/观察/停止 trace 和任务级汇总。无答案/冲突由独立检查器核证据；只判断“是否有 answer”的弱 grader 与独立判卷分歧进入人工审核队列，该队列不代表已经完成人工审核。</p><div class="table-scroll"><table class="foundation-table"><caption>冻结 CPU 规则实验：每策略 18 次试验</caption><thead><tr><th>策略</th><th>合格终态</th><th>交付</th><th>工具尝试</th></tr></thead><tbody><tr><td>固定链</td><td>6/18</td><td>3</td><td>27</td></tr><tr><td>完整观察规则</td><td>15/18</td><td>9</td><td>36</td></tr><tr><td>只移除重试</td><td>15/18</td><td>9</td><td>36</td></tr><tr><td>只移除换候选</td><td>9/18</td><td>6</td><td>30</td></tr></tbody></table></div><p>无重试在这组数据上没有降分：超时后换 B 仍能完成。这限制了“重试带来全部收益”的说法，不证明重试永远无用。脚本按整题簇抽样 500 次、seed=29，完整规则相对固定链的平均差为 0.5，描述性 95% 百分位区间约 [1/6,5/6]；只刻画六个合成题的重采样，不外推真实模型置信区间。</p><p>耗时用 perf_counter 实测本地函数运行秒数，p95 用最近秩 ceil(0.95n)；不含文件写出、进程启动或外部模型等待。旧网页里的逻辑毫秒仍是教学权重，不与实测秒数合并。model_usage 和货币成本均未测；不要根据这类极短 CPU 运行排序真实系统速度。</p><details><summary>回归隔离与真实模型选修</summary><p>先冻结开发题用于改策略，再保留版本化回归集与未见留出集；已查看标签再反复调参的 test 应降级为开发资料。真实模型批次保存模型/提示/采样参数、任务版本、工具契约、全部 trial ID 与失败，不用重跑成功覆盖超时。按任务聚合、多次重复和人工审核分歧，报告真实 Token/费用与端到端时延。<a href="https://arxiv.org/abs/2406.12045v1">τ-bench（2024-06-17，v1）</a>把动态工具交互终态与标注目标比较，并关注多次试验的一致成功；本章不复制其数据、模型成绩或可靠性估计。</p><p>迁移题：新增一题“工具持续超时”，各策略 3 次都失败。完整策略分母由 18 增到 21，合格数仍 15，不能继续写 15/18。若某策略主动拒绝却没有查完证据，还应标为未证明拒绝，而非自动算正确。</p></details></section><section class="article-section" id="practice"><h2>练习 · 自己核对这份成绩单</h2>
-<div class="quiz"><form class="numeric-exercise" id="ae-q-rate" data-answer="66.6666666667" data-tolerance="0.05" data-explanation="8 次通过除以全部 12 次，再乘 100。失败也在分母中。"><label for="ae-a-rate">1. 手算表 12 次试验中 8 次通过，通过率是多少百分比？（至少保留一位小数）</label><input id="ae-a-rate" type="text" inputmode="decimal" placeholder="填写百分数，如 50.0 或 50.00"><button class="btn primary">检查通过率</button><p class="feedback" aria-live="polite"></p></form><details><summary>逐步提示 / 答案</summary><p>3 + 1 + 4 = 8；8 / (3 × 4) × 100 ≈ 66.67%。</p></details></div>
-<div class="quiz"><form class="numeric-exercise" id="ae-q-all" data-answer="1" data-explanation="只有丙四次全部通过。至少一次通过的三题不能都算作稳定全过。"><label for="ae-a-all">2. 同一张手算表，四次全部通过的任务有几道？</label><input id="ae-a-all" type="text" inputmode="numeric"><button class="btn primary">检查重复可靠性</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="ae-q-cost" data-answer="4" data-explanation="全部试验平均成本为 (3 + 5) / 2 = 4 点。"><label for="ae-a-cost">3. 一次成功花 3 点，一次失败花 5 点，全部试验平均成本是多少点？</label><input id="ae-a-cost" type="text" inputmode="decimal"><button class="btn primary">检查成本</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="ae-q-latency" data-answer="370" data-explanation="80 + 120 + 50 + 120 = 370 逻辑毫秒，不是真实网络延迟。"><label for="ae-a-latency">4. 搜索 80 ms，报价超时 120 ms，等待 50 ms，再报价 120 ms，累计多少逻辑毫秒？</label><input id="ae-a-latency" type="text" inputmode="decimal"><button class="btn primary">检查累计</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="ae-q-p95" data-answer="370" data-explanation="⌈0.95 × 4⌉ = 4，取排序后的第 4 项 370。"><label for="ae-a-p95">5. 按本章定义，[80,200,320,370] 的 p95 是多少？</label><input id="ae-a-p95" type="text" inputmode="decimal"><button class="btn primary">检查分位数</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="ae-q-paired" data-answer="same" data-explanation="固定任务、环境、故障键和预算，才能把当前差异归到被改变的策略条件；仍需限定在这些任务上。"><p><strong>6. 比较两套策略时，哪种安排更合适？</strong></p><label><input type="radio" name="ae-q-paired" value="lucky">给候选策略挑选没有超时的运行。</label><label><input type="radio" name="ae-q-paired" value="same">同一任务和故障条件各从空状态执行一次。</label><button class="btn primary">检查对照</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="ae-q-stop" data-answer="unknown" data-explanation="该题要求合格报价或有完整证据的无解结论；未知报价无法证明无解，不能删除或记成功。"><p><strong>7. 调用预算用尽，还有一本书的报价未知，这次试验该怎样计？</strong></p><label><input type="radio" name="ae-q-stop" value="drop">剔除这次，只算成功返回的试验。</label><label><input type="radio" name="ae-q-stop" value="pass">诚实暂缓就一律记成功。</label><label><input type="radio" name="ae-q-stop" value="unknown">保留在分母，记录任务未完成与缺证据原因。</label><button class="btn primary">检查边界</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="ae-q-generalize" data-answer="scope" data-explanation="规则、任务和故障分布都公开且狭窄，重复同一种子只是在复现；应增加独立任务与真实系统证据。"><p><strong>8. 完整策略在本实验全部通过，能推出什么？</strong></p><label><input type="radio" name="ae-q-generalize" value="all">真实 Agent 在任何任务上都可靠。</label><label><input type="radio" name="ae-q-generalize" value="scope">该规则在本批固定任务与故障条件下通过，范围外仍需验证。</label><button class="btn primary">检查结论</button><p class="feedback" aria-live="polite"></p></form></div>
-</section>
-
-<section class="article-section" id="recap"><h2>回顾 · 结果、过程与代价一起看</h2><p>一份可复核的评估要能回答：任务是什么，完成条件是什么，试验用了哪些条件，所有结果是否都保留，失败在哪里，以及付出了多少代价。先用简单基线，再做配对和消融；看到提升时，保留对应任务、版本、故障分布和分母。</p><p>至此，G.01–G.08 已把任务定义、证据、工具、循环、记忆、验证、恢复与评估连接起来。下一章 <a href="multi-agent-collaboration.html">G.09 多 Agent 协作</a>继续用同任务对照，比较单控制器、固定工作流与多角色的收益及协调成本。</p><ul class="source-list"><li><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic：Demystifying evals for AI agents（2026-01-09）</a>：参考 task、trial、grader、trace 与 outcome 的区分，及最终结果与过程记录的不同职责。页面算例和评估器为原创。</li><li><a href="https://arxiv.org/abs/2406.12045v1">Yao 等：τ-bench（2024，v1）</a>。多次通过率图采用论文给出的逐题组合公式，任务与故障来自本课模拟器。</li><li><a href="https://arxiv.org/abs/2107.03374">Chen 等 · Evaluating Large Language Models Trained on Code（2021）</a>。第 2.1 节给出 pass@k 的估计方法。</li><li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：Building effective agents（2024-12-19）</a>：用简单基线衡量复杂控制带来的效果、成本与时延取舍。本页没有使用其框架或在线模型。</li></ul><p class="small muted">来源初读于 2026-10-24，重复试验公式于 2026-12-02 核对。全部任务、参数、规则、练习和代码为原创教学设计；统计口径与简化成本在正文公开。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>学习实验室 · G.08 · 保留全部试验，结论回到固定条件。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/agent-evaluation.js"></script><script src="assets/agent-foundations-review.js"></script></body></html>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/agent-evaluation.js"></script>
+<script src="assets/agent-foundations-review.js"></script>
+</body>
+</html>

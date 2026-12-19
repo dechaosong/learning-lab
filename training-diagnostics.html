@@ -1,3 +1,160 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>B.14 训练诊断、实验复现与完整恢复 · 学习实验室</title><meta name="description" content="从样本ID、梯度缓冲到新进程恢复，真实注入故障并核对首次分歧。"><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/training-diagnostics.css?v=f6f9a9f3157c"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="B.14"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">学习实验室</a><span>B.14</span></div><header class="lesson-hero"><p class="eyebrow">B.14 · 从最后一个正确中间量开始</p><h1>训练诊断、实验复现与完整恢复</h1><p class="lede">不要仅凭下降的loss宣布训练正确。沿输入、梯度、更新和状态生命周期，找到最早的可复算分歧。</p><ul class="objectives"><li>用样本ID和独立梯度核对诊断隐蔽错误。</li><li>区分归约、模式、数值和状态恢复问题。</li><li>保留故障证据，用新进程比较完整与不完整恢复。</li></ul></header><section class="article-section" id="contract"><p id="diagnostics-entry">从<a href="learning-guide.html#foundation-completion">导学的通用基础实现层</a>来，可先用本章浏览器故障工作台核对一个中间量，再进入CPU训练与恢复。代码运行成功、单batch能拟合、独立评价有效，分别需要各自的证据。</p><h2>1 · 先定义一个能被证据推翻的训练契约</h2><div class="prose"><p>先修：<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="normalization-residuals.html">B.07 归一化与残差</a>、<a href="deep-generalization.html">B.08 深度网络的泛化</a>、<a href="numerical-stability.html">M.14 数值稳定、浮点精度与可靠归约</a>；代码实操先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。本章目标是定位“哪一个中间量首先偏离契约”，而不是从一条loss曲线猜答案。</p><p>浏览器用三参数小网络h=tanh(wx+b)，ŷ=ah，θ=[w,b,a]，初值[.8,.1,.6]，SGD η=.1，无Dropout，网页取四个样本的平均半平方损失，即 MSE/2，L=Σ(ŷ−y)²/(2N)。样本D1…D4的x=[−1,−.5,.5,1]，y=[−.5,−.3,.3,.5]；这些是公开合成真值。每步实际求导并更新，最多20个有效更新。CPU实操另用49参数MLP和Dropout，不能混用两者数值。</p><p>先冻结样本ID、特征/标签对应关系、切分、归约、初值、随机流、主预算和成功标准。单batch能过拟合只说明某条训练路径能拟合该批，不证明切分正确或泛化成立。故意破坏的路径保留原始故障证据，不靠删掉错误行变成“通过”。</p></div></section><section class="article-section" id="invariants"><h2>2 · 从输入到更新，逐层比较不变量</h2><div class="prose"><div class="formula">eᵢ=ahᵢ−yᵢ，qᵢ=eᵢa(1−hᵢ²)。<br>∂L/∂w=Σqᵢxᵢ/N；∂L/∂b=Σqᵢ/N；∂L/∂a=Σeᵢhᵢ/N。<br>正确SGD：θ′−θ=−ηg；本批梯度不能混入上一批残留。</div><p>CPU单批探针固定前16个训练ID，关闭Dropout但保留自动微分，用Adam η=.03训练200步（3200样本读取），记录初始及第1、10、50、100、200步loss与准确率。它没有验证选择或测试结论；能拟合这批只是容量与训练链路的局部证据，失败时先排查本节不变量。</p><p>输入先检查ID和有限值，前向再检查shape、logits及loss，反向检查独立梯度与缓冲，更新后检查参数位移。曲线有限且下降仍可能在拟合错配标签；零梯度可能来自驻点、饱和、错误掩码或断图，不能只凭一个范数归因。</p><figure class="diagnostic-figure"><svg viewBox="0 0 720 180" role="img" aria-label="输入、前向、梯度、更新、评估依次检查，先找到最后一个正确中间量"><path d="M65 65H655" stroke="#3866d9" stroke-width="3"/><g fill="#e7eefb"><rect x="10" y="35" width="125" height="60" rx="8"/><rect x="155" y="35" width="125" height="60" rx="8"/><rect x="300" y="35" width="125" height="60" rx="8"/><rect x="445" y="35" width="125" height="60" rx="8"/><rect x="590" y="35" width="120" height="60" rx="8"/></g><g font-size="14" text-anchor="middle"><text x="72" y="69">ID / 标签 / 输入</text><text x="218" y="69">前向 / loss</text><text x="362" y="69">fresh / used g</text><text x="507" y="69">参数 / optimizer</text><text x="650" y="69">eval / 恢复</text><text x="360" y="135">每个箭头都可被独立参考值、shape或状态契约核对</text><text x="360" y="160">先定位首次分歧；不把末端NaN改成0来掩盖原因</text></g></svg></figure><p>手算校验：θ=[0,0,1]，两行(x,y)=[(−1,−1),(1,1)]。h均为0，残差为[1,−1]，g=[−1,0,0]；损失为 0.5，η=.1 后 θ=[.1,0,1]。换普通 MSE，损失变为 1，w 的梯度为 −2，第一步 w 就会走到 0.2。这个独立参考应先于完整训练曲线通过。</p><form class="numeric-exercise quiz" id="td-hand" data-answer="-1" data-explanation="[1×1×(−1)+(−1)×1×1]/2=−1。"><label for="td-hand-input">上述手算中的w梯度是多少？</label><input id="td-hand-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>[1×1×(−1)+(−1)×1×1]/2=−1。</p></details></form></div></section><section class="article-section" id="lab"><h2>3 · 在真实计算中注入错误，寻找最早分歧</h2><div class="prose"><div class="lab"><p>先选故障、预测失败层，再单步。每次换故障从同一初值开始。标签错位只改训练标签，固定ID真值保留；漏清梯度把上一轮缓冲加进本轮；微批错误把1样本和3样本的均值等权平均；非有限输入把D1.x设成NaN并在输入检查处拒绝。</p><div class="diagnostic-controls"><label>实验路径<select id="tdFault"><option value="clean">正常路径</option><option value="labels">标签循环错位</option><option value="accumulate">漏清梯度</option><option value="microbatch">微批均值等权平均</option><option value="nonfinite">非有限输入</option></select></label><label>根据当前证据判断<select id="tdGuess"><option value="none">当前未发现分歧</option><option value="input">输入有限性</option><option value="data">标签ID对齐</option><option value="gradient">梯度/归约</option></select></label></div><div class="toolbar"><button class="btn primary" id="tdStep">单步更新</button><button class="btn" id="tdMany">再走5步</button><button class="btn" id="tdReset">本路径归零</button><button class="btn" id="tdDefault">恢复默认</button><button class="btn" id="tdCheck">核对判断</button></div><p id="tdStatus" aria-live="polite"></p><p id="tdEvidence"></p><p id="tdFeedback" class="feedback" aria-live="polite"></p><h3>样本证据：更新前预测与实际训练标签</h3><div class="table-scroll" id="tdSamples" tabindex="0" aria-label="样本ID与标签对照"></div><h3>更新证据：先算fresh，再检查used</h3><div class="table-scroll" id="tdHistory" tabindex="0" aria-label="逐步梯度与参数更新记录"></div></div><p>漏清梯度在首步可能完全正常，因为原缓冲是0；至少看第二步。NaN路径没有接受更新，但尝试和已读样本仍计数。正常路径通过这些不变量只说明当前检查范围内未发现问题，不自动证明现实任务正确。</p></div></section><section class="article-section" id="loops"><h2>4 · 微批、模式和数值：三种看起来“能运行”的错误</h2><div class="prose"><p>微批大小1和3、均值梯度4和0时，完整批平均是(1×4+3×0)/4=1，而不是(4+0)/2=2。若损失忽略部分标签，权重应取有效样本或有效token数；最后一个不满批次也必须按其真实分母累计。跨微批使用Dropout时，若想严格逐值对齐，还要让随机掩码对应同一个函数。</p><p>train/eval决定Dropout、BN等模块行为；no_grad只控制记录反向图。CPU探针故意在no_grad下重复train模式前向，再用eval作对照，记录最大绝对差。验证误用了train模式，观测波动不一定是数据漂移。</p><p>非有限值按输入→激活→loss→梯度→更新顺序查第一处。梯度裁剪可以限制范数，但不能修复NaN输入或标签错位。混合精度中先unscale再裁剪；AMP跳过实际更新时，scheduler推进规则必须单独公开。本章CPU实操不启用AMP。</p><form class="numeric-exercise quiz" id="td-weighted" data-answer="1" data-explanation="(1×4+3×0)/(1+3)=1。"><label for="td-weighted-input">微批大小1和3、均值梯度4和0，正确完整批梯度？</label><input id="td-weighted-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>(1×4+3×0)/(1+3)=1。</p></details></form><form class="choice-exercise quiz" id="td-mode" data-answer="no" data-explanation="不成立：no_grad与train/eval是独立开关。"><p>调用no_grad后，Dropout会自动切成eval行为。</p><label><input type="radio" name="td-mode" value="yes">成立</label><label><input type="radio" name="td-mode" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form></div></section><figure class="course-figure" id="cf-b14-microbatch"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="不等长微批：平均梯度之前，先找对分母，可横向滚动"><img src="assets/course-figures/cf-b14-microbatch.svg" alt="把一条和三条记录画成真实数量，拒绝均值再随意平均。圆内为声明的样本梯度；完整批均值是 1，错误微批等权均值是 2。图展示求导归约错误，不是优化器失败。" loading="lazy"></div><figcaption><strong>图：不等长微批：平均梯度之前，先找对分母。</strong>圆内为声明的样本梯度；完整批均值是 1，错误微批等权均值是 2。图展示求导归约错误，不是优化器失败。 <a class="course-figure-open" href="assets/course-figures/cf-b14-microbatch.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="resume"><h2>5 · 完整恢复必须跨过真正会改变状态的边界</h2><div class="prose"><p>保存边界定为optimizer.step、scheduler.step和zero_grad全部完成之后，无半步梯度累积。checkpoint包含模型、优化器全状态、学习率进度、随机流、当前采样排列、游标和预算；本章复用<a href="labs/optimizers/README.md">优化器MLP</a>，固定CPU float64和单进程采样。</p><p>三条新进程路径从第6步保存点继续11次更新：完整恢复；只载权重而重新开始optimizer/采样/计数；只重置optimizer矩但保留采样、学习率与其他状态。最后一条用于隔离历史矩影响；只载权重路径同时丢失多类状态，不能把全部差异都归因于optimizer。</p><p>完整恢复与连续17步运行比较所有状态、批ID、loss、lr；覆盖第7步的1样本尾批和第8步重新洗牌。墙钟时间不要求相等。两个故障路径应产生可定位的差异，而不是为了“通过”偷偷补回遗漏状态。</p><form class="choice-exercise quiz" id="td-checkpoint" data-answer="no" data-explanation="不成立：optimizer、scheduler、RNG、采样进度和有效更新计数仍可能不同。"><p>加载权重后的预测一致，已经证明后续训练等价。</p><label><input type="radio" name="td-checkpoint" value="yes">成立</label><label><input type="radio" name="td-checkpoint" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form></div></section><section class="article-section" id="practice"><h2>迁移作业、真实CPU命令与验收</h2><div class="prose"><p>执行<a href="labs/training_diagnostics/README.md">真实故障包指南</a>，保留report.json中的错误样本ID、输入、错标签/原标签、fresh梯度与旧缓冲、模式探针和恢复差异。浏览器是3参数解释模型，CPU是49参数自动微分MLP；两层各自核对，不能拿一层的首步数字验证另一层。</p><pre><code>.venv/bin/python labs/training_diagnostics/diagnose.py suite --output lab-runs/training_diagnostics
-.venv/bin/python -m unittest discover -s labs/training_diagnostics -p 'test_*.py' -v</code></pre><p>独立题：正常第一步之后，第二步loss下降且used梯度范数比fresh大，能否确定是漏清梯度？列出还需的证据。再说明完整恢复后参数一致而下一批ID不一致，应该从哪一类状态开始检查。</p><details><summary>参考答案与量规</summary><p>不能仅凭范数确定；需检查旧缓冲是否非零、向量是否满足used=fresh+buffer、归约/裁剪时点是否一致，并用同模型同随机流独立计算fresh。恢复批ID不同优先查数据身份、采样排列、游标及generator状态，不先改学习率。证据、控制变量、首次分歧位置、可复算修复各一分。报告分别判断单元正确、训练可运行和泛化有效。</p></details><p class="note">恢复报告的 mode 字段：<code>full</code> 表示完整恢复；<code>weights_only</code> 表示仅载入模型权重并重新开始采样与计步；<code>optimizer_reset</code> 保持原采样、随机流和学习率，但清空优化器矩状态。后两者故意构成失败对照，不能冒充连续训练。</p></div></section><section class="article-section" id="sources"><h2>官方来源与延伸</h2><div class="prose"><ul class="source-list"><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Optimizer.zero_grad.html">PyTorch zero_grad</a>：梯度缓冲清理，显式0与None的区别。</li><li><a href="https://docs.pytorch.org/docs/2.9/notes/randomness.html">PyTorch Reproducibility</a>：随机流、数据加载与环境边界。</li><li><a href="https://docs.pytorch.org/docs/2.9/notes/amp_examples.html">PyTorch AMP examples</a>：先unscale再检查/裁剪，实际更新可能跳过。</li></ul></div></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/training-diagnostics.js?v=083c2e7ffd72"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B.14 训练诊断、实验复现与完整恢复 · 学习实验室</title>
+<meta name="description" content="从样本标签、梯度缓冲、微批归约到新进程断点恢复，亲手注入常见训练故障并定位最早出现偏差的中间量。">
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/training-diagnostics.css?v=f6f9a9f3157c">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.14">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html">学习实验室</a><span>B.14 · 训练诊断、实验复现与完整恢复</span></div>
+
+<header class="lesson-hero">
+<p class="eyebrow">B.14 · 从最后一个正确的中间量开始</p>
+<h1>训练诊断、实验复现与完整恢复</h1>
+<p class="lede">损失曲线在下降，不代表训练代码一定没有 bug。沿着输入数据、前向损失、梯度缓冲、参数更新到断点恢复，学会一层层定位最早出现偏差的中间量。</p>
+<ul class="objectives">
+<li>借助样本 ID 核对与独立梯度校验，揪出不会让程序报错的隐蔽训练故障。</li>
+<li>分清不等长微批平均、<code>train / eval</code> 模式混淆、非有限数值（NaN）与断点恢复问题。</li>
+<li>在新进程中系统对比“完整恢复”“仅载权重”与“清空优化器矩”，保留可复核的故障证据。</li>
+</ul>
+</header>
+
+<section class="article-section" id="contract">
+<p id="diagnostics-entry">如果你是从 <a href="learning-guide.html#foundation-completion">导学页的“通用基础实现层”</a> 进入本章的，建议先在下方网页故障工作台里逐项核对一个中间量，再动手运行本地 PyTorch 训练与断点恢复脚本。请记住，“代码跑通没有报错”“单批次能过拟合”和“独立测试集泛化有效”，各自需要不同层级的证据。</p>
+<h2>1 · 先写出能被证据推翻的训练检查清单</h2>
+<div class="prose">
+<p>先修：<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="normalization-residuals.html">B.07 归一化与残差</a>、<a href="deep-generalization.html">B.08 深度网络的泛化</a>、<a href="numerical-stability.html">M.14 数值稳定、浮点精度与可靠归约</a>；准备动手跑本地代码前，可先完成 <a href="environment-setup.html">0.03 环境搭建与 Python / PyTorch 入门</a>。</p>
+<p>排查深度模型训练故障时，最容易陷入的误区就是盯着一条损失曲线凭感觉猜测：“是不是学习率太大？还是模型不够深？”更高效的方法是把训练流水线拆成一串可检验的<strong>中间量预期</strong>，顺着数据流向定位“哪一个环节最早偏离预期”。</p>
+<p>为了让你能亲手复算每一步，本章网页工作台采用一个 3 参数小网络：<code>h = tanh(wx + b)</code>，<code>ŷ = ah</code>，参数向量 <code>θ = [w, b, a]</code>，初值固定为 <code>[0.8, 0.1, 0.6]</code>，采用学习率 <code>η = 0.1</code> 的随机梯度下降（SGD），无 Dropout；损失函数为 4 个样本的平均半平方损失（即均方误差的一半，<code>MSE / 2</code>）：<code>L = Σ (ŷ − y)² / (2N)</code>。4 条演示样本 D1–D4 的输入为 <code>x = [−1, −0.5, 0.5, 1]</code>，对应真值标签 <code>y = [−0.5, −0.3, 0.3, 0.5]</code>，每次运行最多推进 20 步。配套的本地 CPU 脚本则训练一个带 Dropout 的 49 参数多层感知机（MLP），两者结构不同，核对数值时各自对照各自的标准。</p>
+<p>在启动任何一次正式实验前，都应先冻结样本列表、特征与标签的对应关系、训练 / 验证 / 测试切分、损失平均方式、参数初值、随机种子、总预算以及验收标准。如果某个测试路径故意注入了故障，排查报告中必须如实保留原始出错记录，而不能把异常样本删掉来换取“全部通过”。</p>
+</div>
+</section>
+
+<section class="article-section" id="invariants">
+<h2>2 · 从输入到更新，逐层检查训练不变量</h2>
+<div class="prose">
+<p>对本章 3 参数小网络，手写解析梯度与一步 SGD 更新应满足以下精确关系：</p>
+<div class="formula">残差 eᵢ = a hᵢ − yᵢ，　中间项 qᵢ = eᵢ · a · (1 − hᵢ²)。<br>∂L/∂w = (1/N) Σ qᵢ xᵢ；　∂L/∂b = (1/N) Σ qᵢ；　∂L/∂a = (1/N) Σ eᵢ hᵢ。<br>一步正确 SGD：θ′ − θ = −η g（且本批梯度不能混入上一轮的残留缓冲）。</div>
+<p>顺着训练循环的顺序，可以把日常排查整理成五道关卡：</p>
+<ol>
+<li><strong>输入与标签层</strong>：检查样本 ID 是否错位、特征和标签是否全为有限数值（没有 <code>NaN</code> 或 <code>Inf</code>）。</li>
+<li><strong>前向与损失层</strong>：检查张量形状、预测输出（logits）与损失计算公式（例如是否错把 <code>MSE / 2</code> 与 <code>MSE</code> 混用，或者是否误对已取概率的值再做 Softmax）。</li>
+<li><strong>反向与梯度缓冲层</strong>：对照独立计算的本批新算梯度（<code>fresh</code>）与优化器实际拿到的梯度（<code>used</code>），排查是否忘记 <code>zero_grad()</code> 或写错了梯度累积权重。</li>
+<li><strong>参数与优化器更新层</strong>：核对参数位移 <code>θ′ − θ</code> 是否符合所选优化器的公式。</li>
+<li><strong>评估与断点恢复层</strong>：核对是否切换到 <code>eval()</code> 模式，以及断点续训后全部状态是否一致。</li>
+</ol>
+<p>一个经典的快速冒烟测试是<strong>单批次过拟合探针</strong>：例如在本地脚本里固定前 16 条训练样本，关闭 Dropout 但保持自动微分，用 <code>Adam(lr=0.03)</code> 训练 200 步（共读取 3200 次样本），检查损失是否稳步下降、准确率能否接近 100%。如果连单个小批次都拟合不下去，就要立刻回到上面五道关卡排查代码 bug；反过来，单批次能顺利过拟合也只是说明“前向、反向和更新链路能跑通”，并不代表数据切分正确或模型具有泛化能力。另外，即使损失曲线平稳下降，模型也可能是在认真拟合错位标签；而梯度为 0 既可能是落在驻点或激活饱和，也可能是掩码写反或计算图意外断开，绝不能只凭一个梯度范数下结论。</p>
+
+<figure class="diagnostic-figure"><svg viewBox="0 0 720 180" role="img" aria-label="依次检查输入、前向、梯度、参数更新与评估恢复，先定位最后一个正确的中间量"><path d="M65 65H655" stroke="#3866d9" stroke-width="3"/><g fill="#e7eefb"><rect x="10" y="35" width="125" height="60" rx="8"/><rect x="155" y="35" width="125" height="60" rx="8"/><rect x="300" y="35" width="125" height="60" rx="8"/><rect x="445" y="35" width="125" height="60" rx="8"/><rect x="590" y="35" width="120" height="60" rx="8"/></g><g font-size="14" text-anchor="middle"><text x="72" y="69">ID / 标签 / 输入</text><text x="218" y="69">前向 / 损失</text><text x="362" y="69">新算 / 实际梯度</text><text x="507" y="69">参数 / 优化器</text><text x="650" y="69">评估 / 恢复</text><text x="360" y="135">每一环都可以用独立参考值、张量形状或状态规则单独核对</text><text x="360" y="160">顺流找到首个出现偏差的环节，绝不靠把 NaN 改成 0 来掩盖根因</text></g></svg></figure>
+
+<p>在跑完整训练之前，先手算一个极简参考点：取 <code>θ = [0, 0, 1]</code>，两条样本 <code>(x, y) = [(−1, −1), (1, 1)]</code>。此时 <code>h = [0, 0]</code>、<code>ŷ = [0, 0]</code>，残差 <code>e = [1, −1]</code>，半平方平均损失 <code>L = (1² + (−1)²) / (2 × 2) = 0.5</code>，求导得梯度 <code>g = [−1, 0, 0]</code>；以 <code>η = 0.1</code> 更新一步后，参数变为 <code>[0.1, 0, 1]</code>。如果换成不带 <code>1/2</code> 的普通均方误差（MSE），损失变为 <code>1</code>，<code>w</code> 的梯度变为 <code>−2</code>，第一步 <code>w</code> 就会直接走到 <code>0.2</code>——这个 2 倍差异在手算参考点上一步就能抓出来。</p>
+<form class="numeric-exercise quiz" id="td-hand" data-answer="-1" data-explanation="[1 × 1 × (−1) + (−1) × 1 × 1] / 2 = −2 / 2 = −1。"><label for="td-hand-input">在上面半平方损失（MSE / 2）的手算例子里，参数 w 的梯度是多少？</label><input id="td-hand-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>q = [1, −1]</code>，所以 <code>∂L/∂w = [1 × (−1) + (−1) × 1] / 2 = −1</code>。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="lab">
+<h2>3 · 交互实验：亲手注入 4 种典型故障，定位最早分歧</h2>
+<div class="prose">
+<div class="lab">
+<p>先在下拉菜单里选一种故障，<strong>先预测它会在哪一层暴露</strong>，再点击“单步”查看实时证据（每次切换故障都会从同一初始参数重新开始）。四种注入故障分别是：</p>
+<ol>
+<li><strong>标签循环错位</strong>：把训练标签整体错移一位，但旁边仍保留真实标签作对照。</li>
+<li><strong>漏清梯度</strong>：不执行 <code>zero_grad()</code>，把上一轮的梯度缓冲累加进本轮。</li>
+<li><strong>微批均值等权平均</strong>：把 1 条样本与 3 条样本两个微批的均值直接相加除以 2。</li>
+<li><strong>非有限输入</strong>：把样本 D1 的输入 <code>x</code> 设为 <code>NaN</code>（非数），检验输入拦截是否生效。</li>
+</ol>
+<div class="diagnostic-controls">
+<label>实验路径<select id="tdFault"><option value="clean">正常路径</option><option value="labels">标签循环错位</option><option value="accumulate">漏清梯度（忘记 zero_grad）</option><option value="microbatch">微批均值等权平均</option><option value="nonfinite">非有限输入（NaN）</option></select></label>
+<label>根据当前证据判断最早出错层<select id="tdGuess"><option value="none">当前未发现分歧</option><option value="input">输入有限性</option><option value="data">样本标签与 ID 对应</option><option value="gradient">梯度与归约</option></select></label>
+</div>
+<div class="toolbar">
+<button class="btn primary" id="tdStep">单步</button>
+<button class="btn" id="tdMany">走 5 步</button>
+<button class="btn" id="tdReset">本路径归零</button>
+<button class="btn" id="tdDefault">恢复默认</button>
+<button class="btn" id="tdCheck">核对判断</button>
+</div>
+<p id="tdStatus" aria-live="polite"></p>
+<p id="tdEvidence"></p>
+<p id="tdFeedback" class="feedback" aria-live="polite"></p>
+<h3>样本级证据：更新前预测与训练 / 真值标签对照</h3>
+<div class="table-scroll" id="tdSamples" tabindex="0" aria-label="样本 ID 与标签对照"></div>
+<h3>更新级证据：对比本批新算梯度（fresh）与实际使用梯度（used）</h3>
+<div class="table-scroll" id="tdHistory" tabindex="0" aria-label="逐步梯度与参数更新记录"></div>
+</div>
+<p>请特别留意“漏清梯度”的迷惑性：因为初始化时梯度缓冲本来就是 <code>[0, 0, 0]</code>，所以在<strong>第 1 步</strong>里新算梯度与实际梯度完全相同，看起来一切正常；一定要走到<strong>第 2 步</strong>，残留的旧缓冲才会叠加进来并暴露差异！而选择“非有限输入”时，系统在输入检查阶段就拦下了 <code>NaN</code>，参数保持未更新，但尝试次数和样本读取数照常记入统计。反过来，正常路径通过了上述不变量检查，也只说明当前这几道防线未发现问题，不能自动替代下游任务评估。</p>
+</div>
+</section>
+
+<section class="article-section" id="loops">
+<h2>4 · 微批归约、模式开关与数值异常：三种“能跑通却算错”的坑</h2>
+<div class="prose">
+<p><strong>坑一：不等长微批梯度累积算错分母。</strong>梯度累积（Gradient Accumulation）把一个大逻辑批次拆成几个小微批依次反传，再统一更新一次参数。如果两个微批分别含 <code>1</code> 条和 <code>3</code> 条样本，它们的微批平均梯度分别是 <code>4</code> 和 <code>0</code>，那么完整 4 条样本的真正平均梯度应当按样本数加权：<code>(1 × 4 + 3 × 0) / 4 = 1</code>，绝不是把两个均值直接相加除以 2 得到 <code>2</code>！在语言模型或带忽略掩码（如 <code>ignore_index = -100</code>）的任务里，权重更要按每个微批里<strong>真正参与损失的有效样本或有效 token 数</strong>来算，特别是最后一个不满批次的尾批。另外，如果网络里含 Dropout 等随机操作，想让梯度累积与大批量前向逐值一致，还必须保证每个样本使用完全相同的随机掩码。</p>
+<p><strong>坑二：把 <code>no_grad()</code> 当成 <code>eval()</code>。</strong>再强调一遍这条工程高频失误：<code>model.train()</code> / <code>model.eval()</code> 控制 Dropout 和批归一化（BN）的前向行为，而 <code>torch.no_grad()</code> 只控制是否记录反向计算图。配套的本地排查脚本专门在 <code>no_grad()</code> 下对同一输入分别跑 <code>train</code> 模式和 <code>eval</code> 模式，并记录最大绝对误差——如果在验证阶段忘了切 <code>eval()</code>，看到的指标抖动很可能是 Dropout 没关，而不是数据分布漂移。</p>
+<p><strong>坑三：出现 <code>NaN</code> / <code>Inf</code> 后只顾调参不查源头。</strong>遇到非有限数值，应该严格按“输入 → 激活 → 损失 → 梯度 → 更新”的顺序追查第一次出现异常的位置。梯度裁剪（Gradient Clipping）可以限制过大的梯度范数，却救不了混进 <code>NaN</code> 的输入或错位标签。如果使用自动混合精度（AMP），必须先对缩放后的梯度执行 <code>unscale_</code>（还原回原始尺度）再检查或裁剪；而且当 AMP 检测到溢出并跳过本次 <code>optimizer.step()</code> 时，学习率调度器（scheduler）是否同步推进必须有明确规则（本章本地 CPU 实验不开启 AMP）。</p>
+<form class="numeric-exercise quiz" id="td-weighted" data-answer="1" data-explanation="按样本数量加权：(1 × 4 + 3 × 0) / (1 + 3) = 4 / 4 = 1。"><label for="td-weighted-input">两个微批分别含 1 条和 3 条样本，各自的平均梯度为 4 和 0，正确的完整 4 样本平均梯度是多少？</label><input id="td-weighted-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>(1 × 4 + 3 × 0) / (1 + 3) = 1</code>；直接算 <code>(4 + 0) / 2 = 2</code> 会给单样本微批赋予过高的权重。</p></details></form>
+<form class="choice-exercise quiz" id="td-mode" data-answer="no" data-explanation="不成立：torch.no_grad() 只关闭梯度计算图记录，不会改变 Dropout 或 BatchNorm 的 train / eval 模式。"><p>在 PyTorch 中进入 <code>torch.no_grad()</code> 上下文后，模型里的 Dropout 会自动切换成 <code>eval</code> 行为。</p><label><input type="radio" name="td-mode" value="yes">成立</label><label><input type="radio" name="td-mode" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
+</div>
+</section>
+
+<figure class="course-figure" id="cf-b14-microbatch"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="不等长微批：平均梯度之前，先找对分母，可横向滚动"><img src="assets/course-figures/cf-b14-microbatch.svg" alt="微批 A 含 1 条梯度为 4 的样本、微批 B 含 3 条梯度为 0 的样本：正确加权平均为 1，错误等权平均均值会算出 2。" loading="lazy"></div><figcaption><strong>图：不等长微批：平均梯度之前，先找对分母。</strong>圆圈内为各样本梯度：按 4 条真实样本平均得 <code>1</code>，把两份微批均值直接等权平均则会错算成 <code>2</code>。这是梯度归约的数学错误，不是优化器本身的问题。 <a class="course-figure-open" href="assets/course-figures/cf-b14-microbatch.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+
+<section class="article-section" id="resume">
+<h2>5 · 完整断点恢复：必须跨过真正会改变状态的边界</h2>
+<div class="prose">
+<p>训练跑了一半突然中断，重新拉起进程后怎样才算“真正接着刚才继续训”？首先，保存检查点（checkpoint）的时机要选在干净边界上——在 <code>optimizer.step()</code>、<code>scheduler.step()</code> 和 <code>zero_grad()</code> 全部完成之后，没有残留的半步梯度累积。其次，一份用于续训的完整快照至少应包含：模型参数、优化器全部内部状态（如 Adam 的 <code>m</code>、<code>v</code> 和步数）、学习率调度器状态、随机数生成器（RNG）状态、当前数据洗牌排列、读取游标以及累计预算计数。</p>
+<p>为了把不同遗漏造成的后果拆开看清，配套的本地恢复实验复用 <a href="labs/optimizers/README.md">本地 CPU 多层感知机</a>（固定 <code>float64</code> 与单进程采样），从第 6 步保存点拉起新进程继续跑 11 步（到第 17 步），并设置三条对照路径：</p>
+<ul>
+<li><strong>完整恢复（<code>full</code>）</strong>：载入全部状态，与不中断连续跑完 17 步的参考轨迹逐项比对。</li>
+<li><strong>仅载权重（<code>weights_only</code>）</strong>：只恢复模型权重，优化器、数据采样和步数全部重新起步——它同时丢失多类状态，用来反证“只存 <code>state_dict()</code> 远远不够”。</li>
+<li><strong>仅重置优化器矩（<code>optimizer_reset</code>）</strong>：保留数据采样、随机流与学习率进度，唯独清空优化器的一二阶矩——用来单独隔离历史矩丢失带来的轨迹分叉。</li>
+</ul>
+<p>验证区间特意横跨了第 7 步的 1 样本尾批和第 8 步的新一轮洗牌，同时比对参数、优化器状态、每批样本 ID、损失值和学习率（实际运行耗时自然不要求相等）。两条故意破坏的对照路径理应暴露出明确可定位的分歧，证明我们的恢复验收真正具有分辨力。</p>
+<form class="choice-exercise quiz" id="td-checkpoint" data-answer="no" data-explanation="不成立：预测一致只能说明加载后的模型权重相同，但优化器矩、学习率进度、随机种子和数据读取顺序仍可能全部偏离原轨迹。"><p>重启进程并加载保存的模型权重后，只要前向预测结果与中断前完全一致，就能证明后续续训过程与连续训练等价。</p><label><input type="radio" name="td-checkpoint" value="yes">成立</label><label><input type="radio" name="td-checkpoint" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
+</div>
+</section>
+
+<section class="article-section" id="practice">
+<h2>6 · 延伸实践：在本地运行故障诊断与恢复套件</h2>
+<div class="prose">
+<p>按 <a href="labs/training_diagnostics/README.md">本地故障诊断实操指南</a> 在仓库根目录运行以下命令，即可自动执行全套真实故障注入、模式探针与新进程断点恢复，并在输出报告 <code>report.json</code> 中保留出错样本 ID、错位标签对照、<code>fresh</code> 与 <code>used</code> 梯度差异以及三条恢复路径的逐项比对：</p>
+<pre><code>.venv/bin/python labs/training_diagnostics/diagnose.py suite --output lab-runs/training_diagnostics
+.venv/bin/python -m unittest discover -s labs/training_diagnostics -p 'test_*.py' -v</code></pre>
+<p><strong>独立诊断思考题：</strong></p>
+<ol>
+<li>第 1 步一切正常，第 2 步损失继续下降，但发现实际梯度（<code>used</code>）的范数比新算梯度（<code>fresh</code>）更大——光凭这一点就能断定是“忘记清零梯度”吗？还需要补查哪些证据？</li>
+<li>新进程断点恢复后，刚加载时的模型参数完全一致，但下一批读进来的样本 ID 却和连续训练不同，应该优先从哪一类状态开始排查？</li>
+</ol>
+<details><summary>参考答案与自检要点</summary><p>① 不能仅凭范数变大就下结论（例如微批加权错误或额外惩罚项也可能改变范数）。必须检查更新前梯度缓冲是否非零、逐坐标是否精确满足 <code>used = fresh + old_buffer</code>、以及损失平均与梯度裁剪的调用时点是否一致，并用相同模型和随机流独立重算 <code>fresh</code> 验证。② 既然参数已经一致而批次 ID 出现偏差，问题不在学习率或优化器，应优先检查数据集切分、当前 epoch 的洗牌排列、数据读取游标以及数据加载器的随机数生成器（generator）状态。写最终排查结论时，记得把“单元测试正确”“训练链路跑通”和“模型泛化有效”分开汇报。</p></details>
+<p class="note"><strong>报告字段说明：</strong>恢复报告中的 <code>mode</code> 字段共三种取值——<code>full</code> 表示完整状态恢复；<code>weights_only</code> 表示仅载入模型权重并重新开始采样与计步；<code>optimizer_reset</code> 表示保留采样顺序、随机流和学习率，仅清空优化器一二阶矩。后两者作为故障对照，用来检验恢复验收是否能敏锐捕捉不完整快照。</p>
+<p>走到这里，你已经完成了深度学习基础模块（B.01–B.14）从神经元、反向传播、优化器、经典结构到训练排障与完整恢复的全链路学习。接下来，可以按兴趣进入 <a href="index.html#module-rec">推荐系统</a>，或者前往 <a href="attention.html">大语言模型（从 D.05 注意力机制出发）</a> 继续深入。</p>
+</div>
+</section>
+
+<section class="article-section" id="sources">
+<h2>原始来源与延伸阅读</h2>
+<div class="prose">
+<ul class="source-list">
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Optimizer.zero_grad.html">PyTorch 文档 · Optimizer.zero_grad</a>：梯度缓冲清零机制，以及显式置零与设为 <code>None</code> 的行为差别。</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/notes/randomness.html">PyTorch 文档 · Reproducibility（可复现性指南）</a>：随机流、数据加载器与硬件确定性的边界说明。</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/notes/amp_examples.html">PyTorch 文档 · Automatic Mixed Precision Examples</a>：混合精度训练中先 <code>unscale_</code> 再做梯度检查/裁剪，以及溢出跳过更新时的注意事项。</li>
+</ul>
+</div>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/training-diagnostics.js?v=c6e5da3173b2"></script>
+</body>
+</html>

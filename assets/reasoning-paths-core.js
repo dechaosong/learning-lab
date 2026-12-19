@@ -2,7 +2,7 @@
   'use strict';
   // All paths are authored fixtures. Neither selection rule receives a truth label.
   const paths = {
-    a: { label: '误把赠品作单盒数量', expression: '12 + 4', answer: 16, scores: [0.96, 0.35], revision: { expression: '12 + 3', answer: 15, scores: [0.75, 0.90], note: '修正赠品绑定' } },
+    a: { label: '误把赠品当单盒数量', expression: '12 + 4', answer: 16, scores: [0.96, 0.35], revision: { expression: '12 + 3', answer: 15, scores: [0.75, 0.90], note: '修正赠品规则' } },
     b: { label: '先算每盒含赠品', expression: '(4 + 1) × 3', answer: 15, scores: [0.72, 0.88], revision: { expression: '15 + 1', answer: 16, scores: [0.99, 0.30], note: '修订反而多加一颗' } },
     c: { label: '分别算购买与赠品', expression: '4 × 3 + 3', answer: 15, scores: [0.82, 0.95], revision: { expression: '12 + 3', answer: 15, scores: [0.81, 0.94], note: '核对后保持原解' } },
     d: { label: '逐盒相加', expression: '5 + 5 + 5', answer: 15, scores: [0.70, 0.87], revision: { expression: '3 × 5', answer: 15, scores: [0.80, 0.93], note: '改写但答案不变' } },

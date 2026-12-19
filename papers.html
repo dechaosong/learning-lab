@@ -20,7 +20,7 @@
       <a href="#paper-2609.24430">怎样选编码</a>
       <a href="#paper-2612.01649">训练改了哪一位</a>
     </nav>
-    <p class="small">选读截至 2026 年 12 月 16 日。日期为 arXiv 首次提交日，链接指向作者原文。小实验使用教学数据，研究结果限于各论文的实验设置。</p>
+    <p class="small">本页选读截至 2026 年 12 月 16 日，日期为 arXiv 首次提交日，链接指向作者原文。各篇附带的小实验使用精简教学数据演示机制，真实研究结论仍以各论文的实验设置为准。</p>
     <div class="toolbar">
       <label>搜索 <input type="search" id="paperSearch" placeholder="如 F.08、缓存、OneTrans"></label>
       <label>方向 <select id="subject"><option value="">全部方向</option><option value="rec">推荐系统</option><option value="llmrec">LLM4Rec</option><option value="llm">LLM 与训练</option><option value="systems">系统与 Agent</option><option value="methods">学习方法</option></select></label>
@@ -33,9 +33,9 @@
       <summary><time>2026-12-10</time>这一轮多样，下一轮会怎样？</summary>
       <div class="paper-body">
         <p>作者把用户组与物品类别的曝光随时间纳入约束，研究反馈循环下的长期公平性。</p>
-        <p>试算三轮。假设两组读者各来一次，每轮只给每人一本。每轮科普和故事各展示一次，仍可能一直只给甲科普、只给乙故事。分别统计全站和每组份额。</p>
+        <p>试算三轮：假设甲、乙两组读者每轮各来一次、每人只看一本书。即使全站每轮让科普和故事各展示一次，系统仍可能一直只给甲推科普、只给乙推故事——因此全站统计与每组份额必须分开看。</p>
         <details><summary>自己做一组对照</summary>
-          <p>两组虚构读者、两类书，固定初始偏好和到达次数，分别跑无约束、当轮限额、跨轮曝光约束十轮。</p><p><strong>核对结论</strong>　同时给每组各类曝光份额、点击和累计差。对反馈规则做敏感性测试，避免从模拟外推真实偏好。</p>
+          <p>设置两组虚构读者和两类书，固定初始偏好与到达次数，分别运行无约束、当轮限额和跨轮曝光约束各十轮。</p><p><strong>核对结论</strong>　同时报告每组在各类别上的曝光份额、点击数和累计偏差，并对反馈规则做敏感性测试，避免直接把模拟结论外推到真实偏好。</p>
         </details>
         <p class="continue">回到课内　<a href="multi-objective-reranking.html">C.10</a> · <a href="feedback-exploration.html">C.11</a> · <a href="timing-budget-decisions.html">C.14</a></p>
         <p class="reference">第一作者 Kheya, Tahsin Alamgir · arXiv 2612.16045
@@ -46,10 +46,10 @@
     <details class="paper" id="paper-2609.28589">
       <summary><time>2026-09-23</time>共用一个模型后，候选还会在哪一步被淘汰？</summary>
       <div class="paper-body">
-        <p>原文 v2 于 12 月 15 日更新。OneTrans-V2 只编码一次用户历史，保留召回、粗排、精排的独有计算，并把精排知识传给粗排。也加入用决策前缀控制的生成式召回。</p>
-        <p>这个替换给粗排直接看精排分，用来检查上限。真实蒸馏要让较便宜的模型学习老师的信号，线上仍要测质量、耗时和缓存开销。</p>
+        <p>原文 v2 于 12 月 15 日更新。OneTrans-V2 只对用户历史做一次编码，同时保留召回、粗排、精排各自的专用计算，把精排知识传给粗排，并加入用决策前缀控制的生成式召回。</p>
+        <p>下面的小实验把精排分直接交给粗排，用来观察“理想老师”的上限；真实的知识蒸馏则要让较便宜的模型学习老师信号，上线前还需综合测量质量、耗时与缓存开销。</p>
         <form class="lab" id="cascade">
-          <p>借用 F.11 的十条视频和固定分数。原方案召回留 6 条，粗排留 5 条，精排留 4 条。绿色读数按当前选择重算。先只共享历史，猜 V03 会在哪里出局。</p>
+          <p>本实验沿用 F.11 的十条视频和固定分数：原方案召回留 6 条、粗排留 5 条、精排留 4 条，绿色读数按当前勾选实时重算。先只勾选“共享历史编码”，猜一猜 V03 会在哪一阶段出局。</p>
           <label><input type="checkbox" name="shared" checked> 三个阶段共享一次历史编码</label>
           <label><input type="checkbox" name="teacher"> 用精排分代替粗排分，模拟理想老师</label>
           <label><input type="checkbox" name="open"> 各阶段保留全部候选，到精排才截断</label>
@@ -77,7 +77,7 @@
           <button type="reset" class="btn">恢复默认</button>
         </form>
         <details><summary>自己做一组对照</summary>
-          <p>令日志中 P(AB)=0.18、P(BA)=0.12。目标为同一套书时可合成 0.30。再改成只统计第一位点击，问能否继续合并。</p><p><strong>核对结论</strong>　需说明顺序对目标是否有影响、日志策略是否覆盖目标行动、倾向概率是否可信。零覆盖时标出缺口。</p>
+          <p>令日志中 P(AB) = 0.18、P(BA) = 0.12。目标为同一套书时可合并成 0.30；如果改成只统计第一位点击，还能继续合并吗？</p><p><strong>核对结论</strong>　需说明顺序对目标是否有影响、日志策略是否覆盖目标行动、倾向概率是否可信。零覆盖时标出缺口。</p>
         </details>
         <p class="continue">回到课内　<a href="multi-objective-reranking.html">C.10</a> · <a href="feedback-exploration.html">C.11</a> · <a href="online-experiment-diagnostics.html">C.15</a></p>
         <p class="reference">第一作者 Xie, Ziwen · arXiv 2605.29500
@@ -88,7 +88,7 @@
     <details class="paper" id="paper-2605.07125">
       <summary><time>2026-05-08</time>只看最后一本书能做多好？</summary>
       <div class="paper-body">
-        <p>作者用近期一两本物品出发的转移图和特征相似度，在部分序列基准上与复杂模型竞争。低分支和相似物品连续出现让任务变容易。</p>
+        <p>作者仅用最近一两本物品构建转移图并结合特征相似度，就在部分序列推荐基准上追上了复杂模型——低分支与相似物品连续出现会让预测任务变容易。</p>
         <p>把答案当成“最近一本常接什么”来猜。先只用训练段计数，再看早期历史究竟能把哪些题做对。</p>
         <form class="lab" id="lastBook">
           <p>训练段里，C 后面出现过 3 次 E、1 次 D。三次 E 的完整历史都是 ABC，D 的历史是 BAC。目录里最热门的是 D。测试题隐藏最后一本，先猜三种方法会给出什么。</p>
@@ -112,7 +112,7 @@
         <p>OneTrans 把行为和非序列字段都变成词元，对相似的序列词元共享参数，对不同非序列词元使用专用参数，并结合因果注意力与缓存。</p>
         <p>把读过的书与当前候选分成两段。若前一段的位置只能看自己的前缀，更换候选就能复用前一段的键和值。若让历史反过来看候选，复用条件就变了。</p>
         <details><summary>自己做一组对照</summary>
-          <p>把三次点击、设备、候选画成五格。换候选后标出哪些表示还可复用，再与先汇总历史再拼字段的做法对照。</p><p><strong>核对结论</strong>　请指明掩码、共享参数和可缓存的中间量。把缓存命中与排序准确分开评价。</p>
+          <p>把三次点击、设备信息和当前候选画成五格，更换候选后标出哪些表示还能复用，再与“先汇总历史再拼静态字段”的做法对照。</p><p><strong>核对结论</strong>　请指明掩码、共享参数和可缓存的中间量。把缓存命中与排序准确分开评价。</p>
         </details>
         <p class="continue">回到课内　<a href="ranking-feature-interactions.html">C.08</a> · <a href="industrial-rec-scaling.html">C.12</a> · <a href="attention-masks.html">D.07</a></p>
         <p class="reference">第一作者 Zhang, Zhaoqi · arXiv 2510.26104
@@ -126,9 +126,9 @@
       <summary><time>2026-12-12</time>没有推理文本的推荐，何时可用加权微调？</summary>
       <div class="paper-body">
         <p>Lim-PO 在直接生成推荐结果、没有显式推理过程的设定下，研究一类强化学习更新与按轨迹概率加权的监督微调的对应。</p>
-        <p>有限次采样可能整组同奖，组内相对优势就为零。这里演示无限采样极限与固定权重梯度的对应。论文表 2 中 Beauty 的 GRPO 个例还出现了更慢的结果。</p>
+        <p>有限次采样可能整组拿到相同奖励，组内相对优势就会归零；这里演示无限采样极限与固定权重梯度的对应关系。论文表 2 中 Beauty 数据集上的群体相对策略优化（GRPO）个例还出现了收敛更慢的情况。</p>
         <form class="lab" id="lim">
-          <p>三条等长路径 A、B、C 的概率固定为 [0.5, 0.3, 0.2]，一次只选一本，路径长度 L=1。奖励表完全已知。对照原文定理 4.2，设独立同分布采样、当前策略单步更新，省去 KL 正则和截断，分母稳定项 ε=0.001。</p>
+          <p>三条等长路径 A、B、C 的概率固定为 [0.5, 0.3, 0.2]，一次只选一本，路径长度 L = 1，奖励表完全已知。对照原文定理 4.2，设独立同分布采样、当前策略单步更新，暂省去 KL 散度正则和截断，分母稳定项 ε = 0.001。</p>
           <label>奖励为 1 的书 <select name="reward"><option value="C">只有 C</option><option value="BC">B 和 C</option><option value="ABC">三本都给奖</option></select></label>
           <label>一次抽几条 <input name="draws" type="range" min="1" max="24" value="4"></label>
           <p>令 μ 是奖励均值，σ 是标准差。奖励为 r 的路径用权重 p × r / (σ + ε)，这一步求梯度时固定权重。下面比较对三个原始分数的上升方向。改变抽样数看漏掉奖励的概率。</p>
@@ -158,7 +158,7 @@
           <button type="reset" class="btn">恢复默认</button>
         </form>
         <details><summary>自己做一组对照</summary>
-          <p>固定喜欢的 0-1-2 和较弱的 0-2-1。把相对参考模型的对数概率差按位展开，第二位差 −0.2、第三位差 +0.5，整条仍为 +0.3。</p><p><strong>核对结论</strong>　试着判断哪个位置改善了，再比较分叉处优势、正确前缀留存率和物品命中。单例只说明可能发生。</p>
+          <p>固定喜欢的 0-1-2 和较弱的 0-2-1，把相对参考模型的对数概率差按位展开：当第二位差 −0.2、第三位差 +0.5 时，整条总差仍为 +0.3。</p><p><strong>核对结论</strong>　试着判断哪个位置改善了，再比较分叉处优势、正确前缀留存率和物品命中。单例只说明可能发生。</p>
         </details>
         <p class="continue">回到课内　<a href="dpo.html">E.10</a> · <a href="semantic-id-quantization.html">F.06</a> · <a href="valid-item-generation.html">F.07</a> · <a href="recommendation-training.html">F.08</a></p>
         <p class="reference">第一作者 Ren, Ruifeng · arXiv 2612.01649
@@ -170,7 +170,7 @@
       <summary><time>2026-10-11</time>逐位生成和并行猜三位，哪一个更适合推荐？</summary>
       <div class="paper-body">
         <p>流媒体目录上的对照中，自回归束搜索在多数核心质量指标上占优，多词元并行预测在原始推理吞吐上占优。研究同时比较训练开销。</p>
-        <p>目录只有 000、011、101，三条等可能。每一位分别投票会选出 001，整串却没有对应物品。用前缀约束再走一次，检查哪一位会被拦下。</p>
+        <p>假设目录里只有 000、011、101 三条等可能编码：每一位分别独立投票会拼出 001，但目录里根本没有这个物品。加上前缀约束再走一次，就能看出具体在哪一位被拦下。</p>
         <details><summary>自己做一组对照</summary>
           <p>固定三个码位的目录，展示逐位条件概率与三个独立预测头。统计无效组合、完整物品命中、串行轮数和等预算延迟。</p><p><strong>核对结论</strong>　论文的并行头还有联合排序目标。教学独立头适合暴露相关性，实际优劣需在目标目录测量。</p>
         </details>
@@ -184,7 +184,7 @@
       <summary><time>2026-09-21</time>码本用得更均匀，检索一定更好吗？</summary>
       <div class="paper-body">
         <p>统一条件的复现研究发现，首级使用均衡、码长、模型规模与推荐表现的关系会随数据集变化。</p>
-        <p>桶的大小数的是书本数，搜索比较的却是概率质量。两者不必同向改变。这是人工概率树，未训练量化器。</p>
+        <p>桶的大小数的是书本数，搜索比较的却是概率质量，两者并不一定同向改变（下面用人工构造的概率树演示这一现象，不训练量化器）。</p>
         <form class="lab" id="codes">
           <p>固定四本书的最终概率，A 0.40、B 0.08、C 0.28、D 0.24。目标是 A，码长两位，叶子各自唯一。第一级的概率等于下面所有叶子概率之和，平局按左边优先。</p>
           <label>第一级如何分桶 <select name="layout"><option value="uneven">ABC / D</option><option value="even">AB / CD</option><option value="other">AD / BC</option></select></label>
@@ -205,7 +205,7 @@
       <summary><time>2026-08-04</time>换一下候选顺序，模型还喜欢同一本吗？</summary>
       <div class="paper-body">
         <p>InvariRank 研究同一候选集合的多种排列，比较两两偏好、全局一致性与最终排序。整体位置曝光均匀也可能伴随成对次序反复。</p>
-        <p>四次轮换让每本书各坐一次首位，但偏好同一对书的方向仍可能变。这里用确定性函数隔离顺序效应。</p>
+        <p>四次循环轮换虽然让每本书各坐过一次首位，但对同一对书的偏好方向仍可能翻转；下面用一个简单的确定性函数来单独观察顺序效应。</p>
         <form class="lab" id="ordering">
           <p>四本书的固定内容分分别为 A 0.8、B 0.7、C 0.6、D 0.5。每次把最前一本移到末尾，轮换四次。模拟一个偏爱输入第一位的打分器。</p>
           <label>首位额外加分 <input name="boost" type="range" min="0" max="40" step="5" value="25"></label>
@@ -239,7 +239,7 @@
       <summary><time>2026-01-27</time>推荐损失能不能反过来改物品编码？</summary>
       <div class="paper-body">
         <p>DIGER 让推荐梯度影响语义编码，通过加噪探索和衰减缓解过早固定到少数码的问题。</p>
-        <p>两个码字距离为 1 和 2。硬选时，更远的码字几乎处处拿不到通过选择下标回传的梯度。把负距离送入 Softmax，温度为 1 时软权重约为 0.73 和 0.27。改变温度，观察梯度能到达哪些位置。</p>
+        <p>假设两个码字的距离分别为 1 和 2。硬选最近码字时，较远的码字几乎拿不到通过下标回传的梯度；把负距离送入 Softmax（温度为 1）后，软权重约为 0.73 和 0.27，调节温度就能观察梯度会如何分配到不同位置。</p>
         <details><summary>自己做一组对照</summary>
           <p>同一向量先硬选最近码字，再展示带温度的软选择。标出梯度可达的箭头，观察前几轮使用过的码字数。</p><p><strong>核对结论</strong>　软选择仅为原理练习。将推荐损失、重构误差和码本使用率分别画出，解释码本塌缩。</p>
         </details>
@@ -253,7 +253,7 @@
       <summary><time>2025-12-31</time>会猜下一本，也会遵守用户条件吗？</summary>
       <div class="paper-body">
         <p>OpenOneRec 同时提出开放数据和覆盖八项任务的 RecIF-Bench，把推荐预测、理解和推理放进一个评估框架。</p>
-        <p>一条答案推荐了用户会点击的 E，但 E 标价 42 元，用户明确要求不超过 40 元。命中记 1，条件通过记 0。接着去书店实验核对理由和收据。</p>
+        <p>假设模型推荐了用户确实会点击的 E，但 E 标价 42 元，而用户明确要求不超过 40 元——此时点击命中记 1，条件通过却只能记 0。接着可以去书店实验核对理由和回执。</p>
         <details><summary>自己做一组对照</summary>
           <p>给同一用户加“只要在架、40 元内、没读过”的限制。保持原候选，分别测命中、满足全部条件、引用正确及响应时间。</p><p><strong>核对结论</strong>　把推荐领域预训练、使用通用语言底座、输出物品编码三件事分别记录，展示一次相关却违规的失败。</p>
         </details>
@@ -297,7 +297,7 @@
       <summary><time>2026-11-02</time>模型学会了解题，还是只适应了题型？</summary>
       <div class="paper-body">
         <p>作者用可控字符串逆问题观察解题策略。分布内正确的推导在更长或更多解的题目上可能转为枚举，并检验辅助任务的作用。</p>
-        <p>已知函数只取字符串最后两个字符，输出为 ab。短题可猜 xab。若要求 50 个不同原像，怎样系统构造并验证？用程序逐项检查尾缀与去重数。</p>
+        <p>假设函数只截取字符串最后两个字符，目标输出是 ab。遇到短题时模型随手猜一个 xab 就能蒙对，但如果要求给出 50 个互不相同的合法输入，就需要系统构造并用程序逐项核对尾缀与去重数量。</p>
         <details><summary>自己做一组对照</summary>
           <p>先冻结短题训练集，另造更长题和多解题。记录答案、尝试次数与可检查中间步骤，和同预算的枚举基线比较。</p><p><strong>核对结论</strong>　按难度分桶，报告错在哪里。成功样例的说明文字只作为线索。</p>
         </details>
@@ -335,7 +335,7 @@
         <p>dQwen3.5 把混合架构的自回归底座适配为扩散语言模型，讨论递推层有方向性带来的困难，并比较并行解码。</p>
         <p>画格子 1、2、3、4。单向递推只能从 1 走到 4。打开另一个注意力层的双向可见性后，沿箭头检查 4 的信息能否经那一层到达 1。</p>
         <details><summary>自己做一组对照</summary>
-          <p>用四个位置画两层依赖图。只把注意力遮罩打开，试着标出递推层仍然沿哪个方向传播，再走一轮遮挡恢复。</p><p><strong>核对结论</strong>　以实际可达路径解释并行性。对齐质量、串行轮数和每轮工作量再比较速度。</p>
+          <p>用四个位置画两层依赖图。只把注意力遮罩打开，试着标出递推层仍然沿哪个方向传播，再走一轮遮挡恢复。</p><p><strong>核对结论</strong>　以实际可达路径解释并行性。在统一质量标准、串行轮数和每轮工作量的前提下再比较速度。</p>
         </details>
         <p class="continue">回到课内　<a href="attention-masks.html">D.07</a> · <a href="diffusion-language-models.html">D.17</a> · <a href="modern-sequence-architectures.html">D.18</a></p>
         <p class="reference">第一作者 Xue, Anton · arXiv 2609.20751
@@ -363,13 +363,13 @@
         <p>论文诊断训练后单次成功上升、重复采样能解出的题减少的情形，关注基础模型偶尔答对的难题。</p>
         <p>这里假设能识别所有正确答案。即使某次采样答对，实际系统还得把它选出来。</p>
         <form class="lab" id="coverage">
-          <p>两题等权，训练前每次答对概率分别为 0.6、0.1，训练后为 0.9、0。假设每次都独立作答。先逐题算至少一次答对的概率 1 − (1−p)ᵏ，再平均。</p>
+          <p>两题等权，训练前每次答对概率分别为 0.6、0.1，训练后为 0.9、0。假设每次都独立作答，先逐题算至少一次答对的概率 1 − (1 − p)ᵏ，再取平均。</p>
           <label>每题试几次 <input name="attempts" type="range" min="1" max="20" value="1"></label>
           <div class="reading" role="status"></div>
           <button type="reset" class="btn">恢复默认</button>
         </form>
         <details><summary>自己做一组对照</summary>
-          <p>两个等权题的单次成功率从 [0.6,0.1] 变成 [0.9,0]。独立重试时，逐题用 1−(1−p)ᵏ 再平均，比较 k=1 和 10。</p><p><strong>核对结论</strong>　单次均值 35%→45%，十次覆盖约 82.6%→50.0%。还需独立测选择器能否挑中正确答案。</p>
+          <p>两个等权题的单次成功率从 [0.6, 0.1] 变成 [0.9, 0]。独立重试时，逐题用 1 − (1 − p)ᵏ 再取平均，比较 k = 1 和 k = 10。</p><p><strong>核对结论</strong>　单次均值从 35% 升至 45%，十次覆盖率却从约 82.6% 降至 50.0%；实际系统还需独立测试选择器能否挑中正确答案。</p>
         </details>
         <p class="continue">回到课内　<a href="context-instructions.html">D.14</a> · <a href="group-relative-policy.html">E.13</a> · <a href="generative-rlvr.html">E.17</a> · <a href="llm-evaluation.html">H.06</a></p>
         <p class="reference">第一作者 Zhou, Todd · arXiv 2607.20543
@@ -435,7 +435,7 @@
           <button type="reset" class="btn">恢复默认</button>
         </form>
         <details><summary>自己做一组对照</summary>
-          <p>两条轨迹都回复“已预留两本”。一条只写一笔，另一条重复扣库存。用请求键、账本和库存前后值验收，再加入回复丢失。</p><p><strong>核对结论</strong>　分别显示任务结果、过程约束和重复执行。任何一项缺证据时，标明待核验。</p>
+          <p>两条轨迹都回复“已预留两本”。一条只写一笔，另一条重复扣库存。用请求键、业务记录和库存前后值验收，再加入回复丢失。</p><p><strong>核对结论</strong>　分别显示任务结果、过程约束和重复执行。任何一项缺证据时，标明待核验。</p>
         </details>
         <p class="continue">回到课内　<a href="agent-recovery.html">G.07</a> · <a href="agent-evaluation.html">G.08</a> · <a href="agent-trace-evaluation.html">G.14</a> · <a href="context-engineering-protocols.html">G.18</a> · <a href="recommender-assistant-project.html">P.03</a></p>
         <p class="reference">第一作者 Banerjee, Monojit · arXiv 2610.32004
@@ -449,7 +449,7 @@
         <p>FlashAttention-4 针对 Blackwell 上矩阵乘、共享内存和指数运算吞吐增长不对称，重新组织分块与流水。</p>
         <p>若三段完全串行，改用时长之和。两种时长都需要在目标硬件上实测，才能判断哪种假设接近现实。</p>
         <form class="lab" id="hardware">
-          <p>假定一个分块里矩阵乘要 8 微秒，指数运算 5 微秒，搬运 4 微秒。假设三段可以完全重叠，稳态每块用时下界取三者最大值。数值是教学设定。</p>
+          <p>假定一个分块里矩阵乘要 8 微秒、指数运算要 5 微秒、数据搬运要 4 微秒（均为教学示例数值）。如果三段可以完全重叠，稳态下每块用时的下界取三者中的最大值。</p>
           <label>矩阵乘吞吐倍数 <input name="speedup" type="range" min="1" max="4" value="1"></label>
           <div class="reading" role="status"></div>
           <button type="reset" class="btn">恢复默认</button>
@@ -469,7 +469,7 @@
       <summary><time>2026-09-15</time>树、线性模型和预训练表格模型怎样公平比较？</summary>
       <div class="paper-body">
         <p>TabPFN-3.5 把时间切分、按组切分和高基数类别纳入评测。作者报告的结果依赖任务和推理配置。</p>
-        <p>同一家店周一训练、周二测试，回答的是老店未来表现。把整家店留出，才接近给新门店做预测。先写上线对象，再选切分方式。</p>
+        <p>用同一家店周一的数据训练、周二的数据测试，回答的是老店未来的表现；把整家店完整留出做测试，才接近给新门店做预测。动手前应先写清上线预测对象，再选对应的切分方式。</p>
         <details><summary>自己做一组对照</summary>
           <p>用同一份门店表格做随机、留店、留时间三种切分。每个切分内固定训练行，比较逻辑回归、提升树和表格模型的损失、校准及预测耗时。若只有保存的预测结果，先手算两组的误差。</p><p><strong>核对结论</strong>　跨切分分数改变时，先检查是否把同一门店的信息带进测试集。</p>
         </details>
@@ -485,7 +485,7 @@
         <p>研究用题目相似度图挑选小题集，发现换种子后的排序稳定性与复现全量排名的能力可以分离。</p>
         <p>假设删掉所有推理题，只剩简单查表题。反复抽到相似题，结果可以很稳定，擅长推理的模型却可能总被低估。</p>
         <details><summary>自己做一组对照</summary>
-          <p>把 12 题中重复问法折成四类，比较原题、每类一题和新改写三种排名。记录相对全量评测翻转的模型对。</p><p><strong>核对结论</strong>　只拿前两套当开发集，保留第三套作盲测。分数稳定、任务代表性各写一句。</p>
+          <p>把 12 题中重复问法折成四类，比较原题、每类一题和新改写三种排名，记录相对全量评测发生翻转的模型对。</p><p><strong>核对结论</strong>　只拿前两套当开发集，保留第三套作独立盲测，并分别总结分数稳定性与任务代表性。</p>
         </details>
         <p class="continue">回到课内　<a href="error-analysis.html">A.08</a> · <a href="llm-evaluation.html">H.06</a> · <a href="recommender-assistant-project.html">P.03</a></p>
         <p class="reference">第一作者 Kjorvezir, Denica · arXiv 2606.01400
@@ -496,7 +496,7 @@
   </section>
   <nav class="topbar"><a href="#papers">回到选读开头</a><a href="index.html#catalog">课程总目录 →</a></nav>
 </main>
-<script src="assets/end-to-end-generative-rec.js?v=6c4d026228e9"></script>
-<script src="assets/papers.js?v=f5b0eca02de5"></script>
+<script src="assets/end-to-end-generative-rec.js?v=e9140032430c"></script>
+<script src="assets/papers.js?v=c913956a8324"></script>
 </body>
 </html>

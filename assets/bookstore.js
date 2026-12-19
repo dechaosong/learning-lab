@@ -146,7 +146,7 @@
     $('sampleResult').innerHTML = `<p>抽到难例 ${r.hardCount} 条、普通负例 ${r.easyCount} 条。样本点击率为 10 / ${10+r.kept} = <strong>${percent(r.raw)}</strong>。</p>
       <p>按抽样概率还原，10 / (10 + ${r.hardCount} × ${r.hard} + ${r.easyCount} × ${r.easy}) = <strong>${percent(r.corrected)}</strong>。</p>` +
       (r.hard === r.easy ? '试试多抽难例，看看统一乘 9 会发生什么。'
-        : `把所有负例都乘 9 会得到 ${percent(10/(10+9*r.kept))}，因为两组的入样机会不同。`);
+        : `把所有负例都乘 9 会得到 ${percent(10/(10+9*r.kept))}，因为两组的抽样概率不同。`);
   });
 
   let snapshot;

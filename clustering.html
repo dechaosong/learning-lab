@@ -1,28 +1,195 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="逐次执行真实Lloyd K-means分配与中心更新，手算平方距离与SSE，比较尺度、初始化、空簇与局部解。"><title>A.11 聚类与无标签结构 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/clustering.css?v=01d55e5bda21"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="A.11"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-ml">学习实验室 / 机器学习</a><span>A.11 · 聚类与无标签结构</span></div>
-<header class="lesson-hero"><p class="eyebrow">A.11 · 没有答案标签，也能问一个精确的问题</p><h1>先分到最近的中心，<br>再把中心搬到平均处</h1><p class="lede">青禾书店有六本书的两项人工特征，却没有“属于哪类”的答案。能否用两个代表点概括它们？K-means把这个问题写成平方距离之和，再交替移动归属与中心。分出两种颜色很容易；解释颜色从哪里来、换单位为何变了、为什么可能停错地方，才是本章要练的判断。</p><ul class="objectives"><li>手算二维平方欧氏距离、簇均值、簇内平方和SSE与每样本平均平方距离。</li><li>分开执行Lloyd算法的分配、更新，核对当前图、表和历史曲线。</li><li>用同一数据比较K、距离尺度与可复现初始化，诊断并列、空簇和局部结果。</li><li>区分簇编号、真实类别与量化码字，说明低SSE能够和不能证明什么。</li></ul><div class="lesson-meta"><span>建议65–80分钟</span><span>真实计算 / 两阶段单步 / 独立初始化对照</span><span>qinghe-clusters-v1 · 原创公开无标签数据</span></div><p class="small muted">先修：<a href="vectors-geometry.html">M.02向量与欧氏距离</a>、<a href="random-variables-moments.html">M.07均值与方差</a>。承接<a href="ensemble-learning.html">A.10集成学习</a>后，本章改问无标签数据的结构；没有监督标签、训练分类器、在线服务或真实业务成绩。</p><p id="mg-prerequisites">先修：<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>、<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>。实操使用公开合成数据；原浏览器实验与独立CPU脚本各自计算，不共享状态。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="分步执行 Lloyd K-means 的分配与更新两阶段，手算平方欧氏距离与 SSE，比较特征尺度、初始化方法（含 K-means++）、空簇与局部最优解。">
+  <title>A.11 聚类与无标签结构 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/clustering.css?v=01d55e5bda21">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="A.11">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-ml">学习实验室 / 机器学习</a>
+        <span>A.11 · 聚类与无标签结构</span>
+      </div>
 
-<section class="article-section" id="structure"><h2>01 · 聚类发现一种划分，不会自动发现真实类别</h2><p><strong>聚类（clustering）</strong>依据给定特征与相似性，把观察分组。本章的<strong>无监督学习（unsupervised learning）</strong>指拟合过程不读取类别标签y；它仍需人选择特征、尺度、算法和簇数。假设“距离近值得放一起”已经包含建模判断，数据不会自己说出业务上应分几类。</p><p>青禾六本书记为P1…P6，两个坐标x、y是作者手工设定的无量纲兴趣刻度：[(1,1),(1,3),(3,2),(7,6),(8,5),(9,7)]。它们不是从真实读者提取的表示，没有隐藏真值标签。实验把每一行等权对待；重复行代表重复观察，会重复计入目标，而不是先去重。本章的P编号只用于追踪行，C1、C2只用于区分中心。</p><p><strong>K-means</strong>要求先指定中心数K。每个<strong>簇中心（centroid）</strong>μⱼ是二维坐标；给定归属时，非空簇的最优中心是簇内均值，常常不等于某一本书的坐标。把C1与C2的编号整体交换，几何划分和目标不变。不能因为画成蓝、绿两簇，就称它们为“纸书用户”“音频用户”，更不能拿簇编号与真实类别直接比较准确率。</p><div class="formula">xᵢ∈ℝ²，μⱼ∈ℝ²，cᵢ∈{1,…,K}，i=1,…,n<br>J(c,μ)=Σᵢ ‖xᵢ−μ<sub>cᵢ</sub>‖₂² = Σᵢ [(xᵢ₁−μ<sub>cᵢ</sub>₁)²+(xᵢ₂−μ<sub>cᵢ</sub>₂)²]<br>SSE=J；每样本平均平方距离=J/n<small>n为行数，K为给定中心数；J是簇内平方和（within-cluster sum of squares），也常称inertia。这里不除特征维数2，不开平方；平方欧氏距离不是欧氏距离本身。只有固定同一数据、尺度和目标时，SSE才可直接对照。</small></div><p>K=1时只有总均值；K足够大时可把不同坐标分别记住，SSE可到0。因此K增加让<strong>全局最小的</strong>SSE不增，却不证明更多簇更有意义；不同K的单次局部运行甚至可能打破这个趋势。不能只按本次SSE最低选K，还应考虑业务可解释性、稳定性、几何假设与所需压缩程度。</p></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">A.11 · 没有答案标签，也能问一个精确的问题</p>
+        <h1>先分到最近的中心，<br>再把中心搬到平均处</h1>
+        <p class="lede">青禾书店有六本书的两项数值特征，却没有任何“属于哪一类”的标签。如果只允许选出两个代表点来概括这六本书，它们该放在哪里？K-means 把这个问题写成“最小化各点到所属中心的平方距离之和”，再通过交替更新归属与中心求解。把点涂上两种颜色很容易；真正重要的是弄清颜色怎么来、换单位为何会彻底改变分组，以及为什么算法有时会停在不够好的局部解上。</p>
+        <ul class="objectives">
+          <li>手算二维平方欧氏距离、簇均值、簇内误差平方和（SSE）以及每样本平均平方距离。</li>
+          <li>分步追踪 Lloyd 算法的“分配”与“更新”两个阶段，核对图上的中心与表里的距离。</li>
+          <li>在同一数据上对比不同簇数 K、特征尺度与初始化方式（含 K-means++），诊断距离并列、空簇和局部解。</li>
+          <li>区分簇编号、真实业务类别与向量量化码字，明确低 SSE 能说明和不能说明什么。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 65–80 分钟</span>
+          <span>两阶段单步计算 / 4 种初始化对照 / 10 题</span>
+          <span>公开合成无标签数据</span>
+        </div>
+        <p id="mg-prerequisites">承接 <a href="ensemble-learning.html">A.10 集成学习</a>，本章从有监督预测转向无标签数据的结构探索。先修：<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>、<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>。本章同时提供浏览器交互实验和本地 Python 复现脚本。</p>
+      </header>
 
-<section class="article-section" id="lloyd"><h2>02 · 两个容易的问题交替做，不等于整体一次解完</h2><p><strong>Lloyd算法</strong>先选初始中心，再交替进行两步。①<strong>分配（assignment）</strong>：固定全部中心，每行选平方距离最小的中心；本页距离精确比较若并列，固定选小簇号。②<strong>更新（update）</strong>：固定刚得到的全部归属，同时把每个非空簇中心替换为该簇均值。不能按样本逐条移动中心，后面的点读到不同中心；那是另一个更新过程。</p><div class="formula">分配：cᵢ ← argminⱼ ‖xᵢ−μⱼ‖₂²<br>更新：μⱼ ← (1/nⱼ)Σ<sub>i:cᵢ=j</sub> xᵢ，nⱼ&gt;0<br>Σ<sub>i∈Cⱼ</sub> ‖xᵢ−μ‖² = Σ<sub>i∈Cⱼ</sub> ‖xᵢ−x̄ⱼ‖² + nⱼ‖μ−x̄ⱼ‖²<small>均值最优来自最后一式：交叉项因Σ(xᵢ−x̄ⱼ)=0而消失，剩余第二项非负。空簇nⱼ=0不能除0；本页保留该簇旧中心。这是明确的实现约定，不是说空簇均值有定义。</small></div><p>默认用确定性最远点法选P1=(1,1)、P6=(9,7)。先分配：P1至P6的两列d²依次如下；比较时不用开方，因为平方根严格递增，最近中心相同。</p><div class="cl-scroll" tabindex="0" role="region" aria-label="默认第一轮平方距离手算表，可横向滚动"><table class="cl-table"><caption>初始中心C1=(1,1)、C2=(9,7)，坐标尺度均为1</caption><thead><tr><th>点</th><th>d²到C1</th><th>d²到C2</th><th>归属</th><th>选中项</th></tr></thead><tbody><tr><td>P1=(1,1)</td><td>0</td><td>100</td><td>C1</td><td>0</td></tr><tr><td>P2=(1,3)</td><td>4</td><td>80</td><td>C1</td><td>4</td></tr><tr><td>P3=(3,2)</td><td>5</td><td>61</td><td>C1</td><td>5</td></tr><tr><td>P4=(7,6)</td><td>61</td><td>5</td><td>C2</td><td>5</td></tr><tr><td>P5=(8,5)</td><td>65</td><td>5</td><td>C2</td><td>5</td></tr><tr><td>P6=(9,7)</td><td>100</td><td>0</td><td>C2</td><td>0</td></tr></tbody></table></div><p>因此分配后的SSE=0+4+5+5+5+0=19，J/n=19/6。此时先别重分配，固定P1–P3在C1、P4–P6在C2，求两个新均值：</p><div class="formula">μ₁=((1+1+3)/3, (1+3+2)/3)=(5/3,2)<br>μ₂=((7+8+9)/3, (6+5+7)/3)=(8,6)<br>C1的平方和=13/9+13/9+16/9=14/3<br>C2的平方和=1+1+2=4<br>更新后SSE=26/3≈8.666667；SSE/n=13/9≈1.444444</div><p>再做一次分配，六行归属不变；当前中心已经是这些簇的均值，本页于是停止。每一步都在精确算术下不增加同一个J：分配逐行选最小，更新逐簇选均值。但这只是在两组变量之间交替优化；稳定点可能比另一个初始化得到的解差很多。</p><p>本页不以四舍五入后的SSE或“看起来不动”判断收敛：在一次更新后重分配，若归属与上一次相同，就称<strong>归属稳定</strong>。浮点数比较没有模糊并列阈值；显示6位小数而内部保留原值。最多更新所设轮数，然后再分配一次；若仍变化就报告“上限，未证收敛”，此时中心未必是最后簇的均值。停止和全局最优是两件事。</p></section>
+      <section class="article-section" id="structure">
+        <h2>01 · 聚类发现一种几何划分，不会自动发现真实类别</h2>
+        <p><strong>聚类（clustering）</strong>是指在没有预先给定类别标签 y 的情况下，依据特征空间中的距离或相似度把样本分成若干组。所谓<strong>无监督学习（unsupervised learning）</strong>，只是拟合过程不读取监督标签，并不意味着“完全不需要人工决策”——选哪些特征、用什么单位尺度、采用什么距离定义以及分成几个簇，背后全都是建模假设，数据不会自己开口告诉你业务上应该分几类。</p>
+        <p>为了方便全程手算，本章用青禾书店的 6 本书 P1–P6 举例，每本书有两个数值坐标 (x, y)：[(1, 1), (1, 3), (3, 2), (7, 6), (8, 5), (9, 7)]。这 6 条样本没有任何隐藏真值类别；P1–P6 只是行编号，C1、C2 只是中心编号。若数据里出现坐标完全相同的重复行，每一行依然等权计入目标函数，不去重。</p>
+        <p><strong>K-means</strong> 要求事先指定簇的数量 K，并用 K 个二维坐标 μ₁, …, μ<sub>K</sub> 作为<strong>簇中心（centroid）</strong>。当分组归属固定时，非空簇的最优中心是簇内所有样本的算术平均，它通常是一个虚拟的代表坐标，不必恰好落在某一本具体的书上。把 C1 和 C2 的编号整体互换，几何划分和目标函数值丝毫不变；因此绝不能因为散点图里染成了蓝、绿两色，就直接把它们命名为“纸书读者”和“音频读者”，更不能拿簇编号去和真实标签直接算准确率。</p>
+        <div class="formula">xᵢ ∈ ℝ²，μⱼ ∈ ℝ²，cᵢ ∈ {1, …, K}，i = 1, …, n<br>J(c, μ) = Σᵢ ‖xᵢ − μ<sub>cᵢ</sub>‖₂² = Σᵢ [(xᵢ₁ − μ<sub>cᵢ1</sub>)² + (xᵢ₂ − μ<sub>cᵢ2</sub>)²]<br>SSE = J；每样本平均平方距离 = J / n<small>目标 J 称为簇内误差平方和（Sum of Squared Errors，简称 SSE，在 scikit-learn 等库中也常称为 inertia）。注意这里不开平方、也不再除以特征维数 2。只有在数据、特征尺度与目标函数完全一致时，才能直接比较两个解的 SSE 大小。</small></div>
+        <p>随着簇数 K 的增大，全局最小的 SSE 只会单调不增：当 K = 1 时最优中心是全体样本的总均值；当 K 大到足以覆盖所有互异坐标时，每个不同坐标各占一个中心，SSE 可以直接降到 0。但这只说明中心变多后拟合更细，并不代表簇越多越有业务意义（何况单次局部运行还可能因为初始中心不佳而打破单调趋势）。选择 K 时，通常需要结合肘部曲线、轮廓系数、业务可解释性、分组稳定性以及压缩需求综合权衡。</p>
+      </section>
 
-<section class="article-section" id="experiment"><h2>03 · 自己走一轮：图上的中心必须对上表里的距离</h2><p>先猜默认第一轮的六个归属和更新后SSE，再点击一次“分配”、一次“更新”。该实验真正对当前输入运行Lloyd K-means；没有预存好分数的动画。改动点、K、尺度、初始化、种子或上限，会使旧主实验和旧对照失效。探针只前向读取当前中心，不参与拟合。</p>
-<div class="lab" id="clLab"><div class="lab-head"><h3>实验 · 两阶段K-means与初始化对照</h3><p>原始坐标可编辑2–12行，每行x,y，范围−20至20；K=1–3。图在变换后的空间绘制，两轴单位等长；表格保留原坐标便于核对。</p></div><div class="controls"><div class="cl-controls"><label for="clPreset">公开数据预设<select id="clPreset"><option value="books">六本书 · 默认</option><option value="rectangle">四角 · 局部解 / 尺度</option><option value="duplicate">全重复 · 空簇</option></select></label><label for="clK">中心数K<select id="clK"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label><label for="clInit">初始化<select id="clInit"><option value="farthest">确定性最远点</option><option value="first">前K行</option><option value="seeded">固定种子无放回抽行</option><option value="same">全部使用P1（故障对照）</option></select></label></div><label for="clPoints">原始点坐标（逐行x,y；修改后以这里为准）<textarea id="clPoints" rows="6" spellcheck="false">1, 1
+      <section class="article-section" id="lloyd">
+        <h2>02 · 两个容易的问题交替做，不等于整体一次解完</h2>
+        <p>同时寻找最优归属 c 和最优中心 μ 是一个组合优化难题（NP-hard）。经典的 <strong>Lloyd 算法</strong>把它拆成两个非常容易求解的子问题，从一组初始中心出发不断交替执行：</p>
+        <ol class="step-list">
+          <li><strong>分配阶段（assignment）：</strong>固定全部 K 个中心，逐一计算每个样本到各中心的平方欧氏距离，把样本归入距离最近的那个簇（若与多个中心距离严格相等，本章固定归入编号较小的簇）。</li>
+          <li><strong>更新阶段（update）：</strong>固定刚刚得到的全部归属，同时把每个非空簇的中心替换为该簇内所有样本的坐标均值。注意不能一边遍历样本一边改中心，否则后面的样本看到的中心就不一致了。</li>
+        </ol>
+        <div class="formula">分配：cᵢ ← argmin<sub>j</sub> ‖xᵢ − μⱼ‖₂²<br>更新：μⱼ ← (1 / nⱼ) Σ<sub>i : cᵢ=j</sub> xᵢ（nⱼ &gt; 0）<br>Σ<sub>i∈Cⱼ</sub> ‖xᵢ − μ‖² = Σ<sub>i∈Cⱼ</sub> ‖xᵢ − x̄ⱼ‖² + nⱼ ‖μ − x̄ⱼ‖²<small>第三行恒等式证明了为什么非空簇的最优中心一定是均值 x̄ⱼ：展开后的交叉项因 Σ(xᵢ − x̄ⱼ) = 0 而消去，第二项 nⱼ‖μ − x̄ⱼ‖² ≥ 0 仅在 μ = x̄ⱼ 时取到 0。若某簇为空（nⱼ = 0），均值无定义、不能除以 0，本页约定保留其旧中心。</small></div>
+        <p>我们来手算默认六本书的第一轮。默认“确定性最远点”初始化先取 P1 = (1, 1) 作 C1，再找离它最远的 P6 = (9, 7) 作 C2。比较最近中心时无需开平方（因为平方根单调递增），直接比较平方距离 d²：</p>
+        <div class="cl-scroll" tabindex="0" role="region" aria-label="默认第一轮平方距离手算表，可横向滚动">
+          <table class="cl-table">
+            <caption>初始中心 C1 = (1, 1)、C2 = (9, 7)，坐标尺度均为 1</caption>
+            <thead><tr><th>点</th><th>到 C1 的 d²</th><th>到 C2 的 d²</th><th>归属</th><th>选中平方距离</th></tr></thead>
+            <tbody>
+              <tr><td>P1 = (1, 1)</td><td>0</td><td>100</td><td>C1</td><td>0</td></tr>
+              <tr><td>P2 = (1, 3)</td><td>4</td><td>80</td><td>C1</td><td>4</td></tr>
+              <tr><td>P3 = (3, 2)</td><td>5</td><td>61</td><td>C1</td><td>5</td></tr>
+              <tr><td>P4 = (7, 6)</td><td>61</td><td>5</td><td>C2</td><td>5</td></tr>
+              <tr><td>P5 = (8, 5)</td><td>65</td><td>5</td><td>C2</td><td>5</td></tr>
+              <tr><td>P6 = (9, 7)</td><td>100</td><td>0</td><td>C2</td><td>0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>把最后一列相加，分配完成后 SSE = 0 + 4 + 5 + 5 + 5 + 0 = 19，每样本平均平方距离为 19 / 6。接着进入更新阶段：保持 P1–P3 属于 C1、P4–P6 属于 C2，算出两个新均值中心：</p>
+        <div class="formula">μ₁ = ((1 + 1 + 3) / 3, (1 + 3 + 2) / 3) = (5/3, 2)<br>μ₂ = ((7 + 8 + 9) / 3, (6 + 5 + 7) / 3) = (8, 6)<br>C1 簇内平方和 = 13/9 + 13/9 + 16/9 = 14/3<br>C2 簇内平方和 = 1 + 1 + 2 = 4<br>更新后 SSE = 26/3 ≈ 8.666667；SSE / n = 13/9 ≈ 1.444444</div>
+        <p>再执行一次重新分配，六本书的归属完全没有变化，算法随之停止。由于分配步给每条样本选最小距离、更新步给每个非空簇选最优均值，每一步都不会让目标 SSE 变大；再加上有限样本的划分总数有限，Lloyd 算法必定会在有限步内停止。但要清醒地记住：<strong>归属稳定只代表到达了一个局部稳定点，绝不保证找到了全局最优解</strong>。如果算法撞到了设定的最大更新轮数上限而归属仍在变化，本页会明确标注“上限，未证收敛”，此时中心未必等于最新归属的簇均值。</p>
+      </section>
+
+      <section class="article-section" id="experiment">
+        <h2>03 · 自己走一轮：图上的中心必须对上表里的距离</h2>
+        <p>先在心里预测默认六本书第一轮的归属和更新后的 SSE，再点击一次“① 分配所有点”、一次“② 更新所有中心”。下方实验台实时执行标准 Lloyd 迭代；修改坐标、K、尺度、初始化或上限后，旧结果会自动隐藏。底部探针只计算新坐标到当前中心的距离，不参与拟合。</p>
+        <div class="lab" id="clLab">
+          <div class="lab-head">
+            <h3>实验 · 两阶段 K-means 与初始化对照</h3>
+            <p>可自由编辑 2–12 行二维坐标（每行 <code>x, y</code>，范围 −20 至 20），簇数 K 可选 1–3。散点图在尺度变换后的空间内按横纵等比例绘制，表格同时保留原坐标方便核对。</p>
+          </div>
+          <div class="controls">
+            <div class="cl-controls">
+              <label for="clPreset">预设数据集<select id="clPreset"><option value="books">六本书 · 默认</option><option value="rectangle">四角 · 局部解与尺度</option><option value="duplicate">全重复 · 空簇</option></select></label>
+              <label for="clK">中心数 K<select id="clK"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+              <label for="clInit">初始化方式<select id="clInit"><option value="farthest">确定性最远点</option><option value="first">前 K 行</option><option value="seeded">固定种子无放回抽行</option><option value="same">全部使用 P1（故障对照）</option></select></label>
+            </div>
+            <label for="clPoints">原始点坐标（每行 <code>x, y</code>；修改后立即生效）<textarea id="clPoints" rows="6" spellcheck="false">1, 1
 1, 3
 3, 2
 7, 6
 8, 5
-9, 7</textarea></label><div class="cl-controls"><label for="clScaleX">x轴乘数（0.1–10）<input id="clScaleX" value="1" inputmode="decimal"></label><label for="clScaleY">y轴乘数（0.1–10）<input id="clScaleY" value="1" inputmode="decimal"></label><label for="clSeed">uint32种子（仅抽行方式使用）<input id="clSeed" value="20261025" inputmode="numeric"></label><label for="clMax">中心更新轮数上限（1–20）<input id="clMax" value="20" inputmode="numeric"></label></div><div class="cl-toolbar"><button class="btn primary" id="clNext">① 分配所有点</button><button class="btn" id="clAll">运行至停止</button><button class="btn" id="clReset">恢复全部默认</button><button class="btn" id="clCompare">同配置比较4种初始化</button><button class="btn" id="clRectangle">载入四角局部解</button><button class="btn" id="clDuplicate">载入全重复空簇</button></div><p class="cl-error" id="clError" role="alert"></p><p class="cl-status" id="clStatus" aria-live="polite"></p><div id="clResults" hidden><p id="clInitReadout" class="small"></p><p id="clSummary" class="cl-readout"></p><p id="clDiagnostic" class="small"></p><details><summary>用当前轴倍率比较固定四角的两种分组</summary><div id="clCorners" class="cl-scroll" tabindex="0" aria-label="四角对照，可横向滚动"></div></details><div class="cl-scroll" id="clScatter" tabindex="0" role="region" aria-label="样本与中心图，窄屏可用方向键横向滚动"></div><div class="cl-scroll" id="clCenters" tabindex="0" role="region" aria-label="当前中心与成员表，可横向滚动"></div><div class="cl-scroll" id="clDistances" tabindex="0" role="region" aria-label="逐点全部平方距离和SSE贡献表，可横向滚动"></div><div class="cl-stage"><h4>SSE实际事件历史</h4><p class="small">分配与更新各记一个事件；更新时暂用旧归属计算J，下一次分配后再比较。折线不插值成训练性能，SSE不是准确率。</p><div class="cl-scroll" id="clCurve" tabindex="0" role="region" aria-label="SSE历史曲线，可横向滚动"></div><div class="cl-scroll" id="clHistory" tabindex="0" role="region" aria-label="SSE及中心历史快照，可横向滚动"></div></div><div class="cl-stage"><h4>独立探针 · 只查最近中心</h4><div class="cl-controls"><label for="clProbeX">探针原坐标x（−20至20）<input id="clProbeX" value="4" inputmode="decimal"></label><label for="clProbeY">探针原坐标y（−20至20）<input id="clProbeY" value="4" inputmode="decimal"></label></div><button class="btn" id="clPredict">计算最近中心</button><p class="cl-error" id="clProbeError" role="alert"></p><p id="clProbeResult" class="small" aria-live="polite"></p></div></div><div class="cl-scroll" id="clComparison" tabindex="0" role="region" aria-label="四种初始化独立运行的对照表，可横向滚动" hidden></div><details><summary>展开初始化的确定顺序与伪随机规则</summary><p>“确定性最远点”固定从P1开始，之后选离已选中心集合最近距离最大的未选行；并列取小行号。不抽签，也不是k-means++。“前K行”按输入顺序选行；“全部P1”允许中心坐标完全相同。“固定种子”对行号做Fisher–Yates洗牌，取前K行，行号不重复，坐标仍可能重复。</p><p>种子方式每次从公开uint32种子开始：s←(1664525s+1013904223) mod 2³²，u=s/2³²。依次对i=n−1,…,1，用j=⌊u(i+1)⌋交换第i、j行；每次先更新s，共n−1次。本页报告初始行序、调用数和末状态，无Math.random。有限32位网格与LCG是教学伪随机方式，不声称精确均匀、独立或具有安全性；固定输入、行序、种子可复现。</p><p>本实验无连续后台运行：单步每次只完成一个全量阶段，完整运行同步执行有限轮；因此无需暂停计时器，停止后按钮禁用。重复对照每次独立初始化，不接着主实验训练；只有种子方式读取种子。</p></details></div></div>
-<div class="note"><strong>先猜再验的三次任务：</strong><ol><li>默认分配后检查SSE=19；更新后检查26/3；再分配一次为什么没有变化？</li><li>载入四角局部解，运行至停止，再比较四种初始化。为什么36和4都能让归属稳定？</li><li>保持四角点和K=2，只把y尺度改4，再比较。然后载入全重复空簇：SSE=0与“三簇都找到”能同时推出吗？</li></ol></div></section>
+9, 7</textarea></label>
+            <div class="cl-controls">
+              <label for="clScaleX">x 轴乘数（0.1–10）<input id="clScaleX" value="1" inputmode="decimal"></label>
+              <label for="clScaleY">y 轴乘数（0.1–10）<input id="clScaleY" value="1" inputmode="decimal"></label>
+              <label for="clSeed">随机种子 uint32（仅抽行方式使用）<input id="clSeed" value="20261025" inputmode="numeric"></label>
+              <label for="clMax">更新轮数上限（1–20）<input id="clMax" value="20" inputmode="numeric"></label>
+            </div>
+            <div class="cl-toolbar">
+              <button class="btn primary" id="clNext">① 分配所有点</button>
+              <button class="btn" id="clAll">运行至停止</button>
+              <button class="btn" id="clReset">恢复全部默认</button>
+              <button class="btn" id="clCompare">同配置比较 4 种初始化</button>
+              <button class="btn" id="clRectangle">载入四角局部解</button>
+              <button class="btn" id="clDuplicate">载入全重复空簇</button>
+            </div>
+            <p class="cl-error" id="clError" role="alert"></p>
+            <p class="cl-status" id="clStatus" aria-live="polite"></p>
+            <div id="clResults" hidden>
+              <p id="clInitReadout" class="small"></p>
+              <p id="clSummary" class="cl-readout"></p>
+              <p id="clDiagnostic" class="small"></p>
+              <details>
+                <summary>按当前轴倍率对比四角数据的两种分组</summary>
+                <div id="clCorners" class="cl-scroll" tabindex="0" aria-label="四角对照，可横向滚动"></div>
+              </details>
+              <div class="cl-scroll" id="clScatter" tabindex="0" role="region" aria-label="样本与中心图，窄屏可用方向键横向滚动"></div>
+              <div class="cl-scroll" id="clCenters" tabindex="0" role="region" aria-label="当前中心与成员表，可横向滚动"></div>
+              <div class="cl-scroll" id="clDistances" tabindex="0" role="region" aria-label="逐点全部平方距离和 SSE 贡献表，可横向滚动"></div>
+              <div class="cl-stage">
+                <h4>SSE 逐事件变化历史</h4>
+                <p class="small">每次“分配”和“更新”各记录一个事件点；更新后先按原归属计算新中心的 SSE，下一轮再重新分配。</p>
+                <div class="cl-scroll" id="clCurve" tabindex="0" role="region" aria-label="SSE 历史曲线，可横向滚动"></div>
+                <div class="cl-scroll" id="clHistory" tabindex="0" role="region" aria-label="SSE 及中心历史快照，可横向滚动"></div>
+              </div>
+              <div class="cl-stage">
+                <h4>独立探针 · 查询新点的最近中心</h4>
+                <div class="cl-controls">
+                  <label for="clProbeX">探针原坐标 x（−20 至 20）<input id="clProbeX" value="4" inputmode="decimal"></label>
+                  <label for="clProbeY">探针原坐标 y（−20 至 20）<input id="clProbeY" value="4" inputmode="decimal"></label>
+                </div>
+                <button class="btn" id="clPredict">计算最近中心</button>
+                <p class="cl-error" id="clProbeError" role="alert"></p>
+                <p id="clProbeResult" class="small" aria-live="polite"></p>
+              </div>
+            </div>
+            <div class="cl-scroll" id="clComparison" tabindex="0" role="region" aria-label="四种初始化独立运行的对照表，可横向滚动" hidden></div>
+            <details>
+              <summary>展开 4 种初始化的确定规则与伪随机细节</summary>
+              <p>“确定性最远点”固定从 P1 出发，每次选择“到已选中心集合最近距离最大”的未选样本（并列取较小行号），不涉及随机抽签（与后文随机按 D² 采样的 K-means++ 不同）。“前 K 行”直接取输入的前 K 个样本；“全部使用 P1”刻意构造重合的初始中心；“固定种子抽行”则用 32 位线性同余生成器（LCG，递推公式 s ← (1664525s + 1013904223) mod 2³²）对行号做 Fisher–Yates 洗牌后取前 K 行，保证固定输入和种子下完全可复现。</p>
+            </details>
+          </div>
+        </div>
+        <div class="note">
+          <strong>推荐先预测再验证的三组实验：</strong>
+          <ol>
+            <li>默认数据下分步点击分配、更新与再次分配，核对 SSE 从 19 降到 26/3 后为什么不再变化。</li>
+            <li>点击“载入四角局部解”运行至停止，再点“同配置比较 4 种初始化”，对比 SSE = 36 和 SSE = 4 为什么都能保持归属稳定。</li>
+            <li>保持四角数据与 K = 2，只把 y 轴乘数改为 4 再比较 4 种初始化；最后载入“全重复空簇”，思考为什么 SSE = 0 并不意味着找到了 3 个有效群体。</li>
+          </ol>
+        </div>
+      </section>
 
-<section class="article-section" id="boundaries"><h2>04 · 换一个尺度或起点，分组就可能变了</h2>
-<details><summary>四角图只把 y 放大 4 倍。各更新一次，哪种分组更好？另一种还稳定吗？</summary><p>上下分的中心 (3,0)、(3,8)，每点到本簇和另簇的距离平方为 9、73，总和 4×9=36。左右分的中心 (0,4)、(6,4)，每点距离平方为 16、52，总和 64。两种重新分配都稳定，较小 SSE 却从左右分换成上下分。</p></details>
-<h3>距离是建模选择，单位不会自动消失</h3><p>本页把每行变成x′=(sₓx,sᵧy)，在变换空间中初始化、分配和更新，探针也用同一个变换。于是d′²=sₓ²Δx²+sᵧ²Δy²。只把y乘4，等价于把该坐标的平方距离权重乘16。把原坐标画图却按变换坐标算距离，会制造视觉误解，所以图与距离表都用x′、y′，并保留原坐标表列。</p><p>标准化是一种可能的尺度选择，不是“保证公平”的开关：它会改变目标，常量维也不能直接除零。若要评价新数据，均值、尺度和中心应只从允许的拟合数据获得，再固定变换做前向；不能先看未来全部数据再宣称没有信息泄漏。此页不拟合标准差，只用明确给出的两项正乘数。</p><h3>四角例：两个稳定解，只有一个更好</h3><p>四点为(0,0),(0,2),(6,0),(6,2)，K=2、尺度1。“前K行”初始中心为(0,0),(0,2)，按y分成上下两簇；更新到(3,0),(3,2)，每点的平方距离9，SSE=36，下一次分配不变。“最远点”初始为(0,0),(6,2)，按x分成左右两簇；中心(0,1),(6,1)，每点距离平方1，SSE=4，也归属稳定。前者就是一个严格更差的局部结果。</p><p>这四点所有二簇划分共7种（交换簇号视为相同）：左右分为4，上下分为36，对角分为40，四种单点与其余三点的分法均为80/3。因此4确是该小例的全局最小；页面没有替任意12点数据穷举宣称最优。若把y乘4，上下分仍为36，左右分却成为64；确定性最远点这时也会选上下分。改变的不是书的坐标原值，而是你用来定义“近”的尺度。</p><h3>空簇、相同中心与异常点</h3><p>相同中心会让点对多簇等距；本页全部优先归C1，其他簇可能暂时为空。空簇保留旧中心，有时之后重新获得点，也可能一直为空；它不是一次“发现新群体”。全重复预设四行都为(2,2)、K=3，初始中心全部相同，归属全到C1，C2/C3保留旧中心，SSE=0且最终仍只有一个非空簇。重新选不同<strong>行号</strong>也不能制造不同坐标。</p><p>平方距离会放大远点的影响：在一维[0,0,0,10]、K=1时，中心2.5，SSE=75；中心没有落在多数点的0处。K-means偏好能被欧氏中心概括的紧凑区域；弯月、环、密度悬殊的簇或离群点都可能使结果不合业务意义。换成别的聚类准则需要重新说明目标，不能只把图颜色修成想要的样子。</p><p>多次重启并取同配置中最低SSE能减轻某些初始化风险，却仍不保证全局最优。<strong>k-means++</strong>按到已选中心的平方距离做概率初始化，和本页确定性最远点不同；其概率初始化仍不能解读成每次一定找到全局最优。本页对照只展示四次明确的初始化，不能据此声称真实数据的稳定性已被充分评估。</p><h3 id="mg-a11-seeding">K-means++是按剩余平方距离采样，不是永远取最远点</h3><p>保留本页原初始化控件；CPU代码另实现标准D²初始化。先均匀抽一个训练行作为中心，令Dᵢ²为第i行到最近已选中心的平方距离，下一中心以Dᵢ²/ΣDⱼ²抽样。距离远的点机会更大，但不是必选最远点。每次距离、概率、抽样ID都保存，可检查概率归一与被选中心的距离0。</p><p>独立一维手算：点[0,2,6]，已选中心0，D²=[0,4,36]，下一中心概率[0,.1,.9]。若所有点重合，分母为0，概率没有定义；本实操按尚未使用的行ID确定性占位，坐标仍可能相同，随后空簇保留旧中心。它不假造不存在的独立簇。</p><p>四角例用6个事先固定seed各跑一次，20轮上限、同一停止规则，按训练SSE选最小并保留全部成员。未缩放时本次6条都到SSE4，旧“前两行”坏解仍为36；把y乘4后，同样seed中同时出现64与36的局部解。两种尺度的目标单位不同，不能直接把4与36相比；应同时查看中心、共簇关系和各自定义的SSE。</p><p>该代码用论文的标准D²抽样，不是库里可能采用的greedy多候选尝试版本。多次初始化提高找到较好局部解的机会，不保证全局最优，更不证明颜色簇就是真实类别。与框架比较时，簇编号置换应先消除；共簇矩阵1[cᵢ=cⱼ]和SSE更适合核对。</p></section>
+      <section class="article-section" id="boundaries">
+        <h2>04 · 换一个尺度或起点，分组就可能变了</h2>
+        <details>
+          <summary>先算一题：把四角数据的 y 坐标放大 4 倍后，“上下分”和“左右分”哪个 SSE 更小？另一个还稳定吗？</summary>
+          <p>y 乘 4 后四点变为 (0, 0)、(0, 8)、(6, 0)、(6, 8)。上下分的中心为 (3, 0) 和 (3, 8)，每点到本簇中心 d² = 9、到另一簇 d² = 73，总 SSE = 4 × 9 = 36；左右分的中心为 (0, 4) 和 (6, 4)，每点到本簇 d² = 16、到另一簇 d² = 52，总 SSE = 4 × 16 = 64。两种划分重新分配都依然稳定，但更优分组从“左右分”翻成了“上下分”。</p>
+        </details>
 
-<figure class="course-figure" id="cf-a11-local-minima"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一四角数据，两种稳定划分，可横向滚动"><img src="assets/course-figures/cf-a11-local-minima.svg" alt="把中心与每点的误差连起来，直接比较 SSE=36 与 SSE=4。叉为均值中心，虚线为重构误差。四角原尺度的两种稳定结果来自正文；换 y 尺度后目标也改变，不能沿用这次排名。" loading="lazy"></div><figcaption><strong>图：同一四角数据，两种稳定划分。</strong>叉为均值中心，虚线为重构误差。四角原尺度的两种稳定结果来自正文；换 y 尺度后目标也改变，不能沿用这次排名。 <a class="course-figure-open" href="assets/course-figures/cf-a11-local-minima.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="code"><h2>05 · 最小实现与量化：簇号只能说明当前码本</h2><p>下面与手算例使用同一目标。距离比较必须在本轮中心固定时全部完成；中心更新必须在本轮归属固定时全部完成。代码省略输入验证、快照、初始化和界面，完整实现见本页脚本。常见库还包括高效距离计算、不同初始化、多次重启、容差停止和其他空簇策略；不能假设它们与这里每一条教学约定相同。</p><pre class="cl-code" tabindex="0" aria-label="Lloyd两阶段最小代码，可横向滚动"><code>// X: n×2；mu: K×2。平方距离并列时保留较小j。
-const d2 = (a, b) =&gt; (a[0]-b[0])**2 + (a[1]-b[1])**2;
+        <h3>距离是建模选择，单位不会自动消失</h3>
+        <p>把每条样本先做坐标缩放 x′ = (s<sub>x</sub> x, s<sub>y</sub> y)，再在变换空间里算距离与中心，平方距离就变成 d′² = s<sub>x</sub>² Δx² + s<sub>y</sub>² Δy²。只要把 y 轴乘 4，就相当于把 y 方向在平方距离中的权重放大了 16 倍！在真实数据里，如果一个特征是“年消费额（单位：元，量级几千）”，另一个特征是“评分（1–5 分）”，直接跑欧氏 K-means 基本等于只按消费额分组。标准化（减均值除标准差）是一种常见预处理，但它同样改变了距离权重，是否应该标准化取决于各特征的业务含义，而且必须只用训练数据拟合均值与标准差，再对新数据应用同一套固定变换。</p>
+
+        <h3>四角例：两个稳定解，只有一个更好</h3>
+        <p>来看 4 个角点 (0, 0)、(0, 2)、(6, 0)、(6, 2)（K = 2、原尺度 1 : 1）。选“前 K 行”作起点会取到 (0, 0) 和 (0, 2)，按 y 上下分成两组，中心更新为 (3, 0) 与 (3, 2)，每个点到中心的平方距离都是 9，总 SSE = 36，再次分配完全不变。换成“最远点”起点 (0, 0) 和 (6, 2)，按 x 左右分成两组，中心落在 (0, 1) 与 (6, 1)，每点平方距离仅 1，总 SSE = 4，同样归属稳定。</p>
+        <p>对于 4 个点，忽略簇号互换后全部二簇划分只有 7 种：左右分 SSE = 4，上下分 SSE = 36，对角分 SSE = 40，四种“1 点配 3 点”的划分均为 80/3。因此 SSE = 4 确是这个小例子的全局最优解，而 SSE = 36 就是一个如假包换的<strong>劣质局部稳定解</strong>。一旦把 y 乘 4，左右分变成 64 而上下分保持 36，最优解随即倒转——数据描述的还是同一批对象，变的只是我们定义“远近”的尺度。</p>
+
+        <h3>空簇、离群点与球形簇假设</h3>
+        <p>如果初始中心完全重合，所有样本到多个中心等距，按小簇号优先规则会全部归入 C1，其余簇变为空簇。在“全重复”预设里，4 个点全是 (2, 2)、K = 3，即使换用不同行号初始化，坐标依然重合，最终 C1 拿走全部 4 个点，C2、C3 保持空簇，总 SSE = 0——这清楚地说明“SSE 等于 0”不代表真的发现了 3 个不同群体。</p>
+        <p>此外，平方距离对离群点极其敏感：在一维数据 [0, 0, 0, 10] 中取 K = 1，均值中心会被拉到 2.5（SSE = 75），偏离了绝大多数点所在的 0。几何上，标准 K-means 总是用线性垂直平分面划分空间，天然偏好大小相近、形状紧凑的球形团块；面对弯月形、同心圆或密度悬殊的数据结构，就需要改用层次聚类、密度聚类（DBSCAN）或高斯混合模型（GMM）等其他方法。</p>
+
+        <h3 id="mg-a11-seeding">K-means++：按剩余平方距离概率采样，避开糟糕起点</h3>
+        <p>为了减少掉进劣质局部解的风险，实践中最常用的初始化方法是 Arthur 与 Vassilvitskii 提出的 <strong>K-means++</strong>（也是 scikit-learn 的默认选项）：先均匀随机选第 1 个中心，随后计算每个样本 i 到“最近已选中心”的平方距离 Dᵢ²，以正比于 Dᵢ² / Σⱼ Dⱼ² 的概率随机抽取下一个中心，重复直到选满 K 个。距离已有中心越远的点被选中的概率越大，但并非像浏览器里的“确定性最远点”那样死板地必选最远点，因此既能把初始中心尽量铺开，又不像确定性最远点那样容易被单个极端离群点带偏。</p>
+        <p>手算一个一维例子就能记住它的规则：三个点位于 [0, 2, 6]，假设第 1 个中心选中了 0，则三点到最近中心的平方距离为 D² = [0, 4, 36]（总和 40），于是选下一个中心时各点的抽样概率分别为 [0, 0.1, 0.9]。文末配套的本地 Python 脚本实现了标准的 D² 概率采样，并在四角数据上用 6 组固定种子分别运行多次重启、选取最低 SSE；不过即便采用 K-means++ 并多次重启，依然只是大幅提高找到优质解的机会，不能保证 100% 拿到全局最优。</p>
+      </section>
+
+      <figure class="course-figure" id="cf-a11-local-minima">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一四角数据，两种稳定划分，可横向滚动">
+          <img src="assets/course-figures/cf-a11-local-minima.svg" alt="四角数据在原尺度下的两种稳定划分对比：左图上下分组 SSE = 36，右图左右分组 SSE = 4；叉号表示簇中心，虚线表示各点到中心的重构误差。" loading="lazy">
+        </div>
+        <figcaption><strong>图：同一四角数据，两种稳定划分。</strong>叉号为簇均值中心，虚线为各点到所属中心的距离。在原尺度下左右分（SSE = 4）远优于上下分（SSE = 36），但两者都已达到归属稳定；改变 y 尺度后目标随之改变，排名也会翻转。 <a class="course-figure-open" href="assets/course-figures/cf-a11-local-minima.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <section class="article-section" id="code">
+        <h2>05 · 最小实现与向量量化：簇号只是码本索引</h2>
+        <p>把 Lloyd 算法的核心逻辑写成二十来行代码非常清爽：只要牢记“分配步固定全部中心，更新步固定全部归属”即可。真实工业库还会加入矩阵向量化距离计算、K-means++、多次重启、容差提前停止以及空簇重选策略，核心骨架与下面一致：</p>
+        <pre class="cl-code" tabindex="0" aria-label="Lloyd 两阶段最小代码，可横向滚动"><code>// X: n × 2；mu: K × 2。平方距离相等时保留较小簇号 j。
+const d2 = (a, b) =&gt; (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
 function assign(X, mu) {
   return X.map(x =&gt; {
     let best = 0;
@@ -34,25 +201,147 @@ function assign(X, mu) {
 function update(X, labels, oldMu) {
   return oldMu.map((old, j) =&gt; {
     const rows = X.filter((_, i) =&gt; labels[i] === j);
-    if (!rows.length) return old.slice(); // 本页空簇保留旧中心
+    if (!rows.length) return old.slice(); // 空簇保留旧中心
     return [0, 1].map(axis =&gt;
-      rows.reduce((sum, x) =&gt; sum+x[axis], 0)/rows.length);
+      rows.reduce((sum, x) =&gt; sum + x[axis], 0) / rows.length);
   });
 }
-// 先assign，再update；下一次assign不变时才确认归属稳定。
-// 达上限另作标记。不能把低SSE等同于业务效果或全局最优。</code></pre><p>把每个点替换为它的中心，可得到<strong>向量量化（vector quantization）</strong>：中心集合是<strong>码本（codebook）</strong>，簇号是最近码字的索引，重构向量是该中心。在当前平方距离目标下，全部拟合点的总重构误差就是SSE；码本和尺度变了，同一个编号的含义也可能变。</p><p><a href="semantic-id-quantization.html">F.06离散量化</a>将承接码本、残差与离散表示；本页只有单层二维K-means，没有训练Semantic ID、残差量化器或生成式推荐系统。人工给簇起名也不会让编号自动拥有语义。<a href="pca.html">A.12 PCA</a>则研究低维连续投影及重构，改变的是表示维数；聚类把点分组，两者的输出和目标不同，可以组合但不能互换。</p></section>
+// 交替执行 assign 与 update，直到重新 assign 后归属不再变化（或达到轮数上限）。</code></pre>
+        <p>换一个视角看 K-means，它其实就是最基础的<strong>向量量化（vector quantization）</strong>：我们把连续的二维向量 xᵢ 近似替换成离它最近的中心 μ<sub>cᵢ</sub>。这 K 个中心合起来构成一本<strong>码本（codebook）</strong>，簇号 cᵢ 就是最近<strong>码字（codeword）</strong>的离散索引，而 SSE 正是整份数据的总重构平方误差。当码本或特征尺度重新训练后，同一个索引号对应的位置也会随之变化。</p>
+        <p>这一视角直接把传统机器学习和现代大模型/推荐系统连了起来：后续 <a href="semantic-id-quantization.html">F.06 离散量化</a> 会进一步把单层 K-means 扩展成多层残差量化（RQ-VAE）与语义 ID（Semantic ID），把高维向量编码成离散符号序列。而紧接着的下一章 <a href="pca.html">A.12 PCA</a> 则走另一条表示压缩路线——用连续低维投影坐标而非离散簇号来重构数据，两者目标与输出形式截然不同，可以配合使用但不能互换。</p>
+      </section>
 
-<section class="article-section" id="practice"><h2>练习 · 10次核对距离、更新和结论</h2>
-<form class="quiz numeric-exercise" id="cl-q1" data-answer="5" data-tolerance="0.000001"><h3>01 · 平方距离，不能漏一维</h3><p>默认P3=(3,2)到初始C1=(1,1)的d²是多少？</p><label for="cl-a1">数值答案<input id="cl-a1" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>(3−1)²+(2−1)²=4+1=5；欧氏距离则是√5。</p></details></form>
-<form class="quiz numeric-exercise" id="cl-q2" data-answer="19" data-tolerance="0.000001"><h3>02 · 第一次分配的目标</h3><p>默认初始化P1、P6后，六个最近中心距离平方和SSE是多少？</p><label for="cl-a2">数值答案<input id="cl-a2" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>各行只取分配到的那一项：0+4+5+5+5+0=19，不是把两列全部相加。</p></details></form>
-<form class="quiz numeric-exercise" id="cl-q3" data-answer="1.6666666666666667" data-tolerance="0.001"><h3>03 · 更新中心</h3><p>默认第一轮C1包含P1、P2、P3，新中心的x坐标是多少？</p><label for="cl-a3">数值答案（至少保留 3 位小数）<input id="cl-a3" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>(1+1+3)/3=5/3≈1.666666667。y坐标另求均值为2。</p></details></form>
-<form class="quiz numeric-exercise" id="cl-q4" data-answer="8.666666666666666" data-tolerance="0.001"><h3>04 · 更新后的SSE</h3><p>默认更新到(5/3,2)、(8,6)后，固定原归属的SSE是多少？</p><label for="cl-a4">数值答案（至少保留 3 位小数）<input id="cl-a4" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>左簇14/3、右簇4，相加26/3≈8.666666667。</p></details></form>
-<form class="quiz numeric-exercise" id="cl-q5" data-answer="1.4444444444444444" data-tolerance="0.001"><h3>05 · 分母是什么</h3><p>上一题SSE=26/3、n=6，每样本平均平方距离是多少？</p><label for="cl-a5">数值答案（至少保留 3 位小数）<input id="cl-a5" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>(26/3)/6=13/9≈1.444444444；本页不再除维数2。</p></details></form>
-<form class="quiz numeric-exercise" id="cl-q6" data-answer="36" data-tolerance="0.000001"><h3>06 · 一个更差的稳定点</h3><p>四角原尺度数据按上下分组，中心(3,0)、(3,2)，SSE是多少？</p><label for="cl-a6">数值答案<input id="cl-a6" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>每个点在x方向距中心3，y方向差0；4×3²=36。稳定不证明全局最优，左右分的SSE仅4。</p></details></form>
-<form class="quiz numeric-exercise" id="cl-q7" data-answer="64" data-tolerance="0.000001"><h3>07 · 只改单位尺度</h3><p>四角例把y乘4，仍按左右分，中心变为(0,4)、(6,4)，SSE是多少？</p><label for="cl-a7">数值答案<input id="cl-a7" type="text" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>每点y′差4，所以4×4²=64；不是原SSE=4简单乘4，而是乘16。</p></details></form>
-<form class="quiz choice-exercise" id="cl-q8" data-answer="one" data-explanation="两项平方距离相同，本页按最小簇号分配；相同中心不会自动分开重复点。"><h3>08 · 两个中心完全相同</h3><p>C1=C2=(2,2)，点也为(2,2)，本页把它分到哪里？</p><label><input type="radio" name="cl-c8" value="one">C1，因为并列取小簇号。</label><label><input type="radio" name="cl-c8" value="random">随机均摊到两簇。</label><label><input type="radio" name="cl-c8" value="both">同时进入两簇、贡献两遍。</label><button class="btn" type="submit">核对理解</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>每行只分到一个簇。并列约定影响空簇，但不会创造额外样本。</p></details></form>
-<form class="quiz choice-exercise" id="cl-q9" data-answer="retain" data-explanation="空簇没有均值；本页保留其旧中心，报告空簇并继续既定阶段，不添加样本。"><h3>09 · 空簇不能求均值</h3><p>某轮C3没有分到点，本页如何更新C3？</p><label><input type="radio" name="cl-c9" value="zero">均值定义成(0,0)。</label><label><input type="radio" name="cl-c9" value="retain">保留旧中心，明确记录空簇。</label><label><input type="radio" name="cl-c9" value="invent">自动复制一个新点到数据里。</label><button class="btn" type="submit">核对理解</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>保留旧中心是本页实现约定；其他重置策略也需明示，不能将nⱼ=0直接除0。</p></details></form>
-<form class="quiz choice-exercise" id="cl-q10" data-answer="limited" data-explanation="归属稳定只说明本轮重新分配未变；特征、尺度与局部搜索限制仍在，簇号也没有真实类别语义。"><h3>10 · 归属稳定能证明什么</h3><p>运行明确显示“归属稳定”且出现C1、C2时，合理结论是哪项？</p><label><input type="radio" name="cl-c10" value="optimal">已经找到全局最优，而且两簇就是真实类别。</label><label><input type="radio" name="cl-c10" value="limited">达到本页归属稳定条件；仍需检查初始化、尺度与业务含义。</label><label><input type="radio" name="cl-c10" value="causal">已经证明某个特征造成了用户偏好。</label><button class="btn" type="submit">核对理解</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>同一四角数据可以稳定在36或4，已构成反例；簇号只是码本索引。</p></details></form>
-<h3 id="mg-A11-practice">CPU代码桥与独立迁移</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。普通电脑或Mac的CPU即可，不需要GPU；固定公开合成数据、单线程float64。配置、算法差异和输出字段见<a href="labs/ml_generalization/README.md">A.07–A.12实操指南</a>，读取报告<code>A11</code>。本次实际框架桥接使用PyTorch基础运算，没有运行scikit-learn估计器。</p><pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre><p>核对原六点第一轮SSE19→26/3，使用torch.cdist平方距离对照。再导出两种尺度的6次初始化结果，不能只留下最小项。把所有簇号0/1互换，会改变哪些结果？</p><details><summary>独立迁移验收与反馈</summary><p>中心与簇号一起置换后，每点最近中心距离、SSE和两点是否同簇都不变；仅颜色/索引变了。若只换簇号而不换中心索引则是错误操作。原中心更新到(5/3,2)/(8,6)；空簇的均值未定义，保留旧中心是工程策略，不是数学求均值的结果。</p></details><p>原始方法：<a href="https://theory.stanford.edu/~sergei/papers/kMeansPP-soda.pdf">Arthur与Vassilvitskii：K-means++</a>；实现差异见<a href="https://scikit-learn.org/stable/modules/generated/sklearn.cluster.k_means.html">官方K-means参数</a>。</p></section>
-<section class="article-section" id="recap"><h2>回顾 · 分组之后，继续追问这四件事</h2><ul><li>目标是哪一个？本页是等权平方欧氏距离总和SSE，平均只除样本数n。</li><li>当前在哪个阶段？分配固定中心、更新固定归属；上限停止与归属稳定分别报告。</li><li>什么决定了“近”？特征、尺度、初始化、并列和空簇约定都属于结果的计算条件。</li><li>结果代表什么？低SSE衡量当前几何压缩，不能证明真实类别、因果、推荐收益或全局最优。</li></ul><p>回到<a href="ensemble-learning.html">A.10集成学习</a>比较“有标签预测的多模型聚合”与“无标签距离分组”；下一步在<a href="pca.html">A.12 PCA</a>学习连续投影与重构，在<a href="semantic-id-quantization.html">F.06离散量化</a>连接码本和离散表示。A.12与F.06均已开放；本页只承担上述K-means实验。</p><h3>实际阅读的一手资料</h3><p>2026-10-25实际阅读下列官方文档，核对平方和目标、Lloyd两阶段、中心与标签的停止边界、初始化及向量量化术语。青禾坐标、四角穷举、实验代码、讲解与练习均为原创；没有复制第三方图片或性能结果。</p><ul class="source-list"><li><a href="https://scikit-learn.org/stable/modules/clustering.html#k-means" target="_blank" rel="noopener noreferrer">scikit-learn官方用户指南 · K-means</a>：目标、交替分配与更新、几何假设及局部解。</li><li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html" target="_blank" rel="noopener noreferrer">scikit-learn官方API · KMeans</a>：初始化、确定性种子、上限停止时中心与归属的区别，以及码本/码字索引。本页没有调用scikit-learn，空簇及停止规则按正文自定义。</li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/clustering.js?v=9ebadbda2fcf"></script></body></html>
+      <section class="article-section" id="practice">
+        <h2>练习 · 10 题核对距离、更新与结论边界</h2>
+
+        <form class="quiz numeric-exercise" id="cl-q1" data-answer="5" data-tolerance="0.000001">
+          <h3>01 · 平方欧氏距离</h3>
+          <p>默认样本 P3 = (3, 2) 到初始中心 C1 = (1, 1) 的平方距离 d² 是多少？</p>
+          <label for="cl-a1">数值答案<input id="cl-a1" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>(3 − 1)² + (2 − 1)² = 4 + 1 = 5（欧氏距离为 √5，这里求平方距离）。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="cl-q2" data-answer="19" data-tolerance="0.000001">
+          <h3>02 · 首次分配后的 SSE</h3>
+          <p>用 P1、P6 作初始中心完成首次分配后，六个样本到各自最近中心的平方距离之和 SSE 是多少？</p>
+          <label for="cl-a2">数值答案<input id="cl-a2" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>每条样本只加归属中心的那一项：0 + 4 + 5 + 5 + 5 + 0 = 19。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="cl-q3" data-answer="1.6666666666666667" data-tolerance="0.001">
+          <h3>03 · 计算新中心均值</h3>
+          <p>默认第一轮中 C1 包含 P1 = (1, 1)、P2 = (1, 3)、P3 = (3, 2)，更新后 C1 中心的 x 坐标是多少？</p>
+          <label for="cl-a3">数值答案（至少保留 3 位小数）<input id="cl-a3" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>(1 + 1 + 3) / 3 = 5 / 3 ≈ 1.666667；对应的 y 坐标均值为 (1 + 3 + 2) / 3 = 2。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="cl-q4" data-answer="8.666666666666666" data-tolerance="0.001">
+          <h3>04 · 更新中心后的 SSE</h3>
+          <p>中心更新为 (5/3, 2) 与 (8, 6) 后，在保持原归属不变的前提下，总 SSE 降为多少？</p>
+          <label for="cl-a4">数值答案（至少保留 3 位小数）<input id="cl-a4" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>左簇平方和 14/3，右簇平方和 4，相加得 26/3 ≈ 8.666667。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="cl-q5" data-answer="1.4444444444444444" data-tolerance="0.001">
+          <h3>05 · 每样本平均平方距离</h3>
+          <p>接上题，总 SSE = 26/3、样本数 n = 6，每样本平均平方距离（SSE / n）是多少？</p>
+          <label for="cl-a5">数值答案（至少保留 3 位小数）<input id="cl-a5" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>(26/3) / 6 = 13/9 ≈ 1.444444（不再除以特征维数 2）。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="cl-q6" data-answer="36" data-tolerance="0.000001">
+          <h3>06 · 劣质局部稳定解的 SSE</h3>
+          <p>四角数据 (0, 0)、(0, 2)、(6, 0)、(6, 2) 按上下分组，中心为 (3, 0) 和 (3, 2)，总 SSE 是多少？</p>
+          <label for="cl-a6">数值答案<input id="cl-a6" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>每个点在 x 方向距所属中心 3、y 方向差 0，4 × 3² = 36，远差于左右分的 SSE = 4。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="cl-q7" data-answer="64" data-tolerance="0.000001">
+          <h3>07 · 改变坐标尺度的平方效应</h3>
+          <p>把四角数据的 y 坐标乘 4 后，若仍按左右分组，中心变为 (0, 4) 和 (6, 4)，此时总 SSE 是多少？</p>
+          <label for="cl-a7">数值答案<input id="cl-a7" type="text" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">核对答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示与答案</summary><p>每点在 y′ 方向距中心为 4，总 SSE = 4 × 4² = 64（尺度乘 4，该维平方误差乘 16）。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="cl-q8" data-answer="one" data-explanation="两项平方距离严格相等时，本章按较小簇号优先规则分配给 C1；完全相同的中心不会自动把重合点拆开。">
+          <h3>08 · 两个中心完全重合时</h3>
+          <p>设 C1 = C2 = (2, 2)，样本坐标也是 (2, 2)，按本章规则它会被分到哪个簇？</p>
+          <label><input type="radio" name="cl-c8" value="one">C1，因为距离并列时固定取较小簇号。</label>
+          <label><input type="radio" name="cl-c8" value="random">随机均摊给两个簇。</label>
+          <label><input type="radio" name="cl-c8" value="both">同时归入两簇并计入两遍距离。</label>
+          <button class="btn" type="submit">核对理解</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>解释</summary><p>硬聚类中每条样本只属于一个簇；并列规则会影响空簇出现，但不会复制样本。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="cl-q9" data-answer="retain" data-explanation="空簇没有样本，均值未定义；本章约定保留其旧中心并明确报告空簇，绝不除以 0 或凭空造样本。">
+          <h3>09 · 遇到空簇如何更新</h3>
+          <p>某一轮分配结束后，C3 没有分到任何样本，本章如何更新 C3 的中心？</p>
+          <label><input type="radio" name="cl-c9" value="zero">把均值默认定义成原点 (0, 0)。</label>
+          <label><input type="radio" name="cl-c9" value="retain">保留 C3 的旧中心，并在诊断信息里明确报告空簇。</label>
+          <label><input type="radio" name="cl-c9" value="invent">自动复制一个新点塞进 C3。</label>
+          <button class="btn" type="submit">核对理解</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>解释</summary><p>空簇均值数学上无定义；工程中无论是保留旧中心还是重选最远点，都必须明确说明处理策略。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="cl-q10" data-answer="limited" data-explanation="归属稳定只说明本轮重新分配没有变化；仍需检验初始化敏感性、特征尺度与业务可解释性，簇编号本身不含真实类别语义。">
+          <h3>10 · “归属稳定”能说明什么</h3>
+          <p>运行明确显示“归属稳定”且分出 C1、C2 两簇时，哪项结论更恰当？</p>
+          <label><input type="radio" name="cl-c10" value="optimal">算法已经找到全局最优解，且 C1、C2 就是数据的真实类别。</label>
+          <label><input type="radio" name="cl-c10" value="limited">已达到局部归属稳定条件，但仍需检查初始化、尺度选择与业务含义。</label>
+          <label><input type="radio" name="cl-c10" value="causal">已经证明输入特征是造成用户偏好的因果原因。</label>
+          <button class="btn" type="submit">核对理解</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>解释</summary><p>四角例中 SSE = 36 和 SSE = 4 都能达到“归属稳定”，证明稳定不等于全局最优；簇号只是几何分组索引。</p></details>
+        </form>
+
+        <h3 id="mg-A11-practice">延伸练习：在本地运行 Python 代码</h3>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，使用 PyTorch 的 <code>torch.cdist</code> 独立复核平方距离，并体验标准 K-means++（D² 概率采样）在两种尺度、6 组固定种子下的多次重启对比。详情见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A11</code> 小节）：</p>
+        <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
+        <p>运行后请核对六本书第一轮 SSE 从 19 降到 26/3，并检查两种尺度下全部 6 次 K-means++ 初始化结果（保留所有重启记录，而不只挑最小值）。顺手思考：如果把所有样本的簇编号 0 和 1 整体互换，哪些量会变、哪些量保持不变？</p>
+        <details>
+          <summary>参考解析与自查要点</summary>
+          <p>把簇编号 0/1 与对应的两个中心索引一并互换后，每个点到所属中心的距离、总 SSE 以及任意两点是否属于同一簇（共簇矩阵 1[cᵢ = cⱼ]）都完全不变，改变的只是人为贴上去的标签名或颜色（注意：如果只换样本簇号却忘了同步交换中心数组索引，就会把点配错中心）。因此在将结果与第三方聚类库核对时，应比较 SSE 与共簇关系，而非直接对比原始簇号。</p>
+        </details>
+        <p class="small muted">延伸阅读：<a href="https://theory.stanford.edu/~sergei/papers/kMeansPP-soda.pdf" target="_blank" rel="noopener noreferrer">Arthur &amp; Vassilvitskii (2007) · k-means++: The Advantages of Careful Seeding</a>；工业实现参数见 <a href="https://scikit-learn.org/stable/modules/generated/sklearn.cluster.k_means.html" target="_blank" rel="noopener noreferrer">scikit-learn · k_means 文档</a>。</p>
+      </section>
+
+      <section class="article-section" id="recap">
+        <h2>回顾 · 分组之后，记得追问这四件事</h2>
+        <ul>
+          <li><strong>优化的是什么目标？</strong>标准 K-means 最小化等权平方欧氏距离之和 SSE，每样本均方距离只除以样本数 n。</li>
+          <li><strong>当前停在哪个阶段？</strong>分配固定中心、更新固定归属；区分“归属已稳定”和“到达迭代上限停止”。</li>
+          <li><strong>是什么定义了“远近”？</strong>特征选择、坐标尺度、初始化方式与空簇约定都会直接改写聚类结果。</li>
+          <li><strong>低 SSE 代表什么？</strong>它衡量当前尺度下的几何压缩误差，不等同于全局最优、真实业务类别或因果关系。</li>
+        </ul>
+        <p>你可以回看 <a href="ensemble-learning.html">A.10 集成学习</a> 对比有标签预测与无标签分组；下一步进入 <a href="pca.html">A.12 PCA</a> 学习连续低维投影与重构，或前往 <a href="semantic-id-quantization.html">F.06 离散量化</a> 把码本与向量量化连接到生成式推荐。</p>
+        <h3>参考与延伸</h3>
+        <ul class="source-list">
+          <li><a href="https://scikit-learn.org/stable/modules/clustering.html#k-means" target="_blank" rel="noopener noreferrer">scikit-learn 用户指南 · K-means</a>：总结平方和目标、Lloyd 交替更新、球形簇假设与局部最优陷阱。</li>
+          <li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html" target="_blank" rel="noopener noreferrer">scikit-learn API · KMeans</a>：说明初始化策略、多次重启（<code>n_init</code>）、容差停止条件以及与向量量化码本的联系。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/clustering.js?v=f10610ca91a3"></script>
+</body>
+</html>

@@ -51,6 +51,6 @@ test('三页新版本与原失败实验并存',()=>{
   for(const file of ['long-context.html','llm-evaluation.html','reliability.html']){
     const html=fs.readFileSync(path.join(root,file),'utf8');
     for(const id of ['ep-foundation','ev2-foundation','ev2Lab','ev2Split','ev2Case','ev2Threshold','ev2Scenario'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
-    assert.match(html,/没有自由生成或训练/);assert.match(html,/64次前向/);assert.match(html,/由宿主保证/);
+    assert.match(html,/没有自由生成或训练/);assert.match(html,/64\s*次前向/);assert.match(html,/由宿主保证/);
   }
 });

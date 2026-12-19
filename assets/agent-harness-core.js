@@ -49,7 +49,7 @@
     }
     step() {
       if (['succeeded', 'failed'].includes(this.status)) return;
-      if (this.phase === 'context') { this.log.push('构造上下文：固定任务 + 已收到观察；不读隐藏账本'); this.phase = 'proposal'; }
+      if (this.phase === 'context') { this.log.push('构造上下文：固定任务 + 已收到观察；不读取隐藏的业务记录'); this.phase = 'proposal'; }
       else if (this.phase === 'proposal') {
         this.raw = JSON.stringify({ tool: this.fault === 'forbidden' ? 'delete' : 'query', arguments: { max_price: 20 } });
         this.log.push('fixture 提议：' + this.raw); this.phase = 'validate';
@@ -98,7 +98,7 @@
         const retryKey = this.fault === 'new-key' ? this.key + ':retry' : this.saved.key;
         const args = this.fault === 'conflict' ? ['A', 'B', 'D'] : this.saved.args;
         if (this.ledger[retryKey] && JSON.stringify(this.ledger[retryKey]) !== JSON.stringify(args)) {
-          this.status = 'failed'; this.log.push('同键异参：409 conflict；原账本不改');
+          this.status = 'failed'; this.log.push('同键异参：409 conflict；原业务记录不变');
         } else {
           const replay = Object.hasOwn(this.ledger, retryKey);
           if (!replay) this.ledger[retryKey] = [...args];

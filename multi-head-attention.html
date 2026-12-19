@@ -1,17 +1,310 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="从两头投影到拼接与输出投影，手算自注意力、交叉注意力和张量形状。"><title>多头、自注意力与交叉注意力 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/multi-head-attention.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="D.06"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><header class="topbar"><a href="index.html">Learning Lab / 语言模型与 Transformer</a><span>D.06 · 核心</span></header><header class="lesson-hero"><p class="eyebrow">D.06 / MULTI-HEAD ATTENTION</p><h1>同一段输入，<br>可以有几种读取方式？</h1><p class="lede">一个头给出一种加权汇总。两个头先各自投影、各自分配权重，再把结果交给一个共同的输出投影。先弄清“从哪里读”，再弄清“怎样合起来”。</p><ul class="objectives"><li>分清输入表示、可训练投影参数和本次计算的 Q/K/V。</li><li>手算两个头的输出，解释拼接与相加的区别。</li><li>看懂 [batch, heads, query_length, key_length]，定位错误转置。</li></ul><p class="small">需要三件小知识：向量是坐标表；矩阵内侧维数必须相等；Softmax 在同一 Query 的所有 Key 上归一化。预计 30–40 分钟。</p><details><summary>起步自测：3 × 2 的 Q 和 5 × 2 的 K，QKᵀ 是什么形状？</summary><p>Kᵀ 是 2 × 5，所以结果是 3 × 5。3 个 Query 各自给 5 个 Key 打分。若此处不熟，记住 (3 × 2)(2 × 5) 中内侧的 2 消去，外侧的 3、5 保留，再继续即可。</p></details></header>
-<section class="article-section" id="origins"><h2>01 · 先问 Q/K/V 从哪里来</h2><div class="prose"><p>上一章从 Q、K、V 开始计算。但实际网络拿到的是每个 Token 的输入表示：第一层可能来自 Embedding 与位置信息，更深层来自前一层。<strong>投影</strong>就是让输入向量与一个参数矩阵相乘，换成这次运算需要的坐标。投影不一定压缩维数，也不一定保留长度或角度。</p><p>用 Xq 表示查询一侧的输入，用 Xkv 表示可读取的来源。对头 h：Qʰ = XqWQʰ，Kʰ = XkvWKʰ，Vʰ = XkvWVʰ。W 是训练中调整的参数；Q/K/V 是固定参数作用于本次输入得到的结果。改变句子会改变 Q/K/V，不代表模型在对话中重新训练。</p></div><div class="cards"><div class="card"><h3>Self-attention · 自注意力</h3><p>Xq 与 Xkv 是同一序列的表示。每个位置向同一序列读取信息；“self”不等于“只看自己”。是否能看后面由 Mask 决定。</p></div><div class="card"><h3>Cross-attention · 交叉注意力</h3><p>查询和来源来自不同序列。例如目标句的当前位置产生 Q，源句的编码结果产生 K/V。两边的长度可以不同。</p></div></div><div class="prose"><p>想象翻译时已有目标前缀“我 / 喜欢”，源句是三个 Token。这里可以有 2 个 Query、3 个 Key/Value。每个目标位置都读取源句，得到两行输出；它不会因为源句有三行就变成三行。K 和 V 必须按来源位置一一配对：第 j 个 Key 的权重，乘的是第 j 个 Value。</p><p>这类来源关系见 <a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Attention 原论文 §3.2.3</a>。本章的“自/交叉”选择来源，“多头”选择并行读取方式，两者是不同维度：自注意力和交叉注意力都可以有多个头。</p></div></section>
-<section class="article-section" id="two-heads"><h2>02 · 两个头，做两次完整的计算</h2><div class="prose"><p>如果所有信息都挤进一次加权和，不同来源的信息可能过早混合。多头让不同参数产生不同的匹配与内容坐标。<strong>头</strong>就是一套 Q/K/V 投影和对应的 Attention 运算；不是两次调用同一个已经训练好的大模型。</p><p>我们构造一个完全可手算的例子：X 的三行是 [1,1]、[1,0]、[0,1]。每行二维，两个头各使用一维 Q/K/V。参数如下，分号表示换行，故 [1;0] 是 2 × 1 的列矩阵：</p></div><div class="formula">头 1：WQ¹ = WK¹ = [1; 0]，WV¹ = [2; 0]<br>头 2：WQ² = WK² = [0; 1]，WV² = [0; 2]<br>Q¹ = K¹ = [1; 1; 0]，V¹ = [2; 2; 0]<br>Q² = K² = [1; 0; 1]，V² = [2; 0; 2]</div><div class="prose"><p>例如 [1,1] × [1;0] = 1 × 1 + 1 × 0 = 1。头 1 取输入的第一坐标来匹配，头 2 取第二坐标。这里是我们人为设置的选择器，真实模型的投影一般是稠密矩阵，一个头的每个坐标都可以混合整个输入向量。不能把“拆头”理解成永远把原始 Embedding 硬切成互不相干的片段。</p><p>第一行 Query 在两个头中都是标量 1。每头 dk = 1，缩放因子 √1 = 1；头 1 的三个分数为 [1,1,0]，头 2 为 [1,0,1]。记 e ≈ 2.718282：</p></div><div class="formula">A¹₁ = [e, e, 1] / (2e + 1) ≈ [0.422319, 0.422319, 0.155362]<br>A²₁ = [e, 1, e] / (2e + 1) ≈ [0.422319, 0.155362, 0.422319]<br>z¹₁ = 2 × 0.422319 + 2 × 0.422319 + 0 × 0.155362 ≈ 1.689275<br>z²₁ = 2 × 0.422319 + 0 × 0.155362 + 2 × 0.422319 ≈ 1.689275</div><div class="prose"><p>两个头偏重的位置不同，输出却恰好相同，这是当前输入与参数的对称性。第 2 行不再对称：头 1 仍得到 1.689275，头 2 的 Query 为 0，所有分数为 0，平均读取三个 V，结果为 4/3。不同头各自归一化，不让头 1 和头 2 的所有格子共同竞争一个分母。</p></div></section>
-<section class="article-section" id="join"><h2>03 · 先拼接，后投影：两步不能混写</h2><div class="prose"><p><strong>拼接（concatenate）</strong>把同一 Query 的不同头输出接在坐标轴上。它保留信息，不做加法。两个一维头拼起来是二维 [z¹,z²]；若直接相加，只剩一个数，就已经改了网络结构。</p><figure class="course-figure" id="cf-d06-head-concat"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="每头的Q和K生成三乘三权重A，A乘各自的V得到三乘二输出；两个头沿特征拼接为三乘四，再经Wᴼ。，可横向滚动"><img src="assets/course-figures/cf-d06-head-concat.svg" alt="每头的Q和K生成三乘三权重A，A乘各自的V得到三乘二输出；两个头沿特征拼接为三乘四，再经Wᴼ。" loading="lazy"></div><figcaption><strong>图：多头的合流是拼接，每个头还要读取自己的 V。</strong>图为 T=3、模型宽4、两头各2维的形状示意；两条路径的参数不同，注意力权重也分别归一化。Wᴼ位于拼接之后。<a class="course-figure-open" href="assets/course-figures/cf-d06-head-concat.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>接下来，输出投影 WO 把这些坐标混合到需要的输出宽度。我们取 WO = [[1,1],[1,−1]]，让第一个输出坐标成为两头之和，第二个成为两头之差。</p></div><div class="formula">C₁ = Concat(z¹₁,z²₁) = [1.689275, 1.689275]<br>O₁ = C₁WO ≈ [3.378550, 0]<br>C₂ = [1.689275, 1.333333]<br>O₂ ≈ [3.022609, 0.355942]</div><div class="prose"><p>Attention 的权重非负且和为 1，不代表最后输出也是概率。Value 本来就可以为负，WO 还能放大、旋转或抵消头输出。最终输出宽度由 WO 的列数决定；通常设为 d_model，以便后续残差相加，但公式也允许输出别的宽度。</p><p>参数固定时，各个头可并行计算。实现常把所有 WQʰ 沿列合成一个大 WQ，先算出 [B,T,H×dk]，再 reshape 成 [B,T,H,dk]，交换 T 和 H 轴得到 [B,H,T,dk]。<strong>reshape 重新分组，transpose 交换轴</strong>；没有交换轴就把 [B,T,H,dk] 当 [B,H,T,dk]，即使元素总数相同，也会把 Token 和头混在一起。</p></div><aside class="warning"><strong>失败例：</strong>把第二头所有投影复制成第一头，两头就会重复同一运算。这时“有两个头”并不保证多得到一种信息。头也不保证分别成为“语法专家”“语义专家”；这些是要测量的行为，不是多头公式自带的标签。</aside></section>
-<section class="article-section" id="axes"><h2>04 · 四个轴，各自回答一个问题</h2><div class="prose"><p>一个二维矩阵只描述一个样本、一个头。把许多独立样本一起计算叫 <strong>batch</strong>。下面固定采用 [B,H,T,d] 的顺序：B 是样本数，H 是头数，T 是序列位置数，d 是一个头的坐标数。批量运算在每个 (样本,头) 内单独做点积；不同句子不会互相读取。</p></div><div class="table-scroll"><table><thead><tr><th>对象</th><th>一般形状</th><th>B=2、H=2、Tq=3、Tk=5、dk=dv=4</th></tr></thead><tbody><tr><td>Q</td><td>[B,H,Tq,dk]</td><td>[2,2,3,4]</td></tr><tr><td>K</td><td>[B,H,Tk,dk]</td><td>[2,2,5,4]</td></tr><tr><td>Kᵀ：只交换最后两轴</td><td>[B,H,dk,Tk]</td><td>[2,2,4,5]</td></tr><tr><td>分数 / 权重 A</td><td>[B,H,Tq,Tk]</td><td>[2,2,3,5]</td></tr><tr><td>AV</td><td>[B,H,Tq,dv]</td><td>[2,2,3,4]</td></tr><tr><td>拼接：先移回 Query 轴，再合并头和坐标</td><td>[B,Tq,H×dv]</td><td>[2,3,8]</td></tr></tbody></table></div><div class="prose"><p>沿 A 的<strong>最后一轴 Tk</strong>做 Softmax：一个 Query 在可用 Key 中分配权重。若沿 Tq 做，会让不同 Query 抢同一个 Key；若交换了 batch 轴，甚至会跨句子混合。方形矩阵有时会掩盖错误：Tq=Tk 时错转置仍可能形状合法。因此用 Tq≠Tk 的交叉注意力做测试很有价值。</p><p>输入维数也可以不同：Xq 是 Tq×dq，Xkv 是 Tk×ds，则 WQ 是 dq×dk，WK 是 ds×dk，WV 是 ds×dv。只要求投影后的 Q/K 坐标数一致，不要求查询与来源原来的宽度相同。本工作台为简化手算，把二者都设为 2。</p></div></section>
-<section class="article-section" id="af-framework"><h2>代码桥接 · reshape不是交换轴</h2>
-<p>投影后合并张量为[B,T,H×d]。先reshape成[B,T,H,d]，再transpose成[B,H,T,d]；头内Attention沿Key轴工作。输出反向transpose再拼接H×d，最后乘Wᴼ。reshape重新分组元素，transpose交换轴对应，不能互相替代。</p>
-<figure style="max-width:100%;overflow-x:auto" tabindex="0"><svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="多头合并实现的轴变换"><text x="15" y="35" font-size="17" fill="#244264">[B,T,H×d] → [B,T,H,d] → transpose [B,H,T,d]</text><text x="15" y="78" font-size="16" fill="#244264">Q [2,2,3,2] × Kᵀ [2,2,2,5] → 权重 [2,2,3,5]</text><text x="15" y="120" font-size="16" fill="#244264">头输出 → [B,T,H,d] → 拼接 [B,T,H×d] → Wᴼ</text></svg><figcaption>B=2、H=2、Tq=3、Tk=5、d=2。Query与Key长度不同，来源也不同。</figcaption></figure>
-<p>独立哨兵数组填0…23：正确第0批、第1头、第0词为[2,3]；直接reshape成[2,2,3,2]却得到[6,7]。两者shape相同，光打印shape发现不了。固定非对称输入下，漏transpose的输出差.019732。</p>
-<p>CPU以同一组参数比较逐头循环、合并SDPA和官方nn.MultiheadAttention，误差均5.55×10⁻¹⁷。逻辑投影写XW，官方权重按[out,in]存，所以in_proj_weight依次写Wqᵀ/Wkᵀ/Wvᵀ，输出投影也写Woᵀ。这里无bias/dropout；重新随机初始化的模块不能用来检验“同一函数”。</p>
-<p>先完成<a href="environment-setup.html">0.03</a>，运行<code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code>，按<a href="labs/attention_foundations/README.md">D.06指南</a>检查<a href="labs/attention_foundations/evidence/report.json">形状与输出</a>。迁移为3头时先判断宽度能否整除，再列每头投影、拼接与Wᴼ的shape；不能只改reshape里的数字。</p>
-<p><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">PyTorch2.9 MHA</a>提供接口约定；原论文结构接<a href="transformer-paper.html">D.P1</a>。本次验算轴与数值，不据此给每个头命名某种语言语义。</p></section>
-<section class="article-section" id="workbench"><h2>实验 · 两条读取路径，合成一个输出</h2><div class="prose"><p>这是本地真实矩阵运算，参数为人工设置，无语言理解或训练过程。先逐步展开，再把第二头 WK 的第二坐标从 1 调成 −1：匹配次序会反转。切换 Q 的来源，让权重矩阵从 3×3 变为 2×3，再反向变成 3×2。</p></div><div class="lab mha-lab"><div class="lab-head"><h3>双头计算台</h3><span class="small">B=1 · H=2 · 每头 1 维</span></div><div class="controls"><label for="mhaMode">来源关系<select id="mhaMode"><option value="self">自注意力：Q/K/V 来自 X（3 行）</option><option value="cross">交叉：Q 来自 Y（2 行），K/V 来自 X（3 行）</option><option value="reverse">交叉反向：Q 来自 X（3 行），K/V 来自 Y（2 行）</option></select></label><label for="mhaScale">第二头 WK = [0; s]，s = <output id="mhaScaleValue">1</output><input id="mhaScale" type="range" min="-3" max="3" step="0.25" value="1"></label><label class="inline"><input id="mhaDuplicate" type="checkbox">失败例：第二头完全复制第一头</label></div><p id="mhaShape" class="readout"></p><div id="mhaInputs" class="head-columns"></div><div id="mhaParameters" class="cards mha-parameters"></div><div class="toolbar"><button id="mhaNext" class="btn primary" type="button">下一步</button><button id="mhaAll" class="btn" type="button">展开全部</button><button id="mhaSave" class="btn" type="button">保存输出作对照</button><button id="mhaReset" class="btn" type="button">重置</button></div><p id="mhaStep" class="readout" aria-live="polite"></p><div data-mha-step="1" hidden><h3>第 1 步 · 输入乘各头参数</h3><div id="mhaProjections" class="head-columns"></div></div><div data-mha-step="2" hidden><h3>第 2 步 · 每个头独立算分与归一化</h3><details><summary>复制头 1 后，仅看第一行能发现变化吗？</summary><p>默认第一行两头各为 1.689275，来源权重不同。看第二行，原头 2 的 Query 为 0，输出 4/3，复制后为 1.689275。投影第二坐标从约 0.356 变成 0。</p></details><label>展开权重与 V 的乘积 <select id="mhaRow"><option value="0">第 1 行</option><option value="1">第 2 行</option></select></label><div id="mhaProducts" class="note"></div>
-<div id="mhaWeights" class="head-columns"></div></div><div data-mha-step="3" hidden><h3>第 3 步 · 每头按坐标汇总 Value</h3><div id="mhaHeadOutputs" class="head-columns"></div></div><div data-mha-step="4" hidden><h3>第 4 步 · 拼接并投影</h3><div id="mhaFinal"></div><p id="mhaDetail" class="readout"></p><p id="mhaCompare" class="readout" aria-live="polite"></p></div></div><ol><li><strong>读取不同位置：</strong>默认展开第一行权重。头 1 偏重第 1、2 个来源，头 2 偏重第 1、3 个来源。先保存，再将 s 设为 −1，检查第二头和最终输出变化，第一头保持不变。</li><li><strong>检验长度：</strong>重置、展开，依次选择两个交叉模式。读出 Q 行数、K 行数和输出行数；不要仅记“Attention 总是方阵”。</li><li><strong>复制头：</strong>重置、展开、勾选复制。每一行最终输出第二坐标都成为 0，因为两个完全相同的数被 WO 相减。多一个头不自动增加有效信息。</li></ol></section>
-<section class="article-section" id="practice"><h2>练习 · 先独立算，再展开提示</h2><div class="quiz"><form class="numeric-exercise" id="mha-head-exercise" data-answer="1.6892751930060728" data-tolerance="0.001"><label for="mha-head-answer">1. 默认例子第一行、头 1 的输出是多少？</label><input id="mha-head-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>权重为 [e,e,1]/(2e+1)，V=[2,2,0]。加权和为 4e/(2e+1)≈1.689275；不是直接平均 4/3，因为分数不全相同。</p></details></form><form class="numeric-exercise" id="mha-shape-exercise" data-answer="5"><label for="mha-shape-answer">2. Q=[2,4,5,8]，K=[2,4,7,8]，V=[2,4,7,6]。完成 Attention 后，每个头有几个输出位置？</label><input id="mha-shape-answer" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>A=[2,4,5,7]，AV=[2,4,5,6]。Query 数是 5，因此有 5 个输出位置。拼接宽度是 4×6=24；4 个头不会变成 20 个 Token。</p></details></form><form class="choice-exercise" id="mha-transpose-exercise" data-answer="last" data-explanation="只交换 K 的最后两轴，使每个 batch、每个头中的 Q 与 K 做点积。"><p>3. K=[B,H,Tk,dk]，计算 QKᵀ 时应该怎样转置？</p><label><input type="radio" name="mha-transpose" value="last">变成 [B,H,dk,Tk]。</label><label><input type="radio" name="mha-transpose" value="all" data-feedback="反转全部轴会把 batch 和 heads 也卷进矩阵运算。这里只转置每个头中的 Key 矩阵。">变成 [dk,Tk,H,B]。</label><label><input type="radio" name="mha-transpose" value="heads" data-feedback="交换头与 Token 轴并不能让每个 Query 对全部 Key 做点积。">变成 [B,Tk,H,dk]。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p></form><form class="choice-exercise" id="mha-origin-exercise" data-answer="source" data-explanation="自/交叉看 Q 与 K/V 的序列来源；是否可看未来由 Mask 决定。"><p>4. 哪一条足以把这里的运算称为交叉注意力？</p><label><input type="radio" name="mha-origin" value="source">Q 来自目标表示，K/V 来自另一条源序列的表示。</label><label><input type="radio" name="mha-origin" value="future" data-feedback="看不见未来通常是因果 Mask 的效果，自注意力也可以这样限制。">每个位置只能看自己和前面。</label><label><input type="radio" name="mha-origin" value="many" data-feedback="多头是投影与并行运算的组织方式，自注意力也常用多头。">用了两个或更多头。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p></form></div></section>
-<section class="article-section" id="recap"><h2>回顾 · 先认来源，再沿形状走一遍</h2><div class="flow"><span>Xq / Xkv</span><span>各头投影 Q/K/V</span><span>各头 Attention</span><span>同位置拼接</span><span>WO 混合</span></div><div class="prose"><p>输出位置跟着 Query 走，读取来源跟着 Key/Value 走。每个头可以有不同参数，但不保证学出不同功能。多头拼接发生在坐标轴，batch 中不同样本彼此独立，Softmax 沿 Key 轴计算。</p><p>当前实验允许读取所有来源，仍未处理自回归预测时的未来泄漏。下一章 <a href="attention-masks.html">D.07 Mask</a> 把每个 Query 的可见范围写成一张可点击的表，并用“改变未来、过去不变”来验证实现。</p></div></section><section class="article-section" id="sources"><h2>参考与范围</h2><ul class="source-list"><li><a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS2">Vaswani 等，Attention Is All You Need，§3.2.2–3.2.3</a>：多头的投影、拼接公式与不同序列来源。</li><li><a href="https://jalammar.github.io/illustrated-transformer/">Jay Alammar，The Illustrated Transformer</a>：多头与 Encoder–Decoder Attention 的图解。</li></ul><p class="small">2026-10-23 核对原始材料。本章例子与数值实验为原创；未使用预训练权重，不包含位置编码、Mask、残差、偏置或 Dropout。实验仅存于页面内存。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/multi-head-attention.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从双头投影到特征拼接与输出投影，手算自注意力、交叉注意力以及四维张量形状变化。">
+  <title>多头、自注意力与交叉注意力 · Learning Lab</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/multi-head-attention.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="D.06">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <header class="topbar">
+      <a href="index.html">Learning Lab / 语言模型与 Transformer</a>
+      <span>D.06 · 核心</span>
+    </header>
+    <header class="lesson-hero">
+      <p class="eyebrow">D.06 / MULTI-HEAD ATTENTION</p>
+      <h1>同一段输入，<br>可以有几种读取方式？</h1>
+      <p class="lede">单个注意力头只做一次加权汇总，容易把不同类型的关联混在同一个权重分布里。多头注意力（Multi-Head Attention，MHA）让多个头先各自投影、独立分配权重，再把结果拼接起来交给统一的输出投影。这一章先分清“信息从哪里来”，再走通“多个头怎样合到一起”。</p>
+      <ul class="objectives">
+        <li>分清输入表示、可训练投影矩阵和本次前向算出的 Q / K / V。</li>
+        <li>手算两个头的完整输出，明确特征拼接（concatenate）与直接相加的区别。</li>
+        <li>读懂四维张量形状 <code>[B, H, Tq, Tk]</code>，定位错误的转置与重排（reshape）。</li>
+      </ul>
+      <p class="small">前置知识：向量的坐标表示、矩阵乘法内侧维度匹配，以及 Softmax 沿同一查询（Query）的所有键（Key）做归一化。预计阅读与练习时间约 30–40 分钟。</p>
+      <details>
+        <summary>起步自测：3 × 2 的 Q 和 5 × 2 的 K，QKᵀ 是什么形状？</summary>
+        <p>Kᵀ 的形状是 2 × 5，因此 QKᵀ 的形状是 3 × 5——含义是 3 个 Query 各自给 5 个 Key 打分。只要记住 (3 × 2)(2 × 5) 中相邻的内侧维度 2 消去、保留外侧的 3 和 5，后面看多维张量就会顺手很多。</p>
+      </details>
+    </header>
+
+    <section class="article-section" id="origins">
+      <h2>01 · 先问 Q、K、V 从哪里来</h2>
+      <div class="prose">
+        <p>上一章直接从 Q（Query，查询）、K（Key，键）和 V（Value，值）出发计算注意力权重。但在真实神经网络中，进入这一层的并不是现成的 Q、K、V，而是每个词元（Token）的输入向量表示：第一层来自词嵌入（Embedding）与位置信息，更深层则来自上一层的隐藏输出。所谓<strong>线性投影</strong>，就是把输入向量乘上一个参数矩阵，变换到当前运算所需的特征空间。线性投影不一定降低维度，也不一定保持向量的长度或夹角。</p>
+        <p>我们用 X<sub>q</sub> 表示发起查询那一侧的输入序列，用 X<sub>kv</sub> 表示被读取来源那一侧的输入序列。对于第 h 个注意力头，三组投影写作 Q<sup>h</sup> = X<sub>q</sub>W<sub>Q</sub><sup>h</sup>、K<sup>h</sup> = X<sub>kv</sub>W<sub>K</sub><sup>h</sup>、V<sup>h</sup> = X<sub>kv</sub>W<sub>V</sub><sup>h</sup>。这里 W<sub>Q</sub><sup>h</sup>、W<sub>K</sub><sup>h</sup>、W<sub>V</sub><sup>h</sup> 是训练阶段学到的模型参数；而 Q、K、V 是固定参数作用于当前输入后临时算出的中间结果。换一句话输入，Q、K、V 随之改变，但这只是前向计算，并不是模型在对话时重新训练了参数。</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>自注意力（Self-Attention）</h3>
+          <p>X<sub>q</sub> 和 X<sub>kv</sub> 来自同一条序列。序列中的每个位置都可以从同一序列中读取信息；注意“self”指的是“序列内部互相参考”，并不代表“每个词只能看自己”。能否读取后面的词，由下一章的掩码（Mask）决定。</p>
+        </div>
+        <div class="card">
+          <h3>交叉注意力（Cross-Attention）</h3>
+          <p>查询与被读取的来源来自两条不同的序列。典型场景是机器翻译：目标译文的当前前缀产生 Q，源文经过编码后的表示产生 K 和 V。两条序列的长度可以完全不同。</p>
+        </div>
+      </div>
+      <div class="prose">
+        <p>以英译中为例：假设目标端已经生成了两个词“我 / 喜欢”，而源句包含 3 个 Token。此时就有 2 个 Query、3 组 Key 和 Value。每个目标位置都会去读取源句的 3 个位置，最终输出 2 行向量——输出行数始终跟随 Query 的数量，不会因为源句有 3 个词就变成 3 行。同时，K 和 V 必须按来源位置一一对应：第 j 个 Key 算出的权重，只能去乘第 j 个 Value。</p>
+        <p>在 <a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Transformer 原论文 §3.2.3</a> 中，这两类连接被分别用于编码器、解码器自注意力以及编码器–解码器交互。“自注意力 / 交叉注意力”决定的是<strong>信息来源</strong>，“单头 / 多头”决定的是<strong>并行读取的视角数</strong>，二者相互独立：自注意力和交叉注意力都可以使用多头结构。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="two-heads">
+      <h2>02 · 两个头，各自做一次完整的注意力计算</h2>
+      <div class="prose">
+        <p>如果所有信息都挤进单次加权和里，一个词想要同时关注语法主语和上下文修饰语时，权重就不得不互相妥协。多头注意力通过多组独立投影，让不同头在各自的子空间里计算匹配度并汇总不同的内容。需要避免一个常见误解：<strong>一个“头”只是同一层内的一套 Q / K / V 投影与注意力运算</strong>，并不是把整个大模型调用多次。实际模型通常把总宽度 d<sub>model</sub> 均分给 H 个头（每头宽度 d<sub>k</sub> = d<sub>model</sub> / H），因此总参数量与单头全宽投影大致相当，计算量并不会暴增 H 倍。</p>
+        <p>下面构造一个可以完全手算的 2 头小例子。设输入矩阵 X 有 3 行、每行 2 维，分别是 [1, 1]、[1, 0]、[0, 1]，两个头各自把 2 维输入投影到 1 维的 Q、K、V。下面用分号表示换行，因此 [1; 0] 是 2 × 1 的列向量：</p>
+      </div>
+      <div class="formula">
+        头 1：W<sub>Q</sub><sup>1</sup> = W<sub>K</sub><sup>1</sup> = [1; 0]，W<sub>V</sub><sup>1</sup> = [2; 0]<br>
+        头 2：W<sub>Q</sub><sup>2</sup> = W<sub>K</sub><sup>2</sup> = [0; 1]，W<sub>V</sub><sup>2</sup> = [0; 2]<br>
+        Q<sup>1</sup> = K<sup>1</sup> = [1; 1; 0]，V<sup>1</sup> = [2; 2; 0]<br>
+        Q<sup>2</sup> = K<sup>2</sup> = [1; 0; 1]，V<sup>2</sup> = [2; 0; 2]
+      </div>
+      <div class="prose">
+        <p>以第 1 行为例：[1, 1] × [1; 0] = 1 × 1 + 1 × 0 = 1。在这个教学例子里，我们刻意让头 1 读取第 1 个坐标、头 2 读取第 2 个坐标，便于心算。但在真实模型中，投影矩阵通常是稠密矩阵，每个头的任意维度都可以线性混合整个输入向量——千万不要把“多头”误以为永远是把原始 Embedding 按切片硬拆成互不重叠的几段。</p>
+        <p>现在算第 1 行 Query 在两个头中的权重与输出。由于第 1 行的 Q<sup>1</sup> 和 Q<sup>2</sup> 都是标量 1，且每头维度 d<sub>k</sub> = 1（缩放因子 √1 = 1），头 1 的三个打分是 [1, 1, 0]，头 2 的三个打分是 [1, 0, 1]。取自然常数 e ≈ 2.718282，分别沿 Key 轴做 Softmax：</p>
+      </div>
+      <div class="formula">
+        A<sup>1</sup><sub>1</sub> = [e, e, 1] / (2e + 1) ≈ [0.422319, 0.422319, 0.155362]<br>
+        A<sup>2</sup><sub>1</sub> = [e, 1, e] / (2e + 1) ≈ [0.422319, 0.155362, 0.422319]<br>
+        z<sup>1</sup><sub>1</sub> = 2 × 0.422319 + 2 × 0.422319 + 0 × 0.155362 ≈ 1.689275<br>
+        z<sup>2</sup><sub>1</sub> = 2 × 0.422319 + 0 × 0.155362 + 2 × 0.422319 ≈ 1.689275
+      </div>
+      <div class="prose">
+        <p>有意思的是，第 1 行里两个头关注的位置不同（头 1 偏重位置 1、2，头 2 偏重位置 1、3），最终汇总出的数值却恰好相等，这是当前输入对称性带来的巧合。到了第 2 行，对称性就打破了：头 1 的结果仍是 1.689275，而头 2 的 Query 是 0，导致三个打分全为 0、权重均匀为 [1/3, 1/3, 1/3]，对 V<sup>2</sup> = [2, 0, 2] 取平均得到 4/3 ≈ 1.333333。请注意，每个头都在自己内部完成 Softmax 归一化，头 1 和头 2 的权重不会共用同一个分母。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="join">
+      <h2>03 · 先拼接，后投影：这两步不能混为一谈</h2>
+      <div class="prose">
+        <p>算出每个头的输出后，怎样把它们合回一个向量？第一步是<strong>特征拼接（concatenate）</strong>：对同一个 Query 位置，把各个头的输出按特征维依次排成更长的向量。拼接完整保留了每个头的结果，并不做相加。比如上面两个 1 维头拼起来是 2 维向量 [z<sup>1</sup>, z<sup>2</sup>]；如果直接把两个头相加，就只剩下 1 个数，不仅丢掉了区分不同头的自由度，也改变了网络结构。</p>
+        <figure class="course-figure" id="cf-d06-head-concat">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="每头的 Q 和 K 生成三乘三权重 A，A 乘各自的 V 得到三乘二输出；两个头沿特征拼接为三乘四，再经输出投影 Wᴼ。可横向滚动">
+            <img src="assets/course-figures/cf-d06-head-concat.svg" alt="每头的 Q 和 K 生成三乘三权重 A，A 乘各自的 V 得到三乘二输出；两个头沿特征拼接为三乘四，再经输出投影 Wᴼ。" loading="lazy">
+          </div>
+          <figcaption><strong>图：多头的合流方式是先特征拼接，再统一投影。</strong>以 T = 3、模型宽度 4、两个头各宽 2 为例：两条路径使用不同的投影参数，权重 A 也各自独立归一化，拼接后再经 W<sup>O</sup> 混合坐标。<a class="course-figure-open" href="assets/course-figures/cf-d06-head-concat.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+        <p>第二步才是<strong>输出投影 W<sup>O</sup></strong>，它负责把拼接后的各个头坐标线性混合，并映射到所需的输出宽度。在我们的小例子里，取 W<sup>O</sup> = [[1, 1], [1, −1]]，于是输出的第 1 维是两头之和，第 2 维是两头之差：</p>
+      </div>
+      <div class="formula">
+        C<sub>1</sub> = Concat(z<sup>1</sup><sub>1</sub>, z<sup>2</sup><sub>1</sub>) = [1.689275, 1.689275]<br>
+        O<sub>1</sub> = C<sub>1</sub>W<sup>O</sup> ≈ [3.378550, 0]<br>
+        C<sub>2</sub> = [1.689275, 1.333333]<br>
+        O<sub>2</sub> ≈ [3.022609, 0.355942]
+      </div>
+      <div class="prose">
+        <p>虽然注意力权重非负且每行之和为 1，但最终输出 O 并不是概率分布：一方面 Value 本身就可以取负值，另一方面 W<sup>O</sup> 还会对拼接向量做缩放、旋转或正负抵消。输出宽度由 W<sup>O</sup> 的列数决定，通常设回模型宽度 d<sub>model</sub>，方便后续与残差主路相加，但在数学上也可以投影成任意维度。</p>
+        <p>在工程实现中，各个头可以完全并行计算。常见做法是把所有头的 W<sub>Q</sub><sup>h</sup> 按列合并成一个大矩阵 W<sub>Q</sub>，一次矩阵乘法算出形状 <code>[B, T, H × d<sub>k</sub>]</code> 的张量，然后先 <code>reshape</code> 成 <code>[B, T, H, d<sub>k</sub>]</code>，再通过 <code>transpose</code> 交换位置轴 T 与头数轴 H，得到 <code>[B, H, T, d<sub>k</sub>]</code>。牢记：<strong><code>reshape</code> 只是按顺序重新分组，<code>transpose</code> 才是真正交换两个轴的对应关系</strong>。如果省去 <code>transpose</code>，直接把 <code>[B, T, H × d<sub>k</sub>]</code> 重塑成 <code>[B, H, T, d<sub>k</sub>]</code>，尽管元素总数和张量形状看起来完全正确，实际上却把不同词元和不同头的数据搅乱了。</p>
+      </div>
+      <aside class="warning"><strong>常见误区：</strong>如果把头 2 的全部参数设为与头 1 完全相同，两个头就会重复同样的计算。由此可见，“增加头数”并不自动保证信息更丰富；此外，多头公式本身也不会预先规定哪个头负责“语法”、哪个头负责“语义”——不同头实际学到什么分工，必须通过实验观测，而不能靠想象贴标签。</aside>
+    </section>
+
+    <section class="article-section" id="axes">
+      <h2>04 · 四维张量的四个轴，各自回答一个问题</h2>
+      <div class="prose">
+        <p>前面手算时只有一条句子、一个头，用二维矩阵就够了。但在实际训练和推理中，我们会把多条独立样本拼成一个<strong>批次（Batch）</strong>同时运算。下文统一采用 <code>[B, H, T, d]</code> 的轴顺序：B 是样本数，H 是头数，T 是序列长度，d 是单个头的特征宽度。批量矩阵乘法会在每一个 (样本, 头) 切片内独立执行，不同句子之间不会互相串扰。</p>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>张量对象</th>
+              <th>通用形状</th>
+              <th>举例（B = 2, H = 2, T<sub>q</sub> = 3, T<sub>k</sub> = 5, d<sub>k</sub> = d<sub>v</sub> = 4）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Q</td><td>[B, H, T<sub>q</sub>, d<sub>k</sub>]</td><td>[2, 2, 3, 4]</td></tr>
+            <tr><td>K</td><td>[B, H, T<sub>k</sub>, d<sub>k</sub>]</td><td>[2, 2, 5, 4]</td></tr>
+            <tr><td>Kᵀ（仅交换最后两轴）</td><td>[B, H, d<sub>k</sub>, T<sub>k</sub>]</td><td>[2, 2, 4, 5]</td></tr>
+            <tr><td>打分 / 权重矩阵 A</td><td>[B, H, T<sub>q</sub>, T<sub>k</sub>]</td><td>[2, 2, 3, 5]</td></tr>
+            <tr><td>各头输出 AV</td><td>[B, H, T<sub>q</sub>, d<sub>v</sub>]</td><td>[2, 2, 3, 4]</td></tr>
+            <tr><td>拼接输出（先换回 T<sub>q</sub> 轴，再合并 H 与 d<sub>v</sub>）</td><td>[B, T<sub>q</sub>, H × d<sub>v</sub>]</td><td>[2, 3, 8]</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>做 Softmax 时，必须沿着权重矩阵 A 的<strong>最后一轴 T<sub>k</sub></strong> 归一化，表示每个 Query 在所有可读 Key 上分配总和为 1 的权重。如果误沿 T<sub>q</sub> 轴归一化，就会变成多个 Query 争抢同一个 Key；如果把 Batch 轴卷进转置，甚至会让不同样本彼此混合。尤其要注意：当 T<sub>q</sub> = T<sub>k</sub> 时，注意力矩阵是方阵，某些转置错误不会触发报错。因此调试多头注意力代码时，用 T<sub>q</sub> ≠ T<sub>k</sub> 的交叉注意力用例来测试非常有效。</p>
+        <p>另外，查询序列与来源序列的原始宽度也可以不同：若 X<sub>q</sub> 形状为 T<sub>q</sub> × d<sub>q</sub>、X<sub>kv</sub> 形状为 T<sub>k</sub> × d<sub>s</sub>，只需让 W<sub>Q</sub> 为 d<sub>q</sub> × d<sub>k</sub>、W<sub>K</sub> 为 d<sub>s</sub> × d<sub>k</sub>、W<sub>V</sub> 为 d<sub>s</sub> × d<sub>v</sub> 即可。只要投影后的 Q 和 K 具有相同的特征维度 d<sub>k</sub>，就能做点积；为了便于手算，本页交互计算台把两个输入宽度都设成了 2。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="af-framework">
+      <h2>05 · 动手在本地运行代码：为什么 reshape 不能代替 transpose？</h2>
+      <div class="prose">
+        <p>把上面推导的轴变换落到 PyTorch 代码里，最容易悄悄出错的地方正是拆头时的维度重排。合并投影得到的张量形状为 <code>[B, T, H × d]</code>，正确流程是先 <code>reshape</code> 成 <code>[B, T, H, d]</code>，再 <code>transpose</code> 交换第 1、2 轴得到 <code>[B, H, T, d]</code>，随后在每个头内部沿 Key 轴做缩放点积注意力；算完后再反向 <code>transpose</code> 回 <code>[B, T, H, d]</code>，合并最后两轴成 <code>[B, T, H × d]</code>，最后乘以输出矩阵 W<sup>O</sup>。</p>
+      </div>
+      <figure style="max-width:100%;overflow-x:auto" tabindex="0">
+        <svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="多头注意力合并实现中的张量轴变换步骤">
+          <text x="15" y="35" font-size="17" fill="#244264">[B, T, H × d] → reshape [B, T, H, d] → transpose [B, H, T, d]</text>
+          <text x="15" y="78" font-size="16" fill="#244264">Q [2, 2, 3, 2] × Kᵀ [2, 2, 2, 5] → 权重 A [2, 2, 3, 5]</text>
+          <text x="15" y="120" font-size="16" fill="#244264">头输出 [2, 2, 3, 2] → transpose [2, 3, 2, 2] → 拼接 [2, 3, 4] → × Wᴼ</text>
+        </svg>
+        <figcaption>示例维度：B = 2、H = 2、T<sub>q</sub> = 3、T<sub>k</sub> = 5、d = 2。特意让 Query 与 Key 长度不等，便于暴露错误转置。</figcaption>
+      </figure>
+      <div class="prose">
+        <p>我们可以用一个简单的编号数组直观看到“漏掉 transpose”的后果：把 <code>0, 1, …, 23</code> 依次填入形状为 <code>[2, 3, 4]</code> 的张量（对应 B = 2、T = 3、H × d = 4）。先 <code>reshape</code> 再 <code>transpose</code> 后，第 0 条样本、第 1 个头、第 0 个词元取出的元素是 <code>[2, 3]</code>；但如果直接 <code>reshape</code> 成 <code>[2, 2, 3, 2]</code>，同一索引位置取出的却是 <code>[6, 7]</code>——两者形状完全一致，只打印 shape 根本发现不了问题。在本地测试脚本的固定非对称输入下，漏掉 <code>transpose</code> 会让最终输出产生 <code>0.019732</code> 的最大绝对误差。</p>
+        <p>在配套的本地脚本中，我们用完全相同的一组权重对比了三种实现：逐头 <code>for</code> 循环、合并张量的缩放点积注意力（SDPA，Scaled Dot-Product Attention）以及 PyTorch 官方的 <code>nn.MultiheadAttention</code>。三者在无偏置（bias）和无 Dropout（随机失活）的配置下，最大输出误差仅为 <code>5.55 × 10⁻¹⁷</code>（浮点舍入级别）。</p>
+        <p>需要留意一个常见的工程细节：数学公式习惯把线性投影写成 XW，而 PyTorch 的线性层权重按 <code>[out_features, in_features]</code> 存储。因此写入官方模块时，<code>in_proj_weight</code> 要依次纵向拼接 W<sub>Q</sub>ᵀ、W<sub>K</sub>ᵀ、W<sub>V</sub>ᵀ，输出层权重也要填入 W<sub>O</sub>ᵀ；同时必须复用同一组权重才能检验等价性，随机重新初始化的模块无法直接对比数值。</p>
+        <p>如果你已完成 <a href="environment-setup.html">0.03 环境准备</a>，可以在项目根目录运行下面的命令亲自复现，并对照 <a href="labs/attention_foundations/README.md">D.06 实验说明</a> 和 <a href="labs/attention_foundations/evidence/report.json">参考输出记录</a> 核对每一项形状与数值：</p>
+        <p><code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code></p>
+        <p>延伸思考：如果要把 2 头改成 3 头，应该先检查模型总宽度能否被 3 整除，再重新写出每头投影矩阵、拼接后张量与 W<sup>O</sup> 的形状，而不是仅仅修改 <code>reshape</code> 里的数字。PyTorch 官方接口说明可查阅 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">PyTorch 2.9 nn.MultiheadAttention 文档</a>；完整原始论文架构将在 <a href="transformer-paper.html">D.P1 精读原始 Transformer</a> 进一步展开。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>实验 · 两条读取路径，合成一个输出</h2>
+      <div class="prose">
+        <p>下面的计算台使用固定的教学参数实时执行矩阵运算，方便你逐步核对每一张中间矩阵。建议先按步骤展开默认算例，再把头 2 中 W<sub>K</sub> 的第 2 个坐标从 1 拖到 −1，观察匹配优先级如何反转；也可以切换 Q 与 K / V 的来源，看看权重矩阵怎样从 3 × 3 变成 2 × 3，再变成 3 × 2。</p>
+      </div>
+      <div class="lab mha-lab">
+        <div class="lab-head">
+          <h3>双头计算台</h3>
+          <span class="small">B = 1 · H = 2 · 每头 1 维</span>
+        </div>
+        <div class="controls">
+          <label for="mhaMode">来源关系
+            <select id="mhaMode">
+              <option value="self">自注意力：Q / K / V 均来自 X（3 行）</option>
+              <option value="cross">交叉注意力：Q 来自 Y（2 行），K / V 来自 X（3 行）</option>
+              <option value="reverse">交叉注意力反向：Q 来自 X（3 行），K / V 来自 Y（2 行）</option>
+            </select>
+          </label>
+          <label for="mhaScale">头 2 参数 W<sub>K</sub> = [0; s]，s = <output id="mhaScaleValue">1</output>
+            <input id="mhaScale" type="range" min="-3" max="3" step="0.25" value="1">
+          </label>
+          <label class="inline"><input id="mhaDuplicate" type="checkbox">反例演示：让头 2 完全复制头 1 的参数</label>
+        </div>
+        <p id="mhaShape" class="readout"></p>
+        <div id="mhaInputs" class="head-columns"></div>
+        <div id="mhaParameters" class="cards mha-parameters"></div>
+        <div class="toolbar">
+          <button id="mhaNext" class="btn primary" type="button">下一步</button>
+          <button id="mhaAll" class="btn" type="button">展开全部</button>
+          <button id="mhaSave" class="btn" type="button">保存当前输出作对照</button>
+          <button id="mhaReset" class="btn" type="button">重置</button>
+        </div>
+        <p id="mhaStep" class="readout" aria-live="polite"></p>
+        <div data-mha-step="1" hidden>
+          <h3>第 1 步 · 输入乘以各头投影矩阵</h3>
+          <div id="mhaProjections" class="head-columns"></div>
+        </div>
+        <div data-mha-step="2" hidden>
+          <h3>第 2 步 · 每个头独立打分并做 Softmax</h3>
+          <details>
+            <summary>把头 2 复制成头 1 后，只看第 1 行能发现异常吗？</summary>
+            <p>默认算例中第 1 行两头的汇总输出恰好都是 1.689275，仅看第 1 行的最终数值不易察觉。但切到第 2 行就会立刻看出区别：原本头 2 的 Query 为 0，输出是 4/3 ≈ 1.333333；复制头 1 后变成 1.689275，经 W<sup>O</sup> 投影后的第 2 维差值从约 0.356 直接归零。</p>
+          </details>
+          <label>查看某一行的加权求和过程
+            <select id="mhaRow">
+              <option value="0">第 1 行</option>
+              <option value="1">第 2 行</option>
+            </select>
+          </label>
+          <div id="mhaProducts" class="note"></div>
+          <div id="mhaWeights" class="head-columns"></div>
+        </div>
+        <div data-mha-step="3" hidden>
+          <h3>第 3 步 · 各头按权重汇总自己的 Value</h3>
+          <div id="mhaHeadOutputs" class="head-columns"></div>
+        </div>
+        <div data-mha-step="4" hidden>
+          <h3>第 4 步 · 特征拼接并经过 W<sup>O</sup> 投影</h3>
+          <div id="mhaFinal"></div>
+          <p id="mhaDetail" class="readout"></p>
+          <p id="mhaCompare" class="readout" aria-live="polite"></p>
+        </div>
+      </div>
+      <ol>
+        <li><strong>观察两个头的不同偏好：</strong>在默认设置下展开全部，查看第 1 行权重。头 1 偏重第 1、2 个来源，头 2 偏重第 1、3 个来源。点击“保存当前输出作对照”，再把 s 调到 −1，观察头 2 和最终输出的变化，同时确认头 1 完全不受影响。</li>
+        <li><strong>检验非方阵形状：</strong>点击重置后展开全部，依次切换两种交叉注意力模式，留意 Q 行数、K 行数和最终输出行数的对应关系，破除“注意力矩阵一定是方阵”的错觉。</li>
+        <li><strong>验证重复头的退化：</strong>重置并展开全部，勾选“让头 2 完全复制头 1”。此时每一行最终输出的第 2 维都会变成 0（因为两头相等，被 W<sup>O</sup> 相减抵消），直观说明头数多并不自动带来额外信息。</li>
+      </ol>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 先独立计算，再展开提示</h2>
+      <div class="quiz">
+        <form class="numeric-exercise" id="mha-head-exercise" data-answer="1.6892751930060728" data-tolerance="0.001">
+          <label for="mha-head-answer">1. 在默认算例中，第 1 行、头 1 的注意力输出是多少？（保留小数即可）</label>
+          <input id="mha-head-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>头 1 第 1 行的打分为 [1, 1, 0]，Softmax 权重为 [e, e, 1] / (2e + 1)，对应的 V = [2, 2, 0]。加权和等于 4e / (2e + 1) ≈ 1.689275。注意不能直接取简单平均 4/3，因为三个打分并不相等。</p>
+          </details>
+        </form>
+
+        <form class="numeric-exercise" id="mha-shape-exercise" data-answer="5">
+          <label for="mha-shape-answer">2. 已知 Q 形状为 [2, 4, 5, 8]，K 为 [2, 4, 7, 8]，V 为 [2, 4, 7, 6]。完成注意力计算后，每个头有多少个输出位置？</label>
+          <input id="mha-shape-answer" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>权重矩阵 A 的形状是 [2, 4, 5, 7]，AV 的形状是 [2, 4, 5, 6]。Query 长度 T<sub>q</sub> = 5，因此每个头输出 5 个位置。后续拼接发生在特征维上，得到 [2, 5, 24]（4 × 6 = 24），并不会把 4 个头变成 20 个 Token。</p>
+          </details>
+        </form>
+
+        <form class="choice-exercise" id="mha-transpose-exercise" data-answer="last" data-explanation="只需要交换 K 的最后两个轴，让每个样本、每个头内的 Q 和 K 各自做矩阵乘法。">
+          <p>3. 已知 K 的形状为 [B, H, T<sub>k</sub>, d<sub>k</sub>]，计算 QKᵀ 时应当怎样转置 K？</p>
+          <label><input type="radio" name="mha-transpose" value="last">只交换最后两轴，变成 [B, H, d<sub>k</sub>, T<sub>k</sub>]。</label>
+          <label><input type="radio" name="mha-transpose" value="all" data-feedback="把全部四个轴整体反转会把样本轴 B 和头数轴 H 也卷进矩阵乘法，违背了按样本、按头独立计算的原则。">反转全部四个轴，变成 [d<sub>k</sub>, T<sub>k</sub>, H, B]。</label>
+          <label><input type="radio" name="mha-transpose" value="heads" data-feedback="交换头数轴和序列轴并不能让内侧的特征维度 dₖ 匹配，无法对全部 Key 做点积。">交换头数轴和序列轴，变成 [B, T<sub>k</sub>, H, d<sub>k</sub>]。</label>
+          <button class="btn primary" type="submit">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise" id="mha-origin-exercise" data-answer="source" data-explanation="自注意力与交叉注意力的本质区别在于 Q 和 K / V 是否来自同一条序列；能否看到未来由 Mask 控制。">
+          <p>4. 满足下面哪一条，就说明这里是交叉注意力（Cross-Attention）？</p>
+          <label><input type="radio" name="mha-origin" value="source">Q 来自目标序列的表示，K 和 V 来自另一条源序列的表示。</label>
+          <label><input type="radio" name="mha-origin" value="future" data-feedback="只能看自己和前面是因果 Mask 的约束，自注意力同样会使用这种约束。">每个位置只能读取自己和它之前的位置。</label>
+          <label><input type="radio" name="mha-origin" value="many" data-feedback="多头是并行投影的组织方式，自注意力和交叉注意力都可以包含多个头。">同时使用了两个或更多注意力头。</label>
+          <button class="btn primary" type="submit">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 先认清来源，再沿形状走一遍</h2>
+      <div class="flow">
+        <span>X<sub>q</sub> / X<sub>kv</sub></span>
+        <span>各头投影 Q / K / V</span>
+        <span>各头独立 Attention</span>
+        <span>按特征维拼接</span>
+        <span>W<sup>O</sup> 投影混合</span>
+      </div>
+      <div class="prose">
+        <p>回顾整章，抓住四条主线即可：输出位置数永远跟 Query 走，可读来源跟 Key / Value 走；多头拼接发生在特征维而不是序列维；批次中的不同样本互不干扰；Softmax 始终沿 Key 轴归一化。虽然多头允许模型学习多种关注模式，但头数本身并不自动保证分工不同。</p>
+        <p>到目前为止，每个位置仍然可以读取整条序列里的所有来源，尚未阻止自回归预测时“偷看未来”。下一章 <a href="attention-masks.html">D.07 Mask：哪些位置可以看到信息</a> 会把每个 Query 的可见范围画成一张可编辑的网格，并通过“改动未来词元、验证过去输出不变”来检验因果性。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考资料与范围说明</h2>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS2">Vaswani 等，Attention Is All You Need，§3.2.2–3.2.3</a>：多头注意力的投影、拼接公式，以及自注意力与交叉注意力的应用位置。</li>
+        <li><a href="https://jalammar.github.io/illustrated-transformer/">Jay Alammar，The Illustrated Transformer</a>：多头拼接与编码器–解码器注意力的直观图解。</li>
+      </ul>
+      <p class="small">说明：本章算例与交互实验均为教学构造，聚焦多头投影、特征拼接与张量形状，暂不包含位置编码、Mask、残差连接、偏置（bias）或 Dropout。</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/multi-head-attention.js"></script>
+</body>
+</html>

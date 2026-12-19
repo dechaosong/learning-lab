@@ -50,7 +50,7 @@
   const words = ['苹果', '果园', '采摘', '芯片', '发布', '梨', '电脑'];
   const table = [[0.8, 0.8], [1.6, 0.2], [1.4, 0], [0.1, 1.5], [0.2, 1.3], [2.5, 0.3], [0.2, 2]];
   let phase = 0;
-  $('embeddingTable').innerHTML = '<table class="matrix-table"><caption>人工构造的 E ∈ R⁷ˣ²（0 起始 ID）</caption><thead><tr><th>ID</th><th>Token</th><th>坐标 1</th><th>坐标 2</th></tr></thead><tbody>' + table.map((v, i) => '<tr data-id="' + i + '"><th>' + i + '</th><td>' + words[i] + '</td><td>' + v[0] + '</td><td>' + v[1] + '</td></tr>').join('') + '</tbody></table>';
+  $('embeddingTable').innerHTML = '<table class="matrix-table"><caption>示例参数表 E ∈ R⁷ˣ²（ID 从 0 开始）</caption><thead><tr><th>ID</th><th>Token</th><th>坐标 1</th><th>坐标 2</th></tr></thead><tbody>' + table.map((v, i) => '<tr data-id="' + i + '"><th>' + i + '</th><td>' + words[i] + '</td><td>' + v[0] + '</td><td>' + v[1] + '</td></tr>').join('') + '</tbody></table>';
   $('lookupId').innerHTML = words.map((w, i) => '<option value="' + i + '">' + i + ' · ' + w + '</option>').join('');
   function updateLookup() {
     const id = Number($('lookupId').value), hot = words.map((_, i) => i === id ? 1 : 0);
@@ -60,7 +60,7 @@
   function updateBag() {
     const vocabulary = ['我', '你', '喜欢', '猫', '狗'];
     const tokens = $('bagText').value.trim().split(/\s+/).filter(Boolean), result = bag(tokens, vocabulary);
-    $('bagResult').textContent = '词表 [' + vocabulary.join(', ') + '] → 词袋 ' + vf(result.counts) + (result.unknown.length ? '。词表外：' + result.unknown.join('、') + '（本实验不自动扩表）' : '。');
+    $('bagResult').textContent = '词表 [' + vocabulary.join(', ') + '] → 词袋 ' + vf(result.counts) + (result.unknown.length ? '。词表外：' + result.unknown.join('、') + '（未收录在词表中）' : '。');
   }
   function drawVectors(left, right) {
     const p = v => [50 + v[0] * 75, 310 - v[1] * 75];

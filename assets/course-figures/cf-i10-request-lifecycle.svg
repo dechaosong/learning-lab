@@ -1,1 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 645" role="img" aria-labelledby="title desc"><title id="title">请求状态与KV清理</title><desc id="desc">请求从提交排队准入到执行，可拒绝完成取消或截止；结束后释放属于该请求的预留和活跃KV，独立prefix cache按另外的生命周期清理。</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#667e90"/></marker></defs><style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}</style><rect width="1000" height="645" fill="#fff"/><text x="28" y="38" font-size="24" fill="#213e52" text-anchor="start" font-weight="bold">请求结束，资源也要走到结束状态</text><text x="28" y="68" font-size="16" fill="#667e90" text-anchor="start" font-weight="normal">箭头表示允许的生命周期变化；本图对应本章进程内服务契约，不是 HTTP 服务 trace。</text><rect x="30" y="145" width="130" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/><text x="95.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">提交</text><rect x="235" y="145" width="150" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/><text x="310.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">排队</text><rect x="475" y="145" width="150" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/><text x="550.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">已准入</text><rect x="745" y="145" width="190" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/><text x="840.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">prefill / decode</text><path d="M160,182 L235,182" fill="none" stroke="#667e90" stroke-width="2" marker-end="url(#arrow)"/><path d="M385,182 L475,182" fill="none" stroke="#667e90" stroke-width="2" marker-end="url(#arrow)"/><path d="M625,182 L745,182" fill="none" stroke="#667e90" stroke-width="2" marker-end="url(#arrow)"/><text x="430" y="118" font-size="16" fill="#667e90" text-anchor="middle" font-weight="normal">检查容量并预留</text><text x="695" y="118" font-size="16" fill="#667e90" text-anchor="middle" font-weight="normal">调度执行</text><rect x="30" y="333" width="130" height="75" rx="8" fill="#f3f7fa" stroke="#bc7029"/><text x="95.0" y="376.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">拒绝</text><path d="M95,220 L95,333" fill="none" stroke="#bc7029" stroke-width="2" marker-end="url(#arrow)"/><text x="115" y="282" font-size="16" fill="#bc7029" text-anchor="start" font-weight="normal">输入或队列限制</text><rect x="450" y="333" width="160" height="75" rx="8" fill="#f3f7fa" stroke="#bc7029"/><text x="530.0" y="376.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">unfinished</text><path d="M310,220 L310,370 L450,370" fill="none" stroke="#bc7029" stroke-width="2" marker-end="url(#arrow)"/><text x="290" y="305" font-size="16" fill="#bc7029" text-anchor="end" font-weight="normal">达到调度上限</text><path d="M840,220 L840,278 L530,278 L530,333" fill="none" stroke="#bc7029" stroke-width="2" marker-end="url(#arrow)"/><rect x="745" y="333" width="190" height="75" rx="8" fill="#f3f7fa" stroke="#278978"/><text x="840.0" y="376.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">完成 / 取消</text><path d="M840,220 L840,333" fill="none" stroke="#278978" stroke-width="2" marker-end="url(#arrow)"/><rect x="450" y="482" width="485" height="70" rx="8" fill="#f3f7fa" stroke="#278978"/><text x="692.5" y="523.0" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">清理本请求：释放预留块与活跃 KV 引用</text><path d="M530,408 L530,482" fill="none" stroke="#278978" stroke-width="2" marker-end="url(#arrow)"/><path d="M840,408 L840,482" fill="none" stroke="#278978" stroke-width="2" marker-end="url(#arrow)"/><text x="35" y="583" font-size="18" fill="#213e52" text-anchor="start" font-weight="normal">拒绝前尚未分配请求块；排队截止也可能无块可释放。清理不等于成功完成。</text><text x="35" y="616" font-size="17" fill="#667e90" text-anchor="start" font-weight="normal">prefix cache 是独立状态：本实验在 serve 结束时清空，不能与活跃请求 KV 混记。</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 645" role="img" aria-labelledby="title desc">
+  <title id="title">请求状态与 KV 清理</title>
+  <desc id="desc">请求依次经过提交、排队、准入与执行，可能以拒绝、完成、取消或截止未完成结束；所有已准入请求结束后都必须释放预留块与活跃 KV，独立的前缀缓存按单独生命周期清理。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#667e90"/>
+    </marker>
+  </defs>
+  <style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}</style>
+  <rect width="1000" height="645" fill="#fff"/>
+  <text x="28" y="38" font-size="24" fill="#213e52" text-anchor="start" font-weight="bold">请求结束，占用的资源也要走到结束状态</text>
+  <text x="28" y="68" font-size="16" fill="#667e90" text-anchor="start" font-weight="normal">箭头表示允许的状态转换路径；无论正常完成、取消还是调度截止，都要归还已分配的资源。</text>
+  <rect x="30" y="145" width="130" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/>
+  <text x="95.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">提交</text>
+  <rect x="235" y="145" width="150" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/>
+  <text x="310.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">排队</text>
+  <rect x="475" y="145" width="150" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/>
+  <text x="550.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">已准入</text>
+  <rect x="745" y="145" width="190" height="75" rx="8" fill="#f3f7fa" stroke="#337eae"/>
+  <text x="840.0" y="188.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">Prefill / Decode</text>
+  <path d="M160,182 L235,182" fill="none" stroke="#667e90" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M385,182 L475,182" fill="none" stroke="#667e90" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M625,182 L745,182" fill="none" stroke="#667e90" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="430" y="118" font-size="16" fill="#667e90" text-anchor="middle" font-weight="normal">检查容量并预留</text>
+  <text x="695" y="118" font-size="16" fill="#667e90" text-anchor="middle" font-weight="normal">调度执行</text>
+  <rect x="30" y="333" width="130" height="75" rx="8" fill="#f3f7fa" stroke="#bc7029"/>
+  <text x="95.0" y="376.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">拒绝</text>
+  <path d="M95,220 L95,333" fill="none" stroke="#bc7029" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="115" y="282" font-size="16" fill="#bc7029" text-anchor="start" font-weight="normal">输入超限或队满</text>
+  <rect x="450" y="333" width="160" height="75" rx="8" fill="#f3f7fa" stroke="#bc7029"/>
+  <text x="530.0" y="376.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">截止未完成</text>
+  <path d="M310,220 L310,370 L450,370" fill="none" stroke="#bc7029" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="290" y="305" font-size="16" fill="#bc7029" text-anchor="end" font-weight="normal">达到调度上限</text>
+  <path d="M840,220 L840,278 L530,278 L530,333" fill="none" stroke="#bc7029" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="745" y="333" width="190" height="75" rx="8" fill="#f3f7fa" stroke="#278978"/>
+  <text x="840.0" y="376.5" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">完成 / 取消</text>
+  <path d="M840,220 L840,333" fill="none" stroke="#278978" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="450" y="482" width="485" height="70" rx="8" fill="#f3f7fa" stroke="#278978"/>
+  <text x="692.5" y="523.0" font-size="18" fill="#213e52" text-anchor="middle" font-weight="normal">清理本请求：释放预留块与活跃 KV 引用</text>
+  <path d="M530,408 L530,482" fill="none" stroke="#278978" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M840,408 L840,482" fill="none" stroke="#278978" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="35" y="583" font-size="18" fill="#213e52" text-anchor="start" font-weight="normal">入口拒绝尚未分配块；排队时遇到截止也无块可还。资源清理不等于请求成功完成。</text>
+  <text x="35" y="616" font-size="17" fill="#667e90" text-anchor="start" font-weight="normal">前缀缓存（Prefix Cache）独立保存，在服务关闭时单独清空，不与活跃请求池混记。</text>
+</svg>

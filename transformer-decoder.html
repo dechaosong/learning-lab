@@ -1,10 +1,322 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用 212 个固定参数的真实简化 Decoder，逐层计算 Embedding、位置、Attention、LayerNorm、FFN 与词表概率。"><title>D.09 拼起完整 Transformer · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/transformer-decoder.css"><link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="D.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>D · 语言模型与 Transformer</span></div><header class="lesson-hero"><p class="eyebrow">D.09 · 核心 · 约 45 分钟</p><h1>拼起一个 Decoder：<br>从 ID 走到下一个词的概率。</h1><p class="lede">Attention 是一块积木。完整语言模型还要查表、加入位置、传递残差、变换特征，最后把隐藏表示映射到词表。现在把每一条线接好，让一个 Token 走完全过程。</p><ul class="objectives"><li>追踪一个位置从四维输入到六维词表概率的计算。</li><li>解释跨位置 Attention、逐位置 FFN、残差和 LayerNorm 的分工。</li><li>核对参数量与形状，并用因果性测试发现“形状正确”的错误模型。</li></ul><p class="small">三件先修：矩阵乘法、因果 Mask、位置编码。矩阵形状与 LayerNorm 在本页回补；无需先学反向传播。本实验固定 Pre-Norm，只有一个块、一个头，无跨注意力、无 Dropout。</p><details><summary>30 秒自测：3×4 的表示乘 4×6 的矩阵，输出形状是什么？</summary><p>3×6。内侧的 4 是乘法求和的维度，外侧保留 3 个位置、6 个输出通道。序列长短改变位置数，不改变这份矩阵的参数量。</p></details></header><div class="note" id="transformer-learning-route"><strong>从注意力到下一词。</strong>上节 <a href="transformer-paper.html">D.P1</a> 用权重混合各位置的 Value。这一课把结果接回输入，再算下一词的概率。到<a href="#walkthrough">逐节点实验</a>选“位置 2”，看最后一行给六个候选分别打了多少分。下一站 <a href="language-model-training.html">D.12</a> 将拿真实的下一词检查这一行。</div><section class="article-section" id="paper-to-decoder"><h2>纵向路径 · 先辨认这份模型，再读数值</h2><div class="note">本页是212参数、单层单头、Pre-Norm Decoder-only；D.12只更新其中24参数LM head；E.02才训练全部212参数。原论文的Encoder–Decoder、cross-attention、Post-Norm见<a href="transformer-paper.html">D.P1原论文插页</a>，框架全参数训练见<a href="pytorch-decoder-lab.html">E.15 PyTorch实操</a>。</div><figure class="transformer-figure"><svg viewBox="0 0 820 220" role="img" aria-label="原论文、本站教学Decoder与PyTorch实操的结构对照"><title>三种结构分别记账</title><rect class="box" x="15" y="20" width="250" height="150" rx="8"/><rect class="box" x="285" y="20" width="250" height="150" rx="8"/><rect class="alt" x="555" y="20" width="250" height="150" rx="8"/><text x="30" y="50">原论文</text><text x="30" y="80">Encoder–Decoder / Post-Norm</text><text x="30" y="110">cross-attention / 多头</text><text x="30" y="140">正弦位置 / ReLU</text><text x="300" y="50">本站 D.09：212参数</text><text x="300" y="80">Decoder-only / Pre-Norm</text><text x="300" y="110">单层单头 / 无cross</text><text x="300" y="140">正弦位置 / ReLU</text><text x="570" y="50">E.15：69,248参数</text><text x="570" y="80">Decoder-only / Pre-Norm</text><text x="570" y="110">两层四头 / 无cross</text><text x="570" y="140">学习位置 / ReLU</text></svg><figcaption>它们是不同配置，不是同一模型换一张外观图。现代RoPE、RMSNorm与GQA另在D.11/D.15阅读。</figcaption></figure><div class="lab"><h3>显式位置的结构对照</h3><p>位置对照固定输入 [0,1,2]，读取末行（位置 2）的输出。切换正弦位置只会重算此处的前向结果。</p><label><input id="bridgePosition" type="checkbox" checked>加入默认正弦位置</label><button class="btn" id="bridgeReset" type="button">恢复位置</button><p id="bridgeResult" aria-live="polite"></p></div></section>
-<section class="article-section" id="contract"><h2>01 · 先固定一份能逐项检查的模型</h2><div class="prose"><p>本章的 <strong>Decoder-only 语言模型</strong>接受 Token ID 序列，每个位置输出“下一个 Token”的分布。它不包含 Encoder，也不从外部 Encoder 读取向量。原始 Transformer 的完整 Decoder 还包含跨注意力；本页是自回归语言建模用的简化变体。</p><p>设序列长度为 n，模型宽度 d=4，词表大小 V=6，FFN 中间宽度 f=8。实验词表按 ID 排列为 0:&lt;BOS&gt;、1:我、2:喜欢、3:猫、4:狗、5:&lt;EOS&gt;。它是固定教学词表，不是中文通用分词器；输入只从预设 ID 选择。&lt;BOS&gt; 表示开头，&lt;EOS&gt; 表示结束。</p><p>输入 [0,1,2] 对应“&lt;BOS&gt; / 我 / 喜欢”。Embedding 参数 E 是 6×4 表格。查出第 0、1、2 行后得到 3×4 矩阵。正弦位置矩阵也是 3×4，逐坐标相加后得到 X。本实验不对 Embedding 再乘 √d，这是明确的教学配置选择。</p></div><div class="formula">Xᵢ = E[tokenIdᵢ] + PE(i)<br>第 0 行 = [0.2,−0.1,0.3,0.1] + [0,1,0,1]<br> = [0.2,0.9,0.3,1.1]<small>每一行对应一个位置，每一列对应一个特征。PE 使用 D.08 的固定正弦公式，没有可训练参数。</small></div><div class="note">所有参数由固定数值和确定性公式初始化，尚未通过语料训练。网页计算的是这份模型真实的前向结果；“能输出概率”不代表它已经理解中文。D.12 将复用同一计算内核学习一次参数更新。</div></section>
-<section class="article-section" id="block"><h2>02 · 一个块：先归一化，再计算，再加回主通路</h2><div class="prose"><p><strong>残差连接</strong>把子层的结果与原表示相加。例如输入 [1,2]，子层输出 [0.1,−0.3]，相加得到 [1.1,1.7]。它让子层可以学习增量，并为梯度提供一条加法通路；这并不保证深层网络自动训练成功。要求相加两端的形状一致。</p><figure class="course-figure" id="cf-d09-prenorm-residual"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="两个子层入口先做LayerNorm，Attention和FFN输出分别与主通路相加，最后归一化并投影为六项词表logits。，可横向滚动"><img src="assets/course-figures/cf-d09-prenorm-residual.svg" alt="两个子层入口先做LayerNorm，Attention和FFN输出分别与主通路相加，最后归一化并投影为六项词表logits。" loading="lazy"></div><figcaption><strong>图：沿残差主路看清一个 Decoder 块。</strong>沿粗旁路核对两次相加的形状。图按本页212参数模型绘制，省略各投影中的逐项数值，不混用原论文Encoder–Decoder结构。<a class="course-figure-open" href="assets/course-figures/cf-d09-prenorm-residual.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p><strong>LayerNorm（层归一化）</strong>在本页按单个位置的四个特征计算，不沿 Token 位置求均值。对 x=[1,2,3,4]，均值 μ=2.5，方差 σ²=1.25。先减均值、除以 √(方差+ε)，再逐维乘可训练的 γ、加可训练的 β。初始 γ 全为 1、β 全为 0。ε=10⁻⁵ 避免所有特征相同时除零。</p></div><div class="formula">μ = (Σⱼ xⱼ)/d，σ² = (Σⱼ(xⱼ−μ)²)/d<br>LN(x)ⱼ = γⱼ (xⱼ−μ) / √(σ²+ε) + βⱼ<small>这里用总体方差，除以 d，不是样本方差的 d−1。ε 使标准化后的方差接近 1，但不严格等于 1；γ、β 训练后还会改变它。</small></div><div class="prose"><p>本实验选 <strong>Pre-Norm</strong>：在 Attention 和 FFN 各自之前归一化，然后把子层输出加回未归一化的主通路。最后再做一次 LayerNorm，交给 LM head。下式中的 U、Y 是暂存表示，不是模型参数。</p></div><div class="formula decoder-equation"><p>U = X + Attention(LN₁(X))</p><p>Y = U + FFN(LN₂(U))</p><p>H = LN<sub>final</sub>(Y)</p></div><div class="prose"><p>另一种配置 <strong>Post-Norm</strong>是先相加，再归一化，例如 U=LN(X+Attention(X))。它与上式的运算顺序不同，不能把两张图随意拼在一起。本页所有数值、参数账本和测试都使用上面的 Pre-Norm 结构。</p><p>堆叠多个块时，上一个块的 Y 成为下一个块的输入 X；各块通常有自己的参数。最后的 H 汇集了层层变换后的信息。参数是否跨层共享是另一项配置，本页只有一个块，不涉及跨层共享。</p></div></section>
-<section class="article-section" id="attention-ffn"><h2>03 · Attention 混合位置，FFN 变换特征</h2><div class="prose"><p>把 LN₁(X) 分别乘三个 4×4 矩阵得到 Q、K、V。单个头的维度 dₖ=4，缩放因子就是 √4=2。分数矩阵有 n×n 项：行是发起读取的 Query，列是提供内容的 Key/Value。把 j&gt;i 的分数设为 −∞，再按行 Softmax，于是每个位置只读取自己与之前的位置。</p></div><div class="formula">A = softmax<sub>行</sub>(QKᵀ/2 + M)<br>Mᵢⱼ = 0（j≤i），否则为 −∞<br>Attention 输出 = (AV)W<sub>O</sub><small>Q/K/V: n×4；A: n×n；AV: n×4；W<sub>O</sub>: 4×4。本模型四个注意力投影都没有 bias。</small></div><div class="prose"><p>第 0 个位置只有一个合法 Key，因此注意力权重必为 [1,0,0,…]，但其 Value 和输出投影仍然会改变特征。能看见自己不是“偷看答案”：位置 i 的输出用于预测位置 i+1，不是预测已经输入的 Token i。</p><p><strong>FFN（前馈网络）</strong>对每行单独执行相同的函数。先从 4 维扩展到 8 维，加入偏置 b₁，经过 ReLU，再投影回 4 维并加 b₂。ReLU 把负数改为 0，非负数保持原值，例如 [−2,0,3] 变成 [0,0,3]。</p></div><div class="formula">FFN(z) = ReLU(zW₁+b₁)W₂+b₂<br>(n×4)(4×8) → n×8 → (n×8)(8×4) → n×4<small>b₁ 有 8 个参数，b₂ 有 4 个参数；偏置复制应用到每一行，不是每个位置各自训练一份。</small></div><div class="prose"><p>没有非线性时，两次线性变换可以合并成一次，扩宽后再缩回不会自动增加表达形式。ReLU 让不同输入激活不同中间通道。FFN 本身不读取其他位置；但它收到的 U 已经过 Attention，因而可以包含其他位置的信息。不要把“逐位置计算”误解为“表示完全不含上下文”。</p></div><details><summary>局部数学回补：矩阵的一项到底怎样算？</summary><p>若一行 x=[2,3]，W 的第一列是 [4,5]，那么 (xW) 的第一项是 2×4+3×5=23。计算另一列时仍使用同一行 x。在实验中，点击 Q 或 logits 节点，会显示所选位置第 0 项的完整乘加账本。</p></details></section>
-<section class="article-section" id="head"><h2>04 · 从隐藏表示到词表，而不是直接得到一句话</h2><div class="prose"><p>最终表示 H 仍然是 n×4。<strong>LM head</strong>用一个 4×6 的输出矩阵 W<sub>out</sub>，把每行变成 6 个 <strong>logits</strong>。logit 是未归一化分数，可以为负，不需要加起来等于 1。再对每行做 Softmax，就得到词表分布。</p></div><div class="formula">logits = H W<sub>out</sub>，形状 n×6<br>pⱼ = exp(logitⱼ−max(logits)) / Σₖ exp(logitₖ−max(logits))<small>减去同一行最大值不改变概率，却避免大正数指数溢出。LM head 没有 bias，且不与 Embedding 共享参数。</small></div><div class="prose"><p>输入“&lt;BOS&gt; / 我 / 喜欢”时，位置 0 的分布用于预测“我”，位置 1 用于预测“喜欢”，最后一个位置的分布用于预测尚未输入的下一个 Token，例如“猫”。训练需要正确的标签移位；本章只算分布，不采样、不反向传播。</p><p><strong>权重共享</strong>是一种可选设计：因为 E 是 V×d，输出矩阵是 d×V，可以约定 W<sub>out</sub>=Eᵀ，使用同一组参数。本页刻意保持两者独立，使 D.12 可以只训练输出矩阵而冻结底座。形状能对上只是共享的前提，不意味着实际已经共享。</p></div><div class="table-scroll"><table><thead><tr><th>参数组</th><th>形状与计数</th><th>参数量</th></tr></thead><tbody><tr><td>Embedding</td><td>6×4</td><td>24</td></tr><tr><td>固定正弦位置</td><td>运行时生成 n×4</td><td>0</td></tr><tr><td>Q、K、V、O 投影</td><td>4 份 4×4，无 bias</td><td>64</td></tr><tr><td>FFN</td><td>4×8+8+8×4+4</td><td>76</td></tr><tr><td>三个 LayerNorm</td><td>每个 γ、β 各 4 项</td><td>24</td></tr><tr><td>独立 LM head</td><td>4×6，无 bias</td><td>24</td></tr><tr><td><strong>合计</strong></td><td>与序列长度 n 无关</td><td><strong>212</strong></td></tr></tbody></table></div><p>激活值的数量随 n 改变，Attention 的分数表随 n² 增长。参数量和本次计算产生的中间数据量是不同账本。本实现最多接收 32 个 Token；网页预设短序列便于逐项阅读。</p></section>
-<section class="article-section" id="walkthrough"><h2>05 · 实验：一次只揭示一个节点</h2><p>先预测下一步的形状，再点击“下一步”。矩阵、选中行和单项算式来自同一次前向计算。你可以展开当前节点参数，核算任何一个数；初始参数未训练，因此不要用输出词是否合乎语义评价算式是否正确。</p><div class="lab" id="decoderLab"><div class="lab-head"><div><h3>212 个参数的计算台</h3><p>真实前向计算 · teaching-decoder-v1 · 单层单头 · Pre-Norm · ReLU · 固定正弦位置</p></div><span class="badge">本地计算，无网络请求</span></div><div class="controls"><label for="decoderInput">输入 Token ID 序列<select id="decoderInput"><option value="0,1,2">&lt;BOS&gt; / 我 / 喜欢 · [0,1,2]</option><option value="0,1,2,3">&lt;BOS&gt; / 我 / 喜欢 / 猫 · [0,1,2,3]</option><option value="0,1,2,4">&lt;BOS&gt; / 我 / 喜欢 / 狗 · [0,1,2,4]</option><option value="0">只有 &lt;BOS&gt; · [0]</option></select></label><label for="decoderRow">高亮并展开哪个位置<select id="decoderRow"><option value="0">位置 0</option><option value="1">位置 1</option><option value="2" selected>位置 2</option></select></label></div><div class="token-strip" id="decoderTokens"></div><div class="decoder-nodes" id="decoderNodes" aria-label="计算节点"></div><div class="toolbar"><button class="btn" id="decoderPrev" type="button">上一步</button><button class="btn primary" id="decoderNext" type="button">下一步</button><button class="btn" id="decoderEnd" type="button">直接查看概率</button><button class="btn" id="decoderReset" type="button">重置</button></div><div class="decoder-stage" aria-live="polite"><h4 id="decoderStageTitle"></h4><p class="small" id="decoderExplanation"></p><div class="readout"><span>当前主矩阵形状：<strong id="decoderStageShape"></strong></span></div><div id="decoderMatrices"></div><label id="decoderColumnLabel">核对词表列 <select id="decoderColumn"><option value="0">ID 0</option><option value="3">ID 3 · 猫</option></select></label>
-<p class="decoder-cell-detail" id="decoderCellDetail"></p><details id="decoderParams"><summary id="decoderParamName">展开参数</summary><div id="decoderParamTables"></div></details></div><div class="decoder-failure"><h3>对照：形状全对，结果却泄露未来</h3><p class="small">固定参数，对比 [0,1,3] 与 [0,1,4]，只改变最后一个 Token。检查前两个位置的 hidden；因果模型应完全相同。<br><code>[0, 1] → 3 猫<br>[0, 1] → 4 狗</code><br>仅比较共享前缀第 0、1 行的 hidden 最大差。以下对照独立计算，不改变上方主模型。</p><label><input id="decoderMask" type="checkbox">在对照模型中移除因果 Mask</label><div class="readout"><span>正确模型前缀差异：<strong id="decoderCausalDiff"></strong></span><span>对照模型前缀差异：<strong id="decoderBrokenDiff"></strong></span></div><p class="small" id="decoderFailureStatus" aria-live="polite"></p><div id="decoderFailureTable"></div></div></div><ol class="step-list"><li>默认输入上，检查位置 0 的输入是 [0.2,0.9,0.3,1.1]。把高亮改到位置 0，逐项看 LN 的均值与方差。</li><li>进入权重节点，确认第 0 行只有第一列为 1；第 1 行第三列为 0。再展开 FFN，确认 4→8→4。</li><li>查看最终概率，默认位置 2 的第 0 个概率约为 0.283355，而“猫”约为 0.074671。这是未训练模型的结果，不是合理续写的示范。</li><li>在下方移除 Mask。注意矩阵形状并没有变，但修改未来 Token 会改变较早输出；这就是结构检查抓不到的语义错误。</li></ol></section>
-<section class="article-section" id="exercises"><h2>独立练习 · 不靠把所有节点点亮</h2><form class="quiz numeric-exercise" id="decoder-shape-exercise" data-answer="6"><h3>1 · 输出形状</h3><label for="decoder-shape-answer">本模型输入 5 个 Token，logits 有 5 行，每行多少列？</label><input id="decoder-shape-answer" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>提示</summary><p>列对应词表，而不是模型宽度。H 的形状是 5×4，乘 4×6 后得到 5×6。</p></details></form><form class="quiz numeric-exercise" id="decoder-param-exercise" data-answer="76"><h3>2 · 参数账本</h3><label for="decoder-param-answer">含两份 bias 的 FFN 一共有多少个参数？</label><input id="decoder-param-answer" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>逐步核算</summary><p>W₁ 有 4×8=32，b₁ 有 8；W₂ 有 8×4=32，b₂ 有 4。总共 32+8+32+4=76，与输入 Token 数无关。</p></details></form><form class="quiz choice-exercise" id="decoder-concept-exercise" data-answer="c" data-explanation="Attention 的权重矩阵混合位置，FFN 按行应用共享函数；输入 FFN 的表示可以已经带有上下文。"><h3>3 · 谁在混合位置？</h3><label><input type="radio" name="decoder-concept" value="a">FFN 先把所有 Token 平均，再输出每个位置。</label><label><input type="radio" name="decoder-concept" value="b">LayerNorm 跨整个序列归一化，所以是它读取未来。</label><label><input type="radio" name="decoder-concept" value="c">Attention 汇总可见位置；FFN 分别处理每行的特征。</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form></section>
-<section class="article-section" id="review"><h2>回顾 · 有了前向，还没有完成训练</h2><div class="prose"><p>完整路径是：ID 查表与位置 → Pre-Norm Attention → 残差 → Pre-Norm FFN → 残差 → 最终 LN → LM head → Softmax。中间矩阵是输入和参数共同产生的激活值；参数在这次前向中保持不变。</p><p>验收实现至少需要形状、数值和语义三层检查：矩阵尺寸能相乘；某个输出能由独立算式复现；更改未来 Token 不影响已有前缀。单凭页面出现概率或代码没有报错，都不足以证明实现正确。</p><p>本模型省略多头、更多层、Dropout 和现代 FFN/归一化变体，只承担机制教学。带着最后一行概率进入 <a href="language-model-training.html">D.12 的一次训练</a>：先找出真实下一个 Token 对应的那一格，再看更新参数后它的概率怎样变化。</p></div><ul class="source-list"><li><a href="https://arxiv.org/html/1706.03762v7#S3">Attention Is All You Need，§3</a>：注意力、位置、逐位置 FFN 与输出投影。原文架构与本页 Decoder-only、Pre-Norm 配置不同。</li><li><a href="https://github.com/harvardnlp/annotated-transformer/blob/master/the_annotated_transformer.py">Harvard NLP，The Annotated Transformer 作者代码</a>：逐模块实现和归一化前置的可读写法。本页数值内核为独立 JavaScript 实现，不复制其训练代码。</li><li><a href="assets/decoder-core.js">本地纯数值内核 decoder-core.js</a>：可检查所有参数、前向节点及模型输入契约。</li></ul><p>完整计算跑通之后，可选读<a href="modern-decoder-details.html">D.11现代Decoder的结构细节</a>，沿隐藏向量比较LN/RMSNorm、门控FFN和残差位置。它使用独立的固定FFN子块；回到本页仍按这里的完整Decoder配置计算。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · D.09 · 计算图可以运行，不表示模型已经训练或具备语言能力。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/decoder-core.js"></script><script src="assets/transformer-decoder.js"></script><script src="assets/transformer-bridge.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用 212 个固定参数的教学版 Decoder-only 模型，逐层计算 Embedding、位置编码、因果注意力、LayerNorm、FFN 与词表概率。">
+  <title>D.09 拼起完整 Transformer · Learning Lab</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/transformer-decoder.css">
+  <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="D.09">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">Learning Lab</a>
+      <span>D · 语言模型与 Transformer</span>
+    </div>
+    <header class="lesson-hero">
+      <p class="eyebrow">D.09 · 核心 · 约 45 分钟</p>
+      <h1>拼起一个 Decoder：<br>从词元 ID 走到下一个词的概率。</h1>
+      <p class="lede">注意力机制只是其中一块积木。一个完整的自回归语言模型，还需要把词元 ID 查表变成向量、叠加位置信息、在残差主路上交替穿过注意力与前馈网络，最后把隐藏表示投影到词表算出概率分布。现在我们把每一条线接起来，让一个词元完整走通整个前向过程。</p>
+      <ul class="objectives">
+        <li>完整追踪单个位置从 4 维词向量到 6 维词表概率的每一步计算。</li>
+        <li>说清跨位置的注意力、逐位置的前馈网络（FFN）、残差连接与层归一化（LayerNorm）各自的分工。</li>
+        <li>逐项核算 212 个参数与中间张量形状，并用因果性测试识别“形状没错但泄露未来”的实现错误。</li>
+      </ul>
+      <p class="small">前置知识：矩阵乘法、因果 Mask 与正弦位置编码（矩阵单项计算与 LayerNorm 公式会在本页随文回顾，暂不需要反向传播）。本页模型采用单层、单头、Pre-Norm 结构，不含交叉注意力与 Dropout。</p>
+      <details>
+        <summary>30 秒自测：3 × 4 的表示矩阵乘以 4 × 6 的权重矩阵，输出是什么形状？</summary>
+        <p>输出形状是 3 × 6。内侧的 4 在点积求和中消去，外侧保留 3 个序列位置与 6 个输出通道。输入句子变长只会改变行数，不会改变 4 × 6 权重矩阵的参数量。</p>
+      </details>
+    </header>
+
+    <div class="note" id="transformer-learning-route">
+      <strong>从原论文走到可手算的 Decoder：</strong>上一章 <a href="transformer-paper.html">D.P1 精读原始 Transformer</a> 沿着原论文走清了 Encoder–Decoder 架构、三处掩码与训练移位；这一章我们聚焦纯解码器（Decoder-only），把所有模块连成一条完整的 212 参数前向链路。读完原理后，可以到下方的 <a href="#walkthrough">逐节点计算台</a> 选中“位置 2”，查看最后一个位置给词表里 6 个候选词分别打出的概率。下一章 <a href="language-model-training.html">D.12 语言模型训练</a> 将拿着真实的下一个词来检查这一行概率并更新参数。
+    </div>
+
+    <section class="article-section" id="paper-to-decoder">
+      <h2>开篇对照 · 先认清本页模型的配置</h2>
+      <div class="note">
+        为了能把每个中间矩阵都摆在眼前逐格验算，本章构造了一个 <strong>212 参数、单层单头、Pre-Norm 的 Decoder-only 教学模型</strong>。后续 <a href="language-model-training.html">D.12</a> 会冻结主体、只训练其中 24 个参数的输出头，E.02 才放开训练全部 212 个参数。若想对照 2017 年原论文的 Encoder–Decoder / Post-Norm 架构，请看 <a href="transformer-paper.html">D.P1</a>；若想看多头多层的 PyTorch 框架实现，可衔接 <a href="pytorch-decoder-lab.html">E.15 PyTorch 解码器实操</a>。
+      </div>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 220" role="img" aria-label="2017 原论文、本章教学 Decoder 与 E.15 PyTorch 实现三种结构的配置对照">
+          <title>三种 Transformer 结构配置对照</title>
+          <rect class="box" x="15" y="20" width="250" height="150" rx="8"/>
+          <rect class="box" x="285" y="20" width="250" height="150" rx="8"/>
+          <rect class="alt" x="555" y="20" width="250" height="150" rx="8"/>
+          <text x="30" y="50">2017 原论文（D.P1）</text>
+          <text x="30" y="80">Encoder–Decoder / Post-Norm</text>
+          <text x="30" y="110">含交叉注意力 / 多头</text>
+          <text x="30" y="140">正弦位置 / ReLU</text>
+          <text x="300" y="50">本章 D.09：212 参数</text>
+          <text x="300" y="80">Decoder-only / Pre-Norm</text>
+          <text x="300" y="110">单层单头 / 无交叉注意力</text>
+          <text x="300" y="140">正弦位置 / ReLU</text>
+          <text x="570" y="50">E.15：69,248 参数</text>
+          <text x="570" y="80">Decoder-only / Pre-Norm</text>
+          <text x="570" y="110">两层四头 / 无交叉注意力</text>
+          <text x="570" y="140">学习式位置 / ReLU</text>
+        </svg>
+        <figcaption>三套模型的层数、头数与归一化位置各不相同，核算参数与张量形状时需按各自配置独立计算。现代大模型常用的 RoPE（旋转位置编码）、RMSNorm（均方根归一化）与 GQA（分组查询注意力）将在 D.11 与 D.15 进一步展开。</figcaption>
+      </figure>
+      <div class="lab">
+        <h3>先看一个小实验：移除显式位置编码会怎样？</h3>
+        <p>下面固定输入序列 <code>[0, 1, 2]</code>（对应 <code>&lt;BOS&gt; / 我 / 喜欢</code>），观察最后一位（位置 2）的词表预测概率。取消勾选即可对比“有无正弦位置编码”的前向输出差异。</p>
+        <label><input id="bridgePosition" type="checkbox" checked>加入默认正弦位置编码</label>
+        <button class="btn" id="bridgeReset" type="button">恢复默认位置编码</button>
+        <p id="bridgeResult" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="article-section" id="contract">
+      <h2>01 · 先定清一份能逐格手算的小模型</h2>
+      <div class="prose">
+        <p>现代生成式大语言模型大多采用 <strong>Decoder-only（纯解码器）</strong>架构：输入一串词元（Token）ID，每个位置各自输出“下一个词元”的概率分布。与原论文的翻译模型不同，它没有独立的 Encoder，也不做跨序列的交叉注意力。</p>
+        <p>我们先定好全部尺寸：输入序列长度为 n，模型隐藏宽度 d = 4，词表大小 V = 6，前馈网络中间宽度 f = 8。为了方便阅读，词表固定为 6 个符号：<code>0:&lt;BOS&gt;</code>（序列开始符）、<code>1:我</code>、<code>2:喜欢</code>、<code>3:猫</code>、<code>4:狗</code>、<code>5:&lt;EOS&gt;</code>（序列结束符）。</p>
+        <p>以输入 <code>[0, 1, 2]</code>（“&lt;BOS&gt; / 我 / 喜欢”）为例。词嵌入表（Embedding）E 是一个 6 × 4 的参数矩阵：按 ID 查出第 0、1、2 行，拼成 3 × 4 的内容矩阵；再按 D.08 的固定正弦公式生成同样为 3 × 4 的位置编码矩阵，逐坐标相加得到进入网络主路的输入 X（这里为了简化手算，不对 Embedding 额外乘以 √d）：</p>
+      </div>
+      <div class="formula">
+        X<sub>i</sub> = E[tokenId<sub>i</sub>] + PE(i)<br>
+        第 0 行 = [0.2, −0.1, 0.3, 0.1] + [0, 1, 0, 1]<br>
+        = [0.2, 0.9, 0.3, 1.1]<small>每一行对应一个序列位置，每一列对应一个特征维度。PE(i) 由固定三角函数实时计算，不含可训练参数。</small>
+      </div>
+      <div class="note">
+        说明：本模型使用一组固定的初始参数，尚未经过语料训练。网页展示的是这份模型真实的逐层前向结果，用来帮你看透内部数字如何流动，而不是展示已经学会中文续写的效果。下一章 D.12 会复用同一套计算内核，演示一次真实的参数更新。
+      </div>
+    </section>
+
+    <section class="article-section" id="block">
+      <h2>02 · 一个 Decoder 块：先归一化，再算子层，再加回主路</h2>
+      <div class="prose">
+        <p>拿到输入 X 后，信号就踏上了一条贯穿全层的“高速公路”——<strong>残差连接（residual connection）</strong>。每次经过子层（注意力或前馈网络），我们都把子层的输出直接加回到原表示上：比如原表示是 [1, 2]，子层输出改变量 [0.1, −0.3]，相加后得到 [1.1, 1.7]。这种结构让每一层只需学习“在原有表示上微调什么”，也为反向传播提供了顺畅的梯度直通路径（要求相加两端的形状完全一致）。</p>
+        <figure class="course-figure" id="cf-d09-prenorm-residual">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。可横向滚动">
+            <img src="assets/course-figures/cf-d09-prenorm-residual.svg" alt="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。" loading="lazy">
+          </div>
+          <figcaption><strong>图：沿残差主路看清一个 Pre-Norm Decoder 块。</strong>顺着左侧的残差旁路核对两次相加的张量形状：进入与离开每个子层时，主路宽度始终保持为 [T, 4]，直到最后经 LM head 才映射到 6 维词表 logits。<a class="course-figure-open" href="assets/course-figures/cf-d09-prenorm-residual.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+        <p>进入子层前，向量先经过 <strong>LayerNorm（层归一化）</strong>。关键要记住它的计算轴：LayerNorm 对<strong>单个位置自己的 4 个特征</strong>求均值和方差，绝不跨越不同 Token 位置求平均（否则就会泄露未来词的信息！）。例如对单个向量 x = [1, 2, 3, 4]，均值 μ = 2.5，总体方差 σ² = 1.25；先减去均值并除以 √(σ² + ε)，再逐维乘以可训练缩放参数 γ、加上偏移参数 β。初始状态下 γ 全为 1、β 全为 0，极小常数 ε = 10⁻⁵ 用来防止所有特征恰好相等时除以 0：</p>
+      </div>
+      <div class="formula">
+        μ = (Σ<sub>j</sub> x<sub>j</sub>) / d，　σ² = (Σ<sub>j</sub> (x<sub>j</sub> − μ)²) / d<br>
+        LN(x)<sub>j</sub> = γ<sub>j</sub> · (x<sub>j</sub> − μ) / √(σ² + ε) + β<sub>j</sub><small>公式中方差采用总体方差（除以 d，而非 d − 1）。因为分母加了 ε，标准化后的方差略小于 1；训练后 γ 与 β 也会进一步调整每维尺度。</small>
+      </div>
+      <div class="prose">
+        <p>本模型采用现代大模型主流的 <strong>Pre-Norm</strong> 顺序：在进入 Attention 和 FFN 之前先做 LayerNorm，再把子层输出加回未归一化的主路；离开最后一个块之后，再做一次最终的 <code>LN<sub>final</sub></code>，交给词表输出头（LM head）。下式中的 U、Y、H 都是前向过程中的中间激活值，不是模型参数：</p>
+      </div>
+      <div class="formula decoder-equation">
+        <p>U = X + Attention(LN<sub>1</sub>(X))</p>
+        <p>Y = U + FFN(LN<sub>2</sub>(U))</p>
+        <p>H = LN<sub>final</sub>(Y)</p>
+      </div>
+      <div class="prose">
+        <p>与上一章原论文的 <strong>Post-Norm</strong>（例如 U = LN(X + Attention(X))）相比，Pre-Norm 保持了一条完全未被归一化打断的残差主路，因此深层网络通常更容易稳定训练，但也需要在最后多补一层 <code>LN<sub>final</sub></code>。当堆叠多层块时，上一层的输出 Y 直接作为下一层的输入 X，每一层通常拥有各自独立的参数；本章只放 1 个块，方便你把全部 212 个参数看个透彻。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="attention-ffn">
+      <h2>03 · Attention 负责跨位置交互，FFN 负责逐位置变换</h2>
+      <div class="prose">
+        <p>先看注意力子层。归一化后的 <code>LN<sub>1</sub>(X)</code> 分别乘以三个 4 × 4 的投影矩阵 W<sub>Q</sub>、W<sub>K</sub>、W<sub>V</sub>，得到形状均为 n × 4 的 Q、K、V。由于本模型只设 1 个头，特征维度 d<sub>k</sub> = 4，缩放因子恰好是 √4 = 2。算出 n × n 的打分矩阵后，把未来列（j &gt; i）设为 −∞，再逐行做 Softmax，最后用权重加权汇总 V 并乘以输出投影 W<sub>O</sub>：</p>
+      </div>
+      <div class="formula">
+        A = softmax<sub>沿行</sub>(QKᵀ / 2 + M)<br>
+        M<sub>ij</sub> = 0（当 j ≤ i），否则为 −∞<br>
+        Attention 输出 = (AV)W<sub>O</sub><small>张量形状：Q / K / V 为 n × 4，A 为 n × n，AV 为 n × 4，W<sub>O</sub> 为 4 × 4。本模型的四个注意力投影均不设偏置（bias）。</small>
+      </div>
+      <div class="prose">
+        <p>留意位置 0：由于它只能看到自己（第 0 列），注意力权重必然是 [1, 0, 0, …]；但这并不意味着它什么都没做——它的向量仍然会经过 W<sub>V</sub> 和 W<sub>O</sub> 两次线性变换。正如 D.07 所强调的，每个位置允许看自己并不是“偷看答案”，因为位置 i 的输出是用来预测第 i + 1 个词的。</p>
+        <p>加上残差得到 U 并通过 <code>LN<sub>2</sub></code> 之后，就进入<strong>前馈网络（FFN）</strong>。FFN 用同一套权重对每个位置各自独立地执行“升维 → 非线性激活 → 降维”：先从 4 维扩展到 8 维并加偏置 b<sub>1</sub>，经过 ReLU 激活函数（把负数截断为 0、非负数保持原样，例如 [−2, 0, 3] 变为 [0, 0, 3]），再映射回 4 维并加偏置 b<sub>2</sub>：</p>
+      </div>
+      <div class="formula">
+        FFN(z) = ReLU(zW<sub>1</sub> + b<sub>1</sub>)W<sub>2</sub> + b<sub>2</sub><br>
+        (n × 4)(4 × 8) → n × 8 → (n × 8)(8 × 4) → n × 4<small>偏置 b<sub>1</sub> 有 8 个参数、b<sub>2</sub> 有 4 个参数；它们会广播加到序列的每一行上，与序列长度无关。</small>
+      </div>
+      <div class="prose">
+        <p>为什么中间必须夹一个非线性的 ReLU？因为如果没有非线性，连续两次矩阵乘法 W<sub>1</sub>W<sub>2</sub> 会坍缩成一次 4 × 4 的线性变换，先扩到 8 维再缩回 4 维就白费功夫了。还要注意：虽然 FFN 本身逐行独立计算、不跨位置读取其他词，但它接收到的 U 已经过注意力子层的信息融合，所以不要把“逐位置计算”误解为“FFN 处理的向量里不含上下文”。</p>
+      </div>
+      <details>
+        <summary>小回顾：矩阵乘法里的某一个元素到底是怎么算出来的？</summary>
+        <p>如果输入的一行是 x = [2, 3]，权重矩阵 W 的第 0 列是 [4, 5]，那么输出向量 (xW) 的第 0 维就是 2 × 4 + 3 × 5 = 23；算第 1 维时继续用同一行 x 去点乘 W 的第 1 列。在下方计算台中，点击 Q 或 LM head（logits）节点，页面都会把选中位置第 0 维的完整乘加明细列给你看。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="head">
+      <h2>04 · 从隐藏表示到词表概率，并核对全部 212 个参数</h2>
+      <div class="prose">
+        <p>经过第二次残差和最终的 <code>LN<sub>final</sub></code> 后，隐藏表示 H 的形状仍是 n × 4。最后一步，<strong>语言模型输出头（LM head）</strong>用一块 4 × 6 的投影矩阵 W<sub>out</sub>，把每个位置的 4 维隐藏向量变成 6 个 <strong>logits</strong>（未归一化打分）。logit 可以是任意正负数，之和不必为 1；对每一行减最大值后做 Softmax，才得到词表上 6 个词的预测概率分布：</p>
+      </div>
+      <div class="formula">
+        logits = H W<sub>out</sub>，形状 n × 6<br>
+        p<sub>j</sub> = exp(logit<sub>j</sub> − max(logits)) / Σ<sub>k</sub> exp(logit<sub>k</sub> − max(logits))<small>先减去同行最大值不改变概率结果，但能避免大指数溢出。本模型的 LM head 无偏置，且与 Embedding 参数独立。</small>
+      </div>
+      <div class="prose">
+        <p>回到输入“&lt;BOS&gt; / 我 / 喜欢”：位置 0 的概率分布负责预测“我”，位置 1 负责预测“喜欢”，而最后一行（位置 2）的概率分布就用来预测紧接在“喜欢”后面的未知词（比如“猫”或“狗”）。这里我们只算前向概率分布，不采样、也不做梯度更新。</p>
+        <p>顺便提一下实际大模型中常见的<strong>权重共享（weight tying）</strong>：因为词嵌入表 E 的形状是 V × d（6 × 4），输出矩阵 W<sub>out</sub> 的形状是 d × V（4 × 6），许多模型会直接令 W<sub>out</sub> = Eᵀ 来节省词表参数。本页刻意让两者保持独立，方便下一章 D.12 冻结整个底座、单独训练这 24 个参数的输出头。</p>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>参数模块</th>
+              <th>形状与明细</th>
+              <th>参数量</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>词嵌入表（Embedding）</td><td>6 × 4</td><td>24</td></tr>
+            <tr><td>固定正弦位置编码</td><td>按公式实时生成 n × 4</td><td>0</td></tr>
+            <tr><td>Q、K、V、O 四个投影矩阵</td><td>4 份 4 × 4（无 bias）</td><td>64</td></tr>
+            <tr><td>前馈网络（FFN）</td><td>4 × 8 + 8 + 8 × 4 + 4</td><td>76</td></tr>
+            <tr><td>三个 LayerNorm（LN<sub>1</sub>、LN<sub>2</sub>、LN<sub>final</sub>）</td><td>每个含 4 个 γ 与 4 个 β（3 × 8）</td><td>24</td></tr>
+            <tr><td>独立输出头（LM head）</td><td>4 × 6（无 bias）</td><td>24</td></tr>
+            <tr><td><strong>参数总计</strong></td><td><strong>固定不变，与序列长度 n 无关</strong></td><td><strong>212</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>请分清两件不同的事：<strong>模型参数量</strong>是固定为 212 的静态数字；而前向计算产生的<strong>中间激活值</strong>会随序列长度 n 线性增长，注意力打分矩阵更会随 n² 增长。本页计算内核最长支持 32 个词元，下方实验默认选短序列，方便逐格核对。</p>
+    </section>
+
+    <section class="article-section" id="walkthrough">
+      <h2>05 · 逐节点计算台：亲眼看一个词元走完 14 步</h2>
+      <p>建议每按一次“下一步”前，先在心里预测下一张矩阵的形状，再点击核对。表格、高亮行和底部展开的单项算式全部来自同一次实时前向计算；展开“查看本节点参数”还能把任意一个数字自己手算复核一遍。再次提醒：这是一份未训练的初始模型，请用算式核对计算是否正确，不要用生成词是否通顺来评判它。</p>
+      <div class="lab" id="decoderLab">
+        <div class="lab-head">
+          <div>
+            <h3>212 参数 Decoder 前向计算台</h3>
+            <p>单层单头 · Pre-Norm · ReLU · 固定正弦位置编码 · 本地实时前向计算</p>
+          </div>
+          <span class="badge">212 参数 · 实时前向</span>
+        </div>
+        <div class="controls">
+          <label for="decoderInput">输入 Token ID 序列
+            <select id="decoderInput">
+              <option value="0,1,2">&lt;BOS&gt; / 我 / 喜欢 · [0, 1, 2]</option>
+              <option value="0,1,2,3">&lt;BOS&gt; / 我 / 喜欢 / 猫 · [0, 1, 2, 3]</option>
+              <option value="0,1,2,4">&lt;BOS&gt; / 我 / 喜欢 / 狗 · [0, 1, 2, 4]</option>
+              <option value="0">仅输入 &lt;BOS&gt; · [0]</option>
+            </select>
+          </label>
+          <label for="decoderRow">高亮并展开哪个位置
+            <select id="decoderRow">
+              <option value="0">位置 0</option>
+              <option value="1">位置 1</option>
+              <option value="2" selected>位置 2</option>
+            </select>
+          </label>
+        </div>
+        <div class="token-strip" id="decoderTokens"></div>
+        <div class="decoder-nodes" id="decoderNodes" aria-label="计算节点"></div>
+        <div class="toolbar">
+          <button class="btn" id="decoderPrev" type="button">上一步</button>
+          <button class="btn primary" id="decoderNext" type="button">下一步</button>
+          <button class="btn" id="decoderEnd" type="button">直接查看概率</button>
+          <button class="btn" id="decoderReset" type="button">重置</button>
+        </div>
+        <div class="decoder-stage" aria-live="polite">
+          <h4 id="decoderStageTitle"></h4>
+          <p class="small" id="decoderExplanation"></p>
+          <div class="readout"><span>当前主矩阵形状：<strong id="decoderStageShape"></strong></span></div>
+          <div id="decoderMatrices"></div>
+          <label id="decoderColumnLabel">核对词表候选列
+            <select id="decoderColumn">
+              <option value="0">ID 0 · &lt;BOS&gt;</option>
+              <option value="3">ID 3 · 猫</option>
+            </select>
+          </label>
+          <p class="decoder-cell-detail" id="decoderCellDetail"></p>
+          <details id="decoderParams">
+            <summary id="decoderParamName">展开本节点参数</summary>
+            <div id="decoderParamTables"></div>
+          </details>
+        </div>
+
+        <div class="decoder-failure">
+          <h3>反例对照：张量形状全对，却偷偷泄露了未来</h3>
+          <p class="small">保持全部 212 个参数不变，同时运行两条只有末尾词不同的输入 <code>[0, 1, 3]</code>（&lt;BOS&gt; / 我 / 猫）与 <code>[0, 1, 4]</code>（&lt;BOS&gt; / 我 / 狗），比较它们共享前缀（第 0、1 行）最终隐藏状态 H 的最大绝对差。正确的因果模型中，这两行必须严格一致（差异为 0）。勾选下方复选框仅影响对照模型，不改变上方主计算台。</p>
+          <label><input id="decoderMask" type="checkbox">在对照模型中移除因果 Mask</label>
+          <div class="readout">
+            <span>正确因果模型前缀差异：<strong id="decoderCausalDiff"></strong></span>
+            <span>当前对照模型前缀差异：<strong id="decoderBrokenDiff"></strong></span>
+          </div>
+          <p class="small" id="decoderFailureStatus" aria-live="polite"></p>
+          <div id="decoderFailureTable"></div>
+        </div>
+      </div>
+
+      <ol class="step-list">
+        <li><strong>核对输入相加与层归一化：</strong>保持默认输入 <code>[0, 1, 2]</code>，把高亮切到“位置 0”，点击“下一步”走到节点 03，确认位置 0 的输入为 [0.2, 0.9, 0.3, 1.1]；再进到节点 04，逐项核对均值 μ、方差 σ² 和归一化结果。</li>
+        <li><strong>核对因果权重与 FFN 形状：</strong>走到节点 06（Mask 与权重），确认第 0 行只有第 0 列为 1（其余列为 0），第 1 行的第 2 列为 0（屏蔽未来位置）。再切换到节点 10（两层 FFN），核对中间矩阵确实经历了 4 → 8 → 4 的变换。</li>
+        <li><strong>读懂词表概率分布：</strong>切回高亮“位置 2”，点击“直接查看概率”。可以看到位置 2 预测 ID 0 的概率约为 0.283355、预测“猫”（ID 3）的概率约为 0.074671——这就是未训练模型的原始预测，也是 D.12 开始训练前的起点。</li>
+        <li><strong>运行因果泄漏反例：</strong>在下方对照区勾选“移除因果 Mask”。所有矩阵形状依然完全合法，代码不会报任何错，但把末尾的“猫”换成“狗”却改变了前面第 0、1 行的隐藏状态——单靠检查形状绝抓不到这种语义 bug。</li>
+      </ol>
+    </section>
+
+    <section class="article-section" id="exercises">
+      <h2>练习 · 不看节点提示，先自己算一遍</h2>
+      <form class="quiz numeric-exercise" id="decoder-shape-exercise" data-answer="6">
+        <h3>1 · 输出矩阵形状</h3>
+        <label for="decoder-shape-answer">把 5 个词元送入本模型，最终输出的 logits 矩阵有 5 行，每一行有多少列？</label>
+        <input id="decoder-shape-answer" type="text" inputmode="numeric">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>提示</summary>
+          <p>logits 的列数对应词表大小 V = 6，而不是模型隐藏宽度 4。隐藏状态 H 的形状是 5 × 4，乘以 4 × 6 的 LM head 后得到 5 × 6。</p>
+        </details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="decoder-param-exercise" data-answer="76">
+        <h3>2 · 参数量核算</h3>
+        <label for="decoder-param-answer">本模型中包含两份偏置（b<sub>1</sub> 和 b<sub>2</sub>）的前馈网络 FFN，一共有多少个可训练参数？</label>
+        <input id="decoder-param-answer" type="text" inputmode="numeric">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>逐步核算</summary>
+          <p>W<sub>1</sub> 为 4 × 8 = 32，b<sub>1</sub> 为 8；W<sub>2</sub> 为 8 × 4 = 32，b<sub>2</sub> 为 4。合计 32 + 8 + 32 + 4 = 76，与输入序列长度无关。</p>
+        </details>
+      </form>
+
+      <form class="quiz choice-exercise" id="decoder-concept-exercise" data-answer="c" data-explanation="注意力子层通过权重矩阵跨位置汇总信息，而 FFN 用同一组权重逐行独立变换特征（只不过它收到的向量已经融合了注意力带来的上下文）。">
+        <h3>3 · 到底是谁在跨位置混合信息？</h3>
+        <label><input type="radio" name="decoder-concept" value="a">FFN 先把所有位置的向量取平均，再分别输出每个位置。</label>
+        <label><input type="radio" name="decoder-concept" value="b">LayerNorm 跨越整条序列求均值，因此是它把未来词混进来的。</label>
+        <label><input type="radio" name="decoder-concept" value="c">Attention 负责汇总可见位置的信息；FFN 负责对每一行的特征各自做非线性变换。</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+    </section>
+
+    <section class="article-section" id="review">
+      <h2>回顾 · 走通了前向，下一步开始训练</h2>
+      <div class="prose">
+        <p>把全章串成一条清晰的数据流：<code>Token ID → Embedding + 位置编码 → Pre-Norm + 因果 Attention → 残差 → Pre-Norm + FFN → 残差 → 最终 LN → LM head → Softmax 概率</code>。在这整条链路里，参数始终保持不变，不断流转和更新的是随输入变化的中间激活矩阵。</p>
+        <p>检验一份 Transformer 实现是否可靠，至少要做三层核对：<strong>形状检查</strong>（各步矩阵能否正确相乘）、<strong>数值检查</strong>（能否用独立手算复现任意一格的结果）以及<strong>因果性检查</strong>（修改未来词元时，前面位置的输出是否严格不变）。代码跑通没有报错、页面吐出了一组概率，远远不足以证明实现正确。</p>
+        <p>现在你手里已经有了一个能真正算出词表概率的小型语言模型。下一章 <a href="language-model-training.html">D.12 语言模型训练</a> 会直接复用这份 212 参数模型：拿着最后一行预测概率，先找出真实下一个词对应的那一格、计算交叉熵损失，再亲眼看看梯度更新之后，正确词的概率是如何上升的。</p>
+      </div>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/1706.03762v7#S3">Vaswani 等，Attention Is All You Need，§3</a>：注意力机制、正弦位置编码、逐位置前馈网络与输出投影（原论文为 Encoder–Decoder + Post-Norm）。</li>
+        <li><a href="https://github.com/harvardnlp/annotated-transformer/blob/master/the_annotated_transformer.py">Harvard NLP，The Annotated Transformer</a>：清晰的模块化代码组织与 Pre-Norm 写法参考。</li>
+        <li><a href="assets/decoder-core.js">本地纯数值内核 <code>decoder-core.js</code></a>：可查看全部 212 个初始参数、各层前向计算与输入校验逻辑。</li>
+      </ul>
+      <p>延伸阅读：走通本章完整前向后，还可以选读 <a href="modern-decoder-details.html">D.11 现代 Decoder 的结构细节</a>，沿隐藏向量对比 LayerNorm 与 RMSNorm、标准 ReLU FFN 与门控 FFN（SwiGLU）以及归一化位置的不同设计，了解当代开源大语言模型的常见演进。</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>Learning Lab · D.09 · 拼起完整 Transformer Decoder</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/decoder-core.js"></script>
+<script src="assets/transformer-decoder.js"></script>
+<script src="assets/transformer-bridge.js"></script>
+</body>
+</html>

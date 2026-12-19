@@ -1,5 +1,237 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用真实CPU双进程Gloo核对全局batch、有效token加权、尾批与洗牌；把正确性和加速证据分开。"><title>I.07 两个rank算同一个目标：同步梯度之前，先对齐分母。 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/transformer-paper.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="I.07"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.07 · Transformer 纵向实操</span></div><header class="lesson-hero"><p class="eyebrow">I.07 · 机制、证据与可执行代码</p><h1>两个rank算同一个目标：<br>同步梯度之前，先对齐分母。</h1><p class="lede">用真实CPU双进程Gloo核对全局batch、有效token加权、尾批与洗牌；把正确性和加速证据分开。</p></header><section class="article-section" id="contract"><h2>01 · 两个进程，必须仍然优化同一个目标</h2><p>概念先修：I.06、E.02、B.05；代码先修：0.03与E.15训练脚本。我们复用E.15 Decoder，缩成一层、16宽、2头、FFN32，关闭dropout；用SGD学习率0.05，无动量、衰减或裁剪，先让梯度与更新等价关系容易检查。</p><div class="transformer-contract"><strong>实测契约：</strong>两个本地CPU进程，Gloo后端，仅loopback通信。rank0取样本[0,1]，rank1取[2,3]，各20个目标；单进程参考取同样40个目标。浏览器仅手算或展示已保存证据，不创建进程。不使用GPU、不测跨机器网络，也不声称获得训练加速。</div><p><strong>进程</strong>各有自己的Python和模型状态；<strong>rank</strong>是进程组内编号；<strong>world size</strong>是组内进程数。CPU上两个rank可以共用一台机器；GPU常采用一个进程绑定一个设备，但这不是“rank等于物理卡编号”的普遍定义。</p><figure class="transformer-figure"><svg viewBox="0 0 820 340" role="img" aria-label="两个rank复制模型、分片数据并平均梯度"><title>两个rank复制模型、分片数据并平均梯度</title><defs><marker id="systems-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="330" height="72" rx="9"/><text x="185.0" y="44" text-anchor="middle">rank0：CPU进程0</text><text x="185.0" y="66" text-anchor="middle">样本ID [0,1] → 本地梯度 g₀</text><rect class="box" x="470" y="20" width="330" height="72" rx="9"/><text x="635.0" y="44" text-anchor="middle">rank1：CPU进程1</text><text x="635.0" y="66" text-anchor="middle">样本ID [2,3] → 本地梯度 g₁</text><path class="line" d="M185 94 L185 135" marker-end="url(#systems-arrow-1)"/><path class="line" d="M635 94 L635 135" marker-end="url(#systems-arrow-1)"/><rect class="alt" x="20" y="135" width="330" height="72" rx="9"/><text x="185.0" y="159" text-anchor="middle">同一初始模型 θ</text><text x="185.0" y="181" text-anchor="middle">本地20个有效目标</text><rect class="alt" x="470" y="135" width="330" height="72" rx="9"/><text x="635.0" y="159" text-anchor="middle">同一初始模型 θ</text><text x="635.0" y="181" text-anchor="middle">本地20个有效目标</text><path class="line" d="M353 171 L467 171" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/><text x="410.0" y="159" text-anchor="middle">all-reduce</text><path class="line" d="M185 209 L185 250" marker-end="url(#systems-arrow-1)"/><path class="line" d="M635 209 L635 250" marker-end="url(#systems-arrow-1)"/><rect class="box" x="20" y="250" width="330" height="72" rx="9"/><text x="185.0" y="274" text-anchor="middle">同步后：g=(g₀+g₁)/2</text><text x="185.0" y="296" text-anchor="middle">每个rank本地执行同一SGD更新</text><rect class="box" x="470" y="250" width="330" height="72" rx="9"/><text x="635.0" y="274" text-anchor="middle">同步后：g=(g₀+g₁)/2</text><text x="635.0" y="296" text-anchor="middle">两个副本参数继续一致</text></svg><figcaption>DDP复制模型、同步梯度；它不会自动替你正确切分输入。图只针对等目标数、相同初值、无dropout等已声明条件。</figcaption></figure><p>DDP通常在初始化同步参数，反向期间归约梯度，然后各rank执行相同优化器更新。数据分片由你的sampler或输入代码负责，DDP不会自动把一份输入拆成正确的不同样本。每rank若读取相同数据，模型副本仍可能完全一致，但你并没有处理预期的全局batch。</p></section><section class="article-section" id="objective"><h2>02 · 为什么平均rank梯度有时是错的？</h2><p>令rank r有nᵣ个有效目标，单目标loss为ℓ。全局token mean是Σ所有ℓ / N，其中N=Σnᵣ。默认DDP平均的是各rank交给它的梯度；如果每个rank先按各自nᵣ取mean，再平均，得到的是“rank等权”，不一定是“token等权”。</p><div class="formula">本地mean后的DDP：g = (1/W) Σᵣ [ (1/nᵣ) Σⱼ ∇ℓᵣⱼ ]<br>目标全局token mean：g* = (1/N) ΣᵣΣⱼ ∇ℓᵣⱼ<br>通用加权方式：每rank使用 Lᵣ = (W/N) Σⱼℓᵣⱼ，再由DDP平均</div><p>W是rank数。各nᵣ相等时两种写法一致；padding、回答长度、ignore_index或尾批使nᵣ不同，就必须核对有效目标分母。token数本身要先正确同步；某rank全是忽略标签时不能直接对空集合取mean。此处实测用3与7个有效目标，不含padding，故意排除其他变量。</p><p>独立手算：w=0、ℓ=(w−y)²，梯度为−2y。rank0只有y=1，rank1有y=3,5,7：本地mean梯度是−2与−10，rank平均−6；真正全局平均为−8。两个rank收到完全相同的−6，也可能同步了错误目标。</p>
-<figure class="course-figure" id="cf-i07-token-weights"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="分母会改变每个目标的权重，可横向滚动"><img src="assets/course-figures/cf-i07-token-weights.svg" alt="两组分别有 1 个和 3 个 token。先按 rank 等权会给首个 token 一半权重，得到 −6；全局每个 token 各占四分之一，得到 −8。" loading="lazy"></div><figcaption><strong>图：分母会改变每个目标的权重。</strong>左侧圆点是梯度项，右上柱高表示各token相对权重；右下四个等高块代表全局等权。把下方工作台改为1/3分配并切换归约方式，核对 −6 与 −8。 <a class="course-figure-open" href="assets/course-figures/cf-i07-token-weights.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<div class="lab"><div class="lab-head"><h3>先手算，再查看真实Gloo证据</h3><p>此面板真实计算标量例子；它不是浏览器版分布式训练。</p></div><div class="controls"><label for="ddpSplit">样本分配<select id="ddpSplit"><option value="equal">等量：2 / 2</option><option value="unequal">不等量：1 / 3</option></select></label><label for="ddpWeight">归约<select id="ddpWeight"><option value="tokens">按有效目标加权</option><option value="ranks">rank等权（不等量时是负例）</option></select></label></div><p>先按本地求和，再乘进程数 W 除以全局目标数 N，最后由 DDP 对进程取平均。若从本地均值出发，还需乘回各自的目标数。</p><div id="ddpArithmetic" class="formula"></div><pre class="transformer-output" id="ddpResult"></pre><h3>真实DistributedSampler输出</h3><div class="controls"><label for="ddpTail">5样本 / 2rank 尾部策略<select id="ddpTail"><option value="drop_last_false">drop_last=false：补齐</option><option value="drop_last_true">drop_last=true：丢尾</option></select></label><label for="ddpEpoch">已调用set_epoch<select id="ddpEpoch"><option value="0">epoch0</option><option value="1">epoch1</option></select></label></div><p id="tailCounts"></p><pre class="transformer-output" id="samplerResult"></pre><button class="btn" id="ddpReset" type="button">恢复默认</button></div></section><section class="article-section" id="communication"><h2>03 · collective、梯度累积和等待点</h2><figure class="transformer-figure"><svg viewBox="0 0 820 290" role="img" aria-label="反向计算与collective：可能重叠不等于已经测得加速"><title>反向计算与collective：可能重叠不等于已经测得加速</title><defs><marker id="systems-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="200" height="72" rx="9"/><text x="120.0" y="44" text-anchor="middle">较晚层梯度就绪</text><text x="120.0" y="66" text-anchor="middle">形成可归约bucket</text><path class="line" d="M220 55 L270 55" marker-end="url(#systems-arrow-2)"/><rect class="alt" x="270" y="20" width="250" height="72" rx="9"/><text x="395.0" y="44" text-anchor="middle">all-reduce该bucket</text><text x="395.0" y="66" text-anchor="middle">可能与更早层反向重叠</text><path class="line" d="M520 55 L570 55" marker-end="url(#systems-arrow-2)"/><rect class="box" x="570" y="20" width="230" height="72" rx="9"/><text x="685.0" y="44" text-anchor="middle">全部必需同步完成</text><text x="685.0" y="66" text-anchor="middle">才能用全梯度更新</text><rect class="alt" x="20" y="150" width="780" height="72" rx="9"/><text x="410.0" y="174" text-anchor="middle">所有rank必须按一致顺序参与collective；一方跳过、异常或提前退出可让其余rank等待</text><text x="410.0" y="196" text-anchor="middle">本实验捕获真实Gloo事件，但小模型单步不用于宣称通信重叠收益</text><text x="25" y="265">时间线为逻辑依赖图，无等比例时间轴；各rank实测trace需用各自时钟和事件语义解释。</text></svg><figcaption>bucket归约和反向可有重叠机会，但是否发生、隐藏多少通信取决于模型、bucket、后端与设备。两CPU进程正确性不等于多GPU或跨机器吞吐验证。</figcaption></figure><p>all-reduce让各rank拿到相同归约结果；DDP的默认梯度同步含按world size平均的语义。底层collective的SUM与优化目标的平均不是同一概念，不能只看一次all-reduce调用就忽略分母。实际日志记录了<code>c10d::allreduce_</code>及<code>gloo:all_reduce</code>事件。</p><p>有效batch通常写作本地microbatch×rank数×累积次数，但这只在每次完整、等量且无重复时成立。变长文本更应记录有效token数。对两份等目标数microbatch，把各mean loss除以2后累积，与整体mean一致；漏除数会把梯度放大2倍。实测负例确实暴露差异，而不是只画一条错误曲线。</p><p>多rank累积若用DDP的<code>no_sync()</code>减少中间通信，forward也应在该上下文内，最后一份microbatch再同步。裁剪通常在完整累积和同步之后；AMP还要先还原梯度尺度。本章代码验证等batch DDP单步、不等token加权和单进程累积；没有声称已经测过多rank no_sync吞吐或AMP。</p></section><section class="article-section" id="sampling"><h2>04 · 尾批、洗牌和保存都是协议的一部分</h2><p>5个样本分给2rank时，<code>DistributedSampler(drop_last=False)</code>会补齐到6次观察，可能重复某个样本；<code>drop_last=True</code>分成4次观察，会遗漏一个样本。两者都不是“5个样本各出现一次”。还要区分DataLoader的drop_last：它处理的是每rank组成batch后的尾批，不能和sampler参数混为一谈。</p><p>shuffle使用各rank一致的seed，并在每轮迭代器建立前调用<code>sampler.set_epoch(epoch)</code>，否则可能每轮沿用同一顺序。日志应保存rank、epoch、原始sample ID、有效token、重复/遗漏数量。评价时补齐重复样本尤其可能污染指标分母，应去重或用不重复的评测分片方案。</p><p>DDP共享模型权重可以由指定rank保存，但精确恢复不止权重：优化器/调度器以及各rank的数据游标、随机状态可能都要保留。world size变化可能改变分片和样本顺序，不能自动承诺同一轨迹。本章只验收一轮更新的等价性；跨epoch训练恢复在E.15，分片状态恢复另见I.08。</p><div class="warning">卡死排查先看各rank是否按同一顺序进入collective、样本循环次数是否相同、某rank是否先抛异常。使用有限timeout，保留rank错误并清理进程组。受限环境若禁止本地回环bind，应明确报告环境阻塞；不能用模拟平均值替换后仍声称完成真实DDP。</div></section><section class="article-section" id="evidence"><h2>05 · 用数值误差验收，而不是看“两个rank都打印成功”</h2><pre class="transformer-code">.venv/bin/python labs/training_systems/ddp_step.py --output lab-runs/training-systems/ddp
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="通过双进程 CPU 实测与手算对照，彻底理解分布式数据并行（DDP）中的全局 batch、有效 token 加权、梯度累积、尾批处理与随机洗牌。">
+  <title>I.07 两个 Rank 算同一个目标：同步梯度之前，先统一分母 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/transformer-paper.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.07">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">学习实验室</a>
+      <span>I.07 · 训练与推理系统</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">I.07 · 机制、证据与可执行代码</p>
+      <h1>两个 Rank 算同一个目标：<br>同步梯度之前，先统一分母</h1>
+      <p class="lede">把单机训练扩展到多进程<strong>分布式数据并行（DDP）</strong>，首要目标不是“先跑得更快”，而是确保多份模型副本在数学上依然在优化同一个全局目标。本章结合本地双进程 Gloo 实验与手算面板，带你核对全局 Batch、有效 token 加权、尾批与洗牌中的关键陷阱。</p>
+    </header>
+
+    <section class="article-section" id="contract">
+      <h2>01 · 两个进程，必须仍然在优化同一个目标</h2>
+      <p>建议先回顾 <a href="single-device-training.html">I.06 单设备训练剖析</a>、<a href="pretraining.html">E.02 预训练基础</a> 和 <a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>，以及 <a href="environment-setup.html">0.03 环境搭建</a> 和 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 脚本</a>。为了把梯度和参数更新的等价关系看得一清二楚，本章复用 E.15 的极简解码器模型，缩小为 1 层、隐藏宽度 16、2 个注意力头、前馈网络（FFN）宽度 32，关闭 Dropout；优化器选用最直观的 <strong>SGD（Stochastic Gradient Descent，随机梯度下降）</strong>，学习率设为 0.05，不加动量、权重衰减或梯度裁剪。</p>
+      <div class="transformer-contract"><strong>本地实验设置：</strong>配套的 Python 脚本在本地启动两个 CPU 进程，通过 <strong>Gloo</strong>（PyTorch 内置的分布式通信后端）走本机回环通信。Rank 0 读取样本 <code>[0, 1]</code>，Rank 1 读取样本 <code>[2, 3]</code>，各自包含 20 个有效目标 token；单进程参考脚本则一次处理同样的 40 个目标。这一组对比用于验证分布式训练的数值等价性，而非测试多卡加速比。</div>
+      <p>开始前先分清三个常用分布式术语：每个参与训练的<strong>进程</strong>拥有独立的 Python 运行时与模型副本；<strong>Rank</strong> 是该进程在通信组里的编号（从 0 开始）；<strong>World Size</strong> 是通信组里的总进程数。在多 GPU 训练里，大家习惯让一个进程绑定一张 GPU，但这只是工程约定，不能把 Rank 等同于物理显卡编号——在 CPU 上，两个 Rank 同样可以运行在同一台机器上。</p>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 340" role="img" aria-label="两个 Rank 复制模型、分片数据并平均梯度">
+          <title>两个 Rank 复制模型、分片数据并平均梯度</title>
+          <defs>
+            <marker id="systems-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="330" height="72" rx="9"/>
+          <text x="185.0" y="44" text-anchor="middle">Rank 0：CPU 进程 0</text>
+          <text x="185.0" y="66" text-anchor="middle">样本 ID [0, 1] → 本地梯度 g₀</text>
+          <rect class="box" x="470" y="20" width="330" height="72" rx="9"/>
+          <text x="635.0" y="44" text-anchor="middle">Rank 1：CPU 进程 1</text>
+          <text x="635.0" y="66" text-anchor="middle">样本 ID [2, 3] → 本地梯度 g₁</text>
+          <path class="line" d="M185 94 L185 135" marker-end="url(#systems-arrow-1)"/>
+          <path class="line" d="M635 94 L635 135" marker-end="url(#systems-arrow-1)"/>
+          <rect class="alt" x="20" y="135" width="330" height="72" rx="9"/>
+          <text x="185.0" y="159" text-anchor="middle">相同的初始模型 θ</text>
+          <text x="185.0" y="181" text-anchor="middle">本地 20 个有效目标</text>
+          <rect class="alt" x="470" y="135" width="330" height="72" rx="9"/>
+          <text x="635.0" y="159" text-anchor="middle">相同的初始模型 θ</text>
+          <text x="635.0" y="181" text-anchor="middle">本地 20 个有效目标</text>
+          <path class="line" d="M353 171 L467 171" marker-start="url(#systems-arrow-1)" marker-end="url(#systems-arrow-1)"/>
+          <text x="410.0" y="159" text-anchor="middle">All-Reduce</text>
+          <path class="line" d="M185 209 L185 250" marker-end="url(#systems-arrow-1)"/>
+          <path class="line" d="M635 209 L635 250" marker-end="url(#systems-arrow-1)"/>
+          <rect class="box" x="20" y="250" width="330" height="72" rx="9"/>
+          <text x="185.0" y="274" text-anchor="middle">同步后：g = (g₀ + g₁) / 2</text>
+          <text x="185.0" y="296" text-anchor="middle">各自执行相同的 SGD 更新</text>
+          <rect class="box" x="470" y="250" width="330" height="72" rx="9"/>
+          <text x="635.0" y="274" text-anchor="middle">同步后：g = (g₀ + g₁) / 2</text>
+          <text x="635.0" y="296" text-anchor="middle">两份模型参数继续保持一致</text>
+        </svg>
+        <figcaption>DDP 负责同步初始权重并在反向传播时同步梯度，但它不会自动帮你把输入数据切成互不重叠的分片。图中展示的是等目标数、相同初值、关闭 Dropout 时的等价情形。</figcaption>
+      </figure>
+      <p><strong>DDP（Distributed Data Parallel，分布式数据并行）</strong>的核心工作流程很简洁：初始化时广播权重，让所有 Rank 从完全相同的参数起步；反向传播过程中通过 <strong>All-Reduce（全局归约通信，把所有进程上的张量汇总求和或平均后再发回每个进程）</strong>同步梯度；最后每个 Rank 各自用相同的优化器更新本地参数，从而继续保持一致。</p>
+      <p>这里有一个新手极易踩中的坑：<strong>数据分片是采样器或数据加载代码的事，DDP 根本不管你喂进去什么数据。</strong>如果忘记给每个 Rank 分配不同的样本，所有进程其实都在重复算同一份数据——虽然各份模型权重表面上依然丝毫不差，但你并没有真正完成预期的全局 Batch 训练。</p>
+    </section>
+
+    <section class="article-section" id="objective">
+      <h2>02 · 为什么直接平均各 Rank 的梯度有时会算错？</h2>
+      <p>即便每个 Rank 都正确拿到了互不重叠的样本，梯度平均里还藏着第二个更隐蔽的陷阱。假设通信组共有 <code>W</code> 个进程，Rank <code>r</code> 上有 <code>nᵣ</code> 个有效目标 token，单个目标的损失记作 <code>ℓ</code>，全局总有效目标数为 <code>N = Σ nᵣ</code>。</p>
+      <p>大语言模型训练通常希望优化<strong>全局所有有效 token 的平均损失</strong>，即 <code>Σ ℓ / N</code>。但 PyTorch DDP 默认做的是把每个 Rank 传给它的本地梯度直接除以 <code>W</code> 求平均。如果你在每个 Rank 上先按各自的 <code>nᵣ</code> 求了本地均值，再交给 DDP 按进程数平均，实际上得到的是“每个进程等权”，而不是“每个 token 等权”！</p>
+      <div class="formula">
+        先求本地均值再经 DDP 平均：g = (1 / W) Σᵣ [ (1 / nᵣ) Σⱼ ∇ℓᵣⱼ ]<br>
+        真正的全局 token 平均梯度：g* = (1 / N) Σᵣ Σⱼ ∇ℓᵣⱼ<br>
+        通用修正写法：每个 Rank 构造本地损失 Lᵣ = (W / N) Σⱼ ℓᵣⱼ，再由 DDP 自动除以 W
+      </div>
+      <p>当所有 Rank 的有效目标数 <code>nᵣ</code> 恰好相等时，两种写法完全等价。可一旦出现变长文本、Padding 掩码、<code>ignore_index</code>（忽略提示词标签）或除不尽的尾批，各 Rank 的 <code>nᵣ</code> 就会不同，必须先跨进程汇总出全局有效 token 总数 <code>N</code>，再用 <code>W / N</code> 对本地损失求和做缩放。还要特别留意边界情况：如果某个 Rank 这一步恰好全是忽略标签（<code>nᵣ = 0</code>），绝不能直接对空集合求均值（否则会产生 <code>NaN</code>）。</p>
+      <p>用一个极简手算例感受差别：设标量参数 <code>w = 0</code>，单目标损失 <code>ℓ = (w − y)²</code>，因此每个目标的梯度就是 <code>−2y</code>。现在 4 个目标 <code>y ∈ {1, 3, 5, 7}</code> 不均匀地分到两个 Rank——Rank 0 只有 <code>y = 1</code>（梯度 <code>−2</code>），Rank 1 有 <code>y = 3, 5, 7</code>（梯度 <code>−6, −10, −14</code>，本地均值 <code>−10</code>）。按进程等权平均得到 <code>(−2 + (−10)) / 2 = −6</code>，而真正的全局 4 个 token 平均梯度是 <code>(−2 − 6 − 10 − 14) / 4 = −8</code>！注意：出错时两个 Rank 收到的都是完全相同的 <code>−6</code>，说明<strong>“各进程梯度一致”绝不等于“优化的目标正确”</strong>。</p>
+
+      <figure class="course-figure" id="cf-i07-token-weights">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="分母会改变每个目标的权重，可横向滚动">
+          <img src="assets/course-figures/cf-i07-token-weights.svg" alt="两组分别有 1 个和 3 个 token。先按 rank 等权会给首个 token 一半权重，得到 −6；全局每个 token 各占四分之一，得到 −8。" loading="lazy">
+        </div>
+        <figcaption><strong>图：不同的分母会悄悄改变每个 token 的权重。</strong>左侧圆点列出 4 个目标各自的梯度；右上柱状图显示按进程平均时第 1 个 token 独占了 1/2 权重，导致结果偏到 −6；右下四个等高色块才是真正的全局 token 等权（各占 1/4），结果为 −8。试着在下方工作台切换 1 / 3 分配与归约方式亲自验证。<a class="course-figure-open" href="assets/course-figures/cf-i07-token-weights.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>动手对比：标量手算与真实 DistributedSampler 输出</h3>
+          <p>上方实时演示不同样本分配和加权方式下的梯度汇总，下方查看 5 样本、2 进程下的真实采样器记录。</p>
+        </div>
+        <div class="controls">
+          <label for="ddpSplit">样本分配
+            <select id="ddpSplit">
+              <option value="equal">等量分配：2 / 2</option>
+              <option value="unequal">不等量分配：1 / 3</option>
+            </select>
+          </label>
+          <label for="ddpWeight">汇总方式
+            <select id="ddpWeight">
+              <option value="tokens">按全局有效目标加权（正确）</option>
+              <option value="ranks">按 Rank 等权平均（不等量时出错）</option>
+            </select>
+          </label>
+        </div>
+        <p>通用做法是先计算本地梯度之和，再乘以进程数 <code>W</code> 并除以全局有效目标数 <code>N</code>，最后交给 DDP 按进程数 <code>W</code> 求平均；如果手里是本地均值，则先乘回各自的有效目标数 <code>nᵣ</code> 再按 <code>W / N</code> 缩放。</p>
+        <div id="ddpArithmetic" class="formula"></div>
+        <pre class="transformer-output" id="ddpResult"></pre>
+
+        <h3>查看真实 <code>DistributedSampler</code> 采样输出</h3>
+        <div class="controls">
+          <label for="ddpTail">5 个样本分给 2 个 Rank 的尾部策略
+            <select id="ddpTail">
+              <option value="drop_last_false">drop_last = False：重复补齐</option>
+              <option value="drop_last_true">drop_last = True：丢弃尾样本</option>
+            </select>
+          </label>
+          <label for="ddpEpoch">已调用 <code>set_epoch</code> 的轮次
+            <select id="ddpEpoch">
+              <option value="0">Epoch 0</option>
+              <option value="1">Epoch 1</option>
+            </select>
+          </label>
+        </div>
+        <p id="tailCounts"></p>
+        <pre class="transformer-output" id="samplerResult"></pre>
+        <button class="btn" id="ddpReset" type="button">恢复默认</button>
+      </div>
+    </section>
+
+    <section class="article-section" id="communication">
+      <h2>03 · 集合通信、梯度累积与同步等待点</h2>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 290" role="img" aria-label="反向计算与集合通信：通信与计算可能重叠">
+          <title>反向计算与集合通信的逻辑顺序</title>
+          <defs>
+            <marker id="systems-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="200" height="72" rx="9"/>
+          <text x="120.0" y="44" text-anchor="middle">靠后层的梯度先就绪</text>
+          <text x="120.0" y="66" text-anchor="middle">装满一个通信 Bucket</text>
+          <path class="line" d="M220 55 L270 55" marker-end="url(#systems-arrow-2)"/>
+          <rect class="alt" x="270" y="20" width="250" height="72" rx="9"/>
+          <text x="395.0" y="44" text-anchor="middle">对该 Bucket 发起 All-Reduce</text>
+          <text x="395.0" y="66" text-anchor="middle">可与前面层的反向计算重叠</text>
+          <path class="line" d="M520 55 L570 55" marker-end="url(#systems-arrow-2)"/>
+          <rect class="box" x="570" y="20" width="230" height="72" rx="9"/>
+          <text x="685.0" y="44" text-anchor="middle">所有 Bucket 同步完成</text>
+          <text x="685.0" y="66" text-anchor="middle">才用完整梯度更新参数</text>
+          <rect class="alt" x="20" y="150" width="780" height="72" rx="9"/>
+          <text x="410.0" y="174" text-anchor="middle">所有 Rank 必须按完全一致的顺序进入集合通信；任一方跳过或异常退出都会让其余进程无限等待</text>
+          <text x="410.0" y="196" text-anchor="middle">配套 CPU 实验会记录真实的 Gloo 通信事件，但不用于衡量多 GPU 通信隐藏比例</text>
+          <text x="25" y="265">图示展示的是逻辑依赖顺序，并非按时间等比例绘制。</text>
+        </svg>
+        <figcaption>DDP 会把参数梯度打包成一个个连续的通信桶（Bucket），边做前面层的反向计算、边同步后面层的梯度，从而争取把通信时间隐藏在计算背后。实际能重叠多少，取决于模型结构、Bucket 大小与网络硬件。</figcaption>
+      </figure>
+      <p>在分布式通信里，需要通信组内所有进程共同参与的原语称为<strong>集合通信（Collective）</strong>，All-Reduce 是其中最常见的一种。实际运行时，底层的通信原语（例如日志中能看到的 <code>c10d::allreduce_</code> 和 <code>gloo:all_reduce</code>）做的往往只是元素级求和（SUM），而 DDP 在此之上再除以 <code>world_size</code> 完成平均。不要把“调用了一次 All-Reduce”简单等同于“已经算对了全局平均梯度”，真正的分母永远取决于你的损失定义。</p>
+      <p>再看<strong>梯度累积（Gradient Accumulation）</strong>。教科书常把有效全局 Batch 写成 <code>每 Rank 微批大小 × Rank 数 × 累积步数</code>，但请记住，这个乘法只在每个微批都完整、等长且没有重复样本时才精确成立；对于变长文本，更稳妥的做法是直接统计每一步更新实际涵盖的有效 token 总数。如果两份等目标数的微批各求了本地均值，必须在反向前把每次的 <code>loss</code> 除以累积步数 2，漏除会把最终梯度白白放大 2 倍。</p>
+      <p>在多进程 DDP 中配合梯度累积时，可以用 <code>model.no_sync()</code> 上下文管理器跳过前几次微批的中间通信，只在最后一次微批触发梯度同步（注意整个前向和反向都应放在 <code>no_sync()</code> 内部，以免破坏同步钩子）。此外，梯度裁剪必须放在全部微批累积并同步完成之后执行；如果启用了 <strong>AMP（Automatic Mixed Precision，自动混合精度训练）</strong>，还要先通过 <code>scaler.unscale_()</code> 还原梯度缩放比例，再做裁剪。</p>
+    </section>
+
+    <section class="article-section" id="sampling">
+      <h2>04 · 尾批处理、随机洗牌与断点保存的细节</h2>
+      <p>当数据集样本总数不能被进程数整除时，<strong><code>DistributedSampler</code>（分布式数据采样器）</strong>必须做出取舍。以 5 个样本分给 2 个 Rank 为例：设 <code>drop_last = False</code> 时，采样器会把总观察数补齐到 6 次，必然重复读取其中某个样本；设 <code>drop_last = True</code> 时，则截断为 4 次，会直接漏掉 1 个样本。换句话说，无论选哪一项，都不是严格的“5 个样本各出现一次”。还要分清 <code>DistributedSampler</code> 的 <code>drop_last</code> 和 <code>DataLoader</code> 的 <code>drop_last</code>：前者决定如何把全量数据均分给各进程，后者决定每个进程本地拼 Batch 时是否丢掉不满一整批的尾巴。</p>
+      <p>如果开启了随机打乱（<code>shuffle = True</code>），所有 Rank 必须共享同一个随机种子，并且在每一轮（Epoch）创建迭代器之前调用 <code>sampler.set_epoch(epoch)</code>，否则每一轮打乱出来的样本顺序都会完全一样。在做验证或测试评估时要格外小心：如果直接套用 <code>DistributedSampler(drop_last=False)</code>，补齐出来的重复样本会把评估指标的分子分母一起污染，因此评估阶段应当按样本 ID 去重，或者改用不补齐的分布式评测分片方案。</p>
+      <p>说到断点保存（Checkpointing），由于 DDP 保证各 Rank 权重一致，只让 Rank 0 保存一份模型权重即可。但如果想在中断后严格复现后续训练轨迹，单存模型权重是不够的——优化器状态、学习率调度器、各 Rank 的数据读取位置与随机数生成器状态同样会影响下一步结果；而且一旦重启时改变了 <code>world_size</code>，数据分片与样本顺序都会改变，轨迹自然也会分叉。关于单进程断点恢复详见 <a href="pytorch-decoder-lab.html">E.15</a>，分片状态保存与恢复详见下一章 <a href="sharded-training.html">I.08 FSDP 与 ZeRO</a>。</p>
+      <div class="warning"><strong>排查分布式“卡死（Hang）”的实用顺序：</strong>第一，检查所有 Rank 是否按完全相同的顺序进入每一次集合通信（哪怕只是一个条件分支导致某个 Rank 多调或少调了一次 All-Reduce，全组就会永久死等）；第二，检查各 Rank 的数据循环步数是否一致；第三，检查是不是某个 Rank 已经提前抛出异常却没有及时通知其他进程。工程上务必设置有限的通信超时（Timeout），记录每个 Rank 的独立错误日志并在退出时清理进程组。</div>
+    </section>
+
+    <section class="article-section" id="evidence">
+      <h2>05 · 动手在本地运行代码：用数值误差验收，而不靠“打印成功”</h2>
+      <p>在仓库根目录运行以下三条命令，即可亲自启动双进程 CPU Gloo 实验并跑通全套单元测试：</p>
+      <pre class="transformer-code">.venv/bin/python labs/training_systems/ddp_step.py --output lab-runs/training-systems/ddp
 .venv/bin/python labs/training_systems/ddp_token_weights.py --output lab-runs/training-systems/ddp-tokens
-.venv/bin/python -m unittest discover -s labs/training_systems -p 'test_*.py' -v</pre><p>本次等量实验：同步后rank梯度差0；DDP对单进程全局batch梯度最大差约2.98e−8、更新后参数差约1.49e−8，容差2e−6。不等目标数3/7的实验：错误本地mean与全局梯度差0.15452；按W/N加权后差0。错误实验的两个rank仍互相一致，正好说明“同步成功”不足以证明目标正确。</p><p>保留每rank样本ID、完整本地/同步梯度、更新参数和原始trace；<a href="labs/training_systems/README.md">运行指南</a>说明文件位置。容差只覆盖本环境浮点归约差异，不是跨设备位级一致承诺。共同初值、同样数据、无dropout、相同优化器与明确分母，是比较成立的前提。</p><form class="quiz numeric-exercise" id="ddp-global-batch" data-answer="24"><label for="ddp-global-batch-answer">每rank 3样本，2rank，累积4次且没有尾批或重复：有效batch是多少？</label><input id="ddp-global-batch-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>3×2×4=24个样本。若长度不同，还需另外统计有效token数。</p></details></form><form class="quiz numeric-exercise" id="ddp-weighted" data-answer="-8"><label for="ddp-weighted-answer">rank0有1个目标，本地平均梯度−2；rank1有3个目标，平均梯度−10。全局目标平均梯度是多少？</label><input id="ddp-weighted-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>(1×−2+3×−10)/4=−8。对rank简单平均得到−6，是另一个目标。</p></details></form><form class="quiz choice-exercise" id="ddp-success" data-answer="b" data-explanation="同步一致、目标等价和性能收益是三个不同验收项。"><h3>两个rank梯度完全相同，可以直接证明什么？</h3><label><input type="radio" name="ddp-success" value="a">一定等价于预期全局token平均目标。</label><label><input type="radio" name="ddp-success" value="b">在被比较的张量上同步结果一致，还需核对目标与数据。</label><label><input type="radio" name="ddp-success" value="c">双GPU训练必然比单GPU快。</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>迁移练习量规</summary><p>给两个rank分别安排不同有效长度，并写出W/N缩放；列出sampler补齐后的实际ID多重集合，说明全局分母按什么数。再提出一个可能使rank等待的控制流故障及有限timeout策略。提交公式、逐rank日志和明确的未测设备项，不以成功打印替代误差表。</p></details></section><section class="article-section" id="sources"><h2>回顾与来源</h2><p>数据并行首先是目标与状态一致性协议，然后才是性能工具。模型副本同步、样本覆盖、token分母、优化器次序必须同时成立。</p><ul class="source-list"><li><a href="labs/training_systems/evidence/README.md">真实CPU证据、失败对照与范围</a></li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.parallel.DistributedDataParallel.html">PyTorch 2.9 DDP</a>：梯度平均、输入分片职责与no_sync约定。</li><li><a href="https://docs.pytorch.org/docs/2.9/data.html#torch.utils.data.distributed.DistributedSampler">DistributedSampler</a>：drop_last、补齐和set_epoch。</li><li><a href="https://docs.pytorch.org/tutorials/intermediate/ddp_tutorial.html">Getting Started with DDP</a>：进程组初始化与训练流程。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/training-systems-evidence.js"></script><script src="assets/training-systems.js"></script><script src="assets/distributed-data-parallel.js"></script></body></html>
+.venv/bin/python -m unittest discover -s labs/training_systems -p 'test_*.py' -v</pre>
+      <p>对照已记录的本地实测结果，你可以看到两组对比非常鲜明：在等目标数（20 / 20）实验中，同步后两个 Rank 之间的梯度差为 0；DDP 与单进程全局 Batch 参考之间的最大梯度差仅约 <code>2.98 × 10⁻⁸</code>，更新后的参数最大差约 <code>1.49 × 10⁻⁸</code>（容差为 <code>2 × 10⁻⁶</code>，差异仅来自浮点累加次序）。而在不等目标数（3 / 7）实验里，先求本地均值再经 DDP 平均的错误做法与真实全局梯度相差高达 <strong>0.15452</strong>，且两个 Rank 彼此之间竟然完全一致；改用 <code>W / N</code> 按有效目标加权后，与全局梯度的误差直接回落到 0。</p>
+      <p>完整的逐 Rank 样本 ID、本地/同步梯度、更新后参数与原始事件记录说明见 <a href="labs/training_systems/README.md">运行指南</a>。记住：只有当初始权重、总样本集合、关闭 Dropout、优化器设置和有效目标分母全部保持一致时，跨进程数值比对才具有说服力。</p>
+
+      <form class="quiz numeric-exercise" id="ddp-global-batch" data-answer="24">
+        <label for="ddp-global-batch-answer">1 · 每 Rank 每次前向处理 3 个样本，共 2 个 Rank，梯度累积 4 步，且没有尾批截断或重复样本。这一次参数更新对应的有效全局 Batch 是多少个样本？</label>
+        <input id="ddp-global-batch-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p><code>3 × 2 × 4 = 24</code> 个样本。如果是变长文本任务，实际工程中还应额外统计这一步涵盖的有效 token 总数。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="ddp-weighted" data-answer="-8">
+        <label for="ddp-weighted-answer">2 · Rank 0 有 1 个有效目标，本地平均梯度为 −2；Rank 1 有 3 个有效目标，本地平均梯度为 −10。真正的全局有效目标平均梯度是多少？</label>
+        <input id="ddp-weighted-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p>按有效目标数加权：<code>(1 × (−2) + 3 × (−10)) / (1 + 3) = −32 / 4 = −8</code>。如果直接对两个 Rank 的本地均值取平均，会错误地得到 <code>−6</code>。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="ddp-success" data-answer="b" data-explanation="两个 Rank 同步后梯度相同，只说明通信把大家拉成了一致；是不是在优化预期的全局目标、数据有没有漏或重、以及运行是否更快，都需要分别检验。">
+        <h3>3 · 同步之后发现两个 Rank 的梯度完全相同，这能直接证明什么？</h3>
+        <label><input type="radio" name="ddp-success" value="a">一定等价于预期的全局有效 token 平均优化目标。</label>
+        <label><input type="radio" name="ddp-success" value="b">仅能说明被比较的张量在各 Rank 上同步一致，仍需额外核对目标分母与数据分片。</label>
+        <label><input type="radio" name="ddp-success" value="c">双 GPU 训练必然比单 GPU 获得近两倍加速。</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <details>
+        <summary>延伸思考与自查清单</summary>
+        <p>试着自己设计一组变长文本的双进程训练方案：① 写出两个 Rank 有效长度不同时的 <code>W / N</code> 缩放公式；② 列出 <code>DistributedSampler</code> 补齐或截断后实际读到的样本 ID 多重集合，明确全局分母应该如何计数；③ 举出一个会导致某 Rank 提前跳出循环从而拖死集合通信的分支案例，并给出超时与日志定位策略。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>回顾与参考资料</h2>
+      <p>分布式数据并行首先是一套保障<strong>目标等价与状态一致</strong>的工程规范，其次才是扩大吞吐的性能工具。模型副本同步、样本完整覆盖、全局有效 token 分母和优化器更新次序，四者缺一不可。不过，DDP 要求每个 Rank 都保存一份完整的参数、梯度和优化器状态；当单卡显存再也装不下这些持久状态时，就需要进入下一章 <a href="sharded-training.html">I.08 FSDP 与 ZeRO</a>，看看如何把训练状态切分到多张卡上并在计算瞬间按需聚合。</p>
+      <ul class="source-list">
+        <li><a href="labs/training_systems/evidence/README.md">本地双进程 CPU 实验记录与误差说明</a></li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.parallel.DistributedDataParallel.html">PyTorch 2.9 DistributedDataParallel 文档</a>：了解梯度平均语义、数据分片职责与 <code>no_sync()</code> 用法。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/data.html#torch.utils.data.distributed.DistributedSampler">PyTorch DistributedSampler 文档</a>：查阅 <code>drop_last</code>、样本补齐与 <code>set_epoch</code> 规则。</li>
+        <li><a href="https://docs.pytorch.org/tutorials/intermediate/ddp_tutorial.html">PyTorch 官方 DDP 入门教程</a>：对照进程组初始化与完整训练循环模板。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · I.07 分布式数据并行（DDP）</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/training-systems-evidence.js"></script>
+<script src="assets/training-systems.js"></script>
+<script src="assets/distributed-data-parallel.js"></script>
+</body>
+</html>

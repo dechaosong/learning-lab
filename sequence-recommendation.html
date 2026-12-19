@@ -1,30 +1,295 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C.09 用户兴趣与序列推荐 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/sequence-recommendation.css?v=4080d27665ae"><style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>C.09 用户兴趣与序列推荐 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/sequence-recommendation.css?v=4080d27665ae">
+  <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
+  <link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="C.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-rec">学习实验室 / 推荐系统</a><span>C.09 · 用户兴趣与序列推荐</span></div>
-<header class="lesson-hero"><p class="eyebrow">C.09 · 看过什么、何时看、为谁挑选</p><h1>同一段阅读历史，<br>可以回答不同的兴趣问题</h1><p class="lede">一位读者先读科普、再读故事，和先读故事、再读科普，长期兴趣可能相似，眼下需求却可能不同。推荐下一本书时，还要分清：为所有候选准备一份摘要，还是为眼前这本候选，重新寻找相关历史？</p><ul class="objectives"><li>手算均值池化、近期加权和候选条件注意力，解释各自保留与丢失的信息。</li><li>区分 DIN 的候选相关兴趣与 SASRec 的因果序列建模思想。</li><li>改顺序、候选与近期性，并用未来扰动验证过去状态没有偷看答案。</li></ul><div class="lesson-meta"><span>建议 55–65 分钟</span><span>二维固定向量 · 真实本地前向计算</span><span>qinghe-sequence-v1 · 2026-10-25</span></div><p class="small muted">原浏览器主实验使用青禾书店的独立原创合成快照，不沿用 C.07/C.08 的参数、样本或训练结果；它只计算固定向量的前向，不训练模型。下方<a href="#rm-cpu-practice">CPU实操</a>已在另一份合成序列上训练均值前缀模型与轻量因果注意力模型，分别核验监督、可见性和留出指标。两条路线均无线上请求或真实读者数据。</p></header>
-<section class="article-section rm-extension" id="rm-prerequisites"><h2>先修与实操边界</h2><p><a href="ranking-feature-interactions.html">C.08 排序与特征交互：LR、FM及深度扩展</a>；<a href="attention.html">D.05 一次 Attention 到底算了什么</a>；<a href="multi-head-attention.html">D.06 多头、自注意力与交叉注意力</a>；<a href="attention-masks.html">D.07 Mask：哪些位置可以看到哪些信息</a>；<a href="language-model-training.html">D.12 语言模型的一次训练</a>。</p><p>本章正式主题：C.09 兴趣与序列推荐：池化、DIN和SASRec。原网页交互继续离线使用；新增实操从仓库根目录运行，需先完成<a href="environment-setup.html">0.03 环境准备</a>。CPU单线程、固定合成数据，不下载外部模型；训练/规则/索引测量分别说明。</p></section><section class="article-section" id="pooling"><h2>01 · 先问：一份兴趣摘要要保留什么</h2><p><a href="two-tower-retrieval.html">C.07 双塔召回</a>把用户和物品编码成向量，用同一种分数搜索候选；<a href="ranking-feature-interactions.html">C.08 排序与特征交互</a>在候选集合内建模更细的用户—物品关系。现在继续追问用户侧的输入：如果不是手填兴趣，而是一本接一本的阅读历史，怎样把长短不一的记录变成模型可使用的表示？</p><p>先从<strong>池化（pooling）</strong>开始：把一组向量合并为一个向量。平均池化像把读过的书放在桌上，计算主题的平均位置。它能表达“总体看了什么”，但把先后次序抹掉了。这里保留重复行为的次数；A、A、B 与 A、B 的均值不同，不先去重。有效行为与 padding 分开：padding 只是对齐数组长度的空槽，既不是一本书，也不能加入分母。</p><div class="formula">H = (e₁, e₂, …, eₙ)，eⱼ ∈ ℝ²<br>ū = (1/n) Σⱼ₌₁ⁿ eⱼ ∈ ℝ²；s(q) = ūᵀq ∈ ℝ<small>n 是有效行为数，H 按从旧到新排列；e 是历史书籍向量，q 是当前候选向量。两维依次是人工指定的“科普、故事”强度，无物理单位。点积是本页演示分数，不是点击率。</small></div><p>公开目录：A《星空入门》=[1,0]，B《山城故事》=[0,1]，C《科学小说》=[1,1]，D《自然观察》=[0.8,0.2]，E《旅途随笔》=[0.2,0.8]。默认历史为 A→B→C，目标候选为 D。均值是 ([1,0]+[0,1]+[1,1])/3=[2/3,2/3]，对 D 的分数为 (2/3)×0.8+(2/3)×0.2=2/3。把历史反转为 C→B→A，向量和分数完全相同。</p><aside class="note">均值的置换不变性来自加法交换律，不是模型“学会忽略顺序”。同样，空历史的 0/0 没有定义。本页返回 [0,0] 作为接口占位并标明无个人证据；生产策略可回退热门或编辑推荐，不能把所有零分解释成“用户都不喜欢”。</aside></section>
-<section class="article-section" id="recency"><h2>02 · 近期性：先明确“最近”指什么</h2><p>如果读者刚刚切换话题，近期行为可能更能提示当前需求。一个无需训练的基线是<strong>近期加权</strong>：距离序列末尾越远，权重越小。它把“最近更重要”写进规则，却还没有学到“买了入门书后可能读进阶书”这样的转移规律；近期性也不等于完整的顺序建模。</p><div class="formula">aⱼ = n−j（距最后行为的步数）<br>rⱼ = ρᵃʲ / Σₖ₌₁ⁿ ρᵃᵏ，0 &lt; ρ ≤ 1<br>u近期 = Σⱼ₌₁ⁿ rⱼ eⱼ<small>ρ 是每退后一步保留的权重比例，无单位；本页用事件序号，不读取钟表时间。ρ=1 退化成均值；ρ 越小，越偏向最新行为。真实时间衰减可以另用 exp(−λΔt)，但 Δt 的单位和可用时间要明确。</small></div><ol class="step-list"><li><strong>写出年龄：</strong>A→B→C 的年龄为 [2,1,0]。ρ=0.5 时，未归一化权重为 [0.25,0.5,1]。</li><li><strong>除以总和：</strong>总和 1.75，得到 [1/7,2/7,4/7]。这里只有有效行为，左侧加几个 PAD 都不改变结果。</li><li><strong>逐坐标相加：</strong>第一维 1/7+0+4/7=5/7；第二维 0+2/7+4/7=6/7。摘要为 [0.714286,0.857143]，对 D 的分数为 26/35≈0.742857。</li><li><strong>反转再算：</strong>C→B→A 的权重仍按位置为 [1/7,2/7,4/7]，但现在最后是 A。摘要变为 [5/7,3/7]，对 D 的分数为 23/35≈0.657143。</li></ol><p>交换书籍时，权重跟着位置走，答案才会改变。如果把每本书及其固定时间戳一起换一行，只是表格换了显示顺序，并没有改变真实时间关系。实验的“反转历史”明确改变事件序列，重新赋予步数年龄。不要把两种操作混在一起解释。</p><p>只依赖历史的用户摘要可在固定时刻计算一次，供多本候选共享。它适合接到 C.07 的用户塔，也可以作为 C.08 排序模型的一组输入；是否提高真实推荐质量，仍要用 C.02 的时间切分和固定候选评价，而不能仅凭新近书籍分数变高下结论。</p></section>
-<section class="article-section" id="conditional"><h2>03 · 候选条件兴趣：现在在为哪本书找依据</h2><p>同一读者同时喜欢科普和故事。为 D《自然观察》打分时，A 的科普兴趣可能更相关；为 E《旅途随笔》打分时，B 的故事兴趣可能更相关。<strong>候选条件注意力</strong>先用候选 q 查询每条历史，再把相关记录聚合成 u(q)。它回答“哪些历史与这个候选匹配”，与“最后一次发生了什么”是不同的问题。</p><div class="formula">zⱼ(q) = qᵀeⱼ / τ<br>αⱼ(q) = exp(zⱼ−m) / Σₖ exp(zₖ−m)，m=maxₖ zₖ<br>u(q) = Σⱼ αⱼ(q)eⱼ；s(q) = u(q)ᵀq<small>本页 τ∈[0.05,10] 是温度；越小越集中。α 在有效历史内和为 1，PAD 权重严格为 0。减去最大 logit 不改变比值，可避免大正分数的指数溢出。本页不将 α 当成点击概率。</small></div><p>默认 q=D=[0.8,0.2]、τ=1，历史 A、B、C 的 logits 为 [0.8,0.2,1]。指数除以同一总和，得到约 [0.360983,0.198112,0.440905]；第一维为 αA+αC，第二维为 αB+αC。将候选改成 E，A 和 B 的 logits 交换，注意力也随之偏向 B；书籍 C 因两维都为 1，在这份特定向量表里仍有很高权重。这个现象来自公开输入，不能解读为真实读者更偏爱科学小说。</p><aside class="warning"><strong>这里演示 DIN 的代表思想，不是完整 DIN。</strong>DIN 用可学习的局部激活网络，让用户表示依赖目标候选；原论文还刻意取消了权重和为 1 的 softmax 约束，以保留兴趣强度。本页为了便于手算，使用固定点积和归一化 softmax；没有复现 DIN 的激活网络、训练目标或正则技术，不能称为“训练了 DIN”。</aside><p><strong>单纯的内容注意力仍不认识先后。</strong>本页 z 只读取候选和历史内容，没有位置、时间或上下文。反转 A→B→C 后，相同书籍的权重保持不变，只是表格的行移动；加权和也保持不变。温度再低也不会凭空产生顺序信息。如果把位置、近期性或经过序列编码的状态接入打分，才是另一个更有信息的变式。</p><p>候选条件摘要通常要为每本候选重新计算，不能直接当作一份与候选无关的通用用户向量。它可以接入排序模型，也可以用其它工程方式参与召回，但不能把本页的 u(D) 直接存成“所有候选共用”的双塔用户表示。注意力权重大只说明这次计算多取用了某条记录，不证明这条行为在现实中造成了点击。</p></section>
-<section class="article-section" id="causal"><h2>04 · 序列状态：每个位置只能使用当时可见的历史</h2><p><strong>SASRec 的代表思想</strong>是用自注意力编码行为序列，在每个位置根据已发生的前缀预测下一物品。与上节不同，这里查询来自历史自身，候选在序列编码之后打分。SASRec 还使用可学习的位置表示及完整训练结构；原浏览器主实验只保留一个公开的二维注意力算子，帮助检查信息能从哪里流到哪里。</p>
-<!-- cf-c09-causal-shift -->
-<figure class="course-figure" id="cf-c09-causal-shift"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="下一物品监督与因果三角，可横向滚动"><img src="assets/course-figures/cf-c09-causal-shift.svg" alt="左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。" loading="lazy"></div><figcaption><strong>图：下一物品监督与因果三角。</strong>左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。 <a class="course-figure-open" href="assets/course-figures/cf-c09-causal-shift.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-c09-causal-shift -->
-<div class="formula">pⱼ=[0.2(j−1), −0.1(j−1)]，xⱼ=eⱼ+pⱼ<br>Q=K=V=X ∈ ℝⁿˣ²（固定单位投影）<br>ℓₜⱼ=xₜᵀxⱼ/√2，βₜⱼ=softmaxⱼ(ℓₜⱼ+Mₜⱼ)<br>Mₜⱼ=0（j≤t 且有效）；否则 Mₜⱼ=−∞<br>hₜ = Σⱼ βₜⱼ xⱼ；候选分数 sₜ(q)=hₜᵀq<small>j 从第一条有效行为的 1 开始；PAD 没有位置向量，PAD Query 的输出清零。这是本页自定的相对有效序号约定，添加左侧 PAD 不改变有效行为的 p。位置开关关闭时令 p=0。没有残差、前馈层、归一化、dropout 或参数更新。</small></div><ol class="step-list"><li><strong>编码内容和位置：</strong>默认 A、B、C 变成 x₁=[1,0]、x₂=[0.2,0.9]、x₃=[1.4,0.8]。位置向量把内容放到了不同的“座位”。它不是某一主题兴趣凭空增加的业务证据。</li><li><strong>先屏蔽，再归一化：</strong>第 1 行只能看 A，权重 [1,0,0]，所以 h₁=[1,0]。第 2 行只能看 A、B；分数为 [0.2/√2,0.85/√2]，再做二项 softmax。不能先在全部列上归一化，最后才把未来权重清零。</li><li><strong>逐位置预测下一本：</strong>若完整事件序列是 A→B→C→E，训练输入可写 [A,B,C]，对齐标签为 [B,C,E]。h₁ 预测 B 时只能读取 A；h₂ 预测 C 时可读取 A、B。当前目标不能作为同一位置的输入。真实训练还需确定损失、负例/候选和时间切分；此浏览器主实验只展示前向，下方CPU实操另有训练协议。</li><li><strong>用干预检查隔离：</strong>保持所有前缀与位置不变，仅把最后有效行为替换为 [3,−2]。因果分支中更早的 h 必须完全不变；取消未来屏蔽的双向分支可能改变，作为信息泄漏的反例。至少需要两条有效行为，才有“更早位置”可比较。</li></ol><p>因果 Mask 是可见性约束，位置表示是顺序信号，两者职责不同。仅内容的候选条件池化是置换不变的；带因果 Mask 的自注意力存在前缀结构，而且取最后状态时查询内容也随末项改变，因此不能笼统说“关闭位置后任何换序都不影响结果”。本页的单层算子在固定末项、仅置换较早项且关闭位置时，最后状态保持不变；多层结构会有不同的上下文依赖。一个换序例子不足以证明模型学到了完整转移规律。</p><p><a href="attention-masks.html">D.07 注意力掩码</a>进一步区分 Key 屏蔽和 Query 清零。本页两者都执行：PAD 不参与任何分母，PAD 行也不产生摘要。若某行没有有效 Key，权重与输出全部为零，并明确标识无证据；不对一整行 −∞ 直接计算 softmax，以免产生 NaN。正确的因果 Mask 也不能修复别处的泄漏：若输入向量本身用未来行为预先算成，仍然偷看了未来。</p></section>
-<section class="article-section rm-extension" id="rm-cpu-practice"><h2>CPU实操 · 构造监督、训练与检查序列可见性</h2><svg viewBox="0 0 620 86" role="img" aria-label="事件t→目标t+1 → 有效位置CE均值 → 验证选型后测试"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">事件t→目标t+1</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">有效位置CE均值</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">验证选型后测试</text></svg><p>原网页继续展示固定向量的均值、近期加权、候选条件兴趣和因果注意力；这些不是已训练DIN/SASRec。新增 CPU 模型采用 SASRec 的因果序列建模思路：d=8、一层一头、位置embedding、残差、LayerNorm与FFN，无dropout；全六物品CE，不使用原论文的负采样BCE，明确是教学变体。DIN的候选条件查询仍只作机制对照，未宣称完成DIN训练。</p><h3>把事件时点逐一对齐</h3><p>24用户各有8个合成时点；六物品按顺/逆环形重复。训练读t=0..4，每个位置预测t+1（目标1..5），共24×5=120有效监督；验证读0..5预测6，测试读0..6预测7。测试可使用已发生的验证期行为，这是预先声明的滚动预测，参数未用验证标签更新。全物品分母含历史物品，允许重复推荐。不同任务若屏蔽已读，必须重新声明标签与候选合法性。</p><div class="formula">X=[i₀,i₁,…,i₄]，Y=[i₁,i₂,…,i₅]<br>visible[b,t,j] = valid[b,j] ∧ (j≤t)<br>L = mean(CE(logits[b,t,:], Y[b,t]−1) over valid X and Y)</div><p>PAD=0不是真实物品；输出只含1..6的六类。PAD不入key、不入损失、不入均值分母。位置编号来自有效token累计数，因此插入空槽不会改变后续真实事件的位置含义。全PAD样本没有训练目标，显式报错；不能用零loss装作完成训练。</p><h3>质量对照与因果检查是两类证据</h3><p>均值前缀模型110参数，注意力模型806参数，各按相同6个配置成员、100次全批SGD与相同有效监督预算训练。验证选择完成后才输出测试结果。反转历史时标签保持原目标，改变的是输入分布：本次种子11的注意力NDCG反而从约.627升至.680，其他种子不完全一致；不能从“对顺序敏感”推断“顺序利用正确”。均值末位置对同一多重集合反转保持不变。</p><p>独立探针改变后两个真实物品，比较前两个位置：因果模型最大差0；去掉mask后差约.943。插入PAD后对齐真实位置的最大差0。这证明当前实现的信息路径约束，不证明真实推荐质量。训练过早时期的loss也不能读到同一数组后方的目标token。</p><pre><code>valid = target.ne(0) &amp; ids.ne(0)
+<body data-chapter="C.09">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-rec">学习实验室 / 推荐系统</a>
+      <span>C.09 · 用户兴趣与序列推荐</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">C.09 · 看过什么、何时看、为谁挑选</p>
+      <h1>同一段阅读历史，<br>可以回答不同的兴趣问题</h1>
+      <p class="lede">一位读者先读科普、再读故事，和先读故事、再读科普，长期偏好可能差不多，但眼下想看的内容却往往不同。预测下一本书时，我们还要区分两种视角：是为所有候选提前生成一份通用兴趣摘要，还是围绕眼前这本候选书，重新去历史里找最相关的线索？</p>
+      <ul class="objectives">
+        <li>手算均值池化、近期加权和候选条件注意力，看清每种做法保留和丢弃了哪些信息。</li>
+        <li>理解 DIN（深度兴趣网络）的候选相关建模与 SASRec（自注意力序列推荐）的因果序列建模思想。</li>
+        <li>通过调整顺序、切换候选、增减填充位与扰动未来行为，验证因果模型没有偷看后续答案。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 55–65 分钟</span>
+        <span>二维示例向量 · 本地可交互验证</span>
+      </div>
+      <p class="small muted">本章先借助青禾书店的 5 本模拟书籍，带你手算并在网页工作台中逐步观察前向计算；完成交互实验后，还可以在<a href="#rm-cpu-practice">本地 Python 延伸实践</a>中真正训练并检验一个轻量因果序列模型。</p>
+    </header>
+
+    <section class="article-section rm-extension" id="rm-prerequisites">
+      <h2>先修知识与本章脉络</h2>
+      <p>阅读本章前，建议先熟悉 <a href="ranking-feature-interactions.html">C.08 排序与特征交互</a> 中的用户—物品打分方式，以及 Transformer 系列里的基础概念：<a href="attention.html">D.05 一次 Attention 到底算了什么</a>、<a href="multi-head-attention.html">D.06 多头、自注意力与交叉注意力</a>、<a href="attention-masks.html">D.07 Mask：哪些位置可以看到哪些信息</a> 与 <a href="language-model-training.html">D.12 语言模型的一次训练</a>。</p>
+      <p>如果计划跟着后半部分在本地终端运行训练脚本，请先完成 <a href="environment-setup.html">0.03 环境准备</a>。网页内的交互实验全部在浏览器本地完成，无需配置 Python 环境也能顺利学完核心原理。</p>
+    </section>
+
+    <section class="article-section" id="pooling">
+      <h2>01 · 先问：一份兴趣摘要要保留什么</h2>
+      <p>在 <a href="two-tower-retrieval.html">C.07 双塔召回</a> 中，我们把用户和物品分别编码成向量，用点积衡量匹配度；在 <a href="ranking-feature-interactions.html">C.08 排序与特征交互</a> 中，我们进一步在候选集内建模更细粒度的交互特征。现在把镜头拉回用户侧：用户的历史通常不是几项静态标签，而是一长串长短不一的点击与阅读记录，怎么把这段变长序列压成模型能直接使用的表示？</p>
+      <p>最直接的做法是<strong>均值池化（mean pooling）</strong>——把一组历史向量求平均，合并成一个向量。它就像把读者看过的书全部摊在桌上，求这些书在主题空间里的“重心”。这种做法能反映“总体上看过什么”，却把先后顺序完全抹平了。需要注意两个细节：第一，重复阅读应当如实保留次数，读过 A、A、B 与读过 A、B 的均值并不相同；第二，真实行为和<strong>填充位（PAD，padding）</strong>必须严格分开——填充位只是为了把不等长序列补齐成整齐矩阵而放进去的空槽，既不是一本书，也不能算进求平均的分母里。</p>
+      <div class="formula">H = (e₁, e₂, …, eₙ)，eⱼ ∈ ℝ²<br>ū = (1/n) Σⱼ₌₁ⁿ eⱼ ∈ ℝ²；s(q) = ūᵀq ∈ ℝ<small>n 为有效行为条数，H 按从旧到新排列；eⱼ 是第 j 本历史书的向量，q 是待评估候选书的向量。本章用二维向量分别表示“科普倾向”与“故事倾向”，点积 s(q) 用作排序演示分数，不直接等同于点击率。</small></div>
+      <p>为了方便手算，本章统一使用 5 本模拟书籍的二维向量：A《星空入门》= [1, 0]，B《山城故事》= [0, 1]，C《科学小说》= [1, 1]，D《自然观察》= [0.8, 0.2]，E《旅途随笔》= [0.2, 0.8]。设默认阅读历史为 A → B → C，待评候选为 D。平均兴趣向量为 ([1, 0] + [0, 1] + [1, 1]) / 3 = [2/3, 2/3]，对 D 的点积分数为 (2/3) × 0.8 + (2/3) × 0.2 = 2/3。哪怕把历史彻底反转为 C → B → A，算出的兴趣向量和候选分数依然分毫不差。</p>
+      <aside class="note">均值池化对顺序不敏感，纯粹源于加法满足交换律，而不是模型“学会了忽略顺序”。另外，当用户没有任何历史记录时，均值公式会出现 0 / 0 无定义的情况。此时系统通常会用零向量 [0, 0] 作为占位输出，并明确标记“缺少个人行为证据”，再由冷启动策略回退到热门榜或编辑推荐，切忌把 0 分误读成“用户讨厌所有书”。</aside>
+    </section>
+
+    <section class="article-section" id="recency">
+      <h2>02 · 近期性：先明确“最近”指什么</h2>
+      <p>如果读者刚刚切换了阅读方向，最近几步的行为往往比很久以前更能提示眼前需求。一种无需训练的轻量基线是<strong>近期加权（recency weighting）</strong>：越靠近序列末尾，赋予的权重越大；越靠前，权重按比例衰减。它把“最近更重要”这条先验直接写进公式里，但要注意，它并没有学到“读完入门书后往往接进阶书”这样的转移规律，因此近期加权还不等同于完整的序列建模。</p>
+      <div class="formula">aⱼ = n − j（距最后一次有效行为的步数）<br>rⱼ = ρᵃʲ / Σₖ₌₁ⁿ ρᵃᵏ，0 &lt; ρ ≤ 1<br>u近期 = Σⱼ₌₁ⁿ rⱼ eⱼ<small>ρ 是每往前退一步保留的权重比例；这里按事件先后序号计步，不读取真实时间戳。当 ρ = 1 时退化为普通均值；ρ 越小，权重越集中在最新一条行为上。工程中也可以改用真实时间差做指数衰减 exp(−λΔt)，前提是明确时间单位和请求时刻。</small></div>
+      <ol class="step-list">
+        <li><strong>写出各步距今步数：</strong>对于 A → B → C，三条行为的步数年龄依次为 [2, 1, 0]。取保留率 ρ = 0.5 时，未归一化权重为 [0.25, 0.5, 1]。</li>
+        <li><strong>归一化权重：</strong>总和为 1.75，各项除以 1.75 得到 [1/7, 2/7, 4/7]。注意分母只统计有效行为，在序列左侧补多少个 PAD 都不会改变权重。</li>
+        <li><strong>逐维加权求和：</strong>第一维为 1/7 + 0 + 4/7 = 5/7，第二维为 0 + 2/7 + 4/7 = 6/7，得到近期摘要 [5/7, 6/7] ≈ [0.714286, 0.857143]。它对 D = [0.8, 0.2] 的点积分数为 (5/7) × 0.8 + (6/7) × 0.2 = 26/35 ≈ 0.742857。</li>
+        <li><strong>反转历史再算：</strong>换成 C → B → A 后，权重仍按位置分配为 [1/7, 2/7, 4/7]，但现在排在末尾的是 A。于是摘要变为 [5/7, 3/7]，对 D 的分数降为 23/35 ≈ 0.657143。</li>
+      </ol>
+      <p>这里有一个很容易混淆的细节：只有当你真正改变了事件发生的先后顺序，让权重继续跟着位置走，摘要才会随之变化。如果你只是把日志表格里的行打乱展示，但每条记录依然带着原来的时间戳，那并没有改变真实的事件顺序。后文工作台中的“反转历史”按钮对应的是前者——重新按新的事件顺序编号并赋予步数年龄。</p>
+      <p>因为均值池化和近期加权都只依赖历史本身，用户摘要可以在请求到来时算一次，再复用到所有候选书上。这种“与候选无关”的表示非常适合接进 <a href="two-tower-retrieval.html">C.07 双塔召回</a> 的用户塔，也可以作为 <a href="ranking-feature-interactions.html">C.08 排序模型</a> 的输入特征。不过，近期加权能否真正提升推荐质量，仍要靠 <a href="recommendation-evaluation.html">C.02 推荐实验协议</a> 介绍的按时间切分与统一候选集评测来检验，不能只看某几本新书分数升高就下结论。</p>
+    </section>
+
+    <section class="article-section" id="conditional">
+      <h2>03 · 候选条件兴趣：现在在为哪本书找依据</h2>
+      <p>现实中，同一位读者往往同时拥有多种兴趣——比如既爱读科普，也爱读小说。当我们评估 D《自然观察》时，历史里读过的科普书 A 显然更有参考价值；而评估 E《旅途随笔》时，故事书 B 的相关度才更高。如果硬把多种兴趣压成一个固定的单一向量，不同方向的偏好很容易互相稀释。</p>
+      <p><strong>候选条件注意力（target attention）</strong>换了一种思路：先拿当前候选向量 q 去逐条比对历史行为，算出每条历史与当前候选的相关度权重，再按权重聚合成专属表示 u(q)。它回答的是“过去哪些经历和眼前这本书有关”，而不是“最后一次看了什么”。</p>
+      <div class="formula">zⱼ(q) = qᵀeⱼ / τ<br>αⱼ(q) = exp(zⱼ − m) / Σₖ exp(zₖ − m)，m = maxₖ zₖ<br>u(q) = Σⱼ αⱼ(q) eⱼ；s(q) = u(q)ᵀq<small>τ ∈ [0.05, 10] 为温度系数，τ 越小，权重越集中在最相关的历史项上。Softmax 仅在有效历史内归一化，PAD 权重严格为 0。先减去最大值 m 不会改变比例，但能避免指数计算上溢。</small></div>
+      <p>以默认候选 q = D = [0.8, 0.2]、τ = 1 为例：历史 A、B、C 与 D 的点积依次为 [0.8, 0.2, 1.0]，经 Softmax 归一化后得到权重 [0.360983, 0.198112, 0.440905]，此时第一维等于 α<sub>A</sub> + α<sub>C</sub>，第二维等于 α<sub>B</sub> + α<sub>C</sub>。若把候选换成 E = [0.2, 0.8]，A 和 B 的点积正好互换，权重重心便自动转向故事书 B。至于 C《科学小说》，因为在这个示例向量表里两维都是 1，所以对 D 和 E 都保持较高权重——这只是二维构造示例的数值特性，并不代表现实中读者更偏爱科学小说。</p>
+      <aside class="warning"><strong>从演示公式到 DIN（Deep Interest Network，深度兴趣网络）：</strong>本节展示的是 DIN 最核心的“围绕候选激活局部兴趣”思想。在真实论文中，DIN 会使用可学习的局部激活子网络（而非固定点积）计算相关度，并且<strong>刻意去掉了权重和为 1 的 Softmax 归一化</strong>，以便保留用户历史兴趣的强弱规模（看过 10 本科普与看过 1 本科普的总激活强度不同）。这里采用固定点积加归一化 Softmax，是为了让你能直接手算并观察权重分配。</aside>
+      <p>还要留意一个常被忽视的事实：<strong>单纯基于内容的候选条件注意力依然无法分辨先后顺序。</strong>公式里的打分 zⱼ(q) 只看了候选向量 q 和历史向量 eⱼ，既没有位置编码，也没有时间差信息。因此把 A → B → C 反转为 C → B → A 后，每本书得到的权重完全不变，只是在表格里换了行，最终加权和也丝毫不变；即便把温度 τ 调得很小，也只能让权重更极端，却无法凭空变出顺序信息。若要同时兼顾“候选相关性”与“时序演变”，通常需要把位置编码、时间特征或经过序列编码后的隐状态引入注意力打分（例如后续的深度兴趣演化网络 DIEN、基于搜索的长序列兴趣模型 SIM 等工作）。</p>
+      <p>从系统架构看，候选条件摘要必须针对每一本候选书分别重新计算，无法直接存成一份供全库共享的用户向量。因此它通常部署在候选数量较少的精排阶段（或配合多兴趣召回等工程方案），而不能直接套用“一用户一向量”的双塔召回流程。此外，某条历史的注意力权重高，只说明模型这次打分更多参考了它，不能直接等同于因果归因。</p>
+    </section>
+
+    <section class="article-section" id="causal">
+      <h2>04 · 序列状态：每个位置只能使用当时可见的历史</h2>
+      <p>如果我们不仅想总结过去，还想让模型顺着时间线学会“看完这本之后，下一本通常会看什么”，就会走向 <strong>SASRec（Self-Attentive Sequential Recommendation，基于自注意力的序列推荐）</strong> 的思路：用<strong>因果自注意力（causal self-attention）</strong>编码行为序列，在每一个时间步，只利用已经发生的前缀历史来预测下一件物品。与上一节不同，这里的 Query 来自历史序列自身，候选书是在序列隐状态生成之后才参与点积打分的。</p>
+      <!-- cf-c09-causal-shift -->
+      <figure class="course-figure" id="cf-c09-causal-shift"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="下一物品监督与因果三角，可横向滚动"><img src="assets/course-figures/cf-c09-causal-shift.svg" alt="左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。" loading="lazy"></div><figcaption><strong>图：下一物品监督与因果三角。</strong>左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。 <a class="course-figure-open" href="assets/course-figures/cf-c09-causal-shift.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+      <!-- /cf-c09-causal-shift -->
+      <p>完整的 SASRec 包含可学习的嵌入层、位置编码、残差连接、层归一化（LayerNorm）和前馈网络（FFN）。为了先让你用笔算看清信息流向，下面先看一个极简的二维单层因果自注意力算子：</p>
+      <div class="formula">pⱼ = [0.2(j − 1), −0.1(j − 1)]，xⱼ = eⱼ + pⱼ<br>Q = K = V = X ∈ ℝⁿˣ²（恒等投影）<br>ℓₜⱼ = xₜᵀxⱼ / √2，βₜⱼ = softmaxⱼ(ℓₜⱼ + Mₜⱼ)<br>Mₜⱼ = 0（当 j ≤ t 且有效）；否则 Mₜⱼ = −∞<br>hₜ = Σⱼ βₜⱼ xⱼ；候选分数 sₜ(q) = hₜᵀq<small>j 按有效行为从 1 开始编号；PAD 不分配位置向量，对应的 Query 输出清零。这样在左侧增删 PAD 不会改变有效行为的位置编码。关闭位置开关时令 pⱼ = 0。</small></div>
+      <ol class="step-list">
+        <li><strong>融合内容与位置：</strong>对默认序列 A、B、C 加上位置偏移后，依次得到 x₁ = [1, 0]、x₂ = [0.2, 0.9]、x₃ = [1.4, 0.8]。位置向量相当于给不同时间步贴上“座位号”，让模型能区分先来后到。</li>
+        <li><strong>先屏蔽，再归一化：</strong>第 1 行只能看到 A，权重为 [1, 0, 0]，因此 h₁ = [1, 0]。第 2 行只能看到 A 和 B，缩放点积为 [0.2/√2, 0.85/√2]，随后只在这两项上做 Softmax。切记必须先在 Softmax 前加 −∞ 掩码，而不能先对全行归一化再把未来项清零——后者会把一部分概率质量白白丢掉，导致剩余权重之和小于 1。</li>
+        <li><strong>右移一位构造下一项监督：</strong>假设完整事件链为 A → B → C → E，训练输入写成 [A, B, C]，对应的目标序列右移一位写成 [B, C, E]。这样 h₁ 预测 B 时只能读到 A，h₂ 预测 C 时只能读到 A、B，当前要猜的答案绝不会出现在同一位置的输入中。</li>
+        <li><strong>用未来扰动做泄漏测试：</strong>保持前面所有历史不变，只把最后一条有效行为强行改成 [3, −2]。只要因果 Mask 实现正确，所有更早时间步的隐状态 h₁、h₂ 必须纹丝不动（差值严格为 0）；一旦取消未来屏蔽退化成双向注意力，更早位置的状态立刻会被未来的修改“污染”。注意至少需要两条有效行为，才能测出“更早位置”是否被影响。</li>
+      </ol>
+      <p>容易混淆的一点是：<strong>因果 Mask 管的是“能不能看到未来”，位置编码管的才是“谁先谁后”。</strong>两者的分工并不相同。比如在上面这个单层算子里，如果我们关掉位置向量，并保持最后一条行为 C 不动，只交换前面的 A 和 B（把 A → B → C 改成 B → A → C），由于第 3 步的 Query 仍然是 C，而前面两项在求和里对称，最终状态 h₃ 竟然完全不变；一旦打开位置编码，h₃ 立刻就能区分两种顺序。反过来，如果改动了最后一项，就算关掉位置，因为 Query 本身变了且前缀结构不同，最终状态还是会变。因此不能笼统地说“没有位置编码就完全不敏感”，而要拆开具体看哪一层、哪个位置受影响。</p>
+      <p>正如 <a href="attention-masks.html">D.07 注意力掩码</a> 强调的，工程上需要同时做好 Key 屏蔽与 Query 清零：PAD 既不能进入任何一行的 Softmax 分母，PAD 所在行也不应输出有效摘要。若某一行没有任何可见的 Key（例如全 PAD 行），应直接输出全 0 权重与全 0 状态，避免对整行 −∞ 做 Softmax 产生 <code>NaN</code>。最后还要牢记：正确的因果 Mask 只保证注意力层内部不偷看未来；如果输入向量本身在离线预处理时就混入了未来行为统计，信息泄漏依然会发生。</p>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>05 · 交互实验：四种摘要，四个可手算核对的问题</h2>
+      <p>下方工作台会在浏览器中实时执行上述 4 条计算路径的前向演算。你可以点击“下一步”分 4 步展开（输入编码 → 均值与近期加权 → 候选条件注意力 → 因果可见性与未来扰动），也可以直接点击“完整运行”。排序表中会保留全部 5 本目录书（含历史已读图书）；在候选条件分支里，系统会为每一本候选单独重算专属表示 u(q)，而不是拿当前选中候选的 u(D) 敷衍全部图书。</p>
+      <div class="lab">
+        <div class="lab-head">
+          <div>
+            <h3>青禾书店 · 阅读历史工作台</h3>
+            <p>切换待评候选时会保留当前步骤，修改历史或超参数后可重新运行。所有中间权重、因果矩阵、扰动差值与排序结果均实时可见。</p>
+          </div>
+          <span class="badge">5 本书 · 最多 6 条历史 · 4 步前向</span>
+        </div>
+        <p class="sq-contract">目录向量：A《星空入门》= [1, 0]，B《山城故事》= [0, 1]，C《科学小说》= [1, 1]，D《自然观察》= [0.8, 0.2]，E《旅途随笔》= [0.2, 0.8]。为了方便控制变量，候选条件分支只读取原始向量 e，近期分支只读取 ρ，因果自注意力分支只读取位置开关。</p>
+        <p>场景设定：小林依次读完 A、B、C，书店同时给 D 和 E 打分，次日他选择了 E（完整事件链为 A → B → C → E）。在“完整记录”模式下，最后一步的已知监督目标固定为 E；如果你编辑历史，会自动切到“自由历史”模式（末位下一本未知）。</p>
+        <div class="sq-controls">
+          <label for="sqRecord">记录来源<select id="sqRecord"><option value="full">完整记录 · 末位已知 E</option><option value="prefix">自由历史 · 末位未知</option></select></label>
+          <label for="sqHistory">历史 ID（从旧到新，可重复）<input id="sqHistory" value="A B C" maxlength="100" autocomplete="off" aria-describedby="sqInputHint"></label>
+          <label for="sqCandidate">待评候选<select id="sqCandidate"><option value="D">D · 自然观察 [0.8, 0.2]</option><option value="E">E · 旅途随笔 [0.2, 0.8]</option><option value="A">A · 星空入门 [1, 0]</option><option value="B">B · 山城故事 [0, 1]</option><option value="C">C · 科学小说 [1, 1]</option></select></label>
+          <label for="sqDecay">近期保留率 ρ（0 &lt; ρ ≤ 1）<input id="sqDecay" inputmode="decimal" value="0.5"></label>
+          <label for="sqTemperature">候选注意力温度 τ（0.05–10）<input id="sqTemperature" inputmode="decimal" value="1"></label>
+          <label for="sqPadding">左侧 PAD 数<select id="sqPadding"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label>
+          <label class="sq-inline"><input id="sqPositions" type="checkbox" checked>自注意力加入固定位置向量</label>
+        </div>
+        <p class="small muted" id="sqInputHint">编辑历史后会自动切换为自由历史，请用空格或逗号分隔 A–E（最多 6 条，清空代表空历史）。ρ 与 τ 需为有效范围内的数值；左侧 PAD 仅用于补齐数组，不改变有效行为的位置编号。</p>
+        <div class="toolbar">
+          <button class="btn primary" id="sqNext" type="button">下一步</button>
+          <button class="btn" id="sqRun" type="button">完整运行</button>
+          <button class="btn" id="sqReverse" type="button">反转历史</button>
+          <button class="btn" id="sqEmpty" type="button">清空历史</button>
+          <button class="btn" id="sqReset" type="button">恢复默认</button>
+        </div>
+        <div class="anim-stage-strip" id="sqStageStrip" aria-label="序列监督演示阶段">
+          <span class="anim-stage-pill" data-sq-pill="1">① 构造右移 1 位的 (输入, 目标) 对</span>
+          <span class="anim-stage-pill" data-sq-pill="2">② 施加因果 Mask</span>
+          <span class="anim-stage-pill" data-sq-pill="3">③ 对比未来泄漏 / Padding 污染</span>
+          <span class="anim-stage-pill" data-sq-pill="4">④ 计算最终兴趣表示与排序</span>
+        </div>
+        <p class="sq-stage" id="sqStage" aria-live="polite"></p>
+        <p class="sq-error" id="sqError" role="status"></p>
+        <div class="sq-panel" id="sqFlowBox" hidden>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+            <h3 style="margin:0">实时因果右移与可见性流向</h3>
+            <label class="sq-inline" style="font-size:13px;color:#52677f"><input id="sqLeakToggle" type="checkbox"> 演示未来泄漏（取消因果 Mask，观察未来红线回流）</label>
+          </div>
+          <p class="small">绿色箭头指向记录中的下一本目标，蓝色分支用最终隐状态给待评候选打分；窄屏可横向滑动查看完整图。</p>
+          <div class="sq-output" tabindex="0" id="sqFlowSvg"></div>
+          <p class="small muted" id="sqFlowNote" aria-live="polite"></p>
+        </div>
+        <div class="sq-panel" id="sqPanel1" hidden><h3>1 · 输入与位置</h3><div class="sq-output" id="sqOutput1"></div></div>
+        <div class="sq-panel" id="sqPanel2" hidden><h3>2 · 均值与近期加权</h3><div class="sq-output" id="sqOutput2"></div></div>
+        <div class="sq-panel" id="sqPanel3" hidden><h3>3 · 以目标候选为条件</h3><p class="small">这里使用固定点积 + Softmax 演示候选条件聚合；记住真实 DIN 论文中取消了 Softmax 归一化，以保留兴趣强度。</p><div class="sq-output" id="sqOutput3"></div></div>
+        <div class="sq-panel" id="sqPanel4" hidden><h3>4 · 因果可见性与未来扰动</h3><p class="small">未来扰动只在当前诊断副本中临时修改末项，不会改动上方输入与排序表，用于直接检验早期位置是否严格与未来隔离。</p><div class="sq-output" id="sqOutput4"></div></div>
+      </div>
+      <ol class="step-list">
+        <li><strong>测试反转历史：</strong>先完整运行默认配置并记下摘要，再点击“反转历史”重新运行。你会看到均值与候选条件摘要丝毫不变（各书权重只是换了行），唯有近期加权发生明显变化。</li>
+        <li><strong>测试切换候选：</strong>保持历史为 A B C，将待评候选从 D 换成 E。此时只有候选条件分支重新分配权重，均值、近期和因果状态均保持不变，但它们与新候选 q 的点积分数会相应更新。</li>
+        <li><strong>测试衰减率与温度：</strong>把 ρ 改为 1，近期加权立即退化为均值池化；把 ρ 降到 0.2，权重高度集中在最后一条行为。再试着把 τ 调小，可以发现它只让候选注意力更尖锐，依然无法分辨顺序。</li>
+        <li><strong>验证隔离与边界：</strong>观察第 4 步诊断表里因果模式早期差值严格为 0，而双向模式明显大于 0；随后尝试增加左侧 PAD 或清空历史，确认 PAD 不会污染有效位置、空历史会返回零占位并提示无证据。</li>
+        <li><strong>检验位置编码的作用：</strong>取消勾选“自注意力加入固定位置向量”，把历史从 A B C 改成 B A C（保持末项 C 不变），观察单层最终状态为何不变；重新勾选位置向量后再对比一次。</li>
+      </ol>
+    </section>
+
+    <section class="article-section rm-extension" id="rm-cpu-practice">
+      <h2>延伸实践 · 在本地用 Python 训练轻量因果序列模型</h2>
+      <p>上面的网页工作台用固定二维向量拆解了前向计算。如果想把“序列监督构造、参数训练和因果隔离测试”完整跑一遍，可以直接运行仓库自带的本地 Python 实验脚本。它会基于 SASRec 的思路，在纯 CPU 上训练一个极简教学版因果自注意力模型（隐层维度 d = 8、1 层 1 头，包含位置嵌入、残差连接、层归一化 LayerNorm 与前馈网络 FFN，使用全 6 类物品的交叉熵损失 CE，而不是原论文的负采样二元交叉熵 BCE），并与同配置下的均值前缀模型做对照。</p>
+      <svg viewBox="0 0 620 86" role="img" aria-label="事件 t 预测目标 t+1 → 计算有效位置交叉熵均值 → 按验证集选型后再测留出集"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">事件 t → 目标 t+1</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">有效位置 CE 均值</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">验证选型后测试</text></svg>
+      <h3>按时间步构造训练、验证与测试样本</h3>
+      <p>本地实验使用一份 24 位用户、每人 8 个时间步（t = 0…7）的合成序列数据，6 件物品按顺时针或逆时针循环出现。训练阶段输入前 5 步（t = 0…4），每个位置分别预测下一步（t = 1…5），共有 24 × 5 = 120 个有效监督位置；验证阶段读取 t = 0…5 预测 t = 6；测试阶段采用滚动预测，读取已经发生的 t = 0…6 预测 t = 7，且模型参数不会在验证集上继续更新。全物品候选集合允许重复推荐已看过的物品；若实际业务需要过滤已读，必须同步调整标签和候选集合定义。</p>
+      <div class="formula">X = [i₀, i₁, …, i₄]，Y = [i₁, i₂, …, i₅]<br>visible[b, t, j] = valid[b, j] ∧ (j ≤ t)<br>L = mean(CE(logits[b, t, :], Y[b, t] − 1) over valid X and Y)</div>
+      <p>代码中规定 <code>PAD = 0</code>，真实物品编号为 1 到 6，因此分类头输出 6 个类别，目标索引减 1。填充位既不作为注意力 Key，也不进入损失计算和均值分母；位置序号按有效 token 累加计算，因此插空槽不会改变真实事件的位置编码。如果遇到全 PAD 样本，脚本会显式报错，避免用 0 损失掩盖无效数据。</p>
+      <h3>把“指标表现”和“因果隔离”分开检验</h3>
+      <p>实验中，均值前缀模型有 110 个参数，因果注意力模型有 806 个参数，两者共享 6 组超参数配置、100 步全批量随机梯度下降（SGD）与完全相同的有效监督数量，先按验证集挑出最优配置再报告测试集指标。一个很有启发性的观察是：把测试输入反转而保持原标签不变时，随机种子 11 下注意力模型的归一化折损累计增益（NDCG，Normalized Discounted Cumulative Gain）反而从约 0.627 升到了 0.680，其他种子下的表现也各有差异。这提醒我们，<strong>“模型对顺序敏感”并不自动等于“模型学对了真实的时序规律”。</strong>相比之下，均值前缀模型的末位表示对同一组物品的任意重排都严格不变。</p>
+      <p>另外，脚本还会运行独立的可见性探针：篡改序列后两个真实物品后，比较前两个时间步的隐状态输出——因果模型的最大差值严格为 0，去掉因果 Mask 后最大差值飙升至约 0.943；在序列中插入 PAD 后，有效位置的输出最大差值同样为 0。这类探针用于证明实现满足信息流约束，而推荐效果本身仍需由留出集指标评估。</p>
+      <pre><code>valid = target.ne(0) &amp; ids.ne(0)
 logits = model(ids)  # [batch, time, 6]
 loss = cross_entropy(logits[valid], target[valid] - 1)
-# 验证：只取请求前缀最后一个有效位置</code></pre><p>运行：<code>.venv/bin/python labs/recommendation_models/run.py</code>。按<a href="labs/recommendation_models/README.md">中文指南</a>查看预算、数据切分和源码；<a href="labs/recommendation_models/VERIFICATION.md">验收记录</a>区分数值、运行与浏览器证据。</p><details><summary>公开原始数据、协议和完整证据</summary><p><a href="labs/recommendation_models/evidence/data.json">合成数据快照</a> · <a href="labs/recommendation_models/protocol.json">协议</a> · <a href="labs/recommendation_models/evidence/report.json">完整结果</a> · <a href="labs/recommendation_models/evidence/bandit-logs.csv">bandit完整日志</a></p></details><form class="numeric-exercise quiz" id="rm-C09-transfer" data-answer="3" data-tolerance="0.000001"><h3>独立迁移 · 先纸算再检查</h3><label for="rm-C.09-answer">输入[1,2,3,0,0]与目标[2,3,4,0,0]，CE均值有几个有效监督位置？</label><input id="rm-C.09-answer" inputmode="decimal"><button type="submit" class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>推导与反馈</summary><p>3。5是数组长度，PAD不是两个额外负例；把loss除以5会改变有效更新大小。</p></details></form></section><section class="article-section" id="workbench"><h2>实验 · 四种摘要，四个可以核对的问题</h2><p>这是固定向量上的真实本地计算，不训练 DIN 或 SASRec。先按“下一步”依次看输入→均值/近期→候选条件→因果对照，也可完整运行。所有候选都保留，包含历史读过的书；候选条件排名为每一本书分别重算 u(q)，不能拿 u(D) 给所有候选打分。更换候选只影响当前候选的展示，不改变逐候选重算的全目录排名。这里比较表征，不实施已读过滤，不计算 Recall 或线上收益。</p><div class="lab"><div class="lab-head"><div><h3>青禾书店 · 阅读历史工作台</h3><p>换候选时保留进度，修改历史或计算参数后重新运行。所有输入、每条权重、因果矩阵、输出状态和候选分数均可查看。</p></div><span class="badge">5 本书 · 最多 6 条行为 · 4 步前向</span></div><p class="sq-contract">固定目录：A=[1,0]；B=[0,1]；C=[1,1]；D=[0.8,0.2]；E=[0.2,0.8]。候选条件只读取原始 e，近期分支只读 ρ，自注意力分支只读位置开关；各分支分别计算，便于控制变量。</p><p>小林读完 C，书店同时给 D 和 E 打分。次日他选了 E，完整事件记录是 A→B→C→E。把这条记录用作训练题，末位答案始终是 E。试换候选，再切到只有历史的情形。</p>
-<div class="sq-controls">
-<label for="sqRecord">记录来源<select id="sqRecord"><option value="full">完整记录 · 末位已知 E</option><option value="prefix">自由历史 · 末位未知</option></select></label><label for="sqHistory">历史 ID（从旧到新；可重复）<input id="sqHistory" value="A B C" maxlength="100" autocomplete="off" aria-describedby="sqInputHint"></label><label for="sqCandidate">待评候选<select id="sqCandidate"><option value="D">D · 自然观察 [0.8,0.2]</option><option value="E">E · 旅途随笔 [0.2,0.8]</option><option value="A">A · 星空入门 [1,0]</option><option value="B">B · 山城故事 [0,1]</option><option value="C">C · 科学小说 [1,1]</option></select></label><label for="sqDecay">近期保留率 ρ（0 &lt; ρ ≤ 1）<input id="sqDecay" inputmode="decimal" value="0.5"></label><label for="sqTemperature">候选注意力温度 τ（0.05–10）<input id="sqTemperature" inputmode="decimal" value="1"></label><label for="sqPadding">左侧 PAD 数<select id="sqPadding"><option value="0">0</option><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select></label><label class="sq-inline"><input id="sqPositions" type="checkbox" checked>自注意力加入固定位置向量</label></div><p class="small muted" id="sqInputHint">编辑历史自动切为自由历史，用空格或逗号分隔 A–E；最多 6 条。清空表示无历史。ρ/τ 不接受空值、NaN 或越界值。padding 只为对齐，不改变有效位置序号。</p><div class="toolbar"><button class="btn primary" id="sqNext" type="button">下一步</button><button class="btn" id="sqRun" type="button">完整运行</button><button class="btn" id="sqReverse" type="button">反转历史</button><button class="btn" id="sqEmpty" type="button">清空历史</button><button class="btn" id="sqReset" type="button">恢复默认</button></div><div class="anim-stage-strip" id="sqStageStrip" aria-label="序列监督演示阶段"><span class="anim-stage-pill" data-sq-pill="1">① 构造右移 1 位的 (输入, 目标) 对</span><span class="anim-stage-pill" data-sq-pill="2">② 施加因果 Mask</span><span class="anim-stage-pill" data-sq-pill="3">③ 对比未来泄漏 / Padding 污染</span><span class="anim-stage-pill" data-sq-pill="4">④ 计算最终兴趣表示与排序</span></div><p class="sq-stage" id="sqStage" aria-live="polite"></p><p class="sq-error" id="sqError" role="status"></p><div class="sq-panel" id="sqFlowBox" hidden><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px"><h3 style="margin:0">实时因果右移与可见性流向</h3><label class="sq-inline" style="font-size:13px;color:#52677f"><input id="sqLeakToggle" type="checkbox"> 演示未来泄漏（取消因果 Mask，观察未来红线回流）</label></div><p class="small">绿线对应记录中的下一本，蓝线分支给候选打分。窄屏可横向滑动。</p><div class="sq-output" tabindex="0" id="sqFlowSvg"></div><p class="small muted" id="sqFlowNote" aria-live="polite"></p></div><div class="sq-panel" id="sqPanel1" hidden><h3>1 · 输入与位置</h3><div class="sq-output" id="sqOutput1"></div></div><div class="sq-panel" id="sqPanel2" hidden><h3>2 · 均值与近期加权</h3><div class="sq-output" id="sqOutput2"></div></div><div class="sq-panel" id="sqPanel3" hidden><h3>3 · 以目标候选为条件</h3><p class="small">本分支用固定点积 + softmax 演示候选条件聚合；DIN 原文的局部激活网络取消了 softmax 归一化，本页没有复现完整 DIN。</p><div class="sq-output" id="sqOutput3"></div></div><div class="sq-panel" id="sqPanel4" hidden><h3>4 · 因果可见性与未来扰动</h3><p class="small">未来扰动只用于本面板的诊断副本，不修改上方输入或汇总排名。比较的是同一设置的前向状态，无重新训练。</p><div class="sq-output" id="sqOutput4"></div></div></div><ol class="step-list"><li><strong>反转：</strong>默认完整运行后，记下三种摘要。反转再运行：均值和候选条件摘要不变，近期加权改变；对应书籍的候选权重只是换行。</li><li><strong>换候选：</strong>保持历史，D 换为 E；只有候选条件权重重新分配，均值、近期和因果状态不变。它们对目标候选的点积分数会随 q 改变。</li><li><strong>改近期性：</strong>ρ 改成 1，近期分支与均值一致；ρ 改成 0.2，更多权重移到最后。τ 只影响候选条件分支，不能令其认识先后。</li><li><strong>核对隔离：</strong>看因果更早状态的差值为 0，双向对照的差值通常大于 0。随后加入 PAD、清空历史；检查有效行不受 PAD 影响，空历史显示无证据。</li><li><strong>做更窄的顺序变式：</strong>关闭位置，将 A B C 改成 B A C，末项保持 C。单层最后状态不变；开启位置后再比较。把这个特殊结论与“整个序列所有状态都不变”区分开。</li></ol></section>
-<section class="article-section" id="practice"><h2>练习 · 先预测，再用实验核对</h2><div class="quiz"><form class="numeric-exercise" id="sqEx1" data-answer="0.6666666667" data-tolerance="0.001"><h3>1 · 均值手算</h3><p>历史 A=[1,0]、B=[0,1]、C=[1,1]，平均兴趣第一维是多少？</p><label for="sqAnswer1">第一维<input id="sqAnswer1" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(1+0+1)/3=2/3≈0.666667。</p></details></form>
-<form class="numeric-exercise" id="sqEx2" data-answer="0.5714285714" data-tolerance="0.001"><h3>2 · 近期权重</h3><p>三条历史的年龄为 [2,1,0]，ρ=0.5。最后一条的归一化权重是多少？</p><label for="sqAnswer2">最后权重<input id="sqAnswer2" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>原始权重 [0.25,0.5,1]，总和 1.75；1/1.75=4/7≈0.571429。</p></details></form>
-<form class="numeric-exercise" id="sqEx3" data-answer="0.7428571429" data-tolerance="0.001"><h3>3 · 摘要到候选分数</h3><p>默认近期摘要 [5/7,6/7]，候选 D=[0.8,0.2]。点积分数是多少？</p><label for="sqAnswer3">点积<input id="sqAnswer3" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(5/7)×0.8+(6/7)×0.2=26/35≈0.742857。</p></details></form>
-<form class="numeric-exercise" id="sqEx4" data-answer="0.7310585786" data-tolerance="0.001"><h3>4 · 稳定 softmax</h3><p>仅有两个有效 logits [1001,1000]，第一项权重是多少？请先减最大值再算。</p><label for="sqAnswer4">第一项权重<input id="sqAnswer4" inputmode="decimal" autocomplete="off"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>减去 1001 得 [0,−1]；1/(1+e⁻¹)≈0.731059。直接算 exp(1001) 会溢出。</p></details></form>
-<form class="choice-exercise" id="sqEx5" data-answer="b" data-explanation="内容打分只读取每本历史与候选，交换行只重排权重，不改变加权和。"><h3>5 · 顺序辨析</h3><p>固定候选和温度，内容注意力没有位置或时间输入。把历史反转，哪项结论正确？</p><label><input type="radio" name="sqChoice5" value="a">一定更关注新的最后一本</label><label><input type="radio" name="sqChoice5" value="b">摘要不变，相同书籍的权重只换了行</label><label><input type="radio" name="sqChoice5" value="c">温度低于 1 后就能识别先后</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案与理由</summary><p>选第二项。加法交换律仍成立；温度改变集中程度，不增加顺序信息。</p></details></form>
-<form class="choice-exercise" id="sqEx6" data-answer="a" data-explanation="输入和标签只右移对齐一次；h1 用 A 预测 B，B 不能通过未来列回流。"><h3>6 · 不偷看目标的训练样本</h3><p>完整事件 A→B→C→E。哪种设置可让各位置预测下一本？</p><label><input type="radio" name="sqChoice6" value="a">输入 [A,B,C]，标签 [B,C,E]，因果屏蔽未来</label><label><input type="radio" name="sqChoice6" value="b">输入 [B,C,E]，标签 [B,C,E]，读到答案再预测答案</label><label><input type="radio" name="sqChoice6" value="c">输入 [A,B,C]，标签 [B,C,E]，所有行都可读完整输入</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案与理由</summary><p>选第一项。第三项的第 1 行已经能读到标签 B，发生未来泄漏。最后一行看不到外部的 E，并不能抵消前面行的泄漏。</p></details></form>
-<form class="choice-exercise" id="sqEx7" data-answer="c" data-explanation="DIN 代表候选条件激活，SASRec 代表带位置与因果约束的序列状态。教学 softmax 不等于 DIN 原网络。"><h3>7 · DIN 与 SASRec</h3><p>哪项对照最准确？</p><label><input type="radio" name="sqChoice7" value="a">DIN 必须使用 softmax，而且天然理解行为先后</label><label><input type="radio" name="sqChoice7" value="b">SASRec 的因果约束允许预测 B 时直接读取 B</label><label><input type="radio" name="sqChoice7" value="c">DIN 强调候选相关兴趣，SASRec 编码因果前缀以预测下一项；本页均为简化前向</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案与理由</summary><p>选第三项。DIN 原文取消 softmax 归一化；SASRec 还有可学习投影、前馈、训练等本页未实现的组成。</p></details></form>
-<form class="choice-exercise" id="sqEx8" data-answer="b" data-explanation="PAD 不是真实行为；无有效 Key 应明确无证据并用零值占位，而不是对全 −∞ 求 softmax。"><h3>8 · padding 与空历史的失败例</h3><p>历史只有两个 PAD，没有有效行为，哪种处理符合本页契约？</p><label><input type="radio" name="sqChoice8" value="a">PAD 各得 0.5 权重，构成两次真实阅读</label><label><input type="radio" name="sqChoice8" value="b">所有权重与输出为零，标明无个人证据，交给回退策略</label><label><input type="radio" name="sqChoice8" value="c">零分证明所有书都不符合用户兴趣</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案与理由</summary><p>选第二项。零向量是明确约定的占位，不是空集合均值的数学值，也不提供负偏好证据。</p></details></form></div></section>
-<section class="article-section" id="recap"><h2>回顾 · 内容、近期、候选与前缀分别核对</h2><p>平均池化保留内容的平均分布，近期基线让权重跟随事件位置，候选条件聚合为不同候选选择不同历史，因果自注意力则为每个前缀生成受可见性约束的状态。不要用“有注意力”代替检查顺序信号，也不要用“有 Mask”代替核查输入是否早已泄漏。</p><p>完成本章后，应能手算 A→B→C 的均值和近期摘要，解释换候选与换顺序分别影响哪条计算路径，并写出输入 [A,B,C]、标签 [B,C,E] 的因果监督样本。接到真实系统时，还要固定截点、事件可见时间、重复行为规则、候选与过滤口径，进行消融及时间留出评价。本页的分数变化没有提供泛化或业务收益证据。</p><p>返回 <a href="two-tower-retrieval.html">C.07 双塔召回</a>看共享向量如何被检索；回到 <a href="ranking-feature-interactions.html">C.08 特征交互</a>看候选相关特征如何打分；继续 <a href="multi-objective-reranking.html">C.10 多目标与重排</a>，讨论最终列表还需满足哪些目标与约束。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">以下一手论文正文已于 2026-10-25 实际阅读并核对相关机制。叙述、书店数据、固定位置规则、手算及实验实现均为原创教学设计；不复述论文的实验成绩，不将本页简化算子冒充原模型。</p><ul class="source-list"><li><a href="https://arxiv.org/html/1706.06978v4" target="_blank" rel="noreferrer">Zhou 等 · Deep Interest Network for Click-Through Rate Prediction（§4）</a>：核对候选条件局部激活、加权聚合，以及取消 softmax 归一化以保留兴趣强度的边界。本页使用归一化点积变体。</li><li><a href="https://arxiv.org/html/1808.09781v1" target="_blank" rel="noreferrer">Kang 与 McAuley · Self-Attentive Sequential Recommendation（§III）</a>：核对移位的下一项监督、位置表示与因果屏蔽；原模型包含本页没有实现的可训练结构。</li><li><a href="https://arxiv.org/html/1706.03762v7" target="_blank" rel="noreferrer">Vaswani 等 · Attention Is All You Need（§3.2–3.5）</a>：核对缩放点积注意力、位置与自回归可见性。二维单位投影只是便于追踪计算的教学特例。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/sequence-recommendation.js?v=fad38e809b9f"></script></body></html>
+# 验证与测试时：只取前缀中最后一个有效位置的隐状态打分</code></pre>
+      <p>在仓库根目录运行 <code>.venv/bin/python labs/recommendation_models/run.py</code> 即可完整复现（纯 CPU 几秒内完成）。实验细节、超参数设置与完整校验说明可见 <a href="labs/recommendation_models/README.md">中文实验指南</a> 与 <a href="labs/recommendation_models/VERIFICATION.md">校验记录</a>。</p>
+      <details>
+        <summary>查看本次本地实验的数据文件、配置与完整输出</summary>
+        <p><a href="labs/recommendation_models/evidence/data.json">合成数据文件</a> · <a href="labs/recommendation_models/protocol.json">实验配置</a> · <a href="labs/recommendation_models/evidence/report.json">完整运行报告</a></p>
+      </details>
+      <form class="numeric-exercise quiz" id="rm-C09-transfer" data-answer="3" data-tolerance="0.000001">
+        <h3>延伸小测 · 先手算再核对</h3>
+        <label for="rm-C.09-answer">给定一条输入序列 [1, 2, 3, 0, 0] 与对应目标 [2, 3, 4, 0, 0]（其中 0 代表填充位 PAD），计算交叉熵均值损失时，共有几个有效监督位置？</label>
+        <input id="rm-C.09-answer" inputmode="decimal">
+        <button type="submit" class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>推导与解析</summary><p>答案是 3。数组总长度虽然是 5，但后两位都是 PAD，既不是真实样本也不能当作额外负例；如果错误地把损失总和除以 5，就会把有效梯度凭空缩小为原来的 3/5。</p></details>
+      </form>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 先预测，再用实验核对</h2>
+      <div class="quiz">
+        <form class="numeric-exercise" id="sqEx1" data-answer="0.6666666667" data-tolerance="0.001">
+          <h3>1 · 均值池化手算</h3>
+          <p>已知历史向量 A = [1, 0]、B = [0, 1]、C = [1, 1]，平均兴趣向量的第一维是多少？</p>
+          <label for="sqAnswer1">第一维<input id="sqAnswer1" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>(1 + 0 + 1) / 3 = 2/3 ≈ 0.666667。</p></details>
+        </form>
+
+        <form class="numeric-exercise" id="sqEx2" data-answer="0.5714285714" data-tolerance="0.001">
+          <h3>2 · 近期加权权重</h3>
+          <p>3 条有效历史的步数年龄依次为 [2, 1, 0]，保留率 ρ = 0.5。最后一条行为的归一化权重是多少？</p>
+          <label for="sqAnswer2">最后一条权重<input id="sqAnswer2" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>未归一化权重为 [0.25, 0.5, 1]，总和为 1.75；最后一条权重为 1 / 1.75 = 4/7 ≈ 0.571429。</p></details>
+        </form>
+
+        <form class="numeric-exercise" id="sqEx3" data-answer="0.7428571429" data-tolerance="0.001">
+          <h3>3 · 从摘要到候选打分</h3>
+          <p>默认近期加权摘要为 [5/7, 6/7]，待评候选为 D = [0.8, 0.2]，两者的点积分数是多少？</p>
+          <label for="sqAnswer3">点积分数<input id="sqAnswer3" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>(5/7) × 0.8 + (6/7) × 0.2 = 26/35 ≈ 0.742857。</p></details>
+        </form>
+
+        <form class="numeric-exercise" id="sqEx4" data-answer="0.7310585786" data-tolerance="0.001">
+          <h3>4 · 数值稳定的 Softmax</h3>
+          <p>仅有两条有效记录，其未归一化分数（logits）为 [1001, 1000]。请先减去最大值，再计算第一项的 Softmax 权重。</p>
+          <label for="sqAnswer4">第一项权重<input id="sqAnswer4" inputmode="decimal" autocomplete="off"></label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>减去最大值 1001 得 [0, −1]，因此第一项权重为 1 / (1 + e⁻¹) ≈ 0.731059。直接算 exp(1001) 会导致浮点数上溢。</p></details>
+        </form>
+
+        <form class="choice-exercise" id="sqEx5" data-answer="b" data-explanation="纯内容打分只依赖每本历史书与候选书的向量，反转序列只是调换了计算行的顺序，不改变加权和。">
+          <h3>5 · 顺序辨析</h3>
+          <p>固定待评候选和温度 τ，当候选条件注意力没有加入位置编码或时间特征时，把历史顺序彻底反转，哪项结论正确？</p>
+          <label><input type="radio" name="sqChoice5" value="a">模型一定会更关注反转后的最后一本</label>
+          <label><input type="radio" name="sqChoice5" value="b">兴趣摘要完全不变，相同书籍的权重只是换了行</label>
+          <label><input type="radio" name="sqChoice5" value="c">只要把温度 τ 调到小于 1，就能识别先后顺序</label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>答案与理由</summary><p>选第二项。在缺乏位置或时间信号时，加法交换律依然成立；降低温度只能让权重更集中，不能凭空产生顺序信息。</p></details>
+        </form>
+
+        <form class="choice-exercise" id="sqEx6" data-answer="a" data-explanation="输入和目标需要右移一位对应起来；h₁ 根据 A 预测 B 时，必须通过因果 Mask 屏蔽未来的 B 和 C。">
+          <h3>6 · 构造不偷看答案的训练样本</h3>
+          <p>给定完整事件序列 A → B → C → E，哪种设置能让每个时间步合规地预测下一本书？</p>
+          <label><input type="radio" name="sqChoice6" value="a">输入 [A, B, C]，目标 [B, C, E]，并施加因果 Mask 屏蔽未来位置</label>
+          <label><input type="radio" name="sqChoice6" value="b">输入 [B, C, E]，目标 [B, C, E]，直接读取目标再预测目标</label>
+          <label><input type="radio" name="sqChoice6" value="c">输入 [A, B, C]，目标 [B, C, E]，但允许每一行查看完整输入序列</label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>答案与理由</summary><p>选第一项。第三项中第 1 行已经能直接读到位于第 2 列的 B（也就是它要预测的目标），构成了典型的未来信息泄漏；哪怕最后一行看不到序列外的 E，也无法弥补前面位置的泄漏。</p></details>
+        </form>
+
+        <form class="choice-exercise" id="sqEx7" data-answer="c" data-explanation="DIN 强调围绕目标候选激活局部兴趣，SASRec 强调编码因果前缀以预测下一项；本页交互实验是对两者核心思想的简化演示。">
+          <h3>7 · 区分 DIN 与 SASRec</h3>
+          <p>关于 DIN 与 SASRec，下列哪项对照最准确？</p>
+          <label><input type="radio" name="sqChoice7" value="a">DIN 必须使用归一化 Softmax，而且天然就能识别行为先后</label>
+          <label><input type="radio" name="sqChoice7" value="b">SASRec 的因果约束允许在预测 B 时直接读取输入里的 B</label>
+          <label><input type="radio" name="sqChoice7" value="c">DIN 强调按当前候选筛选相关历史，SASRec 强调编码因果前缀来预测下一项；本页展示的是两者的核心机制简化版</label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>答案与理由</summary><p>选第三项。DIN 原论文特意去掉了 Softmax 归一化以保留兴趣强度；SASRec 完整模型还包含可学习的线性投影、前馈层与端到端训练。</p></details>
+        </form>
+
+        <form class="choice-exercise" id="sqEx8" data-answer="b" data-explanation="PAD 不是真实行为；当没有有效 Key 时，应输出全零占位并明确标记无个人证据，避免对全 −∞ 计算 Softmax。">
+          <h3>8 · 填充位与空历史的边界处理</h3>
+          <p>如果一段历史输入里只有两个 PAD、没有任何有效阅读记录，哪种处理方式是合理的？</p>
+          <label><input type="radio" name="sqChoice8" value="a">给两个 PAD 各分配 0.5 的权重，视作两次阅读</label>
+          <label><input type="radio" name="sqChoice8" value="b">将所有权重与输出设为 0，标明“无个人证据”，交由冷启动策略回退</label>
+          <label><input type="radio" name="sqChoice8" value="c">把输出 0 分解释为“用户对所有候选书都不感兴趣”</label>
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>答案与理由</summary><p>选第二项。零向量只是一个工程上的安全占位值，既不是空集合均值的数学定义，也不能代表负向偏好。</p></details>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 分清内容、近期、候选与因果前缀</h2>
+      <p>把用户历史压成特征向量时，四种常见机制各自回答一个不同问题：<strong>均值池化</strong>刻画长期主题分布；<strong>近期加权</strong>把注意力推向最新发生的事件；<strong>候选条件注意力</strong>围绕当前候选去历史里挑选相关线索；<strong>因果自注意力</strong>则在严格屏蔽未来的前提下，为每个前缀生成状态以预测下一步。排查模型时，切忌看到“注意力”就默认它懂顺序，也不要因为加了因果 Mask 就省略对输入数据时间泄漏的检查。</p>
+      <p>学完本章，你应当能够手算 A → B → C 的均值和近期加权摘要，说清“反转历史”与“切换候选”分别会改动哪条计算分支，并正确写出输入 [A, B, C]、目标 [B, C, E] 的因果训练样本。在真实业务中落地时，还需要同步约定时间截点、事件可见时间、重复行为处理以及已读过滤规则，再通过严格的离线时间留出集和在线实验验证收益。</p>
+      <p>想回看共享向量如何高效检索，可回到 <a href="two-tower-retrieval.html">C.07 双塔召回</a>；想回看排序阶段如何组合特征，可回到 <a href="ranking-feature-interactions.html">C.08 特征交互</a>；接下来请进入 <a href="multi-objective-reranking.html">C.10 多目标与重排</a>，看看拿到候选打分之后，最终推荐列表还要怎样平衡点击、完播、多样性与业务约束。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考与延伸阅读</h2>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/1706.06978v4" target="_blank" rel="noreferrer">Zhou 等 · Deep Interest Network for Click-Through Rate Prediction（§4）</a>：提出面向目标候选的局部兴趣激活机制，并讨论取消 Softmax 归一化以保留用户兴趣强度的原因。</li>
+        <li><a href="https://arxiv.org/html/1808.09781v1" target="_blank" rel="noreferrer">Kang 与 McAuley · Self-Attentive Sequential Recommendation（§III）</a>：经典的 SASRec 论文，介绍右移下一项预测、位置编码与因果自注意力在序列推荐中的应用。</li>
+        <li><a href="https://arxiv.org/html/1706.03762v7" target="_blank" rel="noreferrer">Vaswani 等 · Attention Is All You Need（§3.2–3.5）</a>：缩放点积注意力、位置编码与自回归因果掩码的奠基文献。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/sequence-recommendation.js?v=e5d151ba23dc"></script>
+</body>
+</html>

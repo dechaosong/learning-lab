@@ -1,42 +1,391 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>E.14 训练工程与显存去哪了 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/training-memory-engineering.css?v=29436d43db64"><link rel="stylesheet" href="assets/preference-training.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="E.14"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-training">学习实验室 / 训练与微调</a><span>E.14 · 先对账，再谈加速</span></div><header class="lesson-hero"><p class="eyebrow">E.14 · 权重能放下，只是训练的第一张票</p><h1>权重只占一小格，<br>显存为什么还是满了？</h1><p class="lede">你已经在 <a href="pretraining.html">E.02</a>真正更新过小模型，也在 <a href="scaling-compute-budget.html">E.03规模与计算预算</a>见过参数与计算量。现在把训练现场摊开：权重、梯度、Adam的历史、等着反向的中间结果、通信和算子临时区，谁还在占座？把一份简化OOM报告拆开后，再决定该缩microbatch、换调度、重算激活，还是分片状态。</p><ul class="objectives"><li>逐GPU核算持久状态、激活与临时载荷，区分载荷上界、预留和真实峰值。</li><li>解释FP32/FP16/BF16、梯度累积的归约与更新频率，以及正确裁剪顺序。</li><li>核对activation checkpointing省下的存储与增加的计算。</li><li>用有界时间线检查DP/TP/PP、ZeRO的资源与依赖，而非只看GPU数量。</li><li>记录有条件的吞吐和恢复检查，不把教学时间写成硬件测量。</li></ul><p class="note">先修：<a href="pretraining.html">E.02</a>、<a href="batch-tensors.html">B.03 张量与批量</a>、<a href="training-loop.html">B.04 训练循环</a>、<a href="optimizers-learning-rate.html">B.05 优化器</a>。本页独立初始化；显存公式为明确假设下的上界账本，时间线为确定性离散事件模拟。原有工作台没有运行GPU、PyTorch或分布式训练；新增回访明确引用I.06已有CPU证据。</p><p class="note"><strong>首次阅读主线：</strong>先用250M×18字节算清一张卡的常驻状态，再到<a href="#parallel">第4节工作台</a>完整计算默认案例；只开启重算，比较显存需求和时间线，解释为什么省显存却多做工作。激活、网络字节与调度公式可随后展开。</p></header>
-<section class="article-section" id="memory-learning-route"><h2>实操路线 · 先算字节，再读真实张量生命周期</h2><p>概念先修仍为E.02、B.03–05；首次阅读先完成原工作台与小梯度计算。<a href="environment-setup.html">0.03环境</a>准备后，在<a href="pytorch-decoder-lab.html">E.15</a>建立真实小Decoder，再回访本章账本；完整profile与峰值解释由<a href="single-device-training.html">I.06单设备训练</a>验收。本章新增桥接只读那份已完成的CPU证据，不再运行另一份profile。</p><p>普通电脑/Mac无需GPU也能练习累计、裁剪和参数/Adam张量核算。网页的GPU容量与通信时间线仍是声明假设下的模拟；CPU实测不能冒充显存、HBM或多GPU吞吐。</p></section>
-<section class="article-section" id="memory"><h2>01 · 训练时，五种常驻数值之外还有什么？</h2><p>想把模型搬进GPU，先不要只数下载文件。<strong>模型权重</strong>参与前向；<strong>梯度</strong>保存本轮损失的导数；Adam还保存每个参数的一阶矩m和二阶原始矩v。混合精度配方可能另保留FP32主权重，用于累积细小更新。<strong>激活</strong>是前向得到、反向求导还要使用的中间值，通常随microbatch和序列长度增长。</p><p>本章使用一套公开的教学存储配方。FP32模式：权重4字节、梯度4字节、两个Adam矩各4字节，不另复制master，共16字节/参数。FP16/BF16模式：低精度模型权重2、FP32梯度4、FP32 master4、两个FP32矩各4，共18字节/参数；激活按所选模式取4或2字节。<strong>这不是所有框架的默认值</strong>：PyTorch autocast不等于把全部参数永久转成16位，不同优化器/分片/计算路径会有不同副本与dtype。这里故意完整列出，不套一个通用倍数。</p><div class="table-scroll"><table><thead><tr><th>账目</th><th>本页口径</th><th>真实运行还要核对</th></tr></thead><tbody><tr><td>权重、梯度、master、m、v</td><td>分项按dtype字节数与分片数计算</td><td>实际张量dtype、共享/冻结、lazy初始化与padding</td></tr><tr><td>激活</td><td>假定普通Attention显式保存S²项，TP理想分片，PP均衡分层</td><td>融合算子、FlashAttention、重算分区、batch/sequence布局</td></tr><tr><td>临时载荷</td><td>ZeRO单层远端权重收集/梯度归约暂存、流式通信桶、workspace</td><td>all-gather粒度、预取、重叠、桶数量与最大活跃模块</td></tr><tr><td>运行时与预留</td><td>元数据/上下文为输入的假设值；安全预留另外列出</td><td>allocator保留、碎片、CUDA context、其他进程与缓存</td></tr></tbody></table></div><div class="formula">1 GiB=2³⁰=1,073,741,824字节；1 GB=10⁹字节<br>模型文件载荷 ≠ 常驻训练状态 ≠ 真实峰值显存<br>本页需求 = 保守载荷上界 + 安全预留<small>把可能共存的各项峰值相加，是偏保守的教学上界；不声称精确还原allocator的实时曲线。安全预留不冒充已分配内存。</small></div><p>例如500M参数、PP=2、TP=1，每rank持有250M参数。未做ZeRO时，混合精度状态共250M×18=4,500,000,000字节≈4.190952GiB，而低精度模型权重本身只有500,000,000字节≈0.465661GiB。把权重大小当训练总量，会漏掉大部分常驻账目。</p></section>
-<section class="article-section" id="tensor-lifecycle"><h2>真实小模型账本 · 为什么同样参数数，四个时点不一样？</h2><p>固定E.15的两层Decoder：词表13、位置16、宽64、FFN128、输出头不共享，总参数69,248。逐项算：Token Embedding 832、位置1024、两层Attention 32,768、两层FFN33,152、块内LayerNorm512、最后Norm128、输出头832。不是把工作台的任意N/L/H字段误当成已经构建的模型。</p><p>FP32每个参数4字节，权重276,992字节。Adam两个矩通常再加8P；此实际PyTorch配置还保存25个FP32 step标量，共100字节。没有额外master副本。Adam状态在第一次step时才建立；<code>zero_grad(set_to_none=True)</code>之后梯度storage可以不存在，反向后才重新出现。</p><figure><div class="pt-flow" role="img" aria-label="固定模型在首次更新前、预热清梯度后、反向后、更新后的常驻张量字节变化"><span>① 首次更新前<br>权重4P<br>276,992字节</span><span>② 预热后清梯度<br>权重 + Adam + steps<br>831,076字节</span><span>③ 反向后<br>再加FP32梯度4P<br>1,108,068字节</span><span>④ 更新后未清梯度<br>仍持有同类storage<br>1,108,068字节</span></div><figcaption>阶段差异来自张量生命周期与优化器lazy初始化，不是模型参数数量变化。</figcaption></figure><div class="lab"><div class="lab-head"><h3>对齐I.06已有实际storage账本</h3><span>CPU证据回访 · 非新profile</span></div><div class="pt-controls"><label for="ptMemoryStage">阶段<select id="ptMemoryStage"><option value="0">首次更新前</option><option value="1">预热后清梯度</option><option value="2" selected>反向后</option><option value="3">更新后</option></select></label><label for="ptOmitSteps"><input id="ptOmitSteps" type="checkbox">故意漏算Adam step标量</label></div><p id="ptMemorySummary" class="pt-summary" aria-live="polite"></p><details><summary>查看引用报告身份与阶段原始记录</summary><pre id="ptMemoryRaw" class="pt-raw"></pre></details></div><p>先选反向后并勾选漏算：应相差100字节；切到首次更新前差0，因为此时Adam尚未分配。公式16P适合此时的主要状态，不是任何训练时刻、任何精度或任何优化器的通用常数。</p><p><strong>手算与迁移：</strong>反向后主状态是16×69,248+100=1,108,068字节。改成共享输出头会减少哪些参数？冻结一部分参数是否还应为它们计梯度和Adam？先重新列账，再在I.06检查真实storage，不把原profile按N等比例缩放。</p></section>
-<section class="article-section" id="precision"><h2>02 · 低精度、梯度累积与裁剪，各自改了什么？</h2><p>FP32是32位浮点；FP16和BF16都是16位，但数值范围与有效精度不同：FP16指数位较少，BF16的指数范围较宽、尾数精度较低。它们同样占2字节不代表相同运算误差、设备支持或速度。低精度可能需要缩放loss避免梯度下溢；FP16常用动态loss scaling，BF16也不意味着永远没有非有限数或数值问题。本页只按存储配方计字节，不模拟FP16/BF16舍入或GradScaler。</p><p>显存不够时，可让一个大batch分成多个microbatch。每个micro完成前向/反向后释放自己的图，把梯度加进同一缓冲，最后只step一次。这能减少<strong>同时保留</strong>的激活，不能凭空减少权重和Adam状态。若先把所有micro的前向图攒起来，再统一反向，激活仍会堆积；后面的GPipe fill-drain案例正好展示这一点。</p><div class="te-derivation">固定同一θ、同一标量目标，micro k有nₖ个有效监督项：<br>L=(Σₖ nₖLₖ)/(Σₖnₖ)，g=Σₖ[nₖ/(Σⱼnⱼ)]gₖ<br>每个 nₖ 相等时，对任意梯度都能直接平均各批均值。项数不等时按有效项数加权，即使某次等权平均碰巧同值。<br>语言模型按有效Token均值时，nₖ应为有效监督Token数，不能用含padding的序列数代替。</div><p>默认小例子f(x)=θx，ℓ=½(θx−y)²，数据(x,y)=[(1,0),(2,1),(3,1),(4,2)]，θ=1。逐项梯度是[1,2,6,8]，完整均值17/4=4.25。分成1项和3项时，两个均值1和16/3必须按1/4、3/4加权；直接各一半会得到19/6，目标已经变了。</p><p>累积期间要保持相同参数；通常在一个有效batch开始前zero_grad，最后归约/同步到所需全局梯度，检查有限值并裁剪，再step和推进学习率。对于loss scaling，保持整段累积的scale一致，全部累积结束后unscale，再裁剪；非有限值应按所选协议跳过更新。将每个micro分别裁剪后相加通常不等于裁剪总梯度，逐micro step也不等价于一次大batch更新。含Dropout、BatchNorm或其他批统计/随机状态时，即使目标归约匹配，也不保证逐位相同。</p><div class="formula">g′=g·min(1,τ/‖g‖₂)，g=0时系数取1<br>例：g=(3,4)，‖g‖₂=5，τ=2，系数0.4，g′=(1.2,1.6)<small>裁剪的是完整参数梯度向量的全局范数；分片情况下要正确聚合范数。本页标量小例子的范数为绝对值，不把“每分片各裁一次”当全局裁剪。</small></div>
-<div class="lab"><div class="lab-head"><div><h3>小梯度对照 · 真的求值和更新一次</h3><p>四条原创样本、无随机层/批统计、CPU JavaScript Double；不模拟低精度训练。</p></div></div><div class="te-controls"><label for="teTheta">固定起点θ（−5至5）<input id="teTheta" value="1" inputmode="decimal"></label><label for="teRate">SGD学习率（0至.5）<input id="teRate" value=".1" inputmode="decimal"></label><label for="teClip">累积后裁剪阈值（.01至100）<input id="teClip" value="10" inputmode="decimal"></label><label for="teSplit">第一micro的项数（1–3整数）<input id="teSplit" value="1" inputmode="numeric"></label></div><div class="toolbar"><button class="btn primary" id="teTiny" type="button">核对加权、裁剪与更新</button><button class="btn" id="teTinyReset" type="button">重置小例子</button></div><p id="teTinyError" class="te-error" role="status"></p><p id="teTinyResult" class="te-readout" hidden aria-live="polite"></p><p class="small">修改小例子只清本例结果，不改变主账本与时间线。τ=10时默认无裁剪，正确一次更新θ=.575；把第一micro长度改2，两个micro等长时，错误等权均值恰好与正确值重合。阈值很小时两个错误路径可能碰巧得到相同更新，仍要核对裁剪前梯度。</p></div></section>
-<section class="article-section" id="recompute"><h2>03 · 不存中间值，反向时就要再算一次</h2><p><strong>Activation checkpointing</strong>保留某些分段输入，前向时丢弃段内可重建的激活，反向到这一段再跑一次相应前向。这把存储换成工作量；不是“免费省显存”，也不会消除优化器状态。在有随机层或状态副作用的代码里，重算必须正确处理随机数与函数行为。</p><figure class="course-figure" id="cf-e14-checkpoint-recompute"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一四层链上方保存所有激活，下方只保留a0、a2、a4，在反向时重新计算两段内部激活。，可横向滚动"><img src="assets/course-figures/cf-e14-checkpoint-recompute.svg" alt="同一四层链上方保存所有激活，下方只保留a0、a2、a4，在反向时重新计算两段内部激活。" loading="lazy"></div><figcaption><strong>图：Activation checkpointing：记住边界，用计算换中间值。</strong>这是分段策略示意；具体实现保存哪些张量由自动微分和算子决定，不从圆点数量推导实际峰值显存比例。<a class="course-figure-open" href="assets/course-figures/cf-e14-checkpoint-recompute.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>看一个极小计算图：a=3θ，f=a²。普通路径保存a，反向算df/dθ=2a×3；重算路径保存θ与输入常量3，丢弃a，反向重算3θ，再用同一导数。默认θ=1，两路梯度都是18，重算多一次乘法。上方小例子实际执行了两路；它只说明机制，不是GPU内存节省的测量。</p><p class="note">主账本假定普通Attention显式保存S²项、TP理想分片、PP均衡分层；GPipe同时保留M个micro，serial只保留1个。激活系数是教学假设，不代表FlashAttention或某个真实Transformer的峰值。</p><details><summary>选读推导：激活保存与逐层重算的字节公式</summary><div class="te-derivation">主账本的公开激活假设：l=L/PP，h=bSH/TP，a=bAS²/TP，aBytes为激活字节数<br>未重算：A<sub>full</sub>=r·l·(12h+a)·aBytes<br>逐层重算：A<sub>ckpt</sub>=r·l·h·aBytes+(11h+a)·aBytes<br>r为同时待反向micro数：serial取1，GPipe fill-drain取M。<br>后一式保存各层输入边界，只让一层段内临时值在反向重算时活跃；时间线把B=2F改为BR=3F，表示层内交替重算/反向的汇总成本。</div><p>这里的12与1是教学储存系数，模拟“若干线性激活+一张普通Attention矩阵”，不是某个Transformer实现的精确公式。N、L、H和头数由你分别声明，用来核算不同账目，不声称这些字段已经构建出一个精确N参数的真实模型。TP对这些激活理想分片；实际有复制激活或不同分片布局时应改式子。FlashAttention不显式保留整张S²表，本页公式不能直接代表它。</p></details><p>activation checkpointing和<strong>保存训练checkpoint以恢复</strong>是两个动作。前者在本次反向中重算中间值；后者把权重、优化器和数据/随机状态等写入持久存储，供故障后继续。开启前者并不意味着已经保存后者。</p></section>
-<section class="article-section" id="parallel"><h2>04 · DP复制数据流，TP拆算子，PP拆层；ZeRO再拆常驻状态</h2><p><strong>Data Parallel（DP）</strong>让多个副本处理不同数据，再同步梯度；普通DP仍会复制整套模型状态。<strong>Tensor Parallel（TP）</strong>把一个层/算子的张量计算拆到多卡，通常需要层内collective。<strong>Pipeline Parallel（PP）</strong>把顺序层交给不同stage，用microbatch填满前后工位；当依赖未到、后面已排空或通信未完成时，就会空闲。加卡不等于一定线性加速。</p><p><strong>ZeRO</strong>沿DP组消除状态冗余：stage1分片优化器状态（本页含master与m/v）；stage2再分片持久梯度；stage3再分片模型权重。它不等于把所有内存直接除以DP数：激活、workspace、元数据和临时通信载荷各有口径。</p><div class="table-scroll"><table><thead><tr><th>单GPU参数口径 n=N/(PP·TP)</th><th>ZeRO-0</th><th>ZeRO-1</th><th>ZeRO-2</th><th>ZeRO-3</th></tr></thead><tbody><tr><td>模型权重</td><td>n</td><td>n</td><td>n</td><td>ceil(n/DP)</td></tr><tr><td>持久梯度</td><td>n</td><td>n</td><td>ceil(n/DP)</td><td>ceil(n/DP)</td></tr><tr><td>master与每个Adam矩</td><td>n</td><td>ceil(n/DP)</td><td>ceil(n/DP)</td><td>ceil(n/DP)</td></tr><tr><td>额外暂存（本页单层粒度策略）</td><td>无额外暂存</td><td>无额外暂存</td><td>单层远端梯度临时区 ⌈(n−分片)/l⌉</td><td>单层远端梯度临时区+单层远端收集权重</td></tr></tbody></table></div><p>这里把PP/TP理想均匀划分，并要求相关维度整除。DP分片向上取整，padding单列。为兼顾真实峰值趋势与可手算透明度，本页按<strong>单层粒度</strong>（每stage含l=L/PP层）计ZeRO临时载荷：每张卡的持久分片已持有本rank的1/DP权重或梯度，计算活跃单层时只需为其余(DP−1)个分片留出临时缓冲⌈(n−分片)/l⌉；前向/反向按层all-gather并在反向后reduce-scatter。当l≥2且DP≥2时，从ZeRO-0到ZeRO-3峰值逐级下降；若单stage仅剩1层（l=1），单层即整stage，ZeRO-2/3峰值与未分片持平而不会倒挂。DeepSpeed/FSDP还可能按更细参数桶预取并重叠通信；本页不是DeepSpeed引擎或其显存预测器。</p><p class="note"><strong>读时间线前：</strong>所有DP副本假定同步，PP/TP理想均衡。计算行代表一组GPU，通信共用一个串行FIFO网络，不与本stage计算重叠；GPipe先完成全部前向再反向，serial逐micro走完整条路径。空闲包含气泡与通信等待。时间用合成单位u，不能读成实测秒数或GPU性能；预算通过也不是实际运行证明。</p><h3>先猜：少存的字节，会在哪里等回来？</h3><p>默认500M模型，b=2、S=1024、M=4、PP=2、DP=2、BF16主配方。先估计8GiB容量能否容纳；再猜：开启重算、切serial、仅把S放大4倍，各会改变哪些项？比较ZeRO前，先核对DP与每次更新有效Token有没有一起变。</p>
-<div class="lab" id="teLab"><div class="lab-head"><div><h3>显存账本与离散时间线</h3><p>下一步：常驻状态 → 激活/OOM → 按实际事件逐个揭示 → 汇总。完整计算可直接展示全部。主输入编辑使旧账本、事件和独立对照失效。</p></div><span class="badge">真实重算 · 教学模拟</span></div><div class="te-controls">
-<label for="te-nM">参数数N（M=10⁶，1–10000整数）<input id="te-nM" inputmode="decimal" value="500"></label>
-<label for="te-layers">层数L（1–96整数）<input id="te-layers" inputmode="decimal" value="12"></label>
-<label for="te-hidden">隐藏宽度H（8–8192整数）<input id="te-hidden" inputmode="decimal" value="1024"></label>
-<label for="te-heads">Attention头数A（1–128整数）<input id="te-heads" inputmode="decimal" value="16"></label>
-<label for="te-batch">每DP副本microbatch序列数b（1–16） · 当前<span id="teRange-batch">2</span><input id="te-batch" type="range" min="1" max="16" step="1" value="2"></label>
-<label for="te-seq">每序列长度S（16–8192，滑动步长16） · 当前<span id="teRange-seq">1024</span><input id="te-seq" type="range" min="16" max="8192" step="16" value="1024"></label>
-<label for="te-micros">每次更新micro数M（1–16整数）<input id="te-micros" inputmode="decimal" value="4"></label>
-<label for="te-dp">DP副本数D（1–16整数）<input id="te-dp" inputmode="decimal" value="2"></label>
-<label for="te-tp">TP大小T（1–8整数）<input id="te-tp" inputmode="decimal" value="1"></label>
-<label for="te-pp">PP阶段数P（1–8整数）<input id="te-pp" inputmode="decimal" value="2"></label>
-<label for="te-zero">ZeRO stage（0–3整数）<input id="te-zero" inputmode="decimal" value="0"></label>
-<label for="te-precision">存储配方<select id="te-precision"><option value="fp32">FP32，16字节/参数常驻</option><option value="fp16">FP16+FP32 master，18字节/参数常驻</option><option value="bf16" selected>BF16+FP32 master，18字节/参数常驻</option></select></label>
-<label for="te-checkpoint">逐层activation checkpointing<select id="te-checkpoint"><option value="off" selected>关闭</option><option value="on">开启：多一次前向主项</option></select></label>
-<label for="te-schedule">同一次更新的micro调度<select id="te-schedule"><option value="gpipe" selected>GPipe式fill-drain：全部F再全部B</option><option value="serial">serial：一micro F/B后再下一个</option></select></label>
-<label for="te-capacity">单GPU容量（GiB，.1–1024）<input id="te-capacity" inputmode="decimal" value="8"></label>
-<label for="te-workspace">算子workspace假设（GiB，0–32）<input id="te-workspace" inputmode="decimal" value="1"></label>
-<label for="te-runtime">运行时/元数据假设（GiB，0–16）<input id="te-runtime" inputmode="decimal" value="0.25"></label>
-<label for="te-reserve">额外安全预留（GiB，0–32）<input id="te-reserve" inputmode="decimal" value="0.5"></label>
-<label for="te-commMiB">通信流式桶（MiB，1–4096）<input id="te-commMiB" inputmode="decimal" value="64"></label>
-<label for="te-f0">基准全模型前向f₀（u，.01–1000）<input id="te-f0" inputmode="decimal" value="12"></label>
-<label for="te-bandwidth">共享网络假定带宽（GB/u，.001–1000）<input id="te-bandwidth" inputmode="decimal" value="1"></label>
-<label for="te-latency">每逻辑通信调用延迟（u，0–10）<input id="te-latency" inputmode="decimal" value="0.05"></label>
-</div><p class="small muted">u是任意教学时间单位，不是秒或毫秒；f₀和带宽是合成假设，未拟合硬件。模型N、L、H与A分开声明，不等于真实架构；总资源≤128GPU，输入整数/整除关系会检查。</p><div class="toolbar"><button class="btn primary" id="teNext" type="button">下一步 / 下一个事件</button><button class="btn" id="teAll" type="button">完整计算</button><button class="btn" id="teReset" type="button">重置主实验</button></div><div class="toolbar"><button class="btn" id="teCheckpoint" type="button">默认案例开启重算</button><button class="btn" id="teSerial" type="button">默认案例切serial</button><button class="btn" id="teLong" type="button">长序列S=4096</button><button class="btn" id="teZero3" type="button">ZeRO-3、DP=4案例</button><button class="btn" id="teSlowNet" type="button">慢网络案例</button></div><p class="small">案例按钮从默认输入重建，并替换所述条件，不继承先前编辑。ZeRO-3案例同时把DP改4，因此GPU数与有效Token量也改变，不能直接把它与默认值当等资源速度比较。</p><p id="teStatus" class="te-status" aria-live="polite"></p><p id="teError" class="te-error" role="status"></p>
-<div id="teResults" hidden><p id="teFrozen" class="te-readout"></p><div class="te-stage" id="teStage1" hidden><h4>1 · 状态载荷：先写dtype，再写分片</h4><div id="teStates" class="te-scroll" tabindex="0" aria-label="可滚动的持久状态表"></div><p id="teStateSummary"></p></div><div class="te-stage" id="teStage2" hidden><h4>2 · 激活、临时区与简化OOM报告</h4><p id="teActivation"></p><div id="teTransient" class="te-scroll" tabindex="0" aria-label="可滚动的激活和临时载荷表"></div><p id="teOOM" class="te-readout"></p></div><div class="te-stage" id="teStage3" hidden><h4>3 · 按依赖和资源生成事件</h4><p id="teTimelineModel"></p><p id="teEventStatus" aria-live="polite"></p><div id="teTimeline" class="te-scroll" tabindex="0" aria-label="可滚动的资源时间线"></div><div id="teEvents" class="te-scroll" tabindex="0" aria-label="可滚动的已揭示事件依赖表"></div><p class="small muted">事件ID按构造顺序，显示按开始/结束时间排序；先创建不代表先开始。网络固定FIFO、不回填早先空隙；每stage尾部通信结束后才接受下一项。本调度合法但不保证最优，真实系统可能重叠计算与通信。空白含气泡、通信等待和未揭示事件。</p></div><div class="te-stage" id="teStage4" hidden><h4>4 · 资源守恒与一次优化器更新</h4><p id="teSummary" class="te-readout"></p></div></div><div class="te-probe"><h4>同输入独立对照 · 不覆盖当前事件</h4><button class="btn" id="teCompare" type="button">分别重算重算开关、serial与GPipe</button><p id="teCompareError" class="te-error" role="status"></p><p id="teCompareResult" class="te-readout" hidden aria-live="polite"></p></div></div>
-<h3>先用默认案例判断一次改动</h3><ol class="step-list"><li>默认完整核算：常驻约4.190952GiB，激活2.625GiB，载荷上界约8.128452GiB，加预留需求约8.628452GiB，超过8GiB。最大单项激活，不是低精度权重。</li><li>开启重算：激活变成.19921875GiB，需求约6.202670GiB。独立对照中BR从2F变3F，时间增加；省显存不等于更快。</li><li>切serial：同时活跃micro从4变1，需求约6.659702GiB，但流水线更空，时间更长。GPipe下单纯把b减半、M翻倍以保持有效batch，r·b部分可能不降；请按式子重算。</li><li>将S增到4096。普通Attention的S²项增加16倍，hidden项增加4倍；不要把“参数没变”解释成显存不变。</li><li>把M从4改8，再比较图。有效Token也翻倍，所以先比较占用率/每Token教学成本，不能只说一次更新更慢。把latency或bandwidth改变，重新观察NET和计算等待。</li><li>把DP固定（如DP=4）后，只改ZeRO stage（0→1→2→3）检查分项：在默认l=6下峰值逐级严格下降；再看DP-AR/RS/AG/WG事件——ZeRO-1使用更新前reduce-scatter加更新后权重all-gather，在FP32下总通信量与普通DP all-reduce持平（2Ψ），BF16下因低精度权重仅2字节还更少，而ZeRO-3在每个前向和反向前各增一次AG（M=1、FP32下合计3Ψ）。空白输入/不整除应清旧结果并明确拒绝。</li></ol><details><summary>选读实现：计算成本、网络字节与事件调度协议</summary><p class="small muted">u是任意教学时间单位，不是秒或毫秒。基准f₀指N=500M、b=2、S=1024、单卡全模型前向假定成本；每stage F=f₀·(N/500M)·(bS/2048)/(PP·TP)，更新U=.5·(N/500M)/(PP·TP)，理想均衡与TP线性拆分，未拟合硬件。模型N、L、H与A是分开声明的预算字段，不等于真实架构配置。总资源≤128GPU，输入整数/整除关系会检查。</p><h3>时间线到底在模拟什么？</h3><p>所有DP副本假定相同形状、同步执行；每个stage计算行代表DP×TP张GPU的同时计算组。通信共用一个串行NET瓶颈。一次F/B完成后才做汇总的TP通信，ZeRO-3在F/B前按层收集并汇总整stage权重通信量，ZeRO-2/3在每个B后RS，ZeRO-1在全部反向完成后先RS再更新并WG。PP前向发送激活，反向发送梯度。GPipe先完成全部前向，再逆micro/逆stage反向；serial每个micro走完整条F/B，再处理下一项，均只在最后更新一次。</p><div class="te-derivation">以下为全系统聚合网络字节，并非某一rank的收发量。n=N/(PP·TP)，wBytes=权重字节，aBytes=激活字节，D=DP，T=TP：<br>PP每次边界发送：D·bSH·aBytes<br>TP每个F或B汇总2l次collective，每次2(T−1)·D·bSH·aBytes<br>ZeRO-3每个F/B前AG：(D−1)·n·wBytes·T<br>ZeRO-2/3每个B后RS：(D−1)·n·4·T<br>ZeRO-0更新前DP all-reduce：2(D−1)·n·4·T<br>ZeRO-1更新前DP reduce-scatter：(D−1)·n·4·T<br>ZeRO-1/2更新后权重all-gather：(D−1)·n·wBytes·T<br>当M=1且FP32（wBytes=4）时，ZeRO-0的AR、ZeRO-1的RS+WG与ZeRO-2的RS+WG总通信量同为2(D−1)·n·4·T（即2Ψ）；ZeRO-3在前向和反向各多一次权重AG加一次梯度RS，共3Ψ。混合精度wBytes=2时，WG/AG传输低精度权重字节更少。<br>每个通信事件成本=调用数×latency+字节/(bandwidth×10⁹)。AG/RS/AR/WG各按一次逻辑调用；TP按2l次。延迟参数是逻辑聚合调用成本，不是ring每一跳的物理时延。</div><p>这些字节是公开的ring式总流量近似；真实拓扑、算法、重叠和不均衡会改变时间。它们与显存里的“单层远端权重收集缓冲”是不同口径，不能把传输总流量再当常驻内存加一遍。更新U是标记一次更新的固定教学成本，不随ZeRO级别缩放；不据此估计优化器分片的真实计算收益。这里没有CPU/NVMe offload、1F1B调度、数据/快照I/O成本或真实NCCL执行。</p></details>
-<details><summary>无通信的理想极限，帮你检查气泡读法</summary><p>忽略更新和所有通信、各stage前向F、反向2F且均衡时，fill-drain总时长为3F(M+PP−1)，全部计算组忙碌总量为3F·M·PP；理想计算利用率M/(M+PP−1)。这是限定模型下的算式，不是本页带通信的实测利用率。serial无流水重叠，每个micro都穿过所有stage，其空闲更多。真实不均衡和通信会改变这些关系。</p></details></section>
-<section class="article-section" id="throughput"><h2>05 · 吞吐要说清分母，恢复要核对下一次更新</h2><p>有效Token/update=DP×b×S×M；TP和PP拆模型，不会把训练样本数再乘一次。这里没有padding，若损失有mask，要另记有效监督Token。网页输出Token/u是教学时间比率，不是硬件tokens/s。显存预算未通过时，时间线仍能用来学习依赖，却不能称作可运行吞吐。真实测试应固定模型、序列/有效Token口径、dtype、调度和硬件，区分warmup、编译、读取/评估/保存时间；异步设备计时需要正确同步。</p><p>把通信隐藏在计算后面、缩小bucket、改变并行组合，都有可能影响真实峰值和吞吐。应从最小可运行配置记录实际allocated/reserved峰值及trace，再一项项改；不能拿“参数字节变少”替代完整验证。GPU·u守恒只证明模拟账目自洽，不证明真实设备忙碌或网络效率。</p><p>故障恢复也不能只加载权重。至少核对模型/分词/数据版本、优化器状态、学习率步数、数据游标、随机状态，以及实际使用的混合精度scaler；分布式分片快照还需正确的分片身份与恢复协议。尽量在完整更新边界保存：累积中途恢复还需要部分梯度与micro位置。<a href="pretraining.html#checkpoint">E.02 的完整快照实验</a>可直接验证“恢复后下一次更新”是否一致，本页不另造一个真实文件存储系统。</p><details><summary>最小可执行JavaScript：不等micro归约、重算与恢复下一步</summary><p>直接运行Node或浏览器控制台，无库、无网络。前半使用固定四样本的解析梯度；后半用Momentum小状态模拟JSON保存/恢复，不是写盘或GPUcheckpoint。数据版本固定，无随机层和shuffle，因此没有需要假装保存的RNG。</p><pre class="te-code" id="te-minimal-code" tabindex="0" aria-label="可运行的完整训练状态恢复最小代码"><code>const x=[1,2,3,4], y=[0,1,1,2], theta=1;
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>E.14 训练工程与显存去哪了 · 学习实验室</title>
+  <meta name="description" content="拆解大模型训练时的显存组成、混合精度与梯度累积、激活重算以及 DP/TP/PP 与 ZeRO 并行策略。">
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/training-memory-engineering.css?v=29436d43db64">
+  <link rel="stylesheet" href="assets/preference-training.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="E.14">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-training">学习实验室 / 训练与微调</a>
+      <span>E.14 · 先算清显存去哪了，再谈加速</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">E.14 · 权重能放下，只是训练的第一步</p>
+      <h1>权重只占一小格，<br>显存为什么还是满了？</h1>
+      <p class="lede">在 <a href="pretraining.html">E.02</a> 里，你已经亲手更新过小模型；在 <a href="scaling-compute-budget.html">E.03 规模与计算预算</a> 里，也见过参数量和计算量的关系。可真要把模型放到显卡（GPU）上训练，常常会遇到一个让人困惑的问题：权重文件明明只有几百兆，为什么一跑起来就显存溢出（OOM，Out of Memory）？这一章我们把训练现场摊开，逐项看清权重、梯度、优化器状态、激活值、通信缓冲和算子工作区各自占了多少空间，再决定该缩小 microbatch、开启激活重算，还是把状态切分到多张卡上。</p>
+      <ul class="objectives">
+        <li>按单张 GPU 逐项核算持久状态、激活值与临时缓冲，区分理论载荷上界、安全预留与真实运行时峰值。</li>
+        <li>掌握 FP32、FP16、BF16 的存储差异，以及梯度累积中的正确加权方式与全局梯度裁剪顺序。</li>
+        <li>理解激活检查点（Activation Checkpointing）如何用额外前向计算换取显存空间，并与故障恢复快照区分开。</li>
+        <li>借助确定性调度时间线，看清数据并行（DP）、张量并行（TP）、流水线并行（PP）与 ZeRO 分片背后的通信与等待代价。</li>
+        <li>学会写清吞吐量分母，并核对断点恢复所需的完整训练状态。</li>
+      </ul>
+      <p class="note"><strong>先修与阅读建议：</strong>建议先掌握 <a href="pretraining.html">E.02</a>、<a href="batch-tensors.html">B.03 张量与批量</a>、<a href="training-loop.html">B.04 训练循环</a> 和 <a href="optimizers-learning-rate.html">B.05 优化器</a>。初次阅读时，可以先用“250M × 18 字节”算清一张卡的常驻状态，再到 <a href="#parallel">第 4 节实验台</a>跑一遍默认案例；接着只打开激活重算，观察显存需求和时间线如何此消彼长，具体公式可随后展开细读。</p>
+    </header>
+
+    <section class="article-section" id="memory-learning-route">
+      <h2>学习路线 · 先算清字节，再看真实张量的生命周期</h2>
+      <p>理解训练显存，最好分成两步：先在本章用清晰的算式和交互模拟建立直觉，再对照真实 PyTorch 运行时的张量变化。准备好 <a href="environment-setup.html">0.03 本地环境</a> 后，你可以在 <a href="pytorch-decoder-lab.html">E.15</a> 亲手搭建并训练一个小 Decoder，然后回到本章核对每一项状态的字节数；更完整的性能分析（Profiling）和峰值拆解，则在 <a href="single-device-training.html">I.06 单设备训练</a> 中展开。</p>
+      <p>即便手头只有普通电脑或 Mac，没有独立 GPU，也完全可以练习梯度累积、裁剪和参数/优化器状态的计算。本章的 GPU 显存估算与并行时间线基于公开假设进行确定性模拟，而下文的 CPU 张量记录用于展示真实生命周期，不能直接当作 GPU 显存（HBM）或多卡吞吐的实测数据。</p>
+    </section>
+
+    <section class="article-section" id="memory">
+      <h2>01 · 训练时，除了模型权重还有什么在占显存？</h2>
+      <p>估算训练所需显存时，千万不要只看下载下来的模型文件大小。训练过程中，至少有五类常驻数值会长期留在显存里：<strong>模型权重</strong>用于前向计算；<strong>梯度</strong>保存本轮损失对每个参数的导数；常用的 Adam 优化器还会为每个参数额外维护一阶矩 <code>m</code>（梯度的指数移动平均）和二阶原始矩 <code>v</code>（梯度平方的指数移动平均）。如果采用混合精度训练，通常还要保留一份 FP32（32 位单精度浮点）<strong>主权重（Master Weights）</strong>，避免极小的参数更新在 16 位精度下被舍入掉。此外，前向传播产生、反向传播求导时必须用到的中间结果称为<strong>激活值（Activations）</strong>，它会随微批次大小（microbatch）和序列长度迅速膨胀。</p>
+      <p>为了让每一步手算都透明可复核，本章采用一套明确的教学存储方案。在 <strong>FP32 模式</strong>下，权重、梯度和 Adam 的两个矩各占 4 字节，不需要额外主权重，合计 <strong>16 字节 / 参数</strong>；在 <strong>FP16（半精度浮点）或 BF16（Brain Floating Point 16）混合精度模式</strong>下，低精度工作权重占 2 字节，FP32 梯度、FP32 主权重与两个 FP32 矩各占 4 字节，合计 <strong>18 字节 / 参数</strong>，激活值则按所选精度分别取 4 字节或 2 字节。</p>
+      <p>需要注意的是，这只是便于拆解的教学标准配置，并不是所有框架的唯一默认值：例如 PyTorch 的自动混合精度（AMP，Automatic Mixed Precision）并不会把全部参数永久改成 16 位，不同优化器与分布式框架的具体副本数量也会有所不同。</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>显存分项</th>
+              <th>本章估算方式</th>
+              <th>真实运行还需核对</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>权重、梯度、主权重、m、v</td>
+              <td>逐项按数据类型字节数与并行分片数计算</td>
+              <td>实际张量 dtype、权重共享或冻结、优化器延迟初始化与内存填充</td>
+            </tr>
+            <tr>
+              <td>激活值</td>
+              <td>假定标准注意力显式保存 S² 矩阵，TP 均匀切分，PP 均衡分层</td>
+              <td>算子融合、FlashAttention、重算分段粒度与张量排布</td>
+            </tr>
+            <tr>
+              <td>临时缓冲</td>
+              <td>ZeRO 单层远端权重收集与梯度暂存、通信流式桶、算子工作区（workspace）</td>
+              <td>all-gather 粒度、预取与通信重叠、桶数量和最大活跃算子</td>
+            </tr>
+            <tr>
+              <td>运行时与预留</td>
+              <td>运行时上下文与元数据按输入假设值计入，安全预留单独列出</td>
+              <td>显存分配器缓存、内存碎片、CUDA 上下文及其他进程占用</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="formula">
+        1 GiB = 2³⁰ = 1,073,741,824 字节；1 GB = 10⁹ 字节<br>
+        模型文件大小 ≠ 常驻训练状态 ≠ 真实峰值显存<br>
+        本页总需求 = 保守载荷上界 + 安全预留
+        <small>把可能同时存在的各项峰值相加，得到偏保守的估算上界，用来定位瓶颈和做容量预算；安全预留单独标出，不与已分配张量混在一起。</small>
+      </div>
+      <p>举个具体例子：假设模型共有 500M（5 亿）参数，按流水线并行 PP = 2、张量并行 TP = 1 切分，每张卡负责 250M 参数。在不做状态分片（ZeRO-0）的情况下，混合精度常驻状态需要 <code>250M × 18 = 4,500,000,000</code> 字节（约 4.190952 GiB），而低精度模型权重本身只占 <code>500,000,000</code> 字节（约 0.465661 GiB）。如果只拿权重大小来估算显存，一上来就会漏掉将近九成的常驻开销。</p>
+    </section>
+
+    <section class="article-section" id="tensor-lifecycle">
+      <h2>真实小模型对照 · 同样是 69,248 个参数，为什么四个时刻占用不同？</h2>
+      <p>公式算的是静态上限，真正在 PyTorch 里跑起来，张量并不是在程序启动那一刻就全部就位的。我们来看 <a href="pytorch-decoder-lab.html">E.15</a> 中的两层小 Decoder：词表大小 13、最大位置 16、隐藏宽度 64、前馈网络（FFN）宽度 128、输入嵌入与输出头不共享权重，全模型恰好有 <strong>69,248</strong> 个参数。逐模块核对一遍：词嵌入（Token Embedding）占 832，位置嵌入占 1,024，两层注意力占 32,768，两层 FFN 占 33,152，块内 LayerNorm 占 512，末尾 LayerNorm 占 128，输出头占 832，加起来正好 69,248。</p>
+      <p>在 FP32 下每个参数占 4 字节，模型权重共 276,992 字节。Adam 的一阶矩和二阶矩合计 8P 字节，而该 PyTorch 配置还会为全部 25 个参数张量各存一个 4 字节的 FP32 步数标量（<code>step</code>），多出 100 字节；因为是纯 FP32 训练，没有额外的主权重副本。更重要的是，Adam 状态直到第一次调用 <code>optimizer.step()</code> 时才会延迟分配；调用 <code>zero_grad(set_to_none=True)</code> 后梯度存储会被释放，直到下一次反向传播才会重新出现。</p>
+      <figure>
+        <div class="pt-flow" role="img" aria-label="固定模型在首次更新前、预热清梯度后、反向后、更新后的常驻张量字节变化">
+          <span>① 首次更新前<br>仅权重 4P<br>276,992 字节</span>
+          <span>② 预热后清梯度<br>权重 + Adam + step<br>831,076 字节</span>
+          <span>③ 反向传播后<br>再加 FP32 梯度 4P<br>1,108,068 字节</span>
+          <span>④ 更新后未清梯度<br>仍持有同类存储<br>1,108,068 字节</span>
+        </div>
+        <figcaption>四个时刻的字节变化来自张量生命周期和优化器延迟初始化，模型参数总数并没有变。</figcaption>
+      </figure>
+      <div class="lab">
+        <div class="lab-head">
+          <h3>核对 I.06 记录的实际张量存储</h3>
+          <span>CPU 实测记录对照</span>
+        </div>
+        <div class="pt-controls">
+          <label for="ptMemoryStage">训练时刻
+            <select id="ptMemoryStage">
+              <option value="0">首次更新前</option>
+              <option value="1">预热后清梯度</option>
+              <option value="2" selected>反向后</option>
+              <option value="3">更新后</option>
+            </select>
+          </label>
+          <label for="ptOmitSteps"><input id="ptOmitSteps" type="checkbox">故意漏算 Adam step 标量</label>
+        </div>
+        <p id="ptMemorySummary" class="pt-summary" aria-live="polite"></p>
+        <details>
+          <summary>查看对应的原始实验记录</summary>
+          <pre id="ptMemoryRaw" class="pt-raw"></pre>
+        </details>
+      </div>
+      <p>试试先选“反向后”并勾选“故意漏算 Adam step 标量”，会看到差额正好是 100 字节；再切回“首次更新前”，差额变成 0，因为此时 Adam 还没有初始化任何状态。这也说明，“16P”只对应 FP32 反向传播后这一特定时刻的主要状态，而不是放之四海而皆准的万能常数。</p>
+      <p><strong>动脑想一想：</strong>反向传播后的常驻状态是 <code>16 × 69,248 + 100 = 1,108,068</code> 字节。如果把输出头改成与词嵌入共享权重，会少掉哪一部分参数？如果冻结底座只微调输出头，还需要为冻结参数分配梯度和 Adam 状态吗？你可以先按模块重算一遍，再去 <a href="single-device-training.html">I.06</a> 核对真实存储变化。</p>
+    </section>
+
+    <section class="article-section" id="precision">
+      <h2>02 · 混合精度、梯度累积与梯度裁剪，各自改了什么？</h2>
+      <p>FP32 是 32 位浮点，FP16 和 BF16 都是 16 位浮点，但两者的数值特性差异很大：FP16 指数位较少，容易溢出或下溢；BF16 保留了与 FP32 相同的指数范围，不易溢出，但尾数精度更粗。它们同样占 2 字节，却不代表相同的舍入误差、硬件支持或计算速度。为了防止微小梯度在 FP16 下变成 0，工程上常用动态损失缩放（Dynamic Loss Scaling）；BF16 虽然省去了大多数缩放麻烦，也依然可能遇到非有限数（NaN / Inf）。本章实验台只按选定精度核算字节数，不模拟硬件底层舍入或梯度缩放器（GradScaler）。</p>
+      <p>当显卡放不下一个大批量（batch）的激活值时，最直接的办法是<strong>梯度累积（Gradient Accumulation）</strong>：把一个大批量拆成多个小微批次（microbatch），每跑完一个微批次的前向和反向就立刻释放它的计算图，只把梯度累加到同一块缓冲里，等全部微批次跑完后再统一更新一次参数。这样做能显著减少<strong>同时留在显存里</strong>的激活值，但不会减少权重和 Adam 状态本身。反过来说，如果你把所有微批次的前向图全都攒着不放、等最后再一起反向，激活值依然会堆满显存——后面第 4 节里的 GPipe 调度正是这种情形。</p>
+      <div class="te-derivation">
+        固定同一组参数 θ 和标量损失目标，假设第 k 个 microbatch 包含 nₖ 个有效监督项：<br>
+        L = (Σₖ nₖ Lₖ) / (Σₖ nₖ)，&nbsp;&nbsp;g = Σₖ [nₖ / (Σⱼ nⱼ)] · gₖ<br>
+        当每个微批次有效项数 nₖ 相等时，直接把各微批次的平均梯度取算术平均即可；一旦各微批次长度或有效项数不等，就必须按有效项数加权，哪怕某些特殊参数下等权平均碰巧算出一样的值。<br>
+        在语言模型训练中，按有效 Token 取平均时，nₖ 应是真正参与损失计算的有效目标 Token 数，不能用包含填充（padding）的序列条数替代。
+      </div>
+      <p>看一个能口算的小例子：设模型为 <code>f(x) = θx</code>，单样本损失 <code>ℓ = ½(θx − y)²</code>，有 4 条样本 <code>(1, 0), (2, 1), (3, 1), (4, 2)</code>。在 <code>θ = 1</code> 处，4 条样本各自的梯度是 <code>[1, 2, 6, 8]</code>，完整批量均值是 <code>17/4 = 4.25</code>。如果拆成 1 条和 3 条两个微批次，它们的均值分别是 <code>1</code> 和 <code>16/3</code>，必须按 <code>1/4</code> 和 <code>3/4</code> 加权才能还原 <code>4.25</code>；如果粗心直接取 <code>(1 + 16/3) / 2</code>，会得到 <code>19/6 ≈ 3.17</code>，实际上已经偷偷改了优化目标。</p>
+      <p>梯度累积还有一个容易踩坑的顺序问题：累积期间参数必须保持不动；常规做法是在每个大批量开始前清零梯度，等所有微批次完成累积并跨卡同步后，再检查有限值、执行一次全局梯度裁剪，最后更新参数和学习率。如果开启了带损失缩放的混合精度，整段累积要使用相同的缩放系数，全部累积完成后再统一反缩放（unscale）并裁剪；一旦检测到溢出，则跳过本次更新。</p>
+      <p>特别要警惕两种看似相近、实则不等价的做法：把每个微批次各自裁剪再相加，通常不等于对总梯度做一次裁剪；每跑一个微批次就更新一次参数，也不等价于一次大批量更新。此外，一旦模型里包含 Dropout、BatchNorm 或其他批统计与随机层，哪怕梯度数学目标一致，也<strong>不保证逐位相同</strong>。</p>
+      <div class="formula">
+        g′ = g · min(1, τ / ‖g‖₂)，当 g = 0 时缩放系数取 1<br>
+        例：g = (3, 4)，‖g‖₂ = 5，阈值 τ = 2，整体缩放系数 0.4，裁剪后 g′ = (1.2, 1.6)
+        <small>全局梯度裁剪针对的是整个模型所有参数拼成的梯度向量的 L2 范数；分布式分片训练时必须先跨卡聚合出全局范数，不能每张卡各裁各的。</small>
+      </div>
+      <div class="lab">
+        <div class="lab-head">
+          <div>
+            <h3>小梯度实验 · 动手核对加权、裁剪与更新</h3>
+            <p>用 4 条固定样本实时计算精确梯度与一步 SGD 更新，体验不等长微批次与裁剪顺序的影响。</p>
+          </div>
+        </div>
+        <div class="te-controls">
+          <label for="teTheta">固定起点 θ（−5 至 5）<input id="teTheta" value="1" inputmode="decimal"></label>
+          <label for="teRate">SGD 学习率（0 至 0.5）<input id="teRate" value=".1" inputmode="decimal"></label>
+          <label for="teClip">累积后裁剪阈值 τ（0.01 至 100）<input id="teClip" value="10" inputmode="decimal"></label>
+          <label for="teSplit">第一微批次项数（1–3 整数）<input id="teSplit" value="1" inputmode="numeric"></label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="teTiny" type="button">核对加权、裁剪与更新</button>
+          <button class="btn" id="teTinyReset" type="button">重置小例子</button>
+        </div>
+        <p id="teTinyError" class="te-error" role="status"></p>
+        <p id="teTinyResult" class="te-readout" hidden aria-live="polite"></p>
+        <p class="small">默认 <code>τ = 10</code> 时不触发裁剪，正确更新一次得 <code>θ = 0.575</code>；把第一微批次长度改成 2，两批等长时，等权平均与加权平均恰好重合。若把阈值调得很小，错误路径裁剪后也可能碰巧得出相同的下一步，因此排查时一定要先看裁剪前的梯度。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="recompute">
+      <h2>03 · 不存中间激活，反向时就要再算一遍</h2>
+      <p>既然长序列、大批量下激活值往往是显存大头，能不能前向算完就先扔掉？<strong>激活检查点（Activation Checkpointing，也称梯度检查点）</strong>正是这个思路：前向传播时只保留若干分段边界的输入张量，把段内可以重新算出来的中间激活全部丢弃；等到反向传播退回这一段时，再从边界输入重跑一次前向，把需要的中间值现场重建出来。这是典型的<strong>用计算换显存</strong>——它既不是零成本的“免费显存”，也不会减少模型权重和优化器状态。如果段内包含 Dropout 等随机层，重算时必须保存并恢复相同的随机数状态，才能保证前后两次前向一致。</p>
+      <figure class="course-figure" id="cf-e14-checkpoint-recompute">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一四层链上方保存所有激活，下方只保留 a0、a2、a4，在反向传播时重新计算两段内部激活。可横向滚动">
+          <img src="assets/course-figures/cf-e14-checkpoint-recompute.svg" alt="同一四层链上方保存所有激活，下方只保留 a0、a2、a4，在反向传播时重新计算两段内部激活。" loading="lazy">
+        </div>
+        <figcaption><strong>图：Activation Checkpointing：保留边界，用重算换显存。</strong>上图展示了分段重算的原理；真实框架具体保留哪些张量取决于自动微分规则和算子实现。<a class="course-figure-open" href="assets/course-figures/cf-e14-checkpoint-recompute.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <p>用一条最简单的计算链来看清代价：设 <code>a = 3θ</code>，<code>f = a²</code>。常规路径前向时把 <code>a</code> 存下来，反向直接算 <code>df/dθ = 2a × 3</code>；重算路径前向时丢弃 <code>a</code>，只留住 <code>θ</code> 和常量 3，反向需要 <code>a</code> 时再算一遍 <code>3θ</code>，接着套用同一个导数公式。在 <code>θ = 1</code> 时，两条路径算出的梯度都是 18，但重算路径多做了一次乘法。上面第 2 节的小实验已经同时运行了这两条路径。</p>
+      <p class="note">下方主实验台假定标准注意力显式保存 <code>S²</code> 大小的分数矩阵、TP 均匀切分激活、PP 均衡分层；GPipe 调度同时保留全部 <code>M</code> 个微批次的前向激活，而 <code>serial</code> 调度同一时刻只保留 1 个。如果改用 FlashAttention 这类不显式保存整张 <code>S²</code> 矩阵的融合算子，激活显存会进一步大幅下降。</p>
+      <details>
+        <summary>选读推导：常规激活保存与逐层重算的字节公式</summary>
+        <div class="te-derivation">
+          设每阶段层数 l = L / PP，单层隐藏激活元素数 h = bSH / TP，单层注意力矩阵元素数 a = bAS² / TP，激活每元素占 aBytes 字节：<br>
+          常规保存：A<sub>full</sub> = r · l · (12h + a) · aBytes<br>
+          逐层重算：A<sub>ckpt</sub> = r · l · h · aBytes + (11h + a) · aBytes<br>
+          其中 r 是同时等待反向的 microbatch 数：serial 调度取 1，GPipe 调度取 M。<br>
+          逐层重算只为每层长期保留入口边界 h，反向到某层时才临时重建该层内部的 (11h + a)；在调度时间线上，把反向耗时从 B = 2F 改为 BR = 3F，用来体现多出的一次前向重算工作量。
+        </div>
+        <p>式中的系数 12 和 1 是常见的 Transformer 教学估算系数（模拟每层若干线性投影激活加上一张标准注意力权重矩阵），方便观察各维度如何缩放。参数量 N、层数 L、隐藏宽度 H 和头数 A 在实验台里可以独立调整，用来测试单项变化对显存的影响。FlashAttention 等内存高效注意力不会显式物化完整 <code>S²</code> 矩阵，遇到这类算子时需要替换对应激活项。</p>
+      </details>
+      <p>最后特别区分两个名字相近、作用完全不同的概念：<strong>Activation Checkpointing（激活检查点）</strong>是在单步反向传播中临时丢弃并重算中间值，用来省显存；而<strong>保存训练 Checkpoint（训练快照）</strong>是把权重、优化器状态、数据进度和随机数状态写入磁盘，用于故障后继续训练。打开前者并不等于已经保存了后者。</p>
+    </section>
+
+    <section class="article-section" id="parallel">
+      <h2>04 · DP 复制数据流，TP 拆算子，PP 拆层；ZeRO 再拆常驻状态</h2>
+      <p>单张卡实在装不下或算得太慢时，就需要多卡并行。几种常见并行方式分工不同：<strong>数据并行（DP，Data Parallel）</strong>让多张卡持有相同模型、各自处理不同数据，再同步梯度——它提高了吞吐，但普通 DP 每张卡都要存一整份模型状态；<strong>张量并行（TP，Tensor Parallel）</strong>把单个线性层或注意力算子的矩阵运算拆到多张卡上，需要频繁的层内集合通信；<strong>流水线并行（PP，Pipeline Parallel）</strong>把连续的层切分到不同阶段（stage），让多个 microbatch 像工厂流水线一样依次通过，但阶段启动、排空和等待通信期间会产生空闲气泡（bubble）。因此，显卡翻倍并不意味着一定线性加速。</p>
+      <p>为了消除数据并行中的显存冗余，<strong>ZeRO（Zero Redundancy Optimizer）</strong>沿着 DP 维度把常驻状态拆开存放：<strong>ZeRO-1</strong> 分片优化器状态（本章包括 FP32 主权重以及 Adam 的 m、v）；<strong>ZeRO-2</strong> 再把持久梯度也分片；<strong>ZeRO-3</strong> 连模型权重本身也按 DP 切分。但要小心，ZeRO 并不会把显存直接除以 DP 卡数：激活值、工作区、元数据和通信期间的临时收集缓冲各有各的计算规则。</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>单卡局部参数 n = N / (PP · TP)</th>
+              <th>ZeRO-0</th>
+              <th>ZeRO-1</th>
+              <th>ZeRO-2</th>
+              <th>ZeRO-3</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>模型权重</td>
+              <td>n</td>
+              <td>n</td>
+              <td>n</td>
+              <td>⌈n / DP⌉</td>
+            </tr>
+            <tr>
+              <td>持久梯度</td>
+              <td>n</td>
+              <td>n</td>
+              <td>⌈n / DP⌉</td>
+              <td>⌈n / DP⌉</td>
+            </tr>
+            <tr>
+              <td>FP32 主权重与 Adam 两矩</td>
+              <td>n</td>
+              <td>⌈n / DP⌉</td>
+              <td>⌈n / DP⌉</td>
+              <td>⌈n / DP⌉</td>
+            </tr>
+            <tr>
+              <td>额外暂存（单层粒度估算）</td>
+              <td>无额外暂存</td>
+              <td>无额外暂存</td>
+              <td>单层远端梯度暂存 ⌈(n − 分片) / l⌉</td>
+              <td>单层远端梯度暂存 + 单层远端权重收集缓冲</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>在下方估算模型里，PP 和 TP 按均匀整除切分，DP 分片向上取整并把多出的填充项单列。为了兼顾真实趋势与可手算透明度，ZeRO 的临时缓冲按<strong>单层粒度</strong>（每阶段含 <code>l = L / PP</code> 层）计算：本卡持久分片已经持有自己的 <code>1/DP</code>，计算当前活跃层时只需为其余 <code>(DP − 1)</code> 份远端参数准备临时缓冲 <code>⌈(n − 分片) / l⌉</code>；前向与反向按层做 <code>all-gather</code>，反向后做 <code>reduce-scatter</code>。当 <code>l ≥ 2</code> 且 <code>DP ≥ 2</code> 时，从 ZeRO-0 到 ZeRO-3 的显存峰值会逐级下降；若单阶段只剩 1 层（<code>l = 1</code>），单层即整阶段，峰值与未分片持平而不会倒挂。真实引擎（如 DeepSpeed、FSDP）还会按更细的参数桶做预取与通信重叠。</p>
+      <p class="note"><strong>阅读时间线说明：</strong>模拟假设所有 DP 副本同步推进，各计算行代表一组 <code>DP × TP</code> 张 GPU，所有通信共用一条串行先入先出（FIFO）共享网络，且不与本阶段计算重叠。时间轴单位 <code>u</code> 是抽象教学时间单位，<strong>不是秒</strong>或毫秒；GPipe 先跑完所有前向再统一反向，<code>serial</code> 逐个微批次走完全程。空闲时间同时包含流水气泡与通信等待。</p>
+
+      <h3>动手前先猜一猜：省下来的显存，会在哪里付出代价？</h3>
+      <p>默认案例是一个 500M 参数模型，配置为 <code>b = 2, S = 1024, M = 4, PP = 2, DP = 2</code>、BF16 混合精度、单卡 8 GiB 显存。先估一下默认配置放得下吗？再猜猜看：打开激活重算、把调度切成 <code>serial</code>、或者把序列长度 <code>S</code> 拉长到 4 倍，分别会让哪一项发生剧变？如果切换到 ZeRO-3 案例，也别忘了先看 DP 卡数和每次更新的有效 Token 数有没有跟着变。</p>
+
+      <div class="lab" id="teLab">
+        <div class="lab-head">
+          <div>
+            <h3>显存分项估算与并行调度时间线</h3>
+            <p>点“下一步”按顺序展开：常驻状态 → 激活与 OOM 诊断 → 逐个调度事件 → 资源守恒汇总；点“完整计算”一次展开全部。</p>
+          </div>
+          <span class="badge">确定性重算 · 教学模拟</span>
+        </div>
+        <div class="te-controls">
+          <label for="te-nM">参数数 N（M = 10⁶，1–10000 整数）<input id="te-nM" inputmode="decimal" value="500"></label>
+          <label for="te-layers">层数 L（1–96 整数）<input id="te-layers" inputmode="decimal" value="12"></label>
+          <label for="te-hidden">隐藏宽度 H（8–8192 整数）<input id="te-hidden" inputmode="decimal" value="1024"></label>
+          <label for="te-heads">注意力头数 A（1–128 整数）<input id="te-heads" inputmode="decimal" value="16"></label>
+          <label for="te-batch">每 DP 副本 microbatch 序列数 b（1–16）· 当前 <span id="teRange-batch">2</span><input id="te-batch" type="range" min="1" max="16" step="1" value="2"></label>
+          <label for="te-seq">序列长度 S（16–8192，步长 16）· 当前 <span id="teRange-seq">1024</span><input id="te-seq" type="range" min="16" max="8192" step="16" value="1024"></label>
+          <label for="te-micros">每次更新微批次数 M（1–16 整数）<input id="te-micros" inputmode="decimal" value="4"></label>
+          <label for="te-dp">DP 副本数 D（1–16 整数）<input id="te-dp" inputmode="decimal" value="2"></label>
+          <label for="te-tp">TP 切分数 T（1–8 整数）<input id="te-tp" inputmode="decimal" value="1"></label>
+          <label for="te-pp">PP 阶段数 P（1–8 整数）<input id="te-pp" inputmode="decimal" value="2"></label>
+          <label for="te-zero">ZeRO 级别（0–3 整数）<input id="te-zero" inputmode="decimal" value="0"></label>
+          <label for="te-precision">精度与存储配方
+            <select id="te-precision">
+              <option value="fp32">FP32（常驻 16 字节 / 参数）</option>
+              <option value="fp16">FP16 + FP32 主权重（常驻 18 字节 / 参数）</option>
+              <option value="bf16" selected>BF16 + FP32 主权重（常驻 18 字节 / 参数）</option>
+            </select>
+          </label>
+          <label for="te-checkpoint">逐层激活重算（Activation Checkpointing）
+            <select id="te-checkpoint">
+              <option value="off" selected>关闭</option>
+              <option value="on">开启（反向多一次前向计算）</option>
+            </select>
+          </label>
+          <label for="te-schedule">微批次调度方式
+            <select id="te-schedule">
+              <option value="gpipe" selected>GPipe（先完成全部前向，再统一反向）</option>
+              <option value="serial">serial（逐个 microbatch 完成前向和反向）</option>
+            </select>
+          </label>
+          <label for="te-capacity">单 GPU 显存容量（GiB，0.1–1024）<input id="te-capacity" inputmode="decimal" value="8"></label>
+          <label for="te-workspace">算子工作区假设（GiB，0–32）<input id="te-workspace" inputmode="decimal" value="1"></label>
+          <label for="te-runtime">运行时与元数据假设（GiB，0–16）<input id="te-runtime" inputmode="decimal" value="0.25"></label>
+          <label for="te-reserve">安全预留（GiB，0–32）<input id="te-reserve" inputmode="decimal" value="0.5"></label>
+          <label for="te-commMiB">通信流式桶（MiB，1–4096）<input id="te-commMiB" inputmode="decimal" value="64"></label>
+          <label for="te-f0">基准全模型前向耗时 f₀（u，0.01–1000）<input id="te-f0" inputmode="decimal" value="12"></label>
+          <label for="te-bandwidth">共享网络带宽（GB/u，0.001–1000）<input id="te-bandwidth" inputmode="decimal" value="1"></label>
+          <label for="te-latency">单次通信调用延迟（u，0–10）<input id="te-latency" inputmode="decimal" value="0.05"></label>
+        </div>
+        <p class="small muted">注：时间单位 <code>u</code> 仅用于对比相对耗时，不是真实秒数；总卡数限制在 128 张 GPU 以内，程序会自动校验整数与整除约束。</p>
+        <div class="toolbar">
+          <button class="btn primary" id="teNext" type="button">下一步 / 下一个事件</button>
+          <button class="btn" id="teAll" type="button">完整计算</button>
+          <button class="btn" id="teReset" type="button">重置主实验</button>
+        </div>
+        <div class="toolbar">
+          <button class="btn" id="teCheckpoint" type="button">默认案例开启重算</button>
+          <button class="btn" id="teSerial" type="button">默认案例切 serial</button>
+          <button class="btn" id="teLong" type="button">长序列 S = 4096</button>
+          <button class="btn" id="teZero3" type="button">ZeRO-3、DP = 4 案例</button>
+          <button class="btn" id="teSlowNet" type="button">慢网络案例</button>
+        </div>
+        <p class="small">每个预设按钮都会从默认参数出发，只替换对应条件。注意“ZeRO-3、DP = 4”同时改变了总卡数和每次更新的有效 Token 数，不能直接和默认案例按等资源比较速度。</p>
+        <p id="teStatus" class="te-status" aria-live="polite"></p>
+        <p id="teError" class="te-error" role="status"></p>
+        <div id="teResults" hidden>
+          <p id="teFrozen" class="te-readout"></p>
+          <div class="te-stage" id="teStage1" hidden>
+            <h4>1 · 常驻状态：先看精度字节，再看分片</h4>
+            <div id="teStates" class="te-scroll" tabindex="0" aria-label="可滚动的持久状态表"></div>
+            <p id="teStateSummary"></p>
+          </div>
+          <div class="te-stage" id="teStage2" hidden>
+            <h4>2 · 激活、临时缓冲与 OOM 风险判断</h4>
+            <p id="teActivation"></p>
+            <div id="teTransient" class="te-scroll" tabindex="0" aria-label="可滚动的激活和临时载荷表"></div>
+            <p id="teOOM" class="te-readout"></p>
+          </div>
+          <div class="te-stage" id="teStage3" hidden>
+            <h4>3 · 按依赖与资源生成的调度事件</h4>
+            <p id="teTimelineModel"></p>
+            <p id="teEventStatus" aria-live="polite"></p>
+            <div id="teTimeline" class="te-scroll" tabindex="0" aria-label="可滚动的资源时间线"></div>
+            <div id="teEvents" class="te-scroll" tabindex="0" aria-label="可滚动的已揭示事件依赖表"></div>
+            <p class="small muted">表格按开始和结束时间排列事件。共享网络按先入先出排队，每个 stage 尾部通信完成后才进入下一项；空白区包含流水气泡、通信等待及尚未揭示的事件。</p>
+          </div>
+          <div class="te-stage" id="teStage4" hidden>
+            <h4>4 · 资源守恒与单次更新汇总</h4>
+            <p id="teSummary" class="te-readout"></p>
+          </div>
+        </div>
+        <div class="te-probe">
+          <h4>同配置四路对照（不改动当前时间线进度）</h4>
+          <button class="btn" id="teCompare" type="button">分别对比重算开关与 serial / GPipe</button>
+          <p id="teCompareError" class="te-error" role="status"></p>
+          <p id="teCompareResult" class="te-readout" hidden aria-live="polite"></p>
+        </div>
+      </div>
+
+      <h3>跟着默认案例做 6 次观察</h3>
+      <ol class="step-list">
+        <li><strong>完整计算默认案例：</strong>单卡常驻状态约 4.190952 GiB，激活值 2.625 GiB，载荷上界约 8.128452 GiB，加上 0.5 GiB 安全预留后总需求约 8.628452 GiB，超过了 8 GiB 单卡容量。排在第一位的单项是激活值，而不是低精度权重。</li>
+        <li><strong>只开启激活重算：</strong>激活值骤降至 0.19921875 GiB，总需求降到约 6.202670 GiB，顺利落入 8 GiB 以内。但点开下方四路对照可以看到，反向计算从 2F 变成 3F，总时长明显拉长——省显存换来的是额外计算。</li>
+        <li><strong>切到 serial 调度：</strong>同时活跃的微批次数从 4 降到 1，总需求降至约 6.659702 GiB，但流水线失去了重叠并行，等待时间大幅增加。在 GPipe 下，如果单纯把 <code>b</code> 减半、<code>M</code> 翻倍以维持大批量大小，<code>r · b</code> 乘积并没有变，激活显存未必下降。</li>
+        <li><strong>把序列长度拉到 S = 4096：</strong>标准注意力的 <code>S²</code> 项暴涨 16 倍，隐藏状态项涨 4 倍。模型参数量一个都没变，激活显存却瞬间撑爆。</li>
+        <li><strong>把微批次数 M 从 4 改到 8：</strong>总耗时变长了，但单次更新处理的有效 Token 数也翻了一倍。比较不同批量设置时，要看计算占用率和单位逻辑时间处理的 Token 数，不能只看单步总时长。</li>
+        <li><strong>固定 DP = 4，依次切换 ZeRO-0 / 1 / 2 / 3：</strong>在默认 <code>l = 6</code> 层/stage 下，单卡显存峰值逐级严格下降。观察时间线上的通信事件：ZeRO-1 在更新前做 <code>reduce-scatter</code>、更新后做权重 <code>all-gather</code>，在 FP32 下总通信量与普通 DP 的 <code>all-reduce</code> 持平（均为 <code>2Ψ</code>），在 BF16 下因为低精度权重只占 2 字节反而更少；而 ZeRO-3 在每次前向和反向前都要额外收集权重，通信量上升到 <code>3Ψ</code>（M = 1、FP32）。</li>
+      </ol>
+
+      <details>
+        <summary>选读实现：计算耗时、网络通信量与事件调度规则</summary>
+        <p class="small muted">基准 <code>f₀</code> 表示 <code>N = 500M, b = 2, S = 1024</code> 单卡前向的抽象耗时；每个 stage 的前向耗时 <code>F = f₀ · (N/500M) · (bS/2048) / (PP · TP)</code>，单次更新耗时 <code>U = 0.5 · (N/500M) / (PP · TP)</code>。</p>
+        <h3>时间线里的通信事件是怎么算出来的？</h3>
+        <p>每次前向或反向结束后才触发对应的 TP 汇总通信；ZeRO-3 在每次前向/反向前按层收集权重并汇总整阶段通信量；ZeRO-2/3 在每个微批次反向后执行 <code>reduce-scatter</code>（RS）；ZeRO-1 在全部反向结束后先 RS，更新后再做权重 <code>all-gather</code>（WG）；PP 在相邻阶段边界传递前向激活（SEND-F）和反向梯度（SEND-B）。</p>
+        <div class="te-derivation">
+          以下公式为全系统聚合网络字节数（n = N/(PP·TP)，wBytes 为权重字节数，aBytes 为激活字节数，D = DP，T = TP）：<br>
+          PP 每次边界传递：D · bSH · aBytes<br>
+          TP 每次前向或反向汇总 2l 次集合通信，每次 2(T − 1) · D · bSH · aBytes<br>
+          ZeRO-3 每次前向/反向前 AG：(D − 1) · n · wBytes · T<br>
+          ZeRO-2/3 每次反向后 RS：(D − 1) · n · 4 · T<br>
+          ZeRO-0 更新前 DP all-reduce：2(D − 1) · n · 4 · T<br>
+          ZeRO-1 更新前 DP reduce-scatter：(D − 1) · n · 4 · T<br>
+          ZeRO-1/2 更新后权重 all-gather：(D − 1) · n · wBytes · T<br>
+          通信事件耗时 = 调用数 × latency + 聚合字节 / (bandwidth × 10⁹)。
+        </div>
+        <p>这些公式采用环形（Ring）集合通信的聚合流量模型，用于看清不同并行策略在通信量级上的差异；注意传输总流量与显存里的单层临时缓冲是两回事，不能混在一起重复相加。真实训练还会涉及 1F1B（一次前向紧接一次反向）流水调度、计算与通信重叠、CPU/NVMe Offload 以及数据加载 I/O。</p>
+      </details>
+
+      <details>
+        <summary>无通信理想极限：怎样心算流水线气泡比例？</summary>
+        <p>如果暂时忽略更新和所有通信，假设各 stage 前向均为 <code>F</code>、反向均为 <code>2F</code> 且完全均衡，那么 GPipe 调度的总时长为 <code>3F(M + PP − 1)</code>，全部计算组的有效忙碌总量为 <code>3F · M · PP</code>，理想计算利用率恰好是 <code>M / (M + PP − 1)</code>。微批次数 <code>M</code> 越大，气泡占比越小；而 <code>serial</code> 调度没有任何流水重叠，空闲占比自然更高。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="throughput">
+      <h2>05 · 汇报吞吐要写清分母，断点恢复要核对下一步更新</h2>
+      <p>单次参数更新处理的有效 Token 数等于 <code>DP × b × S × M</code>。注意 TP 和 PP 是在切分同一个模型，<strong>不会</strong>把训练样本数再乘一遍。如果输入里有填充（padding）或损失掩码（mask），还要单独记录真正参与梯度的有效监督 Token 数。实验台输出的 <code>Token/u</code> 只是教学模拟比率，不是真实硬件上的 <code>tokens/s</code>；而且只要显存估算超出了单卡容量，时间线就只能用来理解依赖，不能当成可运行吞吐。真实基准测试应固定模型、有效 Token 计算方式、数据类型、调度策略与硬件，并剔除预热、编译与存盘时间，同时做好异步 GPU 计时同步。</p>
+      <p>故障后想把训练无缝接上，只加载模型权重远远不够。你至少还要核对模型结构、分词器与数据版本、优化器状态（如 Adam 的 <code>m</code>、<code>v</code> 和 <code>step</code>）、学习率调度步数、数据读取位置（游标）、随机数状态，以及混合精度缩放器（GradScaler）状态；分布式分片训练还须确保分片规则一致。保存快照尽量放在完整更新边界上，否则累积到一半中断时还得保存部分梯度和微批次进度。你可以回到 <a href="pretraining.html#checkpoint">E.02 的完整快照实验</a>，亲自验证“恢复后下一次更新”与连续训练是否吻合。</p>
+      <details>
+        <summary>最小可执行 JavaScript：不等长微批次加权、激活重算与断点恢复对照</summary>
+        <p>下面这段无依赖代码可以直接粘贴到 Node 或浏览器控制台运行，依次验证不等长微批次加权、重算梯度一致性，以及“完整恢复状态”与“只恢复权重”在下一步更新时的分岔。</p>
+        <pre class="te-code" id="te-minimal-code" tabindex="0" aria-label="可运行的完整训练状态恢复最小代码"><code>const x=[1,2,3,4], y=[0,1,1,2], theta=1;
 const grads=x.map((v,i)=&gt;(theta*v-y[i])*v);
 const mean=a=&gt;a.reduce((s,v)=&gt;s+v,0)/a.length;
 const g=mean(grads), weighted=grads[0]/4+mean(grads.slice(1))*3/4;
@@ -53,22 +402,217 @@ const savedText=JSON.stringify(state), full=JSON.parse(savedText);
 const weightsOnly={...full,v:0};
 step(state); step(full); step(weightsOnly);
 console.log({continuous:state.theta, restored:full.theta,
-             weightsOnly:weightsOnly.theta, steps:full.t});</code></pre></details><p class="warning">开放失败例：如果只恢复θ却把动量清零，第二次更新会分岔；如果累积后忘了清梯度，下一轮又会混入旧梯度；如果为重算重放了不同Dropout掩码，梯度可能不同。先检查状态和协议，再解释loss或速度变化。</p></section>
-<section class="article-section" id="measurement-handoff"><h2>从账本到实测 · 哪些问题交给I篇？</h2><p>I.06已经对同一个69,248参数CPU模型做过一次预热和一次profile，比较普通前向与<code>use_reentrant=False</code>重算。这里引用<a href="labs/training_systems/evidence/profile/report.json">原始报告</a>及hash，保留原工作负载，不再制造第二组“实测”。</p><div class="pt-scroll" tabindex="0"><table class="pt-table"><thead><tr><th>口径</th><th>已有证据</th><th>不能推出</th></tr></thead><tbody><tr><td>反向后持久张量storage</td><td>1,108,068字节，按共享storage去重</td><td>不是全部活跃激活与运行时</td></tr><tr><td>profiler追踪CPU峰值</td><td>基线与重算均1,239,508字节</td><td>重算本次未降低这个整体峰值</td></tr><tr><td>基线进程生命周期RSS高水位</td><td>303,824,896字节</td><td>不是同一时窗张量峰值，更不是GPU显存</td></tr><tr><td>重算数值正确性</td><td>梯度与下一参数最大差均0</td><td>正确不等于性能收益</td></tr><tr><td>CUDA allocated / reserved / peak</td><td>null，未测</td><td>不能填0后宣称无需显存</td></tr></tbody></table></div><p>两个峰值可能发生在不同阶段；不能把RSS减持久载荷的差额统一称为“激活”。profiler可能改变开销，单次记录用来定位算子与生命周期；I.06另有profiler外重复计时，固定预热与更新起点，时间仅描述当地共享负载，不承诺设备性能。OOM诊断还要记录设备、dtype、序列/有效Token、分配器口径与失败位置。</p><figure><div class="pt-flow" role="img" aria-label="E14声明假设和训练语义，E15构建真实模型，I06测量峰值与算子，I07至I09验收并行"><span>E.14<br>字节假设 / 累积目标<br>先讲清分母与更新</span><span>E.15<br>真实模型与状态<br>校验形状和参数数</span><span>I.06<br>profile / 内存生命周期<br>受控比较与OOM</span><span>I.07–09<br>进程与分片实测<br>通信 / 资源 / 等价性</span></div><figcaption>普通CPU可完成核心正确性；GPU峰值、NCCL、多节点与生产吞吐另做有条件选修。</figcaption></figure><p>AMP迁移检查顺序：整段有效batch保持scale一致；按有效目标数加权micro loss，累计期间参数不变；全部反向后unscale一次，再检查有限梯度与裁剪，然后scaler.step/update。若overflow跳过optimizer更新，学习率调度不应未经说明仍推进同样的更新次数。CPU本次FP32没有运行GradScaler；这是<a href="https://docs.pytorch.org/docs/2.9/notes/amp_examples.html">PyTorch2.9官方示例</a>的迁移约束，不是本章测试过GPU AMP的宣称。</p><pre class="pt-raw">python3 labs/preference_training/memory_bridge.py --output lab-runs/my-e14-bridge.json
-# 真正需要新配置profile时，转I.06运行其脚本，先冻结工作负载
-# labs/training_systems/README.md</pre><p>桥接脚本核对4个阶段并绑定源报告hash，结果见<a href="labs/preference_training/evidence/memory-bridge.json">便携对账证据</a>。跨rank有效分母与通信转<a href="distributed-data-parallel.html">I.07</a>；状态生命周期与收集峰值转<a href="sharded-training.html">I.08</a>；TP/PP/EP组合转<a href="hybrid-parallelism.html">I.09</a>。保留本页离散时间线用于假设推演，但不把u单位改名为真实秒数。</p></section>
-<section class="article-section" id="practice"><h2>练习 · 从字节和依赖走到可验证改动</h2>
-<form class="quiz numeric-exercise" id="te-q-weights" data-answer="500000000" data-tolerance="0.0001" data-explanation="250×10⁶×2=500,000,000字节，约.465661GiB；不包含梯度等。"><h3>1 · 权重只是载荷一项</h3><label for="te-answer-weights">每rank有250M参数，低精度模型权重每参数2字节，权重载荷多少字节？</label><input type="text" id="te-answer-weights" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>250×10⁶×2=500,000,000字节，约.465661GiB；不包含梯度等。</p></details></form>
-<form class="quiz numeric-exercise" id="te-q-state" data-answer="18" data-tolerance="0.0001" data-explanation="2+4+4+4+4=18；不是所有框架都使用这套配方。"><h3>2 · 完整声明存储配方</h3><label for="te-answer-state">本页混合精度配方：权重2、FP32梯度4、master4、Adam两个矩各4，共多少字节/参数？</label><input type="text" id="te-answer-state" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>2+4+4+4+4=18；不是所有框架都使用这套配方。</p></details></form>
-<form class="quiz numeric-exercise" id="te-q-unit" data-answer="1073741824" data-tolerance="0.0001" data-explanation="2³⁰=1,073,741,824；GB才是10⁹字节。"><h3>3 · GiB与GB</h3><label for="te-answer-unit">1GiB有多少字节？</label><input type="text" id="te-answer-unit" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>2³⁰=1,073,741,824；GB才是10⁹字节。</p></details></form>
-<details><summary>第一批 1 项、第二批 3 项。θ=0.5 时等权平均恰好正确，θ=1 呢？</summary><p>θ=0.5 时梯度 [0.5,0,1.5,0]，两批均值都是 0.5。θ=1 时两批均值 1 和 16/3，等权平均 19/6，全体均值 17/4。</p></details>
-<form class="quiz numeric-exercise" id="te-q-gradient" data-answer="4.25" data-tolerance="0.0001" data-explanation="17/4=4.25。分为1项与3项时，要按1/4、3/4加权micro均值。"><h3>4 · 不等micro的完整均值</h3><label for="te-answer-gradient">固定同一θ，逐项梯度[1,2,6,8]，完整均值是多少？</label><input type="text" id="te-answer-gradient" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>17/4=4.25。分为1项与3项时，要按1/4、3/4加权micro均值。</p></details></form>
-<form class="quiz numeric-exercise" id="te-q-clip" data-answer="0.4" data-tolerance="0.0001" data-explanation="范数5，min(1,2/5)=.4；不是每个坐标分别截到2。"><h3>5 · 整体裁剪</h3><label for="te-answer-clip">g=(3,4)、阈值2，整体乘多少？</label><input type="text" id="te-answer-clip" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>范数5，min(1,2/5)=.4；不是每个坐标分别截到2。</p></details></form>
-<form class="quiz numeric-exercise" id="te-q-tokens" data-answer="16384" data-tolerance="0.0001" data-explanation="2×2×1024×4=16384；TP/PP不再乘一次。"><h3>6 · 模型并行不复制数据</h3><label for="te-answer-tokens">DP=2、b=2、S=1024、M=4，有效Token/update是多少？</label><input type="text" id="te-answer-tokens" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>2×2×1024×4=16384；TP/PP不再乘一次。</p></details></form>
-<form class="quiz choice-exercise" id="te-q-zero" data-answer="three" data-explanation="ZeRO-3；仍需核对临时all-gather与通信缓冲，不能把峰值全部除以DP。"><h3>7 · 谁分片权重</h3><p>哪一级ZeRO在分片优化器状态和持久梯度之外，再分片模型权重？</p><label><input type="radio" name="te-q-zero" value="one">ZeRO-1。</label><label><input type="radio" name="te-q-zero" value="three">ZeRO-3。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>ZeRO-3；仍需核对临时all-gather与通信缓冲，不能把峰值全部除以DP。</p></details></form>
-<form class="quiz choice-exercise" id="te-q-reduction" data-answer="weighted" data-explanation="按有效监督项数1/4、3/4加权，且累积期间参数不变，最后只更新一次。"><h3>8 · micro长度不相等</h3><p>第一个micro1项，第二个3项；各自loss为mean。怎样还原完整mean？</p><label><input type="radio" name="te-q-reduction" value="equal">每个micro均值各乘1/2，总能等效。</label><label><input type="radio" name="te-q-reduction" value="weighted">按有效项数加权，再在完整梯度上裁剪与更新。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>按有效监督项数1/4、3/4加权，且累积期间参数不变，最后只更新一次。</p></details></form>
-<form class="quiz choice-exercise" id="te-q-checkpoint" data-answer="recompute" data-explanation="保留边界并在反向重算中间值，以额外工作换存储；恢复训练快照是另一件事。"><h3>9 · 两种checkpoint</h3><p>activation checkpointing的主要作用是什么？</p><label><input type="radio" name="te-q-checkpoint" value="save">自动保存到磁盘，保证故障后继续。</label><label><input type="radio" name="te-q-checkpoint" value="recompute">丢弃可重建激活，反向时重算，通常增加工作量。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>保留边界并在反向重算中间值，以额外工作换存储；恢复训练快照是另一件事。</p></details></form>
-<form class="quiz choice-exercise" id="te-q-resume" data-answer="next" data-explanation="核对版本与完整相关状态，再在相同下一批上比较下一次更新；权重相同不够。"><h3>10 · 怎样证明恢复一致</h3><p>哪一项最能支持“恢复后接着训练与未中断一致”？</p><label><input type="radio" name="te-q-resume" value="weights">加载后权重形状相同即可。</label><label><input type="radio" name="te-q-resume" value="next">恢复优化器/步数/数据与随机等相关状态，并核对相同下一步。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>核对版本与完整相关状态，再在相同下一批上比较下一次更新；权重相同不够。</p></details></form>
-<details><summary>开放诊断 · 从一份简化OOM报告给出两种有代价的修改</summary><ol><li>默认8GiB案例：记录权重、常驻状态合计、激活、临时区与预留，找最大单项；分别用重算和serial修复预算，列出前后需求、逻辑时间、相同有效Token和增加的代价。不要只写“换更大GPU”。</li><li>在serial里减半b、翻倍M，保持有效batch；再在GPipe里重复。解释为什么梯度累积不必然把GPipe的激活预算减半。提出保持归约与更新频率的检查。</li><li>固定DP与数据量比较ZeRO0/1/2/3：记录持久节省、单层临时收集/梯度暂存和DP-AR/RS/AG/WG事件。指出该单层无重叠模型与真实逐桶预取引擎还有哪些差异。</li><li>若真实OOM或吞吐与本页不符，列出需要的设备/软件/dtype、allocated/reserved峰值、通信trace、形状与数据/计时口径。恢复后下一步不同，先检查哪些状态？</li></ol><p>可接受的报告需同时给出对象、字节单位、峰值/预留口径、有效Token分母、资源和模拟边界；“预算内”只通过本假设账本，不证明真实运行成功。</p></details></section>
-<section class="article-section" id="recap"><h2>回顾 · 节省一项，记得去别的账里找代价</h2><ul><li>文件权重、常驻训练状态、激活与真实峰值是不同口径；元数据、临时区和预留要明示。</li><li>低精度不是统一字节倍数；累积等效需要匹配有效项归约、参数固定和一次更新。</li><li>Activation checkpointing增加重算工作；保存训练checkpoint解决故障恢复，两者分开。</li><li>DP/TP/PP和ZeRO改变不同的分配与通信；合法时间线需要依赖与资源守恒，不能由卡数承诺速度。</li><li>教学Token/u与硬件tokens/s分开；真实验证还需峰值、trace、留出与恢复下一步。</li></ul><p>回到<a href="pretraining.html">E.02</a>验证完整训练与恢复，或在<a href="optimizers-learning-rate.html">B.05</a>重新核对优化器状态。接着可选读<a href="quantization.html">H.03量化</a>，实际追踪整数码、元数据与反量化误差；更少存储位数并不自动减少本章所有训练状态或提高硬件吞吐。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">2026-10-25实际阅读原论文与官方文档。内存系数、输入默认值、网络模型、排程与数值例为原创教学假设；不移植论文速度或内存节省数字。</p><ul class="source-list"><li><a href="https://docs.pytorch.org/docs/2.9/notes/amp_examples.html" target="_blank" rel="noreferrer">PyTorch 2.9 · AMP examples</a>：累积期间scale一致、有效batch更新频率、unscale后再裁剪。本页没有调用AMP。</li><li><a href="https://docs.pytorch.org/docs/2.9/checkpoint.html" target="_blank" rel="noreferrer">PyTorch 2.9 · torch.utils.checkpoint</a>：反向重跑前向段、随机状态与函数行为限制。</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.parallel.DistributedDataParallel.html" target="_blank" rel="noreferrer">PyTorch 2.9 · DistributedDataParallel</a>：梯度同步与no_sync的边界，forward也需处于其上下文。</li><li><a href="https://www.deepspeed.ai/tutorials/zero/" target="_blank" rel="noreferrer">DeepSpeed · ZeRO tutorial</a>：三阶段分片对象、收集/分片与参数导出。本文单层暂存与汇总通信是教学模拟，不复现其引擎。</li><li><a href="https://arxiv.org/html/1811.06965v5" target="_blank" rel="noreferrer">Huang et al. · GPipe</a>：microbatch流水线、重算、气泡与分区均衡。本文时间线未复现论文实验。</li><li><a href="https://arxiv.org/abs/1604.06174" target="_blank" rel="noreferrer">Chen et al. · Training Deep Nets with Sublinear Memory Cost</a>：用额外计算换中间结果存储的原始研究。</li><li><a href="https://arxiv.org/abs/1710.03740" target="_blank" rel="noreferrer">Micikevicius et al. · Mixed Precision Training</a>与<a href="https://docs.pytorch.org/docs/2.9/tensor_attributes.html" target="_blank" rel="noreferrer">PyTorch Tensor Attributes</a>：低精度、主权重与存储dtype；本页FP32梯度配方是显式独立假设。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html" target="_blank" rel="noreferrer">PyTorch · Saving and Loading Models</a>：模型与优化器等恢复状态；完整恢复仍需结合具体训练协议。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/training-memory-engineering-core.js?v=dd4a3c9a726c"></script><script src="assets/training-memory-engineering.js?v=9ca6d5d6b6e4"></script><script src="assets/preference-training-evidence.js"></script><script src="assets/preference-training.js"></script></body></html>
+             weightsOnly:weightsOnly.theta, steps:full.t});</code></pre>
+      </details>
+      <p class="warning"><strong>常见隐藏故障：</strong>如果断点恢复时只加载了权重却把动量清零，下一步更新就会立刻分岔；如果梯度累积后忘了清空缓冲，下一轮就会混入上一轮的旧梯度；如果重算激活时没恢复随机数状态导致 Dropout 掩码不同，反向梯度也会出现偏差。排查训练曲线异常时，先逐项核对状态与步骤顺序，再解释损失或速度变化。</p>
+    </section>
+
+    <section class="article-section" id="measurement-handoff">
+      <h2>延伸实践 · 从估算公式走向真实测量</h2>
+      <p>估算公式帮我们看清规律，真要优化线上系统，还得用真实剖析工具看内存峰值。<a href="single-device-training.html">I.06 单设备训练</a>已经对同一个 69,248 参数的 CPU 小模型做过性能分析，对比了常规前向与 <code>use_reentrant=False</code> 激活重算，下表摘录了那份<a href="labs/training_systems/evidence/profile/report.json">原始实测报告</a>中的关键数字：</p>
+      <div class="pt-scroll" tabindex="0">
+        <table class="pt-table">
+          <thead>
+            <tr>
+              <th>测量维度</th>
+              <th>已有实测记录</th>
+              <th>解读时要注意的边界</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>反向后持久张量存储</td>
+              <td>1,108,068 字节（按共享 storage 去重）</td>
+              <td>不包含所有活跃激活与运行时开销</td>
+            </tr>
+            <tr>
+              <td>Profiler 追踪的 CPU 峰值</td>
+              <td>基线与重算均为 1,239,508 字节</td>
+              <td>在这个极小模型上，重算并未压低整体峰值</td>
+            </tr>
+            <tr>
+              <td>进程生命周期常驻内存（RSS）高水位</td>
+              <td>303,824,896 字节（约 290 MiB）</td>
+              <td>包含 Python 解释器与库加载，不是同一时刻张量峰值，更不是 GPU 显存</td>
+            </tr>
+            <tr>
+              <td>激活重算数值一致性</td>
+              <td>梯度与下一步参数最大误差均为 0</td>
+              <td>数值正确只说明没算错，不自动保证带来加速或省内存收益</td>
+            </tr>
+            <tr>
+              <td>CUDA allocated / reserved / peak</td>
+              <td>未在 GPU 上运行（记录为 null）</td>
+              <td>未实测的硬件指标应留空，不能填 0 误导判断</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>请注意，不同指标的峰值往往出现在不同阶段，绝不能直接用进程 RSS 减去持久张量大小来当作“激活值大小”。此外，开启性能剖析本身也会带来额外开销，排查 OOM 时应同时记录设备型号、精度、序列长度、有效 Token 数、分配器统计方式以及具体报错位置。</p>
+      <figure>
+        <div class="pt-flow" role="img" aria-label="从 E.14 显存原理，到 E.15 真实模型，再到 I.06 与 I.07–I.09 的工程实测路径">
+          <span>E.14<br>显存组成与累积规则<br>算清分母与代价</span>
+          <span>E.15<br>真实小 Decoder<br>校验形状与参数数</span>
+          <span>I.06<br>性能剖析与峰值<br>单卡实测与排障</span>
+          <span>I.07–I.09<br>多进程与分布式<br>通信、分片与等价性</span>
+        </div>
+        <figcaption>普通 CPU 即可完成核心正确性验证；GPU 显存峰值、多卡通信库（NCCL）与多机吞吐可在后续系统章节中按硬件条件选修。</figcaption>
+      </figure>
+      <p>如果后续把代码迁移到 GPU 上使用自动混合精度（AMP），可以对照 <a href="https://docs.pytorch.org/docs/2.9/notes/amp_examples.html" target="_blank" rel="noreferrer">PyTorch 2.9 官方 AMP 示例</a> 检查四个顺序：整段有效批量保持相同的缩放系数；按有效监督项数加权微批次损失且累积期间不更新参数；全部反向结束后再统一 <code>unscale</code>、查有限值并裁剪；最后执行 <code>scaler.step</code> 与 <code>scaler.update</code>。若发生梯度溢出跳过参数更新，学习率调度器也应按约定同步处理。</p>
+      <pre class="pt-raw">python3 labs/preference_training/memory_bridge.py --output lab-runs/my-e14-bridge.json
+# 如需针对新模型配置重新做性能剖析，请前往 I.06 运行对应脚本：
+# labs/training_systems/README.md</pre>
+      <p>运行上述本地脚本可以复核 4 个训练时刻的张量字节记录（参考输出见 <a href="labs/preference_training/evidence/memory-bridge.json">memory-bridge.json</a>）。如果想深入跨卡有效分母与梯度同步，可以继续阅读 <a href="distributed-data-parallel.html">I.07 分布式数据并行</a>；想看分片状态的收集峰值，读 <a href="sharded-training.html">I.08 分片训练</a>；想看 TP / PP / 专家并行（EP）组合，则前往 <a href="hybrid-parallelism.html">I.09 混合并行</a>。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 从字节算式走到可验证的改动</h2>
+
+      <form class="quiz numeric-exercise" id="te-q-weights" data-answer="500000000" data-tolerance="0.0001" data-explanation="250 × 10⁶ × 2 = 500,000,000 字节，约 0.465661 GiB；这只算了权重本身，不含梯度和优化器状态。">
+        <h3>1 · 权重只是显存里的一小项</h3>
+        <label for="te-answer-weights">每张卡负责 250M 参数，低精度模型权重每个参数占 2 字节，权重本身共占多少字节？</label>
+        <input type="text" id="te-answer-weights" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>250 × 10⁶ × 2 = 500,000,000 字节（约 0.465661 GiB），尚未计入梯度和优化器状态。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="te-q-state" data-answer="18" data-tolerance="0.0001" data-explanation="2 + 4 + 4 + 4 + 4 = 18 字节 / 参数；不同框架与优化器的具体副本数可能不同。">
+        <h3>2 · 算清混合精度常驻状态</h3>
+        <label for="te-answer-state">按本章混合精度配方：低精度权重 2 字节、FP32 梯度 4 字节、FP32 主权重 4 字节、Adam 两个矩各 4 字节，每个参数共占多少字节？</label>
+        <input type="text" id="te-answer-state" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>2 + 4 + 4 + 4 + 4 = 18 字节 / 参数。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="te-q-unit" data-answer="1073741824" data-tolerance="0.0001" data-explanation="1 GiB = 2³⁰ = 1,073,741,824 字节；十进制的 1 GB 才是 10⁹ 字节。">
+        <h3>3 · 分清 GiB 与 GB</h3>
+        <label for="te-answer-unit">1 GiB 等于多少字节？</label>
+        <input type="text" id="te-answer-unit" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>2³⁰ = 1,073,741,824 字节；GB 才是 10⁹ 字节。</p></details>
+      </form>
+
+      <details>
+        <summary>思考题：第一批 1 项、第二批 3 项，为什么 θ = 0.5 时等权平均碰巧正确，而 θ = 1 时就不对了？</summary>
+        <p>在 <code>θ = 0.5</code> 时，4 条样本的梯度分别是 <code>[0.5, 0, 1.5, 0]</code>，两个微批次的均值刚好都是 0.5，所以等权平均碰巧也是 0.5；换到 <code>θ = 1</code>，两批均值变成 1 和 16/3，等权平均得出 19/6，与真正的全体均值 17/4 产生了明显偏差。</p>
+      </details>
+
+      <form class="quiz numeric-exercise" id="te-q-gradient" data-answer="4.25" data-tolerance="0.0001" data-explanation="(1 + 2 + 6 + 8) / 4 = 17 / 4 = 4.25。拆成 1 项与 3 项时，必须按 1/4 和 3/4 加权。">
+        <h3>4 · 不等长微批次的完整均值</h3>
+        <label for="te-answer-gradient">固定同一参数 θ，4 条样本的梯度分别为 [1, 2, 6, 8]，完整批量梯度均值是多少？</label>
+        <input type="text" id="te-answer-gradient" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>17 / 4 = 4.25。拆成 1 项和 3 项时，要按 1/4 与 3/4 加权各微批次均值。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="te-q-clip" data-answer="0.4" data-tolerance="0.0001" data-explanation="梯度范数为 √(3² + 4²) = 5，缩放系数 min(1, 2/5) = 0.4；不是把每个分量单独截断到 2。">
+        <h3>5 · 全局梯度范数裁剪</h3>
+        <label for="te-answer-clip">总梯度 g = (3, 4)，裁剪阈值 τ = 2，整体应乘以多少缩放系数？</label>
+        <input type="text" id="te-answer-clip" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>‖g‖₂ = 5，min(1, 2 / 5) = 0.4。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="te-q-tokens" data-answer="16384" data-tolerance="0.0001" data-explanation="DP × b × S × M = 2 × 2 × 1024 × 4 = 16,384；TP 和 PP 切分模型，不增加样本数。">
+        <h3>6 · 模型并行不增加数据量</h3>
+        <label for="te-answer-tokens">当 DP = 2、b = 2、S = 1024、M = 4（无论 TP、PP 取何值），单次参数更新处理的有效 Token 数是多少？</label>
+        <input type="text" id="te-answer-tokens" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>2 × 2 × 1024 × 4 = 16,384；TP 和 PP 不再乘一次。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="te-q-zero" data-answer="three" data-explanation="ZeRO-3 会进一步分片模型权重；但仍需计入单层权重收集缓冲与通信开销，峰值不会直接除以 DP。">
+        <h3>7 · 哪一级 ZeRO 会分片模型权重？</h3>
+        <p>在分片优化器状态和持久梯度之外，还进一步把模型权重分片存放的是哪一级 ZeRO？</p>
+        <label><input type="radio" name="te-q-zero" value="one">ZeRO-1。</label>
+        <label><input type="radio" name="te-q-zero" value="three">ZeRO-3。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>ZeRO-3。同时不要忘记计算前向和反向时的远端权重收集暂存。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="te-q-reduction" data-answer="weighted" data-explanation="应按有效监督项数（1/4 与 3/4）加权，且累积期间保持参数不变，最后做一次全局裁剪与更新。">
+        <h3>8 · 微批次有效长度不相等怎么办？</h3>
+        <p>第一个 microbatch 有 1 条有效样本，第二个有 3 条，各自损失都是批内均值。怎样准确还原完整批量均值？</p>
+        <label><input type="radio" name="te-q-reduction" value="equal">把两个微批次的均值各乘 1/2 相加，总是等价。</label>
+        <label><input type="radio" name="te-q-reduction" value="weighted">按有效项数加权汇总，再在完整梯度上统一裁剪与更新。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>按有效项数 1/4 和 3/4 加权，累积期间不改参数，最后只更新一次。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="te-q-checkpoint" data-answer="recompute" data-explanation="激活检查点通过保留分段边界、反向重算中间值来节省显存，通常会增加计算量；磁盘恢复快照是另一回事。">
+        <h3>9 · 分清两种 Checkpoint</h3>
+        <p>Activation Checkpointing（激活检查点）的主要作用是什么？</p>
+        <label><input type="radio" name="te-q-checkpoint" value="save">自动把训练进度写入磁盘，保证断电后无缝续跑。</label>
+        <label><input type="radio" name="te-q-checkpoint" value="recompute">前向时丢弃可重建的中间激活，反向时重新计算，以额外计算换取显存。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>选第二项：保留边界、反向重算中间值；故障恢复需要另外保存完整训练快照。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="te-q-resume" data-answer="next" data-explanation="完整恢复需要同时核对优化器状态、步数、数据游标和随机状态，并在相同下一批数据上对照下一次更新结果。">
+        <h3>10 · 怎样验证断点恢复真正一致？</h3>
+        <p>下面哪项做法最能证明“恢复后继续训练与未中断的训练轨迹一致”？</p>
+        <label><input type="radio" name="te-q-resume" value="weights">加载权重文件后，核对参数张量形状一致即可。</label>
+        <label><input type="radio" name="te-q-resume" value="next">同时恢复优化器、步数、数据进度与随机状态，并在同一批数据上核对下一次更新。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>只加载权重会丢失动量和采样位置，必须连同完整训练状态一起恢复并比对下一步更新。</p></details>
+      </form>
+
+      <details>
+        <summary>开放诊断 · 拿到一份显存溢出报告，给出两种有代价的修改方案</summary>
+        <ol>
+          <li>针对默认 8 GiB 案例，记录权重、常驻状态合计、激活值、临时区与预留，找出最大单项；分别用“开启激活重算”和“切换 serial 调度”把总需求压到 8 GiB 以内，对比修改前后的显存需求、逻辑时长、有效 Token 数以及多付出的代价。</li>
+          <li>在 <code>serial</code> 调度下把 <code>b</code> 减半、<code>M</code> 翻倍以维持相同大批量，再在 GPipe 下重复同样操作，解释为什么梯度累积在 GPipe 下不一定把激活显存减半。</li>
+          <li>固定 DP 卡数与数据量，依次对比 ZeRO-0 / 1 / 2 / 3 的持久显存节省、单层临时缓冲以及通信事件变化，并说明本页无重叠模型与真实引擎（按桶预取和通信重叠）的差异。</li>
+          <li>如果真实训练中的显存峰值或吞吐与估算偏差较大，你会收集哪些现场信息（如设备与 dtype、<code>allocated / reserved</code> 峰值、通信 trace、实际序列长度和计时方式）？如果断点恢复后下一步更新分岔，你会按什么顺序排查状态？</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 省下一项资源，记得去别的地方找代价</h2>
+      <ul>
+        <li>模型文件大小、常驻训练状态、激活值与真实峰值是不同的概念，工作区、元数据和安全预留都要单独写清。</li>
+        <li>混合精度并没有放之四海而皆准的单一倍数；梯度累积想等价于大批量，必须做到有效项加权、累积期间固定参数、最后统一裁剪并更新一次。</li>
+        <li>Activation Checkpointing 用额外前向计算换激活显存，保存训练快照解决故障恢复，两者不要混为一谈。</li>
+        <li>DP、TP、PP 与 ZeRO 各自切分不同对象、引入不同通信；多卡不一定线性提速，必须结合依赖与通信等待来读时间线。</li>
+        <li>汇报吞吐先写清有效 Token 分母，模拟指标与真实硬件吞吐分开看，断点恢复必须核对下一批更新。</li>
+      </ul>
+      <p>想亲手验证断点恢复，可以回到 <a href="pretraining.html">E.02</a> 或前往 <a href="pytorch-decoder-lab.html">E.15</a> 运行完整训练脚本；想继续了解低比特存储与反量化误差，可选读 <a href="quantization.html">H.03 量化</a>。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考与延伸</h2>
+      <p class="small muted">本章显存系数、网络延迟与调度示例均为便于理解机制的教学模型；延伸阅读与框架实现细节请参考下列官方文档与原论文。</p>
+      <ul class="source-list">
+        <li><a href="https://docs.pytorch.org/docs/2.9/notes/amp_examples.html" target="_blank" rel="noreferrer">PyTorch 2.9 · AMP Examples</a>：梯度累积期间保持缩放一致、先 unscale 再裁剪的官方示例。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/checkpoint.html" target="_blank" rel="noreferrer">PyTorch 2.9 · torch.utils.checkpoint</a>：反向重跑前向分段、随机数状态与无副作用要求。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.parallel.DistributedDataParallel.html" target="_blank" rel="noreferrer">PyTorch 2.9 · DistributedDataParallel</a>：梯度同步机制与 <code>no_sync</code> 使用边界。</li>
+        <li><a href="https://www.deepspeed.ai/tutorials/zero/" target="_blank" rel="noreferrer">DeepSpeed · ZeRO Tutorial</a>：ZeRO 三个分片阶段的设计思想与工程实现。</li>
+        <li><a href="https://arxiv.org/html/1811.06965v5" target="_blank" rel="noreferrer">Huang et al. · GPipe</a>：微批次流水线并行、激活重算与气泡分析。</li>
+        <li><a href="https://arxiv.org/abs/1604.06174" target="_blank" rel="noreferrer">Chen et al. · Training Deep Nets with Sublinear Memory Cost</a>：以重算换显存的奠基论文。</li>
+        <li><a href="https://arxiv.org/abs/1710.03740" target="_blank" rel="noreferrer">Micikevicius et al. · Mixed Precision Training</a> 与 <a href="https://docs.pytorch.org/docs/2.9/tensor_attributes.html" target="_blank" rel="noreferrer">PyTorch Tensor Attributes</a>：低精度训练、FP32 主权重与张量存储类型。</li>
+        <li><a href="https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html" target="_blank" rel="noreferrer">PyTorch · Saving and Loading Models</a>：模型权重与优化器状态的保存与恢复。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/training-memory-engineering-core.js?v=6801d194919a"></script>
+<script src="assets/training-memory-engineering.js?v=d26217301a4f"></script>
+<script src="assets/preference-training-evidence.js"></script>
+<script src="assets/preference-training.js"></script>
+</body>
+</html>

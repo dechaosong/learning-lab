@@ -1,36 +1,189 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>多模态生成：图像是怎样输出的 · 学习实验室</title><meta name="description" content="沿 Janus 与 JanusFlow 的生成通路，用四格图像亲手比较图码采样与连续潜变量的速度更新。">
-<link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/course-figures.css"><link rel="stylesheet" href="assets/multimodal-generation.css?v=f53ae49ce83f">
-</head><body data-chapter="H.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<header class="topbar"><a href="index.html#module-inference">学习实验室 / 推理与扩展</a><span>H.09 · 选读</span></header>
-<section class="lesson-hero"><p class="eyebrow">从读图走到画图</p><h1>多模态生成：图像是怎样输出的？</h1>
-<p class="lede">给模型一句“上半张亮，下半张暗”。它可以逐枚选出图像的离散编码，也可以从噪声出发，每一步同时调整整张潜变量。本章沿这两条路追到像素，找出各自的训练标签和下一次前向计算的输入。</p>
-<p>先读 <a href="generation-sampling.html">D.13 采样</a> 和 <a href="multimodal.html">H.08 像素到语言</a>。下面的四格工作台运行公开的手算规则，真实模型的编码器、训练目标与解码过程用原论文对照。</p></section>
-<section class="article-section" id="paths"><h2>01 · 同样是多模态，预测的对象是什么？</h2>
-<p>在 H.08 的看图问答中，视觉表示是输入条件，损失落在回答的文字上。换成“根据文字画图”，训练时图像要提供可预测的目标，推理时还要把预测值还原成像素。</p>
-<figure class="course-figure" style="--cf-min-width:700px"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="离散图码与连续潜变量生成通路，可横向滚动"><img src="assets/multimodal-generation-paths.svg" alt="离散路线每次将选中的图码接回前缀，连续路线每次把更新后的整张潜变量送回速度模型。两者到达终点后分别解码为像素。"></div><figcaption>沿虚线回到下一次调用的输入。上路多了一枚 ID，下路仍是同形状的整张网格。图画出生成的主通路，省略内部残差与条件引导细节。<a class="course-figure-open" href="assets/multimodal-generation-paths.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure></section>
-<section class="article-section" id="codes"><h2>02 · 图码路线：哪个 ID 最像下一块？</h2>
-<p>Janus 在看图时用语义视觉编码器提取特征，在画图的训练样本上用向量量化（VQ）编码器把图像变为一张离散 ID 网格。选中的每个码本向量都有一个编号。把网格按约定次序摊开，训练时给主干文字条件和真实图码前缀，让图码输出头预测下一枚真实 ID。</p>
-<div class="formula">给定文字 c 和已有图码 i₁…iⱼ₋₁，图码头给出 P(iⱼ | c, i₍&lt;j₎)<br>位置 j 的交叉熵 = −ln P(真实图码 iⱼ | c, i₍&lt;j₎)</div>
-<p>如果真实码是“亮”，模型给它 0.8，损失约为 0.223 nat。推理时这一格没有真实码可读，只能从模型分布选出一枚，把它接回去。整张码网格再经视觉解码器还原。真实模型的一个 ID 对应学到的码本表示，同一个局部表示如何还原还与解码器有关。工作台把它简化为两个固定灰阶。</p></section>
-<section class="article-section" id="flow"><h2>03 · 连续路线：这个位置下一小步往哪走？</h2>
-<p>JanusFlow 的目标图先由 VAE 编成连续潜变量 x₁。训练时独立抽取噪声 x₀，并采样时间 t。把噪声与目标图潜变量按 t 插值得到 zₜ。模型读 zₜ、t 和文字条件 c，给出与 zₜ 同形状的速度。这一次训练样本的监督量是 x₁−x₀。</p>
-<div class="formula">zₜ = (1−t)x₀ + tx₁，0 ≤ t ≤ 1<br>速度损失 = ‖v(zₜ,t,c) − (x₁−x₀)‖²<br>一次欧拉更新：z(t+Δt) = zₜ + Δt · v(zₜ,t,c)</div>
-<p>例如某格 x₀=0.4、x₁=1.6、t=0.5，送入模型的该格是 1.0，而监督它预测的目标速度是 1.2。推理时能读到的是当前 z、时间和提示，训练图片与那一对样本的目标速度都不可用。模型学的是从当前条件预测方向，再逐步积分。每次前向，生成编码器把当前潜变量转成主干能读取的表示，生成解码器把主干输出映射为速度。到终点后，VAE 解码器才把最终潜变量还原为像素。</p></section>
-<section class="article-section" id="workbench"><h2>04 · 操作同一张四格画布</h2>
-<div class="mg-lab lab" aria-labelledby="mgTitle"><h3 id="mgTitle">每按一次，哪些格子会改变？</h3><p>先在离散路线把第一格从亮改成暗，观察右上格的条件概率。再切换连续路线，观察一次更新前后四格的数值。改变条件或步数会从同一起点重放。</p>
-<div class="mg-controls"><label>生成路线<select id="mgRoute"><option value="codes">逐枚抽图码</option><option value="flow">整张潜变量走流</option></select></label><label>文字条件<select id="mgPattern"><option value="rows">上亮下暗</option><option value="columns">左亮右暗</option></select></label><label id="mgDiscreteControl">首格抽样点<select id="mgDraw"><option value="0.2">u₁ = 0.2</option><option value="0.9">u₁ = 0.9</option></select></label><label id="mgFlowControl" hidden>欧拉步数<select id="mgSteps"><option>2</option><option selected>4</option><option>8</option></select></label></div>
-<div class="mg-stage"><div id="mgGrid" class="mg-grid" role="group" aria-label="从左到右、从上到下的四格状态"></div><div class="mg-state"><strong id="mgProgress"></strong><p id="mgReadout" aria-live="polite"></p><div id="mgCompare"></div></div></div><div class="toolbar"><button class="btn primary" id="mgNext" type="button">抽出下一枚图码</button><button class="btn" id="mgReset" type="button">回到起点</button></div></div>
-<p><strong>复算图码。</strong>两个图码分别表示暗 (0) 和亮 (1)。首格亮的概率是 0.8。随后按照提示的条纹关系，以上一格实际选中的码为参照，应该同色就以 0.8 的概率重复，应该异色就以 0.8 的概率翻转。每格在 u &lt; P(亮) 时取亮；后面三次的重放抽样点固定为 0.45、0.55、0.35。空格表示还没生成。</p>
-<p><strong>复算潜变量。</strong>同一张初始噪声网格为 (0.4, −0.4, −0.2, 0.2)。默认条件下左上格初始速度是 +0.6，四步积分的第一步是 0.4 + 0.25 × 0.6 = 0.55。中途灰度帮助看清变化，实际模型在终点解码。本例用固定线性灰度映射展示两种路线，显示时的裁剪不会改动求解器的状态。</p>
-<details><summary>选读 · 工作台怎样在没有目标图的情况下求速度？</summary><p>取四个独立坐标，令 x₀～N(0,I)，目标潜变量 x₁ | c～N(μ,I)，二者独立。μ 由文字条件决定，上亮下暗时为 (1,1,−1,−1)，左亮右暗时为 (1,−1,1,−1)。平方误差的最优速度是给定 zₜ 的目标速度条件均值。高斯条件期望给出下面的精确算式，工作台直接执行它，固定噪声只是一次可复算的重放。</p>
-<div class="formula">s² = (1−t)² + t²<br>Cov(x₁−x₀,zₜ | c) = (2t−1) I<br>v(z,t,c) = μ + (2t−1)(z−tμ)/s²</div><p>在 t=0.5 时速度恰为 μ。连续方程从初值 z₀ 出发的解析轨迹是 tμ + √s² · z₀，可以用来检查有限步欧拉法的误差。真实图像的速度场从数据中学习。四格训练设定只用来解释接口和计算。</p></details></section>
-<details><summary>上亮下暗的左上格，为什么终值可以超过均值 1？</summary><p>解析轨迹在 t=1 时保留初值偏移 0.4，得到 1 + 0.4 = 1.4。均值描述许多次独立采样。固定这一次的初值，欧拉法用 2、4、8 步各得到 1.200、1.288、1.340。增加步数在这个例子中减小了积分误差。</p></details><section class="article-section" id="transfer"><h2>05 · 看懂一项新工作，要先问哪两件事？</h2>
-<p>先问<strong>预测对象</strong>是离散 ID、连续速度，还是别的量，再问<strong>已经生成的内容怎样进入下一步</strong>。Emu3 将文本、图像、视频变成离散序列，用下一 token 预测建模。JanusFlow 在语言输出上保留词表预测，在图像输出上使用连续速度。2026 年的 Multimodal Flow 预印本进一步在文字和视觉的嵌入空间试验统一流匹配。读这些模型的“统一”，需要落实到具体表示、输出头和损失。</p>
-<p>若干格一起更新，不足以推断真实生成更快。真实代价还取决于图码序列长度、流的求解步数、每步输入大小、缓存、条件引导和视觉解码开销。四次抽码与四步积分完成不同的工作，本页只比较数据如何流动。</p>
-<form class="quiz numeric-exercise" id="mg-code-q" data-answer="0.2"><label for="mg-code-a">上亮下暗，但抽样让首格变暗。按工作台规则，第二格为亮的概率是多少？</label><input id="mg-code-a" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对</summary><p>上排期望同色，以上一步实际生成的暗码为参照，80% 继续为暗，20% 变亮。</p></details></form>
-<form class="quiz numeric-exercise" id="mg-flow-q" data-answer="-0.05"><label for="mg-flow-a">右上初值 −0.4，当前速度 +1.4，四步均匀积分。第一步后右上格是多少？</label><input id="mg-flow-a" inputmode="decimal" required><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output><details><summary>核对</summary><p>−0.4 + 0.25 × 1.4 = −0.05。</p></details></form>
-<form class="quiz choice-exercise" id="mg-infer-q" data-answer="c" data-explanation="目标图只在训练配对中出现。生成时从当前状态、时间、条件预测速度。"><h3>推理时，流模型怎样得到下一步方向？</h3><label><input type="radio" name="mg-inf" value="a">取这一次目标训练图片与噪声的差值</label><label><input type="radio" name="mg-inf" value="b">从文字词表中抽一个灰度值</label><label><input type="radio" name="mg-inf" value="c">从当前潜变量、时间和文字条件预测速度</label><button class="btn" type="submit">核对</button><output class="feedback" aria-live="polite"></output></form></section>
-<section class="article-section" id="sources"><h2>论文与回访</h2><ul class="source-list"><li>看图 2 和 §3，分辨理解编码器、图码适配器与两个预测头。<a href="https://arxiv.org/html/2410.13848v1">Janus</a></li><li>对照 §3.2 的采样与 §3.4 的训练目标。<a href="https://arxiv.org/html/2411.07975v2">JanusFlow</a></li><li>对照 2026 年发表的离散多模态建模实例与进一步探索连续嵌入建模的预印本。<a href="https://www.nature.com/articles/s41586-025-10041-x">Emu3，Nature</a> · <a href="https://arxiv.org/abs/2609.40362">Multimodal Flow</a></li><li>如果下一个目标是图块的连续表示，模型还能保留哪些信息？<a href="jepa.html#paths">H.10 JEPA 的两条计算路径</a></li><li>回到真实视觉输入配置。<a href="multimodal-architecture.html">I.05 多模态架构</a></li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 推理与扩展</footer></main></div>
-<script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/multimodal-generation.js?v=931522ed7cb3"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>多模态生成：图像是怎样输出的 · 学习实验室</title>
+  <meta name="description" content="对比离散图码自回归与连续潜变量流匹配（Flow Matching / DiT）两条图像生成路线，用四格交互画布亲手推演条件采样与速度场更新。">
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+  <link rel="stylesheet" href="assets/multimodal-generation.css?v=f53ae49ce83f">
+</head>
+<body data-chapter="H.09">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <header class="topbar">
+      <a href="index.html#module-inference">学习实验室 / 推理与扩展</a>
+      <span>H.09 · 选读</span>
+    </header>
+
+    <section class="lesson-hero">
+      <p class="eyebrow">从读图走到画图</p>
+      <h1>多模态生成：图像是怎样输出的？</h1>
+      <p class="lede">给模型一句“上半张亮，下半张暗”，它怎样把文字变成一幅像素画？现代多模态生成主要有两条路线：一条把图像切成离散的“视觉词元”，像写句子一样逐个预测；另一条在连续潜变量空间中从纯噪声出发，借助 DiT（扩散 Transformer）与 Flow Matching（流匹配），每一步同时调整整张画布。本章沿着这两条路径一路追到像素，看清各自的训练目标与推理循环。</p>
+      <p>建议先阅读 <a href="generation-sampling.html">D.13 采样</a> 和 <a href="multimodal.html">H.08 像素到语言</a>。下面我们会先拆解两种机制，再通过一个可手算的四格画布亲手对比它们的生成过程。</p>
+    </section>
+
+    <section class="article-section" id="paths">
+      <h2>01 · 同样是多模态，预测的对象是什么？</h2>
+      <p>在 H.08 的看图问答里，图像只是输入条件，损失函数只计算在模型输出的文字上。但换成“根据文字画图”时，角色发生了翻转：训练阶段，图像本身必须提供可计算的监督目标；推理阶段，模型还要把预测出来的中间表示还原成真实像素。</p>
+      <p>围绕“该把图像表示成什么”，主流架构分化出了<strong>离散图码</strong>与<strong>连续潜变量</strong>两条路线。下面的通路图以 Janus 和 JanusFlow 为代表，对比了两条路线怎样完成从文字到像素的循环。</p>
+      <figure class="course-figure" style="--cf-min-width:700px">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="离散图码与连续潜变量生成通路，可横向滚动">
+          <img src="assets/multimodal-generation-paths.svg" alt="离散路线每次将选中的图码接回前缀，连续路线每次把更新后的整张潜变量送回速度模型。两者到达终点后分别解码为像素。">
+        </div>
+        <figcaption>沿虚线回到下一次前向调用的输入：上方离散路线每步都在前缀末尾追加一枚新 ID，下方连续路线每步都把更新后的整张网格重新送入模型。图中聚焦主干数据流，省略了内部残差连接与条件引导细节。<a class="course-figure-open" href="assets/multimodal-generation-paths.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+    </section>
+
+    <section class="article-section" id="codes">
+      <h2>02 · 离散图码路线：像写句子一样逐块选 ID</h2>
+      <p>第一条路线的想法很直观：既然大语言模型已经非常擅长“根据上文预测下一个词元（Token）”，那只要把图像也变成一串离散编号，就可以复用几乎相同的自回归训练框架。</p>
+      <p>以 <strong>Janus</strong> 为例，它在“看图理解”时使用语义视觉编码器提取高级特征，而在“画图生成”的训练样本上，则使用 <strong>VQ（Vector Quantization，向量量化）</strong>编码器把图像压缩成一张离散 ID 网格。VQ 编码器维护着一本学到的“视觉码本（Codebook）”，里面存着成千上万个代表不同局部纹理与形状的特征向量，每个向量都有唯一编号。把这张网格按约定顺序（例如从左到右、从上到下）摊平成一维序列后，训练时把文字条件和真实图码前缀一起喂给主干网络，让图码输出头预测下一枚真实 ID：</p>
+      <div class="formula">
+        给定文字 c 和已有图码 i₁…iⱼ₋₁，图码输出头给出条件概率 P(iⱼ | c, i₍&lt;j₎)<br>
+        位置 j 的交叉熵损失 = −ln P(真实图码 iⱼ | c, i₍&lt;j₎)
+      </div>
+      <p>举个例子，如果这一格的真实图码是“亮”，而模型给它的预测概率是 0.8，那么这一步的交叉熵损失就是 −ln(0.8) ≈ 0.223。到了推理阶段，模型手里当然没有真实答案，只能按当前分布采样出一枚图码 ID，把它接回前缀，再继续预测下一格。等整张网格的图码全部生成完毕，再交给 VQ 视觉解码器还原成最终像素。</p>
+      <p>在真实模型里，每一枚图码 ID 对应的是码本中的一个高维特征向量，最终如何还原成图像还取决于解码器的重建能力。为了让手算一目了然，后面的四格画布把视觉码本简化成只有“暗（0）”和“亮（1）”两种固定灰阶。</p>
+    </section>
+
+    <section class="article-section" id="flow">
+      <h2>03 · 连续潜变量路线：潜在扩散、Flow Matching 与 DiT</h2>
+      <p>把图像硬生生离散化成有限编号，往往会在压缩时丢失精细纹理，而且高分辨率图像的图码序列动辄数千格，逐格生成步骤很长。因此，另一条路线选择保留图像的<strong>连续潜变量（Continuous Latent）</strong>表示，让整张画布在每一步里并行演进。</p>
+      <p>直接对百万级原始像素去噪太耗算力，现代模型（如 <strong>Latent Diffusion，潜在扩散模型</strong>）通常会先用一个预训练的 <strong>VAE（Variational Autoencoder，变分自编码器）</strong>，把高维像素图像压缩成空间尺寸小得多的连续潜变量 <code>x₁</code>。生成阶段的所有计算都在这个紧凑的潜空间里完成，只有走到终点后，才由 VAE 解码器一次性把最终潜变量还原回像素图像。</p>
+      <p>在潜空间里，过去经典的扩散模型（如 DDPM，去噪扩散概率模型）是沿着一条弯弯曲曲的加噪与去噪轨迹逐步前进的，推理时常常需要几十甚至上百步才能把噪声擦干净。近年来成为主流的 <strong>Flow Matching（流匹配，也常称 Rectified Flow / 直通流）</strong>给出了更直接的思路：既然起点是纯高斯噪声 <code>x₀</code>、终点是目标图像潜变量 <code>x₁</code>，不如直接用一条直线把它们连起来，并训练模型学习从噪声指向数据分布的<strong>直线速度场</strong>。</p>
+      <p>具体到训练一步：我们先独立采样一份噪声 <code>x₀</code> 和一个时间步 <code>t ∈ [0, 1]</code>，按线性插值构造中间状态 <code>zₜ</code>，然后让模型读入 <code>zₜ</code>、时间 <code>t</code> 和文字条件 <code>c</code>，去拟合这条直线的恒定方向 <code>x₁ − x₀</code>：</p>
+      <div class="formula">
+        直线插值状态：zₜ = (1 − t) x₀ + t x₁，其中 0 ≤ t ≤ 1<br>
+        速度匹配损失：L = ‖v(zₜ, t, c) − (x₁ − x₀)‖²<br>
+        推理时一步欧拉积分：z(t + Δt) = zₜ + Δt · v(zₜ, t, c)
+      </div>
+      <p>例如某个位置上，采样到的初始噪声为 <code>x₀ = 0.4</code>、目标图潜变量为 <code>x₁ = 1.6</code>、时间取中点 <code>t = 0.5</code>，那么送入模型的插值状态就是 <code>z₀.₅ = 0.5 × 0.4 + 0.5 × 1.6 = 1.0</code>，而它应当预测的目标速度是 <code>1.6 − 0.4 = 1.2</code>。值得注意的是，单个样本对的目标方向虽然是常量，但在海量训练数据里，不同样本对的连线可能经过同一个中间状态 <code>zₜ</code>；最小化均方误差后，网络学到的是经过 <code>zₜ</code> 的所有可能路径的平均速度方向。因此推理时根本不需要知道目标图，只要把当前状态 <code>zₜ</code>、时间 <code>t</code> 和文字条件 <code>c</code> 送进模型，用欧拉法等常微分方程（ODE）求解器沿较平直的速度场推进较少步数，就能稳稳走到清晰图像。</p>
+      <p>那么，预测速度场 <code>v(zₜ, t, c)</code> 的神经网络本身长什么样呢？早期的扩散模型普遍采用基于卷积的 <strong>U-Net</strong> 作为去噪骨干，但卷积的局部感受野和手工下采样结构在模型做大时扩展性受限。<strong>DiT（Diffusion Transformer，扩散 Transformer）</strong>彻底改变了这一格局：它用标准的 <strong>Transformer 块</strong>替代了传统的 U-Net 去噪骨干。</p>
+      <p>具体做法是把二维潜变量网格切成小块（Patch）映射成连续词元，通过自适应层归一化（adaLN，用条件信息动态调节层归一化的缩放与偏移）或交叉注意力把时间步 <code>t</code> 与文字条件 <code>c</code> 注入每一层，让全局自注意力直接协调画面各处的空间关系，最后再把每个小块的输出向量线性还原并拼回同样大小的二维速度场网格。这种设计与语言模型共用同一种可扩展的 Transformer 积木，如今已成为 Stable Diffusion 3、Flux、Sora 等现代图像与视频生成器的标准骨干。</p>
+      <p>沿着同一思路，<strong>JanusFlow</strong> 更进一步把 Flow Matching 接进了自回归大语言模型的主干：推理的每一步中，一个轻量的生成编码器先把当前连续潜变量 <code>zₜ</code> 转成主干能读取的表示，经共享 Transformer 结合文字条件 <code>c</code> 和时间 <code>t</code> 处理后，再由生成解码器把输出映射回同形状的速度场 <code>v</code>。每步推进整张画布，抵达终点 <code>t = 1</code> 后，再交由 VAE 解码器还原为像素。</p>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>04 · 动手操作：同一张四格画布的两种画法</h2>
+      <div class="mg-lab lab" aria-labelledby="mgTitle">
+        <h3 id="mgTitle">每按一次，哪些格子会改变？</h3>
+        <p>先在“逐枚抽图码”路线下把首格抽样点从 0.2 改成 0.9，看第一格变暗之后，右上格为亮的条件概率如何反转。再切换到“整张潜变量走流”，观察每一步欧拉更新怎样同时改变四个格子的数值。切换条件或步数会从同一起点重新开始。</p>
+        <div class="mg-controls">
+          <label>生成路线
+            <select id="mgRoute">
+              <option value="codes">逐枚抽图码</option>
+              <option value="flow">整张潜变量走流</option>
+            </select>
+          </label>
+          <label>文字条件
+            <select id="mgPattern">
+              <option value="rows">上亮下暗</option>
+              <option value="columns">左亮右暗</option>
+            </select>
+          </label>
+          <label id="mgDiscreteControl">首格抽样点
+            <select id="mgDraw">
+              <option value="0.2">u₁ = 0.2</option>
+              <option value="0.9">u₁ = 0.9</option>
+            </select>
+          </label>
+          <label id="mgFlowControl" hidden>欧拉步数
+            <select id="mgSteps">
+              <option>2</option>
+              <option selected>4</option>
+              <option>8</option>
+            </select>
+          </label>
+        </div>
+        <div class="mg-stage">
+          <div id="mgGrid" class="mg-grid" role="group" aria-label="从左到右、从上到下的四格状态"></div>
+          <div class="mg-state">
+            <strong id="mgProgress"></strong>
+            <p id="mgReadout" aria-live="polite"></p>
+            <div id="mgCompare"></div>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="mgNext" type="button">抽出下一枚图码</button>
+          <button class="btn" id="mgReset" type="button">回到起点</button>
+        </div>
+      </div>
+
+      <p><strong>手算核对离散图码：</strong>这里只设两个图码，0 表示暗、1 表示亮。第一格取亮的概率为 0.8；从第二格起，模型按照文字提示的条纹关系，以上一格<em>实际抽中</em>的图码为参照——如果按提示该同色，就以 0.8 的概率重复上一格；如果该异色，就以 0.8 的概率翻转。抽样规则为 <code>u &lt; P(亮)</code> 时取亮码，后三格为了便于复算固定使用抽样点 0.45、0.55、0.35。虚线空格表示尚未生成。</p>
+      <p><strong>手算核对连续潜变量：</strong>起点是一张固定的初始噪声网格 <code>(0.4, −0.4, −0.2, 0.2)</code>。在默认条件“上亮下暗”下，左上格的初始速度为 <code>+0.6</code>，因此四步均匀积分（<code>Δt = 0.25</code>）的第一步把它推进到 <code>0.4 + 0.25 × 0.6 = 0.55</code>。界面把中间状态实时映射成灰度方便观察变化趋势，而真实模型是在走完所有积分步到达终点后才统一解码成图像。</p>
+
+      <details>
+        <summary>选读 · 推理时没有目标图，工作台是怎样算出速度场的？</summary>
+        <p>设四个坐标相互独立：噪声 <code>x₀ ~ N(0, I)</code>，目标潜变量 <code>x₁ | c ~ N(μ, I)</code>，且两者独立。其中均值 <code>μ</code> 由文字条件决定：“上亮下暗”对应 <code>(1, 1, −1, −1)</code>，“左亮右暗”对应 <code>(1, −1, 1, −1)</code>。在平方误差损失下，理论最优的速度场 <code>v(z, t, c)</code> 恰好是“已知当前状态 <code>zₜ = z</code> 时，目标速度 <code>x₁ − x₀</code> 的条件期望”。利用高斯分布的条件期望公式，可以直接写出解析速度场：</p>
+        <div class="formula">
+          s² = (1 − t)² + t²<br>
+          Cov(x₁ − x₀, zₜ | c) = (2t − 1) I<br>
+          v(z, t, c) = μ + (2t − 1)(z − tμ) / s²
+        </div>
+        <p>可以看到，当 <code>t = 0.5</code> 时，第二项系数恰好为零，速度刚好等于目标均值 <code>μ</code>。这条常微分方程从初值 <code>z₀</code> 出发的精确解析轨迹是 <code>z(t) = tμ + √s² · z₀</code>，正好用来检验有限步欧拉积分的离散误差。真实图像分布远非简单高斯，它的速度场要靠 DiT 等神经网络从海量图文对里学出来；这个四格高斯模型让我们在不训练大模型的前提下也能精确复算每一步。</p>
+      </details>
+
+      <details>
+        <summary>思考 · “上亮下暗”的左上格，为什么终值会超过均值 1？</summary>
+        <p>因为我们追踪的是<em>某一次固定采样</em>的轨迹，而不是所有样本的平均。把 <code>t = 1</code> 代入解析轨迹 <code>tμ + √s² · z₀</code>，初值偏移 <code>+0.4</code> 会被完整保留到终点，得到 <code>1 + 0.4 = 1.4</code>。用欧拉法分别走 2 步、4 步、8 步，左上格的终值依次是 1.200、1.288、1.340，步数越多，越逼近精确解 1.400。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="transfer">
+      <h2>05 · 读懂一篇新的多模态生成论文，先问哪两件事？</h2>
+      <p>面对层出不穷的“统一多模态大模型”，先抓两个核心问题就能迅速看清它的架构骨架：第一，<strong>模型在图像侧预测的对象是什么</strong>（离散图码 ID、连续速度场、去噪噪声，还是嵌入向量）？第二，<strong>已经生成的内容怎样送回下一步计算</strong>（拼在自回归前缀末尾，还是作为整张画布进入下一轮迭代）？</p>
+      <p>用这两把尺子去看前沿工作会非常清晰：<strong>Emu3</strong> 把文本、图像和视频全部离散化成统一词元序列，完全依靠下一词元预测完成建模；<strong>JanusFlow</strong> 则在语言侧保留词表自回归，在图像侧接入连续 Flow Matching 速度场；2026 年的 <strong>Multimodal Flow</strong> 预印本则进一步尝试在文字与视觉的连续嵌入空间里探索统一的流匹配。看到论文宣称“统一”时，一定要落实到具体的表示空间、输出头和损失函数上。</p>
+      <p>还要留意一个常见误区：连续路线每步能同时更新整张画布，并不自动意味着它一定比离散图码更快。真实的推理耗时由图码序列长度、流求解步数、单步注意力与前馈计算量、KV Cache 复用、无分类器引导（CFG，Classifier-Free Guidance，推理时同时跑有条件与无条件两次前向以增强文字控制）带来的额外前向次数，以及视觉解码开销共同决定。上面四格画布把两种路线拆开，是为了看清数据流动的本质差异，而不是在四格上比拼速度。</p>
+
+      <form class="quiz numeric-exercise" id="mg-code-q" data-answer="0.2">
+        <label for="mg-code-a">1 · 在“上亮下暗”条件下，抽样恰好让第一格（左上）变成了暗码（ID 0）。按照工作台规则，第二格（右上）抽中亮码的概率是多少？</label>
+        <input id="mg-code-a" inputmode="decimal" required>
+        <button class="btn" type="submit">核对</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>查看推导</summary><p>“上亮下暗”要求上排两格同色。既然第一格实际生成了暗码，第二格就有 80% 的概率继续为暗，只有 20%（0.2）的概率翻转为亮。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="mg-flow-q" data-answer="-0.05">
+        <label for="mg-flow-a">2 · 连续路线中，右上格初始噪声为 −0.4，当前时刻速度为 +1.4，采用 4 步均匀欧拉积分（步长 Δt = 0.25）。走完第一步后，右上格的潜变量值是多少？</label>
+        <input id="mg-flow-a" inputmode="decimal" required>
+        <button class="btn" type="submit">核对</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>查看推导</summary><p>按欧拉更新公式计算：−0.4 + 0.25 × 1.4 = −0.4 + 0.35 = −0.05。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="mg-infer-q" data-answer="c" data-explanation="真实目标图只存在于训练数据配对中；推理时模型只能根据当前潜变量状态、时间步和文字条件来预测速度方向。">
+        <h3>3 · 推理生成新图像时，Flow Matching 模型怎样得到下一步的前进方向？</h3>
+        <label><input type="radio" name="mg-inf" value="a">直接用当前目标训练图减去初始噪声得到速度</label>
+        <label><input type="radio" name="mg-inf" value="b">从大语言模型的文字词表中采样一个灰度值</label>
+        <label><input type="radio" name="mg-inf" value="c">把当前潜变量状态、时间步 t 和文字条件输入网络，预测速度场</label>
+        <button class="btn" type="submit">核对</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>论文与延伸阅读</h2>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/abs/2212.09748">DiT（Scalable Diffusion Models with Transformers，Peebles &amp; Xie, 2023）</a>：用标准 Transformer 块替代传统卷积 U-Net 去噪骨干的奠基论文。</li>
+        <li><a href="https://arxiv.org/abs/2210.02747">Flow Matching for Generative Modeling（Lipman et al., 2023）</a>：系统推导流匹配与直线概率路径速度场的理论框架。</li>
+        <li><a href="https://arxiv.org/html/2410.13848v1">Janus</a>：重点看图 2 与 §3，分辨理解编码器、离散图码适配器与两个输出头的分工。</li>
+        <li><a href="https://arxiv.org/html/2411.07975v2">JanusFlow</a>：对照 §3.2 的流采样循环与 §3.4 的速度匹配训练目标。</li>
+        <li><a href="https://www.nature.com/articles/s41586-025-10041-x">Emu3（Nature）</a> · <a href="https://arxiv.org/abs/2609.40362">Multimodal Flow</a>：前者是全离散多模态建模的代表，后者进一步在连续嵌入空间探索统一流匹配。</li>
+        <li>下一章：<a href="jepa.html#paths">H.10 JEPA 怎样预测表示</a>——如果不还原像素，而是在表示空间直接预测下一块特征，模型该保留哪些信息？</li>
+        <li>相关系统章节：<a href="multimodal-architecture.html">I.05 多模态架构</a>，回到真实视觉编码与词元拼接的工程配置。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>Learning Lab · H.09 多模态生成</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/multimodal-generation.js?v=7812f5506aed"></script>
+</body>
+</html>

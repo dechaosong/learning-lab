@@ -107,7 +107,7 @@
         </p><p>按当前首格抽样点，第二格亮的条件概率为 <mark>${fmt(second)}</mark>。把首格抽样点换成 ${firstDraw < 0.8 ? '0.9' : '0.2'}，再走一步核对。</p>`;
     } else {
       const frame = flowFrame(pattern, limit, count);
-      el('mgCompare').innerHTML = frame.next ? '' : '<table><caption>终点与解析解</caption><thead><tr><th>位置</th><th>欧拉</th><th>解析</th><th>绝对误差</th></tr></thead><tbody>' +
+      el('mgCompare').innerHTML = frame.next ? '' : '<table><caption>终点潜变量与解析精确值对照</caption><thead><tr><th>位置</th><th>欧拉近似值</th><th>解析精确值</th><th>绝对误差</th></tr></thead><tbody>' +
         frame.z.map((value, i) => {
           const exact = patterns[pattern][i] + initialNoise[i];
           return `<tr><th>${places[i]}</th><td>${value.toFixed(3)}</td><td>${fmt(exact)}</td><td>${Math.abs(value-exact).toFixed(3)}</td></tr>`;
@@ -119,7 +119,7 @@
       const history = frame.last ? '左上格上一步：' + fmt(frame.last.z[0]) + ' + ' + fmt(1 / limit) +
         ' × (' + fmt(frame.last.v[0]) + ') = ' + fmt(frame.z[0]) + '（显示值最多保留三位小数）。' : '';
       el('mgReadout').textContent = 't = ' + fmt(frame.t) + '。' + history +
-        (frame.next ? ' 当前四格都是输入，下一步每格都会收到一次速度更新。' : ' 抵达 t=1，使用当前整张潜变量解码。');
+        (frame.next ? ' 当前四格共同作为输入，下一步每个位置都会收到一次速度更新。' : ' 抵达终点 t = 1，将当前整张潜变量送入解码器还原图像。');
     }
     el('mgGrid').replaceChildren(...tiles);
   }

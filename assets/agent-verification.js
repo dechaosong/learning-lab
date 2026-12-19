@@ -79,7 +79,7 @@
     const checker=$('avChecker').value,source=$('avSource').value;
     const batch=suite({checker,source}).totals.find(row=>row.id==='external');
     const name=checker==='full'?(source==='current'?'现行资料':'旧资料'):checker==='arithmetic'?'算术检查':'字段检查';
-    $('avCurrentBatch').textContent=`下方工作台 · ${name}外改六题实算：检查通过 ${batch.passed}/6，终审正确 ${batch.correct}/6，误接受 ${batch.falseAccepted}/6。`;
+    $('avCurrentBatch').textContent=`当前检查器配置（${name}）在固定 6 题上的外改结果：检查通过 ${batch.passed}/6，终审正确 ${batch.correct}/6，误接受 ${batch.falseAccepted}/6。`;
     stage=0;result=null;$('avStage').textContent='准备：配置已改变，请重新单步。';$('avNext').disabled=false;$('avInitialPanel').hidden=true;$('avFeedbackPanel').hidden=true;$('avRevisionPanel').hidden=true;$('avAuditPanel').hidden=true;$('avSuitePanel').hidden=true;$('avError').textContent='';$('avSource').disabled=$('avChecker').value!=='full';}
   function updateCase(){const f=CASES.find(c=>c.id===$('avCase').value);$('avTotal').value=(draft(f).totalFen/100).toFixed(2);$('avTask').textContent='任务 '+f.id+'：报价 '+f.task.bookId+'「'+SNAPSHOT.books[f.task.bookId].title+'」'+f.task.quantity+' 本，按 2026-10-24 规则给出含运费总额。';$('avSeed').textContent=f.note+' 初稿输入：'+JSON.stringify(f.seed);clear();}
   function attempt(action){try{action();$('avError').textContent='';}catch(e){$('avError').textContent=e.message;}}
@@ -92,7 +92,7 @@
     if(stage>=3)$('avStrategies').innerHTML=result.strategies.map(s=>'<article class="av-strategy"><h4>'+esc(s.name)+'</h4>'+record(s.candidate)+'<p class="av-cost">候选处理阶段 '+s.generationStages+'；反馈工具调用 '+s.feedbackCalls+'</p></article>').join('');
     if(stage>=4){const a=result.before;$('avReference').textContent='独立参考：'+a.expected.unitFen+' × '+a.expected.quantity+' = '+a.subtotal+' 分；'+(a.subtotal>=10000?'达到':'未达')+' 10000 分门槛，运费 '+a.shipping+' 分；合计 '+a.expected.totalFen+' 分 = '+yuan(a.expected.totalFen)+'。改前任务'+(a.correct?'正确':'错误')+'。';$('avAuditRows').innerHTML=result.strategies.map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+(a.correct?'正确':'错误')+'</td><td>'+(s.correct?'正确':'错误')+'</td><td>'+(s.checkerPass?'通过':'不通过')+'</td><td>'+(s.repaired?'修复':s.broken?'破坏':s.changed?'改了但正确性未变':'保持')+'</td><td>'+s.feedbackCalls+'</td></tr>').join('');}
   }
-  function compareAll(){const config=read(),s=suite(config);$('avSuiteRows').innerHTML=s.totals.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.before+'/6 → '+t.correct+'/6</td><td>'+t.passed+'/6</td><td>'+t.repaired+'/6</td><td>'+t.broken+'/6</td><td>'+t.falseAccepted+'/6</td><td>'+t.falseRejected+'/6</td><td>'+t.generationStages+'</td><td>'+t.feedbackCalls+'</td></tr>').join('');$('avSuiteDetails').innerHTML=s.rows.map(r=>'<tr><td>'+r.fixture.id+' '+esc(r.fixture.name)+'</td><td>'+yuan(r.initial.totalFen)+'</td><td>'+yuan(r.before.expected.totalFen)+'</td>'+r.strategies.map(x=>'<td>'+yuan(x.candidate.totalFen)+'<br>'+(x.correct?'任务正确':'任务错误')+' / 检查'+(x.checkerPass?'通过':'失败')+'</td>').join('')+'</tr>').join('');$('avSuiteLabel').textContent='固定六份初稿；所选检查器 '+config.checker+'，资料 '+(config.checker==='full'?config.source:'该检查器不查外部资料')+'。上方单例金额编辑不进入本表；全部六份保留相同题目、初稿和一次修订上限。';$('avSuitePanel').hidden=false;}
+  function compareAll(){const config=read(),s=suite(config);const checkerName={full:'目录与运费',arithmetic:'候选算术',schema:'仅字段'}[config.checker];const sourceName=config.checker==='full'?(config.source==='current'?'现行政策（800 分）':'旧版政策（500 分）'):'该检查器不查外部资料';$('avSuiteRows').innerHTML=s.totals.map(t=>'<tr><td>'+esc(t.name)+'</td><td>'+t.before+'/6 → '+t.correct+'/6</td><td>'+t.passed+'/6</td><td>'+t.repaired+'/6</td><td>'+t.broken+'/6</td><td>'+t.falseAccepted+'/6</td><td>'+t.falseRejected+'/6</td><td>'+t.generationStages+'</td><td>'+t.feedbackCalls+'</td></tr>').join('');$('avSuiteDetails').innerHTML=s.rows.map(r=>'<tr><td>'+r.fixture.id+' '+esc(r.fixture.name)+'</td><td>'+yuan(r.initial.totalFen)+'</td><td>'+yuan(r.before.expected.totalFen)+'</td>'+r.strategies.map(x=>'<td>'+yuan(x.candidate.totalFen)+'<br>'+(x.correct?'任务正确':'任务错误')+' / 检查'+(x.checkerPass?'通过':'失败')+'</td>').join('')+'</tr>').join('');$('avSuiteLabel').textContent='固定 6 份初稿 · 所选检查器：'+checkerName+'，政策：'+sourceName+'。上方单例金额编辑不进入本表；全部 6 份保留相同题目、初稿和一次修订上限。';$('avSuitePanel').hidden=false;}
   $('avNext').addEventListener('click',()=>attempt(()=>{if(!result)result=compare(read());stage=Math.min(4,stage+1);render();}));
   $('avRun').addEventListener('click',()=>attempt(()=>{result=compare(read());stage=4;render();}));
   $('avCompare').addEventListener('click',()=>attempt(compareAll));
@@ -104,7 +104,8 @@
     const batch=suite({checker:'full',source});
     const strategy=mode==='self'?'self':'external';
     const summary=batch.totals.find(row=>row.id===strategy);
-    $('afRevisionSummary').textContent=`固定六题 · 外改采用完整检查，正确 ${summary.before} → ${summary.correct}；净增 ${summary.correct-summary.before}。`;
+    const routeLabel=mode==='self'?'自我修改规则':mode==='stale'?'外部反馈修改（过期资料）':'外部反馈修改（现行资料）';
+    $('afRevisionSummary').textContent=`固定 6 题 · ${routeLabel}，任务正确数 ${summary.before} → ${summary.correct}；净增 ${summary.correct-summary.before}。`;
     const examples=$('avExamples');
     examples.replaceChildren();
     const matrix=$('afRevisionMatrix');

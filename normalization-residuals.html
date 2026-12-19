@@ -1,18 +1,172 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="逐轴手算BatchNorm与LayerNorm，真实观察训练统计、推理冻结、残差形状和两路梯度；在原创小块中执行同步SGD与全变量有限差分。"><title>B.07 归一化与残差 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/normalization-residuals.css?v=1cacbb3f0929"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="B.07"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习</a><span>B.07 · 归一化与残差</span></div>
-<header class="lesson-hero"><p class="eyebrow">B.07 · 先问在哪一轴，再问从哪条路回来</p><h1>把尺度理清楚，<br>让两条路径相加。</h1><p class="lede">同一个数放进不同的一批，BatchNorm的训练输出可能改变；LayerNorm则在一行内部重新计算。再给网络加一条捷径，反向传播也多了一项。本章让你亲手改变批组成、逐步展开统计量，然后用真实梯度检查“捷径一定能保住梯度”这句话的边界。</p><ul class="objectives"><li>在B×2矩阵上明确BN与LN的统计轴，手算μ、总体方差、ε与γ/β。</li><li>区分训练前向写running统计、参数更新、eval及只读探针。</li><li>核对恒等和投影跳连的形状，逐项累加输入的两路梯度。</li><li>用同步SGD和全变量差分诊断漏项、相消与近常量边界。</li></ul><p id="fd-prerequisites">先修：<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="chain-rule-jacobian.html">M.05 链式法则、Jacobian 与反向累加</a>。先把下列概念与本页变量对齐，再操作实验。</p><p>两个实验彼此独立，所有数值无量纲，本地真实计算；没有在线模型、随机流或隐藏训练状态。</p><div class="lesson-meta"><span>建议70–90分钟</span><span>两台计算台 · 9道自动题 + 1道开放自检</span><span>原创快照 norm-residual-2d-v1</span></div></header>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="逐轴手算 BatchNorm、LayerNorm 与 RMSNorm，观察训练统计、推理冻结、残差形状与两路梯度，并理解现代大模型为何偏好 Pre-RMSNorm 与残差连接。">
+<title>B.07 归一化与残差 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/normalization-residuals.css?v=1cacbb3f0929">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.07">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习</a><span>B.07 · 归一化与残差</span></div>
 
-<section class="article-section" id="axis"><h2>01 · 同一张矩阵，沿哪一轴算均值？</h2>
-<details><summary>右上角的 3 跟谁一组？只将左下角改成 5，哪些统计量会变？</summary><p>默认 BN 按列，与 7 同组，减 5。LN 按行，与 1 同组，减 2。改左下角只影响 BN 第一列、LN 第二行。先预览，再在 BN 训练模式提交一次，最后切评估，检查计数和读到的缓冲。</p></details>
-<p>把每行想成一位学生、每列想成一门课。BN在同一门课的这批学生之间计算统计；LN在同一学生的各门课之间计算统计。这个类比只帮助找轴，不表示两个特征一定具有可比较的业务单位。模型中归一化发生在选定的激活张量上，也不等于训练前一次性标准化整个数据集。</p><p>本页限定X∈ℝᴮˣ²，行是样本，列是特征。BN每列一组，沿batch轴0归约，得到两个均值和方差；LN(2)每行一组，沿最后的特征轴1归约，得到B个均值和方差。两者最终都保留B×2的输出。对卷积、序列或更高维张量，要重新写清归约轴，不能直接搬本页的“按行/按列”口诀。</p><div class="formula">对一组n个数a₁…aₙ：<br>μ=(1/n)Σₖaₖ；v=(1/n)Σₖ(aₖ−μ)²；âₖ=(aₖ−μ)/√(v+ε)。<br>yᵢⱼ=γⱼ x̂ᵢⱼ+βⱼ，γ、β∈ℝ²，沿batch广播。<br>ε&gt;0加在<strong>方差里面</strong>，不是√v之后；μ/v来自输入，γ/β是可学习参数。</div><p>默认X=[[1,3],[3,7]]、γ=[1,1]、β=[0,0]、ε=1。为了手算清楚，ε故意取大；框架常见默认是10⁻⁵，本页可改到10⁻⁸。BN两列分别为μ=[2,5]、v=[1,4]，所以第一行输出[−1/√2,−2/√5]≈[−0.707107,−0.894427]。LN两行分别为μ=[2,5]、v=[1,4]，第一行却是[−1/√2,+1/√2]。<strong>统计量碰巧相同，不代表轴和输出相同。</strong></p><details><summary>逐步手算第一列BN；再自己算第一行LN</summary><ol><li>BN取第一列[1,3]，μ=(1+3)/2=2。</li><li>中心化得到[−1,1]，平方为[1,1]；v=(1+1)/2=1。</li><li>分母√(1+1)=√2；标准化得到[−1/√2,1/√2]。</li><li>γ=1、β=0时输出不再改变。若只改γ₁=2、β₁=1，第一列变为[1−√2,1+√2]。</li><li>LN第一行取[1,3]，使用同样计算；第二个数属于这一行，所以符号为正。</li></ol></details><p>减均值后的组内和为0；但ε&gt;0时x̂的总体方差是v/(v+ε)，通常小于1。再乘γ、加β，最终输出更不必均值0、方差1。常量组v=0时x̂=0、y=β；近常量组则对ε尤其敏感，不能把它简单当成常量。</p><h3 id="fd-b07-highdim">高维张量：归一化轴与参数轴要分别写</h3><p>序列X=[B,T,D]上LayerNorm(D)对每个样本每个时间位置的D个特征独立归约，γ、β各有D个参数；LayerNorm([T,D])同时归约最后两个轴，也有T×D份仿射参数，是另一个函数。BN1d的三维接口则是[N,C,L]，每通道沿N和L求统计；若把[B,T,D]原样送入，会把T当通道，长度碰巧相等也仍可能算错语义。</p><p>要让BN按特征D统计，先transpose到[B,D,T]，计算后再转回。padding会进入普通BN的批统计，不能指望数值0自动被忽略；变长序列需另设计掩码统计或采用适合的归一化，而不是只修输出mask。本节实操用等长公开序列，明确没有解决变长BN问题。</p><figure style="overflow-x:auto"><svg viewBox="0 0 720 175" style="width:100%;min-width:650px;height:auto" role="img" aria-label="BN与LN在同一序列张量上的归约组"><rect x="2" y="2" width="716" height="171" rx="12" fill="#eef4fc"/><text x="24" y="38" fill="#183451" font-size="17">LN(D)：[B,T,D]；每个 (b,t) 内沿 D 归约</text><text x="24" y="78" fill="#183451" font-size="17">BN1d：先转 [B,D,T]；每个 d 沿 B 与 T 归约</text><text x="24" y="118" fill="#183451" font-size="17">仿射参数轴、统计轴、running buffer 必须分别核对</text></svg><figcaption>BN与LN在同一序列张量上的归约组。公式中的乘法次序与维度均为本章约定。</figcaption></figure></section>
+<header class="lesson-hero">
+<p class="eyebrow">B.07 · 先问沿哪一轴归一，再问梯度从哪条路回来</p>
+<h1>把尺度理清楚，<br>让两条路径相加。</h1>
+<p class="lede">在深层网络里，仅仅靠初始权重很难全程稳住每一层的激活尺度。<strong>归一化（Normalization）</strong>主动把中间表示拉回可控范围，<strong>残差连接（Residual Connection）</strong>则为前向信号与反向梯度开辟一条直通高速路。本章带你逐轴手算 BatchNorm、LayerNorm 与 RMSNorm，分清训练态与推理态的差异，并亲手拆解残差块的两路梯度与现代大模型的 Pre-RMSNorm 设计。</p>
+<ul class="objectives">
+<li>在 B × 2 矩阵上清晰区分 BatchNorm（批归一化）、LayerNorm（层归一化）与 RMSNorm（均方根归一化）的统计轴与公式。</li>
+<li>分清训练前向写入滑动统计（<code>running_mean</code> / <code>running_var</code>）、优化器更新 <code>γ / β</code> 以及 <code>eval</code> 推理冻结三种不同状态变化。</li>
+<li>核对恒等跳连与投影跳连的形状要求，逐项累加输入的两路反向梯度。</li>
+<li>理解 Pre-Norm（尤其是 Pre-RMSNorm）与 Post-Norm 的结构差异，看懂现代大模型如何借助残差主干稳定训练几十甚至上百层。</li>
+</ul>
+<p id="fd-prerequisites">先修建议：<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="chain-rule-jacobian.html">M.05 链式法则、Jacobian 与反向累加</a>。页内两台工作台彼此独立，方便分别钻研归一化与残差。</p>
+<div class="lesson-meta"><span>建议 70–90 分钟</span><span>两台交互工作台 · 9 道自动题 + 1 道开放自检</span><span>逐轴统计 + 残差反传</span></div>
+</header>
 
-<figure class="course-figure" id="cf-b07-groups"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="统计数相同，也可能来自不同的轴，可横向滚动"><img src="assets/course-figures/cf-b07-groups.svg" alt="用轮廓圈出本页 B×2 矩阵的 BN 列组与 LN 行组。这组矩阵的均值和方差恰巧按列表相同，归一化后的逐格结果仍不同；改变另一行能揭示训练 BN 的跨样本依赖。" loading="lazy"></div><figcaption><strong>图：统计数相同，也可能来自不同的轴。</strong>这组矩阵的均值和方差恰巧按列表相同，归一化后的逐格结果仍不同；改变另一行能揭示训练 BN 的跨样本依赖。 <a class="course-figure-open" href="assets/course-figures/cf-b07-groups.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="mode"><h2>02 · 训练前向也可能改变状态</h2><p>前章区分forward、backward和step。本章再补一层：在本页采用的PyTorch式BN契约中，训练前向就会更新<strong>running mean / running variance缓冲</strong>，不必等优化器step；它们不是γ/β，也不是梯度。eval默认读取已经累计的缓冲，不再随当前批改写。eval本身不等于关闭自动求导，本页只读计算是界面明确选择的行为。</p><div class="formula">训练归一化：v_batch=(1/B)Σᵢ(xᵢ−μ)²。<br>写running variance时：s²=(1/(B−1))Σᵢ(xᵢ−μ)²=Bv_batch/(B−1)，B&gt;1。<br>r_new=(1−m)r_old+m·stat_batch；m是<strong>新批统计的权重</strong>。<br>推理：y=γ(x−running_mean)/√(running_variance+ε)+β。</div><p>初始running mean=[0,0]、variance=[1,1]。默认m=0.5，一次明确的训练前向后：均值变成[1,2.5]，方差写入的批估计是[2,8]，running variance因此为[1.5,4.5]。它不是把归一化使用的[1,4]直接平均进去。本页只实现track_running_stats=true和固定m；框架不跟踪统计或累计平均的变体不在实验范围内。</p><p>LN在train和eval都用当前每一行的统计，不维护这类running缓冲。BN的B=1边界须分两层说：总体公式可计算μ=x、v=0，因而y=β；但对本页二维输入，PyTorch BN训练要求每通道多于一个值，会拒绝B=1；无偏s²也未定义。下方允许查看这个数学边界，明确训练提交会被拒绝，绝不用0冒充s²。带额外空间/时间轴的BN可有不同的有效归约元素数。</p><div class="note">试着固定第一行[1,3]，只把另一行从[3,7]换成[5,11]：训练BN第一行会改变，LN第一行保持。eval BN使用同一冻结缓冲时也保持。批组成会影响训练输出，不足以推出哪种归一化在真实任务上一定更好。</div></section>
+<section class="article-section" id="axis">
+<h2>01 · 同一张矩阵，沿哪一条轴算均值和方差？</h2>
+<p>可以把一个形状为 <code>B × 2</code> 的中间特征矩阵想成一张成绩表：<strong>每一行是一位学生（样本），每一列是一门课程（特征）</strong>。不同归一化方法的根本差别，就在于它们把哪些格子圈进同一个统计组：</p>
+<ul>
+<li><strong>BatchNorm（BN，批归一化）</strong>：按<strong>列</strong>分组——在同一门课的这一批学生之间算均值和方差（沿第 0 轴 batch 汇总），得到 2 组统计量。因此训练时某个样本的输出会受到同批其他样本的影响。</li>
+<li><strong>LayerNorm（LN，层归一化）</strong>：按<strong>行</strong>分组——在同一个学生的各门课之间算均值和方差（沿第 1 轴特征汇总），得到 B 组统计量。每个样本完全独立，绝不偷看同批别人。</li>
+</ul>
+<p>确定分组后，BN 与 LN 各自对组内 n 个元素执行完全相同的标准化与可学习仿射变换：</p>
+<div class="formula">对同一组内的 n 个数 a₁, …, aₙ：<br>
+均值 μ = (1 / n) Σₖ aₖ； 总体方差 v = (1 / n) Σₖ (aₖ − μ)²； 标准化 âₖ = (aₖ − μ) / √(v + ε)。<br>
+仿射恢复 yᵢⱼ = γⱼ x̂ᵢⱼ + βⱼ（可学习缩放参数 γ、平移参数 β 均按特征列定义，形状为 ℝ²，沿样本轴广播）。</div>
+<p>请留心两个细节：第一，防除零的数值稳定项 <code>ε &gt; 0</code> 加在<strong>根号里的方差上</strong>，而不是加在 √v 之外；第二，μ 和 v 是由当前输入算出的统计量，而 γ、β 才是交给优化器训练的参数。当组内全为常量（v = 0）时，标准化结果 x̂ = 0、最终输出 y = β；而组内数值非常接近（近常量）时，输出对 ε 的大小会极其敏感。</p>
+<p>看一个非常容易迷惑人的小例子：设输入矩阵 <code>X = [[1, 3], [3, 7]]</code>，<code>γ = [1, 1]</code>、<code>β = [0, 0]</code>，为了方便手算暂取 <code>ε = 1</code>（框架默认常为 <code>10⁻⁵</code>）。算完你会惊讶地发现：BN 两列算出的统计量是 <code>μ = [2, 5]</code>、<code>v = [1, 4]</code>，LN 两行算出的统计量竟然也是 <code>μ = [2, 5]</code>、<code>v = [1, 4]</code>！可它们输出的第一行却完全不同——BN 第一行是 <code>[−1/√2, −2/√5] ≈ [−0.707107, −0.894427]</code>，LN 第一行则是 <code>[−1/√2, +1/√2]</code>。<strong>统计数值碰巧一致，绝不代表选对了归一化轴。</strong></p>
 
-<section class="article-section" id="normalization-lab"><h2>03 · 实验一：先选轴，再提交一次状态</h2><div class="lab"><div class="lab-head"><h3>可编辑的B×2归一化台</h3><p>“应用编辑”保留已有BN缓冲，“重置默认”才清回初始缓冲。揭示阶段和完整计算都是只读；只有明确的“BN训练前向：提交一次统计”会写缓冲。这里不优化γ/β。编辑后旧结果立即隐藏，须重新应用；两台实验独立。</p></div><div class="nr-inputs"><label for="nrX">X · 1–6行，每行2列<textarea id="nrX" rows="3" spellcheck="false">1, 3
-3, 7</textarea></label><label for="nrKind">归一化轴<select id="nrKind"><option value="bn">BN · 沿batch轴0，每列统计</option><option value="ln">LN(2) · 沿特征轴1，每行统计</option></select></label><label for="nrMode">层的模式<select id="nrMode"><option value="train">train · 当前组统计</option><option value="eval">eval · BN冻结缓冲 / LN当前行</option></select></label><label for="nrGamma">γ · 两项<input id="nrGamma" value="1, 1"></label><label for="nrBeta">β · 两项<input id="nrBeta" value="0, 0"></label><label for="nrEps">ε · 10⁻⁸–1<input id="nrEps" value="1" inputmode="decimal"></label><label for="nrMomentum">m · 新批权重0–1<input id="nrMomentum" value=".5" inputmode="decimal"></label></div><p class="small muted">X、γ/β和探针每项允许−20至20（含端点）；不接受非有限数、空项或非零文本下溢为0。矩阵用换行/分号分行，逗号或空格分列。最大100次BN统计提交，所有操作完成即暂停。</p><div class="toolbar"><button type="button" class="btn" id="nrAlter">试 [[1,3],[5,7]]，保留缓冲</button><button class="btn primary" id="nrApply" type="button">应用编辑 / 保留缓冲</button><button class="btn" id="nrNext" type="button">揭示下一阶段</button><button class="btn" id="nrRun" type="button">完整只读计算</button><button class="btn" id="nrCommit" type="button">BN训练前向：提交一次统计</button><button class="btn" id="nrReset" type="button">重置默认 / 清缓冲</button></div><div class="toolbar"><button class="btn" id="nrCompare" type="button">同状态：换批组成 / 错轴 / ε对照</button><button class="btn" id="nrConstant" type="button">装入常量组</button><button class="btn" id="nrNear" type="button">装入近常量组</button><button class="btn" id="nrSingleton" type="button">装入B=1边界</button></div><p id="nrStatus" class="nr-status" aria-live="polite"></p><p id="nrError" class="nr-error" role="alert"></p><div id="nrResults"><div id="nrStages"></div><div id="nrValues" class="table-scroll" tabindex="0" aria-label="归一化逐元素计算表"></div><p id="nrPreview"></p><p id="nrBuffer" class="readout"></p></div><div id="nrComparison" class="nr-comparison" hidden></div><div class="nr-inputs nr-probe"><label for="nrProbe">独立新样本 · 两项<input id="nrProbe" value="1, 3"></label><button class="btn" id="nrProbeRun" type="button">只读探针：BN用eval / LN用当前行</button></div><p id="nrProbeOutput" class="readout" aria-live="polite"></p></div><p>先猜再验：常量组输出是否还受γ影响？近常量组从ε=1改到10⁻⁸，输出绝对值如何变化？把γ设0后，两种轴输出都可能相同；一次相同结果并不能证明实现选对了轴。</p>
-<details><summary>实现层选读：复制运行默认BN / LN与一次缓冲提交</summary><p>下面是独立JavaScript，可整段复制到浏览器控制台或Node运行，不依赖本页脚本。固定二维特征与本文默认值，BN按列、LN按行；归一化只读，训练缓冲提交由独立调用明确发生。省略输入校验、提交上限、UI失效处理与完整状态冻结，不作为通用框架替代。B=1的总体数学仍可查看，训练提交明确拒绝；LN两种模式都使用当前行统计。</p><pre tabindex="0" aria-label="可横向滚动的BN与LN最小代码"><code id="nr-minimal-code">// Fixed B x 2 input; all numbers are dimensionless.
+<details>
+<summary>逐步手算：第一列 BN 与第一行 LN（顺便试试把左下角改成 5）</summary>
+<ol>
+<li><strong>BN 第一列</strong>取 <code>[1, 3]</code>：均值 μ = (1 + 3) / 2 = 2；减均值后得 <code>[−1, 1]</code>；总体方差 v = (1 + 1) / 2 = 1；分母 √(1 + 1) = √2，标准化为 <code>[−1/√2, +1/√2]</code>。若改 γ₁ = 2、β₁ = 1，则变为 <code>[1 − √2, 1 + √2]</code>。</li>
+<li><strong>LN 第一行</strong>同样取 <code>[1, 3]</code>：元素 3 与 1 同组（减去行均值 2），因此符号为正 <code>+1/√2</code>；而在 BN 中，右上角的 3 与下方的 7 同属第二列（减去列均值 5），因此符号为负 <code>−2/√5</code>。</li>
+<li><strong>试探改动</strong>：如果只把左下角的 3 改成 5，只会改变 BN 的第一列统计量（第二列不变）和 LN 的第二行统计量（第一行不变）。</li>
+</ol>
+</details>
+
+<h3 id="fd-b07-highdim">升到三维序列 [B, T, D]：统计轴与参数轴要分别写清</h3>
+<p>到了文本或时序张量 <code>X: [B, T, D]</code>（批大小 × 序列位置 × 特征维），千万不要机械套用“按行/按列”口诀：</p>
+<ul>
+<li><code>nn.LayerNorm(D)</code> 只对最后一个特征轴 D 做独立归一化（共 B × T 个独立小组），γ 和 β 各有 D 个参数；如果你错写成 <code>nn.LayerNorm([T, D])</code>，就会把时间维 T 和特征维 D 混成一个大组，仿射参数变成 T × D 个，哪怕输出形状一样也是完全不同的函数！</li>
+<li>PyTorch 的 <code>nn.BatchNorm1d</code> 约定三维输入格式为 <code>[N, C, L]</code>，默认把第 1 轴当通道，沿 N 和 L 一起求统计。如果把 <code>[B, T, D]</code> 原样塞进去，它会把序列位置 T 错当成通道！要想按特征 D 做 BN，必须先转置成 <code>[B, D, T]</code> 再转回；而且变长序列的 padding（填充位）如果直接进普通 BN，会污染批统计量。</li>
+</ul>
+<figure style="overflow-x:auto">
+<svg viewBox="0 0 720 155" style="width:100%;min-width:650px;height:auto" role="img" aria-label="BN 与 LN 在三维序列张量上的统计分组">
+<rect x="2" y="2" width="716" height="151" rx="12" fill="#eef4fc"/>
+<text x="24" y="42" fill="#183451" font-size="17">LayerNorm(D)：保持 [B, T, D]，在每个 (b, t) 位置独立沿 D 归一化</text>
+<text x="24" y="84" fill="#183451" font-size="17">BatchNorm1d：先转置为 [B, D, T]，每个特征通道 d 沿 B 与 T 汇总</text>
+<text x="24" y="126" fill="#183451" font-size="17">核对三件事：统计沿哪几轴汇总、γ/β 对应哪几轴、是否维护滑动缓冲</text>
+</svg>
+<figcaption>BN 与 LN 在三维序列张量上的统计分组与转置示意。</figcaption>
+</figure>
+</section>
+
+<figure class="course-figure" id="cf-b07-groups">
+<div class="course-figure-scroll" tabindex="0" role="region" aria-label="统计数相同，也可能来自不同的轴，可横向滚动">
+<img src="assets/course-figures/cf-b07-groups.svg" alt="用轮廓圈出 B×2 矩阵的 BN 列组与 LN 行组：默认 X = [[1, 3], [3, 7]] 下两者的均值 [2, 5] 和方差 [1, 4] 碰巧相同，但统计方向完全不同，导致归一化后的逐格输出不同。" loading="lazy">
+</div>
+<figcaption><strong>图：均值与方差碰巧相同，也可能来自完全不同的统计轴。</strong>左图 BN 按列跨样本统计，右图 LN 按行跨特征统计；改变同批另一行就能立刻看到 BN 的跨样本依赖。 <a class="course-figure-open" href="assets/course-figures/cf-b07-groups.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+</figure>
+
+<section class="article-section" id="mode">
+<h2>02 · 训练状态、RMSNorm 与三种归一化的全面对比</h2>
+<p>在 <a href="training-loop.html">B.04</a> 里我们把 <code>forward</code>、<code>backward</code> 和 <code>step</code> 分得清清楚楚；到了 BatchNorm 这里，要再补一条极容易踩坑的规则：<strong>在 BN 的训练模式下，只要执行一次 <code>forward</code>，就会立刻更新层内保存的滑动统计缓冲（<code>running_mean</code> 与 <code>running_var</code>）</strong>，不需要等到 <code>optimizer.step()</code>！等到切换为 <code>eval()</code> 推理模式时，BN 不再算当前批的均值和方差，而是直接读取已经冻结的滑动缓冲，从而保证推理时每次输入单条样本也能稳定输出。</p>
+<div class="formula">BN 训练归一化：使用本批总体方差 v_batch = (1 / B) Σᵢ (xᵢ − μ)²。<br>
+BN 更新滑动方差：使用无偏估计 s² = (1 / (B − 1)) Σᵢ (xᵢ − μ)² = B · v_batch / (B − 1)（要求 B &gt; 1）。<br>
+滑动更新规则：r_new = (1 − m) · r_old + m · stat_batch（在 PyTorch 中，m 是<strong>新批统计的权重</strong>）。<br>
+BN 推理前向：y = γ · (x − running_mean) / √(running_var + ε) + β。</div>
+<p>按工作台默认初始缓冲 <code>running_mean = [0, 0]</code>、<code>running_var = [1, 1]</code> 和新批权重 <code>m = 0.5</code>，对默认矩阵 <code>[[1, 3], [3, 7]]</code> 提交一次 BN 训练前向：写入的均值是 <code>[2, 5]</code>，写入的无偏方差是 <code>[2, 8]</code>（注意不是归一化用的总体方差 <code>[1, 4]</code>！），更新后滑动均值变为 <code>[1, 2.5]</code>，滑动方差变为 <code>[1.5, 4.5]</code>。</p>
+<p>还要留意 <strong>B = 1 边界</strong>：对二维输入做 BN 训练时，每列只有 1 个数，总体公式虽然能算出 <code>μ = x, v = 0, y = β</code>，但分母为 <code>B − 1 = 0</code> 的无偏方差根本没有定义，PyTorch 在训练模式下会直接报错拒绝。相反，LN 和下面要讲的 RMSNorm 都在单样本内部沿特征维计算，无论批大小是 1 还是 1000，训练和推理行为完全一致，不维护任何滑动缓冲。</p>
+
+<h3>现代大模型的标配：RMSNorm 与 BN / LN 对比</h3>
+<p>在大语言模型（如 LLaMA、Qwen、DeepSeek、Gemma 等）的源码里，你最常见到的归一化既不是 BatchNorm，甚至也常常不再是标准 LayerNorm，而是更简洁的 <strong>RMSNorm（Root Mean Square Layer Normalization，均方根层归一化）</strong>。研究（Zhang &amp; Sennrich, 2019）发现，LayerNorm 之所以有效，主要归功于<strong>尺度归一化（re-scaling）</strong>，而非减去均值的中心化（re-centering）。因此 RMSNorm 直接省去求均值、减均值和偏置参数 β，只用向量的均方根（RMS）来做缩放：</p>
+<div class="formula">对单个位置的特征向量 x ∈ ℝᵈ：<br>
+RMS(x) = √( (1 / d) Σₖ₌₁ᵈ xₖ² + ε )； yⱼ = γⱼ · xⱼ / RMS(x)。</div>
+<p>拿本章第一行 <code>x = [1, 3]</code>、<code>γ = [1, 1]</code>、<code>ε = 1</code> 手算一遍对比：LN 先减均值 2，输出 <code>[−0.707107, +0.707107]</code>；而 RMSNorm 直接算均方 <code>(1² + 3²) / 2 = 5</code>，分母 <code>RMS(x) = √(5 + 1) = √6 ≈ 2.449490</code>，输出 <code>[1/√6, 3/√6] ≈ [0.408248, 1.224745]</code>——保留了正负方向，把整体幅值拉回到单位尺度，且计算只需一次归约，在 GPU 访存受限时明显更快。</p>
+
+<div class="table-scroll" tabindex="0" aria-label="BatchNorm、LayerNorm 与 RMSNorm 对比表">
+<table class="matrix-table">
+<thead><tr><th>维度</th><th>BatchNorm (BN)</th><th>LayerNorm (LN)</th><th>RMSNorm</th></tr></thead>
+<tbody>
+<tr><td><strong>统计范围</strong></td><td>跨样本，沿 batch 轴（同通道）</td><td>单样本 / 单 token 内，沿特征轴 D</td><td>单样本 / 单 token 内，沿特征轴 D</td></tr>
+<tr><td><strong>核心公式</strong></td><td>(x − μ_B) / √(v_B + ε) · γ + β</td><td>(x − μ_D) / √(v_D + ε) · γ + β</td><td>x / √(mean(x²) + ε) · γ</td></tr>
+<tr><td><strong>减均值 &amp; 偏置 β</strong></td><td>减均值；有 γ 和 β</td><td>减均值；有 γ 和 β</td><td><strong>不减均值</strong>；通常只有 γ、无 β</td></tr>
+<tr><td><strong>train / eval 差异</strong></td><td>有差异（维护 running 缓冲，训练怕 B = 1）</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td></tr>
+<tr><td><strong>典型适用场景</strong></td><td>计算机视觉 CNN、固定大批量训练</td><td>早期 Transformer（如 BERT、GPT-2）</td><td><strong>现代大语言模型主流</strong>（算得更快、显存带宽更省）</td></tr>
+</tbody>
+</table>
+</div>
+<div class="note">小测试：在下方工作台中把第二行从 <code>[3, 7]</code> 改成 <code>[5, 11]</code>，保持第一行 <code>[1, 3]</code> 不变。训练模式 BN 的第一行输出会立刻变化，而 LN（以及 RMSNorm）的第一行纹丝不动；已经冻结缓冲的 <code>eval</code> BN 也会保持不变。</div>
+</section>
+
+<section class="article-section" id="normalization-lab">
+<h2>03 · 实验一：选好轴，再亲手提交一次 BN 缓冲</h2>
+<div class="lab">
+<div class="lab-head">
+<h3>可编辑的 B × 2 归一化工作台</h3>
+<p>点击“应用编辑 / 保留缓冲”会保留当前累积的 BN 滑动缓冲；点击“重置默认 / 清缓冲”才会清回初始值。所有“揭示阶段”和“完整只读计算”都不会修改缓冲，只有点击“BN 训练前向：提交一次统计”才会真实写入一次无偏方差与均值（上限 100 次）。</p>
+</div>
+<div class="nr-inputs">
+<label for="nrX">X · 1–6 行，每行 2 列<textarea id="nrX" rows="3" spellcheck="false">1, 3
+3, 7</textarea></label>
+<label for="nrKind">归一化轴<select id="nrKind"><option value="bn">BN · 沿 batch 轴 0，每列统计</option><option value="ln">LN(2) · 沿特征轴 1，每行统计</option></select></label>
+<label for="nrMode">层模式<select id="nrMode"><option value="train">train · 当前组统计</option><option value="eval">eval · BN 冻结缓冲 / LN 当前行</option></select></label>
+<label for="nrGamma">γ · 两项<input id="nrGamma" value="1, 1"></label>
+<label for="nrBeta">β · 两项<input id="nrBeta" value="0, 0"></label>
+<label for="nrEps">ε · 10⁻⁸–1<input id="nrEps" value="1" inputmode="decimal"></label>
+<label for="nrMomentum">m · 新批权重 0–1<input id="nrMomentum" value=".5" inputmode="decimal"></label>
+</div>
+<p class="small muted">提示：X、γ / β 和探针每项允许 −20 至 20；矩阵可用换行或分号分行，逗号或空格分列。本台专注归一化统计与模式切换，不对 γ / β 执行梯度更新。</p>
+<div class="toolbar">
+<button type="button" class="btn" id="nrAlter">试 [[1, 3], [5, 7]]，保留缓冲</button>
+<button type="button" class="btn primary" id="nrApply">应用编辑 / 保留缓冲</button>
+<button type="button" class="btn" id="nrNext">揭示下一阶段</button>
+<button type="button" class="btn" id="nrRun">完整只读计算</button>
+<button type="button" class="btn" id="nrCommit">BN 训练前向：提交一次统计</button>
+<button type="button" class="btn" id="nrReset">重置默认 / 清缓冲</button>
+</div>
+<div class="toolbar">
+<button type="button" class="btn" id="nrCompare">同状态：换批组成 / 错轴 / ε 对照</button>
+<button type="button" class="btn" id="nrConstant">装入常量组</button>
+<button type="button" class="btn" id="nrNear">装入近常量组</button>
+<button type="button" class="btn" id="nrSingleton">装入 B = 1 边界</button>
+</div>
+<p id="nrStatus" class="nr-status" aria-live="polite"></p>
+<p id="nrError" class="nr-error" role="alert"></p>
+<div id="nrResults">
+<div id="nrStages"></div>
+<div id="nrValues" class="table-scroll" tabindex="0" aria-label="归一化逐元素计算表"></div>
+<p id="nrPreview"></p>
+<p id="nrBuffer" class="readout"></p>
+</div>
+<div id="nrComparison" class="nr-comparison" hidden></div>
+<div class="nr-inputs nr-probe">
+<label for="nrProbe">独立新样本 · 两项<input id="nrProbe" value="1, 3"></label>
+<button class="btn" id="nrProbeRun" type="button">只读探针：BN 用 eval / LN 用当前行</button>
+</div>
+<p id="nrProbeOutput" class="readout" aria-live="polite"></p>
+</div>
+
+<p>推荐探索问题：</p>
+<ol>
+<li>装入“常量组”后改一改 γ，输出会变吗？</li>
+<li>装入“近常量组”并把 ε 从 1 改成 10⁻⁸，输出幅值怎么变？</li>
+<li>如果把 γ 设成 <code>0, 0</code>，BN 和 LN 算出的输出可能一模一样——可见只看一次输出相等，并不能证明代码选对了轴。</li>
+</ol>
+
+<details>
+<summary>可复制运行的最小实现：BN / LN 与一次滑动缓冲提交（纯 JavaScript）</summary>
+<p>下面这段无依赖代码可以直接复制到浏览器控制台或 Node.js 中运行，验证默认的 BN / LN 计算以及一次滑动缓冲更新：</p>
+<pre tabindex="0" aria-label="可横向滚动的 BN 与 LN 最小代码"><code id="nr-minimal-code">// Fixed B x 2 input; all numbers are dimensionless.
 function normGroup(values) {
   const n = values.length;
   const mean = values.reduce((sum, v) =&gt; sum + v, 0) / n;
@@ -52,17 +206,117 @@ const normExample = {
   lnTrain: normalize2D(X, "ln", "train", running1),
   lnEval: normalize2D(X, "ln", "eval", running1)
 };
-console.log(normExample);</code></pre><p>运行后应得到BN的mean=[2,5]、variance=[1,4]；一次提交得到running mean=[1,2.5]、variance=[1.5,4.5]，旧running0保持原值。LN train/eval输出相同。改输入后须重新运行，代码不会同步修改上方实验。</p></details>
+console.log(normExample);</code></pre>
+<p>运行后会看到 BN 的组均值 <code>[2, 5]</code>、总体方差 <code>[1, 4]</code>；提交一次后滑动均值变为 <code>[1, 2.5]</code>、滑动方差变为 <code>[1.5, 4.5]</code>，且 LN 在训练和评估模式下输出完全一致。</p>
+</details>
 </section>
 
-<section class="article-section" id="residual"><h2>04 · 残差相加，形状和梯度都要对齐</h2><p>残差块把分支F(x)与一条直接路径相加：y=x+F(x)。F可以从“补一点变化”开始学习。这里的“残差”是对输入的增量，不等于监督学习里的预测误差y−t。它提供另一条可计算的路径，实际稳定性仍取决于分支Jacobian、尺度和两路相加。</p><div class="formula">x∈ℝ²；W∈ℝᵈˣ²，b∈ℝᵈ；z=Wx+b。<br>本页分支F(x)=z，或F(x)=LN(z；γ,β,ε)，d=2或3。<br>y=S(x)+F(x)：关闭时S=0；恒等时S=x且d=2；投影时S=Px，P∈ℝᵈˣ²。<br>L=(1/d)Σⱼ½(yⱼ−tⱼ)²；g=∂L/∂y=(y−t)/d。</div><p>相加要求对应维度相等。输入2维、分支3维时，不能靠隐式广播或“补零”声称恒等跳连；本页要求关掉直接路径，或明确给出3×2投影P。原论文还讨论显式零填充捷径，本页没有实现该选项。本页投影是可学习线性映射，没有额外偏置；SGD也更新P。全维数/参数均可编辑，按同一旧模型的梯度同步更新W、b，LN分支再更新γ/β，投影路径再更新P；x和目标t始终固定，只诊断∂L/∂x。</p><div class="formula">线性分支：∂L/∂x = Wᵀg + S′ᵀg；∂L/∂W=gxᵀ；∂L/∂b=g。<br>恒等路径S′ᵀg=g；投影路径S′ᵀg=Pᵀg，且∂L/∂P=gxᵀ。<br>LN分支：u=g⊙γ；dZ=[u−mean(u)−x̂·mean(u⊙x̂)]/√(v+ε)。<br>∂L/∂γ=g⊙x̂；∂L/∂β=g；∂L/∂W=dZ·xᵀ；∂L/∂b=dZ。<br>此处LN只处理一个d维向量；mean沿d维求，g已含损失的1/d，不能再次整体除d。</div><p>默认x=[1,3]，W=0.5I，b=0，恒等跳连，t=[0,0]。分支[0.5,1.5]，直接路径[1,3]，y=[1.5,4.5]，L=5.625。g=[0.75,2.25]；分支回传[0.375,1.125]，直接回传[0.75,2.25]，输入总梯度[1.125,3.375]。∂W=[[0.75,2.25],[2.25,6.75]]，∂b=[0.75,2.25]。</p><details><summary>把默认模型真实更新一步，核对“同步”</summary><p>η=0.1；所有参数都使用上面同一旧模型的梯度。W新=[[0.425,−0.225],[−0.225,−0.175]]，b新=[−0.075,−0.225]。固定x后，新分支=[−0.325,−0.975]，新输出=[0.675,2.025]，新损失=(0.675²+2.025²)/4=1.1390625。没有把x也当参数更新，没有先更新W再用新W求b的梯度。</p></details><div class="warning"><strong>捷径也会相消。</strong>若F(x)=−x，则y=x−x=0，∂y/∂x=I−I=0。相消预设用t=[1,1]使g=[−0.5,−0.5]非零，分支回传[0.5,0.5]与直接回传[−0.5,−0.5]恰好抵消。∂W仍不为0，输入梯度为0不等于全部参数停止学习。本页是原创教学小块，未复现完整ResNet、卷积、ReLU堆叠或完整Transformer，也不能据几步loss推断真实任务性能。</div><h3 id="fd-b07-prepost">Pre-LN与Post-LN：恒等路径在哪一侧？</h3><p>对同维输入，Pre-LN写y=x+F(LN(x))，局部Jacobian为I+J_F J_LN；Post-LN写y=LN(x+F(x))，Jacobian为J_LN(I+J_F)。位置不同，不能交换这两个乘积。Pre-LN有绕过当前LN的直接加法路径，仍可能与分支相消；Post-LN所有输入路径都经过外层LN。堆叠结构中的稳定性还依赖深度、初始化、损失和其他模块，本小块不能证明哪个架构普遍更优。</p><p>框架探针固定x=[1,3]、ε=1、γ=1、β=0、F(x)=.5x，分别导出两种输出以及同一上游[1,2]的VJP。再用F(x)=−x验证残差总输出和输入梯度都为0；不要把有恒等边理解成总Jacobian的每个方向都非零。维数改变时改成y=Px+F(x)，反传直接项是Pᵀg，而不是g。</p><h3 id="fd-B07-practice">把网页计算迁移到真实Tensor</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code>；完整配置、逐章输出字段与独立检查见<a href="labs/foundations/README.md">基础实操指南</a>。本地CPU、float64、公开合成数据，无下载；查看<code>report.json</code>的<code>B07</code>字段。</p><p>实操复算默认BN/LN及running mean/variance；只替换同批另一个样本，检查第一行输出；再检查B=1训练BN拒绝、三维转轴、Pre/Post-LN与相消。迁移：输入[B,4,4]时把LN(4)误改成LN([4,4])，shape还能保持吗？</p><details><summary>独立迁移验收与反馈</summary><p>输出shape仍相同，但前者有B×4组统计和8个仿射参数，后者有B组统计和32个仿射参数。必须检查归约组，不能只看输出shape。默认BN训练总体方差[1,4]，一次m=.5更新running variance为[1.5,4.5]；eval使用缓冲且不更新它。</p></details></section>
+<section class="article-section" id="residual">
+<h2>04 · 残差连接：形状匹配与两路梯度相加</h2>
+<p>除了归一化，深度网络能叠到上百层的另一大支柱是<strong>残差连接（residual connection，又称跳跃连接）</strong>：不再让网络层直接拟合完整映射 <code>y = H(x)</code>，而是把一条直通路径加到分支上，写作 <strong><code>y = x + F(x)</code></strong>。这里的“残差”指网络需要学习的相对输入的增量 <code>F(x)</code>（不要和监督学习里的预测误差 <code>ŷ − y</code> 混淆）。从反向传播看，加法节点会把上游梯度原封不动地同时送给分支和直通路径，在深层网络中提供了一条不受权重连乘衰减的梯度高速路。</p>
+<div class="formula">输入 x ∈ ℝ²；分支参数 W ∈ ℝ^(d×2)、b ∈ ℝᵈ，线性部分 z = Wx + b。<br>
+分支可选 F(x) = z 或 F(x) = LN(z；γ, β, ε)（d 取 2 或 3）。<br>
+输出 y = S(x) + F(x)：关闭时 S = 0；恒等跳连时 S(x) = x（要求 d = 2）；投影跳连时 S(x) = Px（P ∈ ℝ^(d×2)）。<br>
+损失 L = (1 / d) Σⱼ ½ (yⱼ − tⱼ)²；输出端梯度 g = ∂L/∂y = (y − t) / d。</div>
+<p>逐元素相加要求两路形状严格一致：如果输入是 2 维而分支输出是 3 维，绝不能靠隐式广播假装“恒等跳连”，必须显式引入一个 <code>3 × 2</code> 的线性投影矩阵 <code>P</code> 把 <code>x</code> 映射到 3 维（此时 <code>P</code> 也是可学习参数，会和 W、b 一起被 SGD 同步更新）。反向传播时，输入 x 的梯度是两路之和：</p>
+<div class="formula">线性分支：∂L/∂x = Wᵀ g + S′ᵀ g； ∂L/∂W = g xᵀ； ∂L/∂b = g。<br>
+其中恒等跳连 S′ᵀ g = g；投影跳连 S′ᵀ g = Pᵀ g，且 ∂L/∂P = g xᵀ。<br>
+若分支含 LN：令 u = g ⊙ γ，则 dZ = [u − mean(u) − x̂ · mean(u ⊙ x̂)] / √(v + ε)；<br>
+∂L/∂γ = g ⊙ x̂； ∂L/∂β = g； ∂L/∂W = dZ · xᵀ； ∂L/∂b = dZ（g 已含 1 / d，不再重复除 d）。</div>
+<p>用默认参数手算一遍：输入 <code>x = [1, 3]</code>，<code>W = 0.5 I</code>、<code>b = [0, 0]</code>，开启恒等跳连，目标 <code>t = [0, 0]</code>。前向得到分支 <code>[0.5, 1.5]</code>、直通 <code>[1, 3]</code>，相加得 <code>y = [1.5, 4.5]</code>，损失 <code>L = (1.5² + 4.5²) / 4 = 5.625</code>。反向得到 <code>g = [0.75, 2.25]</code>：分支回传 <code>Wᵀg = [0.375, 1.125]</code>，直通回传 <code>[0.75, 2.25]</code>，两者汇合得到输入总梯度 <code>∂L/∂x = [1.125, 3.375]</code>；参数梯度为 <code>∂W = [[0.75, 2.25], [2.25, 6.75]]</code>、<code>∂b = [0.75, 2.25]</code>。</p>
 
-<section class="article-section" id="residual-lab"><h2>05 · 实验二：把两路梯度分别摆出来</h2>
-<details><summary>默认恒等直通中漏掉一条路径，x₁ 与 W 会一起算错吗？</summary><p>x₁ 正确梯度 0.375+0.75=1.125。漏掉直通只剩 0.375。直通不使用 W，分支收到相同上游量，所以本步 W 的更新仍可相同。</p></details>
-<div class="lab"><div class="lab-head"><h3>线性 / LN残差小块 · 真实反传与同步SGD</h3><p>应用为全新起点。先逐步看到z、两条前向路径、损失，再揭示完整梯度。有限差分独立扰动每个x/W/b/γ/β/P，重新计算真实损失；不改变当前模型、训练步数或实验一的统计。</p></div><div class="nr-inputs"><label for="rsX">输入x · 两项<input id="rsX" value="1, 3"></label><label for="rsWidth">分支输出维数d<select id="rsWidth"><option value="2">2维</option><option value="3">3维（需相应矩阵）</option></select></label><label for="rsKind">分支F<select id="rsKind"><option value="linear">线性 z=Wx+b</option><option value="ln">LN(z；γ,β,ε)</option></select></label><label for="rsSkip">直接路径S<select id="rsSkip"><option value="identity">恒等x（仅2维）</option><option value="projection">显式投影Px</option><option value="off">关闭 · S=0</option></select></label><label for="rsW">W · d行2列<textarea id="rsW" rows="3">0.5, 0
-0, 0.5</textarea></label><label for="rsP">P · d行2列（仅投影时参与）<textarea id="rsP" rows="3">1, 0
-0, 1</textarea></label><label for="rsB">b · d项<input id="rsB" value="0, 0"></label><label for="rsTarget">固定目标t · d项<input id="rsTarget" value="0, 0"></label><label for="rsGamma">γ · d项（仅LN）<input id="rsGamma" value="1, 1"></label><label for="rsBeta">β · d项（仅LN）<input id="rsBeta" value="0, 0"></label><label for="rsEps">ε · 10⁻⁸–1<input id="rsEps" value="1" inputmode="decimal"></label><label for="rsRate">学习率η · 10⁻⁶–1<input id="rsRate" value=".1" inputmode="decimal"></label><label for="rsFault">反向故障（前向不变）<select id="rsFault"><option value="none">正确：累加完整梯度</option><option value="dropSkip">漏输入的直接路径梯度</option><option value="dropBranch">漏输入的分支路径梯度</option><option value="dropMean">LN漏 −mean(u) 项</option></select></label></div><p class="small muted">初始x/目标/参数每项−20至20含端点；更新后的内部参数不受编辑域±20截断，仅在非有限或绝对值&gt;10⁸时整步拒绝。线性分支的γ/β和非投影P不参与前向，梯度为0。输入x不训练。没有随机初始化、动量或后台定时任务。</p><div class="toolbar"><button class="btn primary" id="rsApply" type="button">应用 / 新起点</button><button class="btn" id="rsNext" type="button">揭示下一阶段</button><button class="btn" id="rsRun" type="button">完整只读计算</button><button class="btn" id="rsStep" type="button">同步SGD一步</button><button class="btn" id="rsMany" type="button">最多同步10步</button><button class="btn" id="rsFD" type="button">全变量中心差分核对</button><button class="btn" id="rsReset" type="button">重置默认</button></div><div class="toolbar"><button class="btn" id="rsCancel" type="button">装入非零上游的相消反例</button><button class="btn" id="rsProjection" type="button">装入2→3显式投影</button><button class="btn" id="rsLN" type="button">装入LN分支</button></div><p id="rsStatus" class="nr-status" aria-live="polite"></p><p id="rsError" class="nr-error" role="alert"></p><div id="rsResults"><div id="rsStages"></div><div class="nr-plot" id="rsPaths" tabindex="0" aria-label="分支与直接路径的输入梯度，横向滚动"></div><div id="rsParameters" class="table-scroll" tabindex="0" aria-label="当前变量及完整反向梯度表"></div><div class="nr-plot" id="rsHistory" tabindex="0" aria-label="实际接受的SGD步与损失图，横向滚动"></div></div><div id="rsDifference" class="nr-comparison" hidden></div></div><p>中心差分h=10⁻⁵，逐变量用[L(θ+h)−L(θ−h)]/(2h)。每项容差为2×10⁻⁵·max(1,|反向|,|差分|)。它检查当前公开小块的局部一致性，受舍入和截断影响，不能证明所有输入正确；近常量且ε很小时，固定h可能不够局部。合法编辑端点±20的内部扰动允许越过编辑域，不会把差分误当新用户输入拒绝。故障只改变反向：漏输入项可能让SGD的参数更新仍完全相同，必须检查x梯度才看得到。</p>
-<details><summary>实现层选读：复制运行默认残差两路反传与同步SGD</summary><p>下面同样是可独立运行的JavaScript，严格对应本文默认线性分支、二维恒等跳连、固定单样本与目标；未包含LN、投影、故障、差分和数值安全界限，完整版本见交互实验。所有梯度先从同一旧W/b算完，再构造新W/b；输入x只求导，不参与更新。</p><pre tabindex="0" aria-label="可横向滚动的残差反传与SGD最小代码"><code id="rs-minimal-code">// One sample, two output coordinates; mean half-squared loss.
+<details>
+<summary>把默认残差块同步更新一步（η = 0.1）</summary>
+<p>全部参数基于上面同一份旧梯度同步更新：<code>W_new = [[0.425, −0.225], [−0.225, −0.175]]</code>，<code>b_new = [−0.075, −0.225]</code>（输入 x 保持固定）。代入新参数重新前向，新分支为 <code>[−0.325, −0.975]</code>，新输出为 <code>[0.675, 2.025]</code>，损失由 <code>5.625</code> 降至 <code>(0.675² + 2.025²) / 4 = 1.1390625</code>。</p>
+</details>
+
+<div class="warning"><strong>常见误解：“有了残差捷径，梯度就永远不会为 0”？</strong>其实不然！如果分支学到了 <code>F(x) = −x</code>，那么 <code>y = x + (−x) = 0</code>，总雅可比矩阵 <code>∂y/∂x = I − I = 0</code>！在工作台的“相消反例”中，目标设为 <code>t = [1, 1]</code> 使上游梯度 <code>g = [−0.5, −0.5]</code> 非零，但分支回传 <code>[+0.5, +0.5]</code> 与直通回传 <code>[−0.5, −0.5]</code> 恰好正负抵消，输入总梯度变为 0（与此同时 <code>∂W</code> 依然非零，说明输入梯度为 0 不代表所有参数停止学习）。</div>
+
+<h3 id="fd-b07-prepost">Pre-Norm vs Post-Norm：现代大模型为何偏爱 Pre-RMSNorm + 残差？</h3>
+<p>把归一化层放进残差块时，有两个经典位置，数学上并不等价：</p>
+<ul>
+<li><strong>Post-Norm（后归一化，早期 Transformer / BERT 风格）</strong>：<code>y = Norm(x + F(x))</code>。局部雅可比为 <code>J_Norm (I + J_F)</code>——每次经过一层，主干信号都要先被归一化层乘一次 <code>J_Norm</code>。层数很深时，反向梯度穿过几十层归一化雅可比仍可能失衡，训练初期往往非常依赖精细的学习率预热（warmup）。</li>
+<li><strong>Pre-Norm（前归一化，现代 LLM 主流）</strong>：<code>y = x + F(Norm(x))</code>。局部雅可比为 <code>I + J_F J_Norm</code>——归一化只作用在子层分支入口，<strong>残差主干本身是一条彻底畅通的纯加法通道</strong>：把 L 层展开，输出就是 <code>x_L = x_0 + Σₗ Fₗ(Norm(xₗ))</code>！反向传播时，恒等项 <code>I</code> 可以一路畅通无阻地从顶层直达最底层输入嵌入，极大幅度降低了深层训练的发散风险。</li>
+</ul>
+<p>把前面第 02 节与这一节合在一起，就看懂了现代大语言模型（LLaMA、Qwen、DeepSeek 等）的标配公式——<strong><code>y = x + F(RMSNorm(x))</code>（Pre-RMSNorm + 残差连接）</strong>背后的三层工程与数学逻辑：</p>
+<ol>
+<li><strong>拒绝 BatchNorm</strong>：语言模型面对变长序列、小微批甚至单条流式推理，不能让不同样本和 padding 互相污染统计量，更不希望在多卡并行训练时增加跨卡同步批统计的通信开销。</li>
+<li><strong>用 RMSNorm 替代 LayerNorm</strong>：同样按单个 token 的特征维 D 独立归一化，但去掉减均值和偏置 β，保留核心的尺度稳定效果，同时减少一次特征维归约、显著降低显存带宽占用。</li>
+<li><strong>把 RMSNorm 放在残差分支入口（Pre-Norm）</strong>：既保证送入注意力层和前馈网络（FFN）的输入尺度始终受控，又保留了干净无阻的残差主干梯度高速路（为了防止残差主干方差随层数累积过大，大模型通常还在输出头前加一层最终 RMSNorm，或对分支输出权重做按深度缩小的初始化）。</li>
+</ol>
+
+<h3 id="fd-B07-practice">延伸练习：用 PyTorch 在本地复现</h3>
+<p>如果想用 PyTorch 实际跑一遍默认 BN / LN 缓冲提交、B = 1 拒绝、三维转置、Pre-LN / Post-LN 对比以及相消反例，请先按 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地环境，再从仓库根目录运行：</p>
+<pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
+<p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B07</code> 字段（详细说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。</p>
+<p><strong>动手思考题：</strong>对于形状为 <code>[B, 4, 4]</code> 的三维输入，如果不小心把 <code>nn.LayerNorm(4)</code> 写成了 <code>nn.LayerNorm([4, 4])</code>，输出张量的形状还会保持 <code>[B, 4, 4]</code> 吗？两者的统计分组和可训练参数数量有什么区别？</p>
+<details>
+<summary>参考结果与思路</summary>
+<p>输出形状依然是 <code>[B, 4, 4]</code>，因此单看形状完全查不出错误！但本质完全不同：<code>LayerNorm(4)</code> 有 <code>B × 4</code> 个独立统计组和 <code>2 × 4 = 8</code> 个仿射参数（γ 和 β 各 4 个），而 <code>LayerNorm([4, 4])</code> 只有 <code>B</code> 个大统计组（把序列维混到了一起），却有 <code>2 × 16 = 32</code> 个仿射参数。遇到归一化一定要核对统计组定义，绝不能只看输出形状。</p>
+</details>
+</section>
+
+<section class="article-section" id="residual-lab">
+<h2>05 · 实验二：把两路梯度并排摆开检查</h2>
+<div class="lab">
+<div class="lab-head">
+<h3>线性 / LN 残差工作台（反向传播 + 同步 SGD + 中心差分）</h3>
+<p>点击“应用 / 新起点”重建残差块。你可以逐步展开线性中间量、两路相加、损失和两路反传，也可以一键注入“漏直通梯度”“漏分支梯度”或“LN 漏减均值项”故障，再用全变量中心有限差分亲眼抓出不一致的导数。</p>
+</div>
+<div class="nr-inputs">
+<label for="rsX">输入 x · 两项<input id="rsX" value="1, 3"></label>
+<label for="rsWidth">分支输出维数 d<select id="rsWidth"><option value="2">2 维</option><option value="3">3 维（需相应矩阵）</option></select></label>
+<label for="rsKind">分支类型 F<select id="rsKind"><option value="linear">线性 z = Wx + b</option><option value="ln">LN(z；γ, β, ε)</option></select></label>
+<label for="rsSkip">直接路径 S<select id="rsSkip"><option value="identity">恒等 x（仅 2 维）</option><option value="projection">显式投影 Px</option><option value="off">关闭 · S = 0</option></select></label>
+<label for="rsW">W · d 行 2 列<textarea id="rsW" rows="3">0.5, 0
+0, 0.5</textarea></label>
+<label for="rsP">P · d 行 2 列（仅投影时参与）<textarea id="rsP" rows="3">1, 0
+0, 1</textarea></label>
+<label for="rsB">b · d 项<input id="rsB" value="0, 0"></label>
+<label for="rsTarget">固定目标 t · d 项<input id="rsTarget" value="0, 0"></label>
+<label for="rsGamma">γ · d 项（仅 LN）<input id="rsGamma" value="1, 1"></label>
+<label for="rsBeta">β · d 项（仅 LN）<input id="rsBeta" value="0, 0"></label>
+<label for="rsEps">ε · 10⁻⁸–1<input id="rsEps" value="1" inputmode="decimal"></label>
+<label for="rsRate">学习率 η · 10⁻⁶–1<input id="rsRate" value=".1" inputmode="decimal"></label>
+<label for="rsFault">反向故障（前向不变）<select id="rsFault"><option value="none">正确：累加完整梯度</option><option value="dropSkip">漏输入的直接路径梯度</option><option value="dropBranch">漏输入的分支路径梯度</option><option value="dropMean">LN 漏 −mean(u) 项</option></select></label>
+</div>
+<p class="small muted">初始输入与参数每项限 −20 至 20；更新上限 60 步，若某步溢出或超过 10⁸ 会整步拒绝。线性分支的 γ / β 与非投影模式的 P 不参与前向，梯度为 0；输入 x 仅求导不更新。</p>
+<div class="toolbar">
+<button class="btn primary" id="rsApply" type="button">应用 / 新起点</button>
+<button class="btn" id="rsNext" type="button">揭示下一阶段</button>
+<button class="btn" id="rsRun" type="button">完整只读计算</button>
+<button class="btn" id="rsStep" type="button">同步 SGD 一步</button>
+<button class="btn" id="rsMany" type="button">最多同步 10 步</button>
+<button class="btn" id="rsFD" type="button">全变量中心差分核对</button>
+<button class="btn" id="rsReset" type="button">重置默认</button>
+</div>
+<div class="toolbar">
+<button class="btn" id="rsCancel" type="button">装入非零上游的相消反例</button>
+<button class="btn" id="rsProjection" type="button">装入 2 → 3 显式投影</button>
+<button class="btn" id="rsLN" type="button">装入 LN 分支</button>
+</div>
+<p id="rsStatus" class="nr-status" aria-live="polite"></p>
+<p id="rsError" class="nr-error" role="alert"></p>
+<div id="rsResults">
+<div id="rsStages"></div>
+<div class="nr-plot" id="rsPaths" tabindex="0" aria-label="分支与直接路径的输入梯度，横向滚动"></div>
+<div id="rsParameters" class="table-scroll" tabindex="0" aria-label="当前变量及完整反向梯度表"></div>
+<div class="nr-plot" id="rsHistory" tabindex="0" aria-label="实际接受的 SGD 步与损失图，横向滚动"></div>
+</div>
+<div id="rsDifference" class="nr-comparison" hidden></div>
+</div>
+
+<p>中心差分使用 <code>h = 10⁻⁵</code> 逐一扰动每个变量（包括 x、W、b、γ、β、P），容差为 <code>2 × 10⁻⁵ · max(1, |反向|, |差分|)</code>。特别留意一个非常隐蔽的现象：如果反向传播漏掉了输入的直通路径梯度，只看本层参数的 SGD 更新竟然看不出任何异常！</p>
+
+<details>
+<summary>思考：默认恒等直通中漏掉直通梯度，x₁ 与 W 会一起算错吗？</summary>
+<p>x₁ 的正确梯度是 <code>0.375 + 0.75 = 1.125</code>，漏掉直通项后只剩 <code>0.375</code>，立刻会被中心差分抓出来。但因为直通路径不经过本层的 W，分支依然收到完全相同的上游梯度 <code>g</code>，所以这一步 W 的梯度和更新结果仍然完全相同！这意味着在深层网络里，如果漏了跳连梯度，当前层参数看似正常，传回更浅层的误差信号却已经丢了一大半——梯度检查必须覆盖输入 <code>∂L/∂x</code>。</p>
+</details>
+
+<details>
+<summary>可复制运行的最小实现：默认残差两路反传与同步 SGD（纯 JavaScript）</summary>
+<p>下面这段独立代码严格对应默认线性分支与二维恒等跳连，可复制到控制台直接运行核对同步更新：</p>
+<pre tabindex="0" aria-label="可横向滚动的残差反传与 SGD 最小代码"><code id="rs-minimal-code">// One sample, two output coordinates; mean half-squared loss.
 function linearResidualForward(x, W, b, target) {
   const z = W.map((row, j) =&gt; row.reduce((sum, w, k) =&gt; sum + w * x[k], b[j]));
   const y = z.map((v, j) =&gt; v + x[j]); // Identity shortcut, so both sides are 2D.
@@ -86,19 +340,134 @@ function linearResidualStep(x, W, b, target, eta) {
 const residualExample = linearResidualStep(
   [1, 3], [[0.5, 0], [0, 0.5]], [0, 0], [0, 0], 0.1
 );
-console.log(residualExample);</code></pre><p>核对before.loss=5.625、dX=[1.125,3.375]、after.loss≈1.1390625。把branchX错误地移到更新之后并读取nextW，输入导数会对不上旧模型；这正是同步更新要避免的混用。</p></details>
+console.log(residualExample);</code></pre>
+<p>运行后可核对 <code>before.loss = 5.625</code>、<code>dX = [1.125, 3.375]</code>、<code>after.loss = 1.1390625</code>。如果误把 <code>branchX</code> 移到更新之后并读取 <code>nextW</code>，输入导数就会算错。</p>
+</details>
 </section>
 
-<section class="article-section" id="exercises"><h2>06 · 先写答案，再展开提示</h2><p>自动题只检查这道题，不代表掌握整章；第10题按自检标准解释，不自动判分。所有默认题沿用ε=1、m=0.5和本章固定起点，不读取实验中你改过的值。</p>
-<form class="numeric-exercise quiz" id="nr-q1" data-answer="2"><h3>1 · BN第一列的均值</h3><label for="nr-a1">X=[[1,3],[3,7]]，第一列μ₁是多少？<input id="nr-a1" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>逐步提示</summary><p>沿batch取[1,3]，(1+3)/2=2。</p></details></form>
-<form class="numeric-exercise quiz" id="nr-q2" data-answer="1"><h3>2 · 训练归一化使用的方差</h3><label for="nr-a2">第一列[1,3]的总体方差v是多少？<input id="nr-a2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>逐步提示</summary><p>先减2得[−1,1]，平方和2，除B=2得1；除B−1得到的是另一估计。</p></details></form>
-<form class="numeric-exercise quiz" id="nr-q3" data-answer="1.5"><h3>3 · 一次训练前向后的running variance</h3><label for="nr-a3">初值1，新批无偏s²=2，m=0.5，第一列缓冲新值？<input id="nr-a3" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>逐步提示</summary><p>(1−0.5)×1+0.5×2=1.5；m是新批的权重。</p></details></form>
-<form class="numeric-exercise quiz" id="nr-q4" data-answer="0.7071067811865475" data-tolerance="0.00001"><h3>4 · LN第一行的第二项</h3><label for="nr-a4">LN([1,3])、γ=[1,1]、β=0、ε=1，第二项输出？<input id="nr-a4" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>逐步提示</summary><p>均值2，方差1，第二项(3−2)/√2=1/√2≈0.707107。</p></details></form>
-<form class="numeric-exercise quiz" id="nr-q5" data-answer="1.125"><h3>5 · 把默认两路梯度加回来</h3><label for="nr-a5">默认残差块∂L/∂x₁是多少？<input id="nr-a5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>逐步提示</summary><p>上游g₁=1.5/2=0.75；分支0.5×0.75=0.375，再加直接路径0.75，得1.125。</p></details></form>
-<form class="choice-exercise quiz" id="nr-q6" data-answer="row" data-explanation="LN(2)沿最后的两特征计算，每行独立。"><h3>6 · 只换另一行，哪种计算保持本行？</h3><label><input type="radio" name="nr-c6" value="batch">训练BN总保持</label><label><input type="radio" name="nr-c6" value="row">LN(2)保持本行（参数不变）</label><label><input type="radio" name="nr-c6" value="all">两者都必变</label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>提示</summary><p>问的是统计依赖谁。LN不读另一行；eval BN在同一冻结缓冲下也保持，但题目指定训练BN。</p></details></form>
-<form class="choice-exercise quiz" id="nr-q7" data-answer="reject" data-explanation="二维B=1每通道只有一个数；总体公式可得β，但训练拒绝且无偏方差未定义。"><h3>7 · 二维B=1的BN边界</h3><label><input type="radio" name="nr-c7" value="zero">PyTorch训练应把无偏方差写成0</label><label><input type="radio" name="nr-c7" value="reject">区分数学输出β与框架训练拒绝</label><label><input type="radio" name="nr-c7" value="ln">LN也必须拒绝所有B=1</label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>提示</summary><p>分母B−1=0无定义；LN每行仍有两个特征可归约。</p></details></form>
-<form class="choice-exercise quiz" id="nr-q8" data-answer="project" data-explanation="P必须为3×2，使Px与F(x)同为3维；这不再是恒等路径。"><h3>8 · 2维输入与3维分支怎样相加？</h3><label><input type="radio" name="nr-c8" value="broadcast">直接广播成恒等路径</label><label><input type="radio" name="nr-c8" value="project">显式给出3×2投影P</label><label><input type="radio" name="nr-c8" value="sum">把分支三项求和就行</label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>提示</summary><p>逐元素加法要求两路形状相同；要先写出每一路的输出维数。</p></details></form>
-<form class="choice-exercise quiz" id="nr-q9" data-answer="cancel" data-explanation="I+J_F可能相消；F=−x时总Jacobian为0。"><h3>9 · 恒等跳连能保证输入梯度永不为0吗？</h3><label><input type="radio" name="nr-c9" value="always">能，因为永远加了一个I</label><label><input type="radio" name="nr-c9" value="cancel">不能，分支可与直接路径相消</label><label><input type="radio" name="nr-c9" value="weights">输入梯度0必然说明全部参数梯度0</label><button class="btn" type="submit">检查</button><p class="feedback"></p><details><summary>提示</summary><p>装入相消预设，先确认g非零，再分别看分支、直接路径和总和。</p></details></form>
-<div class="quiz" id="nr-open"><h3>10 · 开放诊断：同样的输出，足够吗？</h3><label for="nrExplanation">把BN的γ设为0，再试不同轴；接着运行相消块并注入漏直接梯度。写出为什么只比较输出或训练loss会漏诊，以及你会查哪些状态或导数。<textarea id="nrExplanation" rows="5"></textarea></label><details><summary>自检标准（不自动判分）</summary><p>应覆盖：γ=0掩盖轴差异；查实际归约组、μ/v与BN缓冲提交次数；forward输出相同不代表backward正确；相消时两项非零而总和0；漏输入梯度未必改变参数SGD，必须做x的差分；比较固定相同输入/参数/模式/ε，说明有限差分容差和局部范围。</p></details></div></section>
+<section class="article-section" id="exercises">
+<h2>06 · 随堂练习：先手算，再展开核对</h2>
+<p>前 9 题为自动判分题（沿用本章默认设定 ε = 1、m = 0.5 及固定初始矩阵，不受工作台修改影响）；第 10 题为开放诊断自检题。</p>
 
-<section class="article-section" id="review"><h2>07 · 带着三个检查点进入下一章</h2><p>沿语言模型路线，去 <a href="transformer-paper.html">D.P1 Transformer 论文精读</a> 找出每个子层旁边的残差通路。</p><p>遇到归一化，先写出张量形状和归约轴，再分清当前统计、可训练γ/β和running缓冲。遇到残差，先确认加法两侧形状，再把每条反向路径分别算出并相加。最后用同一模型的真实数值核对边界：ε、常量、B=1、投影、相消，以及漏项是否恰好被零值掩盖。</p><p>下一章<a href="deep-generalization.html">B.08深度网络的泛化</a>讨论正则化与泛化；本章没有Dropout，也没有训练/验证划分，只有公开小块的局部损失和导数。未来拆解Decoder的FFN/归一化时，应继续明确归一化位置和维度，不能把本页小块当作完整架构。</p><h3>来源与实现边界</h3><p class="small muted">核对日期：2026-10-25。以下为原论文与PyTorch官方文档/源码；原浏览器工作台是原创JavaScript实现，未调用或宣称逐位复现PyTorch；新增本地CPU代码桥另用PyTorch执行数值对照。BN缓冲契约对照track_running_stats=true、固定momentum；LN对照最后d维、可学习逐元素仿射。论文给出机制与原实验背景，本页不复用其数据、图片或性能结论。</p><ul class="source-list"><li><a href="https://arxiv.org/abs/1502.03167">Ioffe &amp; Szegedy (2015) · Batch Normalization</a>：按小批计算统计与仿射变换。</li><li><a href="https://arxiv.org/abs/1607.06450">Ba, Kiros &amp; Hinton (2016) · Layer Normalization</a>：单样本层内统计，train/eval同样计算。</li><li><a href="https://arxiv.org/abs/1512.03385">He et al. (2015) · Deep Residual Learning</a>：残差函数、恒等和投影捷径；完整网络另含其他结构。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.BatchNorm1d.html">PyTorch 2.14 · BatchNorm1d</a>：训练总体方差、running无偏方差、momentum方向与模式。</li><li><a href="https://docs.pytorch.org/docs/main/generated/torch.nn.LayerNorm.html">PyTorch · LayerNorm</a>：最后D轴、总体方差和两种模式都用当前输入。</li><li><a href="https://github.com/pytorch/pytorch/blob/main/torch/nn/functional.py">PyTorch官方源码 · functional.batch_norm / _verify_batch_size</a>：训练每通道只有一个值时拒绝。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/normalization-residuals-core.js?v=8b5b21016a06"></script><script src="assets/normalization-residuals.js?v=1a48195c898a"></script></body></html>
+<form class="numeric-exercise quiz" id="nr-q1" data-answer="2">
+<h3>1 · BN 第一列的均值</h3>
+<label for="nr-a1">默认矩阵 X = [[1, 3], [3, 7]]，按 BN 沿 batch 轴计算，第一列均值 μ₁ 是多少？<input id="nr-a1" inputmode="decimal"></label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>逐步提示</summary><p>第一列取 [1, 3]，均值 (1 + 3) / 2 = 2。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="nr-q2" data-answer="1">
+<h3>2 · 训练归一化使用的总体方差</h3>
+<label for="nr-a2">第一列 [1, 3] 的总体方差 v（分母为 B）是多少？<input id="nr-a2" inputmode="decimal"></label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>逐步提示</summary><p>减均值 2 得 [−1, 1]，平方和为 2，除以 B = 2 得 1（除以 B − 1 得到的是写滑动缓冲用的无偏估计 2）。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="nr-q3" data-answer="1.5">
+<h3>3 · 一次训练前向后的滑动方差</h3>
+<label for="nr-a3">滑动方差初值为 1，本批无偏方差 s² = 2，新批权重 m = 0.5，更新后的第一列滑动方差是多少？<input id="nr-a3" inputmode="decimal"></label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>逐步提示</summary><p>(1 − 0.5) × 1 + 0.5 × 2 = 1.5；注意 m 是新批统计的权重。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="nr-q4" data-answer="0.7071067811865475" data-tolerance="0.00001">
+<h3>4 · LN 第一行的第二个输出</h3>
+<label for="nr-a4">对行向量 [1, 3] 做 LayerNorm（γ = [1, 1]、β = [0, 0]、ε = 1），第二个元素的输出约是多少？<input id="nr-a4" inputmode="decimal"></label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>逐步提示</summary><p>行均值 2、总体方差 1，第二项为 (3 − 2) / √(1 + 1) = 1 / √2 ≈ 0.707107。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="nr-q5" data-answer="1.125">
+<h3>5 · 把残差块的两路梯度加起来</h3>
+<label for="nr-a5">在默认残差块（x = [1, 3]，W = 0.5 I，b = 0，恒等跳连，t = [0, 0]）中，输入第一维的总梯度 ∂L/∂x₁ 是多少？<input id="nr-a5" inputmode="decimal"></label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>逐步提示</summary><p>上游 g₁ = 1.5 / 2 = 0.75；分支回传 0.5 × 0.75 = 0.375，加上直通路径 0.75，共 1.125。</p></details>
+</form>
+
+<form class="choice-exercise quiz" id="nr-q6" data-answer="row" data-explanation="LayerNorm 沿单样本的特征维计算，每行完全独立，不受同批其他行影响。">
+<h3>6 · 只改同批另一行，哪种计算保证第一行输出不变？</h3>
+<label><input type="radio" name="nr-c6" value="batch">训练模式下的 BN 总能保持第一行不变</label>
+<label><input type="radio" name="nr-c6" value="row">LN(2) 在参数不变时始终保持第一行不变</label>
+<label><input type="radio" name="nr-c6" value="all">BN 和 LN 都一定会变</label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>提示</summary><p>看统计组包含哪些元素：LN（以及 RMSNorm）不读取其他样本，因此改别的行不会影响当前行。</p></details>
+</form>
+
+<form class="choice-exercise quiz" id="nr-q7" data-answer="reject" data-explanation="二维 B = 1 时每通道只有 1 个数，总体公式可算出输出 β，但无偏方差分母 B − 1 = 0 无定义，框架训练模式会报错拒绝。">
+<h3>7 · 二维输入 B = 1 时的 BN 边界</h3>
+<label><input type="radio" name="nr-c7" value="zero">PyTorch 的 BN 训练模式会自动把无偏方差写成 0</label>
+<label><input type="radio" name="nr-c7" value="reject">应区分总体公式输出 β 与训练模式因无偏方差未定义而拒绝提交</label>
+<label><input type="radio" name="nr-c7" value="ln">LN 也必须在 B = 1 时一律报错</label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>提示</summary><p>BN 沿样本轴计算，B = 1 时无偏方差分母为 0；而 LN 沿特征轴计算，B = 1 完全正常。</p></details>
+</form>
+
+<form class="choice-exercise quiz" id="nr-q8" data-answer="project" data-explanation="相加要求两路同维，因此必须使用 3 × 2 投影矩阵 P 把 2 维输入映到 3 维（不再是恒等跳连）。">
+<h3>8 · 2 维输入与 3 维残差分支如何相加？</h3>
+<label><input type="radio" name="nr-c8" value="broadcast">直接隐式广播成恒等路径</label>
+<label><input type="radio" name="nr-c8" value="project">显式构造一个 3 × 2 投影矩阵 P，计算 Px + F(x)</label>
+<label><input type="radio" name="nr-c8" value="sum">把分支的三维输出先求和再加</label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>提示</summary><p>残差相加是逐元素加法，维度不一致时须先用线性投影匹配输出维数。</p></details>
+</form>
+
+<form class="choice-exercise quiz" id="nr-q9" data-answer="cancel" data-explanation="总雅可比为 I + J_F；当 F(x) = −x 时两路正好抵消为 0。">
+<h3>9 · 恒等跳连能保证输入梯度永不为 0 吗？</h3>
+<label><input type="radio" name="nr-c9" value="always">能，因为反向传播里永远加了一个单位阵 I</label>
+<label><input type="radio" name="nr-c9" value="cancel">不能，分支回传的梯度可能与直通路径恰好正负抵消</label>
+<label><input type="radio" name="nr-c9" value="weights">一旦输入梯度为 0，所有参数梯度也必定全为 0</label>
+<button class="btn" type="submit">检查</button>
+<p class="feedback"></p>
+<details><summary>提示</summary><p>可在工作台点“装入非零上游的相消反例”：上游梯度非零、W 梯度非零，但两路输入梯度抵消为 0。</p></details>
+</form>
+
+<div class="quiz" id="nr-open">
+<h3>10 · 开放诊断：只看前向输出和训练损失，为什么可能漏掉 Bug？</h3>
+<label for="nrExplanation">试着在实验一中把 γ 设为 0 再切换 BN / LN，接着在实验二中装入相消反例并注入“漏直接路径梯度”。请写下为什么仅对比输出或损失容易漏诊，以及你会重点检查哪些状态或导数。<textarea id="nrExplanation" rows="5"></textarea></label>
+<details>
+<summary>自检参考要点</summary>
+<p>可核对是否涵盖以下要点：① γ = 0 会把标准化结果全部清零，从而掩盖选错统计轴的问题，应直接核对统计分组、μ / v 以及 BN 缓冲提交次数；② 前向输出正确不代表反向传播正确；③ 残差相消时两路贡献均非零而总和为 0；④ 漏掉输入的直通梯度不会影响本层 W 的单步 SGD 更新，必须用中心差分显式校验 <code>∂L/∂x</code>，并在固定输入、参数、模式与 ε 下核对局部容差。</p>
+</details>
+</div>
+</section>
+
+<section class="article-section" id="review">
+<h2>07 · 带着三个检查点进入下一章</h2>
+<p>如果你正在按语言模型主线学习，现在就可以前往 <a href="transformer-paper.html">D.P1 Transformer 论文精读</a>，亲眼找出每个注意力子层与前馈子层旁边的归一化与残差通路。</p>
+<p>总结本章最实用的三个检查习惯：</p>
+<ol>
+<li>遇到归一化，先写清张量形状、统计汇总轴与可学习参数轴，再分清当前统计、γ / β 与滑动缓冲（并记住现代大模型为何选 RMSNorm）。</li>
+<li>遇到残差，先确认加法两侧维数匹配，再把分支与直通两条反向路径分别算出并相加。</li>
+<li>调试时用具体边界（ε、常量组、B = 1、投影、相消）逐项核对，不让巧合零值掩盖隐患。</li>
+</ol>
+<p>沿着深度学习基础主线，下一章 <a href="deep-generalization.html">B.08 深度网络的泛化</a> 将把视线从“能否稳定训下来”转向“为什么训得好却泛化不好”，系统讲解正则化、Dropout 与泛化诊断。</p>
+
+<h3>参考与延伸阅读</h3>
+<ul class="source-list">
+<li><a href="https://arxiv.org/abs/1502.03167">Ioffe &amp; Szegedy (2015) · Batch Normalization</a>：提出按小批统计归一化与可学习仿射变换。</li>
+<li><a href="https://arxiv.org/abs/1607.06450">Ba, Kiros &amp; Hinton (2016) · Layer Normalization</a>：提出单样本层内归一化，消除对批大小与滑动统计的依赖。</li>
+<li><a href="https://arxiv.org/abs/1910.07467">Zhang &amp; Sennrich (2019) · Root Mean Square Layer Normalization</a>：提出 RMSNorm，分析去中心化后的稳定性与计算效率优势。</li>
+<li><a href="https://arxiv.org/abs/1512.03385">He et al. (2015) · Deep Residual Learning for Image Recognition</a>：提出残差学习框架及恒等 / 投影跳跃连接。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.BatchNorm1d.html">PyTorch 2.14 · BatchNorm1d</a>：训练总体方差、无偏滑动方差与 <code>momentum</code> 权重方向说明。</li>
+<li><a href="https://docs.pytorch.org/docs/main/generated/torch.nn.LayerNorm.html">PyTorch · LayerNorm</a>：对最后若干维做归一化与训练/推理一致性说明。</li>
+<li><a href="https://github.com/pytorch/pytorch/blob/main/torch/nn/functional.py">PyTorch 源码 · functional.batch_norm / _verify_batch_size</a>：训练模式下单样本每通道单元素被拒绝的检查逻辑。</li>
+</ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/normalization-residuals-core.js?v=094bb031dc8a"></script>
+<script src="assets/normalization-residuals.js?v=28890046738b"></script>
+</body>
+</html>

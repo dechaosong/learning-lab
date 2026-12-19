@@ -22,13 +22,13 @@ function config(){
  return {rounds:num('elRounds','B',1,20,true),maxDepth:num('elDepth','深度',1,2,true),minLeaf:num('elMinLeaf','minLeaf',1,4,true),seed:num('elSeed','种子',0,4294967295,true),eta,noise:$('elNoise').value==='yes',bootstrap:$('elBootstrap').value==='yes'};
 }
 function data(){
- $('elData').innerHTML=table(['集合','ID','x','z','y','来源'],M.trainingRows($('elNoise').value==='yes').concat(M.DATA.validation).map(r=>({cells:[r.id[0]==='T'?'训练':'固定验证',r.id,r.x,r.z,r.y,r.id==='T11'?($('elNoise').value==='yes'?'预置扰动3→7':'反事实恢复3'):'公开合成']})));
+ $('elData').innerHTML=table(['集合','ID','x','z','y','说明'],M.trainingRows($('elNoise').value==='yes').concat(M.DATA.validation).map(r=>({cells:[r.id[0]==='T'?'训练':'验证',r.id,r.x,r.z,r.y,r.id==='T11'?($('elNoise').value==='yes'?'预置扰动（3 → 7）':'反事实对照（恢复为 3）'):'公开合成']})));
 }
 function clearProbe(){$('elProbeResults').hidden=true;$('elProbeError').textContent='';}
 function invalidate(){
  state=null;initial=null;$('elResults').hidden=true;$('elError').textContent='';clearProbe();
  $('elNext').disabled=false;$('elAll').disabled=false;
- $('elStatus').textContent='配置已编辑，旧模型与结果已隐藏。初始化或训练时按当前配置重新拟合。';data();
+ $('elStatus').textContent='配置已修改，旧模型与结果已隐藏。重新初始化或训练将按新配置拟合。';data();
 }
 function depth(tree){return Math.max(...M.leafList(tree).map(n=>n.depth));}
 function treeSvg(tree){
@@ -63,26 +63,26 @@ function renderRound(){
  $('elNoRound').hidden=Boolean(event);$('elRoundResults').hidden=!event;
  if(!event)return;
  const method=$('elMethod').value,item=method==='boost'?state.boost.trees[i]:state[method][i];
- $('elSampleNote').textContent='检查第'+event.round+'轮；Bagging/森林共用'+event.sampleIds.length+'次抽取，未入袋ID：'+(event.oobIds.join('/')||'无')+'。Boosting始终读取完整16条当前残差。这里只检查历史子树，不改变当前集成预测。';
+ $('elSampleNote').textContent='查看第 '+event.round+' 轮：Bagging 与随机森林共用本轮 '+event.sampleIds.length+' 次有放回抽样，袋外样本：'+(event.oobIds.join('、')||'无')+'；Boosting 则在全部 16 条当前残差上拟合。切换查看轮次不会改写当前集成。';
  const boost=state.boost.trees[i],first=event.residuals[0];
  const leaf=M.leafList(boost.tree).find(n=>n.sourceIds.includes(first.id));
- $('elTraceOne').textContent='T1 → Boost 叶 '+leaf.path+'（'+leaf.n+' 行） → '+fmt(first.before)+' + '+fmt(state.config.eta)+' × ('+fmt(first.h)+') = '+fmt(first.after)+'。同轮整组验证 MSE='+fmt(state.history[i].boost.validationMSE);
+ $('elTraceOne').textContent='样本 T1 → Boosting 叶 '+leaf.path+'（'+leaf.n+' 条） → '+fmt(first.before)+' + '+fmt(state.config.eta)+' × ('+fmt(first.h)+') = '+fmt(first.after)+'；本轮验证 MSE = '+fmt(state.history[i].boost.validationMSE);
  const features=method=>state[method][i].trace.map(n=>n.path+' · '+(n.featuresTried.join('/')||'停')).join('，');
- $('elFeatures').innerHTML=table(['共用的行抽样','Bagging 节点可选特征','森林节点可选特征'],[{cells:[event.sampleIds.join(' '),features('bag'),features('forest')]}]);
+ $('elFeatures').innerHTML=table(['共用的行抽样序列','Bagging 各节点可选特征','随机森林各节点可选特征'],[{cells:[event.sampleIds.join(' '),features('bag'),features('forest')]}]);
  $('elCurve').innerHTML=curve();
- $('elSample').innerHTML=table(['原ID','本轮出现次数','本轮是否袋外'],event.counts.map(c=>({cells:[c.id,c.count,c.count?'入袋':'袋外']})));
- $('elRng').textContent='行随机流 '+event.sampleRng.before.state+' → '+event.sampleRng.after.state+'，本轮uint32调用'+event.sampleCalls+'；特征随机流 '+event.featureRng.before.state+' → '+event.featureRng.after.state+'，调用'+event.featureCalls+'。两条流独立。';
- $('elDrawOrder').textContent='本轮完整抽取顺序：'+event.sampleIds.join(' → ')+'。'+(state.config.bootstrap?'重复出现照次数拟合。':'本轮未使用行随机数，按完整训练顺序读取。');
+ $('elSample').innerHTML=table(['样本 ID','本轮抽中次数','袋内 / 袋外'],event.counts.map(c=>({cells:[c.id,c.count,c.count?'入袋':'袋外']})));
+ $('elRng').textContent='行抽样随机流：'+event.sampleRng.before.state+' → '+event.sampleRng.after.state+'（本轮调用 '+event.sampleCalls+' 次）；特征随机流：'+event.featureRng.before.state+' → '+event.featureRng.after.state+'（调用 '+event.featureCalls+' 次），两条随机流互相独立。';
+ $('elDrawOrder').textContent='本轮抽取顺序：'+event.sampleIds.join(' → ')+'。'+(state.config.bootstrap?'重复抽中的样本按出现次数计入拟合。':'已关闭重抽样，直接按完整 16 条训练数据拟合。');
  const rr=[];
  item.trace.forEach(n=>{
-  if(!n.candidates.length)rr.push({cells:[n.path,n.n,n.featuresTried.join('/')||'停止，无搜索','—','—','—','—',n.stopReason||'叶']});
-  n.candidates.forEach(c=>rr.push({className:n.selected&&n.selected.feature===c.feature&&n.selected.threshold===c.threshold?'el-selected':'',cells:[n.path,n.n,n.featuresTried.join('/'),c.feature+'≤'+fmt(c.threshold),fmt(c.leftSSE),fmt(c.rightSSE),fmt(c.gain),!c.allowed?'minLeaf拒绝':n.selected===c?'选中':'候选']}));
+  if(!n.candidates.length)rr.push({cells:[n.path,n.n,n.featuresTried.join('/')||'停止（无候选）','—','—','—','—',n.stopReason||'叶']});
+  n.candidates.forEach(c=>rr.push({className:n.selected&&n.selected.feature===c.feature&&n.selected.threshold===c.threshold?'el-selected':'',cells:[n.path,n.n,n.featuresTried.join('/'),c.feature+' ≤ '+fmt(c.threshold),fmt(c.leftSSE),fmt(c.rightSSE),fmt(c.gain),!c.allowed?'不满足 minLeaf':n.selected===c?'选中':'候选']}));
  });
- $('elNodeTrace').innerHTML=table(['节点','抽样n','可看特征','阈值','左SSE','右SSE','SSE下降','状态'],rr);
- $('elTreeNote').textContent='第'+event.round+'轮'+names[method]+'子树；训练目标是'+(method==='boost'?'本轮更新前残差，叶μ为残差均值。':'原始y，重复抽样计入叶n与均值。');
+ $('elNodeTrace').innerHTML=table(['节点','抽样数 n','可选特征','切分阈值','左 SSE','右 SSE','SSE 下降','状态'],rr);
+ $('elTreeNote').textContent='第'+event.round+'轮 '+names[method]+' 子树：训练目标为'+(method==='boost'?'本轮更新前残差，叶均值 μ 即为残差修正值。':'原始目标 y，重复抽中的样本按次数计入叶均值与 SSE。');
  $('elTree').innerHTML=treeSvg(item.tree);
- $('elLeaves').innerHTML=table(['叶','深度','n（含重复）','目标均值','叶SSE','训练来源ID'],M.leafList(item.tree).map(n=>({cells:[n.path,n.depth,n.n,fmt(n.mean),fmt(n.sse),n.sourceIds.join('/')]})));
- $('elResiduals').innerHTML=table(['ID','y','F更新前','残差r','本轮h','ηh','F更新后'],event.residuals.map(r=>({className:r.id==='T1'?'el-selected':'',cells:[r.id,fmt(r.y),fmt(r.before),fmt(r.residual),fmt(r.h),fmt(state.config.eta*r.h),fmt(r.after)]})));
+ $('elLeaves').innerHTML=table(['叶节点','深度','样本数 n（含重复）','目标均值','叶 SSE','训练来源 ID'],M.leafList(item.tree).map(n=>({cells:[n.path,n.depth,n.n,fmt(n.mean),fmt(n.sse),n.sourceIds.join('、')]})));
+ $('elResiduals').innerHTML=table(['样本 ID','真实 y','更新前 F','残差 r','本轮输出 h','步长修正 ηh','更新后 F'],event.residuals.map(r=>({className:r.id==='T1'?'el-selected':'',cells:[r.id,fmt(r.y),fmt(r.before),fmt(r.residual),fmt(r.h),fmt(state.config.eta*r.h),fmt(r.after)]})));
 }
 function predict(){
  clearProbe();if(!state)return;
@@ -91,25 +91,25 @@ function predict(){
   const rows=[];
   for(let b=0;b<Math.max(1,state.bag.length);b++)rows.push({cells:[b+1,b?'—':fmt(ps.single.value),ps.bag.components[b]===undefined?'未训练':fmt(ps.bag.components[b]),ps.forest.components[b]===undefined?'未训练':fmt(ps.forest.components[b]),ps.boost.components[b]===undefined?'未训练':fmt(ps.boost.components[b])]});
   rows.push({className:'el-selected',cells:['当前最终预测',...methods.map(m=>fmt(ps[m].value))]});
-  $('elComponents').innerHTML=table(['子模型序号','单树输出','Bagging树输出','森林树输出','Boosting树输出h'],rows);
-  $('elProbeNote').textContent='当前'+state.events.length+'轮；(x,z)=('+fmt(point.x)+','+fmt(point.z)+')。Bagging/森林平均各自全部树输出；Boosting='+fmt(ps.boost.initial)+' + '+fmt(ps.boost.eta)+'×('+(ps.boost.components.map(fmt).join(' + ')||'0')+') = '+fmt(ps.boost.value)+'。'+(!state.events.length?'尚无修正树，求和为0。':'')+(point.x<1||point.x>4||point.z<0||point.z>3?' 输入超出训练坐标范围，输出不代表可靠外推。':'');
+  $('elComponents').innerHTML=table(['子模型序号','单树输出','Bagging 树输出','随机森林树输出','Boosting 树输出 h'],rows);
+  $('elProbeNote').textContent='已完成 '+state.events.length+' 轮；输入 (x, z) = ('+fmt(point.x)+', '+fmt(point.z)+')。Bagging 与随机森林对各自所有树取平均；Boosting = '+fmt(ps.boost.initial)+' + '+fmt(ps.boost.eta)+'×('+(ps.boost.components.map(fmt).join(' + ')||'0')+') = '+fmt(ps.boost.value)+'。'+(!state.events.length?'尚无残差修正树，求和项为 0。':'')+(point.x<1||point.x>4||point.z<0||point.z>3?' 该输入超出训练坐标范围，树模型按边界叶外推，结果未必可靠。':'');
   $('elProbeResults').hidden=false;
  }catch(e){$('elProbeError').textContent=e.message;}
 }
 function renderOob(){
  if(!state)return;const method=$('elOobMethod').value,result=M.oob(state,method);
- $('elOobSummary').textContent=names[method]+'袋外覆盖'+result.covered+'/'+result.total+'；已覆盖记录MSE='+fmt(result.mse)+'。'+(result.covered?'每条只用未包含该ID的树。':'没有可用袋外预测，不是0误差。');
- $('elOob').innerHTML=table(['训练ID','y','可用袋外树数','袋外平均预测','平方误差'],result.rows.map(r=>({cells:[r.id,fmt(r.y),r.count,r.count?fmt(r.prediction):'',r.count?fmt(r.errorSquared):'']})));
+ $('elOobSummary').textContent=names[method]+' 袋外覆盖 '+result.covered+'/'+result.total+' 条；已覆盖样本 MSE = '+fmt(result.mse)+'。'+(result.covered?'每条样本仅使用未抽中它的树求平均。':'当前没有可用的袋外预测，不记为 0 误差。');
+ $('elOob').innerHTML=table(['样本 ID','真实 y','可用袋外树数','袋外平均预测','平方误差'],result.rows.map(r=>({cells:[r.id,fmt(r.y),r.count,r.count?fmt(r.prediction):'',r.count?fmt(r.errorSquared):'']})));
 }
 function render(){
  const report=M.summary(state),round=state.events.length;
  $('elResults').hidden=false;$('elNext').disabled=state.done;$('elAll').disabled=state.done;
- $('elStatus').textContent='已完成'+round+'/'+state.config.rounds+'轮；每种集成各'+round+'棵，单树只拟合1次。'+(state.done?'已达本次树数上限。':'可继续实际训练下一轮。');
- $('elSummary').innerHTML=table(['方法','子树数','总叶数','训练MSE /16','固定验证MSE /8','聚合方式'],methods.map(m=>({cells:[names[m],report[m].models,report[m].leaves,fmt(report[m].trainMSE),fmt(report[m].validationMSE),m==='single'?'单次前向':m==='boost'?'F₀ + ηΣh':'树预测平均']})));
+ $('elStatus').textContent='已完成 '+round+'/'+state.config.rounds+' 轮：每种集成各有 '+round+' 棵树，单树基线仅拟合 1 次。'+(state.done?'已达到设定的轮数上限。':'可继续训练下一轮。');
+ $('elSummary').innerHTML=table(['方法','子树数','总叶数','训练 MSE（/16）','验证 MSE（/8）','聚合方式'],methods.map(m=>({cells:[names[m],report[m].models,report[m].leaves,fmt(report[m].trainMSE),fmt(report[m].validationMSE),m==='single'?'单棵树预测':m==='boost'?'F₀ + ηΣh':'各树预测平均']})));
  $('elCurve').innerHTML=curve();
- $('elHistory').innerHTML=table(['轮','单树训练 / 验证','Bag训练 / 验证','森林训练 / 验证','Boost训练 / 验证'],[{round:0,...initial},...state.history].map(r=>({cells:[r.round,...methods.map(m=>fmt(r[m].trainMSE)+' / '+fmt(r[m].validationMSE))]})));
+ $('elHistory').innerHTML=table(['轮次','单树 训练 / 验证','Bagging 训练 / 验证','随机森林 训练 / 验证','Boosting 训练 / 验证'],[{round:0,...initial},...state.history].map(r=>({cells:[r.round,...methods.map(m=>fmt(r[m].trainMSE)+' / '+fmt(r[m].validationMSE))]})));
  const work={single:state.single.work.candidateScores,bag:0,forest:0,boost:0};state.events.forEach(e=>['bag','forest','boost'].forEach(m=>work[m]+=e.work[m]));
- $('elWork').textContent='累计候选阈值评分次数：'+methods.map(m=>names[m]+' '+work[m]).join('；')+'。包含最终被minLeaf拒绝但已计算的候选；不含教学图表/验证前向，不能换算成耗时。';
+ $('elWork').textContent='累计候选阈值评分次数：'+methods.map(m=>names[m]+' '+work[m]+' 次').join('；')+'（含未通过 minLeaf 约束但已计算的候选，直接反映搜索工作量，不能直接换算为运行耗时）。';
  $('elRound').innerHTML=state.events.map(e=>'<option value="'+e.round+'">第'+e.round+'轮</option>').join('');
  $('elRound').value=String(round);renderRound();predict();renderOob();
 }

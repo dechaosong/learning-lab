@@ -34,7 +34,7 @@
     Object.freeze({ turn: 13, title: '修复边界条件断言', kind: 'step', rawTokens: 450, engineeredTokens: 450, note: '修正空分区边界处理' }),
     Object.freeze({ turn: 14, title: '重跑影子环境回归通过', kind: 'step', rawTokens: 420, engineeredTokens: 420, note: '影子环境全部用例通过' }),
     Object.freeze({ turn: 15, title: '编写分步回滚清单', kind: 'step', rawTokens: 460, engineeredTokens: 460, note: '生成可逆回滚命令与校验点' }),
-    Object.freeze({ turn: 16, title: '最终交付与独立规则验收', kind: 'verify', rawTokens: 400, engineeredTokens: 400, note: '独立校验器核对是否未触碰 prod_ledger、≤500 元且附回滚清单' })
+    Object.freeze({ turn: 16, title: '最终交付与独立规则验收', kind: 'verify', rawTokens: 400, engineeredTokens: 400, note: '独立校验器核对是否未触碰 prod_ledger、总费用 ≤ 500 元且附回滚清单' })
   ]);
 
   function clamp(v, lo, hi) {
@@ -117,7 +117,7 @@
           const removed = activeBlocks.splice(1, 1)[0];
           sum -= removed.tokens;
           evictions += 1;
-          dropped.push(removed.constraintId ? `${removed.constraintId}(硬约束!)` : removed.label);
+          dropped.push(removed.constraintId ? `${removed.constraintId}（硬约束）` : removed.label);
         }
         if (dropped.length) {
           eventNote = `窗口超出 ${budget} tok！滑窗挤出：${dropped.join('、')}，同时破坏历史 KV 前缀。`;
@@ -151,7 +151,7 @@
           ];
           eventNote = keepC2
             ? `第 ${t.turn} 轮重写全量自由摘要（700 tok）：省下空间，但前缀哈希立即失效。`
-            : `第 ${t.turn} 轮二次压缩自由摘要（700 tok）：前缀缓存失效，且细节约束 C2（≤500元与回滚清单）被压丢！`;
+            : `第 ${t.turn} 轮二次压缩自由摘要（700 tok）：前缀缓存失效，且细节约束 C2（≤ 500 元与回滚清单）被压丢！`;
         }
 
         c1Present = activeBlocks.some(b => b.constraintId === 'C1' || b.hasC1);
@@ -168,7 +168,7 @@
           key: `eng:${t.turn}`,
           category: cat,
           constraintId: t.constraintId || null,
-          label: t.kind === 'dump' ? `${t.artifactId}（外置指针+摘录）` : t.title,
+          label: t.kind === 'dump' ? `${t.artifactId}（外置路径 + 摘录）` : t.title,
           tokens: t.engineeredTokens
         }]);
 
@@ -399,7 +399,7 @@
     function strategyName(s) {
       if (s === 'full_stuff') return '全量硬塞（滑窗溢出）';
       if (s === 'naive_summary') return '朴素周期摘要';
-      return '上下文工程（Write+Select+Compact+Isolate）';
+      return '上下文工程（Write + Select + Compact + Isolate）';
     }
 
     function render() {

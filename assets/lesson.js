@@ -320,7 +320,7 @@
       for (const rawItem of current.prerequisites) {
         const item = String(rawItem).trim();
         if (!item) continue;
-        const isOptional = /选修|回补|深入|扩展|后续|仅|可先/.test(item);
+        const isOptional = /选修|回补|查阅|基础概念|深入|扩展|后续|仅|可先/.test(item);
         const matches = [...item.matchAll(/(?<![A-Za-z0-9])((?:0|M|[A-I]|P)\.(?:\d{2}|P\d))(?![A-Za-z0-9])/g)];
         if (matches.length === 1 && matches[0].index === 0) {
           const code = matches[0][1];
@@ -377,7 +377,7 @@
       details.dataset.appendixFor = id;
       const summary = document.createElement('summary');
       const titleText = sectionTitle(sec).replace(/^真实评测桥接\s*·\s*/, '');
-      summary.innerHTML = `<span class="appendix-badge">进阶实操与复现证据 · 选读</span><span class="appendix-title">${escape(titleText)}</span>${shortSnippet ? `<span class="appendix-preview">${escape(shortSnippet)}</span>` : ''}`;
+      summary.innerHTML = `<span class="appendix-badge">延伸实践 · 选读</span><span class="appendix-title">${escape(titleText)}</span>${shortSnippet ? `<span class="appendix-preview">${escape(shortSnippet)}</span>` : ''}`;
       const body = document.createElement('div');
       body.className = 'appendix-drawer-body';
       for (const node of nodesToMove) body.appendChild(node);

@@ -1,14 +1,256 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="从顺序问题、绝对位置到二维旋转，手算并交互验证 RoPE 的范数与相对位置性质。"><title>D.08 位置编码与 RoPE · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/positional-encoding.css"></head><body data-chapter="D.08"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>D · 语言模型与 Transformer</span></div><header class="lesson-hero"><p class="eyebrow">D.08 · 核心 · 约 35 分钟</p><h1>位置编码：<br>让内容带上顺序。</h1><p class="lede">“猫追狗”和“狗追猫”包含相同的词，却表达不同的关系。模型需要知道谁在前、谁在后。我们先给位置一个向量，再亲手把 Q 和 K 转一个角度。</p><ul class="objectives"><li>区分输入端加位置向量与注意力中旋转 Q/K。</li><li>手算 90° 旋转，验证旋转前后向量长度不变。</li><li>用共同平移实验解释相对位移，并说清长上下文的边界。</li></ul><p class="small">需要的三件小知识：向量逐坐标相加、点积、因果 Mask。三角函数在本页补。最低学习深度：读完前四节，完成两道题；多频率推导可以选读。</p><details><summary>30 秒自测：把 [1,0] 与 [0,1] 相加、点乘，分别得到什么？</summary><p>相加得到 [1,1]；点乘得到 0。加法输出向量，点积输出一个数。位置向量的相加与旋转后 Q/K 的点积，是两个不同步骤。</p></details></header>
-<section class="article-section" id="order"><h2>01 · 只有内容，不能充分表达顺序</h2><div class="prose"><p>先想一个没有位置编码、所有位置都可见的自注意力层。交换输入的两行，Q、K、V 的对应行会一起交换，注意力输出也只是相应交换。它没有一个独立的“这是第 2 个词”的标记。这种性质叫<strong>排列等变</strong>：重排输入会按同样方式重排输出，不是说所有输出数值都一样。</p><p>用“猫 / 追 / 狗”做例子。如果我们把最后的三个输出平均，先交换“猫”和“狗”再平均，结果仍相同。这会丢失“谁追谁”的顺序区别。Token 自身的向量说明它是什么；位置机制还要说明它在哪里，以及与别人相隔多远。</p><p>因果 Mask 会让不同位置看到不同前缀，因此它本身已经引入方向性。不能把“无位置编码完全没有任何顺序线索”的结论直接套到所有因果网络。这里要解决的是：提供清晰、可用的位置和距离信号，而不只依赖可见范围的差异。</p></div><div class="cards"><div class="card"><h3>绝对位置</h3><p>我在第 m 个位置。本文从 0 编号：“我 / 喜欢 / 猫”对应 0、1、2。</p></div><div class="card"><h3>相对位移</h3><p>Key 在 Query 后面 n−m 个位置。m=2、n=5 的差是 3；m=7、n=10 的差也为 3。</p></div><div class="card"><h3>可见性</h3><p>这个位置能不能读取那个位置。由 Mask 限定；距离编码不能替代因果约束。</p></div></div></section>
-<section class="article-section" id="absolute"><h2>02 · 第一种办法：在输入上加一个位置向量</h2><div class="prose"><p>Embedding 查表把 Token ID 变成内容向量 e。再为位置 m 取一个同样长度的向量 pₘ，输入 Xₘ=e+pₘ。两者在对应坐标相加，不增加维度。例如 e=[1,0]，pₘ=[0.2,0.5]，Xₘ=[1.2,0.5]。随后 Q=XW<sub>Q</sub>、K=XW<sub>K</sub>、V=XW<sub>V</sub> 都可以受位置影响。</p><p><strong>学习式绝对位置</strong>就是另一张可训练表：第 0 行学位置 0，第 1 行学位置 1。若预留 L 个位置、每行 d 个数，就新增 Ld 个参数。长度超过表的范围时，要明确扩展策略；不能把没有的行直接读出来。</p><p><strong>正弦位置编码</strong>用固定函数生成这张表。d 为偶数，每两个坐标是一组；组编号 i 从 0 开始。不同组的角度增长速度不同。它没有需要训练的位置参数，但模型仍需学习如何使用这些数值。</p></div><div class="formula">pₘ[2i] = sin(m / 10000<sup>2i/d</sup>)<br>pₘ[2i+1] = cos(m / 10000<sup>2i/d</sup>)<small>m 是 Token 位置，无量纲；函数输入按弧度解释。d=4 时，两组角度分别为 m 与 m/100。</small></div><div class="prose"><p>取 d=4：位置 0 的向量是 [0,1,0,1]；位置 1 约为 [0.84147,0.54030,0.01000,0.99995]。一个坐标可能重复，整组不同频率共同提供位置信号。固定公式可以在较大的 m 上求值，这还没有证明模型见过或能处理那个长度。</p><p><a href="transformer-decoder.html">D.09 的简化 Decoder</a> 使用这一种加法位置编码，便于逐层追踪。下面的 RoPE 则展示另一种设计；它们不是要在每个模型里强制叠加的两道工序。</p></div></section>
-<section class="article-section" id="rotation"><h2>03 · 两维回补：旋转改变方向，不改变长度</h2><div class="prose"><p>在平面上画一个向量 [x,y]，从原点指向点 (x,y)。逆时针转 α 后，新的横纵坐标分别是 x cosα−y sinα 与 x sinα+y cosα。<strong>sin、cos</strong>可以从单位圆理解：从正 x 轴走过角度 α，圆上点的坐标是 (cosα,sinα)。</p><p>一整圈是 360°，也就是 2π 弧度；90°=π/2 弧度。因为 cos(π/2)=0，sin(π/2)=1，向量 [x,y] 逆时针转 90° 变成 [−y,x]。例如 [1,2] 变成 [−2,1]，两者长度都是 √5。位置增长对应角度增长；向量并没有被拉长。</p></div><div class="formula">R(α) = [[cosα, −sinα], [sinα, cosα]]<br>R(α)[x,y]ᵀ = [x cosα−y sinα, x sinα+y cosα]ᵀ<small>这里用列向量展示旋转；实验中的数组显示相同的两个坐标。ᵀ 表示转置，不是额外训练参数。</small></div><details><summary>为什么长度不变？展开一次就够了</summary><p>(x cosα−y sinα)²+(x sinα+y cosα)²。两个交叉项相消，剩下 x²(cos²α+sin²α)+y²(cos²α+sin²α)=x²+y²。平方长度不变，所以长度也不变。一般旋转不是“每一个坐标不变”。</p></details><form class="quiz numeric-exercise" id="rotation-exercise" data-answer="-2" data-tolerance="0.0001"><h3>手算 · 旋转后的横坐标</h3><label for="rotation-answer">[1,2] 逆时针旋转 90°，新的第一个坐标是多少？</label><input id="rotation-answer" type="text" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>展开提示</summary><p>使用 [x,y] → [−y,x]，所以完整结果是 [−2,1]。</p></details></form></section>
-<section class="article-section" id="rope"><h2>04 · RoPE：按各自位置旋转 Q 和 K</h2><div class="prose"><p>先由内容表示投影得到 q、k，再按各自位置旋转：Qₘ=R(mω)q，Kₙ=R(nω)k。ω 是固定的角频率，含义是“位置每加 1，转多少弧度”。随后仍然用 Qₘ·Kₙ 算匹配分数。本实验只算一对向量的未缩放点积；完整 Attention 还要缩放、Mask、Softmax 和汇总 Value。</p><p>以 q=[1,0]、k=[1,1] 为例，取 ω=π/2，m=0、n=1。Q=[1,0]，K=[−1,1]，点积为 −1。两边一起加一个位置后，Q=[0,1]，K=[−1,−1]，点积仍为 −1。两个向量一起转同一个角度，彼此的夹角没有改变。</p></div><div class="lab" id="ropeLab"><div class="lab-head"><div><h3>位置旋转台</h3><p>真实数值计算 · 固定 q=[1,0]、k=[1,1]。拖动位置后，图与表同步。默认 π/2 是便于手算的教学频率。</p></div><span class="badge">二维单频率</span></div><div class="lab-grid"><div class="controls"><label for="ropeM">Query 位置 m = <span class="rope-position" id="ropeMValue">0</span><input id="ropeM" type="range" min="0" max="20" step="1" value="0"></label><label for="ropeN">Key 位置 n = <span class="rope-position" id="ropeNValue">1</span><input id="ropeN" type="range" min="0" max="20" step="1" value="1"></label><label for="ropeFrequency">每个位置的旋转角度 ω<select id="ropeFrequency"><option value="1.5707963267948966">π/2 rad（90°，教学频率）</option><option value="1">1 rad（标准 RoPE 第 1 对）</option><option value="0.01">0.01 rad（d=4 的第 2 对）</option></select></label><div class="toolbar"><button class="btn primary" id="ropeNext" type="button">下一步</button><button class="btn" id="ropeAll" type="button">全部展开</button><button class="btn" id="ropeShift" type="button">m、n 同时 +1</button><button class="btn" id="ropeReset" type="button">重置</button></div><output id="ropeStepLabel" aria-live="polite"></output></div><div><div class="rope-plane"><svg id="ropePlot" viewBox="0 0 300 300" role="img" aria-label="Q 和 K 的二维旋转图"></svg><div class="table-scroll"><table class="matrix-table"><thead><tr><th>向量</th><th>当前坐标</th><th>范数</th><th>已旋转 / rad</th></tr></thead><tbody id="ropeVectors"></tbody></table></div></div><div id="ropeResult" hidden><div class="readout"><span>Q·K = <strong id="ropeScore"></strong></span><span>相对旋转公式 = <strong id="ropeRelative"></strong></span><span>m、n 同时 +3：<strong id="ropeShiftScore"></strong></span><span>两次点积误差：<strong id="ropeDelta"></strong></span></div><p class="small" id="ropeAngles"></p><p class="small">误差约 10⁻¹⁵ 来自浮点舍入，不是理论性质失效。范数应始终为 1 与 √2。</p></div></div></div><p class="note small" id="positionCompare"></p></div><ol class="step-list"><li>先不动控件，按三次“下一步”，对照上面的 −1 算例。</li><li>点击“m、n 同时 +1”，观察图中方向改变，但点积保持不变。</li><li>重置，固定 m=0，记录 n=0、1、2、3 的点积，依次为 1、−1、−1、1。不同相对位移也可能同分。切换到 ω=1，再做共同平移。按钮加 1，结果栏独立比较加 3。虚线为 K 在 Q 方向的投影辅助线，空心圆为上次 K 端点。对照后文缓存反例，只重置新块会改变相对位置。</li></ol><div class="warning">成立条件：旋转前的 q、k 固定，两端使用同一组固定频率。完整模型换了一段上下文后，q、k 自身可能改变；本实验不能证明任意长文本平移后所有输出都不变。</div></section>
-<section class="article-section" id="relative"><h2>05 · 选读：相对位移从哪里出现？</h2><div class="prose"><p>旋转矩阵的转置等于反向旋转：R(α)ᵀ=R(−α)。先转 −mω，再转 nω，等价于转 (n−m)ω。把这两个事实放入点积，就得到一个只含位置差的式子。</p></div><div class="formula">QₘᵀKₙ = (R(mω)q)ᵀ(R(nω)k)<br>= qᵀR(mω)ᵀR(nω)k<br>= qᵀR((n−m)ω)k<small>这仍同时依赖内容 q、k；“只含相对位置”是说位置项只通过 n−m 出现，而不是说分数只取决于距离。</small></div><div class="prose"><p>如果你愿意展开坐标，令 Δ=(n−m)ω，就得到 (qₓkₓ+qᵧkᵧ)cosΔ+(qᵧkₓ−qₓkᵧ)sinΔ。上面的 q=[1,0]、k=[1,1] 给出 cosΔ−sinΔ；Δ=π/2 时就是 −1。</p><p>真实 RoPE 通常把一个偶数维的头划分成多个二维坐标对，各对用自己的频率 ωᵢ=10000<sup>−2i/d</sup>。d=4 时，前两个坐标每步转 1 rad，后两个每步转 0.01 rad。各对的点积相加得到总分。它们共享“相对位移”的结构，却有不同变化速度。工程实现也可能按前后半维配对；只要投影权重和配对约定一致，不能仅凭数组相邻与否判断错误。</p><p>RoPE 通常施加到 Q/K，而不是把 p 直接加在 Embedding 上；本章也没有旋转 V。不同变体的具体约定需要看配置和实现，不能把一个模型的参数表套到另一个模型上。</p></div><div class="warning"><strong>失败例：远处不一定分数更小。</strong>单频率时，Δ 转满 2π，点积又会回来。多频率结构有更复杂的距离行为，但不是“每对向量距离越远，点积必然单调下降”的定理。能够计算位置 100000，也不等于模型能可靠读取 100000 个 Token；训练长度、频率调整、注意力资源与检索表现都需另行验证。</div></section>
-<section class="article-section" id="af-framework"><h2>代码桥接 · 四维配对与缓存不能各自重编号</h2>
-<p>从二维扩成四维，相邻配对(0,1)/(2,3)，基数10000、频率1与.01。取q=[1,2,3,4]、k=[−1,.5,2,−3]，位置5与2，旋转点积−6.1544236858，等于qᵀR(−3)k。两位置同时加11保持点积，q范数仍√30；本机CPU float64按10⁻¹²容差核对，不把数值接近说成无限精度。</p>
-<p>half-split按(0,2)/(1,3)配对。先把相邻坐标按[0,2,1,3]重排，用half-split旋转，再还原，结果逐项相同；只换函数而不改坐标，当前点积变成−15.4793768156。真实模型换约定还需匹配投影权重布局，不能因为两段代码都“像RoPE”就互换checkpoint。</p>
-<figure style="max-width:100%;overflow-x:auto" tabindex="0"><svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="RoPE缓存位置必须延续前缀"><text x="15" y="35" font-size="17" fill="#244264">前缀缓存：K₀=R(0)k₀，K₁=R(1)k₁，K₂=R(2)k₂</text><text x="15" y="77" font-size="17" fill="#244264">正确追加：Q₃/K₃使用3；Q₄/K₄使用4</text><text x="15" y="119" font-size="17" fill="#244264">只把新块重置0/1 → 它与旧缓存的相对位移改变</text></svg><figcaption>共同平移须两侧使用一致坐标；只重置新块并非对整个序列共同平移。</figcaption></figure>
-<p>真实5位置完整因果前向，与“缓存前3个、追加后2个”输出差1.11×10⁻¹⁶。保持正确绝对位置mask，只将新块Q/K位置重置0/1，输出差.254526。这样把位置错误与mask错误分开；只测单块、自身位置或范数可能漏掉此故障。</p>
-<p>先完成<a href="environment-setup.html">0.03</a>，运行<code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code>，按<a href="labs/attention_foundations/README.md">D.08指南</a>核对<a href="labs/attention_foundations/evidence/report.json">完整数值</a>。迁移：改变前缀长度但保持Q/K/V，逐块列绝对位置并核对完整/缓存输出，再注入配对错位。</p>
-<p><a href="https://arxiv.org/abs/2104.09864v5" target="_blank" rel="noopener noreferrer">RoFormer v5</a>提供旋转位置机制。坐标可继续计算、缓存实现一致、模型长上下文质量可靠是三个结论；最后一项仍需<a href="long-context.html">H.05</a>的独立任务评价，不能从当前恒等式推出。</p></section>
-<section class="article-section" id="review"><h2>练习与回顾 · 分清在哪一步加入位置</h2><form class="quiz choice-exercise" id="position-placement" data-answer="b" data-explanation="加法位置编码作用于输入表示；标准 RoPE 在 Q/K 投影后旋转，随后再算注意力分数。"><h3>概念题 · 哪个流程符合本章？</h3><label><input type="radio" name="position-placement" value="a">RoPE 先对 Softmax 权重做二维旋转。</label><label><input type="radio" name="position-placement" value="b">先算 Q/K，再按各自位置旋转，最后算点积。</label><label><input type="radio" name="position-placement" value="c">RoPE 的作用是让未来位置可以通过 Mask。</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><form class="quiz numeric-exercise" id="relative-displacement" data-answer="3"><h3>迁移题 · 一起平移</h3><label for="relative-answer">m=2、n=5，两者同时加 7 后，n−m 是多少？</label><input id="relative-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>提示与边界</summary><p>(5+7)−(2+7)=3。固定 q、k 与固定频率时，RoPE 点积不变；若同时换了内容，这个结论没有替你控制内容变量。</p></details></form><div class="prose"><p>现在应能说明三件事：位置向量可以在输入端相加；RoPE 可以在 Q/K 上旋转；固定内容下共同平移保留相对角度。先在 <a href="normalization-residuals.html">B.07 残差与归一化</a> 对齐两条支路的形状，再读 <a href="transformer-paper.html">D.P1 Transformer 论文精读</a>，看看它们与注意力怎样组合。随后在 <a href="transformer-decoder.html">D.09</a> 把位置、Attention、残差和 FFN 连到输出概率，逐步计算一次简化 Decoder 前向。</p></div><ul class="source-list"><li><a href="https://arxiv.org/html/1706.03762v7#S3.SS5">Vaswani 等，Attention Is All You Need，§3.5</a>：固定正弦编码与学习式位置表示。</li><li><a href="https://arxiv.org/html/2104.09864v5#S3.SS2">Su 等，RoFormer，§3.2–3.4</a>：二维旋转、多维推广与相对位移推导。本页图示、例子和文字为独立教学实现。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · D.08 · 所有实验在本地运行，数字不是训练效果报告。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/positional-encoding.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从词序问题、绝对位置向量到二维旋转，手算并交互验证 RoPE 的范数不变性与相对位移性质。">
+  <title>D.08 位置编码与 RoPE · Learning Lab</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/positional-encoding.css">
+</head>
+<body data-chapter="D.08">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">Learning Lab</a>
+      <span>D · 语言模型与 Transformer</span>
+    </div>
+    <header class="lesson-hero">
+      <p class="eyebrow">D.08 · 核心 · 约 35 分钟</p>
+      <h1>位置编码：<br>让内容带上顺序。</h1>
+      <p class="lede">“猫追狗”和“狗追猫”由完全相同的三个词组成，表达的意思却截然相反。自注意力本身像一个无序集合上的加权平均，模型必须额外获得“谁在前、谁在后、相隔多远”的信息。这一章我们先看在输入端叠加位置向量的做法，再亲手把 Q 和 K 旋转一个角度，理解现代大语言模型广泛采用的旋转位置编码（RoPE，Rotary Position Embedding）。</p>
+      <ul class="objectives">
+        <li>分清“在输入端加位置向量”与“在注意力计算前旋转 Q / K”这两种思路。</li>
+        <li>手算二维向量的 90° 旋转，并验证旋转前后向量长度（范数）保持不变。</li>
+        <li>通过共同平移实验理解相对位移性质，同时看清长上下文外推的边界。</li>
+      </ul>
+      <p class="small">前置知识：向量逐坐标相加、向量点积与因果 Mask；所需的三角函数会在第三节随文回顾。阅读建议：先掌握前四节并完成两道练习，第五节的代数推导和本地代码验证可按需深入。</p>
+      <details>
+        <summary>30 秒自测：把 [1, 0] 与 [0, 1] 分别相加和做点积，结果是什么？</summary>
+        <p>逐坐标相加得到向量 [1, 1]；做点积得到标量 0。加法输出一个同维向量，点积输出一个实数。本章中，绝对位置编码用的是向量加法，而 RoPE 最终体现在旋转后 Q 与 K 的点积里，二者发生在计算图的不同位置。</p>
+      </details>
+    </header>
+
+    <section class="article-section" id="order">
+      <h2>01 · 只有词内容，不足以表达词序</h2>
+      <div class="prose">
+        <p>想象一个没有任何位置编码、且所有位置彼此可见的双向自注意力层。如果我们交换输入的第 1 行和第 3 行，算出来的 Q、K、V 对应行会同步交换，最终输出也只是按同样顺序重排——网络内部并没有任何标记能区分“第 1 个词”和“第 3 个词”。这种性质称为<strong>排列等变（permutation equivariance）</strong>：输入行怎么重排，输出行就原样跟着重排，而不是说所有输出值都变成一样的。</p>
+        <p>拿“猫 / 追 / 狗”举个具体例子：假如最后把三个位置的输出取平均来做整句分类，那么把“猫”和“狗”调换位置再取平均，得到的结果分毫不差，“谁追谁”的关系就彻底丢失了。词元（Token）自身的 Embedding 只说明“它是什么词”，位置编码还要告诉模型“它在哪里”以及“它与其他词相隔多远”。</p>
+        <p>顺带澄清一个常见误区：因果 Mask 会让位置 0 看到 1 个词、位置 1 看到 2 个词、位置 2 看到 3 个词，这种前缀长度差异本身就带有一定的方向线索，所以不能武断地说“没有位置编码的因果网络完全感知不到顺序”。但仅靠可见范围的差异远远不够清晰，位置编码的目标正是为模型提供直接、精细的位置与距离信号。</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>绝对位置</h3>
+          <p>回答“我现在排在第几个”。本章从 0 开始编号，“我 / 喜欢 / 猫”分别对应位置 0、1、2。</p>
+        </div>
+        <div class="card">
+          <h3>相对位移</h3>
+          <p>回答“Key 与 Query 相隔多远”（即 n − m）。例如 m = 2、n = 5 时位移为 3；m = 7、n = 10 时位移同样为 3。</p>
+        </div>
+        <div class="card">
+          <h3>可见性</h3>
+          <p>回答“当前位置能不能读取那个位置”。这是 Mask 的职责；位置编码不能替代因果约束。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="article-section" id="absolute">
+      <h2>02 · 第一种思路：在输入端加上一个位置向量</h2>
+      <div class="prose">
+        <p>最直接的办法是在进入第一层注意力之前，给每个位置配一个与词向量同维度的位置向量。先查 Embedding 表得到词内容向量 e，再取出位置 m 对应的位置向量 p<sub>m</sub>，逐坐标相加得到输入 X<sub>m</sub> = e + p<sub>m</sub>。加法不会改变特征维度，例如 e = [1, 0]、p<sub>m</sub> = [0.2, 0.5] 时，X<sub>m</sub> = [1.2, 0.5]。随后再由 X 计算 Q = XW<sub>Q</sub>、K = XW<sub>K</sub>、V = XW<sub>V</sub>，位置信息就会随着输入一起进入整套投影。</p>
+        <p><strong>学习式绝对位置编码（learned positional embedding）</strong>把位置向量做成另一张可训练查表：第 0 行专门学位置 0，第 1 行专门学位置 1。若预设最大长度 L、模型宽度 d，就会新增 L × d 个可训练参数。一旦推理时输入长度超过 L，表里根本没有对应的行，必须额外设计扩展或插值方案。</p>
+        <p><strong>正弦位置编码（sinusoidal positional encoding）</strong>则是原论文提出的固定公式方案：设宽度 d 为偶数，每两个相邻维度组成一对，用不同转速的正弦与余弦波刻画位置。这很像一块带秒针、分针和时针的机械表——高频维度（快指针）负责精细区分紧挨着的相邻词，低频维度（慢指针）负责在长距离内避免过早重复。公式本身不新增可训练参数，但模型仍需在训练中学会读取这些波浪特征：</p>
+      </div>
+      <div class="formula">
+        p<sub>m</sub>[2i] = sin(m / 10000<sup>2i / d</sup>)<br>
+        p<sub>m</sub>[2i + 1] = cos(m / 10000<sup>2i / d</sup>)<small>m 是从 0 开始的 Token 位置编号，i = 0, 1, …, d/2 − 1 是频率组编号，三角函数按弧度计算。当 d = 4 时，两组角度分别为 m 与 m / 100。</small>
+      </div>
+      <div class="prose">
+        <p>取 d = 4 来算两个具体位置：位置 0 的向量是 [0, 1, 0, 1]；位置 1 约为 [0.84147, 0.54030, 0.01000, 0.99995]。单个坐标虽然会周期性重复，但多组不同频率合在一起就能在很长的范围内给出互不相同的位置表示。不过要注意：虽然公式可以代入任意大的 m 算出数字，这并不代表模型能自动处理远超训练长度的上下文。</p>
+        <p>下一阶段的 <a href="transformer-decoder.html">D.09 简化 Decoder</a> 采用的就是这种加法正弦编码，方便你逐层追踪张量数值。接下来我们看另一种主流方案 RoPE——实际架构通常二选一，而不是把两者强行叠在一起用。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="rotation">
+      <h2>03 · 二维几何直觉：旋转改变方向，不改变长度</h2>
+      <div class="prose">
+        <p>在平面直角坐标系里画一个二维向量 [x, y]，它从原点指向点 (x, y)。把它逆时针旋转角度 α 后，新坐标变成 (x cos α − y sin α, x sin α + y cos α)。如果对正弦（sin）和余弦（cos）有些生疏，只需记住单位圆：从正 x 轴出发沿逆时针走过弧度 α，圆上落点的坐标就是 (cos α, sin α)。</p>
+        <p>旋转一整圈是 360°，即 2π 弧度；逆时针转 90° 对应 α = π / 2 弧度。因为 cos(π / 2) = 0、sin(π / 2) = 1，任意向量 [x, y] 逆时针转 90° 都会干净利落地变成 [−y, x]。例如 [1, 2] 转过 90° 后变成 [−2, 1]，两者的长度都是 √5。由此可见，随着位置增大，旋转只改变向量的方向，绝不会把向量拉长或压扁。</p>
+      </div>
+      <div class="formula">
+        R(α) = [[cos α, −sin α], [sin α, cos α]]<br>
+        R(α)[x, y]ᵀ = [x cos α − y sin α, x sin α + y cos α]ᵀ<small>公式中用列向量展示矩阵乘法，下方交互表格中显示相同的两个坐标；符号 ᵀ 表示转置。</small>
+      </div>
+      <details>
+        <summary>为什么旋转前后向量长度严格不变？展开一次就能证明</summary>
+        <p>计算旋转后向量的平方长度：(x cos α − y sin α)² + (x sin α + y cos α)²。展开后，交叉项 −2xy cos α sin α 与 +2xy sin α cos α 恰好抵消，剩下 x²(cos²α + sin²α) + y²(cos²α + sin²α) = x² + y²。平方长度不变，向量范数自然严格守恒（注意是总长度不变，而不是每个坐标不变）。</p>
+      </details>
+      <form class="quiz numeric-exercise" id="rotation-exercise" data-answer="-2" data-tolerance="0.0001">
+        <h3>手算练习 · 旋转后的横坐标</h3>
+        <label for="rotation-answer">把向量 [1, 2] 逆时针旋转 90°，新向量的第 1 个坐标是多少？</label>
+        <input id="rotation-answer" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>展开提示</summary>
+          <p>套用 90° 逆时针旋转规律 [x, y] → [−y, x]，[1, 2] 会变成 [−2, 1]，因此第 1 个坐标是 −2。</p>
+        </details>
+      </form>
+    </section>
+
+    <section class="article-section" id="rope">
+      <h2>04 · RoPE：按各自的位置旋转 Q 和 K</h2>
+      <div class="prose">
+        <p><strong>RoPE（Rotary Position Embedding，旋转位置编码）</strong>换了一条思路：不在输入端叠加位置向量，而是先像往常一样算出内容投影 q 和 k，再按照它们各自的位置编号 m 和 n 分别旋转一个角度：Q<sub>m</sub> = R(mω)q，K<sub>n</sub> = R(nω)k。这里的 ω 是固定的角频率，表示“位置每往后挪 1 步，向量多旋转多少弧度”。旋转完成后，照常计算点积 Q<sub>m</sub> · K<sub>n</sub> 作为注意力匹配分数（本节实验先聚焦单对向量的未缩放点积，完整注意力还会继续做缩放、Mask、Softmax 与加权汇总 V）。</p>
+        <p>来手算一个立刻见效的例子：设 q = [1, 0]、k = [1, 1]，角频率 ω = π / 2（每步转 90°），位置 m = 0、n = 1。旋转后 Q<sub>0</sub> = [1, 0]，K<sub>1</sub> = [−1, 1]，点积等于 −1。现在把两个位置同时往后平移 1 步，变成 m = 1、n = 2：此时 Q<sub>1</sub> = [0, 1]，K<sub>2</sub> = [−1, −1]，再算点积仍然是 −1！原因非常直观：两个向量一起转过相同的角度，它们之间的夹角和各自长度全都没有变，点积自然分毫不差。</p>
+      </div>
+      <div class="lab" id="ropeLab">
+        <div class="lab-head">
+          <div>
+            <h3>二维位置旋转台</h3>
+            <p>固定内容向量 q = [1, 0]、k = [1, 1]，拖动滑块可实时观察旋转图形、坐标与点积变化。默认频率 ω = π / 2 方便心算。</p>
+          </div>
+          <span class="badge">二维单频率</span>
+        </div>
+        <div class="lab-grid">
+          <div class="controls">
+            <label for="ropeM">Query 位置 m = <span class="rope-position" id="ropeMValue">0</span>
+              <input id="ropeM" type="range" min="0" max="20" step="1" value="0">
+            </label>
+            <label for="ropeN">Key 位置 n = <span class="rope-position" id="ropeNValue">1</span>
+              <input id="ropeN" type="range" min="0" max="20" step="1" value="1">
+            </label>
+            <label for="ropeFrequency">每步旋转角频率 ω
+              <select id="ropeFrequency">
+                <option value="1.5707963267948966">π / 2 rad（90°，便于手算）</option>
+                <option value="1">1 rad（标准 RoPE 第 1 对）</option>
+                <option value="0.01">0.01 rad（d = 4 时的第 2 对）</option>
+              </select>
+            </label>
+            <div class="toolbar">
+              <button class="btn primary" id="ropeNext" type="button">下一步</button>
+              <button class="btn" id="ropeAll" type="button">全部展开</button>
+              <button class="btn" id="ropeShift" type="button">m、n 同时 +1</button>
+              <button class="btn" id="ropeReset" type="button">重置</button>
+            </div>
+            <output id="ropeStepLabel" aria-live="polite"></output>
+          </div>
+          <div>
+            <div class="rope-plane">
+              <svg id="ropePlot" viewBox="0 0 300 300" role="img" aria-label="Q 和 K 的二维旋转图"></svg>
+              <div class="table-scroll">
+                <table class="matrix-table">
+                  <thead>
+                    <tr><th>向量</th><th>当前坐标</th><th>范数</th><th>已旋转角度 / rad</th></tr>
+                  </thead>
+                  <tbody id="ropeVectors"></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="ropeResult" hidden>
+              <div class="readout">
+                <span>Q · K = <strong id="ropeScore"></strong></span>
+                <span>相对旋转公式 = <strong id="ropeRelative"></strong></span>
+                <span>m、n 同时 +3：<strong id="ropeShiftScore"></strong></span>
+                <span>平移前后误差：<strong id="ropeDelta"></strong></span>
+              </div>
+              <p class="small" id="ropeAngles"></p>
+              <p class="small">若出现 10⁻¹⁵ 量级的微小差异，属于浮点数舍入误差；两个向量的范数应始终稳定在 1 与 √2。</p>
+            </div>
+          </div>
+        </div>
+        <p class="note small" id="positionCompare"></p>
+      </div>
+      <ol class="step-list">
+        <li><strong>对照手算结果：</strong>先不要调整滑块，连续点击三次“下一步”，依次看 Q 旋转、K 旋转和点积结果，核对输出是否为 −1。图中橙色虚线表示 K 在 Q 方向上的投影，空心圆标记了上一次操作时 K 的端点位置。</li>
+        <li><strong>验证共同平移不变性：</strong>连续点击“m、n 同时 +1”。你会看到 Q 和 K 同步绕原点转动，但点积始终保持不变；下方结果栏也同步验证了将 m、n 同时 +3 的点积。</li>
+        <li><strong>观察周期重复与多频率切换：</strong>点击重置，固定 m = 0，把 n 依次调到 0、1、2、3，记录点积依次为 1、−1、−1、1——这说明不同相对位移也可能得到相同的点积。接着把角频率切换到 ω = 1 rad，再体验一次共同平移。</li>
+      </ol>
+      <div class="warning"><strong>适用前提：</strong>上述“共同平移点积不变”要求旋转前的内容向量 q、k 相同且两端使用同一套频率。在完整的多层网络里，换了上下文后 q、k 自身可能会变，因此不能把单层恒等式夸大成“整段文本平移后模型所有输出绝对不变”。</div>
+    </section>
+
+    <section class="article-section" id="relative">
+      <h2>05 · 选读：相对位移公式是如何推导出来的？</h2>
+      <div class="prose">
+        <p>用两行矩阵代数就能严格证明刚才看到的现象。旋转矩阵满足两条优美的性质：一是它的转置等于反向旋转，即 R(α)ᵀ = R(−α)；二是连续旋转两次等于角度相加，即 R(−mω)R(nω) = R((n − m)ω)。把这两条代进点积里，绝对位置 m 和 n 就自动合并成了相对位移 n − m：</p>
+      </div>
+      <div class="formula">
+        Q<sub>m</sub>ᵀK<sub>n</sub> = (R(mω)q)ᵀ(R(nω)k)<br>
+        = qᵀR(mω)ᵀR(nω)k<br>
+        = qᵀR((n − m)ω)k<small>注意：点积依然同时取决于内容向量 q、k 以及相对位移 n − m；“只含相对位置”是指位置项只通过差值 n − m 进入公式，而非与内容无关。</small>
+      </div>
+      <div class="prose">
+        <p>如果按坐标展开，令相对转角 Δ = (n − m)ω，上式写作 (q<sub>x</sub>k<sub>x</sub> + q<sub>y</sub>k<sub>y</sub>) cos Δ + (q<sub>y</sub>k<sub>x</sub> − q<sub>x</sub>k<sub>y</sub>) sin Δ。代入前面实验的 q = [1, 0]、k = [1, 1]，立刻化简为 cos Δ − sin Δ；当 Δ = π / 2 时恰好等于 −1。</p>
+        <p>在真实的大模型里，单个注意力头的维度 d 通常是 64 或 128 等偶数。标准 RoPE 把这 d 维分成 d / 2 个二维坐标对，第 i 对采用几何递减的角频率 ω<sub>i</sub> = 10000<sup>−2i / d</sup>（与正弦编码的“快慢指针”思路一脉相承）。例如 d = 4 时，第 1 对每步转 1 rad，第 2 对每步转 0.01 rad；最终点积等于各对二维旋转点积之和，既保持了相对位移结构，又能覆盖从近到远的不同尺度。</p>
+        <p>在工程代码里，除了把相邻维 (2i, 2i + 1) 配对，也常见把前半维与后半维 (i, i + d / 2) 配对的写法（如 Hugging Face Transformers 中的 <code>rotate_half</code>）；只要线性投影权重的排列与配对方式保持一致，两者在数学上是完全等价的。</p>
+        <p>此外，标准 RoPE 只旋转投影后的 Q 和 K，并不旋转 V，也不在输入端叠加位置向量。不同开源模型在频率基数（如从 10000 增大到 500000）和坐标配对方式上各有设定，加载权重时必须严格遵循该模型自身的配置。</p>
+      </div>
+      <div class="warning"><strong>常见误区：距离越远，点积并不必然越小。</strong>在单频率下，Δ 每转满 2π，点积就会回到原值；即便在多频率组合下，也只存在整体衰减的统计趋势，并不是“任意两个词相隔越远、分数就单调下降”的数学定理。同样地，RoPE 公式能算出第 100000 个位置的旋转角，绝不代表模型未经专门训练或频率调整就能可靠处理 10 万长度的上下文。</div>
+    </section>
+
+    <section class="article-section" id="af-framework">
+      <h2>06 · 动手在本地运行代码：多维配对方式与 KV Cache 中的位置延续</h2>
+      <div class="prose">
+        <p>把二维旋转扩展到四维后，工程实现中立刻会遇到两个非常现实的问题：<strong>坐标怎么配对</strong>，以及<strong>增量缓存时位置怎么编号</strong>。</p>
+        <p>先看配对方式。设 d = 4，基数为 10000，两组频率为 ω<sub>0</sub> = 1 和 ω<sub>1</sub> = 0.01。取 q = [1, 2, 3, 4]、k = [−1, 0.5, 2, −3]，位置 m = 5、n = 2（相对位移 n − m = −3）。按相邻配对 (0, 1) 与 (2, 3) 计算，旋转后的点积为 <code>−6.1544236858</code>，与直接按相对位移旋转各对（第 1 对转 −3 rad、第 2 对转 −0.03 rad）算出的 qᵀR(−3ω)k 在 <code>10⁻¹²</code> 容差内完全吻合；把两个位置同时加 11（变为 16 和 13），点积保持不变，q 的范数也始终等于 √30。</p>
+        <p>如果换成前后半维配对（half-split），即把 (0, 2) 归为第 1 对、(1, 3) 归为第 2 对：只要先把原始向量按索引 <code>[0, 2, 1, 3]</code> 重排、施加 half-split 旋转后再还原回来，结果就会逐项完全相同；反过来，如果不调整坐标或投影权重顺序、直接套用 half-split 函数，点积会立刻错变成 <code>−15.4793768156</code>。这就是为什么两套都叫“RoPE”的代码不能随意混用不同布局的权重文件。</p>
+      </div>
+      <figure style="max-width:100%;overflow-x:auto" tabindex="0">
+        <svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="KV Cache 追加解码时 RoPE 绝对位置必须延续前缀编号">
+          <text x="15" y="35" font-size="17" fill="#244264">已缓存前缀：K₀ = R(0)k₀，K₁ = R(1)k₁，K₂ = R(2)k₂</text>
+          <text x="15" y="77" font-size="17" fill="#244264">正确追加：新词元 Q₃ / K₃ 用位置 3；Q₄ / K₄ 用位置 4</text>
+          <text x="15" y="119" font-size="17" fill="#244264">错误重置：若新块从 0、1 重编，与旧缓存的相对位移就全乱了</text>
+        </svg>
+        <figcaption>共同平移要求 Query 和 Key 处于同一套坐标编号中；只把新增块重编为 0、1 会破坏相对距离。</figcaption>
+      </figure>
+      <div class="prose">
+        <p>再看 KV Cache（键值缓存）中的位置延续。假设总长 5 个词元的序列分两步解码：先缓存前 3 个词元（位置 0、1、2），再追加后 2 个词元。如果新增块正确延续绝对位置 3、4，结果与一次性跑完 5 个词元的完整因果前向完全一致（最大误差仅 <code>1.11 × 10⁻¹⁶</code>）。但即便你的因果 Mask 写得完全正确，只要忘了加上前缀偏移量、把新增块的 Q 和 K 位置重新从 0 和 1 开始旋转，最终输出就会出现 <code>0.254526</code> 的明显偏差。这种隐蔽错误只测单个块、或只检查范数根本测不出来，必须对比“完整前向”与“缓存追加”的一致性才能抓到。</p>
+        <p>完成 <a href="environment-setup.html">0.03 环境准备</a> 后，可以在终端运行配套脚本复现以上全部实验，并对照 <a href="labs/attention_foundations/README.md">D.08 实验说明</a> 与 <a href="labs/attention_foundations/evidence/report.json">完整数值记录</a> 核对输出：</p>
+        <p><code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code></p>
+        <p>延伸练习：保持 Q、K、V 数值不变，把缓存前缀长度改成其他值，先手写出每个新词元的绝对位置再跑一遍“完整前向 vs 缓存追加”对照，并尝试故意把相邻配对和 half-split 混用观察误差。原始论文见 <a href="https://arxiv.org/abs/2104.09864v5" target="_blank" rel="noopener noreferrer">RoFormer（Su 等，v5）</a>。记住：“公式能算出大位置”、“缓存实现无误”以及“模型真能在长上下文里准确检索”是三件不同的事，最后一项我们会在 <a href="long-context.html">H.05 长上下文</a> 通过专门任务进一步检验。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="review">
+      <h2>练习与回顾 · 分清位置信息在哪一步进入网络</h2>
+      <form class="quiz choice-exercise" id="position-placement" data-answer="b" data-explanation="加法位置编码作用于进入注意力之前的输入向量；标准 RoPE 则在投影得到 Q 和 K 之后按各自位置旋转，再去计算点积分数。">
+        <h3>概念题 · 下面哪个流程符合标准 RoPE 的做法？</h3>
+        <label><input type="radio" name="position-placement" value="a">先算出 Softmax 注意力权重，再对权重矩阵做二维旋转。</label>
+        <label><input type="radio" name="position-placement" value="b">先由输入投影得到 Q 和 K，再按各自的位置编号旋转，最后计算点积。</label>
+        <label><input type="radio" name="position-placement" value="c">RoPE 的作用是替代因果 Mask，阻止模型看到未来位置。</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <form class="quiz numeric-exercise" id="relative-displacement" data-answer="3">
+        <h3>迁移题 · 共同平移</h3>
+        <label for="relative-answer">原本 m = 2、n = 5，把两个位置同时加上 7 之后，新的相对位移 n − m 是多少？</label>
+        <input id="relative-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>提示与边界</summary>
+          <p>(5 + 7) − (2 + 7) = 3。只要旋转前的内容向量 q、k 和角频率组保持不变，RoPE 点积就完全不变；但如果平移的同时改变了词内容，点积当然会随之变化。</p>
+        </details>
+      </form>
+
+      <div class="prose">
+        <p>学完这一章，你已经掌握了位置编码的核心脉络：绝对位置编码在输入端通过向量加法注入位置，RoPE 在投影后通过旋转 Q 和 K 把相对位移自然融进点积，且在固定内容下满足共同平移不变性。接下来，先到 <a href="normalization-residuals.html">B.07 残差与归一化</a> 看清残差主路与层归一化如何稳定深层信号，再通过 <a href="transformer-paper.html">D.P1 精读原始 Transformer</a> 纵览整篇论文的架构，最后在 <a href="transformer-decoder.html">D.09 拼起完整 Transformer</a> 把词嵌入、位置编码、因果注意力、残差和前馈网络全部接起来，一步步算出下一个词的概率分布。</p>
+      </div>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/1706.03762v7#S3.SS5">Vaswani 等，Attention Is All You Need，§3.5</a>：固定正弦位置编码与学习式绝对位置编码的对照。</li>
+        <li><a href="https://arxiv.org/html/2104.09864v5#S3.SS2">Su 等，RoFormer，§3.2–3.4</a>：二维旋转位置编码、多维分对推广与相对位置内积推导。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>Learning Lab · D.08 · 位置编码与 RoPE</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/positional-encoding.js"></script>
+</body>
+</html>

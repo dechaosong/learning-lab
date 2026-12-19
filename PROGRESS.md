@@ -1,5 +1,14 @@
 # 实现与验收进度
 
+## 2026-12-19 · 全课程两轮编排审校、表达重写与学习者通读精修
+
+对全部 157 个课程单元、首页、书店实验、论文选读、126 张课程 SVG 配图、交互脚本及目录元数据完成两轮完整审校（第一轮逐章逐段改写与事实/数学复核，第二轮以独立学习者视角逐章通读精修）。
+
+- **编排与学习路线修正**：机器学习路线将 [A.03 多变量回归与特征缩放](multivariable-regression.html) 调至 A.04 之前；LLM 核心路线将 [E.04 方法选择](method-selection.html) 调至 D.14 与 H.07 之后、E.05 之前；将原未编入任何路线的 6 门深度学习课（`B.06`、`B.10`–`B.14`）纳入学习路线，实现全库无孤立章节。
+- **重点知识衔接补充**：在 [A.10 集成学习](ensemble-learning.html) 补充 XGBoost / LightGBM 的二阶近似、叶子正则与直方图分桶机制；在 [B.07 归一化与残差](normalization-residuals.html) 补充 RMSNorm 手算对照与 Pre-RMSNorm 动机；在 [C.07 双塔召回](two-tower-retrieval.html) 与 [C.08 排序与特征交互](ranking-feature-interactions.html) 补充 `log-Q` 采样纠偏、CTR/CVR 概率校准与 ESMM 全空间多任务模型；在 [D.15 注意力变体](grouped-query-attention.html) 补充多头潜变量注意力（MLA）与 KV Cache 对比表；在 [H.09 多模态生成](multimodal-generation.html) 补充 DiT 与 Flow Matching 直觉；在 [I.09 混合并行](hybrid-parallelism.html) 补充上下文并行（CP / Ring Attention）；在 [M.10](low-rank-svd.html) 与 [M.14](numerical-stability.html) 分别补强特征值与奇异值衔接及 Kahan 补偿求和。
+- **表达与内容勘误**：全库清零防御性评审套话、跨轮拼凑补丁腔以及高频生硬黑话与电报体，规范中英文数字空格与数学上下标，所有专业缩写首次出现即解释；同步修正多处实测缺陷（如 0.02 路线数量、0.03 脚本参数说明、A.04/A.05/D.15 失效 PyTorch 2.14 文档链接、B.02 排版容器溢出与思考题漏答、C.09 错指 A.02 的 C.02 链接、C.15 配图步数笔误、D.08 四维 RoPE 记号、D.18 Mamba/Mamba-2 归属、F.10 错标 G.10/G.11、G.06 自我修改读数硬编码、I.13 链路速率换算等）。
+- **全量验证通过**：629 项 Node 单元测试全部通过；161 个 HTML 页面本地引用、唯一 ID、锚点与内容哈希 0 报错；Chromium 无头浏览器逐页验证全部 157 个单元（1,884 个布局状态、1,081 道练习与 157 个离线入口）、首页全路线跳转、全链路检查与 129 张课程配图文字边界，均 0 错误通过。
+
 ## 2026-12-17 · 推荐系统的对照实验与 JEPA
 
 课程增至 157 个单元。[C.16 推荐基准评测](recommendation-benchmark.html)用同一批排名枚举负例组合，展示两套模型的名次怎样随候选变化。[H.10 JEPA](jepa.html)从 Yann LeCun 提出的开放问题出发，用小车的位置和纹理检验零预测误差下还保留了什么信息。

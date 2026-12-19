@@ -1,7 +1,7 @@
 (function(root){'use strict';
 function hand(mode='standard'){
  if(!['standard','zero','double','wrong-base'].includes(mode))throw Error('未知反例');
- if(mode==='wrong-base')throw Error('加载前拒绝 · 底座身份不一致：拒绝加载适配器，不能只看shape相同。');
+ if(mode==='wrong-base')throw Error('加载前拦截 · 底座权重不一致：拒绝加载适配器，不能只看矩阵形状相同。');
  const x=[3,4],w=[1,-1],a=mode==='zero'?[0,0]:[1,2],b=0,scale=1,y=2,eta=.001;
  const z=a.reduce((s,n,i)=>s+n*x[i],0),base=w.reduce((s,n,i)=>s+n*x[i],0);
  const g=base-y,gradB=scale*g*z,gradA=a.map((_,i)=>scale*b*g*x[i]);
@@ -21,6 +21,6 @@ function render(){try{const r=hand($('lpMode').value);$('lpResult').textContent=
 $('lpNext').addEventListener('click',()=>{stage++;render();});$('lpMode').addEventListener('change',()=>{stage=0;render();});$('lpReset').addEventListener('click',()=>{stage=0;$('lpMode').value='standard';render();});
 function report(){const row=root.LoRAPaperEvidence.runs.find(x=>x.task===$('lpTask').value&&x.rank===Number($('lpRank').value)&&x.seed===Number($('lpSeed').value));const peers=root.LoRAPaperEvidence.runs.filter(x=>x.task===row.task&&x.rank===row.rank);
  $('lpRuns').textContent=`秩 ${row.rank} · 可训练 ${row.trainable} 项，完整矩阵 ${row.frozen} 项。测试损失 · `+peers.map(x=>`种子 ${x.seed} → ${x.metrics.test.toFixed(6)}`).join(' ｜ ');
- $('lpReport').textContent=JSON.stringify({来源:'已执行CPU报告的原始记录；切换选项不会重新训练',任务:row.task,seed:row.seed,rank:row.rank,alpha:row.alpha,scale:row.scale,底座参数:row.frozen,可训练参数:row.trainable,更新次数:row.updates,样本读取:row.sample_reads,损失:row.metrics,合并最大误差:row.merge_max_abs,重载最大误差:row.reload_max_abs,首步梯度:row.first_step,训练轨迹:row.curve},null,2);}
+ $('lpReport').textContent=JSON.stringify({来源:'本地 CPU 预计算记录（切换选项直接读取对应结果）',任务:row.task,seed:row.seed,rank:row.rank,alpha:row.alpha,scale:row.scale,底座参数:row.frozen,可训练参数:row.trainable,更新次数:row.updates,样本读取:row.sample_reads,损失:row.metrics,合并最大误差:row.merge_max_abs,重载最大误差:row.reload_max_abs,首步梯度:row.first_step,训练轨迹:row.curve},null,2);}
 for(const id of ['lpTask','lpRank','lpSeed'])$(id).addEventListener('change',report);render();report();
 })(typeof globalThis!=='undefined'?globalThis:this);

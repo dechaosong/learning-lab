@@ -237,40 +237,40 @@
   });
   function render() {
     hideResults(); $('grError').textContent='';
-    $('grStage').textContent=state.stage===0?'尚未运行。先预测：哪条完整编码概率最高？':'阶段 '+state.stage+'/5'+(state.stage===2?' · 已拟合 '+state.fitted+'/24 条；单步继续累加一条。':' · 单步继续揭示。');
+    $('grStage').textContent=state.stage===0?'尚未运行。先猜一猜：哪条完整编码的概率最高？':'阶段 '+state.stage+'/5'+(state.stage===2?' · 已拟合 '+state.fitted+'/24 条，点击单步可继续累加下一条。':' · 点击单步继续展开。');
     for(let j=1;j<=state.stage;j++) $('grPanel'+j).hidden=false;
     if(state.stage<1)return;
     const c=state.config, cat=catalog(c.encoding,false);
-    $('grCatalog').innerHTML=table(['物品 / 名称','人工类别','人工ID token（结束时另加EOS）'],cat.map(x=>[x.id+' '+x.name,x.category,x.code.join('/')]));
-    $('grSamples').innerHTML=table(['行/事件=可见时刻','历史（输入）','截断类别','下一物品（训练目标）'],TRAIN.concat(HOLDOUT).map(x=>[x.id+' @'+x.time,x.history.join(' → '),contextOf(x.history,cat),x.target+(x.time>40?' · 留出，绝不拟合':'')]));
+    $('grCatalog').innerHTML=table(['物品 / 书名','人工类别','人工 ID 编码（结束时附 EOS）'],cat.map(x=>[x.id+' '+x.name,x.category,x.code.join(' / ')]));
+    $('grSamples').innerHTML=table(['记录 / 时刻','历史输入','条件类别','下一物品（监督目标）'],TRAIN.concat(HOLDOUT).map(x=>[x.id+' @ t='+x.time,x.history.join(' → '),contextOf(x.history,cat),x.target+(x.time>40?'（留出测试，不参与拟合）':'')]));
     const ex={...TRAIN[0],target:'E'}, ts=targets(ex,cat);
-    $('grShift').innerHTML=table(['位置','teacher forcing 输入','已知目标前缀','shift后的监督目标'],ts.map((x,i)=>[i+1,i===0?'历史[A,B] | BOS':x.input,x.prefix.join('/')||'空',x.target]));
+    $('grShift').innerHTML=table(['预测位置','教师强制输入','已知目标前缀','右移后的监督目标'],ts.map((x,i)=>[i+1,i===0?'历史 [A, B] | BOS':x.input,x.prefix.join(' / ')||'空',x.target]));
     if(state.stage<2)return;
     const model=state.model, train=nll(model,TRAIN), held=nll(model,HOLDOUT);
-    $('grFitNote').textContent='实际计数拟合 '+state.fitted+'/24条。固定训练 '+train.tokens+' 个目标token（含EOS），NLL='+fmt(train.loss)+'；固定留出 '+held.tokens+' 个目标token，NLL='+fmt(held.loss)+'。留出只前向，未进入计数。';
+    $('grFitNote').textContent='已拟合 '+state.fitted+'/24 条训练记录。固定训练集共 '+train.tokens+' 个目标 token（含 EOS），平均 NLL = '+fmt(train.loss)+'；固定留出集共 '+held.tokens+' 个目标 token，平均 NLL = '+fmt(held.loss)+'（留出集仅做前向评估，绝不进入计数）。';
     drawCells();
     const prefixes=['',...new Set(cat.flatMap(x=>x.code.map((_,i)=>x.code.slice(0,i+1).join(''))))];
-    $('grCounts').innerHTML=table(['类别','前缀','0:计数 / P','1:计数 / P','EOS:计数 / P'],prefixes.map(p=>[c.context,p||'空',...conditional(model,c.context,p.split('')).map(x=>x.count+' / '+fmt(x.probability))]));
+    $('grCounts').innerHTML=table(['类别','前缀','0：计数 / 概率','1：计数 / 概率','EOS：计数 / 概率'],prefixes.map(p=>[c.context,p||'空',...conditional(model,c.context,p.split('')).map(x=>x.count+' / '+fmt(x.probability))]));
     const maxY=Math.max(...state.trace.flatMap(x=>[x.train,x.held]))*1.1, yPos=v=>210-v/maxY*170, points=k=>state.trace.map(x=>(50+x.fitted/24*530)+','+yPos(x[k])).join(' '), dots=state.trace.length===1?'<circle data-split="train" style="cursor:pointer" cx="50" cy="'+yPos(state.trace[0].train)+'" r="4.5" fill="#3866d9"/><circle data-split="held" style="cursor:pointer" cx="50" cy="'+yPos(state.trace[0].held)+'" r="4.5" fill="#188778"/>':'';
-    $('grChart').innerHTML='<svg viewBox="0 0 650 265" role="img" aria-label="固定集合平均token负对数似然，横轴已拟合样本0到24，纵轴NLL，单位nat每token"><path d="M50 35V210H600" fill="none" stroke="#65788c"/><text x="12" y="20">nat/token</text><text x="12" y="43">'+fmt(maxY).slice(0,4)+'</text><text x="28" y="214">0</text><text x="48" y="232">0</text><text x="566" y="232">24</text><text x="230" y="255">已拟合样本数（条）</text><polyline data-split="train" style="cursor:pointer" points="'+points('train')+'" fill="none" stroke="#3866d9" stroke-width="3"/><polyline data-split="held" style="cursor:pointer" points="'+points('held')+'" fill="none" stroke="#188778" stroke-width="3"/>'+dots+'<text x="380" y="20" fill="#3866d9">蓝：训练</text><text x="490" y="20" fill="#188778">绿：留出</text></svg>';
-    $('grTrace').innerHTML=table(['已拟合条数','训练NLL nat/token','留出NLL nat/token'],state.trace.map(x=>[x.fitted,fmt(x.train),fmt(x.held)]));
+    $('grChart').innerHTML='<svg viewBox="0 0 650 265" role="img" aria-label="固定集合上的平均 token 负对数似然曲线，横轴为已拟合样本数 0 到 24，纵轴为 NLL"><path d="M50 35V210H600" fill="none" stroke="#65788c"/><text x="12" y="20">NLL</text><text x="12" y="43">'+fmt(maxY).slice(0,4)+'</text><text x="28" y="214">0</text><text x="48" y="232">0</text><text x="566" y="232">24</text><text x="230" y="255">已拟合训练样本数（条）</text><polyline data-split="train" style="cursor:pointer" points="'+points('train')+'" fill="none" stroke="#3866d9" stroke-width="3"/><polyline data-split="held" style="cursor:pointer" points="'+points('held')+'" fill="none" stroke="#188778" stroke-width="3"/>'+dots+'<text x="380" y="20" fill="#3866d9">蓝：训练集</text><text x="490" y="20" fill="#188778">绿：留出集</text></svg>';
+    $('grTrace').innerHTML=table(['已拟合条数','训练集 NLL','留出集 NLL'],state.trace.map(x=>[x.fitted,fmt(x.train),fmt(x.held)]));
     if(state.stage<3)return;
     const full=leaves(model,c.context), mass=enumerate(model,c.context), best=full[0];
-    $('grLeaves').innerHTML=table(['全目录名次','物品','完整token序列','原始AR概率（含EOS）','log P','同目标检索池'],full.map((x,i)=>[i+1,x.id,x.code.concat('EOS').join('/'),fmt(x.probability),fmt(x.logProbability),c.pool.includes(x.id)?'在池内':'被遗漏']));
-    $('grPath').innerHTML=table(['当前最优 '+best.id+' 的前缀','下一个token','条件概率'],best.steps.map(x=>[x.prefix.join('/')||'空',x.token,fmt(x.probability)]));
-    $('grMass').textContent='完整合法叶质量='+fmt(mass.validMass)+'；无效停止串质量='+fmt(mass.invalidMass)+'；预算内未停止质量='+fmt(mass.truncatedMass)+'；三者和='+fmt(mass.validMass+mass.invalidMass+mass.truncatedMass)+'。没有把合法叶概率重新归一化。';
-    $('grUnconstrained').innerHTML=table(['未约束停止串（完整枚举）','原始概率','目录映射'],mass.stops.map(x=>[x.tokens.join('/'),fmt(x.probability),x.id||'无效 / 过早EOS']));
+    $('grLeaves').innerHTML=table(['全目录排名','物品','完整 token 序列','原始自回归概率（含 EOS）','log P','检索候选池状态'],full.map((x,i)=>[i+1,x.id,x.code.concat('EOS').join(' / '),fmt(x.probability),fmt(x.logProbability),c.pool.includes(x.id)?'在池内':'被遗漏']));
+    $('grPath').innerHTML=table(['当前最优 '+best.id+' 的前缀','下一个 token','条件概率'],best.steps.map(x=>[x.prefix.join(' / ')||'空',x.token,fmt(x.probability)]));
+    $('grMass').textContent='完整合法叶子总概率 = '+fmt(mass.validMass)+'；无效停止串总概率 = '+fmt(mass.invalidMass)+'；4 步内未停止分支总概率 = '+fmt(mass.truncatedMass)+'；三者之和 = '+fmt(mass.validMass+mass.invalidMass+mass.truncatedMass)+'（未对合法叶子重新归一化）。';
+    $('grUnconstrained').innerHTML=table(['未约束停止串（完整枚举）','原始概率','目录映射'],mass.stops.map(x=>[x.tokens.join(' / '),fmt(x.probability),x.id||'无效或过早 EOS']));
     if(state.stage<4)return;
     const greedy=decode(model,c.context,1,true), beam=decode(model,c.context,c.beam,true), free=decode(model,c.context,c.beam,false);
     const result=d=>d.results.map(x=>(x.id||(x.done?'已停止但ID无效':'预算内未停止'))+' ['+x.tokens.join('/')+'] '+fmt(x.probability)).join('；')||'空';
-    $('grDecodeNote').textContent='完整枚举最优：'+best.id+'；约束贪心：'+result(greedy)+'；约束beam-'+c.beam+'：'+result(beam)+'；未约束beam-'+c.beam+'：'+result(free)+'。约束只屏蔽非法扩展，保留原始分数，不做局部重归一。';
-    $('grBeamTrace').innerHTML=table(['轮次','全部合法扩展（含原样保留的已停止路径）','保留beam'],beam.trace.map(x=>[x.step,x.expanded.map(y=>y.tokens.join('/')+' = '+fmt(y.probability)).join('；'),x.kept.map(y=>y.tokens.join('/')).join('；')]));
-    $('grWork').textContent='贪心实际新扩展 '+greedy.expansions+' 条边；当前beam '+beam.expansions+' 条边。全叶对照和绘图还额外计算全部5个ID，不能把边计数称为真实延迟或速度提升。';
+    $('grDecodeNote').textContent='全枚举最优：'+best.id+'；约束贪心：'+result(greedy)+'；约束束搜索（beam = '+c.beam+'）：'+result(beam)+'；未约束束搜索（beam = '+c.beam+'）：'+result(free)+'。约束仅屏蔽非法分支，保留原始概率不做局部重归一化。';
+    $('grBeamTrace').innerHTML=table(['解码轮次','全部合法扩展（含已停止路径）','保留的候选束'],beam.trace.map(x=>[x.step,x.expanded.map(y=>y.tokens.join('/')+' = '+fmt(y.probability)).join('；'),x.kept.map(y=>y.tokens.join('/')).join('；')]));
+    $('grWork').textContent='贪心共扩展 '+greedy.expansions+' 条边；当前束搜索共扩展 '+beam.expansions+' 条边。';
     if(state.stage<5)return;
     const metrics=evaluate(model,c.pool);
-    $('grMetrics').innerHTML=table(['方法 / 固定k=2','命中正例 / 完整正例','Recall@2','平均NDCG@2'],metrics.map(x=>[x.mode,x.hits+' / '+x.positives,fmt(x.recall),fmt(x.ndcg)]));
-    $('grEvaluation').innerHTML=table(['留出请求 / 正例','完整AR top2','同分数池内top2','约束beam2','一步分类top2'],HOLDOUT.map((x,i)=>[x.id+' / '+x.target,...metrics.map(m=>m.rows[i].ids.join('/')||'空')]));
-    $('grPoolNote').textContent='当前候选池 {'+c.pool.join(',')+'}。对照只改候选集合，物品AR分数、训练和完整正例分母4保持不变。约束beam-2遍历全目录（独立于上方可调beam）。一步分类另拟合5类物品计数，不是与AR共享分布。';
+    $('grMetrics').innerHTML=table(['方法（固定 K = 2）','命中数 / 完整正例','Recall@2','平均 NDCG@2'],metrics.map(x=>[x.mode,x.hits+' / '+x.positives,fmt(x.recall),fmt(x.ndcg)]));
+    $('grEvaluation').innerHTML=table(['留出请求 / 正例','完整自回归 Top-2','同分数池内 Top-2','约束 beam-2','一步分类 Top-2'],HOLDOUT.map((x,i)=>[x.id+' / '+x.target,...metrics.map(m=>m.rows[i].ids.join(' / ')||'空')]));
+    $('grPoolNote').textContent='当前检索候选池为 {'+c.pool.join(', ')+'}。对照只改变候选池，物品的自回归概率、训练参数与完整正例分母 4 保持不变。表格中的约束 beam-2 面向全目录搜索（独立于上方可调宽度），而一步分类则是在五类物品上独立拟合的分布。';
   }
   function action(kind) {
     try {

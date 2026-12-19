@@ -59,10 +59,10 @@ const probability = page('D.02','?route=llm&preview=1',false,catalog).pagination
 assert.match(probability,/H\.06\.html\?route=llm&amp;part=basic&amp;preview=1#basics/);
 const cache = page('H.01','?route=llm',false,catalog).pagination.innerHTML;
 assert.match(cache,/H\.06\.html\?route=llm&amp;part=extended#extended/);
-assert.match(page('H.07','?route=llm',false,catalog).pagination.innerHTML,/E\.05\.html/);
+assert.match(page('H.07','?route=llm',false,catalog).pagination.innerHTML,/E\.04\.html/);
 assert.match(page('D.12','?route=llm',false,catalog).pagination.innerHTML,/D\.13\.html/);
-assert.match(page('D.13','?route=llm',false,catalog).pagination.innerHTML,/E\.04\.html/);
-assert.match(page('E.04','?route=llm',false,catalog).pagination.innerHTML,/E\.01\.html/);
+assert.match(page('D.13','?route=llm',false,catalog).pagination.innerHTML,/E\.01\.html/);
+assert.match(page('E.04','?route=llm',false,catalog).pagination.innerHTML,/E\.05\.html/);
 console.log('lesson: repeated evaluation chapter, anchors, preview links and method-selection order passed');
 
 // Ordinary catalog entries remain in their module, even for chapters on the core route.

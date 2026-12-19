@@ -82,24 +82,24 @@ let state=makeState();
 function read(){return {alpha:$('sbAlpha').value,k:$('sbK').value,text:$('sbText').value,history:$('sbHistory').value,summary:$('sbSummary').value,pool:$('sbPool').value,maturity:$('sbMaturity').value};}
 function fill(c){for(const [key,id]of Object.entries({alpha:'sbAlpha',k:'sbK',text:'sbText',history:'sbHistory',summary:'sbSummary',pool:'sbPool',maturity:'sbMaturity'}))$(id).value=c[key];}
 function render(){
- $('sbStage').textContent=state.stage+'/5 · '+['准备：先预测B与C谁更相关','固定截止与全部可见输入','计算文本、摘要与来源','构造完整协同行为矩阵','同候选逐项相似度与融合','固定留出分母比较消融'][state.stage];
+ $('sbStage').textContent=state.stage+'/5 · '+['准备：先预测 B 与 C 谁更相关','固定截止时间与全部可见输入','计算文本向量、用户摘要与证据来源','构造完整协同行为矩阵','在同候选池上计算相似度与融合分数','固定正例分母，比较消融结果'][state.stage];
  ['sbPanel1','sbPanel2','sbPanel3','sbPanel4','sbPanel5'].forEach((id,i)=>$(id).hidden=state.stage<i+1);$('sbNext').disabled=state.stage===5;
  const r=state.result;if(!r)return;
- $('sbContract').textContent=(r.valid?'有效的公开教学对照。':'仅作协议诊断：'+r.reasons.join('；')+'。')+'请求u0@40；购买窗口(40,50]，观察到'+r.outcome.observed+'；完整正例C/D，分母固定2。所有方法共用候选 '+(r.pool.join('/')||'空')+'；未来收藏不是购买标签。';
- $('sbItems').innerHTML=table(['物品','空格预分词描述','内容/可见时刻','是否候选'],r.snapshot.items.map(i=>[i.id+' '+i.title,i.text,i.at+'/'+i.visible,r.pool.includes(i.id)?'是':'否']));
- $('sbAudit').innerHTML=table(['收藏ID','用户/物品','事件/可见时刻','截至40纳入？'],r.snapshot.audit.map(e=>[e.id,e.user+'/'+e.item,e.at+'/'+e.visible,e.included?'纳入（用户×物品去重）':'排除：'+e.reasons.join('；')]));
- $('sbTextFit').innerHTML=table(['词项','df（8篇中出现篇数）','idf=1+ln(9/(1+df))','历史画像TF-IDF值'],r.fit.vocabulary.map((term,i)=>[term,r.fit.df[i],fmt(r.fit.idf[i]),fmt(r.queries.lexical[i])]));
- $('sbTeacher').innerHTML=table(['词项','公开主题向量[天文,自然,技术]'],Object.entries(TEACHER).map(([term,v])=>[term,vec(v)]).concat([['其他词（含轻读/理论/推导/不）','[0, 0, 0]，忽略格式与否定']]));
- $('sbTextVectors').innerHTML=table(['对象','非零TF-IDF分量','主题均值代理'],r.snapshot.items.map(i=>[i.id,r.itemText[i.id].lexical.map((v,j)=>v?r.fit.vocabulary[j]+':'+fmt(v):'').filter(Boolean).join(' / '),vec(r.itemText[i.id].teacher)]));
- $('sbSummaryEvidence').innerHTML=table(['摘要可审计资料','文本','事件/可见时刻','主题向量'],r.summary.evidence.map(e=>[e.source,e.text,e.at+'/'+e.visible,vec(e.vector)]));
- $('sbSummaryClaims').innerHTML=table(['保留主题','来源ID（支持此主题）','最晚事件/可见时刻'],r.summary.claims.map(e=>[e.topic,e.sources.join(' / '),e.at+'/'+e.visible]));
- $('sbSummaryOutput').textContent='规则摘要：'+r.summary.display+' 编码文本“'+r.summary.text+'” → '+vec(r.summary.vector)+'。原证据主题均值 '+vec(r.summary.aggregate)+'；压缩删除：'+(r.summary.omitted.join('/')||'无主题')+'。'+(r.summary.valid?'来源均在截止前。':'已使用未来来源，整个摘要对照无效。');
- $('sbQuery').textContent=r.querySource+'；TF-IDF画像 '+vec(r.queries.lexical)+'；主题画像 '+vec(r.queries.teacher)+'；摘要画像 '+vec(r.summary.vector)+'。无历史时三条文本路线只读固定显式偏好“星空 花草”，不能推断其喜欢C或D。';
- $('sbBehavior').innerHTML=table(['物品',...USERS,'范数'],r.snapshot.items.map(i=>[i.id,...r.snapshot.matrix[i.id],fmt(Math.hypot(...r.snapshot.matrix[i.id]))]));
- $('sbBehaviorQuery').textContent='固定用户轴 '+USERS.join('/')+'；去重历史 '+(r.snapshot.historyItems.join('/')||'空')+'，qᵇ='+vec(r.queries.behavior)+'。历史均值为零时无方向，行为余弦保留未定义；行为方法将未定义项置于末尾按ID回退，记录为回退结果。';
- $('sbNeighbors').innerHTML=table(['A的邻居','词面余弦','主题余弦','行为余弦'],r.neighbors.map(n=>[n.id,fmt(n.lexical),fmt(n.teacher),fmt(n.behavior)]));
- $('sbScores').innerHTML=table(['候选','TF-IDF','主题均值','规则摘要','行为','融合','有效文本/行为权重','缺失处理'],r.rows.map(x=>[x.id,fmt(x.lexical),fmt(x.teacher),fmt(x.summary),fmt(x.behavior),fmt(x.fusion),fmt(x.mix.textWeight)+' / '+fmt(x.mix.behaviorWeight),x.mix.reason]));
- const selected=$('sbInspect').value,row=r.rows.find(x=>x.id===selected)||r.rows[0];if(row){const calc=row.calc[r.config.text],b=row.calc.behavior,terms=[],excluded=[];for(const [name,value,weight]of [['文本',calc.value,row.mix.textWeight],['行为',b.value,row.mix.behaviorWeight]]){if(value===null)excluded.push(name+'分量缺失，已排除');else if(weight===0)excluded.push(name+'有效权重为0，未启用');else terms.push(fmt(weight)+'×'+fmt(value));}const expression=terms.length?terms.join(' + ')+' = '+fmt(row.fusion):'无可用且启用的分量，结果未定义';$('sbCalculation').textContent=row.id+'：文本逐维乘积 '+vec(calc.products)+'，点积 '+fmt(calc.dot)+' / (范数 '+fmt(calc.normA)+' × '+fmt(calc.normB)+') = '+fmt(calc.value)+'；行为乘积 '+vec(b.products)+'，'+fmt(b.dot)+' / ('+fmt(b.normA)+' × '+fmt(b.normB)+') = '+fmt(b.value)+'。融合：'+expression+'。'+(excluded.length?excluded.join('；')+'。':'')+row.mix.reason+'。';}else $('sbCalculation').textContent='空候选，不构造相似度或融合结果。';
+ $('sbContract').textContent=(r.valid?'有效对照。':'仅作协议诊断：'+r.reasons.join('；')+'。')+'请求 u0 @ t = 40；购买窗口 (40, 50]，当前观察到 t = '+r.outcome.observed+'；完整正例为 C / D，分母固定2。所有方法共用候选池：'+(r.pool.join(' / ')||'空')+'；未来收藏不能当作购买标签。';
+ $('sbItems').innerHTML=table(['物品','预分词描述（空格分隔）','上架 / 可见时刻','是否在候选池'],r.snapshot.items.map(i=>[i.id+' '+i.title,i.text,i.at+'/'+i.visible,r.pool.includes(i.id)?'是':'否']));
+ $('sbAudit').innerHTML=table(['收藏 ID','用户 / 物品','事件 / 可见时刻','截至 t = 40 是否纳入'],r.snapshot.audit.map(e=>[e.id,e.user+'/'+e.item,e.at+'/'+e.visible,e.included?'纳入（按用户×物品去重）':'排除：'+e.reasons.join('；')]));
+ $('sbTextFit').innerHTML=table(['词项','文档频率 df（8 篇中出现篇数）','idf = 1 + ln(9 / (1 + df))','历史画像 TF-IDF 分量'],r.fit.vocabulary.map((term,i)=>[term,r.fit.df[i],fmt(r.fit.idf[i]),fmt(r.queries.lexical[i])]));
+ $('sbTeacher').innerHTML=table(['词项','手工主题向量 [天文, 自然, 技术]'],Object.entries(TEACHER).map(([term,v])=>[term,vec(v)]).concat([['其他词（含轻读 / 理论 / 推导 / 不）','[0, 0, 0]（不编码深浅、体裁与否定）']]));
+ $('sbTextVectors').innerHTML=table(['物品','非零 TF-IDF 分量','主题均值向量'],r.snapshot.items.map(i=>[i.id,r.itemText[i.id].lexical.map((v,j)=>v?r.fit.vocabulary[j]+':'+fmt(v):'').filter(Boolean).join(' / '),vec(r.itemText[i.id].teacher)]));
+ $('sbSummaryEvidence').innerHTML=table(['摘要证据来源','文本内容','事件 / 可见时刻','主题向量'],r.summary.evidence.map(e=>[e.source,e.text,e.at+'/'+e.visible,vec(e.vector)]));
+ $('sbSummaryClaims').innerHTML=table(['保留主题','支持来源 ID','最晚事件 / 可见时刻'],r.summary.claims.map(e=>[e.topic,e.sources.join(' / '),e.at+'/'+e.visible]));
+ $('sbSummaryOutput').textContent='规则摘要：'+r.summary.display+' 编码词串为“'+r.summary.text+'” → '+vec(r.summary.vector)+'。原始证据的主题均值为 '+vec(r.summary.aggregate)+'；压缩删去的主题：'+(r.summary.omitted.join(' / ')||'无')+'。'+(r.summary.valid?'所有证据均在截止前可见。':'包含截止后的未来来源，本次摘要对照无效。');
+ $('sbQuery').textContent=r.querySource+'；TF-IDF 画像 '+vec(r.queries.lexical)+'；主题均值画像 '+vec(r.queries.teacher)+'；规则摘要画像 '+vec(r.summary.vector)+'。无历史记录时，三条文本路线都只使用显式偏好“星空 花草”。';
+ $('sbBehavior').innerHTML=table(['物品',...USERS,'向量范数'],r.snapshot.items.map(i=>[i.id,...r.snapshot.matrix[i.id],fmt(Math.hypot(...r.snapshot.matrix[i.id]))]));
+ $('sbBehaviorQuery').textContent='固定用户坐标轴 '+USERS.join(' / ')+'；去重历史 '+(r.snapshot.historyItems.join('/')||'空')+'，行为画像 qᵇ = '+vec(r.queries.behavior)+'。当历史均值为零向量时没有方向，行为余弦保持未定义，这类物品会排在列表末尾按 ID 顺位补齐。';
+ $('sbNeighbors').innerHTML=table(['A 的邻居','词面余弦','主题余弦','行为余弦'],r.neighbors.map(n=>[n.id,fmt(n.lexical),fmt(n.teacher),fmt(n.behavior)]));
+ $('sbScores').innerHTML=table(['候选','TF-IDF','主题均值','规则摘要','协同行为','融合分数','有效文本 / 行为权重','缺失处理说明'],r.rows.map(x=>[x.id,fmt(x.lexical),fmt(x.teacher),fmt(x.summary),fmt(x.behavior),fmt(x.fusion),fmt(x.mix.textWeight)+' / '+fmt(x.mix.behaviorWeight),x.mix.reason]));
+ const selected=$('sbInspect').value,row=r.rows.find(x=>x.id===selected)||r.rows[0];if(row){const calc=row.calc[r.config.text],b=row.calc.behavior,terms=[],excluded=[];for(const [name,value,weight]of [['文本',calc.value,row.mix.textWeight],['行为',b.value,row.mix.behaviorWeight]]){if(value===null)excluded.push(name+'分量缺失，已排除');else if(weight===0)excluded.push(name+'有效权重为0，未启用');else terms.push(fmt(weight)+'×'+fmt(value));}const expression=terms.length?terms.join(' + ')+' = '+fmt(row.fusion):'无可用且启用的分量，结果未定义';$('sbCalculation').textContent=row.id+'：文本逐维乘积 '+vec(calc.products)+'，点积 '+fmt(calc.dot)+' / (范数 '+fmt(calc.normA)+' × '+fmt(calc.normB)+') = '+fmt(calc.value)+'；行为逐维乘积 '+vec(b.products)+'，'+fmt(b.dot)+' / ('+fmt(b.normA)+' × '+fmt(b.normB)+') = '+fmt(b.value)+'。融合：'+expression+'。'+(excluded.length?excluded.join('；')+'。':'')+row.mix.reason+'。';}else $('sbCalculation').textContent='空候选，无法计算相似度或融合结果。';
  const view=$('sbMixView');
  if(view){
   view.innerHTML='';
@@ -111,16 +111,16 @@ function render(){
      channel('文本',row[r.config.text],row.mix.textWeight)+channel('行为',row.behavior,row.mix.behaviorWeight)+'</div>';
    if(r.config.text==='summary'&&r.pool.includes('D')&&r.config.history==='known'){
     const values=['all','one'].map(summary=>run({...r.config,summary}).rows.find(item=>item.id==='D'));
-    view.innerHTML+='<p>D 的自然主题从完整摘要中删去后，摘要余弦 '+
-     values.map(item=>fmt(item.summary)).join(' → ')+'，融合分 '+values.map(item=>fmt(item.fusion)).join(' → ')+'。其余条件与本次相同。</p>';
+    view.innerHTML+='<p>将 D 对应的“自然”主题从完整摘要中删去后，摘要余弦从 '+
+     values.map(item=>fmt(item.summary)).join(' 变为 ')+'，融合分从 '+values.map(item=>fmt(item.fusion)).join(' 变为 ')+'（其余条件保持不变）。</p>';
    }
   }
  }
- $('sbOrders').innerHTML=table(['方法','完整排序（未定义项末尾ID回退）','Top-'+r.config.k],Object.entries(r.orders).map(([key,order])=>[METHOD_NAMES[key],order.join(' → ')||'空',order.slice(0,r.config.k).join('/')||'空']));
- $('sbMetrics').innerHTML=r.scores?table(['方法','命中/完整正例数','Recall@K','DCG','IDCG','NDCG@K'],Object.entries(r.scores).map(([key,s])=>[METHOD_NAMES[key],s.hits+'/'+s.positives,fmt(s.recall),fmt(s.dcg),fmt(s.idcg),fmt(s.ndcg)])):'<p>窗口尚未成熟：暂停所有方法评分，不把未知反馈记0。</p>';
- $('sbMetricTerms').innerHTML=r.scores?table(['融合位置','物品','购买标签','折扣','DCG贡献'],r.scores.fusion.rows.map(x=>[x.position,x.id,x.label,fmt(x.discount),fmt(x.contribution)])):'';
+ $('sbOrders').innerHTML=table(['方法','完整排序（未定义项排在末尾按 ID 升序）','Top-'+r.config.k],Object.entries(r.orders).map(([key,order])=>[METHOD_NAMES[key],order.join(' → ')||'空',order.slice(0,r.config.k).join(' / ')||'空']));
+ $('sbMetrics').innerHTML=r.scores?table(['方法','命中 / 完整正例数','Recall@K','DCG','IDCG','NDCG@K'],Object.entries(r.scores).map(([key,s])=>[METHOD_NAMES[key],s.hits+'/'+s.positives,fmt(s.recall),fmt(s.dcg),fmt(s.idcg),fmt(s.ndcg)])):'<p>购买观察窗口尚未成熟：暂停所有方法评分，不把尚未到达的反馈记为 0。</p>';
+ $('sbMetricTerms').innerHTML=r.scores?table(['融合排序位置','物品','购买标签','位置折扣','DCG 贡献'],r.scores.fusion.rows.map(x=>[x.position,x.id,x.label,fmt(x.discount),fmt(x.contribution)])):'';
  $('sbBars').innerHTML=r.scores?Object.entries(r.scores).map(([key,s])=>'<div class="sb-bar"><span>'+esc(METHOD_NAMES[key])+'</span><div class="sb-track"><i style="width:'+Math.max(0,Math.min(100,s.ndcg*100))+'%"></i></div><b>'+fmt(s.ndcg)+'</b></div>').join(''):'';
- $('sbEvaluationNote').textContent='图：各方法NDCG@'+r.config.k+'，固定0–1横向刻度，无物理单位。'+(r.valid?'':'本配置存在协议问题，数字只作诊断。')+'完整任务正例一直为C/D，候选遗漏D也不缩小Recall或IDCG；去文本等同α=0的行为端点，去行为等同α=1的所选文本端点。均为单请求公开合成数据，不是模型能力或总体提升。';
+ $('sbEvaluationNote').textContent='图：各方法的 NDCG@'+r.config.k+'（横向刻度固定为 0–1）。'+(r.valid?'':'当前配置包含时间或窗口违规，数值仅用于错误诊断。')+'完整任务正例始终为 C / D，即使候选池遗漏 D，也不会缩小 Recall 或 IDCG 的分母；“消融：去文本”对应 α = 0 的行为端点，“消融：去行为”对应 α = 1 的文本端点。';
 }
 function invalidate(){state.stage=0;state.result=null;$('sbError').textContent='';try{state.config=config(read());$('sbRun').disabled=false;}catch(e){$('sbError').textContent=e.message;$('sbRun').disabled=true;}render();if($('sbError').textContent)$('sbNext').disabled=true;}
 function execute(full){try{state.config=config(read());advance(state,full);$('sbError').textContent='';render();}catch(e){state.stage=0;state.result=null;render();$('sbError').textContent=e.message;}}

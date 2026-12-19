@@ -1,46 +1,284 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用模型张量流、训练更新环、服务组件三种图理解LLM架构，并核对参数、梯度、优化器状态与KV缓存的不同生命周期。"><title>I.01 LLM 架构总览 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/llm-architecture-overview.css"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="I.01"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-architecture">学习实验室 / LLM 架构与系统</a><span>I.01 · 三张图，三个问题</span></div>
-<header class="lesson-hero"><p class="eyebrow">先看整体，再拆开细节</p><h1>同一个模型，<br>为什么要画三张架构图？</h1><p class="lede">“模型里有哪些层”“训练怎样更新参数”“服务如何处理请求”谈的是三个不同问题。把它们分开，你才能解释一张图里没有画出的东西，也能读懂后续的多卡训练和推理服务。</p><ul class="objectives"><li>区分模型结构、训练过程与运行系统。</li><li>从输入 token 追到隐藏状态、logits 和概率。</li><li>解释权重、梯度、优化器状态和 KV cache 的用途。</li><li>给同一任务绘制三张能互相对应、又不混淆层次的图。</li></ul></header>
-<section class="article-section" id="views"><h2>1 · 先判断你想回答哪一种问题</h2><div class="prose"><p>先修是 <a href="neural-networks.html">B.01 神经网络</a>、<a href="backpropagation.html">B.02 反向传播</a>以及 <a href="llm-introduction.html">D.01</a>/<a href="language-model-probability.html">D.02</a> 的概念层。可以先读本章总图，尚未学 Attention 时只把 block 看作“把输入表示变成输出表示的模块”；细节将在 D 篇展开。</p>
-<div class="architecture-contract"><strong>本章的模型与简化：</strong>以本站单层、单头、隐藏宽度 4、词表 6、212 参数的教学 Decoder 为例。图是逻辑关系，不表示某家闭源模型的内部实现；账本执行真实整数运算，但不是测量 GPU 显存。本章不训练模型、不请求在线服务。</div></div>
-<div class="architecture-card-grid"><article><h3>模型结构</h3><p>回答“一个 token 的信息怎样经过各层？”主要对象是张量、层、参数和信息可见性。</p></article><article><h3>训练过程</h3><p>回答“数据怎样改变参数？”主要对象是样本、目标、损失、梯度、更新和评价。</p></article><article><h3>运行系统</h3><p>回答“谁在什么设备上、什么时候执行？”主要对象是进程、队列、执行器、内存和存储。</p></article></div>
-<div class="prose"><p>同一个模型结构可以在 CPU 上小规模训练，也可以在多设备上拆分；同一个推理服务可以装载不同模型。模型层数没有自动告诉你服务器进程数量，服务组件图也不能替代 Attention 的数学图。</p></div></section>
-<section class="article-section" id="model"><h2>2 · 模型图：从 ID 到下一个 token 的分布</h2><div class="prose"><p>把 B 表示 batch 中的样本数，T 表示本次输入序列长度，D 表示隐藏宽度，V 表示词表大小。下图显示逻辑形状；独立实现可能把某些轴拆成多个头，但每条轴的含义仍须说清。</p></div>
-<div class="table-scroll" tabindex="0" aria-label="模型张量流图，可横向滚动"><svg class="architecture-figure" viewBox="0 0 850 250" role="img" aria-labelledby="modelTitle modelDesc"><title id="modelTitle">Decoder 从 token IDs 到概率的张量流</title><desc id="modelDesc">整数ID经过嵌入和位置处理，进入含注意力、FFN、残差和归一化的block，再经过词表头得到logits和softmax概率。参数提供各层变换，输入激活随着样本改变。</desc>
-<rect x="12" y="40" width="140" height="85" rx="10"/><rect x="185" y="40" width="175" height="85" rx="10"/><rect x="394" y="40" width="190" height="85" rx="10"/><rect x="618" y="40" width="220" height="85" rx="10"/>
-<path d="M154 82H181m-9-6 9 6-9 6M362 82H390m-9-6 9 6-9 6M586 82H614m-9-6 9 6-9 6"/>
-<text x="30" y="69">token IDs</text><text class="small-label" x="30" y="96">[B, T] · 整数</text><text x="201" y="69">Embedding + 位置</text><text class="small-label" x="201" y="96">[B, T, D]</text><text x="410" y="69">Decoder block</text><text class="small-label" x="410" y="96">[B, T, D] → 同形状</text><text x="634" y="69">LM head → softmax</text><text class="small-label" x="634" y="96">[B, T, V] logits → 概率</text>
-<rect class="memory" x="185" y="164" width="400" height="55" rx="8"/><text x="205" y="197">参数 θ：嵌入、投影、FFN、归一化等</text><path class="control" d="M270 164V132M485 164V132M585 191H725V132"/>
-<text class="small-label" x="14" y="235">实线：激活数据流；虚线：参数被相应运算读取。这里没有画设备拓扑。</text></svg></div>
-<div class="prose"><p>以 B=1、T=4 为例，ID 形状是 [1,4]，隐藏状态是 [1,4,4]，logits 是 [1,4,6]。最后一个位置给出“下一 token”的分布；训练时前面的位置也有各自目标，所以一次前向可以计算多个预测位置的损失。</p><p>参数在训练中被学习；激活是当前样本经过网络得到的中间量。将提示词放进上下文通常改变激活与输出，不等于修改模型参数。若使用工具或检索，它们属于外围程序，不能凭这张网络图推断是否存在。</p><p>进入 <a href="transformer-decoder.html">D.09 教学 Decoder</a>可逐节点核对；原始 Encoder–Decoder 结构及其区别见 <a href="transformer-paper.html">D.P1 Transformer 精读</a>。不同图必须注明是哪一种模型。</p></div></section>
-<section class="article-section" id="training"><h2>3 · 训练图：预测之后，还有一条反馈路径</h2><div class="prose"><p>训练要给出目标。对 Decoder-only，常用输入 X=s[:-1]、目标 Y=s[1:]，位置 t 预测 s[t+1]；框架若内部处理 shift，不再重复移动。训练循环把预测与目标比较，反向传播产生梯度，优化器再决定如何改变参数。</p></div>
-<div class="table-scroll" tabindex="0" aria-label="训练更新环，可横向滚动"><svg class="architecture-figure" viewBox="0 0 850 240" role="img" aria-labelledby="trainTitle trainDesc"><title id="trainTitle">数据、损失、梯度与参数更新</title><desc id="trainDesc">输入和目标由数据产生，模型前向输出logits；损失经反向传播形成梯度，优化器读取梯度和历史状态更新参数。验证只读参数，不进入梯度路径。</desc>
-<rect class="process" x="10" y="35" width="145" height="70" rx="9"/><rect class="process" x="183" y="35" width="145" height="70" rx="9"/><rect class="process" x="357" y="35" width="140" height="70" rx="9"/><rect class="process" x="526" y="35" width="145" height="70" rx="9"/><rect class="process" x="700" y="35" width="140" height="70" rx="9"/>
-<text x="25" y="64">数据 → X、Y</text><text class="small-label" x="25" y="88">固定切分与监督位置</text><text x="199" y="64">模型前向</text><text class="small-label" x="199" y="88">读取 θ，生成 logits</text><text x="373" y="64">损失 L</text><text class="small-label" x="373" y="88">与目标 Y 比较</text><text x="542" y="64">反向传播</text><text class="small-label" x="542" y="88">计算 ∇θL</text><text x="716" y="64">优化器 step</text><text class="small-label" x="716" y="88">读取梯度与历史</text>
-<path d="M155 70H179m-8-5 8 5-8 5M328 70H353m-8-5 8 5-8 5M497 70H522m-8-5 8 5-8 5M671 70H696m-8-5 8 5-8 5M770 107V146H255V110m-5 8 5-8 5 8"/>
-<text class="small-label" x="330" y="139">新参数 θ′ 用于下一步；不是把答案直接写入词表</text><rect class="memory" x="205" y="177" width="440" height="45" rx="8"/><text class="small-label" x="222" y="204">验证：只做前向评价；本次验证梯度不参与参数更新</text></svg></div>
-<div class="prose"><p>预训练、SFT 和一些后训练方法可以使用相同的网络主干，但数据组织、监督位置、目标和可训练参数不一样。LoRA 改变更新的参数化，不能与 SFT 当作同一维度的互斥选择。</p><p>图中的验证路径用来选配置和发现退化，测试集最后评价。把验证反馈用于选参数也属于实验选择过程，因此不能再把同一验证成绩当作完全独立的最终检验。训练细节见 <a href="pretraining.html">E.02</a>，实际框架练习见 <a href="pytorch-decoder-lab.html">E.15</a>。</p></div></section>
-<section class="article-section" id="runtime"><h2>4 · 系统图：谁排队，谁算，谁保留状态</h2><div class="prose"><p>推理时，一次请求经过输入处理、排队和调度，由执行器把模型计算送到设备。生成多个 token 时，一般要循环执行；KV cache 帮助复用先前 token 的 K/V。不同实现可能把下面的逻辑角色合在同一进程中，框图中的方框不必等于独立机器。</p></div>
-<div class="table-scroll" tabindex="0" aria-label="推理服务组件图，可横向滚动"><svg class="architecture-figure" viewBox="0 0 850 238" role="img" aria-labelledby="serveTitle serveDesc"><title id="serveTitle">请求、调度器、执行器和状态</title><desc id="serveDesc">请求在队列中等待，由调度器发控制消息给执行器，执行器在CPU或GPU读取权重并计算输出，同时管理KV缓存；输出返回用户。控制消息不等于模型张量。</desc>
-<rect class="service" x="15" y="25" width="170" height="75" rx="9"/><rect class="service" x="240" y="25" width="170" height="75" rx="9"/><rect class="service" x="470" y="25" width="170" height="75" rx="9"/><rect class="service" x="695" y="25" width="140" height="75" rx="9"/>
-<text x="33" y="55">请求 / 输入处理</text><text class="small-label" x="33" y="79">文本 → IDs</text><text x="259" y="55">队列 / 调度器</text><text class="small-label" x="259" y="79">决定谁现在执行</text><text x="488" y="55">执行器 / 设备</text><text class="small-label" x="488" y="79">模型数值计算</text><text x="712" y="55">输出</text><text class="small-label" x="712" y="79">token → 文本</text>
-<path d="M185 61H233m-8-6 8 6-8 6M640 61H688m-8-6 8 6-8 6"/><path class="control" d="M410 61H463m-8-6 8 6-8 6"/>
-<rect class="memory" x="335" y="147" width="180" height="50" rx="9"/><text x="354" y="178">参数 θ · 只读</text>
-<rect class="memory" x="545" y="147" width="200" height="50" rx="9"/><text x="560" y="178">KV 缓存 · 读写</text>
-<path d="M490 147V105m-5 8 5-8 5 8 M605 147V105m-5 8 5-8 5 8 M605 147l-5-8m5 8 5-8"/>
-<text class="small-label" x="15" y="220">实线：数据读写；虚线：调度控制。框图是职责划分，不规定进程数或设备数。</text></svg></div>
-<div class="prose"><p>推理一般不需要训练优化器的一、二阶矩，也不需要给所有参数存梯度；但仍有前向激活、临时缓冲与缓存。请求结束后 KV 是否释放、是否允许复用，取决于服务策略和正确的请求身份，不能由“用了 Transformer”自动推断。</p><p><a href="kv-cache.html">H.01</a> 解释缓存计算；<a href="inference-throughput.html">H.02</a> 解释调度与性能。后续 I.10 再把这些机制映射到实际服务组件。可延伸阅读 <a href="https://docs.vllm.ai/en/latest/design/arch_overview/">vLLM 架构说明</a>，注意软件版本会改变具体进程划分。</p></div></section>
-<section class="article-section" id="inventory"><h2>5 · 同一组权重，训练与推理的账本不同</h2><div class="prose"><p>参数量 P=212 固定。下面仅计算参数、梯度、AdamW 的 m/v 和推理 KV 的元素字节数。训练模式假定已初始化优化器状态、参数和这些状态全部采用所选 dtype、没有额外主权重；不是当前 JS 数组的物理内存，也不是 E.02 的动量 SGD 实测。忽略激活、临时工作区、框架对象、分配器和通信，所以合计只能叫“已计入项”。</p><div class="formula">参数=P·s；梯度=P·s；AdamW 的 m/v=2P·s。<br>本例 KV=2·B·L·T·Hkv·dh·s；L=1，Hkv=1，dh=4，s为每元素字节数。</div><p>前面的 2 代表 K 与 V，不包含 Q。T 是已缓存长度，可以为 0；教学模型支持的序列上限为 32，本计算器也限制到 32。B 或 T 增大不改变参数个数，但会增加缓存；训练激活也会受影响，只是没有被本账本估算。</p></div>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用模型张量流、训练更新环、运行系统三种视角理解 LLM 架构，并厘清参数、梯度、优化器状态与 KV 缓存的不同生命周期。">
+  <title>I.01 LLM 架构总览 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/llm-architecture-overview.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.01">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-architecture">学习实验室 / LLM 架构与系统</a>
+      <span>I.01 · 三张图，三个问题</span>
+    </div>
 
-<figure class="course-figure" id="cf-i01-state-ownership"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="共享模型与独立请求状态，可横向滚动"><img src="assets/course-figures/cf-i01-state-ownership.svg" alt="请求 A 和 B 分别缓存 3 和 5 个位置，共同读取一份权重。A 结束后释放自己的 KV，B 仍可继续增长。" loading="lazy"></div><figcaption><strong>图：共享模型与独立请求状态。</strong>先指认共享对象，再分别沿 A、B 的位置格追踪缓存增长。该图是未共享前缀的简化部署；格子表示逻辑位置，长度不是内存占比。 <a class="course-figure-open" href="assets/course-figures/cf-i01-state-ownership.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<div class="lab"><div class="lab-head"><h3>训练 / 推理状态账本</h3><p>固定模型配置下的真实算术估算；不执行硬件测量。</p></div><div class="lab-grid"><div class="controls"><label for="archMode">运行场景</label><select id="archMode"><option value="train">训练 · AdamW 稳态</option><option value="infer">推理 · 带 KV cache</option></select><label for="archBatch">batch B（1–32）</label><input id="archBatch" type="number" min="1" max="32" step="1" value="1"><label for="archTokens">已缓存 token 数 T（0–32）</label><input id="archTokens" type="number" min="0" max="32" step="1" value="4"><label for="archBytes">本账本统一元素类型</label><select id="archBytes"><option value="4">float32 · 4 bytes</option><option value="8">float64 · 8 bytes</option></select><button class="btn" type="button" id="archExample">按图代入 A=3、B=5</button><button id="archReset" type="button" class="btn">重置</button></div><div><table class="architecture-ledger"><thead><tr><th>状态</th><th>字节数</th></tr></thead><tbody id="archRows"></tbody></table><p id="archResult" role="status" aria-live="polite"></p><p id="archPhase" class="small"></p></div></div></div>
-<div class="prose"><p>默认训练账本：848+848+1696=3392 bytes。切换推理：权重仍为848，KV为128，已计入项为976 bytes。不能据此宣称推理峰值只有976 bytes，也不能把同一比例外推给所有混合精度训练。要估算真实大模型，需另列 dtype、激活、主权重、分片和内存峰值时点；E.14 与 I.06 承接这些问题。</p></div></section>
-<details><summary>图中 A 结束后还剩多少 KV？</summary><p>单层单头，头宽 4。FP32 每位置存两组 4 个数，共 32 B。两条请求有效 8 个位置，占 256 B。都补到 5 个位置则分配 320 B。单独保留 B 的 5 个位置只需 160 B。切到训练，核对两种场景的 212 个参数都占 848 B。</p></details><section class="article-section" id="practice"><h2>6 · 现在换一张图，你还能解释吗？</h2><div class="quiz">
-<form id="arch-weight" class="numeric-exercise" data-answer="848" data-explanation="212个参数×4 bytes；batch不改变参数个数。"><label for="arch-weight-input">B 从1变2，float32的212个参数仍占多少bytes？</label><input id="arch-weight-input" inputmode="decimal"><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
-<form id="arch-kv" class="numeric-exercise" data-answer="256" data-explanation="2×1×1×8×1×4×4=256，长度翻倍缓存翻倍。"><label for="arch-kv-input">推理中 B=1、T=8、float32，其余配置固定，KV占多少bytes？</label><input id="arch-kv-input" inputmode="decimal"><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
-<form id="arch-views" class="choice-exercise" data-answer="b" data-explanation="层是计算结构，进程是运行组织；二者不是一一对应。"><fieldset><legend>图里有12个Decoder层，因此必须启动12个进程？</legend><label><input type="radio" name="arch-views" value="a">是，层数就是进程数</label><label><input type="radio" name="arch-views" value="b">否，需要另外给出设备/进程映射</label></fieldset><button type="submit" class="btn">检查</button><p class="feedback"></p></form>
-<form id="arch-memory" class="choice-exercise" data-answer="c" data-explanation="本账本明确没有估算激活、工作区、分配器与运行时对象。"><fieldset><legend>账本合计976 bytes，说明什么？</legend><label><input type="radio" name="arch-memory" value="a">真实服务峰值就是976 bytes</label><label><input type="radio" name="arch-memory" value="b">模型已在GPU上完成测量</label><label><input type="radio" name="arch-memory" value="c">在声明配置下，已计入状态的元素字节和为976</label></fieldset><button type="submit" class="btn">检查</button><p class="feedback"></p></form>
-</div><div class="prose"><h3>独立交付</h3><p>为“训练一个小模型，然后同时回答两条请求”画模型、训练、服务三张图。每张至少标出输入输出、关键状态和箭头含义；用文字解释哪些状态共用、哪些随请求独立。再删除图中一个组件，预测会发生的具体问题。验收看三种视角是否自洽，不要求照抄方框数量。</p><p>如果你能指出“网络仍然能算，但请求会无人调度”“前向仍然能出概率，但没有目标就不能按该监督任务训练”，就已经在用图推理，而不只是记名称。</p></div><h3>继续深入</h3><ul class="source-list"><li><a href="https://cs336.stanford.edu/spring2025/">Stanford CS336 2025 课程</a>：从模型构建走向数据、训练和系统作业；需要更强编程先修。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/dist_overview.html">PyTorch 分布式总览</a>：先了解不同并行职责，不必在本章配置多卡。</li><li><a href="training-memory-engineering.html">E.14 训练工程</a>：继续拆解完整训练显存。</li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/llm-architecture-overview.js"></script></body></html>
+    <header class="lesson-hero">
+      <p class="eyebrow">先看整体，再拆开细节</p>
+      <h1>同一个模型，<br>为什么要画三张架构图？</h1>
+      <p class="lede">“模型里有哪些层”“训练怎样更新参数”“推理服务如何处理请求”回答的是三个不同层面的问题。把这三张图分开看，你就能准确判断每一张图省略了什么，也为后续理解多卡并行训练和线上推理系统打下基础。</p>
+      <ul class="objectives">
+        <li>区分模型结构、训练过程与运行系统三种架构视角。</li>
+        <li>追踪数据如何从输入 token 变成隐藏状态、logits 与词表概率分布。</li>
+        <li>说清模型权重、梯度、优化器状态和 KV Cache（键值缓存）的用途与生命周期。</li>
+        <li>能针对同一个任务绘制互相对应、层次清晰的三种架构图。</li>
+      </ul>
+    </header>
+
+    <section class="article-section" id="views">
+      <h2>1 · 先判断你想回答哪一种问题</h2>
+      <div class="prose">
+        <p>学习本章前，建议先了解 <a href="neural-networks.html">B.01 神经网络</a>、<a href="backpropagation.html">B.02 反向传播</a>，以及 <a href="llm-introduction.html">D.01</a> 和 <a href="language-model-probability.html">D.02</a> 中大语言模型（LLM，Large Language Model）的基本概念。如果你还没有系统学过注意力机制（Attention），也可以先读完本章建立全局视野——暂时只需把每个 Decoder Block（解码器模块）看作“把输入向量加工成输出向量的计算模块”，具体内部构造会在 D 篇逐步展开。</p>
+        <div class="architecture-contract"><strong>本章的教学示例：</strong>为了方便手算，本章以一个单层、单头、隐藏宽度为 4、词表大小为 6、共 212 个参数的极简教学 Decoder 为例。文中的示意图表达的是通用逻辑结构与职责分工，并非某一家闭源模型的具体实现；下方的交互计算器按精确公式核算各类状态的理论字节数，用于理解不同状态的归属关系。</div>
+      </div>
+      <div class="architecture-card-grid">
+        <article>
+          <h3>模型结构</h3>
+          <p>回答“一个 token 的信息如何逐层变换？”关注对象是张量形状、网络层、可学习参数，以及不同位置之间的信息可见性。</p>
+        </article>
+        <article>
+          <h3>训练过程</h3>
+          <p>回答“训练数据如何驱动参数更新？”关注对象是输入样本、监督目标、损失函数、反向梯度、优化器更新与验证评估。</p>
+        </article>
+        <article>
+          <h3>运行系统</h3>
+          <p>回答“计算由谁在什么设备上、按什么顺序执行？”关注对象是请求队列、调度器、计算设备、显存管理与状态存储。</p>
+        </article>
+      </div>
+      <div class="prose">
+        <p>这三个层面彼此解耦：同一个模型结构，既可以在单块 CPU 上做小规模调试，也可以切分到多张 GPU 上分布式运行；同样，一套推理服务框架也能加载不同的模型权重。因此，看到“模型有 32 层”并不能推出“服务启动了 32 个进程”，画出一张服务组件图也无法替代模型内部的张量计算图。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="model">
+      <h2>2 · 模型图：从 token ID 到下一个词的概率分布</h2>
+      <div class="prose">
+        <p>为了在模型结构图中准确追踪数据维度，我们约定四个常用记号：<code>B</code> 表示批大小（batch size，即一次并行处理的样本数），<code>T</code> 表示当前输入的序列长度（token 数量），<code>D</code> 表示隐藏状态宽度（hidden size），<code>V</code> 表示词表大小（vocab size）。下图展示了主干上的逻辑张量形状；在真实实现中，注意力层通常会把宽度 <code>D</code> 进一步拆分成多个注意力头，但每条维度的物理含义始终不变。</p>
+      </div>
+      <div class="table-scroll" tabindex="0" aria-label="模型张量流图，可横向滚动">
+        <svg class="architecture-figure" viewBox="0 0 850 250" role="img" aria-labelledby="modelTitle modelDesc">
+          <title id="modelTitle">Decoder 从 token ID 到词表概率的张量流</title>
+          <desc id="modelDesc">整数 token ID 经过词嵌入和位置编码，进入包含注意力、前馈网络、残差连接和归一化的 Decoder Block，最后经语言模型输出头得到 logits 与 softmax 概率。参数提供各层变换，中间激活随输入样本改变。</desc>
+          <rect x="12" y="40" width="140" height="85" rx="10"/>
+          <rect x="185" y="40" width="175" height="85" rx="10"/>
+          <rect x="394" y="40" width="190" height="85" rx="10"/>
+          <rect x="618" y="40" width="220" height="85" rx="10"/>
+          <path d="M154 82H181m-9-6 9 6-9 6M362 82H390m-9-6 9 6-9 6M586 82H614m-9-6 9 6-9 6"/>
+          <text x="30" y="69">token IDs</text>
+          <text class="small-label" x="30" y="96">[B, T] · 整数</text>
+          <text x="201" y="69">Embedding + 位置</text>
+          <text class="small-label" x="201" y="96">[B, T, D]</text>
+          <text x="410" y="69">Decoder block</text>
+          <text class="small-label" x="410" y="96">[B, T, D] → 同形状</text>
+          <text x="634" y="69">LM head → softmax</text>
+          <text class="small-label" x="634" y="96">[B, T, V] logits → 概率</text>
+          <rect class="memory" x="185" y="164" width="400" height="55" rx="8"/>
+          <text x="205" y="197">参数 θ：嵌入、投影、FFN、归一化等</text>
+          <path class="control" d="M270 164V132M485 164V132M585 191H725V132"/>
+          <text class="small-label" x="14" y="235">实线：前向激活的数据流；虚线：各层计算读取参数 θ。此图不涉及硬件或进程部署。</text>
+        </svg>
+      </div>
+      <div class="prose">
+        <p>以 <code>B = 1</code>、<code>T = 4</code> 为例：输入整数序列的形状是 <code>[1, 4]</code>；经过词嵌入（Embedding）查表与位置编码后，得到 <code>[1, 4, 4]</code> 的隐藏表示；再经过包含注意力层和前馈网络（FFN，Feed-Forward Network）的 Decoder Block，输出形状依然保持 <code>[1, 4, 4]</code>；最后经语言模型输出头（LM head）映射到词表维度，生成形状为 <code>[1, 4, 6]</code> 的 <strong>logits</strong>（未归一化的词表原始打分），通过 Softmax 即可转为概率分布。推理时，我们通常只取最后一个位置的分布来预测下一个 token；而训练时，序列中前面每一个位置都有对应的下一个词作为监督目标，因此一次前向传播就能并行算出全部位置的预测损失。</p>
+        <p>这里要特别区分<strong>参数（权重 θ）</strong>与<strong>激活（activations）</strong>：参数是在训练阶段学到的持久数值，而激活是当前输入流经网络时临时产生的中间张量。往提示词里加入更多上下文，改变的是本次前向传播的激活与输出分布，并不会修改模型参数。此外，如果系统用到了外部检索或工具调用，它们属于模型外围的应用程序逻辑，单看神经网络结构图是看不出来的。</p>
+        <p>如果想逐节点核对数值，可以继续阅读 <a href="transformer-decoder.html">D.09 教学 Decoder</a>；想对比原始 Encoder–Decoder（编码器-解码器）结构与 Decoder-only 的差异，可以参考 <a href="transformer-paper.html">D.P1 Transformer 精读</a>。在工程文档中画结构图时，务必标明自己画的是哪一种模型结构。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="training">
+      <h2>3 · 训练图：预测之后，还有一条反向更新路径</h2>
+      <div class="prose">
+        <p>仅有前向计算还不足以让模型学习，训练过程必须引入监督目标和参数更新回路。对于常见的 Decoder-only 自回归语言模型，给定一段长度为 <code>T + 1</code> 的序列 <code>s</code>，我们通常将前 <code>T</code> 个 token 作为输入 <code>X = s[:-1]</code>，将右移一位的 <code>Y = s[1:]</code> 作为监督目标，让位置 <code>t</code> 的输出去预测真实下一个词 <code>s[t + 1]</code>（如果所用框架已经在损失函数内部完成了移位，就不要再手动错位一次）。训练循环会逐批比较模型预测与目标 <code>Y</code> 算出损失，通过反向传播求得梯度，再由优化器决定如何更新参数。</p>
+      </div>
+      <div class="table-scroll" tabindex="0" aria-label="训练更新环，可横向滚动">
+        <svg class="architecture-figure" viewBox="0 0 850 240" role="img" aria-labelledby="trainTitle trainDesc">
+          <title id="trainTitle">数据、损失、梯度与参数更新</title>
+          <desc id="trainDesc">数据流水线产生输入和监督目标，模型前向传播输出 logits；损失函数经反向传播计算梯度，优化器结合梯度与历史状态更新参数。验证阶段只读参数，不参与梯度更新。</desc>
+          <rect class="process" x="10" y="35" width="145" height="70" rx="9"/>
+          <rect class="process" x="183" y="35" width="145" height="70" rx="9"/>
+          <rect class="process" x="357" y="35" width="140" height="70" rx="9"/>
+          <rect class="process" x="526" y="35" width="145" height="70" rx="9"/>
+          <rect class="process" x="700" y="35" width="140" height="70" rx="9"/>
+          <text x="25" y="64">数据 → X、Y</text>
+          <text class="small-label" x="25" y="88">固定切分与监督位置</text>
+          <text x="199" y="64">模型前向</text>
+          <text class="small-label" x="199" y="88">读取 θ，生成 logits</text>
+          <text x="373" y="64">损失 L</text>
+          <text class="small-label" x="373" y="88">与目标 Y 比较</text>
+          <text x="542" y="64">反向传播</text>
+          <text class="small-label" x="542" y="88">计算 ∇θL</text>
+          <text x="716" y="64">优化器 step</text>
+          <text class="small-label" x="716" y="88">读取梯度与历史</text>
+          <path d="M155 70H179m-8-5 8 5-8 5M328 70H353m-8-5 8 5-8 5M497 70H522m-8-5 8 5-8 5M671 70H696m-8-5 8 5-8 5M770 107V146H255V110m-5 8 5-8 5 8"/>
+          <text class="small-label" x="330" y="139">新参数 θ′ 用于下一步；模型并非把答案直接存进词表</text>
+          <rect class="memory" x="205" y="177" width="440" height="45" rx="8"/>
+          <text class="small-label" x="222" y="204">验证阶段：只做前向评估，不计算反向梯度，也不更新参数</text>
+        </svg>
+      </div>
+      <div class="prose">
+        <p>预训练（Pretraining）、监督微调（SFT，Supervised Fine-Tuning）和强化学习等后训练阶段，往往共用完全相同的网络主干，真正不同的是数据组织方式、参与计算损失的 token 位置、优化目标以及哪些参数允许更新。例如，低秩适配（LoRA，Low-Rank Adaptation）改变的是待更新参数的参数化形式（只训练少量低秩矩阵），它与 SFT 属于不同维度的选择，两者完全可以结合使用（如用 LoRA 做 SFT）。</p>
+        <p>图下方的验证路径用来挑选超参数和及时发现过拟合或指标退化，而测试集则留到最后做独立评估。需要注意的是，一旦你反复参考验证集指标来筛选配置，验证集本身就参与了决策过程，因此不能再把同一份验证成绩当作完全客观的最终表现。想深入了解训练流程，可继续阅读 <a href="pretraining.html">E.02 预训练基础</a>，或在 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实战</a> 中亲手跑通训练代码。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="runtime">
+      <h2>4 · 系统图：谁来排队，谁来算，谁保管状态</h2>
+      <div class="prose">
+        <p>模型训练完成并部署上线后，关注点就转向了运行系统。一次在线推理请求通常要经历输入分词、入队等待与批处理调度，再由执行器把矩阵运算派发到计算设备（如 GPU 或 CPU）。生成文本时，系统会先一次性处理完整提示词（预填充，Prefill），再进入循环逐个生成新 token（解码，Decode）。为了避免每生成一个新词都把历史文本重新算一遍，系统会引入 <strong>KV Cache（键值缓存）</strong>，把之前位置算好的 Key（键）和 Value（值）向量暂存下来反复复用。需要注意的是，下图展示的是逻辑职责划分；在实际工程实现中，多个方框完全可能合并在同一个进程里，而不必各自对应一台独立机器。</p>
+      </div>
+      <div class="table-scroll" tabindex="0" aria-label="推理服务组件图，可横向滚动">
+        <svg class="architecture-figure" viewBox="0 0 850 238" role="img" aria-labelledby="serveTitle serveDesc">
+          <title id="serveTitle">请求、调度器、执行器与运行状态</title>
+          <desc id="serveDesc">请求进入队列等待，调度器向执行器发送控制指令；执行器在计算设备上读取只读权重并读写 KV 缓存，计算输出后再解码返回用户。调度控制消息与模型计算张量分属不同通道。</desc>
+          <rect class="service" x="15" y="25" width="170" height="75" rx="9"/>
+          <rect class="service" x="240" y="25" width="170" height="75" rx="9"/>
+          <rect class="service" x="470" y="25" width="170" height="75" rx="9"/>
+          <rect class="service" x="695" y="25" width="140" height="75" rx="9"/>
+          <text x="33" y="55">请求 / 输入处理</text>
+          <text class="small-label" x="33" y="79">文本 → IDs</text>
+          <text x="259" y="55">队列 / 调度器</text>
+          <text class="small-label" x="259" y="79">决定谁现在执行</text>
+          <text x="488" y="55">执行器 / 设备</text>
+          <text class="small-label" x="488" y="79">模型数值计算</text>
+          <text x="712" y="55">输出</text>
+          <text class="small-label" x="712" y="79">token → 文本</text>
+          <path d="M185 61H233m-8-6 8 6-8 6M640 61H688m-8-6 8 6-8 6"/>
+          <path class="control" d="M410 61H463m-8-6 8 6-8 6"/>
+          <rect class="memory" x="335" y="147" width="180" height="50" rx="9"/>
+          <text x="354" y="178">参数 θ · 只读</text>
+          <rect class="memory" x="545" y="147" width="200" height="50" rx="9"/>
+          <text x="560" y="178">KV 缓存 · 读写</text>
+          <path d="M490 147V105m-5 8 5-8 5 8 M605 147V105m-5 8 5-8 5 8 M605 147l-5-8m5 8 5-8"/>
+          <text class="small-label" x="15" y="220">实线：数据读写路径；虚线：调度控制指令。图中按职责划分模块，不限定进程或机器数量。</text>
+        </svg>
+      </div>
+      <div class="prose">
+        <p>与训练不同，推理阶段不需要保存反向传播的梯度，也不需要维护优化器的历史动量状态；但设备内存中仍然存在临时激活、工作区缓冲区以及持续增长的 KV 缓存。某条请求结束后，它占用的 KV 缓存是立即回收，还是作为公共前缀保留给后续请求复用，完全取决于推理引擎的调度策略和请求隔离规则，并不能单靠“模型是 Transformer”就自动确定。</p>
+        <p>关于 KV 缓存的精细推导，可以参考 <a href="kv-cache.html">H.01 KV Cache</a>；关于批处理调度与吞吐瓶颈，可以参考 <a href="inference-throughput.html">H.02 推理吞吐与延迟</a>；后续的 <a href="inference-service-architecture.html">I.10 推理服务架构</a> 会进一步把这些概念映射到完整的推理服务系统中。你也可以延伸阅读 <a href="https://docs.vllm.ai/en/latest/design/arch_overview/">vLLM 架构说明</a>，对比不同版本的进程组织方式。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="inventory">
+      <h2>5 · 同一组权重，训练与推理需要保留哪些状态？</h2>
+      <div class="prose">
+        <p>即便模型参数量固定为 <code>P = 212</code>，训练与推理时常驻内存的核心状态也截然不同。下面我们分别核算四个主要部分的元素字节数：模型参数、训练梯度、AdamW 优化器的一阶矩 <code>m</code> 与二阶矩 <code>v</code>，以及推理时的 KV 缓存。为聚焦核心差异，这里假设参数与上述状态采用相同的数值精度（dtype），且不含额外的高精度主权重副本；同时暂未计入前向激活、临时计算缓冲区、框架对象、内存分配器碎片以及跨卡通信缓冲，因此最终合计代表的是“已计入状态的理论下界”，而不是真实系统的峰值显存。</p>
+        <div class="formula">参数 = P · s；梯度 = P · s；AdamW 的一、二阶矩（m 与 v）= 2P · s。<br>推理 KV 缓存 = 2 · B · L · T · H<sub>kv</sub> · d<sub>h</sub> · s（本例 L = 1，H<sub>kv</sub> = 1，d<sub>h</sub> = 4，s 为每元素字节数）。</div>
+        <p>KV 公式最前面的系数 2 对应 Key 和 Value 两份张量（Query 用完即弃，不需要缓存）。<code>T</code> 表示当前已缓存的 token 长度，可从 0 开始随生成步数递增；本教学模型支持的最大序列长度为 32。请留意一个关键规律：增大批大小 <code>B</code> 或序列长度 <code>T</code>，<strong>完全不会改变模型参数量</strong>，但会让推理 KV 缓存线性膨胀（在训练场景下，则会显著推高前向激活的显存占用）。</p>
+      </div>
+
+      <figure class="course-figure" id="cf-i01-state-ownership">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="共享模型与独立请求状态，可横向滚动">
+          <img src="assets/course-figures/cf-i01-state-ownership.svg" alt="请求 A 和 B 分别缓存 3 个和 5 个位置，共同读取同一份权重。A 结束后释放自己的 KV，B 仍可继续增长。" loading="lazy">
+        </div>
+        <figcaption><strong>图：共享模型权重与独立的请求状态。</strong>所有并发请求共用同一份只读权重 θ，同时各自维护不断增长的 KV 缓存。当请求 A 结束时，系统只释放 A 的缓存，不影响请求 B 继续生成（图中为未启用前缀共享的简化情形，方格代表逻辑位置而非真实内存占比）。 <a class="course-figure-open" href="assets/course-figures/cf-i01-state-ownership.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>训练 / 推理状态字节计算器</h3>
+          <p>按固定教学模型配置精确核算各核心状态的理论字节数，帮助你直观比较不同运行场景下的内存构成。</p>
+        </div>
+        <div class="lab-grid">
+          <div class="controls">
+            <label for="archMode">运行场景</label>
+            <select id="archMode">
+              <option value="train">训练 · AdamW 稳态</option>
+              <option value="infer">推理 · 带 KV cache</option>
+            </select>
+            <label for="archBatch">批大小 B（1–32）</label>
+            <input id="archBatch" type="number" min="1" max="32" step="1" value="1">
+            <label for="archTokens">已缓存 token 数 T（0–32）</label>
+            <input id="archTokens" type="number" min="0" max="32" step="1" value="4">
+            <label for="archBytes">统一数值精度（dtype）</label>
+            <select id="archBytes">
+              <option value="4">float32 · 4 bytes</option>
+              <option value="8">float64 · 8 bytes</option>
+            </select>
+            <button class="btn" type="button" id="archExample">按图代入 A = 3、B = 5</button>
+            <button id="archReset" type="button" class="btn">重置</button>
+          </div>
+          <div>
+            <table class="architecture-ledger">
+              <thead><tr><th>状态</th><th>字节数</th></tr></thead>
+              <tbody id="archRows"></tbody>
+            </table>
+            <p id="archResult" role="status" aria-live="polite"></p>
+            <p id="archPhase" class="small"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="prose">
+        <p>在默认配置下（<code>B = 1</code>、<code>T = 4</code>、float32），训练态已计入状态总计为 <code>848 + 848 + 1696 = 3392 bytes</code>；切换到推理态后，权重依然是 848 bytes，梯度与优化器状态归零，新增 128 bytes 的 KV 缓存，总计 976 bytes。要注意，976 bytes 并不代表真实推理服务的内存峰值，3392 / 848 = 4 倍的比例也不能直接套用到混合精度训练中——评估真实大模型时，必须把各状态的实际数据类型、激活显存、主权重副本以及跨卡分片逐一拆开核算，这些内容将在 <a href="training-memory-engineering.html">E.14 训练显存工程</a> 和 <a href="single-device-training.html">I.06 单卡训练剖析</a> 中展开。</p>
+      </div>
+    </section>
+
+    <details>
+      <summary>思考题：上图中请求 A 结束后，还剩多少 KV 缓存？</summary>
+      <p>在单层、单头、头宽为 4 的教学模型中，FP32（32 位浮点数）下每个位置需要存储 K 和 V 各 4 个数，共 <code>2 × 4 × 4 = 32 B</code>。当请求 A（3 个位置）和 B（5 个位置）同时存在时，有效数据共 8 个位置，占 256 B；如果按固定张量形状补齐到 <code>2 × 5 = 10</code> 个位置，则会分配 320 B。请求 A 结束后，仅保留 B 的 5 个位置，占用降至 160 B。无论请求如何增减，模型自身的 212 个参数始终占据 848 B。</p>
+    </details>
+
+    <section class="article-section" id="practice">
+      <h2>6 · 小测与实践：换一张图，你还能解释吗？</h2>
+      <div class="quiz">
+        <form id="arch-weight" class="numeric-exercise" data-answer="848" data-explanation="212 个参数 × 4 bytes = 848 bytes；批大小 B 变化不会改变参数个数。">
+          <label for="arch-weight-input">批大小 B 从 1 变为 2，float32 下这 212 个参数仍占多少 bytes？</label>
+          <input id="arch-weight-input" inputmode="decimal">
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback"></p>
+        </form>
+        <form id="arch-kv" class="numeric-exercise" data-answer="256" data-explanation="2 × 1 × 1 × 8 × 1 × 4 × 4 = 256 bytes；已缓存长度 T 翻倍，KV 缓存也随之翻倍。">
+          <label for="arch-kv-input">推理时 B = 1、T = 8、使用 float32，其余模型配置不变，KV 缓存占多少 bytes？</label>
+          <input id="arch-kv-input" inputmode="decimal">
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback"></p>
+        </form>
+        <form id="arch-views" class="choice-exercise" data-answer="b" data-explanation="网络层数是模型计算结构的划分，进程数是系统运行时的部署决策，二者没有一一对应关系。">
+          <fieldset>
+            <legend>结构图里有 12 个 Decoder 层，因此部署时必须启动 12 个进程？</legend>
+            <label><input type="radio" name="arch-views" value="a">是，层数就是进程数</label>
+            <label><input type="radio" name="arch-views" value="b">否，需要另外给出设备与进程的映射方案</label>
+          </fieldset>
+          <button type="submit" class="btn">检查</button>
+          <p class="feedback"></p>
+        </form>
+        <form id="arch-memory" class="choice-exercise" data-answer="c" data-explanation="计算器只统计了模型权重与 KV 缓存的理论字节数，未计入前向激活、临时缓冲区、显存分配器开销和运行时对象。">
+          <fieldset>
+            <legend>上表推理态合计 976 bytes，这意味着什么？</legend>
+            <label><input type="radio" name="arch-memory" value="a">真实推理服务的显存峰值就是 976 bytes</label>
+            <label><input type="radio" name="arch-memory" value="b">模型已经在 GPU 上完成了实际显存测量</label>
+            <label><input type="radio" name="arch-memory" value="c">在当前配置下，已计入的权重与 KV 缓存理论字节之和为 976 bytes</label>
+          </fieldset>
+          <button type="submit" class="btn">检查</button>
+          <p class="feedback"></p>
+        </form>
+      </div>
+
+      <div class="prose">
+        <h3>动手练习：画出你自己的三张图</h3>
+        <p>请围绕“先训练一个小语言模型，再同时响应两条用户请求”这一场景，亲手画出模型结构图、训练流程图与推理系统图。每张图至少标出输入输出、核心状态和箭头含义，并用几句话说明哪些状态由全局共享、哪些状态按请求独立维护。画完后，尝试任意删掉图中的一个组件（例如删除调度器或监督目标），推演系统会出现什么具体故障。</p>
+        <p>当你能够清晰说出“删掉调度器后，模型本身依然能做前向计算，但并发请求会无人排队和组批”或者“去掉目标 Y 后，前向依然能算出概率分布，却无法计算监督损失来更新参数”时，就说明你已经真正掌握了用架构图做系统推理的能力，而不只是在背诵名词。下一章 <a href="model-config-architecture.html">I.02 从真实配置文件读懂一个 Decoder 模型</a> 会把第一张“模型结构图”落地到真实开源模型的 <code>config.json</code> 中，带你逐层核对张量形状与唯一参数。</p>
+      </div>
+
+      <h3>继续深入</h3>
+      <ul class="source-list">
+        <li><a href="https://cs336.stanford.edu/spring2025/">Stanford CS336 2025 课程</a>：从零搭建语言模型到数据工程、分布式训练与系统优化（建议具备扎实的 PyTorch 编程基础）。</li>
+        <li><a href="https://docs.pytorch.org/tutorials/beginner/dist_overview.html">PyTorch 分布式训练总览</a>：概览各类并行策略的职责划分，为后文多卡系统章节做铺垫。</li>
+        <li><a href="training-memory-engineering.html">E.14 训练显存工程</a>：进一步拆解完整训练过程中的显存组成与峰值分析。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/llm-architecture-overview.js"></script>
+</body>
+</html>

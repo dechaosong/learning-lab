@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   function ledger(world = 2) {
-    if (![1, 2, 3, 5, 6].includes(world)) throw Error('本账本要求30参数均匀分片');
+    if (![1, 2, 3, 5, 6].includes(world)) throw Error('当前估算要求 30 个参数能够均匀分片');
     return { DDP: 480, ZeRO1: 240 + 240 / world, ZeRO2: 120 + 360 / world, ZeRO3: 480 / world };
   }
   if (typeof module !== 'undefined') module.exports = { ledger };
@@ -12,8 +12,8 @@
   const esc = (root.Lesson && root.Lesson.escape) || (s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const FSDP_STAGES = [
     '1. 初始化各卡状态分片',
-    '2. 前向 All-Gather 第1层',
-    '3. 前向 All-Gather 第2层',
+    '2. 前向 All-Gather 第 1 层',
+    '3. 前向 All-Gather 第 2 层',
     '4. 前向后重分片释放',
     '5. 反向 Reduce-Scatter 梯度',
     '6. 本地优化器分片更新'
@@ -27,7 +27,7 @@
     if (mode === 'ZeRO2') backward = '归约并分片梯度';
     if (local) backward = '本地反向';
     return [
-      '1. 初始化本地状态', '2. 本地前向第1层', '3. 本地前向第2层', '4. 保留完整参数',
+      '1. 初始化本地状态', '2. 本地前向第 1 层', '3. 本地前向第 2 层', '4. 保留完整参数',
       '5. ' + backward,
       local || mode === 'DDP' ? '6. 本地更新' : '6. 分片更新并同步参数'
     ];
@@ -44,41 +44,41 @@
 
     if (mode === 'ZeRO3') {
       return [
-        { cls: '', pkt: '静默 · 无集体通信', text: '双卡各持 50% 参数分片（60B）与本地 AdamW 状态（136B），准备进入前向。' },
-        { cls: 'gather anim-pulse', pkt: '⇄ All-Gather (Layer 0)', text: 'Rank 0 ⇄ Rank 1 互传 40B 分片，拼出第 1 层完整参数 80B；第 2 层仍保持分片 20B。' },
-        { cls: 'gather anim-pulse', pkt: '释放 Layer 0 · All-Gather (Layer 2)', text: '第 1 层释放回 40B 分片，同时聚集第 2 层完整参数 40B（当前参数暴露合计 80B）。' },
-        { cls: '', pkt: '↙ Reshard 释放完整参数', text: 'reshard_after_forward=true 释放第 2 层完整参数，可见参数回到 60B（保留激活）。' },
-        { cls: 'reduce anim-pulse', pkt: '⇄ 反向再聚集 + ⇢ Reduce-Scatter', text: '反向再次 All-Gather 计算局部梯度，经 2 次 Reduce-Scatter 归约，各卡仅留存 60B 己方梯度分片。' },
-        { cls: 'local anim-pulse', pkt: '✓ 本地 AdamW 分片更新', text: '零跨卡通信：各卡用 60B 归约梯度直接更新自己的 60B 参数分片与 136B 优化器状态。' }
+        { cls: '', pkt: '静默 · 无集体通信', text: '两个进程各持 50% 参数分片（60 B）与本地 AdamW 状态（136 B），准备进入前向计算。' },
+        { cls: 'gather anim-pulse', pkt: '⇄ All-Gather (Layer 0)', text: 'Rank 0 ⇄ Rank 1 互传 40 B 分片，拼出第 1 层完整参数 80 B；第 2 层仍保持 20 B 分片。' },
+        { cls: 'gather anim-pulse', pkt: '释放 Layer 0 · All-Gather (Layer 2)', text: '第 1 层释放回 40 B 分片，同时收集第 2 层完整参数 40 B（当前暴露参数合计 80 B）。' },
+        { cls: '', pkt: '↙ 重分片释放完整参数', text: 'reshard_after_forward=true 释放第 2 层完整参数，暴露参数回到 60 B（保留反向所需激活）。' },
+        { cls: 'reduce anim-pulse', pkt: '⇄ 反向再收集 + ⇢ Reduce-Scatter', text: '反向再次 All-Gather 计算局部梯度，再经 2 次 Reduce-Scatter 汇总切分，各进程只留 60 B 己方梯度分片。' },
+        { cls: 'local anim-pulse', pkt: '✓ 本地 AdamW 分片更新', text: '无需跨进程通信：各进程用 60 B 汇总梯度直接更新自己的 60 B 参数分片与 136 B 优化器状态。' }
       ][phaseIdx];
     }
     if (mode === 'ZeRO2') {
       return [
-        { cls: '', pkt: '静默 · P 复制 / G+Opt 分片', text: `理论对照（W=${world}）：每卡持有完整参数 120B，优化器状态按 1/${world} 分片（${240 / world}B）。` },
-        { cls: '', pkt: '前向零通信（参数已完整）', text: 'ZeRO-2 每卡都有完整第 1 层参数 80B，前向无需 All-Gather 参数。' },
-        { cls: '', pkt: '前向零通信（参数已完整）', text: '第 2 层参数 40B 同样本地完整可读，前向直接计算输出。' },
-        { cls: '', pkt: '前向结束 · 参数保持完整', text: 'ZeRO-2 不对参数重分片，可见参数始终为 120B。' },
-        { cls: 'reduce anim-pulse', pkt: '⇢ Reduce-Scatter 梯度分片', text: `反向归约梯度并切分，每卡只保留己方归约梯度分片 ${120 / world}B（不再全卡复制梯度）。` },
-        { cls: 'gather anim-pulse', pkt: '本地更新 + ⇄ All-Gather 新参数', text: `各卡只更新本地分片的参数与优化器状态（${240 / world}B），再 All-Gather 同步最新完整参数。` }
+        { cls: '', pkt: '静默 · P 复制 / G+Opt 分片', text: `理论对照（W = ${world}）：每个进程持有完整参数 120 B，优化器状态按 1/${world} 分片（${240 / world} B）。` },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: 'ZeRO-2 在每个进程上都保存完整第 1 层参数 80 B，前向无需通信。' },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: '第 2 层参数 40 B 同样本地完整可读，前向直接计算输出。' },
+        { cls: '', pkt: '前向结束 · 参数保持完整', text: 'ZeRO-2 不对参数重分片，可见参数始终为 120 B。' },
+        { cls: 'reduce anim-pulse', pkt: '⇢ Reduce-Scatter 梯度分片', text: `反向先跨进程汇总梯度再切分，每个进程只保留自己负责的梯度分片 ${120 / world} B。` },
+        { cls: 'gather anim-pulse', pkt: '本地更新 + ⇄ All-Gather 新参数', text: `各进程只更新归属自己的参数片与 ${240 / world} B 优化器状态，再通过 All-Gather 同步更新后的完整参数。` }
       ][phaseIdx];
     }
     if (mode === 'ZeRO1') {
       return [
-        { cls: '', pkt: '静默 · 仅 Opt 分片', text: `理论对照（W=${world}）：每卡持有完整参数 120B，优化器状态按 1/${world} 分片（${240 / world}B）。` },
-        { cls: '', pkt: '前向零通信（参数已完整）', text: '每卡持有完整第 1 层参数 80B，直接执行前向。' },
-        { cls: '', pkt: '前向零通信（参数已完整）', text: '每卡持有完整第 2 层参数 40B，直接执行前向。' },
-        { cls: '', pkt: '前向结束 · 参数保持完整', text: '参数保持完整 120B，等待反向。' },
-        { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 完整梯度', text: '反向对全部梯度做 All-Reduce，每卡保留完整归约梯度 120B。' },
-        { cls: 'gather anim-pulse', pkt: '分片 Opt 更新 + ⇄ All-Gather', text: `各卡仅更新归属自己的 ${240 / world}B 优化器状态与对应参数片，随后 All-Gather 同步更新后的完整参数。` }
+        { cls: '', pkt: '静默 · 仅 Opt 分片', text: `理论对照（W = ${world}）：每个进程持有完整参数 120 B，优化器状态按 1/${world} 分片（${240 / world} B）。` },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: '每个进程持有完整第 1 层参数 80 B，直接执行前向。' },
+        { cls: '', pkt: '前向零通信（参数已完整）', text: '每个进程持有完整第 2 层参数 40 B，直接执行前向。' },
+        { cls: '', pkt: '前向结束 · 参数保持完整', text: '参数保持完整 120 B，等待反向计算。' },
+        { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 完整梯度', text: '反向对全部梯度执行 All-Reduce，每个进程拿到相同的完整梯度 120 B。' },
+        { cls: 'gather anim-pulse', pkt: '分片 Opt 更新 + ⇄ All-Gather', text: `各进程仅更新归属自己的 ${240 / world} B 优化器状态与对应参数片，再 All-Gather 同步最新完整参数。` }
       ][phaseIdx];
     }
     return [
-      { cls: '', pkt: 'DDP · 全部状态全量复制', text: `基线对照（W=${world}）：每卡独立保存完整参数 120B 与完整 Adam m/v 240B，不随卡数分摊。` },
-      { cls: '', pkt: '前向零通信（本地完整）', text: '各卡在各自样本上使用完整第 1 层参数 80B 前向计算。' },
-      { cls: '', pkt: '前向零通信（本地完整）', text: '各卡使用完整第 2 层参数 40B 完成前向。' },
-      { cls: '', pkt: '前向结束 · 参数不变', text: '各卡均保留完整参数 120B 与前向激活。' },
-      { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 全局平均梯度', text: '反向通过 All-Reduce 汇总各卡梯度，每卡都拿到相同完整梯度 120B。' },
-      { cls: 'local anim-pulse', pkt: '✓ 各卡重复全量 AdamW 更新', text: '每卡各自执行相同的完整 30 参数优化器更新（持久状态合计 480B/卡）。' }
+      { cls: '', pkt: 'DDP · 全部状态完整复制', text: `基线对照（W = ${world}）：每个进程都保存完整参数 120 B 与完整 Adam 一二阶矩 240 B，不随进程数分摊。` },
+      { cls: '', pkt: '前向零通信（本地完整）', text: '各进程在各自样本上使用完整第 1 层参数 80 B 完成前向计算。' },
+      { cls: '', pkt: '前向零通信（本地完整）', text: '各进程使用完整第 2 层参数 40 B 完成前向。' },
+      { cls: '', pkt: '前向结束 · 参数不变', text: '各进程均保留完整参数 120 B 与前向激活。' },
+      { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 全局平均梯度', text: '反向通过 All-Reduce 汇总各进程梯度，每个进程拿到相同的完整梯度 120 B。' },
+      { cls: 'local anim-pulse', pkt: '✓ 各进程重复全量 AdamW 更新', text: '各进程各自执行相同的 30 参数完整更新（持久状态合计 480 B / 进程）。' }
     ][phaseIdx];
   }
 
@@ -94,16 +94,16 @@
       gBytes = realRow.gradient_storage_bytes;
       oBytes = realRow.optimizer_storage_bytes;
       totalBytes = realRow.tracked_persistent_storage_bytes;
-      scopeNote = `实测可见 ${totalBytes}B`;
+      scopeNote = `实测可见 ${totalBytes} B`;
     } else {
       const div = world;
       l0Full = true; l2Full = true;
-      l0Text = '完整复制 80B'; l2Text = '完整复制 40B';
+      l0Text = '完整复制 80 B'; l2Text = '完整复制 40 B';
       pBytes = 120;
       gBytes = phaseIdx >= 4 ? (mode === 'ZeRO2' ? 120 / div : 120) : 0;
       oBytes = mode === 'DDP' ? 240 : 240 / div;
       totalBytes = pBytes + gBytes + oBytes;
-      scopeNote = `理论账本 ${totalBytes}B（不含 step 标量与临时缓冲）`;
+      scopeNote = `理论估算 ${totalBytes} B（不含 step 标量与临时缓冲）`;
     }
     const denom = Math.max(480, totalBytes);
     const pPct = (pBytes / denom * 100).toFixed(1), gPct = (gBytes / denom * 100).toFixed(1), oPct = (oBytes / denom * 100).toFixed(1);
@@ -162,7 +162,7 @@
     const comparison = $('shardComparison');
     visEl.innerHTML = diagram;
     if (comparison) comparison.innerHTML = `
-    <div class="shard-ledger-box"><h5>理想持久状态账本对比（world size = ${world}，FP32 30 参数）</h5>${ledgerRows}
+    <div class="shard-ledger-box"><h5>理想持久状态对比（world size = ${world}，30 个 FP32 参数）</h5>${ledgerRows}
       <div class="shard-legend"><span><i class="shard-dot" style="background:#3866d9"></i>参数 P</span><span><i class="shard-dot" style="background:#c9733c"></i>梯度 G</span><span><i class="shard-dot" style="background:#188778"></i>优化器 m/v</span></div>
     </div>`;
   }

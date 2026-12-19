@@ -37,8 +37,8 @@ routes.innerHTML = step === 0 ? '' : '<div class="token-strip">' + c.routes.map(
   return `<span class="token">${branch.accepted ? path : '<del>' + path + '</del>'} · ${transport} · ${action}</span>`;
 }).join('') + '</div>';
 
-document.getElementById('moeParameterLedger').textContent=`实际CPU权重张量：router [2,4] = ${p.router}，无bias；各专家 ${p.experts.join(' / ')}；唯一参数 ${p.total}。
-假设两设备EP：每设备 ${p.epPerDevice.join(' / ')}，合计 ${p.epTotal} 个参数槽；完整复制：每设备 ${p.total}，合计 ${p.fullTotal}。
-路由选中的每token参数：${p.selectedPerToken.join(' / ')}；容量接纳后实际涉及：${p.executedPerToken.join(' / ')}。
-设备槽是部署假设，当前CPU只存一份权重，不是驻留内存实测；丢支路不删除模型参数。`;
+document.getElementById('moeParameterLedger').textContent=`实际 CPU 权重张量：router [2,4] = ${p.router}（无 bias）；各专家 ${p.experts.join(' / ')}；唯一参数 ${p.total}。
+假设两设备 EP：每设备 ${p.epPerDevice.join(' / ')}，合计 ${p.epTotal} 个参数槽；完整复制：每设备 ${p.total}，合计 ${p.fullTotal}。
+路由选中的每 token 参数：${p.selectedPerToken.join(' / ')}；容量接纳后实际涉及：${p.executedPerToken.join(' / ')}。
+设备槽是部署假设，当前 CPU 进程仅保存一份权重，不是驻留内存实测；丢弃超量支路不会删除模型参数。`;
 let result={阶段:step,总阶段:3,放置:c.placement,参数账本:p};if(step>=1)result={...result,路由:c.routes,通信账本:ledger(c.routes)};if(step>=2)result={...result,设备负载:c.device_accepted_branches,服务轮数:c.rounds,丢弃支路:c.dropped,专家输出:c.packets};if(step>=3)result={...result,合并输出:combine(c.packets),CPU参考最大差:c.reference_max_error};document.getElementById('moeSystemsOutput').textContent=JSON.stringify(result,null,2);button.disabled=step===3;}button.addEventListener('click',()=>{step++;render();});for(const id of ['moeLayout','moeCapacity'])document.getElementById(id).addEventListener('change',()=>{step=0;render();});document.getElementById('moeReset').addEventListener('click',()=>{step=0;document.getElementById('moeLayout').value='clustered';document.getElementById('moeCapacity').value='full';render();});render();})(globalThis);

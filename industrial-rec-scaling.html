@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="从四级推荐漏斗与 DLRM GPU 利用率瓶颈出发，交互式拆解 MMoE/PLE、SIM/TWIN、HSTU、MTGR、RankMixer 与在线实验护栏 CUPED、SRM。">
+  <meta name="description" content="从四级推荐漏斗与 DLRM 的 GPU 利用率瓶颈出发，交互式拆解 MMoE、PLE、ESMM、SIM/TWIN、HSTU、MTGR、RankMixer 与在线实验护栏 CUPED、SRM。">
   <title>C.12 工业推荐模型如何扩大规模：HSTU、MTGR、RankMixer 与多任务长序列 · 学习实验室</title>
   <link rel="stylesheet" href="assets/lesson.css">
   <style>
@@ -68,17 +68,17 @@
       <header class="lesson-hero">
         <p class="eyebrow">C.12 · 推荐模型的 Scaling Up</p>
         <h1>工业推荐模型如何扩大规模：<br>HSTU、MTGR、RankMixer 与多任务长序列</h1>
-        <p class="lede">把模型加宽一倍，为什么计算量可能变成四倍？先沿一次推荐找到精排的工作量，再追踪 HSTU、MTGR 和 RankMixer 分别把计算花在了哪里。最后，检验线上实验能否支持扩大规模的决定。</p>
+        <p class="lede">把精排模型的宽度翻一倍，为什么计算量会膨胀到四倍，而线上延迟未必同步变慢？本章先顺着一次推荐请求的四级漏斗定位算力瓶颈，再逐一拆解 HSTU、MTGR 和 RankMixer 如何把计算花在刀刃上，最后用两道统计护栏检验线上扩规模的收益是否站得住脚。</p>
         <ul class="objectives">
-          <li>沿着召回、粗排、精排和重排追踪候选，算清精排模型扩大后，每次请求要读取多少参数、做多少次乘加。</li>
-          <li>区分多任务学习（MMoE / PLE）缓解跷跷板效应的机制，以及超长序列两阶段检索（SIM / TWIN）如何把万级历史缩到精排预算内。</li>
-          <li>对比 HSTU（逐点门控序列转导）、MTGR（保留人工交叉特征 + 分组归一化 + 用户级压缩）与 RankMixer（硬件对齐多头 Token 混合 + 稀疏 MoE）的核心取舍。</li>
-          <li>掌握在线 A/B 实验的两道日常统计护栏：用 CUPED 缩减指标方差，用 SRM 卡方检验拦截分流异常。</li>
+          <li>沿着召回、粗排、精排和重排追踪候选流动，算清精排模型扩宽后每次请求的参数量与乘加次数变化。</li>
+          <li>理解多任务学习（MMoE、PLE、ESMM）如何缓解任务冲突与样本选择偏差，以及超长序列检索（SIM、TWIN）如何把万级历史压缩进精排延迟预算。</li>
+          <li>对比 HSTU（逐点门控序列转导）、MTGR（保留人工交叉特征、分组归一化与用户级压缩）和 RankMixer（多头特征块混合与稀疏 MoE）的架构取舍。</li>
+          <li>掌握线上 A/B 实验的两道日常统计护栏：用 CUPED 缩减指标方差，用 SRM 卡方检验拦截分流异常。</li>
         </ul>
         <div class="lesson-meta">
           <span>建议 60–80 分钟</span>
-          <span>四种架构交互对比 · CUPED &amp; SRM 诊断台</span>
-          <span>6 道自动检验题 · 100% 离线可复算</span>
+          <span>四种架构交互对比 · CUPED 与 SRM 诊断台</span>
+          <span>6 道交互检验题 · 本地实时计算</span>
         </div>
         <p class="small muted">先修建议：<a href="two-tower-retrieval.html">C.07 双塔召回</a>、<a href="ranking-feature-interactions.html">C.08 精排特征交叉</a>、<a href="sequence-recommendation.html">C.09 序列推荐</a>、<a href="multi-objective-reranking.html">C.10 多目标与重排</a>、<a href="statistical-evidence.html">M.12 统计检验基础</a>。</p>
       </header>
@@ -88,12 +88,12 @@
         <p>想象一家超大餐厅，要在 <strong>50 毫秒</strong>内同时给几十万位食客端上最合胃口的菜，菜单上有 1,000 万道候选菜品。如果让米其林主厨把 1,000 万道菜逐一精细品尝打分，餐厅立刻就会瘫痪。工业推荐系统的经典做法是<strong>四级级联漏斗（Cascade Funnel）</strong>：先由轻量系统把海量候选快速缩小，再把宝贵的算力留给最后几百个精品候选。</p>
         <ul>
           <li><strong>召回（Retrieval）</strong>：从千万级物料库里用双塔向量检索、倒排索引等方法快速捞出几千条候选，重点是“不漏掉用户可能喜欢的方向”。</li>
-          <li><strong>粗排（Pre-ranking）</strong>：用轻量神经网络把几千条候选举荐缩到几百条，平衡速度与初筛精度。</li>
-          <li><strong>精排（Ranking）</strong>：核心战场。利用完整用户画像、实时上下文、长行为序列和精细特征交叉，预测点击率（CTR）、完播时长、点赞转化率等多项指标。</li>
-          <li><strong>重排（Reranking）</strong>：面向最终展示列表做打散去重、多样性控制与业务规则调整（衔接 <a href="multi-objective-reranking.html">C.10</a>）。</li>
+          <li><strong>粗排（Pre-ranking）</strong>：用轻量神经网络把几千条候选快速筛减到几百条，在延迟与初筛精度之间取得平衡。</li>
+          <li><strong>精排（Ranking）</strong>：算力的主战场。模型综合完整用户画像、实时上下文、长行为序列和精细特征交叉，预测点击率（CTR，Click-Through Rate）、完播时长、点赞与转化率（CVR，Conversion Rate）等多项指标。</li>
+          <li><strong>重排（Reranking）</strong>：面向最终展示列表做打散去重、多样性控制与业务约束调整（衔接 <a href="multi-objective-reranking.html">C.10 多目标与重排</a>）。</li>
         </ul>
-        <p>深度推荐模型（DLRM）可以给每个用户、视频、作者 ID 分配一行嵌入向量。表里有一亿行时，一次查询仍可能只读几十行。增加表的行数主要占用存储，扩大后续网络的矩阵则会改变每次请求的计算量。</p>
-        <p>模型算力利用率（MFU）用每秒完成的模型浮点运算量除以硬件理论峰值。稀疏查表、跨设备通信和大量很小的算子都可能让它降低。RankMixer 论文报告其对照系统的 MFU 约为 4.5%。要找出具体耗时，还要测量各个算子和数据传输。</p>
+        <p>为什么传统推荐模型很难像大语言模型（LLM）那样“加参数就稳步提效”？核心症结在于计算形态。经典的<strong>深度推荐模型（DLRM，Deep Learning Recommendation Model）</strong>会把绝大部分参数堆在庞大的稀疏嵌入表里，为每个用户、视频和作者 ID 分配一行向量。哪怕表里有一亿行，单次请求实际也只随机读取其中几十行——扩容嵌入表主要消耗显存和内存带宽，对有效计算量的贡献却微乎其微；只有扩大后续稠密网络的矩阵维度，才会真正增加每次请求的算术计算量。</p>
+        <p>工程上常用<strong>模型算力利用率（MFU，Model FLOPs Utilization）</strong>衡量硬件有没有跑满，它等于模型每秒实际完成的浮点运算量（FLOPs）除以 GPU 硬件的理论峰值算力。DLRM 链路里遍布随机查表、跨卡通信和大量零碎的小算子，GPU 的矩阵计算单元经常停下来苦等数据搬运。以 RankMixer 论文披露的工业对照基准为例，传统 DLRM 的 MFU 仅有约 4.5%。当然，具体系统瓶颈在哪里，仍需结合线上性能剖析（profiling）分别拆解算子与传输耗时。</p>
 
         <figure class="irs-svg-box">
           <svg viewBox="0 0 780 250" role="img" aria-label="工业推荐四级漏斗与传统 DLRM 低 MFU 瓶颈示意图">
@@ -135,7 +135,7 @@
             <rect x="514" y="106" width="20" height="22" rx="4" fill="#b96532"/>
             <text x="542" y="122" font-size="12" font-weight="600" fill="#8a4c21">4.5%（大量等访存）</text>
 
-            <text x="514" y="156" font-size="12" fill="#65788c">硬件对齐 Token Mixing（论文报告约 45%）</text>
+            <text x="514" y="156" font-size="12" fill="#65788c">高并行 Token Mixing（论文报告约 45%）</text>
             <rect x="514" y="164" width="226" height="22" rx="4" fill="#edf2f8"/>
             <rect x="514" y="164" width="198" height="22" rx="4" fill="#188778"/>
             <text x="524" y="180" font-size="12" font-weight="600" fill="#ffffff">~45%（密集大矩阵乘）</text>
@@ -146,28 +146,33 @@
       </section>
 
       <section class="article-section" id="mtl-and-long-seq">
-        <h2>02 · 在迈向大模型扩展前：精排的两块工业基石（多任务 + 超长序列）</h2>
-        <p>在 2024–2025 年的“大模型化精排”之前，工业界先把两个现实问题打磨成熟：一是<strong>同时预测多个目标时互相打架</strong>，二是<strong>用户历史行为长到上万条算不动</strong>。</p>
+        <h2>02 · 迈向规模扩展前：精排的三块工业基石（多任务、去偏校准与超长序列）</h2>
+        <p>在 2024–2025 年全面转向“大模型化精排”之前，工业界首先攻克了三个最贴近日常业务的问题：<strong>多目标互相打架</strong>、<strong>转化建模的样本选择偏差与概率校准</strong>，以及<strong>万级历史行为算不动</strong>。</p>
 
         <div class="cards">
           <article class="card">
-            <h3>多任务学习：MMoE 与 PLE（缓解跷跷板效应）</h3>
-            <p>真实推荐不仅要看“点不点（CTR）”，还要看“看完多久（时长）”“点不点赞/买不买（CVR）”。如果把所有任务硬塞进同一个共享底层网络，不同任务梯度方向相反，就会出现<strong>跷跷板效应</strong>（点击率涨了，完播时长却跌了）。</p>
-            <p><strong>MMoE（多门控混合专家）</strong>准备多组共享专家子网，让每个任务配一个独立门控网络动态决定权重；<strong>PLE（渐进式分层提取）</strong>进一步把专家显式分成“各任务专属专家 + 共享专家”，逐层渐进提取，大幅降低任务间的负迁移。</p>
+            <h3>多任务平衡：MMoE 与 PLE（缓解跷跷板效应）</h3>
+            <p>真实推荐需要同时预测“点不点（CTR）”“看多久（完播时长）”“买不买或点不点赞（CVR）”。如果把所有任务硬塞进同一个共享底层，不同任务的梯度方向常常打架，就会出现<strong>跷跷板效应</strong>——点击率涨了，完播时长或转化率却掉了。</p>
+            <p><strong>MMoE（Multi-gate Mixture-of-Experts，多门控混合专家）</strong>准备多组共享专家子网，为每个任务配一个独立门控动态分配专家权重；<strong>PLE（Progressive Layered Extraction，渐进式分层提取）</strong>进一步把专家显式拆分为“任务专属专家 + 共享专家”并逐层隔离提取，更彻底地抑制了任务间的负迁移。</p>
+          </article>
+          <article class="card">
+            <h3>去偏与校准：ESMM 与多目标融分</h3>
+            <p>正如我们在 <a href="ranking-feature-interactions.html#calibration-esmm">C.08 精排与特征交互</a> 推导过的，预测转化率 CVR 时存在<strong>样本选择偏差（SSB，Sample Selection Bias）</strong>：只在已点击样本上训练、线上却对全曝光打分，会造成分布错位。<strong>ESMM（全空间多任务模型）</strong>利用 <code>p(点击且转化) = p(点击) × p(转化 | 点击)</code> 在全曝光空间联合监督 CTR 与点击转化率（CTCVR），同时缓解选择偏差与数据稀疏。</p>
+            <p>多任务头输出各自的预估值后，线上通常会先做<strong>概率校准（calibration）</strong>（确保预估均值贴近真实发生率，避免某一路任务系统性高估），再进入 <a href="multi-objective-reranking.html">C.10</a> 讨论的多目标融合与重排阶段。</p>
           </article>
           <article class="card">
             <h3>超长序列两阶段检索：SIM 与 TWIN</h3>
-            <p>老用户过去一年可能看过 10,000 条视频。在精排里直接对 10,000 条历史做目标注意力（Target Attention）会超时。<strong>SIM（Search-based Interest Model）</strong>把超长历史拆成两步：</p>
-            <p>① <strong>GSU（通用粗检索单元）</strong>：先用类目或轻量向量，从 10,000 条历史里毫秒级筛出与当前候选最相关的 Top-K（例如 50–200 条）；② <strong>ESU（精确注意力单元）</strong>：只对这 Top-K 子序列做精细注意力。<strong>TWIN</strong> 进一步让 GSU 和 ESU 共享一致的相似度度量，避免“粗筛漏掉精排真正看重的历史”。</p>
+            <p>活跃用户过去一年可能累积上万条观看历史，在精排里直接对 10,000 条行为做候选条件注意力必然超时。<strong>SIM（Search-based Interest Model，基于检索的兴趣模型）</strong>把超长序列拆成两步：</p>
+            <p>① <strong>GSU（General Search Unit，通用粗检索单元）</strong>先按类目或轻量向量，在毫秒级从万级历史里筛出与当前候选最相关的 Top-K（如 50–200 条）；② <strong>ESU（Exact Search Unit，精确注意力单元）</strong>再在这小段子序列上做精细注意力。<strong>TWIN（TWo-stage Interest Network，两阶段一致兴趣网络）</strong>进一步统一了 GSU 与 ESU 的相似度度量，防止粗筛漏掉精排真正看重的历史。</p>
           </article>
         </div>
 
-        <aside class="note"><strong>小步总结：</strong>MMoE/PLE 解决“多目标互相掣肘”，SIM/TWIN 解决“万级历史塞进精排”。但它们本质上仍挂在碎片化的 DLRM 框架之上；下一节的三项工作则开始重构精排主干本身，让推荐模型真正具备类似 LLM 的规模扩展能力。</aside>
+        <aside class="note"><strong>承上启下：</strong>MMoE、PLE 与 ESMM 解决了“多目标怎么共存且不跑偏”，SIM 与 TWIN 解决了“万级历史怎么塞进精排”。但它们大多仍挂载在碎片化的 DLRM 框架上；下一节的三项架构创新则开始重构精排主干本身，让推荐模型真正具备类似大语言模型的规模扩展能力。</aside>
       </section>
 
       <section class="article-section" id="scaling-paradigms">
         <h2>03 · 三种扩大模型规模的思路：HSTU、MTGR 与 RankMixer</h2>
-        <p>三项工作各自选择了计算对象。看 HSTU 时追踪行为序列，看 MTGR 时找出可以复用的历史，看 RankMixer 时数一数每组特征用了多少参数。</p>
+        <p>过去两年，工业界探索出三条极具代表性的精排扩展路线。阅读下面三项工作时，不妨各抓一条主线：看 HSTU 时重点追踪“行为序列里的次数强度怎么留下来”，看 MTGR 时留意“跨候选的用户历史怎么复用、人工交叉特征怎么保留”，看 RankMixer 时则亲手数一数“每组特征块的参数与乘加运算怎么把 GPU 喂饱”。</p>
 
         <figure class="irs-svg-box">
           <svg viewBox="0 0 780 300" role="img" aria-label="DLRM、HSTU、MTGR、RankMixer 四种工业精排架构核心差异对比">
@@ -226,72 +231,73 @@
         </figure>
 
         <h3>1. HSTU：把推荐改写成统一序列转导（Meta, ICML 2024）</h3>
-        <p><strong>HSTU（Hierarchical Sequential Transduction Unit，层级序列转导单元）</strong>的核心思想是：不要把用户画像、点击历史、点赞动作、发生时间拆成几百个零散特征域，而是全部拉平成一条按时间排序的异构动作序列，用统一序列主干做预测（<a href="https://arxiv.org/abs/2402.17152">arXiv:2402.17152</a>）。</p>
-        <p>Softmax 让权重和为 1。假设每条历史打分相同，科普与故事各一次，科普占一半。只重复科普和复制整份历史，结果一样吗？</p>
+        <p><strong>HSTU（Hierarchical Sequential Transduction Unit，层级序列转导单元）</strong>的核心思路非常干脆：与其把用户画像、点击历史、点赞动作和时间戳拆成几百个零散特征域，不如全部拉平成一条按时间排列的异构动作序列，用统一的序列主干来完成生成式推荐与排序（见论文 <a href="https://arxiv.org/abs/2402.17152" target="_blank" rel="noopener">arXiv:2402.17152</a>）。</p>
+        <p>为什么要改写标准 Transformer 里的 Softmax 注意力？因为 Softmax 会强制所有历史条目的权重之和恒等于 1。不妨用下面的小按钮做个思想实验：假设每条历史的匹配打分相同，用户最初读过科普和故事各 1 次，科普占一半权重；如果现在把科普增加到 20 次，或者把整份历史等比例复制 20 倍，Softmax 归一化后的比例会怎样变化？</p>
         <div class="toolbar">
           <button class="btn" id="irsCopyOne" type="button">只把科普增至 20 次</button>
           <button class="btn" id="irsCopyAll" type="button">两类都增至 20 次</button>
-          <button class="btn" id="irsCopyReset" type="button">各一次</button>
+          <button class="btn" id="irsCopyReset" type="button">恢复各 1 次</button>
         </div>
         <div id="irsShares" aria-live="polite"></div>
-        <p>整份历史等倍复制且分数和值保持不变时，归一化平均保留相对构成，却分辨不出绝对次数。HSTU 用逐点权重聚合，归一化前可以累加强度。最终影响还取决于值向量、归一化和门控。下面的排序算例给划走行为手工指定了负权重。</p>
+        <p>可以看到，当整份历史等倍放大且单条分数不变时，归一化平均只能保留“相对占比（50% vs 50%）”，却彻底抹掉了用户对某个兴趣到底反复投入了多少次。为了保留行为频次强度，HSTU 用 <strong>SiLU 逐点激活聚合</strong>取代了 Softmax 行归一化（再配合后续的归一化层与门控输出控制数值尺度）：</p>
         <div class="formula">
-          A(Q, K, V) = φ₂(Q Kᵀ + r<sup>pos,time</sup>) · V ，其中 φ₂(z) = SiLU(z) = z / (1 + e<sup>−z</sup>)<br>
-          Y = Norm(A) ⊙ U（U 为线性投影门控，无 Softmax 行归一化）
-          <small>当用户历史里出现 2 条与候选高度匹配的正反馈（假设每条 z = 1），SiLU(1) ≈ 0.7311，两条逐点累加总权重约 1.462，而不是被 Softmax 压回总和 1.0。</small>
+          A(Q, K, V) = φ₂(Q Kᵀ + r<sup>pos,time</sup>) · V，其中 φ₂(z) = SiLU(z) = z / (1 + e<sup>−z</sup>)<br>
+          Y = Norm(A) ⊙ U（U 为线性投影门控，去掉 Softmax 行归一化）
+          <small>举例来说，当用户历史中有 2 条与候选高度匹配的正反馈（设每条打分 z = 1），SiLU(1) ≈ 0.7311，两条逐点累加的总权重约 1.462，而不是被 Softmax 强行压回总和 1.0。</small>
         </div>
 
         <h3>2. MTGR：不丢工业交叉特征的生成式精排主干（Meituan, 2025）</h3>
-        <p><strong>MTGR（Meituan Generative Recommendation）</strong>直面一个很现实的工业落差：很多业务经过十年积累了极高价值的<strong>人工实时交叉特征</strong>（例如“用户最近 1 小时对当前品类点击次数”“同城晚间时段 × 已关注作者开播”）。如果直接换上纯序列 HSTU 并扔掉这些交叉特征，线上精排效果反而可能暂时倒退（<a href="https://arxiv.org/abs/2505.18654">arXiv:2505.18654</a>）。</p>
-        <p>MTGR 提出了两项关键工程设计：① 把高价值人工交叉特征也保留为专用 Token 送入 HSTU 主干，并用 <strong>Group-Layer Normalization（GLN，分组层归一化）</strong>按特征域分组各自归一化，避免不同语义域数值尺度悬殊造成训练不稳；② 引入<strong>用户级压缩（User-level Compression）</strong>——一次请求要给 64 个候选打分，用户历史序列对这 64 个候选完全相同，所以把用户历史前缀只算 1 遍、各候选共享，避免算力乘以候选数 M 爆炸。</p>
+        <p><strong>MTGR（Meituan Generative Recommendation，美团生成式推荐架构）</strong>直面一个非常现实的工程落差：成熟业务往往沉淀了大量高价值的<strong>人工实时交叉特征</strong>（例如“用户近 1 小时对当前品类的点击次数”“同城晚间时段 × 已关注作者开播”）。如果一步到位换成纯序列 HSTU 并扔掉这些人工交叉特征，线上精排指标反而可能短期倒退（见论文 <a href="https://arxiv.org/abs/2505.18654" target="_blank" rel="noopener">arXiv:2505.18654</a>）。</p>
+        <p>为此，MTGR 做出了两项关键设计：① 把高价值交叉特征保留为专用 Token 一起送入 HSTU 主干，并用<strong>分组层归一化（GLN，Group-Layer Normalization）</strong>按语义特征域各自归一化，防止不同特征域数值尺度悬殊拖垮训练稳定性；② 引入<strong>用户级压缩（User-level Compression）</strong>——一次请求通常要同时给 64 个候选打分，而用户的历史前缀对这 64 个候选完全相同，因此把历史前缀只算 1 遍并共享给全部候选，大幅压缩了重复计算。</p>
 
         <h3>3. RankMixer：为 GPU 算力利用率而生的 Token Mixing 与稀疏 MoE（ByteDance, 2025）</h3>
-        <p><strong>RankMixer</strong>把多种手写特征交叉模块换成两步重复的计算。先把每组特征向量切成多段，换顺序再拼接，让每个位置都读到其他组的信息。再给每个位置分配独立的前馈网络，也可以把这些网络扩展成多个专家。<a href="https://arxiv.org/abs/2507.15551">RankMixer 论文</a></p>
-        <p>论文表 6 在作者的服务环境中比较了 870 万参数的 DLRM 和 10 亿参数的 RankMixer。MFU 从 4.51% 升到 44.57%，延迟从 16.12 毫秒降到 14.3 毫秒。这次同时改变了结构、参数量和执行方式。想单独研究宽度，先固定其他条件。<a href="https://arxiv.org/html/2507.15551v1#S4.T6">表 6</a></p>
+        <p><strong>RankMixer</strong> 则把目光锁定在 GPU 硬件效率上：它用高度规则、易于并行的大矩阵运算，替代了传统精排里五花八门的手写交叉模块（见 <a href="https://arxiv.org/abs/2507.15551" target="_blank" rel="noopener">RankMixer 论文</a>）。其核心模块重复执行两步：第一步是<strong>多头特征块混合（Multi-Head Token Mixing）</strong>——把每组语义特征向量切分成多段、按头重排后再拼接，使每个位置都能融合来自其他特征域的信息，同时避开二次复杂度的注意力计算；第二步为每个特征位置配备独立的<strong>逐 Token 前馈网络（Per-Token FFN）</strong>，并在需要扩容时进一步扩展为<strong>稀疏混合专家（Sparse MoE，Mixture-of-Experts）</strong>。</p>
+        <p>据<a href="https://arxiv.org/html/2507.15551v1#S4.T6" target="_blank" rel="noopener">论文表 6</a> 在作者服务集群上的对照数据，模型从 870 万参数的 DLRM 演进到 10 亿参数的 RankMixer 时，MFU 从 4.51% 跃升至 44.57%，而线上延迟反而从 16.12 毫秒微降到 14.3 毫秒。需要注意，这一对照同时改变了网络结构、参数规模与执行方式；如果想把“模型扩规模”背后的计算量算明白，最好固定其他变量，动手算一个极简例子。</p>
 
-        <h3 id="scaling-up">Scaling Up 到底扩大了什么？</h3>
-        <p>取两条待打分的用户与视频组合，批大小 B = 2。用户画像、候选视频、历史摘要和交叉特征各自投影到 8 维，叠成 <code>[B, T, D] = [2, 4, 8]</code>。T 是每条样本的特征 Token 数，D 是宽度。把每个 Token 切成 4 段，每段 2 个数。从四个 Token 各抽出第一段拼成新的 8 维向量，再对其余三段重复。形状依旧是 [2, 4, 8]，每行已经包含四种来源的信息。</p>
-        <p>接下来每个位置独享一套前馈网络（FFN），先将 D 维扩到 2D，再压回 D。固定一个位置，矩阵形状依次为 <code>[2, 8] × [8, 16] → [2, 16]</code> 和 <code>[2, 16] × [16, 8] → [2, 8]</code>。只计矩阵乘法，一次乘加记两次浮点运算。偏置、激活、归一化、特征投影和数据搬运单独核算。</p>
-        <div class="formula">每个位置的权重数 = 8 × 16 + 16 × 8 = 256<br>
-          四个位置共 4 × 256 = 1,024 个权重<br>
-          一批前向计算 = 2 × 1,024 = 2,048 次乘加，约 4,096 FLOPs</div>
+        <h3 id="scaling-up">模型扩大规模（Scaling Up）到底扩大了什么？</h3>
+        <p>假设一次推理包含 B = 2 条待打分的“用户—视频”样本。我们把用户画像、候选视频、历史摘要和实时交叉特征这 4 组特征分别投影到 D = 8 维，叠成形状为 <code>[B, T, D] = [2, 4, 8]</code> 的输入张量（其中 T = 4 是特征 Token 数，D = 8 是模型宽度）。做多头混合时，把每个 8 维 Token 均分成 4 段（每段 2 个数），再从 4 个 Token 中各抽出第 1 段拼成新的第 1 个 8 维向量，对其余三段照此处理。操作结束后形状依然是 <code>[2, 4, 8]</code>，但每个新 Token 都已经融合了全部 4 路特征的信息。</p>
+        <p>接着进入逐位置独立的前馈网络（FFN）：每个位置先把 D 维升到 2D，再压回 D 维。固定单个位置来看，前向包含两次矩阵乘法：<code>[2, 8] × [8, 16] → [2, 16]</code> 和 <code>[2, 16] × [16, 8] → [2, 8]</code>。按深度学习惯例，仅统计矩阵乘法，一次<strong>乘加运算（MAC，Multiply-Accumulate）</strong>记作 2 次浮点运算（FLOPs），偏置、激活与数据搬运单独核算：</p>
+        <div class="formula">单个位置的权重数 = 8 × 16 + 16 × 8 = 256<br>
+          4 个独立位置的总权重数 = 4 × 256 = 1,024<br>
+          一批（B = 2）的前向计算量 = 2 × 1,024 = 2,048 次乘加，约 4,096 FLOPs</div>
+        <p>现在每次只改动一个维度，看看“扩容”到底在扩大参数量还是计算量：</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="同一批两条样本的前馈层计算量">
           <table class="matrix-table">
-            <thead><tr><th scope="col">只改一个条件</th><th scope="col">权重数</th><th scope="col">每批乘加次数</th></tr></thead>
+            <thead><tr><th scope="col">仅改动一项设定</th><th scope="col">总权重数</th><th scope="col">每批乘加次数（MACs）</th></tr></thead>
             <tbody>
-              <tr><th scope="row">四个位置共享一套权重</th><td>256</td><td>2,048</td></tr>
-              <tr><th scope="row">原方案，四套独立权重</th><td>1,024</td><td>2,048</td></tr>
-              <tr><th scope="row">Token 数变为 8，仍逐位置独立</th><td>2,048</td><td>4,096</td></tr>
-              <tr><th scope="row">宽度变为 16，中间层随之变为 32</th><td>4,096</td><td>8,192</td></tr>
-              <tr><th scope="row">每个位置备 4 套专家，推理时各选 1 套</th><td>4,096</td><td>2,048</td></tr>
+              <tr><th scope="row">4 个位置共享同一套 FFN 权重</th><td>256</td><td>2,048</td></tr>
+              <tr><th scope="row">基准方案：4 个位置各用独立权重（T = 4, D = 8）</th><td>1,024</td><td>2,048</td></tr>
+              <tr><th scope="row">特征 Token 数翻倍到 T = 8（仍逐位置独立）</th><td>2,048</td><td>4,096</td></tr>
+              <tr><th scope="row">宽度翻倍到 D = 16（中间层同步扩至 32）</th><td>4,096</td><td>8,192</td></tr>
+              <tr><th scope="row">每位置配 4 套专家（MoE），推理时各激活 1 套</th><td>4,096</td><td>2,048</td></tr>
             </tbody>
           </table>
         </div>
-        <p>最后一行是便于手算的固定路由例子，省略了选择专家的代价。RankMixer 的 ReLU 路由允许不同 Token 激活不同数量的专家，并研究了训练时密集、推理时稀疏的方案。多叠一层同样的网络会再增加一份参数和计算。延长用户历史则要先看序列模块，若它输出的仍是一行摘要，上表的 T 保持为 4。<a href="https://arxiv.org/html/2507.15551v1#S3.SS5">RankMixer §3.3–3.5，公式 6–12</a></p>
+        <p>这张对比表直观揭示了几种扩容路径的差异：宽度 D 翻倍会让权重和计算量同时变成 4 倍（平方增长）；把共享权重改成逐 Token 独立权重，或者引入稀疏 MoE，则能在几乎不增加单次前向计算量的前提下把总参数容量扩大数倍（最后一行省略了路由器本身的少量开销；真实 RankMixer 采用 ReLU 路由允许不同 Token 激活不同数量专家，并探讨了训练稠密、推理稀疏的策略，详见 <a href="https://arxiv.org/html/2507.15551v1#S3.SS5" target="_blank" rel="noopener">RankMixer §3.3–3.5</a>）。此外，堆叠更多层会按层数线性增加参数与计算；拉长用户历史则要看上游序列模块——只要压缩后仍输出 1 个固定摘要 Token，上表中的 T 就保持为 4。</p>
         <details>
-          <summary>MFU 从 4.5% 提到 45%，每次请求也贵了 10 倍，吞吐会怎样？</summary>
-          <p>假设只受计算限制、峰值算力相同，每秒请求量约等于峰值算力 × MFU ÷ 每次请求的 FLOPs。分子与分母同增 10 倍，吞吐持平。上机还要看显存、通信和最慢 1% 请求的延迟。</p>
+          <summary>思考：如果 MFU 从 4.5% 提到 45%，同时单请求计算量也贵了 10 倍，吞吐会怎样？</summary>
+          <p>在纯计算受限且 GPU 峰值算力不变的理想前提下，单卡每秒可处理的请求数（QPS，Queries Per Second）近似等于 <code>峰值算力 × MFU ÷ 单请求 FLOPs</code>。分子与分母同时放大 10 倍，吞吐恰好持平——相当于用同样的机器成本换来了一个强得多的 10 倍算力模型！不过真正上线时，还要一并核算显存容量、跨卡通信以及最慢 1% 请求的尾延迟（P99）。</p>
         </details>
-        <p>怎样检验扩规模是否值得？先固定数据快照、样本顺序和训练步数，比较宽度 8、16、32 时留出集损失如何变化，同时记录耗时。再固定总训练预算，允许各自调整步数，检验同一笔预算能换来多少改善。用额外的大一档模型检查拟合曲线的外推误差。上线比较时让候选、超时与降级策略一致，同时报告成本和用户指标。<a href="scaling-compute-budget.html">E.03 计算预算与缩放规律</a> · <a href="recommendation-benchmark.html">C.16 基准评测</a></p>
+        <p>在实际团队里，怎样科学验证扩规模是否值得？第一步，固定完全相同的数据集、样本顺序和训练步数，横向对比宽度 D = 8、16、32 时的留出集损失与单步耗时；第二步，固定总训练算力预算，允许不同规模的模型各自跑满预算，检验“同一笔算力花在更大模型上是否更划算”，并用更大一档的模型校验拟合出的缩放曲线能否准确外推；第三步，上线做 A/B 对照时保持候选集、超时与降级策略一致，把机器成本和线上业务指标摆在同一张表里决策（延伸阅读：<a href="scaling-compute-budget.html">E.03 计算预算与缩放规律</a> · <a href="recommendation-benchmark.html">C.16 推荐系统基准评测</a>）。</p>
 
-        <aside class="warning"><strong>方法边界说明（论文报告结果 vs 本页模拟 vs 真实线上实测）：</strong>上文提到的 “MFU 从 ~4.5% 到 ~45%” 与 “HSTU 幂律扩展” 属于各论文在各自集群与业务数据上的<strong>论文报告结果</strong>；下方交互实验使用固定 6 候选与公开简化的计算公式，属于<strong>本页固定样例的可复算模拟</strong>，用于直观看清机制差异；任何业务最终是否提效，必须以目标硬件与真实线上 A/B 实测为准。</aside>
+        <aside class="warning"><strong>数据来源提示：</strong>本节引用的 “MFU 约 4.5% → 45%” 与“幂律扩展”属于原论文在各自集群上的报告结果；下方交互实验则使用固定的 6 个模拟候选和公开简化公式，帮助你看清架构机制与数量级差异，不代表任何真实线上业务的实测表现。</aside>
       </section>
 
       <section class="article-section" id="arch-lab">
-        <h2>04 · 交互实验：四种精排架构排序对比与算力账本</h2>
-        <p>下方固定了一位典型用户的 <strong>5 条近期历史</strong>（3 次深度科普正反馈 + 1 次编程实战点赞 + 1 次娱乐热搜 2 秒划走负反馈）和 <strong>6 个候选物品（C1–C6）</strong>。你可以点击自动播放动画依次走完四种架构，也可以手动切换架构或拖动历史长度 L、候选数 M 和用户压缩开关，切换架构时比较固定规则给出的排名和 NDCG@3。只调 L、M 或压缩开关时，观察成本和模拟吞吐的变化。</p>
+        <h2>04 · 交互实验：四种精排架构的排序对比与算力开销</h2>
+        <p>下面构造了一位典型用户的 <strong>5 条近期历史</strong>（3 次深度科普正反馈 + 1 次编程实战点赞 + 1 次娱乐热搜 2 秒划走负反馈）和 <strong>6 个候选物品（C1–C6）</strong>。你可以点击播放按钮按顺序走完四种架构，也可以手动切换架构，或者拖动历史长度 L、候选数 M 与用户级压缩开关，分别观察排序质量（<strong>归一化折损累计增益 NDCG@3</strong>）以及单卡模拟吞吐的变化。</p>
 
         <div class="lab" id="irsArchLab">
           <div class="lab-head">
             <div>
-              <h3>实验 1 · 工业精排四种架构对比台（固定 6 候选可复算模拟）</h3>
-              <p>点击“自动播放演示”将依次对比 DLRM → HSTU → MTGR → RankMixer，同步刷新榜单与 MFU/QPS 图表。</p>
+              <h3>实验 1 · 工业精排四种架构对比台</h3>
+              <p>点击播放依次对比 DLRM → HSTU → MTGR → RankMixer，同步刷新 6 候选榜单与 MFU / QPS 柱状图。</p>
             </div>
-            <span class="badge">确定性离线算例 · 无随机采样</span>
+            <span class="badge">固定 6 候选 · 本地可复算</span>
           </div>
 
-          <p><strong style="color:#176f60">绿色 · 改分数和成本</strong>　切换架构会换一套手写打分规则。排序始终用同样的 5 条历史和 6 个候选。<br>
-          <strong style="color:#2c52a8">蓝色 · 只改成本</strong>　L、M 和压缩只进入计算量估算。试把 M 加倍，核对六个分数和吞吐各自怎样变。下方选做 A 可用同一批样本实际学习一个共享参数。</p>
+          <p><strong style="color:#176f60">绿色区（架构切换）</strong>：改变打分规则与 MFU 基准，6 个候选的分数、排名和 NDCG@3 会随之改变。<br>
+          <strong style="color:#2c52a8">蓝色区（规模参数）</strong>：调整历史长度 L、候选数 M 和压缩开关仅影响算力与延迟估算，不会改动 6 候选打分（你可以把 M 翻倍，观察吞吐如何变化）。</p>
           <div id="irsPlayerMount"></div>
           <div class="anim-stage-strip" id="irsStagePills" role="group" aria-label="选择精排架构阶段"></div>
 
@@ -326,7 +332,7 @@
           <div class="irs-svg-box" id="irsHwChart" aria-live="polite"></div>
 
           <details>
-            <summary>查看本实验固定用户历史（5 条）与公开打分口径</summary>
+            <summary>查看本实验的 5 条固定用户历史与打分拆解</summary>
             <div class="table-scroll" tabindex="0">
               <table>
                 <thead><tr><th>历史</th><th>内容</th><th>动作与强度权重 w</th><th>时间偏置 r</th><th>4 维特征 [科普, 编程, 娱乐, 实时本地]</th></tr></thead>
@@ -339,7 +345,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="small">观察重点：① DLRM 因为高热度偏置把娱乐八卦 C2（真实相关度 0）排进 Top-2，NDCG@3 仅 0.5807；② HSTU 通过逐点累加把科普 C1/C5 拉到前二并把 C2 压到垫底（NDCG@3 升至 0.9595），但因缺少人工交叉特征把 C4（rel=3）排在第三；③ MTGR 与 RankMixer 同时融合序列与实时交叉信号，NDCG@3 达到 1.0000，请结合当前每次请求的计算量和 MFU 比较四档模拟吞吐。</p>
+            <p class="small">观察重点：① DLRM 因为高热度偏置把娱乐八卦 C2（真实相关度 0）排进 Top-2，NDCG@3 仅 0.5807；② HSTU 通过逐点累加把科普 C1 / C5 拉到前二并把 C2 压到垫底（NDCG@3 升至 0.9595），但因缺少人工交叉特征把 C4（真实相关度 = 3）排在第三；③ MTGR 与 RankMixer 同时融合序列与实时交叉信号，NDCG@3 达到 1.0000，请结合当前每次请求的计算量和 MFU 比较四档模拟吞吐。</p>
           </details>
         </div>
 
@@ -386,8 +392,8 @@
 
             <div id="irsTraceSteps" class="c12-trace-steps" aria-live="polite"></div>
             <div id="irsTraceTable"></div>
-            <h4>同一批六行，换成一个共享参数会怎样？</h4>
-            <p>上表固定网络权重，模拟每行单独调整 x₀。现在让六行共用偏置 b，初值 −0.85。每行 x₀ = z₀ + z₁ + b，所以求 b 的梯度时，把六个 x₀ 梯度取平均。残差模式含权重 0.35 的辅助损失，表中只报告主任务二元交叉熵。两路学习率都为 0.25。</p>
+            <h4>同一批 6 行样本，如果共享一个偏置参数会怎样？</h4>
+            <p>上面的追踪表展示的是“各行单独沿各自梯度微调 x₀”。现在换成更贴近真实训练的设定：让 6 个样本共用同一个偏置参数 b（初值 −0.85），每行满足 <code>x₀ = z₀ + z₁ + b</code>。于是对 b 求梯度时，需要把 6 行的 ∂L/∂x₀ 取平均，再按学习率 0.25 迈出一步（残差模式下梯度包含权重 0.35 的浅层辅助损失，最终报告的是主任务平均二元交叉熵）。</p>
             <button class="btn" id="irsLearnBias" type="button">从初值学习一次共享偏置</button>
             <p id="irsBiasResult" aria-live="polite"></p>
 
@@ -409,7 +415,7 @@
             <span class="c12-opt-sub">对比数据混合稀释、共享 Embedding 梯度冲突（余弦相似度）与冻结表征取数时差</span>
           </summary>
           <div class="c12-opt-body">
-            <p class="small">当主场景（Domain A，100 条/批）数据稀疏，而相邻辅场景（Domain B，400 条/批，占混合批 80%）流量巨大时，工程师常在“把两域拼进同一个模型联合训练（Cotrain）”与“离线预训练好辅域表征后冻结注入主模型”之间权衡。每个场景各用两个等权样本代表这批数据，100 和 400 用于计算混合权重。用固定特征向量与共享参数 e = [0.20, 0.20] 做点积。冻结注入时再加固定特征项 p·z。浏览器实际计算梯度，以学习率 0.35 更新 e 一次。这里比较同批训练损失，泛化还需留出样本。</p>
+            <p class="small">当主场景（Domain A，每批 100 条）数据较稀疏，而相邻辅场景（Domain B，每批 400 条，占混合批 80%）流量大得多时，工程师常在两种方案间权衡：把两域拼进同一个模型联合训练（Cotrain），或者把辅域离线预训练好的表征冻结后再注入主模型。下面用两域各自的代表样本与共享参数 <code>e = [0.20, 0.20]</code> 实时演示一步梯度更新（学习率 0.35，冻结注入时额外加上固定特征项 <code>p · z</code>），帮你一眼分清“数据稀释”“梯度冲突”与“特征滞后”。</p>
 
             <div class="irs-controls">
               <label for="irsCotrainMode">
@@ -435,7 +441,7 @@
               <label for="irsCotrainLag">
                 <span>冻结表征取数时差（模式 ④ 生效）</span>
                 <select id="irsCotrainLag">
-                  <option value="0">0 小时（实时新鲜对齐）</option>
+                  <option value="0">0 小时（实时同步更新）</option>
                   <option value="6">6 小时（轻度准实时滞后）</option>
                   <option value="24">24 小时（T+1 离线滞后与热点漂移）</option>
                 </select>
@@ -444,26 +450,26 @@
 
             <div class="irs-grid">
               <div class="irs-stat"><small>主场景有效样本占比</small><strong id="irsCotrainShare">100.0%</strong></div>
-              <div class="irs-stat"><small>主/辅原始梯度余弦 cos(g_A, g_B)</small><strong id="irsCotrainCosAB">-0.7667</strong></div>
-              <div class="irs-stat"><small>更新梯度与未注入时主域梯度的余弦 cos(g_upd, g_A)</small><strong id="irsCotrainCosTot">+1.0000</strong></div>
-              <div class="irs-stat"><small>主场景一步损失变化 ΔL_A</small><strong id="irsCotrainDelta">-0.0557</strong></div>
+              <div class="irs-stat"><small>主/辅原始梯度余弦 cos(g<sub>A</sub>, g<sub>B</sub>)</small><strong id="irsCotrainCosAB">-0.7667</strong></div>
+              <div class="irs-stat"><small>更新梯度与未注入时主域梯度的余弦 cos(g<sub>upd</sub>, g<sub>A</sub>)</small><strong id="irsCotrainCosTot">+1.0000</strong></div>
+              <div class="irs-stat"><small>主场景一步损失变化 ΔL<sub>A</sub></small><strong id="irsCotrainDelta">-0.0557</strong></div>
             </div>
 
             <p class="irs-verdict" id="irsCotrainVerdict" data-state="pass" aria-live="polite"></p>
             <div class="irs-svg-box" id="irsCotrainSvg" aria-live="polite"></div>
             <h4>一次换输入，一次更新参数</h4>
             <div id="irsLossPath" aria-live="polite"></div>
-            <p class="small">横轴为同批主任务平均二元交叉熵，从 0 到 0.8，越短越好。差值用未舍入的数计算。试选方案 ④ 与 24 小时，分两次判断损失升降。</p>
+            <p class="small">横轴为同批主任务平均二元交叉熵（范围 0–0.8，越短越好）。不妨切换到方案 ④ 的 24 小时档，把“换入过时特征导致的损失升高”和“随后更新参数 e 带来的损失下降”拆开来看。</p>
             <div id="irsCotrainTable"></div>
 
             <div class="c12-detective">
-              <p><strong>多域诊断 · 先猜一猜：</strong>方案 ②（混合输入但 λ=0）与方案 ③（目标冲突时设 λ=0.8）都会让主场景损失下降变慢甚至反弹，它们背后的机理一样吗？怎么用上面的两个指标一眼区分？</p>
+              <p><strong>多域诊断 · 先猜一猜：</strong>方案 ②（混合输入但 λ = 0）与方案 ③（目标冲突时设 λ = 0.8）都会让主场景损失下降变慢甚至反弹，它们背后的机理一样吗？怎么用上面的两个指标一眼区分？</p>
               <button class="btn" id="irsCotrainDetectiveBtn" type="button">揭晓稀释 vs 冲突对照</button>
               <div id="irsCotrainDetectiveReveal" class="c12-detective-ans" hidden>
                 <p><strong>完全不同，看两个指标即可区分：</strong></p>
-                <p>1. <strong>数据混合稀释（Data-Mix Dilution，方案 ②）</strong>：看<strong>有效样本占比</strong>（跌到 20%）与<strong>更新梯度对齐度</strong>（仍为 <code>+1.0000</code>）。梯度方向完全正确、没有冲突，只是 80% 的 Batch 算力槽位被零损失辅域占满，把主域步长缩小成原来的 1/5，因此 ΔL_A 仍为负但变慢（<code>-0.0115</code> vs <code>-0.0557</code>）。</p>
-                <p>2. <strong>梯度冲突负迁移（Gradient Conflict，方案 ③ 冲突 + 高 λ）</strong>：看<strong>梯度余弦</strong>（<code>cos(g_A, g_B) = -0.7667</code>，实际更新对齐度翻负至 <code>-0.6394</code>）。大流量的辅域反向梯度把共享 Embedding 往主域的反方向拉，主域损失<strong>不降反升</strong>（ΔL_A = <code>+0.0269</code>）。</p>
-                <p>3. <strong>冻结表征注入（方案 ④）</strong>：冻结辅助向量，主任务梯度仍随输入改变。24 小时档换输入，损失从 0.6033 升至 0.7144。固定输入更新 e 后降至 0.6438，这一步降低约 0.0705，最终比原输入初值高约 0.0406。</p>
+                <p>1. <strong>数据混合稀释（Data-Mix Dilution，方案 ②）</strong>：看<strong>有效样本占比</strong>（跌到 20%）与<strong>更新方向余弦</strong>（仍为 <code>+1.0000</code>）。梯度方向完全正确、没有冲突，只是 80% 的批次容量被零损失辅域占满，把主域步长缩小成原来的 1/5，因此 ΔL<sub>A</sub> 仍为负但变慢（<code>-0.0115</code> vs <code>-0.0557</code>）。</p>
+                <p>2. <strong>梯度冲突负迁移（Gradient Conflict，方案 ③ 冲突 + 高 λ）</strong>：看<strong>梯度余弦</strong>（<code>cos(g<sub>A</sub>, g<sub>B</sub>) = -0.7667</code>，实际更新方向余弦翻负至 <code>-0.6394</code>）。大流量的辅域反向梯度把共享 Embedding 往主域的反方向拉，导致主域损失<strong>不降反升</strong>（ΔL<sub>A</sub> = <code>+0.0269</code>）。</p>
+                <p>3. <strong>冻结表征注入（方案 ④）</strong>：冻结辅助向量避免了辅域梯度干扰，但特征本身是否新鲜直接影响输入质量。24 小时滞后档先因换入过期特征把损失从 0.6033 抬高到 0.7144；随后固定输入更新一步参数 e 虽把损失拉回到 0.6438（降了约 0.0705），最终仍比原始基准高出约 0.0406。</p>
               </div>
             </div>
           </div>
@@ -472,21 +478,21 @@
 
       <section class="article-section" id="ab-guardrails">
         <h2>05 · 在线 A/B 实验的两道统计护栏：CUPED 与 SRM</h2>
-        <p>工业推荐模型哪怕离线 AUC 与 NDCG 全部飘红，也不等于线上有效——必须通过在线 A/B 分流实验。真实流量噪声极大（用户活跃度天生千差万别），且工程链路复杂（分桶 Bug、客户端崩溃漏上报随时可能发生）。因此工业界每天上线前都会看两道硬护栏：</p>
+        <p>工业推荐模型哪怕离线 AUC（ROC 曲线下面积）与 NDCG 全部走高，也不等于线上真能带来收益——最终仍要经过在线 A/B 分流检验。真实流量噪声极大（不同用户的天然活跃度差异悬殊），且工程链路复杂（分桶缺陷、客户端崩溃漏报随时可能发生）。因此工业界上线决策前通常会看两道关键护栏（更完整的线上异常排查见 <a href="online-experiment-diagnostics.html">C.15 线上实验诊断</a>）：</p>
 
         <div class="irs-two-col">
           <div class="irs-panel">
             <h4>护栏 A · CUPED（实验前协变量方差缩减）</h4>
-            <p class="small"><strong>生活类比：</strong>比较两个班用新教材后的期末均分，直接比容易被“两班原本基础不同”的噪声淹没；如果按每个学生的“期中成绩（实验前协变量 X）”扣掉对应基线，就能把无关个体波动大幅消掉。</p>
+            <p class="small"><strong>直观理解：</strong>CUPED（Controlled-experiment Using Pre-Experiment Data）好比比较两个班换用新教材后的期末均分——直接比容易被“两班原本基础不同”的噪声淹没；如果利用每个学生的“期中成绩（实验前协变量 X）”扣掉原有基线波动，就能大幅缩小指标方差、压低最小可检测效应（MDE，Minimum Detectable Effect）。</p>
             <div class="formula">
               Ŷ<sub>cuped</sub> = Y − θ(X − E[X])，最优 θ* = Cov(Y, X) / Var(X)<br>
               Var(Ŷ<sub>cuped</sub>) = Var(Y) · (1 − ρ²)
-              <small>ρ 为实验期指标 Y 与实验前协变量 X 的皮尔逊相关系数。若 ρ = 0.7，方差直降 49%，仅剩 51%，相当于把有效样本量放大 1/0.51 ≈ 1.96 倍！</small>
+              <small>ρ 为实验期指标 Y 与实验前协变量 X 的皮尔逊相关系数。若 ρ = 0.7，方差直降 49%、仅剩 51%，相当于免费把有效样本量放大 1 / 0.51 ≈ 1.96 倍。</small>
             </div>
           </div>
           <div class="irs-panel">
             <h4>护栏 B · SRM（样本比例失衡卡方检验）</h4>
-            <p class="small"><strong>生活类比：</strong>明明配置了 50%/50% 对半切流量，结果回收日志却是 50,800 vs 49,200。如果新模型让部分旧手机闪退丢日志，剩下的样本自然显得“留存更好”，这是致命幸存者偏差！</p>
+            <p class="small"><strong>直观理解：</strong>SRM（Sample Ratio Mismatch）检查实际回收的各组样本量是否偏离了预设分流比例。比如明明配置了 50% / 50% 对半切流量，回收日志却是 50,800 vs 49,200——如果新模型导致部分老旧机型闪退丢日志，剩下的样本自然显得“留存更好”，这正是致命的幸存者偏差。</p>
             <div class="formula">
               χ² = (n<sub>C</sub> − E<sub>C</sub>)² / E<sub>C</sub> + (n<sub>T</sub> − E<sub>T</sub>)² / E<sub>T</sub><br>
               p = erfc(√(χ² / 2)) （两桶自由度 df = 1）
@@ -523,9 +529,9 @@
               </div>
               <div class="irs-grid">
                 <div class="irs-stat"><small>方差缩减比例 (ρ²)</small><strong id="irsCupedVarRed">49.0%</strong></div>
-                <div class="irs-stat"><small>剩余方差比例 (1−ρ²)</small><strong id="irsCupedRemVar">51.0%</strong></div>
+                <div class="irs-stat"><small>剩余方差比例 (1 − ρ²)</small><strong id="irsCupedRemVar">51.0%</strong></div>
                 <div class="irs-stat"><small>等效样本量倍率</small><strong id="irsCupedMult">1.96×</strong></div>
-                <div class="irs-stat"><small>最小可检测提升 MDE (80%功效)</small><strong id="irsCupedMde">0.213% → 0.152%</strong></div>
+                <div class="irs-stat"><small>最小可检测提升 MDE（80% 功效）</small><strong id="irsCupedMde">0.213% → 0.152%</strong></div>
               </div>
             </div>
 
@@ -550,7 +556,7 @@
                 </label>
               </div>
               <div class="irs-grid">
-                <div class="irs-stat"><small>卡方统计量 χ² (df=1)</small><strong id="irsSrmChi2">25.600</strong></div>
+                <div class="irs-stat"><small>卡方统计量 χ²（自由度 df = 1）</small><strong id="irsSrmChi2">25.600</strong></div>
                 <div class="irs-stat"><small>卡方近似 p 值</small><strong id="irsSrmP">4.20e-7</strong></div>
                 <div class="irs-stat"><small>观测实验组占比</small><strong id="irsSrmObs">49.20%</strong></div>
               </div>
@@ -575,16 +581,16 @@
 
         <form class="quiz numeric-exercise" id="irs-q2" data-answer="25.6" data-tolerance="0.05" data-explanation="χ² = 25.6 对应 p ≈ 4.2×10⁻⁷，远低于 0.001 红线，构成严重 SRM 异常。">
           <h3>2 · SRM 卡方统计量手算</h3>
-          <label for="irs-a2">预期 50%/50% 对半分流，总样本 100,000。实际收到对照组 50,800、实验组 49,200，卡方统计量 χ² 是多少？（保留一位小数）</label>
+          <label for="irs-a2">预期 50% / 50% 对半分流，总样本 100,000。实际收到对照组 50,800、实验组 49,200，卡方统计量 χ² 是多少？（保留一位小数）</label>
           <input id="irs-a2" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 推导</summary><p>期望每组 E = 50,000，偏差均为 800。χ² = 800²/50000 + 800²/50000 = 12.8 + 12.8 = 25.6。</p></details>
+          <details><summary>提示 / 推导</summary><p>期望每组 E = 50,000，偏差均为 800。χ² = 800² / 50,000 + 800² / 50,000 = 12.8 + 12.8 = 25.6。</p></details>
         </form>
 
         <form class="quiz numeric-exercise" id="irs-q3" data-answer="10" data-tolerance="0.01" data-explanation="同一张 GPU 峰值算力不变时，有效吞吐算力与 MFU 成正比：45% / 4.5% = 10 倍。">
           <h3>3 · MFU 提升与有效算力倍数</h3>
-          <label for="irs-a3">同一张 GPU 峰值算力不变，架构 A 的 MFU 为 4.5%，架构 B 通过硬件对齐把 MFU 提升到 45%。在相同纯计算时间内，架构 B 能完成的有效 FLOPs 是架构 A 的多少倍？（填整数）</label>
+          <label for="irs-a3">同一张 GPU 峰值算力不变，架构 A 的 MFU 为 4.5%，架构 B 通过优化计算结构把 MFU 提升到 45%。在相同纯计算时间内，架构 B 能完成的有效 FLOPs 是架构 A 的多少倍？（填整数）</label>
           <input id="irs-a3" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -622,23 +628,24 @@
       </section>
 
       <section class="article-section" id="sources">
-        <h2>07 · 参考来源与方法边界</h2>
-        <p>本页所有公式与机制对照均基于以下公开论文与统计文献；实验台中的 6 候选打分与 300 TFLOPS 单卡模拟吞吐为本页原创可复算教学模型，不代表任一公司真实线上业务指标或集群实测数据。</p>
+        <h2>07 · 参考来源与延伸阅读</h2>
+        <p>本章涉及的架构机制与统计护栏均对应以下公开论文；交互实验中的 6 候选打分与 300 TFLOPS 单卡吞吐计算为教学模拟模型，用于直观比较各类机制的相对行为。</p>
         <ol class="source-list">
-          <li><strong>HSTU（Meta, ICML 2024）</strong>：Zhai et al., <em>Actions Speak Louder than Words: Trillion-Parameter Sequential Transducers for Generative Recommendations</em> — <a href="https://arxiv.org/abs/2402.17152" target="_blank" rel="noopener">arXiv:2402.17152</a>（统一序列转导、SiLU 逐点门控注意力与推荐 Scaling Law）。</li>
-          <li><strong>MTGR（Meituan, 2025）</strong>：Han et al., <em>MTGR: Industrial-Scale Generative Recommendation Framework in Meituan</em> — <a href="https://arxiv.org/abs/2505.18654" target="_blank" rel="noopener">arXiv:2505.18654</a>（保留高价值 DLRM 交叉特征、Group-Layer Normalization 与用户级历史压缩）。</li>
-          <li><strong>RankMixer（ByteDance, 2025）</strong>：Zhu et al., <em>RankMixer: Scaling Up Ranking Models in Industrial Recommenders</em> — <a href="https://arxiv.org/abs/2507.15551" target="_blank" rel="noopener">arXiv:2507.15551</a>（Multi-Head Token Mixing、Per-Token FFN / Sparse-MoE 与工业基准 MFU 从 ~4.5% 提升至 ~45% 的报告）。</li>
-          <li><strong>多任务与超长序列经典工业文献</strong>：MMoE（Ma et al., KDD 2018）、PLE（Tang et al., RecSys 2020）、SIM（Pi et al., CIKM 2020，<a href="https://arxiv.org/abs/2006.05639" target="_blank" rel="noopener">arXiv:2006.05639</a>）、TWIN（Chang et al., KDD 2023，<a href="https://arxiv.org/abs/2302.02352" target="_blank" rel="noopener">arXiv:2302.02352</a>）。</li>
+          <li><strong>HSTU（Meta, ICML 2024）</strong>：Zhai et al., <em>Actions Speak Louder than Words: Trillion-Parameter Sequential Transducers for Generative Recommendations</em> — <a href="https://arxiv.org/abs/2402.17152" target="_blank" rel="noopener">arXiv:2402.17152</a>（统一序列转导、SiLU 逐点门控注意力与推荐缩放规律）。</li>
+          <li><strong>MTGR（Meituan, 2025）</strong>：Han et al., <em>MTGR: Industrial-Scale Generative Recommendation Framework in Meituan</em> — <a href="https://arxiv.org/abs/2505.18654" target="_blank" rel="noopener">arXiv:2505.18654</a>（保留高价值 DLRM 交叉特征、分组层归一化与用户级历史压缩）。</li>
+          <li><strong>RankMixer（ByteDance, 2025）</strong>：Zhu et al., <em>RankMixer: Scaling Up Ranking Models in Industrial Recommenders</em> — <a href="https://arxiv.org/abs/2507.15551" target="_blank" rel="noopener">arXiv:2507.15551</a>（多头 Token 混合、逐 Token FFN / 稀疏 MoE 与工业基准 MFU 提升报告）。</li>
+          <li><strong>多任务、去偏与超长序列经典文献</strong>：MMoE（Ma et al., KDD 2018）、ESMM（Ma et al., SIGIR 2018）、PLE（Tang et al., RecSys 2020）、SIM（Pi et al., CIKM 2020，<a href="https://arxiv.org/abs/2006.05639" target="_blank" rel="noopener">arXiv:2006.05639</a>）、TWIN（Chang et al., KDD 2023，<a href="https://arxiv.org/abs/2302.02352" target="_blank" rel="noopener">arXiv:2302.02352</a>）。</li>
           <li><strong>在线实验统计护栏</strong>：CUPED（Deng et al., WSDM 2013, <em>Improving the Sensitivity of Online Controlled Experiments by Utilizing Pre-Experiment Data</em>）；SRM（Fabijan et al., KDD 2019, <em>Diagnosing Sample Ratio Mismatch in Online Controlled Experiments</em>）。</li>
         </ol>
+        <p>理清了精排主干如何扩大规模、用满 GPU 算力之后，下一章 <a href="ann-vq-retrieval.html">C.13 图索引与向量量化召回</a> 会把镜头拉回四级漏斗的最上游：当物品库膨胀到千万甚至亿级时，HNSW 图索引与向量量化（VQ）怎样在毫秒内完成高精度召回？</p>
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
-      <footer>学习实验室 · C.12 · 工业推荐规模扩展与在线实验护栏 · 离线可复算教学模型</footer>
+      <footer>学习实验室 · C.12 · 工业推荐模型规模扩展与在线实验护栏</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
-  <script src="assets/lesson.js?v=79bae6222f65"></script>
-  <script src="assets/industrial-rec-scaling.js?v=bc8a683cac39"></script>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/industrial-rec-scaling.js?v=cf13f6b0d71a"></script>
 </body>
 </html>

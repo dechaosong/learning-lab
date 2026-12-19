@@ -88,7 +88,7 @@
         bar('草稿 q', [['draft', draft[i]]], draft[i]),
         bar('目标 p', [['target', target[i]]], target[i]),
         bar('最终输出', [['kept', kept[i]], ['repaired', repaired[i]]], kept[i] + repaired[i]),
-        box('small', 'spec-breakdown', '直接接受 ' + percent(kept[i]) + ' ＋ 拒绝后补入 ' + percent(repaired[i])));
+        box('small', 'spec-breakdown', '直接接受 ' + percent(kept[i]) + ' + 拒绝后补入 ' + percent(repaired[i])));
       return group;
     });
     byId('specBars').replaceChildren(...rows);
@@ -109,8 +109,8 @@
     byId('specU2').disabled = firstRejected;
     const secondRejected = !firstRejected && output[1].role === 'corrected';
     const status = [
-      firstRejected ? '拒绝 A（u₁=' + first.toFixed(2) + ' ≥ 1/3 ≈ 0.333）' : '接受 A（u₁=' + first.toFixed(2) + ' < 1/3 ≈ 0.333）',
-      firstRejected ? '丢弃 B（前置 A 已拒）' : secondRejected ? '拒绝 B（u₂=' + second.toFixed(2) + ' ≥ 1/2 = 0.500）' : '接受 B（u₂=' + second.toFixed(2) + ' < 1/2 = 0.500）',
+      firstRejected ? '拒绝 A（u₁ = ' + first.toFixed(2) + ' ≥ 1/3 ≈ 0.333）' : '接受 A（u₁ = ' + first.toFixed(2) + ' < 1/3 ≈ 0.333）',
+      firstRejected ? '丢弃 B（前置 A 已拒）' : secondRejected ? '拒绝 B（u₂ = ' + second.toFixed(2) + ' ≥ 1/2 = 0.500）' : '接受 B（u₂ = ' + second.toFixed(2) + ' < 1/2 = 0.500）',
       firstRejected || secondRejected ? '跳过加抽' : '从 p(·|AB) 加抽'
     ];
     const states = [firstRejected ? 'reject' : 'accept', firstRejected ? 'discard' : secondRejected ? 'reject' : 'accept', output.length === 3 ? 'bonus' : 'discard'];

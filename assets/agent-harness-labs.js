@@ -32,7 +32,7 @@
       by('stepLab').textContent = state.phase === 'retry' ? (retry[state.fault] || '重放原回执') : '单步';
     }
     by('labTrace').textContent = state.log.join('\n') || '先预测结果，再点击单步。';
-    by('labEvidence').textContent = mode === 'loop' ? '已收到证据：' + (state.evidence.join(', ') || '无') + '\n终止原因：' + (state.reason || '尚未终止') : '独立服务账本（本页内存）：' + JSON.stringify(state.ledger, null, 2) + '\n业务效果数：' + Object.keys(state.ledger).length + '\n客户端保存：' + JSON.stringify(state.saved);
+    by('labEvidence').textContent = mode === 'loop' ? '已收到证据：' + (state.evidence.join(', ') || '无') + '\n终止原因：' + (state.reason || '尚未终止') : '独立服务业务记录（本页内存）：' + JSON.stringify(state.ledger, null, 2) + '\n业务效果数：' + Object.keys(state.ledger).length + '\n客户端保存：' + JSON.stringify(state.saved);
     by('stepLab').disabled = ended;
     by('runLab').disabled = by('stepLab').disabled;
   }

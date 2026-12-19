@@ -1,18 +1,351 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.17 有类型受控决策与概率校准：路由、评分与不确定性（Jev 案例） · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/typed-decisions.css">  <link rel="stylesheet" href="assets/course-figures.css">
-</head><body data-chapter="G.17"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-agent">学习实验室 / 应用与 Agent</a><span>G.17 · 有类型决策、校准与授权</span></div><header class="lesson-hero"><p class="eyebrow">TYPED DECISIONS · 有类型，也要有证据</p><h1>有类型受控决策与概率校准：路由、评分与不确定性</h1><p class="lede">在 Agent 工程中，把自由文本压缩成有限选项、有序评分或二元判断，能让下游代码可靠消费；但字段合法、分布集中、经验校准与宿主执行授权，仍然是四个必须分开验证的问题。</p><ul class="objectives"><li>区分自由生成、结构化输出与有界决策原语（以 TypeSafe Jev 的 Choice / Score / Noul 为接口案例）。</li><li>在验证集冻结拒答/接纳门槛，再在留出集和分布偏移集上独立报告风险与覆盖率。</li><li>把原子判断组合成路由逻辑，同时严格保留宿主权限边界。</li></ul><p class="lesson-meta">建议 70–90 分钟 · 通用受控决策方法 + TypeSafe Jev 接口案例（2026-10-29 核对） · 离线 fixture 实验</p></header>
-<section class="article-section" id="ready"><h2>开始前 · 为什么把受控决策单独拆成一章？（以 Jev 为案例）</h2><p>真实系统里大量判断其实只需要一个有限决策：路由到哪个子流程（离散选项）、风险或质量属于哪一档（有序等级）、是否需要转人工（是/否）。这类问题既可以用分类器、结构化 LLM，也可以用专门的有类型决策模型——本章采用 TypeSafe 官方文档中的 <strong>Jev</strong>（以 state 与 typed questions 为输入，返回 <code>Choice</code> / <code>Score</code> / <code>Noul</code>）作为具体接口案例，借它把通用的<strong>置信统计量、概率校准、风险—覆盖率门控与宿主权限边界</strong>讲透。供应商关于速度或校准的说明不能替代本地任务上的独立实验。<a href="https://docs.typesafe.ai/introduction">TypeSafe：Introduction</a></p><p>先修 <a href="llm-application.html">G.01 应用契约</a>、<a href="agent-evaluation.html">G.08 Agent评估</a>、<a href="model-adapters.html">G.10 模型接口</a>、<a href="agent-harness.html">G.11 harness</a>、<a href="probability-bayes.html">M.06 概率</a>与<a href="statistical-evidence.html">M.12 统计证据</a>。若“期望”陌生，把它先理解为每个等级乘其概率再求和，不是必须取整数的最可能等级。</p><aside class="warning"><strong>实验前假设：</strong>所有概率都是作者编写的离线 fixture，不是 Jev、结构化LLM或其他模型的采样。没有API调用、SDK安装、真实密钥、真实业务或模型性能结论。文档接口按2026-10-29所见定义复核；官方示例出现的 jev-1.13.0 只是参考版本，本实验实际版本为 offline-authored-v1。</aside></section>
-<section class="article-section" id="interface"><h2>01 · 生成文本与有界决策，接口差在哪里？</h2><p>自由文本接口可以生成解释和内容，应用需要决定怎样解析、验证并使用它；结构化输出可以约束形状，但不自动保证事实。类型化决策接口把问题缩成明确选项、等级或是/否，使返回值能够直接进入代码分支。它仍需输入版本、结果校验和宿主授权。</p><figure><div class="typed-flow"><span>固定state与问题</span><b aria-hidden="true">→</b><span>规则 / 结构化接口 / Jev适配</span><b aria-hidden="true">→</b><span>类型、概率与版本检查</span><b aria-hidden="true">→</b><span>冻结门槛与代码组合</span><b aria-hidden="true">→</b><span>宿主权限与执行验证</span></div><figcaption>图1：决策组件可以替换，执行责任不随返回类型消失。本页三个离线接口不是三个真实模型。</figcaption></figure><div class="table-scroll"><table class="typed-table"><thead><tr><th>类型</th><th>问题形式</th><th>核心返回</th><th>常见误读</th></tr></thead><tbody><tr><td>Choice</td><td>无序选项中选一个</td><td>choice、probabilities、confidence</td><td>confidence不是选中项概率</td></tr><tr><td>Score</td><td>按有序标准评级</td><td>score、probabilities、confidence、legend</td><td>期望可以落在两级之间</td></tr><tr><td>Noul</td><td>是/否判断</td><td>noul，即yes的概率</td><td>没有独立confidence字段</td></tr></tbody></table></div><p>Choice选项名称和标准、Score等级描述以及Noul命题，都要明确到可独立判断。把“是否便宜、可靠、合规且值得购买”塞进一个问题，容易把多个标准混成一个不透明分数。</p></section>
-<section class="article-section" id="formulas"><h2>02 · 先算清楚，再使用 confidence</h2><p>Choice 有 n 个选项，p<sub>max</sub> 是最大概率。文档的 confidence 把它超过均匀基线1/n的部分归一化；只用最大概率，不保留其余概率的完整形状。<a href="https://docs.typesafe.ai/primitives/choice">Choice接口</a>；<a href="https://docs.typesafe.ai/confidence">confidence公式</a>。</p>
-<!-- cf-g17-choice-score-gate -->
-<figure class="course-figure" id="cf-g17-choice-score-gate"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一个最大概率可以掩盖不同的不确定性，可横向滚动"><img src="assets/course-figures/cf-g17-choice-score-gate.svg" alt="两条概率分布均有最大值 0.6 和三个候选，公式都得到 0.4，再经过阈值与独立权限检查。" loading="lazy"></div><figcaption><strong>图：同一个最大概率可以掩盖不同的不确定性。</strong>两条概率分布均有最大值 0.6 和三个候选，公式都得到 0.4，再经过阈值与独立权限检查。 <a class="course-figure-open" href="assets/course-figures/cf-g17-choice-score-gate.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-g17-choice-score-gate -->
-<div class="typed-formula">Choice confidence = (p_max − 1/n) / (1 − 1/n)<br>n=3，p=(0.6,0.3,0.1)：(0.6−1/3)/(2/3)=0.4</div><p>(0.6,0.2,0.2)也得到0.4；它与上一分布的熵并不相同。不能把 confidence 0.4 直接读成“这个选择40%会正确”。改变选项数量或选项划分，也会改变这个统计量的解释。</p><p>Score 的等级由 criteria 的顺序编号0到n−1。score是期望位置；confidence还考虑概率离最可能等级m有多远。本实现遇到多个最大概率时，跟随官方示例代码取第一个最大项，并保留原等级顺序。<a href="https://docs.typesafe.ai/primitives/score">Score接口与等级</a></p><div class="typed-formula">score = Σ i·p_i<br>MAD_uniform = (1/n) Σ |i − (n−1)/2|<br>Score confidence = max(0, 1 − Σ p_i·|i−m| / MAD_uniform)<br>p=(0,0.57,0.43)：score=1.43；m=1；spread=0.43；MAD_uniform=2/3<br>confidence = 1 − 0.43/(2/3) = 0.355</div><p>官方响应示例用0.35展示近似值；本章按公式复算0.355，不把展示值当精确公式结果。相邻两级(0,0.5,0.5)的Score confidence为0.25；两端(0.5,0,0.5)则为0。级别间的距离有意义，不能随意排序后再算。</p><p>Noul 的 p 就是yes概率，no概率为1−p。p接近0是倾向no，并非“低置信yes”。文档没有给它独立confidence字段；若代码自算 |2p−1|，必须命名为派生统计量，不能伪装成API返回值。<a href="https://docs.typesafe.ai/primitives/noul">Noul接口</a></p><div class="typed-controls"><label for="decisionKind">类型 <select id="decisionKind"><option value="choice">Choice</option><option value="score">Score</option><option value="noul">Noul</option></select></label><label for="probabilityInput">概率（英文逗号分隔） <input id="probabilityInput" value="0.6,0.3,0.1" autocomplete="off"></label><button class="btn primary" id="decisionCalculate">复算</button><button class="btn" id="decisionReset">恢复Choice示例</button></div><div class="typed-grid"><div id="probabilityBars" class="typed-bars" aria-label="输入概率分布"></div><p id="decisionPrecision" aria-live="polite"></p><pre id="decisionOutput" class="typed-output" aria-live="polite"></pre></div><p>试把总和改成1.1或输入空项：程序拒绝，不自动归一化掩盖坏输入。对同一组数切换Choice与Score，解释为什么公式不能混用。</p></section>
-<section class="article-section" id="calibration"><h2>03 · 概率、confidence与校准分开检验</h2><p><strong>概率预测</strong>是对事件的数值判断；<strong>confidence</strong>是本接口从分布计算的统计量；<strong>校准</strong>需要看一批有标签样本里预测概率与实际频率是否相称。例如一组yes概率约0.8的样本，如果只有约20%为yes，就有明显不匹配。单条高置信、甚至类型合法的错误答案，并不构成“模型知道自己错了”。</p><figure><div class="typed-flow"><span>完整概率 + 固定标签</span><b aria-hidden="true">→</b><span>概率评分<br>Brier / 固定分箱频率</span><b aria-hidden="true">≠</b><span>confidence门控<br>接纳或弃权</span><b aria-hidden="true">→</b><span>条件风险 + 覆盖率</span></div><figcaption>图2：概率质量和接纳策略分别报告。不能用集中度代替经验正确率，也不能用高拒绝率藏起失败分母。</figcaption></figure><p>本例单独对Noul“是否需要人工处理”计算二分类 Brier：平均(p−y)²。它同时受校准、区分能力等影响，不是纯校准指标。另用固定三个概率箱[0,1/3)、[1/3,2/3)、[2/3,1]比较平均yes概率和实际yes率；ECE为各箱绝对差按样本数加权。分箱选择、小样本和标签质量都会影响结论。</p><p>每组只有8条手写样本，报告只能检查计算口径与反例，不能证明任何真实模型已校准。后续真实实验需要冻结模型版本、问题定义、数据分组和采样协议，保留不确定性；不能把本页预写概率当成重复采样。</p></section>
-<section class="article-section" id="gate"><h2>04 · 验证集选门槛，留出集只测不改</h2><p>公开合成集分为validation/test/shift各8条。固定规则：在候选confidence门槛0、0.25、0.5、0.75、1中，选择验证集错误数为0且至少接纳3条的最大覆盖率；并列选较低门槛。这个教学规则会选0.5，不是通用业务推荐。</p><div class="typed-formula">coverage = 接纳数 K / 全部试验数 N<br>risk = 接纳中的错误数 / K；K=0时risk未定义，不填0<br>拒绝数 = N−K；所有失败与拒绝仍在完整分母中</div><div class="typed-controls"><label for="gateDataset">数据分组 <select id="gateDataset"><option value="validation">validation（8条）</option><option value="test">test（8条留出）</option><option value="shift">shift（8条偏移）</option></select></label><label for="gateThreshold">验证集探索门槛 <select id="gateThreshold"><option value="0">0</option><option value="0.25">0.25</option><option value="0.5">0.5</option><option value="0.75">0.75</option><option value="1">1</option></select></label><button class="btn primary" id="gateFreeze">按验证规则冻结</button><button class="btn" id="gateEvaluate">计算当前分组</button><button class="btn" id="gateReset">重置实验</button></div><div id="gateComparison" class="typed-controls" aria-live="polite"></div><p id="gateStatus" aria-live="polite"></p><div class="table-scroll"><table class="typed-table"><caption>当前门槛的风险与覆盖</caption><thead><tr><th>指标</th><th>实际结果</th></tr></thead><tbody id="gateMetricRows"></tbody></table></div><details><summary>展开完整指标与概率校准记录</summary><pre class="typed-output" id="gateMetrics"></pre></details><div class="table-scroll"><table class="typed-table"><caption>各门槛诊断表；查看测试曲线不代表可以回头调参</caption><thead><tr><th>confidence门槛</th><th>接纳/总数</th><th>覆盖率</th><th>接纳风险</th></tr></thead><tbody id="gateCurve"></tbody></table></div><p>冻结0.5后，验证集接纳4/8、错误0；留出接纳5/8、错误1，风险20%；偏移集同样接纳5/8，却错误3，风险60%。更高门槛也不必降低样本风险：偏移集中最“集中”的几个输出恰好错误。以上数字来自作者安排的分布，说明逻辑反例，不是Jev成绩。</p><p>本页测试曲线用于诊断；若看过标签后要改策略，应另立验证集与新留出，而不是把反复试过的test继续称作未见测试。零验证错误尤其不能推出总体风险为零。</p></section>
-<section class="article-section" id="composition"><h2>05 · 原子问题组合成路由，但不组合成授权</h2><p>可以分别询问“需要哪类只读资料”（Choice）、“是否要求改写记录”（Noul）、“严重程度落在哪一级”（Score），再由代码决定顺序和阈值。不要把“需要写入”这个事实判断当作“允许写入”的权限。多个问题各自返回，不代表它们在统计上相互独立，也不能随意相乘概率。</p><p>边界题。先算最大概率 2/3 对应的分数，再输入 <code>0.6666666666666666,0.2,0.13333333333333333</code>。带入结果，选 catalog、只读并勾选目录权限。再试 <code>0.66666,0.2,0.13334</code>，哪次会弃权？</p><details><summary>核对原始值与门槛</summary><p>第一组理论分数为 0.5，浮点计算得到 0.49999999999999994。评估和路由都按分数加 10⁻¹² 后 ≥ 0.5 判断，允许只读提议。第二组约 0.49999，差距超过容差，弃权。</p></details><div class="typed-controls"><button class="btn" id="routeFromChoice">带入上方 Choice 三项概率的结果</button><label for="routeChoice">Choice路由 <select id="routeChoice"><option value="catalog">catalog</option><option value="summary">summary</option><option value="manual">manual</option></select></label><label for="routeConfidence">confidence <input id="routeConfidence" type="number" min="0" max="1" step="any" value="1"></label><label><input id="requiresWrite" type="checkbox">直接给定 Noul 判断为需要写入（跳过概率计算）</label><label><input id="routeAllowed" type="checkbox">宿主允许catalog_query</label><button class="btn primary" id="routeCheck">组合并检查权限</button><button class="btn" id="routeReset">重置路由</button></div><pre class="typed-output" id="routeOutput">尚未形成动作提议；不会执行外部工具。</pre><p>把confidence设为1且不授予目录权限，结果仍为denied；勾“需要改写”转人工处理，而非自动获得写工具。此处只计算 Choice 的 0.5 门槛。Noul 勾选框直接提供判断，跳过示例中的 0.7 比较。实际执行仍应复用G.11–G.13的白名单、对象范围、确认与结果核验。</p><div class="table-scroll"><table class="typed-table"><thead><tr><th>对照</th><th>离线实现</th><th>可说明什么</th><th>不能说明什么</th></tr></thead><tbody><tr><td>规则基线</td><td>公开关键词分支</td><td>固定规则对词面偏移的行为</td><td>所有规则系统的能力上限</td></tr><tr><td>JSON结构化fixture</td><td>同一手写分布序列化再解析</td><td>接口与字段转换</td><td>结构化LLM的真实准确率</td></tr><tr><td>Jev形状fixture</td><td>直接使用同一类型结果</td><td>Choice/Score/Noul消费与统计</td><td>Jev采样、延迟、成本或优劣</td></tr></tbody></table></div><p>两个fixture使用相同数据，结果应相同；若出现差异，先查接口实现。规则无需概率就能运行，报告将其confidence写null，不能捏造1来混进同一门控比较。</p></section>
-<section class="article-section" id="local"><h2>06 · 生成可复查的冻结策略与报告</h2><p>从仓库根运行，目录与输出文件应是新的：</p><pre class="typed-output">mkdir /tmp/typed-decision-lab
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>G.17 有类型受控决策与概率校准：路由、评分与不确定性（Jev 案例） · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/typed-decisions.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="G.17">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">学习实验室 / 应用与 Agent</a>
+      <span>G.17 · 有类型决策、校准与授权</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">TYPED DECISIONS · 有类型，也要有证据</p>
+      <h1>有类型受控决策与概率校准：路由、评分与不确定性</h1>
+      <p class="lede">在 Agent 工程中，把开放的自由文本收束成有限选项、有序评分或二元判断，能让下游代码稳定分支。但要真正安全落地，<strong>返回类型合法、分布集中度高、经验概率已校准、宿主授予执行权限</strong>，是四件必须分开验证的事。</p>
+      <ul class="objectives">
+        <li>理解自由生成、结构化输出与有界决策原语的区别（以 TypeSafe 推出的决策模型接口 Jev 为具体案例）。</li>
+        <li>掌握 Choice、Score、Noul 三类输出对应的置信统计量与概率校准检验方式。</li>
+        <li>在验证集冻结接纳阈值，并在留出集与分布偏移集上完整报告覆盖率与接纳风险。</li>
+        <li>把多个原子判断组合成路由规则，同时守住宿主权限边界。</li>
+      </ul>
+      <p class="lesson-meta">建议 70–90 分钟 · 通用受控决策方法 + TypeSafe Jev 接口案例 · 离线模拟实验</p>
+    </header>
+
+    <section class="article-section" id="ready">
+      <h2>开始前 · 为什么要单独讲“有类型受控决策”？</h2>
+      <p>在实际业务里，大量 Agent 决策并不需要写一整段分析报告，而只需要给出一个边界清晰的判断：比如把请求路由到哪个子流程（离散单选）、把风险或质量划到哪一档（有序评分）、或者要不要转人工审核（二元是/否）。这类任务既可以交给传统分类器、带结构化输出约束的大模型，也可以交给专门面向受控决策设计的接口。</p>
+      <p>本章选用 <strong>TypeSafe Jev</strong> 作为具体的接口案例。简单来说，Jev 是 AI 公司 TypeSafe 推出的一类受控决策模型与接口方案：调用方传入一段当前上下文状态（<code>state</code>）和明确的结构化问题，它只返回三种受约束的决策原语——离散单选（<code>Choice</code>）、有序等级评分（<code>Score</code>）和二元概率判断（<code>Noul</code>），并附带对应的概率分布或置信统计量（参见 <a href="https://docs.typesafe.ai/introduction">TypeSafe 官方介绍</a>）。借着这套清晰的原语，本章重点讲透适用于一切 Agent 系统的通用问题：<strong>置信度怎么算、校准怎么测、门控阈值怎么冻结，以及为什么高置信度绝不等于高权限。</strong></p>
+      <p>建议先修 <a href="llm-application.html">G.01 应用结构与输入输出约定</a>、<a href="agent-evaluation.html">G.08 Agent 评估</a>、<a href="model-adapters.html">G.10 模型接口</a>、<a href="agent-harness.html">G.11 Agent 运行框架（harness）</a>、<a href="probability-bayes.html">M.06 概率</a>和 <a href="statistical-evidence.html">M.12 统计证据</a>。如果对“数学期望”有些陌生，可以暂时把它理解为“每个等级编号乘以它对应的概率再求和”，结果不一定落在整数上。</p>
+      <aside class="warning"><strong>实验范围说明：</strong>本章的交互工作台与本地脚本均使用预先构造的离线概率数据（版本 <code>offline-authored-v1</code>）来演示公式、门控规则和典型反例，不发起在线 API 请求，也不代表 Jev 或其他任何真实模型的线上评测表现。</aside>
+    </section>
+
+    <section class="article-section" id="interface">
+      <h2>01 · 自由文本、结构化输出与有界决策差在哪里？</h2>
+      <p>三种接口代表了不同的约束强度：<strong>自由文本接口</strong>灵活，适合写解释与长内容，但程序必须自己解析并承担格式漂移的风险；<strong>结构化输出</strong>（如 JSON Schema 约束）保证了字段形状，却依然可能填出语义冲突或无根据的内容；<strong>有类型受控决策接口</strong>则直接把问题压缩为有限候选集、有序等级或是/否命题，让返回值天然适合进入代码的 <code>if/else</code> 分支。</p>
+      <p>不过，接口收紧只解决了“返回长什么样”，它不会替你检查输入数据是否过期、结果在业务上对不对，更不会替宿主决定能不能执行外部操作。</p>
+      <figure>
+        <div class="typed-flow">
+          <span>固定上下文状态与问题</span>
+          <b aria-hidden="true">→</b>
+          <span>规则 / 结构化接口 / Jev 适配</span>
+          <b aria-hidden="true">→</b>
+          <span>类型、概率与版本检查</span>
+          <b aria-hidden="true">→</b>
+          <span>冻结阈值与路由组合</span>
+          <b aria-hidden="true">→</b>
+          <span>宿主权限与执行验证</span>
+        </div>
+        <figcaption>图 1：中间的决策组件可以替换，但后两步的门控核验与宿主权限责任永远不会随返回类型消失。</figcaption>
+      </figure>
+      <div class="table-scroll">
+        <table class="typed-table">
+          <thead>
+            <tr>
+              <th>决策原语</th>
+              <th>问题形式</th>
+              <th>核心返回字段</th>
+              <th>最常见误读</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>Choice</code></td>
+              <td>在 <code>n</code> 个无序选项中选一个</td>
+              <td><code>choice</code>、<code>probabilities</code>、<code>confidence</code></td>
+              <td>把 <code>confidence</code> 误当成选中项概率 <code>p<sub>max</sub></code></td>
+            </tr>
+            <tr>
+              <td><code>Score</code></td>
+              <td>按有序等级标准打分（<code>0</code> 到 <code>n − 1</code>）</td>
+              <td><code>score</code>、<code>probabilities</code>、<code>confidence</code>、<code>legend</code></td>
+              <td>误以为 <code>score</code> 一定是整数，其实它是期望值</td>
+            </tr>
+            <tr>
+              <td><code>Noul</code></td>
+              <td>判断某个二元命题是否成立</td>
+              <td><code>noul</code>（即 <code>yes</code> 的概率）</td>
+              <td>误以为自带独立的 <code>confidence</code> 字段</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>设计问题时，<code>Choice</code> 的选项定义、<code>Score</code> 的每一级评判标准以及 <code>Noul</code> 的二元命题，都要具体到能独立判定对错。把“既便宜、又可靠、又合规、还值得买”全塞进一个问题里，只会得到一个谁也说不清含义的模糊分数。</p>
+    </section>
+
+    <section class="article-section" id="formulas">
+      <h2>02 · 先算清公式，再使用 <code>confidence</code></h2>
+      <p>很多人看到接口返回了一个 <code>confidence = 0.4</code>，第一反应是“有 40% 的把握是对的”。这其实是误解。在 Jev 的定义里，<code>confidence</code> 是直接从单次输出的概率分布算出来的<strong>分布集中度统计量</strong>，与该模型在真实任务上有多准并不是一回事。</p>
+      <p>先看 <strong><code>Choice</code></strong>：设共有 <code>n</code> 个选项，最大概率为 <code>p<sub>max</sub></code>。均匀乱猜时的最大概率是 <code>1 / n</code>，完全确定时是 <code>1</code>；<code>Choice</code> 的 <code>confidence</code> 做的正是把 <code>p<sub>max</sub></code> 超过均匀基线 <code>1 / n</code> 的那一段线性归一化到 <code>[0, 1]</code>（参见 <a href="https://docs.typesafe.ai/primitives/choice">Choice 接口</a> 与 <a href="https://docs.typesafe.ai/confidence">Confidence 定义</a>）。</p>
+
+      <!-- cf-g17-choice-score-gate -->
+      <figure class="course-figure" id="cf-g17-choice-score-gate">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一个最大概率可以掩盖不同的不确定性，可横向滚动">
+          <img src="assets/course-figures/cf-g17-choice-score-gate.svg" alt="两条概率分布均有最大值 0.6 和三个候选，公式都得到 0.4，再经过阈值与独立权限检查。" loading="lazy">
+        </div>
+        <figcaption><strong>图 2：同一个最大概率可以掩盖不同的不确定性。</strong>两条概率分布的最大值都是 <code>0.6</code>、候选项数都是 <code>3</code>，因此 <code>Choice confidence</code> 都是 <code>0.4</code>，但其余概率的分散程度其实不同。 <a class="course-figure-open" href="assets/course-figures/cf-g17-choice-score-gate.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-g17-choice-score-gate -->
+
+      <div class="typed-formula">Choice confidence = (p<sub>max</sub> − 1 / n) / (1 − 1 / n)<br>例：n = 3，p = (0.6, 0.3, 0.1) → (0.6 − 1/3) / (2/3) = 0.4</div>
+      <p>注意这个公式只依赖 <code>p<sub>max</sub></code> 和 <code>n</code>，不保留其余选项的分布形状：比如 <code>(0.6, 0.2, 0.2)</code> 的信息熵高于 <code>(0.6, 0.3, 0.1)</code>，算出来的 <code>confidence</code> 却同样是 <code>0.4</code>。同时，一旦你增删或拆分选项改变了 <code>n</code>，同一个 <code>p<sub>max</sub></code> 对应的 <code>confidence</code> 也会跟着变化，原来冻结的阈值就必须重新验证。</p>
+
+      <p>再看 <strong><code>Score</code></strong>：有序等级按定义顺序编号为 <code>0, 1, ..., n − 1</code>（其中 <code>(n − 1) / 2</code> 是这些等级的中点位置）。返回的 <code>score</code> 是期望等级；而 <code>Score confidence</code> 则进一步衡量概率质量离<strong>众数等级 <code>m</code></strong>（概率最高的那个等级；若并列，按官方示例取第一个最大项）有多分散。具体做法是用<strong>分布离散度（<code>spread</code>，即各等级到众数等级的加权平均距离）</strong>除以均匀分布的<strong>平均绝对偏差（<code>MAD<sub>uniform</sub></code>，Mean Absolute Deviation）</strong>，再用 <code>1</code> 减去该比值并在 <code>0</code> 处截断（参见 <a href="https://docs.typesafe.ai/primitives/score">Score 接口与等级</a>）：</p>
+      <div class="typed-formula">score = Σ i · p<sub>i</sub><br>MAD<sub>uniform</sub> = (1 / n) Σ |i − (n − 1) / 2|<br>spread = Σ p<sub>i</sub> · |i − m|<br>Score confidence = max(0, 1 − spread / MAD<sub>uniform</sub>)<br>例：p = (0, 0.57, 0.43) → score = 1.43；m = 1；spread = 0.43；MAD<sub>uniform</sub> = 2/3<br>confidence = 1 − 0.43 / (2/3) = 0.355</div>
+      <p>官方响应示例曾把 <code>0.355</code> 四舍五入展示为 <code>0.35</code>；做工程验算时应以精确公式为准。顺手看两个边界例子更能理解“有序距离”的含义：概率集中在相邻两级 <code>(0, 0.5, 0.5)</code> 时，<code>Score confidence = 0.25</code>；如果同样是两个 <code>0.5</code>，却分裂在最远的两端 <code>(0.5, 0, 0.5)</code>，<code>spread = 1</code> 超过了均匀分布的 <code>2/3</code>，截断后 <code>confidence = 0</code>。正因为等级距离有意义，千万不要把 <code>Score</code> 的等级顺序打乱再算。</p>
+
+      <p>最后看 <strong><code>Noul</code></strong>：它只返回一个数值 <code>p</code>，代表命题为 <code>yes</code> 的概率（因此 <code>no</code> 的概率是 <code>1 − p</code>）。<code>p</code> 接近 <code>0</code> 表示强烈倾向于 <code>no</code>，而不是“对 <code>yes</code> 没信心”。接口本身不返回独立的 <code>confidence</code> 字段；如果你的业务代码想自己计算 <code>|2p − 1|</code> 作为确定性指标，请把它明确命名为派生统计量，不要伪装成接口原始字段（参见 <a href="https://docs.typesafe.ai/primitives/noul">Noul 接口</a>）。</p>
+
+      <div class="typed-controls">
+        <label for="decisionKind">类型
+          <select id="decisionKind">
+            <option value="choice">Choice</option>
+            <option value="score">Score</option>
+            <option value="noul">Noul</option>
+          </select>
+        </label>
+        <label for="probabilityInput">概率（英文逗号分隔）
+          <input id="probabilityInput" value="0.6,0.3,0.1" autocomplete="off">
+        </label>
+        <button class="btn primary" id="decisionCalculate">复算</button>
+        <button class="btn" id="decisionReset">恢复 Choice 示例</button>
+      </div>
+      <div class="typed-grid">
+        <div id="probabilityBars" class="typed-bars" aria-label="输入概率分布"></div>
+        <p id="decisionPrecision" aria-live="polite"></p>
+        <pre id="decisionOutput" class="typed-output" aria-live="polite"></pre>
+      </div>
+      <p>动手试一下异常输入：把概率总和改成 <code>1.1</code> 或留出空项，程序会直接报错拒绝，而不会悄悄帮你重新归一化去掩盖坏数据。也可以对同一组三个数在 <code>Choice</code> 和 <code>Score</code> 之间来回切换，体会为什么两种公式绝不能混用。</p>
+    </section>
+
+    <section class="article-section" id="calibration">
+      <h2>03 · 概率预测、<code>confidence</code> 与概率校准必须分开检验</h2>
+      <p>把上面三个词放在一起最容易混淆，不妨把它们的职责拆清楚：<strong>概率预测</strong>是模型对某件事发生可能性的单次数值估计；<strong><code>confidence</code></strong> 只是从单次概率向量算出的集中程度；而<strong>概率校准（Calibration）</strong>必须在<strong>一批带真实标签的样本</strong>上才能检验——比如所有预测 <code>yes</code> 概率都在 <code>0.8</code> 左右的样本里，现实中是不是真的大约有 <code>80%</code> 为 <code>yes</code>？如果实际只有 <code>20%</code> 为 <code>yes</code>，就说明模型严重高估了自己的把握。</p>
+      <figure>
+        <div class="typed-flow">
+          <span>完整概率 + 真实标签</span>
+          <b aria-hidden="true">→</b>
+          <span>概率质量评分<br>Brier / 分箱校准误差</span>
+          <b aria-hidden="true">≠</b>
+          <span><code>confidence</code> 门控<br>接纳或弃权</span>
+          <b aria-hidden="true">→</b>
+          <span>接纳风险 + 覆盖率</span>
+        </div>
+        <figcaption>图 3：概率校准质量与门控策略必须分别汇报。既不能用分布集中度冒充经验正确率，也不能靠大幅拒答把失败样本藏出分母。</figcaption>
+      </figure>
+      <p>本章对 <code>Noul</code>（“是否需要人工处理”）采用两项常见指标做诊断：第一项是<strong>二分类布莱尔分数（Brier Score）</strong>，即所有样本上 <code>(p − y)²</code> 的平均值（越接近 0 越好；注意它同时受校准度和区分度影响，不只是纯校准指标）；第二项是<strong>固定三分箱的期望校准误差（ECE，Expected Calibration Error）</strong>，把预测概率划分到 <code>[0, 1/3)</code>、<code>[1/3, 2/3)</code> 和 <code>[2/3, 1]</code> 三个区间，计算每个区间内平均预测概率与真实 <code>yes</code> 频率的绝对差，再按样本占比加权求和。</p>
+      <p>本页每组数据只有 <code>8</code> 条模拟样本，目的是让你清楚看懂计算方法与分布偏移下的反例现象。到了真实线上系统，要评估一个模型是否真正校准良好，必须在固定模型版本、问题定义和采样流程的真实业务数据集上做足够规模的检验。</p>
+    </section>
+
+    <section class="article-section" id="gate">
+      <h2>04 · 交互实验：验证集选阈值，留出集只测不改</h2>
+      <p>当你要靠 <code>confidence</code> 决定“自动接纳”还是“弃权转人工”时，最常见的方法论错误是在测试集上来回试阈值、挑一个最好看的数字写进报告。为了演示规范流程，本实验把 <code>24</code> 条模拟样本分成三组：<strong>验证集（<code>validation</code>，8 条）</strong>、<strong>留出测试集（<code>test</code>，8 条）</strong>和<strong>分布偏移集（<code>shift</code>，8 条）</strong>。</p>
+      <p>我们事先定好一条透明的验证集选参规则：在候选阈值 <code>0、0.25、0.5、0.75、1</code> 中，挑选在验证集上<strong>错误数为 0 且至少接纳 3 条</strong>的阈值里覆盖率最高的一个（覆盖率并列时取较低阈值）。按这条规则，验证集会自动冻结阈值 <code>0.5</code>（这只是教学示例规则，不代表通用业务推荐值）。</p>
+      <div class="typed-formula">覆盖率 coverage = 接纳数 K / 全部样本数 N<br>接纳风险 risk = 接纳中的错误数 / K（当 K = 0 时风险未定义，绝不填 0）<br>拒绝数 = N − K（所有拒绝与错误都留在完整分母 N 中）</div>
+
+      <div class="typed-controls">
+        <label for="gateDataset">数据分组
+          <select id="gateDataset">
+            <option value="validation">validation（8 条验证集）</option>
+            <option value="test">test（8 条留出测试集）</option>
+            <option value="shift">shift（8 条分布偏移集）</option>
+          </select>
+        </label>
+        <label for="gateThreshold">验证集探索阈值
+          <select id="gateThreshold">
+            <option value="0">0</option>
+            <option value="0.25">0.25</option>
+            <option value="0.5">0.5</option>
+            <option value="0.75">0.75</option>
+            <option value="1">1</option>
+          </select>
+        </label>
+        <button class="btn primary" id="gateFreeze">按验证规则冻结</button>
+        <button class="btn" id="gateEvaluate">计算当前分组</button>
+        <button class="btn" id="gateReset">重置实验</button>
+      </div>
+      <div id="gateComparison" class="typed-controls" aria-live="polite"></div>
+      <p id="gateStatus" aria-live="polite"></p>
+      <div class="table-scroll">
+        <table class="typed-table">
+          <caption>当前阈值下的风险与覆盖率</caption>
+          <thead>
+            <tr>
+              <th>指标</th>
+              <th>实际结果</th>
+            </tr>
+          </thead>
+          <tbody id="gateMetricRows"></tbody>
+        </table>
+      </div>
+      <details>
+        <summary>展开完整指标与概率校准记录</summary>
+        <pre class="typed-output" id="gateMetrics"></pre>
+      </details>
+      <div class="table-scroll">
+        <table class="typed-table">
+          <caption>各候选阈值诊断表（查看测试集曲线仅供复盘，不得据此回头改阈值）</caption>
+          <thead>
+            <tr>
+              <th><code>confidence</code> 阈值</th>
+              <th>接纳 / 总数</th>
+              <th>覆盖率</th>
+              <th>接纳风险</th>
+            </tr>
+          </thead>
+          <tbody id="gateCurve"></tbody>
+        </table>
+      </div>
+      <p>点下“按验证规则冻结”后，把三组数据放在一起对比：在验证集上阈值 <code>0.5</code> 接纳 <code>4 / 8</code>、错误 <code>0</code>；同一阈值拿到留出测试集上接纳 <code>5 / 8</code>、错误 <code>1</code>（接纳风险 <code>20%</code>）；到了分布偏移集，同样接纳 <code>5 / 8</code>，错误却飙升到 <code>3</code> 条（接纳风险 <code>60%</code>）！更发人深省的是：展开偏移集的诊断表你会发现，把阈值继续往上抬也未必能降低风险，因为偏移集中分布最集中的那几条反而恰好全错了。</p>
+      <p>这正好提醒我们两条硬原则：第一，验证集上零错误绝不意味着总体风险为零；第二，看过测试集诊断表之后如果决定修改策略，必须重新采集新的留出测试集，而不能把反复调整过的 <code>test</code> 继续称作未见测试。</p>
+    </section>
+
+    <section class="article-section" id="composition">
+      <h2>05 · 原子问题可以组合成路由，但绝不能组合成授权</h2>
+      <p>在工程里，把一个复杂判断拆成几个原子问题，再用普通代码把它们串起来，往往比让模型一口气做决定清晰得多：例如用 <code>Choice</code> 决定查哪类只读资料，用 <code>Noul</code> 判断用户是不是要求修改记录，用 <code>Score</code> 评估风险等级。但一定要守住两条红线：<strong>第一，“需要写入”只是对用户意图的判断，绝不等于宿主授予了“允许写入”的权限；第二，几个原子问题各自返回的概率未必相互独立，不能随意直接相乘。</strong></p>
+      <p>动手算一道浮点边界题：先手算最大概率为 <code>2/3</code> 时的三分类 <code>Choice confidence</code>，再在上方输入框填入 <code>0.6666666666666666,0.2,0.13333333333333333</code>，点击下方“带入上方 Choice 三项概率的结果”，选 <code>catalog</code>、保持只读并勾选宿主权限。接着换输入 <code>0.66666,0.2,0.13334</code> 再试一次，看看哪一组会触发弃权？</p>
+      <details>
+        <summary>核对原始值与阈值容差</summary>
+        <p>第一组的理论分数恰好是 <code>0.5</code>，受 IEEE 754 浮点数表示精度影响，算出来的原始值是 <code>0.49999999999999994</code>。本实验的评估与路由统一按 <code>confidence + 10⁻¹² ≥ 0.5</code> 判断，因此会通过门控并生成只读提议。第二组的分数约 <code>0.49999</code>，与 <code>0.5</code> 的差距远大于 <code>10⁻¹²</code>，所以正确触发弃权。</p>
+      </details>
+
+      <div class="typed-controls">
+        <button class="btn" id="routeFromChoice">带入上方 Choice 三项概率的结果</button>
+        <label for="routeChoice">Choice 路由
+          <select id="routeChoice">
+            <option value="catalog">catalog</option>
+            <option value="summary">summary</option>
+            <option value="manual">manual</option>
+          </select>
+        </label>
+        <label for="routeConfidence">confidence
+          <input id="routeConfidence" type="number" min="0" max="1" step="any" value="1">
+        </label>
+        <label><input id="requiresWrite" type="checkbox">直接给定 Noul 判断为需要写入（跳过概率计算）</label>
+        <label><input id="routeAllowed" type="checkbox">宿主允许 <code>catalog_query</code></label>
+        <button class="btn primary" id="routeCheck">组合并检查权限</button>
+        <button class="btn" id="routeReset">重置路由</button>
+      </div>
+      <pre class="typed-output" id="routeOutput">尚未形成动作提议；不会执行外部工具。</pre>
+      <p>试着把 <code>confidence</code> 调到满分 <code>1</code>、却不勾选宿主允许 <code>catalog_query</code>：结果依然是 <code>denied</code>；勾选“需要写入”时，无论置信度多高，系统都会转入人工复核（<code>manual_review</code>），而不是自动放行写工具。即使最终产出只读提议，实际执行前仍要走完 <a href="agent-harness.html">G.11</a>–<a href="agent-tool-boundaries.html">G.13</a> 的工具白名单、对象范围检查与结果核验。</p>
+
+      <div class="table-scroll">
+        <table class="typed-table">
+          <thead>
+            <tr>
+              <th>对照基线</th>
+              <th>本地离线实现</th>
+              <th>能够检验什么</th>
+              <th>不能据此推出什么</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>规则基线</td>
+              <td>固定关键词分支</td>
+              <td>词面表达改变时固定规则的脆弱性</td>
+              <td>所有规则系统的能力上限</td>
+            </tr>
+            <tr>
+              <td>JSON 结构化模拟</td>
+              <td>将同一组模拟分布序列化为 JSON 再解析</td>
+              <td>序列化与字段解析链路是否一致</td>
+              <td>真实结构化大模型的准确率</td>
+            </tr>
+            <tr>
+              <td>Jev 接口形态模拟</td>
+              <td>直接按 Choice / Score / Noul 结构消费同一数据</td>
+              <td>原语计算、门控与校准统计逻辑</td>
+              <td>线上 Jev 服务的采样质量、延迟或成本</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>因为后两组对照读取的是同一份离线模拟数据，它们在结果上应当完全一致（若出现分歧，说明接口解析代码有缺陷）。至于不产出概率的规则基线，报告里应把它的 <code>confidence</code> 记为 <code>null</code>，而不能硬填一个 <code>1</code> 混进概率门控里比较。</p>
+    </section>
+
+    <section class="article-section" id="local">
+      <h2>06 · 延伸实践：在本地生成冻结策略与评测报告</h2>
+      <p>在仓库根目录执行以下命令（请确保新建目录与输出文件尚不存在），先在验证集上冻结策略，再严格使用同一份策略文件评测留出集与分布偏移集：</p>
+      <pre class="typed-output">mkdir /tmp/typed-decision-lab
 python3 labs/typed_decisions/evaluate.py freeze --output /tmp/typed-decision-lab/policy.json
 python3 labs/typed_decisions/evaluate.py evaluate --policy /tmp/typed-decision-lab/policy.json --output /tmp/typed-decision-lab/report.json
-python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre><p>策略文件绑定数据/标签/选择器hash、验证集ID与选择规则。evaluate核对这些身份及冻结内容，再对test和shift使用同一门槛；改策略文件或数据会拒绝，不偷偷调优。报告包含完整分母、各接口正确数、风险—覆盖诊断、Noul概率分箱及Brier；Token/真实API成本没有测量，也不由fixture运行时间推算。</p><p>标签在独立labels.json中，结果检查不使用fixture自报“正确”。数据仍全部公开，不能宣称隐藏验收或抗恶意评测污染。指南见 <a href="labs/typed_decisions/README.md">本地实验协议</a>；真实Jev API为未执行选做，应显式固定可用模型版本并重新收集评估数据，不能使用滚动别名后把旧报告视为同一模型。</p></section>
-<section class="article-section" id="practice"><h2>练习 · 换条件后，你还会怎样读这个数？</h2><div class="quiz"><form class="choice-exercise" id="typed-choice-check" data-answer="b" data-explanation="Choice的0.4由最大概率相对1/3基线归一化得到，不是经验正确率；Noul又没有独立confidence字段。"><fieldset><legend>Choice分布(0.6,0.3,0.1)，正确解释是什么？</legend><label><input type="radio" name="typed-choice-check" value="a">confidence=0.6，保证60%的任务完成。</label><label><input type="radio" name="typed-choice-check" value="b">最大概率0.6，confidence=0.4；事实正确还需标签验证。</label></fieldset><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form><form class="choice-exercise" id="typed-risk-check" data-answer="b" data-explanation="覆盖率5/8；选择风险1/5。拒绝的3条仍属于总分母，不能把覆盖率写成5/5。"><fieldset><legend>留出8条、接纳5条、其中错1条：覆盖率与风险？</legend><label><input type="radio" name="typed-risk-check" value="a">覆盖100%，风险1/8。</label><label><input type="radio" name="typed-risk-check" value="b">覆盖62.5%，接纳风险20%。</label></fieldset><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form></div><ol><li>手算Score(0,0.57,0.43)的期望、mode、spread和confidence；解释为什么不是“57% confidence”。</li><li>将Choice第三类拆成两个子类。固定原最大概率后重算confidence，说明旧门槛为何需重新验证。</li><li>在新任务集上设计验证/测试划分，事先写明门槛规则、最小接纳数、错误成本与权限边界；不得在测试集选赢家。</li><li>构造类型完全合法、confidence很高但事实错误的例子；交付失败标签及宿主拒绝越权的证据。</li></ol><details><summary>验收边界</summary><p>必须得到Choice0.4、Score1.43/0.355，并确认Noul只返回yes概率。概率校准用标签检验，门控报告风险与覆盖；无接纳时风险未定义。高confidence不扩大工具权限；本例任何“模型优劣”结论均无真实采样支持。</p></details></section>
-<section class="article-section" id="sources"><h2>官方阅读</h2><ul class="source-list"><li><a href="https://docs.typesafe.ai/introduction">Jev定位与原子问题</a></li><li><a href="https://docs.typesafe.ai/confidence">Confidence定义与公式</a></li><li><a href="https://docs.typesafe.ai/primitives/choice">Choice</a>、<a href="https://docs.typesafe.ai/primitives/score">Score</a>、<a href="https://docs.typesafe.ai/primitives/noul">Noul</a></li></ul><p>以上是2026-10-29阅读的活动文档，不是不可变规范版本。实际服务的模型、返回字段和数值精度需在接入时再次核对；本章以明确公式、固定离线数据与可运行检查保存当前教学假设。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/typed-decisions-core.js"></script><script src="assets/typed-decisions-data.js"></script><script src="assets/typed-decisions.js"></script></body></html>
+python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
+      <p><code>policy.json</code> 会把数据文件、独立标签文件 <code>labels.json</code>、选择逻辑的哈希值以及验证集冻结结果一并保存下来；运行 <code>evaluate</code> 时，脚本会先核对策略与数据的完整性，再把冻结好的阈值原样应用到 <code>test</code> 和 <code>shift</code> 上——一旦有人篡改了数据或策略文件，程序会直接拒绝运行。详细字段说明见 <a href="labs/typed_decisions/README.md">本地实验说明文档</a>。如果日后要接入真实的 Jev 或其他在线模型，务必显式固定具体模型版本并重新采集独立验证/测试集，不要在滚动更新的别名上混用旧报告。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 换了条件后，你会怎样读这个数？</h2>
+      <div class="quiz">
+        <form class="choice-exercise" id="typed-choice-check" data-answer="b" data-explanation="Choice 的 confidence = (0.6 − 1/3) / (1 − 1/3) = 0.4，是最大概率相对均匀基线归一化后的集中度，并不等于经验正确率。">
+          <fieldset>
+            <legend>对于三分类 <code>Choice</code> 分布 <code>(0.6, 0.3, 0.1)</code>，下面哪项解读是正确的？</legend>
+            <label><input type="radio" name="typed-choice-check" value="a"><code>confidence = 0.6</code>，保证有 60% 的任务一定正确。</label>
+            <label><input type="radio" name="typed-choice-check" value="b">最大概率为 <code>0.6</code>，<code>confidence = 0.4</code>；真实正确率仍需用带标签样本检验。</label>
+          </fieldset>
+          <button class="btn primary">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise" id="typed-risk-check" data-answer="b" data-explanation="覆盖率 = 接纳数 / 总样本数 = 5 / 8 = 62.5%；接纳风险 = 接纳中的错误数 / 接纳数 = 1 / 5 = 20%。被拒绝的 3 条仍须保留在总分母中。">
+          <fieldset>
+            <legend>留出集共 8 条样本，门控接纳了 5 条，其中错 1 条。覆盖率与接纳风险分别是多少？</legend>
+            <label><input type="radio" name="typed-risk-check" value="a">覆盖率 100%，接纳风险 1/8（12.5%）。</label>
+            <label><input type="radio" name="typed-risk-check" value="b">覆盖率 62.5%（5/8），接纳风险 20%（1/5）。</label>
+          </fieldset>
+          <button class="btn primary">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <ol>
+        <li>手算 <code>Score</code> 分布 <code>(0, 0.57, 0.43)</code> 的期望 <code>score</code>、众数等级 <code>m</code>、离散度 <code>spread</code> 与 <code>confidence</code>，并解释为什么结果不是“57% 的置信度”。</li>
+        <li>假设把原本的三分类 <code>Choice</code> 里的第三类拆成两个子类（变成 <code>n = 4</code>）。保持最大概率 <code>p<sub>max</sub> = 0.6</code> 不变，重算 <code>confidence</code>，说明为什么旧阈值不能直接沿用。</li>
+        <li>针对你自己的业务路由任务，设计一套验证集与测试集划分方案：事先写明候选阈值规则、最小接纳数、不同错误的业务代价以及宿主权限边界。</li>
+        <li>构造一个“返回类型完全合法、<code>confidence</code> 很高，但在业务事实上完全错误”的反例，说明该如何保留失败记录并用宿主权限守卫拦住越权执行。</li>
+      </ol>
+      <details>
+        <summary>自查要点</summary>
+        <p>确认能手算复现 <code>Choice = 0.4</code>、<code>Score = 1.43 / 0.355</code>，并明白 <code>Noul</code> 仅返回 <code>yes</code> 概率；能清楚区分概率校准（Brier / ECE）与门控指标（覆盖率与接纳风险，无接纳时风险未定义）；明确高置信度绝不扩大宿主工具权限。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>官方文档与延伸阅读</h2>
+      <ul class="source-list">
+        <li><a href="https://docs.typesafe.ai/introduction">TypeSafe 文档：Jev 定位与受控决策原语</a></li>
+        <li><a href="https://docs.typesafe.ai/confidence">TypeSafe 文档：Confidence 定义与计算公式</a></li>
+        <li><a href="https://docs.typesafe.ai/primitives/choice">Choice</a>、<a href="https://docs.typesafe.ai/primitives/score">Score</a>、<a href="https://docs.typesafe.ai/primitives/noul">Noul</a> 原语说明</li>
+      </ul>
+      <p>在线接口文档可能随模型版本更新，接入真实服务时请以对应版本的返回字段与精度约定为准。走完协议边界（G.15）、跨进程交接（G.16）与有类型决策（G.17）后，最后一章 <a href="context-engineering-protocols.html">G.18 上下文工程与现代协议栈</a> 将把这些组件统一放到多轮 Agent 的上下文窗口预算与缓存体系中综合调度。</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/typed-decisions-core.js"></script>
+<script src="assets/typed-decisions-data.js"></script>
+<script src="assets/typed-decisions.js"></script>
+</body>
+</html>

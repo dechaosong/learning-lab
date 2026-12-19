@@ -1,38 +1,394 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M.03 矩阵乘法、转置、张量形状与轴 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/matrix-shapes.css?v=bc5b00f1ec0a"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="M.03"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a><span>M.03 · 先查形状，再算数值</span></div><header class="lesson-hero"><p class="eyebrow">M.03 · 从一个格子到一批向量</p><h1>矩阵相乘，<br>哪一行遇见哪一列？</h1><p class="lede">把两张数字表写在一起，不等于把相同位置逐项相乘。矩阵乘法会让左边的一整行与右边的一整列配对，再沿共同维度求和。先把这条规则算明白，网络里的 batch、投影与 Attention 就有了可检查的形状。</p><ul class="objectives"><li>按行、列与共同维度手算一个输出元素，区分矩阵乘法和逐元素乘法。</li><li>转置时同时检查元素位置与形状，用正确次序核对 (AB)ᵀ = BᵀAᵀ。</li><li>解释 batch × features 的轴，算出归约分母与 keepdims 后的广播结果。</li></ul><div class="lesson-meta"><span>建议50–65分钟</span><span>逐项乘加计算台 · 轴实验</span><span>十道练习 · 真实本地算术</span></div><p id="mf-prerequisites">先修：<a href="math-notation.html">M.01 函数、下标、求和、指数与对数</a>、<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>。</p><p>本页不训练模型，不调用在线API；数学下标从1开始，代码轴与数组索引从0开始。输入范围是交互限制。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="逐项手算矩阵乘法、转置与 (AB)ᵀ = BᵀAᵀ，掌握 batch × features 张量形状、按轴汇总（axis）与广播规则。">
+  <title>M.03 矩阵乘法、转置、张量形状与轴 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/matrix-shapes.css?v=bc5b00f1ec0a">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="M.03">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a>
+      <span>M.03 · 先查形状，再算数值</span>
+    </div>
 
-<section class="article-section" id="shape"><h2>01 · 形状说明有几个轴，每个轴有多长</h2><p>矩阵是按行、列排列的二维数表。A有2行3列，形状记作(2,3)，不是6，也不是(3,2)。A₂₃表示第2行、第3列的数。在本页默认值里它是6。说“六个数”只给出了元素总量；说“2×3”还保留了每个数的位置关系。</p><div class="formula">A = [[1,2,3], [4,5,6]]，shape(A) = (2,3)<br>Aᵢₖ：i选择行，k选择列；A₂₃ = 6<small>m=行数、n=列数，均为无量纲的整数计数。本章数值默认无量纲；若用于物理量，还要逐项核对单位。</small></div><p>机器学习里常约定X的形状是(batch,features)：一行是一条样本，一列是一个特征。batch=2、features=3时就是上面的排列。这个含义来自约定，不是数字2或3自带的。若第1列是价格、第2列是重量，直接把一行相加通常没有物理意义；须先定义可相加的同单位值，或用带相应单位的系数转换。</p><p>程序中的张量，是带规则轴排列的多维数组。标量形状为()，一维数组为(3,)，二维矩阵为(2,3)，三维激活可以是(batch,tokens,features)=(2,4,3)，共有24个元素。张量的“轴数”是3，各轴长度是2、4、3；这不等于线性代数里矩阵的秩。轴名需要自己声明。</p><aside class="note">一维(3,)没有单独的行轴或列轴；行矩阵(1,3)和列矩阵(3,1)则都有两个轴。它们元素总数相同，参与后续运算的规则却可能不同。这里的乘法台只接收二维矩阵，拒绝靠隐式升维猜方向。</aside></section>
+    <header class="lesson-hero">
+      <p class="eyebrow">M.03 · 从一个格子到一批向量</p>
+      <h1>矩阵相乘，<br>哪一行遇见哪一列？</h1>
+      <p class="lede">把两张数字表写在一起，并不等于把相同位置逐项相乘。矩阵乘法会让左边的一整行与右边的一整列配对，再沿着共同维度做乘加求和。先把这条形状规则算清楚，后面遇到神经网络里的批次（batch）、线性投影和注意力机制（Attention）时，每一步张量形状都能一眼核对出来。</p>
+      <ul class="objectives">
+        <li>按行、列与共同维度手算输出矩阵的每一格，分清矩阵乘法与逐元素乘法。</li>
+        <li>做转置时同时核对元素位置与形状，用正确顺序验证 (AB)ᵀ = BᵀAᵀ。</li>
+        <li>读懂 <code>(batch, features)</code> 的两个轴，算出按轴汇总的分母与 <code>keepdims</code> 后的广播结果。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 50–65 分钟</span>
+        <span>逐项乘加计算台 · 轴实验</span>
+        <span>10 道练习 · 离线可运行</span>
+      </div>
+      <p id="mf-prerequisites">先修：<a href="math-notation.html">M.01 函数、下标、求和、指数与对数</a>、<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>。</p>
+      <p class="small muted">提醒：数学公式里的行列下标习惯从 1 开始，而代码里的轴编号与数组索引从 0 开始，对照代码时记得减 1 换算。</p>
+    </header>
 
-<section class="article-section" id="multiply"><h2>02 · 矩阵乘法保留外维，沿内维逐项乘加</h2><p>设A形状为(m,n)，B形状为(n,p)。A的一行有n个数，B的一列也有n个数，所以能逐项配对。把这n个乘积相加，放到C对应的行列位置。每行与每列都算一次，C=AB便有m行p列。</p><div class="formula">A：(m,n)，B：(n,p) → C=AB：(m,p)<br>Cᵢⱼ = Σₖ₌₁ⁿ AᵢₖBₖⱼ<small>i=1…m，j=1…p，k=1…n。k是共同求和下标，不会成为输出轴。若A所有项单位为u、B为v，则每个乘积与C的单位为u·v；相加项须单位兼容。</small></div><p>默认A=[[1,2,3],[4,5,6]]，B=[[1,0],[0,1],[1,1]]。先取A第1行[1,2,3]与B第2列[0,1,1]：不是只选A₁₂与B₁₂，而是算完三对。</p><div class="formula">C₁₂ = 1×0 + 2×1 + 3×1 = 5<br>C₁₁ = 1×1 + 2×0 + 3×1 = 4<br>C₂₁ = 4×1 + 5×0 + 6×1 = 10<br>C₂₂ = 4×0 + 5×1 + 6×1 = 11<br>C = [[4,5],[10,11]]，shape(C)=(2,2)</div><p>这个例子把三维特征变成二维输出。若X是(2,3)、W是(3,2)，XW对两条样本应用同一组权重，输出仍有两条样本，但每条变成2个值。若另加偏置b，必须先声明b的单位与广播规则。<a href="multivariable-regression.html">A.03 多变量回归</a>与 <a href="index.html#module-dl">B篇网络章节</a>会用到这种组织方式。</p><aside class="warning">逐元素乘法（Hadamard积）是逐位置计算(A⊙D)ᵢⱼ=AᵢⱼDᵢⱼ；同形状时输出保持原形状，没有沿k求和。默认A与B的形状不同，不能按同位置直接相乘。本页矩阵乘法只查“左列数=右行数”，不会用逐元素广播把不合法的内维补齐。</aside></section>
+    <section class="article-section" id="shape">
+      <h2>01 · 形状说明有几个轴，每个轴有多长</h2>
+      <p>矩阵是按行和列排好的二维数表。例如矩阵 A 有 2 行 3 列，形状记作 (2, 3)——它既不是总数 6，也不是 3 行 2 列的 (3, 2)。记号 A₂₃ 表示第 2 行、第 3 列的数，在下面的默认矩阵里就是 6。只说“有 6 个数”丢掉了结构，而说“(2, 3)”保留了每个数的行列位置。</p>
+      <div class="formula">
+        A = [[1, 2, 3], [4, 5, 6]]，shape(A) = (2, 3)<br>
+        Aᵢₖ：i 选择行，k 选择列；A₂₃ = 6
+        <small>行数 m 和列数 n 都是无单位的正整数计数。为了聚焦形状规律，本章例子用纯数字；放到实际问题里，还需要逐项检查单位是否兼容。</small>
+      </div>
+      <p>在机器学习代码中，输入数据矩阵 X 通常约定为 <code>(batch, features)</code>：每一行代表一条样本（<code>batch</code> 是这一批的样本数），每一列代表一个特征（<code>features</code> 是特征维数）。当 <code>batch = 2</code>、<code>features = 3</code> 时，数据恰好排成上面那张 2 × 3 的表。当然，这种含义是人为约定，不是数字 2 或 3 天生自带的；如果第 1 列是价格、第 2 列是重量，把一行直接相加就没有物理意义，必须先通过带单位的权重系数转换或统一尺度。</p>
+      <p>程序里常说的<strong>张量（tensor）</strong>，就是按规则排列的多维数组：单个标量的形状是 <code>()</code>，一维数组是 <code>(3,)</code>，二维矩阵是 <code>(2, 3)</code>，而语言模型里的三维隐藏状态常常排成 <code>(batch, tokens, features) = (2, 4, 3)</code>，总共包含 2 × 4 × 3 = 24 个元素。这里的维度数（轴数）是 3，各轴长度依次是 2、4、3；注意，数组的“轴数”和线性代数里矩阵的“秩（rank）”不是一回事，每一条轴代表什么必须先声明清楚。</p>
+      <aside class="note">一维数组 <code>(3,)</code> 只有一条轴，并没有单独区分行还是列；行矩阵 <code>(1, 3)</code> 和列矩阵 <code>(3, 1)</code> 则都是二维矩阵。尽管它们都装了 3 个数，但在矩阵乘法和广播中的行为完全不同。本章实验台只接收明确的二维矩阵，不会帮你悄悄升维猜方向。</aside>
+    </section>
 
-<figure class="course-figure" id="cf-m03-row-column"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="一行乘一列，填入结果的一格，可横向滚动"><img src="assets/course-figures/cf-m03-row-column.svg" alt="让共同长度 3 在图上对应三次逐项乘加。所有矩阵沿用正文默认值。颜色标出的是完整行/列，不是只乘 A₁₂ 与 B₁₂；输出留下外侧的两个轴。" loading="lazy"></div><figcaption><strong>图：一行乘一列，填入结果的一格。</strong>所有矩阵沿用正文默认值。颜色标出的是完整行/列，不是只乘 A₁₂ 与 B₁₂；输出留下外侧的两个轴。 <a class="course-figure-open" href="assets/course-figures/cf-m03-row-column.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="transpose"><h2>03 · 转置交换行列，乘积转置还要倒转顺序</h2><p>转置把Aᵢⱼ搬到Aᵀ的第j行第i列，不改变它的数值。默认A的第一行[1,2,3]成为Aᵀ的第一列，得到Aᵀ=[[1,4],[2,5],[3,6]]，形状从(2,3)变为(3,2)。它不是把表格的行顺序倒过来，也不是求逆或取负；连续转置两次回到A。</p><div class="formula">(Aᵀ)ⱼᵢ = Aᵢⱼ；(Aᵀ)ᵀ=A<br>(AB)ᵀ = BᵀAᵀ<br>(m,n)(n,p) → (m,p) → 转置后(p,m)<br>Bᵀ：(p,n)，Aᵀ：(n,m) → (p,m)</div><p>为何要倒转？看转置结果的一格：(AB)ᵀⱼᵢ=Cᵢⱼ=ΣₖAᵢₖBₖⱼ。而BᵀAᵀ的第j行第i列是Σₖ(Bᵀ)ⱼₖ(Aᵀ)ₖᵢ=ΣₖBₖⱼAᵢₖ。每项是两个标量，可交换这两个标量的次序，故数值相同。这里没有把两个整矩阵任意调换。</p><p>默认(AB)ᵀ=[[4,10],[5,11]]。正确的BᵀAᵀ也是(2,2)；误写成AᵀBᵀ则是(3,2)乘(2,3)，得到(3,3)，形状已经不同。在其他尺寸下，错误次序甚至无法相乘。</p><p>AB与BA通常也不相同。默认AB为(2,2)，BA为(3,3)，不能说它们是同一矩阵。即使同为方阵，也不能保证相等。实验的“2×2次序对照”给出AB=[[4,6],[1,3]]、BA=[[2,4],[1,5]]。有些特殊矩阵恰好可交换，只能对当前例子判断。</p><h3 id="mf-m03-linear">网络权重的存储方向不是新的乘法规则</h3><p>两条样本各有3个特征，X=[2,3]；输出4维时，PyTorch Linear.weight保存[4,3]，每行是一位输出的输入权重。行样本表达是Y=XWᵀ+b，shape=[2,4]；若改为列样本Xᵀ=[3,2]，则Yᵀ=WXᵀ+b[:,None]。两式的标量都为Yᵢⱼ=ΣₖXᵢₖWⱼₖ+bⱼ，收缩的是输入特征轴k。</p><p>实操先用非方形权重让漏转置直接报错，再用W=[[1,2],[3,4]]、x=[1,0]展示静默错误：xWᵀ=[1,3]，xW=[1,2]，二者shape都[1,2]。不要用形状合法作为函数相同的证明；也不要拿reshape代替语义上的transpose。</p><h3 id="mf-M03-transfer">随用随查：代码复算与迁移验收</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code>，按<a href="labs/math_foundations/README.md">实操指南</a>检查report.json的M03字段。使用固定公开数值、CPU float64，无外部数据或模型请求。</p><p>提交X[2,3]、W[4,3]、b[4]、Y[2,4]的形状表，分别用标量循环、NumPy及Linear计算；固定同一参数，不让框架随机初值混进对照。迁移：若W改为按[输入,输出]存储，前向如何写？</p><details><summary>独立答案与自检量规</summary><p>改成XW+b；必须同时说明W的元素定义已从Wⱼₖ换到Wₖⱼ。实操首行输出[−1.5,3.5,5,6]，第二行[−2.5,−2.5,5,1]。正确判据是逐元素定义、收缩轴和数值同时匹配；回到B.01/B.03使用各自声明的约定。</p></details></section>
+    <section class="article-section" id="multiply">
+      <h2>02 · 矩阵乘法保留外维，沿内维逐项乘加</h2>
+      <p>设矩阵 A 的形状为 (m, n)，矩阵 B 的形状为 (n, p)。因为 A 的每一行有 n 个数，B 的每一列也有 n 个数，它们正好能像 M.02 的点积那样两两配对。把这 n 个乘积累加起来，就填进输出矩阵 C = AB 对应的第 i 行第 j 列。A 的全部 m 行与 B 的全部 p 列都配对算完后，结果 C 的形状自然是 (m, p)——中间相等的那个维度 n（称为<strong>内维</strong>）在求和后消失，外侧的 m 和 p 留下来构成结果形状。</p>
+      <div class="formula">
+        A：(m, n)，B：(n, p) → C = AB：(m, p)<br>
+        Cᵢⱼ = Σₖ₌₁ⁿ Aᵢₖ Bₖⱼ
+        <small>这里 i = 1…m，j = 1…p，k = 1…n。k 是共同求和下标，不会变成输出的新轴。若 A 的元素单位是 u、B 的单位是 v，则 C 的单位是 u·v，且求和各项必须单位兼容。</small>
+      </div>
+      <p>拿默认矩阵 A = [[1, 2, 3], [4, 5, 6]] 和 B = [[1, 0], [0, 1], [1, 1]] 亲手算一遍。计算 C₁₂ 时，要取出 A 的第 1 行 [1, 2, 3] 和 B 的第 2 列 [0, 1, 1]，完成全部 3 对乘加，而不是只乘 A₁₂ 和 B₁₂：</p>
+      <div class="formula">
+        C₁₁ = 1×1 + 2×0 + 3×1 = 4<br>
+        C₁₂ = 1×0 + 2×1 + 3×1 = 5<br>
+        C₂₁ = 4×1 + 5×0 + 6×1 = 10<br>
+        C₂₂ = 4×0 + 5×1 + 6×1 = 11<br>
+        C = [[4, 5], [10, 11]]，shape(C) = (2, 2)
+      </div>
+      <p>从特征变换的角度看，这个乘法把 3 维特征映射成了 2 维输出：如果 X 的形状是 (2, 3)（2 条样本、3 个特征），权重矩阵 W 的形状是 (3, 2)，那么 XW 会用同一组权重同时处理这 2 条样本，输出仍是 2 条样本、但每条变成 2 个特征值。如果后面再加偏置项 b，还需要明确 b 的形状与广播规则。<a href="multivariable-regression.html">A.03 多变量回归</a> 和 <a href="index.html#module-dl">B 篇神经网络章节</a> 都会反复用到这种矩阵组织方式。</p>
+      <aside class="warning">不要把矩阵乘法和<strong>逐元素乘法（Hadamard 积）</strong>混在一起。逐元素乘法记作 A ⊙ D，只是把相同位置上的数直接相乘 (A ⊙ D)ᵢⱼ = AᵢⱼDᵢⱼ，同形状时输出保持原形状，没有沿着内维 k 求和。上面默认的 A 是 (2, 3)、B 是 (3, 2)，形状不同根本不能逐元素相乘；而矩阵乘法只认“左边列数 = 右边行数”，不会用广播把不匹配的内维强行补齐。</aside>
+    </section>
 
-<section class="article-section" id="axes"><h2>04 · 沿一个轴归约，是把这个轴压成统计量</h2><p>对形状(2,3)的X，axis=0是batch轴，axis=1是features轴；负轴−1从右边数到features，−2指batch。沿axis=0求和，是让第0轴的索引变化、其他索引固定，所以把两行的同一列加起来，得到每个特征的总量[5,7,9]。沿axis=1则让列索引变化，得到每条样本的总量[6,15]。不要把“axis=0”误读成“留下第0轴”。</p><div class="table-scroll"><table class="matrix-table"><caption>X=[[1,2,3],[4,5,6]]，各元素取同一无量纲尺度</caption><thead><tr><th>操作</th><th>参与每组的项</th><th>均值</th><th>keepdims=false形状</th><th>keepdims=true形状</th></tr></thead><tbody><tr><td>axis=0</td><td>[1,4]；[2,5]；[3,6]</td><td>[2.5,3.5,4.5]，各除以2</td><td>(3,)</td><td>(1,3)</td></tr><tr><td>axis=1 / −1</td><td>[1,2,3]；[4,5,6]</td><td>[2,5]，各除以3</td><td>(2,)</td><td>(2,1)</td></tr></tbody></table></div><p>sum只相加，mean再除以该组的有效项数。本页不含缺失值、掩码与空轴，所以分母就是被归约轴的长度；有掩码时不能盲用原长度。求和与均值保持输入单位，分母是无量纲计数。keepdims保留一个长度为1的轴，不会改变均值的数值，也不是把被删掉的数据恢复了。</p><p>广播用于这里的<strong>逐元素减法</strong>：把两个形状从右向左对齐，每一轴须相等或其中一个为1；缺少的左侧轴按1看待。因此(2,3)减(1,3)可逐列共用统计量，(2,3)减(2,1)可逐行共用统计量，而(2,3)减(2,)失败：最右的3和2不兼容。</p><aside class="warning">更隐蔽的情况：把X改成2×2，axis=1且keepdims=false得到(2,)。它和(2,2)广播合法，但结果向右对齐，会把两条样本的统计量当作“每列一个”来减，通常不是逐行中心化。形状合法只证明操作可执行，不证明轴语义正确。</aside><p>更高维例子中，Q为(batch,query,d)，K为(batch,key,d)，为了得到每个batch的query×key分数，应仅交换K最后两个轴，得到(batch,d,key)。不能未经说明用一个二维的ᵀ表示“把所有轴颠倒”。本页不实现批量matmul；真正使用NumPy等库时还须查它们的批轴规则。进入 <a href="attention.html">D.05 Attention</a>、<a href="multi-head-attention.html">D.06 多头注意力</a>时先给每一轴命名。</p></section>
+    <figure class="course-figure" id="cf-m03-row-column">
+      <div class="course-figure-scroll" tabindex="0" role="region" aria-label="一行乘一列，填入结果的一格，可横向滚动">
+        <img src="assets/course-figures/cf-m03-row-column.svg" alt="让共同长度 3 在图上对应三次逐项乘加。所有矩阵沿用正文默认值。颜色标出的是完整行/列，不是只乘 A₁₂ 与 B₁₂；输出留下外侧的两个轴。" loading="lazy">
+      </div>
+      <figcaption><strong>图：一行乘一列，填入结果的一格。</strong>颜色标出的是 A 的完整第 1 行、B 的完整第 2 列与输出的对应格；共同的内维求和后消失，外侧两维决定输出形状。 <a class="course-figure-open" href="assets/course-figures/cf-m03-row-column.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+    </figure>
 
-<section class="article-section" id="workbench"><h2>实验 · 让同一份数值驱动高亮、表格和对照</h2>
-<details><summary>默认 C₁₁ 的部分和为 1 → 1 → 4。第二步真的算了吗？再填 C₁₂ 并找转置位置。</summary><p>第二项贡献 0，k 仍前进。C₁₂ 是 0 → 2 → 5，转置后第 2 行第 1 列为 5。再用 X=[[1,3],[5,7]]，axis=1，均值 [2,6]。去掉长度 1 的轴后，第一行变为 [−1,−3]，保留时为 [−1,1]。</p></details>
-<div class="lab"><div class="lab-head"><div><h3>1 · 可编辑矩阵的逐项乘加</h3><p>每次“下一次乘加”只增加一个AᵢₖBₖⱼ。按C的行、列顺序计算；动画顺序不代表高性能实现必须串行。</p></div></div><div class="ms-controls"><label for="msPreset">形状 / 失败例<select id="msPreset"><option value="default">2×3 乘 3×2（默认）</option><option value="square">2×2 乘 2×2（次序对照）</option><option value="invalid">2×3 乘 2×2（内维错误）</option><option value="zero">纯零A（包含−0）</option></select></label></div><div class="ms-inputs"><label for="msA">A · 一行一行输入<textarea id="msA" spellcheck="false">1, 2, 3
-4, 5, 6</textarea></label><label for="msB">B · 一行一行输入<textarea id="msB" spellcheck="false">1, 0
+    <section class="article-section" id="transpose">
+      <h2>03 · 转置交换行列，乘积转置还要倒转顺序</h2>
+      <p><strong>转置</strong>把矩阵 A 中第 i 行第 j 列的元素搬到 Aᵀ 的第 j 行第 i 列，元素本身的数值不变。拿默认矩阵 A = [[1, 2, 3], [4, 5, 6]] 来说，第 1 行 [1, 2, 3] 变成 Aᵀ 的第 1 列，于是 Aᵀ = [[1, 4], [2, 5], [3, 6]]，形状从 (2, 3) 翻转为 (3, 2)。注意：转置既不是把行上下颠倒，也不是求逆或取负号；连续转置两次会原样回到 A。</p>
+      <div class="formula">
+        (Aᵀ)ⱼᵢ = Aᵢⱼ；(Aᵀ)ᵀ = A<br>
+        (AB)ᵀ = BᵀAᵀ<br>
+        (m, n) × (n, p) → (m, p) → 转置后 (p, m)<br>
+        Bᵀ：(p, n)，Aᵀ：(n, m) → BᵀAᵀ：(p, m)
+      </div>
+      <p>为什么乘积转置后要把 A 和 B 的顺序倒过来？先从形状看：(AB)ᵀ 是 (p, m)，只有把 (p, n) 的 Bᵀ 放在左边、(n, m) 的 Aᵀ 放在右边，内维 n 才能对上。再从每个格子验证：(AB)ᵀ 的第 j 行第 i 列等于 Cᵢⱼ = Σₖ AᵢₖBₖⱼ；而 BᵀAᵀ 的第 j 行第 i 列等于 Σₖ (Bᵀ)ⱼₖ(Aᵀ)ₖᵢ = Σₖ BₖⱼAᵢₖ。求和里的每一项只是两个普通实数相乘，交换两个实数的顺序数值不变，因此两张表逐格相等。这绝不意味着两个矩阵本身可以随便换顺序。</p>
+      <p>用默认矩阵验算一下：(AB)ᵀ = [[4, 10], [5, 11]]，BᵀAᵀ 算出来完全相同、形状是 (2, 2)。但如果误写成 AᵀBᵀ，就是 (3, 2) 乘以 (2, 3)，得到一张 (3, 3) 的矩阵，连形状都已经错了；换成其他尺寸时，AᵀBᵀ 甚至根本无法相乘。</p>
+      <p>同样地，AB 与 BA 通常也不相等。默认例子里 AB 是 (2, 2)、BA 是 (3, 3)，尺寸都不同；即使两个矩阵都是方阵，交换乘法顺序一般也会得到不同结果。下方实验的“2 × 2 次序对照”中，AB = [[4, 6], [1, 3]]，而 BA = [[2, 4], [1, 5]]。虽然少数特殊矩阵（如单位矩阵）碰巧满足 AB = BA，但矩阵乘法在一般情况下是<strong>不可交换</strong>的。</p>
+
+      <h3 id="mf-m03-linear">框架里的权重方向：为什么 PyTorch 线性层写成 XWᵀ + b？</h3>
+      <p>读深度学习代码时，经常会对权重矩阵为什么要转置感到困惑。假设有 2 条样本、每条 3 个特征，所以输入 <code>X</code> 的形状是 <code>(2, 3)</code>，我们希望输出 4 维特征。在 PyTorch 里，线性层 <code>nn.Linear(3, 4)</code> 的权重矩阵 <code>weight</code> 存成形状 <code>(4, 3)</code>，每一行保存着“某一个输出维对应全部 3 个输入的权重”。因为行是输出、列是输入，当样本按行排成 <code>X</code> 时，前向计算就写成 <code>Y = XWᵀ + b</code>，输出形状 <code>(2, 4)</code>；如果换一种习惯，把样本按列排成 <code>Xᵀ</code>（形状 <code>(3, 2)</code>），前向计算就写成 <code>Yᵀ = WXᵀ + b[:, None]</code>（<code>b[:, None]</code> 给偏置补上一维变成列向量 <code>(4, 1)</code>，方便按行广播）。</p>
+      <p>这两种写法并不是两套不同的乘法规则，展开到每个元素上都是同一个公式：Yᵢⱼ = Σₖ XᵢₖWⱼₖ + bⱼ，都是在沿着输入特征这一维 k 做乘加。权重不是方阵时，漏写转置会让程序直接报形状错误；更危险的是权重恰好为方阵时的“静默错误”——例如令 W = [[1, 2], [3, 4]]、输入行向量 x = [1, 0]，正确写法 xWᵀ = [1, 3]，漏转置的 xW = [1, 2]，两者形状都是 (1, 2) 且程序完全不报错，结果却已经算错了！因此，形状合法绝不等于逻辑正确，更不要拿 <code>reshape</code>（只改外包装索引）去冒充语义上的 <code>transpose</code>（真正交换行列）。</p>
+
+      <h3 id="mf-M03-transfer">延伸练习：用 Python 在本地复算</h3>
+      <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，对照纯循环、NumPy 和 PyTorch 线性层的结果：</p>
+      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 检查 <code>report.json</code> 中的 <code>M03</code> 字段。动手练习时，把形状表 <code>X (2, 3)</code>、<code>W (4, 3)</code>、<code>b (4,)</code>、<code>Y (2, 4)</code> 写清楚，固定同一组权重和偏置（不要让框架随机初始化干扰对照），分别用标量循环、NumPy 和 <code>nn.Linear</code> 算一遍。再顺手思考一个迁移问题：如果某个框架把权重按 <code>(输入特征, 输出特征)</code> 存储，前向公式应该怎么改写？</p>
+      <details>
+        <summary>参考答案与解析</summary>
+        <p>前向公式应改为 <code>XW + b</code>，同时必须明确权重元素的含义已从 Wⱼₖ（第 j 个输出、第 k 个输入）变为 Wₖⱼ（第 k 个输入、第 j 个输出）。脚本固定输入算出的第一行输出是 [−1.5, 3.5, 5, 6]，第二行是 [−2.5, −2.5, 5, 1]。判断两种实现是否一致，必须同时核对逐元素公式、求和的维度以及实际数值；后面进入 <a href="neural-networks.html">B.01 神经网络</a> 与 <a href="batch-tensors.html">B.03 批量与张量</a> 时，也要先确认该层声明的权重排布方向。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="axes">
+      <h2>04 · 按轴汇总（axis）与广播规则</h2>
+      <p>当我们对一张二维表求总和或平均值时，必须说清楚“沿着哪个方向加总”。在代码中，这种把某一条轴压缩成单个统计量的操作称为<strong>按轴汇总（文档中也常称为沿 axis 聚合 / reduction）</strong>。对形状为 (2, 3) 的矩阵 X，<code>axis = 0</code> 指行方向（<code>batch</code> 轴），<code>axis = 1</code> 指列方向（<code>features</code> 轴）；负数编号从最右边倒数，所以 <code>axis = −1</code> 等价于 <code>1</code>（最后一轴），<code>axis = −2</code> 等价于 <code>0</code>。</p>
+      <p>初学者最容易看反的一句话是：“沿 <code>axis = 0</code> 求和”。它的意思是<strong>让第 0 轴的索引变化、固定其他轴</strong>，因此是把第 1 行和第 2 行的同一列加在一起，得到每个特征的总和 [5, 7, 9]；反过来，沿 <code>axis = 1</code> 求和是让列索引变化，把同一行的 3 个特征加在一起，得到每条样本的总和 [6, 15]。千万不要把“<code>axis = 0</code>”误读成“保留第 0 轴”——恰恰相反，被指定的那条轴是被汇总掉的轴。</p>
+      <div class="table-scroll">
+        <table class="matrix-table">
+          <caption>以 X = [[1, 2, 3], [4, 5, 6]] 为例，对比不同轴与 keepdims 的结果</caption>
+          <thead>
+            <tr>
+              <th>汇总方向</th>
+              <th>每组包含的元素</th>
+              <th>均值与分母</th>
+              <th><code>keepdims=False</code> 形状</th>
+              <th><code>keepdims=True</code> 形状</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>axis = 0</code>（或 <code>−2</code>）</td>
+              <td>[1, 4]；[2, 5]；[3, 6]</td>
+              <td>[2.5, 3.5, 4.5]，每组除以 2</td>
+              <td>(3,)</td>
+              <td>(1, 3)</td>
+            </tr>
+            <tr>
+              <td><code>axis = 1</code>（或 <code>−1</code>）</td>
+              <td>[1, 2, 3]；[4, 5, 6]</td>
+              <td>[2, 5]，每组除以 3</td>
+              <td>(2,)</td>
+              <td>(2, 1)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>sum</code> 只把组内元素相加，<code>mean</code> 还会再除以该组的有效元素个数。上面这张完整矩阵里没有缺失值或掩码，所以分母正好是被汇总轴的长度；如果以后遇到带填充（padding）掩码的序列，分母必须取有效元素数，而不能盲目用整条轴的长度。另外，参数 <code>keepdims=True</code> 的作用仅仅是把被汇总掉的轴保留成一个长度为 1 的占位维度——它不会改变算出的均值数值，也不是把被加总掉的数据恢复回来。</p>
+      <p>为什么要费心保留一个长度为 1 的轴？答案藏在<strong>广播（broadcasting）</strong>规则里。当我们要把每个元素减去对应均值（例如做特征中心化 <code>X − mean</code>）时，两个数组的形状往往不同。广播会把两个形状<strong>从最右边一维开始逐维向左匹配</strong>，每一维必须满足“长度相等，或者其中有一个长度为 1”；左边缺少的维度自动视作长度为 1。于是：</p>
+      <ul>
+        <li><code>(2, 3)</code> 减 <code>(1, 3)</code>：最右维 3 = 3，左边 2 与 1 匹配，成功按列减去每个特征的均值。</li>
+        <li><code>(2, 3)</code> 减 <code>(2, 1)</code>：最右维 3 与 1 匹配，左边 2 = 2，成功按行减去每条样本自己的均值。</li>
+        <li><code>(2, 3)</code> 减 <code>(2,)</code>：最右维 3 与 2 既不相等也没有 1，直接报错失败！</li>
+      </ul>
+      <aside class="warning">比报错更隐蔽的是“合法却减错方向”的陷阱：把 X 换成 2 × 2 方阵，沿 <code>axis = 1</code> 求每行均值并设 <code>keepdims = False</code>，得到形状 <code>(2,)</code>。拿 <code>(2, 2)</code> 去减 <code>(2,)</code> 时，广播从右匹配完全合法——但它把两条样本各自的均值当成了“第 1 列减第一个数、第 2 列减第二个数”！形状合法只说明程序能跑起来，绝不保证减对了轴；做逐行中心化时，加上 <code>keepdims = True</code> 往往更安全。</aside>
+      <p>到了更高维的张量（比如大模型里的注意力层），形状命名就更关键了：假设查询张量 Q 的形状是 <code>(batch, query, d)</code>，键张量 K 的形状是 <code>(batch, key, d)</code>，为了算出每个样本里每个 query 和每个 key 的点积矩阵，我们只应该交换 K 的<strong>最后两个轴</strong>，得到 <code>(batch, d, key)</code>，再做批量矩阵乘法得到 <code>(batch, query, key)</code>。不要想当然地用二维符号 ᵀ 表示“把三维张量的所有轴全部颠倒”。真正使用 NumPy 或 PyTorch 的批量 <code>matmul</code> 时，也要先查阅它们的批轴规则；进入 <a href="attention.html">D.05 注意力机制</a> 和 <a href="multi-head-attention.html">D.06 多头注意力</a> 时，养成给每一条轴写上中文或英文名字的习惯，能少踩一半的坑。</p>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>实验 · 让同一份数值驱动高亮、表格和对照</h2>
+
+      <div class="lab">
+        <div class="lab-head">
+          <div>
+            <h3>1 · 可编辑矩阵的逐项乘加</h3>
+            <p>每点击一次“下一次乘加”，就只推进一对 AᵢₖBₖⱼ 的乘法并累加到对应格子中。这里按 C 的行列顺序演示，方便你看清每一项如何汇聚（实际高性能库会并行计算）。</p>
+          </div>
+        </div>
+        <div class="ms-controls">
+          <label for="msPreset">形状 / 失败例<select id="msPreset"><option value="default">2 × 3 乘 3 × 2（默认）</option><option value="square">2 × 2 乘 2 × 2（次序对照）</option><option value="invalid">2 × 3 乘 2 × 2（内维错误）</option><option value="zero">全零 A（包含 −0）</option></select></label>
+        </div>
+        <div class="ms-inputs">
+          <label for="msA">A · 一行一行输入<textarea id="msA" spellcheck="false">1, 2, 3
+4, 5, 6</textarea></label>
+          <label for="msB">B · 一行一行输入<textarea id="msB" spellcheck="false">1, 0
 0, 1
-1, 1</textarea></label></div><p class="small muted">每行用逗号或空格分隔，行间用换行或分号。支持1–4行、1–4列；非零元素绝对值限1e−100至1000000。空输入、空元素、非矩形、非有限数与不匹配内维会拒绝；修改输入或预设立即隐藏旧结果。−0规范显示为0；纯零矩阵合法，不按范数归一化。</p><div class="toolbar"><button class="btn primary" id="msNext">下一次乘加</button><button class="btn" id="msRun">完整计算与转置对照</button><button class="btn" id="msReset">恢复默认</button></div><p id="msStage" aria-live="polite"></p><p id="msError" class="ms-error" role="status"></p><div id="msResult" hidden><p id="msShape" class="ms-readout"></p><div class="ms-grids"><div id="msAGrid"></div><div id="msBGrid"></div><div id="msCGrid"></div></div><p id="msCalculation" class="ms-readout" aria-live="polite"></p><p id="msTerm"></p><details><summary>已执行的逐项数值账本</summary><div class="table-scroll"><table class="matrix-table" id="msTrace"><thead><tr><th>步</th><th>输出位置</th><th>k</th><th>乘积</th><th>累加</th><th>状态</th></tr></thead><tbody id="msTraceBody"></tbody></table></div></details></div><div id="msRelations" hidden><h3>完整结果 · 转置与乘法次序</h3><div class="ms-pair"><div id="msAT"></div><div id="msBT"></div><div id="msCT"></div><div id="msReverse"></div></div><p id="msIdentity" class="note"></p><div id="msBA"></div><p id="msOrder"></p><div id="msWrong"></div><p id="msWrongNote" class="warning"></p></div></div>
-<div class="lab"><div class="lab-head"><div><h3>2 · batch × features 的归约与广播</h3><p>X独立于上面的A/B输入。每个元素为同尺度无量纲值；“X−统计量”采用逐元素广播，没有执行矩阵乘法。</p></div></div><label for="msX">X（每行一条样本，每列一个特征）</label><textarea id="msX" spellcheck="false">1, 2, 3
-4, 5, 6</textarea><div class="ms-controls"><label for="msAxis">归约轴<select id="msAxis"><option value="0">0：跨batch逐特征</option><option value="1">1：跨features逐样本</option><option value="-1">−1：最后一轴</option><option value="-2">−2：倒数第二轴</option></select></label><label for="msOp">统计量<select id="msOp"><option value="mean">mean：均值</option><option value="sum">sum：总和</option></select></label><label for="msKeep">keepdims<select id="msKeep"><option value="true">true：保留长度1的轴</option><option value="false">false：删去归约轴</option></select></label></div><div class="toolbar"><button class="btn primary" id="msReduceRun">计算归约与逐元素减法</button><button class="btn" id="msReduceReset">恢复轴实验</button></div><p id="msReduceError" class="ms-error" role="status"></p><div id="msReduceResult" hidden><div id="msXGrid"></div><p id="msReduced" class="ms-readout"></p><div id="msReduceSteps"></div><p id="msBroadcast" class="note" aria-live="polite"></p><div id="msCentered"></div></div></div>
-<details><summary>五个可独立检查的变式</summary><ol class="step-list"><li>默认逐步计算C₁₁，前两步部分和都是1；第三步才得到完整值4。零乘积仍然占一步。</li><li>完整计算后核对C₁₂=5、(AB)ᵀ₁₂=10，再改A₁₁；旧结果应立即隐藏。</li><li>切换方阵次序对照，比较AB与BA数值；切换内维错误，确认没有结果可展示。</li><li>切换纯零A，完成12次乘加得到全零C；−0显示0，合法零值不当作缺失。</li><li>轴实验先用axis=1、keepdims=false观察失败，再用true。把X改成2×2后重复，注意“合法但错轴”的广播。</li></ol></details><p class="small muted">所有表格、部分和与高亮均由相同纯计算结果生成。运算使用浏览器双精度浮点，显示保留约6位小数，较小/较大值用科学记数；整数小例可精确手算，一般小数会有舍入，恒等式数值检查使用相对/绝对容差。该界面不是任意精度计算器。</p></section>
+1, 1</textarea></label>
+        </div>
+        <p class="small muted">同行元素用逗号或空格隔开，不同行用换行或分号隔开。支持 1–4 行、1–4 列；非零数值绝对值须在 1e−100 至 1000000 之间。输入为空、非矩形或内维不匹配时会报错并清空旧结果；−0 会规范显示为 0。</p>
+        <div class="toolbar">
+          <button class="btn primary" id="msNext">下一次乘加</button>
+          <button class="btn" id="msRun">完整计算与转置对照</button>
+          <button class="btn" id="msReset">恢复默认</button>
+        </div>
+        <p id="msStage" aria-live="polite"></p>
+        <p id="msError" class="ms-error" role="status"></p>
+        <div id="msResult" hidden>
+          <p id="msShape" class="ms-readout"></p>
+          <div class="ms-grids">
+            <div id="msAGrid"></div>
+            <div id="msBGrid"></div>
+            <div id="msCGrid"></div>
+          </div>
+          <p id="msCalculation" class="ms-readout" aria-live="polite"></p>
+          <p id="msTerm"></p>
+          <details>
+            <summary>展开已执行的逐项乘加记录</summary>
+            <div class="table-scroll">
+              <table class="matrix-table" id="msTrace">
+                <thead>
+                  <tr>
+                    <th>步</th>
+                    <th>输出位置</th>
+                    <th>k</th>
+                    <th>乘积</th>
+                    <th>累加</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="msTraceBody"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+        <div id="msRelations" hidden>
+          <h3>完整结果 · 转置与乘法次序</h3>
+          <div class="ms-pair">
+            <div id="msAT"></div>
+            <div id="msBT"></div>
+            <div id="msCT"></div>
+            <div id="msReverse"></div>
+          </div>
+          <p id="msIdentity" class="note"></p>
+          <div id="msBA"></div>
+          <p id="msOrder"></p>
+          <div id="msWrong"></div>
+          <p id="msWrongNote" class="warning"></p>
+        </div>
+      </div>
 
-<section class="article-section" id="practice"><h2>练习 · 先写形状与轴，再写答案</h2>
-<form class="quiz numeric-exercise" id="ms-q1" data-answer="6" data-explanation="A的第2行第3列是6，下标不表示相乘。"><h3>1 · 元素定位</h3><label for="ms-a1">默认A的A₂₃是多少？</label><input id="ms-a1" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>第2行[4,5,6]的第3个数为6。</p></details></form>
-<form class="quiz numeric-exercise" id="ms-q2" data-answer="5" data-explanation="C₁₂=1×0+2×1+3×1=5。"><h3>2 · 一行与一列</h3><label for="ms-a2">默认AB的C₁₂是多少？</label><input id="ms-a2" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>[1,2,3]点积[0,1,1]，得到5。</p></details></form>
-<form class="quiz numeric-exercise" id="ms-q3" data-answer="11" data-explanation="C₂₂=4×0+5×1+6×1=11。"><h3>3 · 换一行不换规则</h3><label for="ms-a3">默认AB的C₂₂是多少？</label><input id="ms-a3" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>[4,5,6]点积[0,1,1]，得到11。</p></details></form>
-<form class="quiz choice-exercise" id="ms-q4" data-answer="inner" data-explanation="内维3≠2，(2,3)不能直接矩阵乘(2,2)，不能用广播补齐。"><h3>4 · 合法形状</h3><p>A为(2,3)、B为(2,2)，AB如何？</p><label><input type="radio" name="ms-q4" value="outer">输出(2,2)，外维相等就够了。</label><label><input type="radio" name="ms-q4" value="inner">不合法，左边列数与右边行数不同。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="quiz numeric-exercise" id="ms-q5" data-answer="10" data-explanation="转置交换行列，所以(AB)ᵀ₁₂=(AB)₂₁=10。"><h3>5 · 转置一格</h3><label for="ms-a5">默认(AB)ᵀ的第1行第2列是多少？</label><input id="ms-a5" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>读取原C第2行第1列，不是原C₁₂。</p></details></form>
-<form class="quiz choice-exercise" id="ms-q6" data-answer="reverse" data-explanation="乘积转置需要反转因子次序：(AB)ᵀ=BᵀAᵀ。"><h3>6 · 转置的顺序</h3><p>哪个恒等式对合法的实矩阵乘积普遍成立？</p><label><input type="radio" name="ms-q6" value="same">(AB)ᵀ=AᵀBᵀ。</label><label><input type="radio" name="ms-q6" value="reverse">(AB)ᵀ=BᵀAᵀ。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="quiz numeric-exercise" id="ms-q7" data-answer="2.5" data-explanation="axis=0让行索引变化；第1列均值=(1+4)/2=2.5。"><h3>7 · 跨batch归约</h3><label for="ms-a7">默认X沿axis=0求均值，第1个特征的均值是多少？</label><input id="ms-a7" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>同一列跨两条样本相加，再除以2。</p></details></form>
-<form class="quiz numeric-exercise" id="ms-q8" data-answer="3" data-explanation="沿features轴每行有3个有效元素，均值分母是3，与batch=2不同。"><h3>8 · 均值分母</h3><label for="ms-a8">默认X沿axis=1求每条样本均值，每一组应除以多少？</label><input id="ms-a8" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>被归约轴是列，有3列。</p></details></form>
-<form class="quiz choice-exercise" id="ms-q9" data-answer="column" data-explanation="axis=1被压成长度1但保留轴，形状(2,1)可逐行广播减回X。"><h3>9 · keepdims</h3><p>X为(2,3)，axis=1求均值且keepdims=true，结果形状是？</p><label><input type="radio" name="ms-q9" value="vector">(2,)，删去特征轴。</label><label><input type="radio" name="ms-q9" value="column">(2,1)，保留长度为1的特征轴。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="quiz choice-exercise" id="ms-q10" data-answer="semantic" data-explanation="(2,)从右对齐(2,2)，对应最后一轴。形状合法并不保证逐行减自己的均值。"><h3>10 · 合法仍可能错轴</h3><p>2×2的X沿axis=1求均值得到(2,)，直接X减它会怎样？</p><label><input type="radio" name="ms-q10" value="safe">合法，因此必然按每行减自己的均值。</label><label><input type="radio" name="ms-q10" value="semantic">合法，但按最后一轴广播，通常不是逐行中心化。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form></section>
+      <div class="lab">
+        <div class="lab-head">
+          <div>
+            <h3>2 · <code>batch × features</code> 的按轴汇总与广播</h3>
+            <p>这里的矩阵 X 与上面的 A、B 相互独立。“X − 汇总结果”执行的是逐元素广播减法，而不是矩阵乘法。</p>
+          </div>
+        </div>
+        <label for="msX">X（每行一条样本，每列一个特征）</label>
+        <textarea id="msX" spellcheck="false">1, 2, 3
+4, 5, 6</textarea>
+        <div class="ms-controls">
+          <label for="msAxis">汇总轴（axis）<select id="msAxis"><option value="0">0：跨样本（逐特征汇总）</option><option value="1">1：跨特征（逐样本汇总）</option><option value="-1">−1：最后一轴</option><option value="-2">−2：倒数第二轴</option></select></label>
+          <label for="msOp">统计量<select id="msOp"><option value="mean">mean：均值</option><option value="sum">sum：总和</option></select></label>
+          <label for="msKeep">keepdims<select id="msKeep"><option value="true">true：保留长度为 1 的轴</option><option value="false">false：去掉被汇总的轴</option></select></label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="msReduceRun">计算汇总与逐元素减法</button>
+          <button class="btn" id="msReduceReset">恢复轴实验</button>
+        </div>
+        <p id="msReduceError" class="ms-error" role="status"></p>
+        <div id="msReduceResult" hidden>
+          <div id="msXGrid"></div>
+          <p id="msReduced" class="ms-readout"></p>
+          <div id="msReduceSteps"></div>
+          <p id="msBroadcast" class="note" aria-live="polite"></p>
+          <div id="msCentered"></div>
+        </div>
+      </div>
 
-<section class="article-section" id="recap"><h2>回顾 · 形状合法之后，还要检查轴的含义</h2><ul><li>矩阵乘法：左行遇右列，乘积沿内维求和，外维决定输出形状；它不同于逐元素乘法。</li><li>转置：交换行列，数值搬位置；乘积转置要倒转因子次序。矩阵乘法通常不可交换。</li><li>归约：指定哪个轴在组内变化，mean分母取该组有效项数；keepdims只保留长度1的轴。</li><li>广播：从右对齐轴长度，再查“相等或有1”；执行合法之外仍要核对样本、特征的语义。</li></ul><p>回到 <a href="vectors-geometry.html">M.02</a>复习点积和几何，去 <a href="multivariable-regression.html">A.03</a>追踪XW的特征映射，或在 <a href="attention.html">D.05</a>检查QKᵀ与AV的形状。在 <a href="multi-head-attention.html">D.06</a>加上head轴时，先写清每个轴的名字，再做reshape或transpose。</p></section>
-<section class="article-section" id="sources"><h2>参考与范围</h2><p class="small muted">2026-10-25实际阅读以下一手资料。示例、推导、交互与题目为原创；本页二维计算采用公开定义，不复刻NumPy的全部API与批量行为。</p><ul class="source-list"><li><a href="https://www.deeplearningbook.org/contents/linear_algebra.html" target="_blank" rel="noreferrer">Goodfellow、Bengio、Courville：《Deep Learning》第2章</a>：§2.1数组与转置、§2.2矩阵乘法与乘积转置。</li><li><a href="https://numpy.org/doc/stable/reference/generated/numpy.matmul.html" target="_blank" rel="noreferrer">NumPy：matmul</a>：二维矩阵乘法的核心维度契约；更高维另有批轴规则。</li><li><a href="https://numpy.org/doc/stable/reference/generated/numpy.sum.html" target="_blank" rel="noreferrer">NumPy：sum</a> 与 <a href="https://numpy.org/doc/stable/reference/generated/numpy.mean.html" target="_blank" rel="noreferrer">mean</a>：指定轴、保留归约轴与均值分母。</li><li><a href="https://numpy.org/doc/stable/user/basics.broadcasting.html" target="_blank" rel="noreferrer">NumPy：Broadcasting</a>：从最后一轴起对齐的兼容规则。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/matrix-shapes.js?v=ef6b50bd5050"></script></body></html>
+      <details>
+        <summary>小思考：默认 C₁₁ 的部分和是 1 → 1 → 4，第二步真的算了吗？</summary>
+        <p>算了！第二步是 2 × 0 = 0，虽然乘积贡献为 0，共同下标 k 依然向前走了一步。同样地，C₁₂ 的累加过程是 0 → 2 → 5，转置后 5 会落在 (AB)ᵀ 的第 2 行第 1 列。在轴实验里把 X 改成 [[1, 3], [5, 7]] 并沿 axis = 1 求均值 [2, 6]：如果删掉长度为 1 的轴，广播会按列减，第一行变成 [−1, −3]；保留长度 1 的轴后才是正确的逐行中心化 [−1, 1]。</p>
+      </details>
+
+      <details>
+        <summary>建议亲自验证的五个对照任务</summary>
+        <ol class="step-list">
+          <li>保持默认输入，点三次“下一次乘加”算完 C₁₁：前两步部分和都是 1，第三步才凑出完整值 4，体会“零乘积仍然占一步”。</li>
+          <li>点“完整计算与转置对照”，核对 C₁₂ = 5 与 (AB)ᵀ₁₂ = 10；然后改动 A₁₁，确认旧结果立即收起。</li>
+          <li>切到“2 × 2 次序对照”，对比 AB 与 BA 的差异；再切到“内维错误”，观察程序如何直接拒绝。</li>
+          <li>切到“全零 A”，跑完 12 次乘加得到全零矩阵 C，确认 −0 规范显示为 0、合法的零值不会被当成缺失。</li>
+          <li>在轴实验里选 <code>axis = 1</code>、<code>keepdims = false</code> 观察广播报错，再改回 <code>true</code>。最后把 X 改成 2 × 2 重复一遍，亲眼看看“形状合法但减错轴”的效果。</li>
+        </ol>
+      </details>
+      <p class="small muted">提示：网页使用双精度浮点数计算，显示时保留约 6 位小数（极小或极大数值用科学记数法）；整数小例子可精确手算，一般小数会有正常浮点舍入，恒等式核对已留出相应容差。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 先写形状与轴，再写答案</h2>
+
+      <form class="quiz numeric-exercise" id="ms-q1" data-answer="6" data-explanation="A 的第 2 行第 3 列是 6，下标用于定位，不表示相乘。">
+        <h3>1 · 元素定位</h3>
+        <label for="ms-a1">默认矩阵 A 的 A₂₃ 是多少？</label>
+        <input id="ms-a1" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>第 2 行 [4, 5, 6] 的第 3 个数为 6。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="ms-q2" data-answer="5" data-explanation="C₁₂ = 1 × 0 + 2 × 1 + 3 × 1 = 5。">
+        <h3>2 · 一行与一列</h3>
+        <label for="ms-a2">默认乘积 AB 的 C₁₂ 是多少？</label>
+        <input id="ms-a2" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>[1, 2, 3] 与 [0, 1, 1] 做点积，得到 5。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="ms-q3" data-answer="11" data-explanation="C₂₂ = 4 × 0 + 5 × 1 + 6 × 1 = 11。">
+        <h3>3 · 换一行不换规则</h3>
+        <label for="ms-a3">默认乘积 AB 的 C₂₂ 是多少？</label>
+        <input id="ms-a3" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>[4, 5, 6] 与 [0, 1, 1] 做点积，得到 11。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="ms-q4" data-answer="inner" data-explanation="左边列数 3 ≠ 右边行数 2，(2, 3) 不能矩阵乘 (2, 2)，也不会用广播补齐。">
+        <h3>4 · 合法形状</h3>
+        <p>矩阵 A 的形状是 (2, 3)、B 的形状是 (2, 2)，乘积 AB 合法吗？</p>
+        <label><input type="radio" name="ms-q4" value="outer"> 合法，输出 (2, 2)，外侧维度相等就够了。</label>
+        <label><input type="radio" name="ms-q4" value="inner"> 不合法，左边列数与右边行数不同。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+      </form>
+
+      <form class="quiz numeric-exercise" id="ms-q5" data-answer="10" data-explanation="转置交换行列，所以 (AB)ᵀ 的第 1 行第 2 列就是原矩阵 AB 的第 2 行第 1 列，即 10。">
+        <h3>5 · 转置一格</h3>
+        <label for="ms-a5">默认 (AB)ᵀ 的第 1 行第 2 列是多少？</label>
+        <input id="ms-a5" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>读取原矩阵 C 的第 2 行第 1 列（10），而不是原 C₁₂（5）。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="ms-q6" data-answer="reverse" data-explanation="乘积转置需要反转因子顺序：(AB)ᵀ = BᵀAᵀ。">
+        <h3>6 · 转置的顺序</h3>
+        <p>对于合法的实矩阵乘积，哪一条恒等式普遍成立？</p>
+        <label><input type="radio" name="ms-q6" value="same"> (AB)ᵀ = AᵀBᵀ。</label>
+        <label><input type="radio" name="ms-q6" value="reverse"> (AB)ᵀ = BᵀAᵀ。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+      </form>
+
+      <form class="quiz numeric-exercise" id="ms-q7" data-answer="2.5" data-explanation="axis = 0 让行索引变化，把第 1 列的 1 和 4 相加再除以 2，得到 2.5。">
+        <h3>7 · 跨样本汇总</h3>
+        <label for="ms-a7">默认矩阵 X 沿 <code>axis = 0</code> 求均值，第 1 个特征的均值是多少？</label>
+        <input id="ms-a7" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>同一列跨两条样本相加 (1 + 4)，再除以样本数 2，得 2.5。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="ms-q8" data-answer="3" data-explanation="沿特征轴每行有 3 个有效元素，因此求均值时分母是 3，不要和样本数 2 混淆。">
+        <h3>8 · 均值分母</h3>
+        <label for="ms-a8">默认矩阵 X 沿 <code>axis = 1</code> 求每条样本的均值，每一组应该除以多少？</label>
+        <input id="ms-a8" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 答案</summary><p>被汇总的是特征列，每行共有 3 列，因此除以 3。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="ms-q9" data-answer="column" data-explanation="axis = 1 被压缩成长度 1 但保留了这一轴，形状 (2, 1) 可以正确地按行广播减回 X。">
+        <h3>9 · keepdims 的作用</h3>
+        <p>X 的形状是 (2, 3)，沿 <code>axis = 1</code> 求均值且 <code>keepdims = true</code>，结果形状是什么？</p>
+        <label><input type="radio" name="ms-q9" value="vector"> (2,)，直接删去特征轴。</label>
+        <label><input type="radio" name="ms-q9" value="column"> (2, 1)，保留长度为 1 的特征轴。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+      </form>
+
+      <form class="quiz choice-exercise" id="ms-q10" data-answer="semantic" data-explanation="(2,) 与 (2, 2) 从最右边匹配时落在了最后一轴上，会把两条样本的均值按列减出去，不是逐行中心化。">
+        <h3>10 · 形状合法也可能减错轴</h3>
+        <p>2 × 2 的矩阵 X 沿 <code>axis = 1</code> 求均值并去掉该轴得到 (2,)，直接算 <code>X − mean</code> 会怎样？</p>
+        <label><input type="radio" name="ms-q10" value="safe"> 既然广播合法，就一定按每行减去了自己的均值。</label>
+        <label><input type="radio" name="ms-q10" value="semantic"> 广播合法，但按最后一轴向右匹配，通常不是逐行中心化。</label>
+        <button class="btn primary">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 形状合法之后，还要检查轴的含义</h2>
+      <ul>
+        <li>矩阵乘法：左边一行配右边一列，沿共同内维做乘加，外侧两维决定输出形状；它和逐元素乘法完全不同。</li>
+        <li>转置：交换行和列，数值只换位置；乘积转置要倒转因子顺序；一般矩阵乘法不可交换。</li>
+        <li>按轴汇总：<code>axis</code> 指定哪一条轴在组内变化并被压掉，<code>mean</code> 的分母取该组有效元素个数；<code>keepdims</code> 保留长度为 1 的占位轴。</li>
+        <li>广播：从最右一维向左逐维匹配（相等或有 1）；程序不报错之外，仍要核对样本与特征轴是否对应正确。</li>
+      </ul>
+      <p>接下来可以继续学习 <a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>，也可以回到 <a href="vectors-geometry.html">M.02 向量与几何</a> 复习点积，或者前往 <a href="multivariable-regression.html">A.03 多变量回归</a>、<a href="attention.html">D.05 注意力机制</a> 与 <a href="multi-head-attention.html">D.06 多头注意力</a> 实战追踪多轴张量形状。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考与延伸</h2>
+      <p class="small muted">本章聚焦二维矩阵的核心规则；在 NumPy 或 PyTorch 中处理三维及以上批量张量时，可参考下方官方文档查阅完整规则。</p>
+      <ul class="source-list">
+        <li><a href="https://www.deeplearningbook.org/contents/linear_algebra.html" target="_blank" rel="noreferrer">Goodfellow、Bengio、Courville：《Deep Learning》第 2 章</a>：§2.1 数组与转置、§2.2 矩阵乘法与乘积转置。</li>
+        <li><a href="https://numpy.org/doc/stable/reference/generated/numpy.matmul.html" target="_blank" rel="noreferrer">NumPy：matmul</a>：二维矩阵乘法的维度规则及高维批量扩展。</li>
+        <li><a href="https://numpy.org/doc/stable/reference/generated/numpy.sum.html" target="_blank" rel="noreferrer">NumPy：sum</a> 与 <a href="https://numpy.org/doc/stable/reference/generated/numpy.mean.html" target="_blank" rel="noreferrer">mean</a>：指定轴、<code>keepdims</code> 与均值分母说明。</li>
+        <li><a href="https://numpy.org/doc/stable/user/basics.broadcasting.html" target="_blank" rel="noreferrer">NumPy：Broadcasting</a>：从最后一轴向左匹配的广播规则。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/matrix-shapes.js?v=54e5cbdd9c10"></script>
+</body>
+</html>

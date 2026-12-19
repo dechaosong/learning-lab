@@ -63,7 +63,7 @@
         <div class="lesson-meta">
           <span>建议 55–70 分钟</span>
           <span>3 时段 × 1–2 额度 × 2 候选内容 · Bellman 倒推实验台</span>
-          <span>6 道自动检验题 · 100% 离线可复算</span>
+          <span>6 道交互检验题 · 本地实时计算</span>
         </div>
       </header>
 
@@ -144,7 +144,7 @@
           <small>其中 b 为当前剩余额度，cool ∈ {0, 1} 标记上一时段是否刚发过，κ 为连续相邻时段触达的冷却疲劳惩罚（不发则下一时段冷却归零），γ ∈ (0, 1] 为时间折现因子（单日内取 γ = 1）。</small>
         </div>
 
-        <p>用默认参数（<code>p = 0.50, γ = 1.0, κ = 0.25</code>；早晨 <code>C1=0.30 / C2=0.24</code>，中午 <code>C1=0.50 / C2=0.42</code>，晚间 <code>C1=0.60 / C2=0.80</code>）亲手倒推一遍：</p>
+        <p>用默认参数（<code>p = 0.50, γ = 1.0, κ = 0.25</code>；早晨 <code>C1 = 0.30 / C2 = 0.24</code>，中午 <code>C1 = 0.50 / C2 = 0.42</code>，晚间 <code>C1 = 0.60 / C2 = 0.80</code>）亲手倒推一遍：</p>
         <ol class="step-list">
           <li><strong>第 ① 步（末时段 t = 3 晚间）</strong>：晚间无后续机会，到达时选深度精选 <code>C2 (0.80)</code> 胜过轻快资讯 <code>C1 (0.60)</code>。到达前期望 <code>V(3, 1, 0) = 0.50 × 0.80 = 0.40</code>。如果中午刚发过（<code>cool = 1</code>），连发要扣冷却惩罚 <code>κ = 0.25</code>，净收益变为 <code>0.55</code>，期望 <code>V(3, 1, 1) = 0.50 × 0.55 = 0.275</code>。</li>
           <li><strong>第 ② 步（中时段 t = 2 中午）</strong>：
@@ -152,13 +152,13 @@
             若双额度且早晨刚发过（<code>b = 1, cool = 1</code>）：中午连发 C1 要扣惩罚，净值只剩 <code>0.50 − 0.25 = 0.25</code>，反而不如跳过中午、等冷却归零去拿晚间的 <code>V(3, 1, 0) = 0.40</code>！<strong>冷却惩罚直接把中午动作从“连发”翻转成了“等待”</strong>，自动把两次触达拉开成“早 + 晚”！</li>
           <li><strong>第 ③ 步（当前 t = 1 早晨）</strong>：
             单额度 <code>B = 1</code> 时，“不发等待”值 <code>V(2, 1, 0) = 0.45</code> &gt; “发 C1” <code>0.30</code> → <strong>选择等待</strong>！<br>
-            双额度 <code>B = 2</code> 时，“发 C1 + 留 1 次给冷却后的未来”值 <code>0.30 + V(2, 1, 1) = 0.30 + 0.40 = 0.70</code> &gt; “不发等待” <code>V(2, 2, 0) = 0.5875</code> → <strong>立刻发 C1，同时系统已自动规划好中午休息、晚间再推 C2！</strong></li>
+            双额度 <code>B = 2</code> 时，“发 C1 + 留 1 次给冷却后的未来”值 <code>0.30 + V(2, 1, 1) = 0.30 + 0.40 = 0.70</code> &gt; “不发等待” <code>V(2, 2, 0) = 0.50 × (0.50 + 0.275) + 0.50 × 0.40 = 0.5875</code> → <strong>立刻发 C1，同时系统已自动规划好中午休息、晚间再推 C2！</strong></li>
         </ol>
       </section>
 
       <section class="article-section" id="three-stage-arch">
         <h2>04 · 真实系统的三段分工：机会预测、Bellman 规划与线上 A/B 实验</h2>
-        <p>把动态规划搬进真实推荐系统，最容易犯的工程错是把“预测未来”“做动作规划”和“评估效果”混在一坨代码里。成熟系统严格拆成三个职责分离的模块：</p>
+        <p>把动态规划搬进真实推荐系统，最容易犯的工程错是把“预测未来”“做动作规划”和“评估效果”混在同一段代码里。成熟系统严格拆成三个职责分离的模块：</p>
 
         <div class="c14-three-col">
           <div class="c14-step-box">
@@ -217,10 +217,10 @@
             <text x="554" y="194" font-size="11" fill="#405a76">离线看不到“改策略后用户明后天</text>
             <text x="554" y="211" font-size="11" fill="#405a76">是否更愿留存或直接关掉推送”</text>
           </svg>
-          <figcaption><strong>图 2：</strong>预测模型负责对不确定未来给出无偏概率分布，Bellman 规划器在给定分布和预算约束下求最优动作，线上 A/B 实验检验闭环净增量。</figcaption>
+          <figcaption><strong>图 2：</strong>预测模型负责对不确定的未来给出无偏概率分布，Bellman 规划器在给定分布和预算约束下求最优动作，线上 A/B 实验则用于验证真实的长期净增量。</figcaption>
         </figure>
 
-        <aside class="warning"><strong>方法边界说明（经典理论框架 vs 本页可复算模拟 vs 真实线上系统）：</strong>有限期 Bellman 最优方程与最优停时问题属于<strong>经典运筹学与强化学习理论框架</strong>（Bellman 1957; Sutton &amp; Barto）；下方交互实验台采用 3 时段、1–2 额度、2 候选内容的公开小样例，属于<strong>完全可复算的教学模拟</strong>；在真实大规模主动触达系统中，状态转移受用户多日疲惫周期与外部事件影响，策略收益必须通过线上随机对照实验实测验证。</aside>
+        <aside class="warning"><strong>从 3 时段小例到真实触达系统：</strong>有限期 Bellman 最优方程与最优停时问题是运筹学与强化学习的经典框架（Bellman 1957；Sutton &amp; Barto）；下方交互实验台将它浓缩为 3 时段、1–2 额度、2 候选内容的小规模模型，方便手算推演。在真实业务中，用户疲劳度还会跨多天累积并受外部事件影响，策略最终能否提效仍需通过多日用户级 A/B 实验检验。</aside>
       </section>
 
       <section class="article-section" id="interactive-lab">
@@ -233,7 +233,7 @@
               <h3>实验 · 3 时段 Bellman 动态规划与冷却决策台</h3>
               <p>所有 V(t, b, cool) 期望价值、Q 动作分值与 6 日策略审计均在浏览器本地精确复算。</p>
             </div>
-            <span class="badge">3 时段 × 1–2 额度 × 2 内容 · 确定性复算</span>
+            <span class="badge">3 时段 × 1–2 额度 × 2 内容 · 本地实时复算</span>
           </div>
 
           <div id="c14PlayerMount"></div>
@@ -276,8 +276,8 @@
             </div>
           </div>
 
-          <p class="small">高亮行按剩余额度和冷却状态区分。Q 列表示已经到达时的即时净收益加后续期望。未到只能等，等待与发送同分时也等。图表较宽时可左右滑动。</p>
-          <div tabindex="0" class="c14-svg-box" id="c14LiveSvg"  aria-live="polite"></div>
+          <p class="small">表格按剩余额度与冷却状态区分高亮行；各 Q 列代表“用户已到达时的即时净收益 + 后续最优期望”。用户未到达时只能顺延等待，等待与发送得分相同时优先选择等待（较宽处可左右滑动）。</p>
+          <div tabindex="0" class="c14-svg-box" id="c14LiveSvg" aria-live="polite"></div>
           <p class="small" id="c14RowDetail" aria-live="polite"></p>
           <div id="c14DpTable"></div>
 
@@ -285,7 +285,7 @@
             <h4>侦探式故障题：为什么“神秘策略 X”在离线回放中暴涨 +35.7%？</h4>
             <p class="small">在 6 条固定教学轨迹（中/晚实际到达率均严格等于 <code>3/6 = 0.50</code>、每日额度 <code>B = 1</code>）上，三套策略离线总收益如下。为什么策略 X 强得离谱？先选出你的假设，再逐层翻开 6 天审计日志！</p>
             <div class="c14-grid">
-              <div class="c14-stat"><small>① 固定低阈值策略 (r≥0.25)</small><strong id="c14AuditFixed">2.35</strong></div>
+              <div class="c14-stat"><small>① 固定低阈值策略（r ≥ 0.25）</small><strong id="c14AuditFixed">2.35</strong></div>
               <div class="c14-stat"><small>② 合法在线 Bellman 策略</small><strong id="c14AuditBellman">2.80</strong></div>
               <div class="c14-stat"><small id="c14AuditLabel">③ 神秘策略 X（待审计）</small><strong id="c14AuditOracle">3.80</strong></div>
             </div>
@@ -302,9 +302,9 @@
           <details>
             <summary>提示：动手试出 3 次决策翻转和两次等待</summary>
             <ul>
-              <li><strong>翻转 1（到达率下降）</strong>：保持 <code>B = 1, r1 = 0.30, r3 = 0.80</code>，把未来到达概率 <code>p</code> 从 <code>0.50</code> 往左拖到 <code>0.25</code>：等待期望 <code>V(2,1)</code> 跌到 <code>0.275 &lt; 0.30</code>，早晨最优动作立刻从“等待”翻转为“立刻发 C1”！</li>
+              <li><strong>翻转 1（到达率下降）</strong>：保持 <code>B = 1, r<sub>1</sub> = 0.30, r<sub>3</sub> = 0.80</code>，把未来到达概率 <code>p</code> 从 <code>0.50</code> 往左拖到 <code>0.25</code>：等待期望 <code>V(2, 1)</code> 跌到 <code>0.275 &lt; 0.30</code>，早晨最优动作立刻从“等待”翻转为“立刻发 C1”！</li>
               <li><strong>翻转 2（预算放宽）</strong>：恢复默认参数，把每日额度从 <code>B = 1</code> 切换到 <code>B = 2</code>：早晨立刻从“等待”翻转为“发 C1”，全天期望收益从 <code>0.450</code> 升至 <code>0.700</code>。</li>
-              <li>先猜再算。设 B=2，p=0.95，晚间 0.80，κ=0.25。中午只剩一次时，无冷却发得 0.50，冷却发得 0.25，等得 0.76。两行都等。再把晚间和 κ 都设成 0.30，晚间冷却后发得 0，与等待打平，仍等。</li>
+              <li><strong>边界验证（高到达率与同分优先等待）</strong>：先心算再调滑块——设 <code>B = 2, p = 0.95, r<sub>3</sub> = 0.80, κ = 0.25</code>。中午仅剩 1 次额度时，无论是否冷却，发送的净收益（0.50 或 0.25）都不如等晚间的 0.76，两行都会选择等待；再把晚间收益 <code>r<sub>3</sub></code> 和冷却惩罚 <code>κ</code> 都设为 <code>0.30</code>，晚间冷却中发送净收益为 0，与等待打平，按规则仍选择等待。</li>
               <li><strong>翻转 3（冷却惩罚拉开触达间隔）</strong>：在 <code>B = 2</code> 下，把冷却惩罚 <code>κ</code> 从 <code>0.25</code> 降到 <code>0.00</code>，看中午冷却行 <code>(t=2, b=1, 冷却中)</code> 从“不发等待”变成“继续连发 C1”；再拉回 <code>0.25</code>，冷却惩罚自动把第 2 次触达推到晚间！</li>
             </ul>
           </details>
@@ -358,7 +358,7 @@
 
         <form class="quiz numeric-exercise" id="c14-q4" data-answer="0.7" data-tolerance="0.001" data-explanation="Q(1, 2, C1) = r(1, C1) + V(2, 1, cool=1) = 0.30 + 0.40 = 0.70，高出早晨等待的 0.5875，因此 B = 2 时早晨立刻发 C1 最优。">
           <h3>4 · 双额度下早晨发送 C1 的全天总期望价值</h3>
-          <label for="c14-a4">延续默认参数（<code>B = 2, γ = 1, r1(C1) = 0.30, κ = 0.25</code>），已倒推出早晨发送后进入中午冷却状态的后续期望价值 <code>V(2, 1, cool=1) = 0.40</code>。求早晨立刻发 <code>C1</code> 的全天总期望价值 <code>Q(1, 2, C1)</code>（填小数）。</label>
+          <label for="c14-a4">延续默认参数（<code>B = 2, γ = 1, r<sub>1</sub>(C1) = 0.30, κ = 0.25</code>），已倒推出早晨发送后进入中午冷却状态的后续期望价值 <code>V(2, 1, cool = 1) = 0.40</code>。求早晨立刻发 <code>C1</code> 的全天总期望价值 <code>Q(1, 2, C1)</code>（填小数）。</label>
           <input id="c14-a4" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -382,27 +382,28 @@
           <label><input type="radio" name="c14-a6" value="c">说明只要离线指标足够高，就不再需要线上随机对照 A/B 实验</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 解析</summary><p>选 b。六天均读取未来，只有 D2、D4、D5 的动作不同。D1 只翻转晚间到达，在线早晨仍等，X 会改为早发。</p></details>
+          <details><summary>提示 / 解析</summary><p>选 b。策略 X 在 6 天中全部偷看了未来的到达记录，只是碰巧在 D1、D3、D6 与在线策略选出了相同动作，而在 D2、D4、D5 暴露出了动作差异。若单独把 D1 的晚间到达改成未到，在线策略早晨仍会等待，策略 X 却会立刻改成早晨发送。</p></details>
         </form>
       </section>
 
       <section class="article-section" id="sources">
-        <h2>07 · 权威来源与边界声明</h2>
-        <p>以下为核心理论教材与经典文献。本页的 3 时段阅读触达算例、冷却惩罚翻转演示与 6 日未来泄漏审计轨迹均为原创可复算教学设计，未引用任何特定公司或闭源平台数据。</p>
+        <h2>07 · 参考来源与延伸阅读</h2>
+        <p>以下为核心理论教材与经典文献；本章的 3 时段阅读触达算例、冷却惩罚翻转演示与 6 日未来泄漏审计轨迹均为教学模拟示例，方便手算核验。</p>
         <ol class="source-list">
           <li><strong>Sutton &amp; Barto（2018）</strong>：Richard S. Sutton &amp; Andrew G. Barto, <em>Reinforcement Learning: An Introduction</em>（2nd ed.），第 3–4 章（有限马尔可夫决策过程、Bellman 最优方程与动态规划） — <a href="http://incompleteideas.net/book/the-book-2nd.html" target="_blank" rel="noopener">官方文档主页</a>。</li>
           <li><strong>Bellman（1957）</strong>：Richard Bellman, <em>Dynamic Programming</em>（Princeton University Press, 1957；最优化原理与有限期倒推求解奠基著作）。</li>
           <li><strong>最优停时与序贯决策（Ferguson / Puterman）</strong>：Martin L. Puterman, <em>Markov Decision Processes: Discrete Stochastic Dynamic Programming</em>（Wiley, 1994；有限期资源约束与停时阈值结构）。</li>
           <li><strong>本课程关联章节</strong>：<a href="recommendation-feedback.html">C.01 推荐任务与反馈</a>、<a href="multi-objective-reranking.html">C.10 多目标与重排</a>、<a href="feedback-exploration.html">C.11 反馈偏差与线上评估</a>、<a href="rl-foundations.html">E.11 强化学习基础</a>。</li>
         </ol>
+        <p>不管是精排扩规模、向量召回还是时机规划，最终都要放进在线流式训练与线上 A/B 实验里接受检验。如果遇到“离线指标大涨、线上实验却突然掉点”，该如何系统定位根因？下一章 <a href="online-experiment-diagnostics.html">C.15 在线流式训练与线上实验故障侦探</a> 将带你完整演练四大典型线上故障的排查方法。</p>
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
-      <footer>学习实验室 · C.14 · 时机与内容联合决策 · 离线可复算教学模型</footer>
+      <footer>学习实验室 · C.14 · 时机与内容联合决策</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
-  <script src="assets/lesson.js?v=79bae6222f65"></script>
-  <script src="assets/timing-budget-decisions.js?v=3109f38d1aad"></script>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/timing-budget-decisions.js?v=ae3e671410cf"></script>
 </body>
 </html>

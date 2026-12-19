@@ -1055,10 +1055,10 @@
           : '当前 λ=' + lbLambda.toFixed(2) + ' 尚未触发重分桶（调大 λ ≥ 0.65 可看到大桶 A 的边界书被均衡移出，防止码本坍缩）。';
         note = '码本 EMA 缓慢跟随（β=0.80）：c_A 从 [' + vqTrain.oldCentroidVec.map(v => v.toFixed(2)).join(', ') + '] 挪向桶内均值，变为 [' + vqTrain.newCentroidVec.map(v => v.toFixed(3)).join(', ') + ']。' + movedDesc;
       } else if (vqStage.id === 'build-inv') {
-        note = '从这里恢复 v1 原快照（4/2/2），沿用初始向量、偏置和桶心。上一步是独立训练试算。计算每本书的桶号与静态偏置 bias，写入 3 条倒排表（桶 A: A1/A4/A3/A2；桶 B: B1/B2；桶 C: C1/C2），推送到线上检索服务。';
+        note = '从本步起回到冻结的初始快照 v1（各桶书数 4 / 2 / 2；上一步的移动仅作单步训练演示）：按最近桶心记录每本书的桶号与静态偏置，写入 3 条倒排表（桶 A：A1 / A4 / A3 / A2；桶 B：B1 / B2；桶 C：C1 / C2），再发布给线上检索服务。';
       } else {
-        note = '沿用 v1 原快照（4/2/2）。在线两阶段 Serving：先只算 3 次桶心点积（u·c_A=0.85, u·c_B=0.80, u·c_C=0.62），' + (useBias ? '加上静态偏置' : '不加静态偏置') + '跨桶粗选 Top-' + coarseBudget + '，再用完整向量重排取 Top-2。' +
-          (vqServe.a2SurvivedCoarse ? '当前 C=' + coarseBudget + ' 让 A2 成功进入阶段 2 重排！' : '注意：A2 粗选仅排第 #' + vqServe.a2CoarseRank + '，被 C=' + coarseBudget + ' 截断，漏掉精确第 1 名！');
+        note = '基于冻结快照 v1 执行在线两阶段 Serving：先只算 3 次桶心点积（u·c_A = 0.85, u·c_B = 0.80, u·c_C = 0.62），' + (useBias ? '加上静态偏置' : '不加静态偏置') + '跨桶粗选 Top-' + coarseBudget + '，再用完整向量重排取 Top-2。' +
+          (vqServe.a2SurvivedCoarse ? '当前 C = ' + coarseBudget + ' 让 A2 顺利进入阶段 2 重排！' : '注意：A2 粗选仅排第 #' + vqServe.a2CoarseRank + '，在 C = ' + coarseBudget + ' 处被截断，漏掉了精确第 1 名！');
       }
       top2Text = vqServe.finalTopK.map(x => x.id + ' (' + x.exactScore.toFixed(3) + ')').join('、');
       recallText = (vqServe.recall.recall * 100).toFixed(0) + '% (' + vqServe.recall.hits + '/' + vqServe.recall.total + ')';

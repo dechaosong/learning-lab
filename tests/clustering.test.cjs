@@ -230,7 +230,7 @@ test('HTML exercises, label contracts and hashed asset references are internally
     assert.ok(html.includes('assets/clustering.'+ext+'?v='+hash));
   }
   assert.match(html,/运行明确显示“归属稳定”/);
-  assert.match(html,/<a href="pca\.html">A\.12 PCA<\/a>/);assert.match(html,/<a href="semantic-id-quantization\.html">F\.06离散量化<\/a>/);
+  assert.match(html,/<a href="pca\.html">A\.12 PCA<\/a>/);assert.match(html,/<a href="semantic-id-quantization\.html">F\.06 离散量化<\/a>/);
 });
 
 test('full reset restores the independent probe and keyboard Enter only performs nearest-center inference',()=>{

@@ -123,7 +123,7 @@
   function render(){
     const e=evaluate(model,batch),r=batch.records[selected],rows=e.rows.filter(x=>x.sample===selected),visible=rows.slice(0,reveal),valid=visible.filter(x=>x.target!==null),sum=valid.reduce((a,x)=>a+x.nll,0);
     const cur=reveal>0?rows[reveal-1]:null;
-    $('sftContract').textContent=`词表 six-token-v1 · 底座 60 步 · pad ID=${PAD}（复用 EOS） · ignore index=${IGNORE} · ${batch.cfg.owner==='dataset'?'Dataset 生成 input[:-1] / labels[1:]，模型不再移动':batch.cfg.owner==='double'?'错误：Dataset 先移动，模型再次移动，实际 target=t+2':'Dataset 保留同位 labels；模型内部移动一次，实际 target=t+1'}`;
+    $('sftContract').textContent=`6 词教学词表 · 60 步预训练底座 · pad ID = ${PAD}（复用 EOS） · ignore index = ${IGNORE} · ${batch.cfg.owner==='dataset'?'Dataset 切出 input[:-1] 与 labels[1:]，模型不再移位':batch.cfg.owner==='double'?'错误：Dataset 先移位、模型再次移位，实际配对为 t → t + 2':'Dataset 保留同位置 labels，模型内部移位一次，实际配对为 t → t + 1'}`;
     $('sftRaw').textContent=JSON.stringify({user:r.sample.ids.slice(1,r.sample.start).map(tok).join(''),assistant:r.sample.ids.slice(r.sample.start,-1).map(tok).join(''),ids:r.sample.ids},null,2);
     $('sftTokens').innerHTML=r.padded.map((id,t)=>`<span class="sft-token ${t>=r.sample.ids.length?'pad':t>=r.sample.start?'answer':'prompt'}${cur&&cur.t===t?' spot-src':''}${cur&&cur.targetPos===t?' spot-tgt':''}"><small>${t} · ${t>=r.sample.ids.length?'padding':t===0?'BOS':t>=r.sample.start?'assistant':'user'}</small><b>${esc(tok(id))}</b><span>ID ${id} / label ${r.labels[t]}</span></span>`).join('');
     $('sftRows').innerHTML=rows.map((row,i)=>`<tr class="${i<reveal?'shown':''} ${i===reveal-1?'current':''}"><td>${row.t}</td><td>${esc(tok(row.input))}</td><td>${row.targetPos}</td><td>${esc(tok(row.target))}</td><td>${row.target===null?'0':'1'}</td><td>${i<reveal?fmt(row.probability):'待揭示'}</td><td>${i<reveal?fmt(row.nll):'待揭示'}</td></tr>`).join('');
@@ -132,10 +132,10 @@
     $('sftMask').innerHTML=`<table class="matrix-table"><caption>行：query 位置；列：可见 key 位置。1 表示允许注意；与右侧 loss mask 分开。</caption><thead><tr><th>q / k</th>${r.input.map((_,j)=>`<th>${j}</th>`).join('')}<th>目标位置 → loss</th></tr></thead><tbody>${r.input.map((_,i)=>`<tr class="${cur&&cur.t===i?'current':''}"><th>${i}</th>${r.input.map((__,j)=>`<td class="${j<=i&&r.keyMask[j]?'on':''}">${j<=i&&r.keyMask[j]?1:0}</td>`).join('')}<td>${i+r.offset} → ${r.targets[i]===null?0:1}</td></tr>`).join('')}</tbody></table>`;
     $('sftMean').textContent=`整批有效目标 ${e.count} · NLL 和 ${fmt(e.sum)} · Token 均值 ${fmt(e.tokenMean)} · 样本均值 ${fmt(e.sampleMean)} · 当前优化 ${batch.reduction==='token'?'Token':'样本'}均值`;
     const warnings=[];if(batch.cfg.owner==='double')warnings.push('重复 shift：输入 t 对上了 t+2，首个答案也可能在错误前缀处学习。');
-    if(batch.cfg.fault==='ignore')warnings.push('错误 ignore：把不该监督的位置填成 5，而损失只忽略 -100；5 是合法 EOS 类别，所以会产生错误监督。');
-    if(batch.cfg.fault==='padding')warnings.push('padding 的 key 虽已屏蔽，padding 标签仍参与损失。attention mask 不替你排除 loss。');
-    if(batch.cfg.fault==='prompt')warnings.push('user 的 key 列被误屏蔽。回答能访问的上下文变了；query 和残差路径仍可能保留当前位置信息，不能说 prompt 完全消失。');
-    $('sftDiagnosis').textContent=warnings.length?warnings.join(' '):'契约一致：移动一次，padding 位置忽略；prompt 可见，直接监督位置由当前策略决定。';
+    if(batch.cfg.fault==='ignore')warnings.push('忽略标签填错：把不该监督的位置填成了 5，但损失函数只忽略 -100；5 是合法的 EOS 类别，因此产生了错误的结束符监督。');
+    if(batch.cfg.fault==='padding')warnings.push('padding 的 key 虽已屏蔽，但 padding 标签仍在参与损失计算；attention mask 不会自动屏蔽 loss。');
+    if(batch.cfg.fault==='prompt')warnings.push('user 的 key 列被误屏蔽，导致回答能看到的上下文变了（残差与 query 自身信息仍保留，并非 prompt 彻底消失）。');
+    $('sftDiagnosis').textContent=warnings.length?warnings.join(' '):'设置一致：标签仅移位一次，padding 位置已忽略，prompt 保持可见，直接监督范围按当前策略生效。';
     const g=last?last.gradient:gradient(model,batch).gradient,emb=Math.hypot(...g.filter((_,i)=>P.paths[i][0]==='embedding'&&P.paths[i][1]===2)),nz=g.filter(x=>Math.abs(x)>1e-10).length;
     $('sftGrad').textContent=`${last?'最近更新前':'当前'}梯度：user Token“喜欢”（ID 2，训练答案中不存在）的 embedding 范数 ${emb.toExponential(4)}；${nz}/212 个参数梯度非零。全部 212 个参数均可训练，非零数随当前状态而变。`;
     const now=scores(model),initial=history[0];

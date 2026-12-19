@@ -60,19 +60,19 @@
       </div>
 
       <header class="lesson-hero">
-        <p class="eyebrow">C.15 · ONLINE STREAMING TRAINING &amp; EXPERIMENT DIAGNOSTICS</p>
+        <p class="eyebrow">C.15 · 在线流式训练与实验排障</p>
         <h1>为什么离线指标大涨、线上 A/B 却掉了？<br>在线流式训练与实验故障侦探</h1>
         <p class="lede">在推荐、搜索、广告与用户增长系统里，工程师最常遇到的一幕就是：新模型离线评估全线飘红，一推到线上 A/B 实验，总点击率或留存率反而亮起红灯。很多人第一反应是“新模型不如旧模型”，但真实线上红灯背后，往往藏着样本断流、特征穿越、人群构成偏移或超时降级。本章带你建立五层排障思维，并在交互式事故侦探台里亲手破获四起经典案件。</p>
         <ul class="objectives">
-          <li>建立线上实验的<strong>五层排障漏斗</strong>：明白为什么分流、服务、特征、流训、口径任一层出错，最终都会表现为同一张“指标下跌”的红灯看板。</li>
+          <li>建立线上实验的<strong>五层排障漏斗</strong>：明白为什么分流、服务、特征、流训与统计方式中任一层出错，最终都会表现为同一张“指标下跌”的红灯看板。</li>
           <li>分清工业推荐中的<strong>离线 Batch 预热</strong>与<strong>在线 Stream 流式训练</strong>，掌握延迟反馈空档、训练—推理特征时差与追平期漂移三大流训陷阱。</li>
-          <li>能用极简算例独立手算<strong>四大高频线上事故</strong>：流式正例截断、未来特征穿越、辛普森悖论人群偏移，以及超时降级下的全分母 ITT 与错剔分母偏差。</li>
-          <li>养成<strong>“观察症状 → 猜假设 → 选工具逐层下钻 → 锁定真因 → 单变量修复重放”</strong>的科学归因闭环。</li>
+          <li>用极简算例独立手算<strong>四大高频线上事故</strong>：流式正例截断、未来特征穿越、辛普森悖论人群偏移，以及超时降级下的全分母意向治疗原则（ITT）与错剔分母偏差。</li>
+          <li>养成<strong>“看症状 → 提假设 → 选工具逐层下钻 → 锁定真因 → 单变量修复重放”</strong>的科学排查工作流。</li>
         </ul>
         <div class="lesson-meta">
           <span>建议 60–80 分钟</span>
-          <span>4 起可交互实验事故侦探台</span>
-          <span>6 道手算与排障检验 · 100% 本地确定性可复算</span>
+          <span>4 起交互式实验事故侦探台</span>
+          <span>6 道手算与排障检验 · 本地实时计算</span>
         </div>
       </header>
 
@@ -109,7 +109,7 @@
 
             <rect x="20" y="264" width="476" height="44" rx="8" fill="#ffffff" stroke="#e2be94"/>
             <rect x="20" y="264" width="186" height="44" rx="8" fill="#fff5e9"/>
-            <text x="34" y="291" font-size="12.5" font-weight="700" fill="#8a5522">⑤ 指标口径与切片</text>
+            <text x="34" y="291" font-size="12.5" font-weight="700" fill="#8a5522">⑤ 指标统计与切片</text>
             <text x="220" y="291" font-size="12" fill="#405a76">核对全分母 ITT、分群同向性、辛普森悖论</text>
 
             <path d="M496 70 L530 70 L530 178 L552 178" fill="none" stroke="#8ea2ba" stroke-width="1.6"/>
@@ -125,17 +125,17 @@
             <text x="661" y="134" text-anchor="middle" font-size="15" font-weight="700" fill="#c44536">核心指标亮红灯</text>
             <text x="661" y="156" text-anchor="middle" font-size="12" fill="#65788c">总 CTR / 转化 / 留存下跌</text>
             <line x1="580" y1="176" x2="742" y2="176" stroke="#f0d5d1" stroke-width="1.2"/>
-            <text x="661" y="200" text-anchor="middle" font-size="12" font-weight="700" fill="#23364b">侦探排障四步法</text>
+            <text x="661" y="200" text-anchor="middle" font-size="12" font-weight="700" fill="#23364b">侦探排障三步法</text>
             <text x="661" y="222" text-anchor="middle" font-size="11.5" fill="#405a76">1. 看症状并提出假设</text>
             <text x="661" y="242" text-anchor="middle" font-size="11.5" fill="#405a76">2. 按五层边界逐层排除</text>
             <text x="661" y="262" text-anchor="middle" font-size="11.5" fill="#405a76">3. 单变量修复重放验证</text>
           </svg>
-          <figcaption><strong>图 1：</strong>不要把“总盘下跌”直接等同于“新模型更差”。用五层边界做排除法，才能区分工程链路故障、统计口径陷阱与真正的算法退化。</figcaption>
+          <figcaption><strong>图 1：</strong>不要把“总盘下跌”直接等同于“新模型更差”。沿着五层边界逐层排除，才能分清工程链路故障、统计陷阱与真正的算法退化（图中 SRM 指样本比例失衡，P99 指 99% 请求的响应延迟上限，PSI 指特征分布稳定性指标，ITT 指全分母意向治疗原则）。</figcaption>
         </figure>
       </section>
 
       <section class="article-section" id="batch-vs-stream">
-        <h2>02 · 工业推荐为什么必须区分「Batch 预热」与「在线流式训练（Stream）」？</h2>
+        <h2>02 · 工业推荐为什么必须区分“离线批式预热”与“在线流式训练”？</h2>
         <p>做过课程项目或 Kaggle 比赛的同学，习惯了把一份静态 CSV 数据集切分成训练集和验证集，反复训练几十轮（Epoch）。但真实的内容推荐、电商搜索与消息触达系统，每天都会涌入数以亿计的新内容、新商品和突发热点——昨天刚训完的静态模型，到今天下午可能已经看不懂刚爆火的新话题。</p>
         <p>因此，现代工业推荐训练通常分成衔接紧密的两个阶段：</p>
         <div class="oed-two-col">
@@ -147,7 +147,7 @@
           <div class="oed-panel">
             <h3>在线流式训练（Online Streaming Training）</h3>
             <p class="small">就像边营业边学习：从基础权重出发，按时间先后顺序源源不断地消费线上实时曝光与点击/转化日志（通常每条样本只学 1 遍，Single-pass / 1-epoch），每隔几分钟就把更新后的模型权重热推到线上推理服务。</p>
-            <p class="small muted"><strong>短板：</strong>参数每隔几分钟就在实时改写，对数据管道的完整性、时间对齐与时序稳定性极其敏感——上游一抖，线上指标几小时内就会剧烈波动。</p>
+            <p class="small muted"><strong>短板：</strong>参数每隔几分钟就在实时改写，对数据管道的完整性、时间一致性和时序稳定性极其敏感——上游一抖，线上指标几小时内就会剧烈波动。</p>
           </div>
         </div>
 
@@ -203,44 +203,44 @@
             <rect x="518" y="230" width="226" height="28" rx="6" fill="#fff5e9" stroke="#e2be94"/>
             <text x="631" y="248" text-anchor="middle" font-size="11.5" font-weight="600" fill="#8a5522">陷阱③ 跨时段混训与追平漂移</text>
           </svg>
-          <figcaption><strong>图 2：</strong>Batch 预热靠历史完整样本打牢底座，Online Stream 靠实时日志分钟级追踪热点。流式链路越快，一旦出现特征时差、日志空档或追平乱序，对线上指标的冲击也越直接。</figcaption>
+          <figcaption><strong>图 2：</strong>离线批式预热（Batch）靠历史完整样本打牢底座，在线流式训练（Stream）靠实时日志分钟级追踪热点。流式链路越快，一旦出现特征时差、日志空档或追平乱序，对线上指标的冲击也越直接。</figcaption>
         </figure>
 
-        <p>小白刚接触在线流式训练时，最容易踩中三个流训特有的隐蔽陷阱：</p>
+        <p>初接触在线流式训练时，最容易踩中三个特有的隐蔽陷阱：</p>
         <ol>
-          <li><strong>延迟反馈与样本供数空档（Delayed Feedback &amp; Feed Gap）</strong>：点击往往发生在曝光后几秒内，但电商购买、内容转化或次日留存可能要几小时甚至几天后才回传（Chapelle, KDD 2014）。流式管道等不了 7 天，只能在等待窗口到期后先把未回流的曝光标为负例；一旦下游归因日志短时卡壳或断流，某几个小时送进训练器的就几乎全是负例，模型预测概率会系统性塌陷（校准比 <code>pCTR / CTR</code> 骤降），等日志恢复进入“追平期（Catch-up）”时，积压样本集中涌入还会让指标剧烈抖动。</li>
-          <li><strong>训练—推理特征时差（Training–Serving Skew）</strong>：离线补特征时，如果直接读取数据库里的“当日终态画像”或“物品当天总点击数”，而不是严格冻结在<strong>曝光发生那一刻 <code>t₀</code></strong> 的实时快照，训练集就偷偷混入了曝光之后才发生的未来信息。结果离线评估 AUC 虚高，上线面对真实滞后特征反而大幅掉分。</li>
+          <li><strong>延迟反馈与样本供数空档（Delayed Feedback &amp; Feed Gap）</strong>：点击通常发生在曝光后几秒内，但电商购买、内容转化或次日留存可能要几小时甚至几天后才回传（Chapelle, KDD 2014）。流式管道等不了 7 天，只能在等待窗口到期后先把未回流的曝光标为负例；一旦下游归因日志短时卡壳或断流，某几个小时送进训练器的就几乎全是负例，模型预估点击率（pCTR）会系统性塌陷（校准比 <code>pCTR / CTR</code> 骤降）；等日志恢复进入“追平期（Catch-up）”时，积压样本集中涌入还会让指标剧烈抖动。</li>
+          <li><strong>训练—推理特征时差（Training–Serving Skew）</strong>：离线补特征时，如果直接读取数据库里的“当日终态画像”或“物品当天总点击数”，而不是严格冻结在<strong>曝光发生那一刻 <code>t₀</code></strong> 的实时快照，训练集就偷偷混入了曝光之后才发生的未来信息。结果离线评估的 ROC 曲线下面积（AUC）虚高，上线面对真实滞后特征反而大幅掉分。工程上常用<strong>群体稳定性指标（PSI，Population Stability Index）</strong>量化离线与线上特征分布的漂移幅度（通常以 <code>0.20</code> 作为警戒线）。</li>
           <li><strong>冷启动与跨时段混训漂移（Cross-Period Mixing Drift）</strong>：在线模型按时间顺序追踪分布演化；如果为了赶进度在追平或重跑时把工作日平峰与周末高峰无序混训，或者直接拿极短冷启动窗口的震荡数据替代稳态评估，都会把短期分布漂移误判为模型优劣。</li>
         </ol>
       </section>
 
       <section class="article-section" id="four-failure-modes">
         <h2>03 · 四大高频线上实验事故模式（每个都可手算）</h2>
-        <p>下面把工业界最常见的四类线上指标异常浓缩成四组<strong>可以心算核对的极简算例</strong>。请留意一个共同特点：在这四起事故里，新模型本身其实都优于基线，但在没有拆层排查前，总盘看板无一例外全部亮着红灯。</p>
+        <p>下面把工业界最常见的四类线上指标异常浓缩成四组<strong>可以心算核对的极简算例</strong>（后文用 <strong>pp</strong> 表示百分点，percentage points）。请留意一个共同特点：在这四起事故里，新模型本身其实都优于基线，但在拆层排查之前，总盘看板无一例外全部亮着红灯。</p>
 
         <div class="cards">
           <article class="card">
             <h3>模式 1 · 流式样本空档 / 延迟截断</h3>
-            <p>某内容推荐流每 6 小时曝光 <code>20,000</code> 次，对照组全天 CTR 稳定 <code>5.00%</code>。新模型在前 6 小时跑出 <code>5.40%</code>（<code>+0.40pp</code>），但第 2 时段（06:00–12:00）点击回流管道延迟故障，<code>60%</code> 的真实点击超过拼接窗口被错标为负例（<code>y = 0</code>）。</p>
-            <p>原本该时段真实点击 <code>1,000</code> 次（<code>5.00%</code>），进入训练器的正例只剩 <code>1,000 × (1 − 60%) = 400</code> 条，<strong>训练观测正例率骤降到 <code>2.00%</code></strong>（<code>600</code> 条真实正例变成假负例）。受错误梯度污染，第 3 时段模型校准比跌至 <code>0.58</code>、CTR 跌到 <code>3.80%</code>，把全天总 CTR 拉低到 <code>4.75%</code>（<strong>−0.25pp</strong>）。</p>
+            <p>某内容推荐流每 6 小时曝光 <code>20,000</code> 次，对照组全天 CTR 稳定在 <code>5.00%</code>。新模型在前 6 小时跑出 <code>5.40%</code>（<code>+0.40 pp</code>），但第 2 时段（06:00–12:00）点击回流管道出现延迟故障，<code>60%</code> 的真实点击超过拼接窗口而被错标为负例（<code>y = 0</code>）。</p>
+            <p>原本该时段真实点击 <code>1,000</code> 次（<code>5.00%</code>），进入训练器的正例只剩 <code>1,000 × (1 − 60%) = 400</code> 条，<strong>训练观测正例率骤降到 <code>2.00%</code></strong>（<code>600</code> 条真实正例沦为假负例）。受错误梯度污染，第 3 时段模型校准比跌至 <code>0.58</code>、线上 CTR 跌到 <code>3.80%</code>，把全天总 CTR 拉低到 <code>4.75%</code>（<strong>−0.25 pp</strong>）。</p>
           </article>
 
           <article class="card">
             <h3>模式 2 · 训练—推理特征穿越 / 时差</h3>
-            <p>团队在精排里新增“物品当日总点击数”和“用户当日会话点击数”两个统计特征。离线拼表时误读了当日终态宽表（包含曝光之后发生的点击），离线测试集 AUC 从 <code>0.7420</code> 飙升至 <code>0.7600</code>（<strong>+1.80pp</strong>）。</p>
-            <p>由于模型把 <code>55%</code> 的权重押在了这条“偷看未来”的捷径上，排挤了真正有效的历史兴趣特征；上线推理时未来尚未发生，线上 <code>t₀</code> 实时特征与离线均值严重偏离（<code>PSI = 0.38</code>），线上实测 AUC 反跌至 <code>0.7330</code>（<strong>−0.90pp</strong>），线上 CTR 从 <code>4.80%</code> 掉到 <code>4.44%</code>（<strong>−0.36pp</strong>）。</p>
+            <p>团队在精排里新增“物品当日总点击数”和“用户当日会话点击数”两个统计特征。离线拼表时误读了当日终态宽表（包含曝光之后发生的点击），离线测试集 AUC 从 <code>0.7420</code> 飙升至 <code>0.7600</code>（<strong>+1.80 pp</strong>）。</p>
+            <p>由于模型把 <code>55%</code> 的权重押在了这条“偷看未来”的捷径上，排挤了真正有效的历史兴趣特征；上线推理时未来尚未发生，线上 <code>t₀</code> 实时特征与离线均值严重偏离（<code>PSI = 0.38</code>），线上实测 AUC 反跌至 <code>0.7330</code>（<strong>−0.90 pp</strong>），线上 CTR 从 <code>4.80%</code> 掉到 <code>4.44%</code>（<strong>−0.36 pp</strong>）。</p>
           </article>
 
           <article class="card">
             <h3>模式 3 · 辛普森悖论与人群构成偏移</h3>
-            <p>新排序上线时顺手放宽了低活跃用户的触达阈值。随机分组用户数完全平衡（各 <code>50,000</code> 人，SRM 通过），但实验组低活触达量从 <code>2,000</code> 扩大到 <code>12,000</code>。拆分两类人群：<strong>高活跃组 20.0% → 22.0%（涨），低活跃组 5.0% → 6.0%（也涨）</strong>！</p>
-            <p>然而看单次触达加权总转化率：对照组为 <code>(1,600+100)/10,000 = 17.0%</code>，实验组因低活占比从 20% 暴增到 60%，总转化率反而变成 <code>(1,760+720)/20,000 = 12.4%</code>（<strong>−4.6pp</strong>）！按对照的触达构成重算，0.8 × 22% + 0.2 × 6% = 18.8%。只调整了两组权重，各组内触达的人也可能变了。按每组 50,000 位分流用户算，平均转化次数从 1,700/50,000 = 0.0340 变为 2,480/50,000 = 0.0496。求转化用户率还要对转化者按人去重。</p>
+            <p>新排序上线时顺手放宽了低活跃用户的触达阈值。两组的随机分流用户数完全平衡（各 <code>50,000</code> 人，样本比例失衡 SRM，Sample Ratio Mismatch 检验通过），但实验组的低活触达量从 <code>2,000</code> 扩大到了 <code>12,000</code>。拆开两类人群来看：<strong>高活跃组从 20.0% 升至 22.0%，低活跃组也从 5.0% 升至 6.0%</strong>，两层全部上涨！</p>
+            <p>可一旦算单次触达的加权总转化率，对照组为 <code>(1,600 + 100) / 10,000 = 17.0%</code>，实验组因低活占比从 20% 暴涨到 60%，总转化率反而跌成了 <code>(1,760 + 720) / 20,000 = 12.4%</code>（<strong>−4.6 pp</strong>）。若按对照组的 80% / 20% 构成重新加权，结果升至 <code>0.8 × 22% + 0.2 × 6% = 18.8%</code>（注意这仅固定了层间权重，扩量后各层内部的人群结构仍可能已有变化）；再按每组 50,000 位分流用户统计，人均转化次数也从 <code>1,700 / 50,000 = 0.0340</code> 涨到了 <code>2,480 / 50,000 = 0.0496</code>（若统计转化用户率，则需按用户去重）。</p>
           </article>
 
           <article class="card">
             <h3>模式 4 · 超时降级与错剔分母的 ITT 陷阱</h3>
-            <p>对照组 <code>100,000</code> 请求整体 CTR 为 <code>10.20%</code>（70% 快路径 <code>12.0%</code> + 30% 慢路径 <code>6.0%</code>）。实验组快路径 CTR 为 12.60%，另有 <code>30%</code> 慢路径请求撞上 40 ms 超时熔断，回退到无个性化热门兜底列表（CTR 仅 <code>2.00%</code>）。</p>
-            <p>保留<strong>原随机分组全分母 ITT（Intention-to-Treat，意向治疗口径）</strong>，实验组整体 CTR 为 <code>0.70×12.60% + 0.30×2.00% = 9.42%</code>（<strong>−0.78pp</strong>）。若有人图省事<strong>“剔除超时请求，只算成功的 70,000 条”</strong>，实验组表面 CTR 会变成 <code>12.60%</code>，比对照组高出 <strong>+2.40pp 虚假大涨</strong>——因为它悄悄踢掉了原本转化就低的慢路径样本！</p>
+            <p>对照组 <code>100,000</code> 次请求整体 CTR 为 <code>10.20%</code>（70% 快路径 <code>12.0%</code> + 30% 慢路径 <code>6.0%</code>）。实验组快路径 CTR 提升到 <code>12.60%</code>，但 <code>30%</code> 的慢路径请求撞上 40 ms 超时熔断，被迫回退到无个性化的默认热门列表（CTR 仅 <code>2.00%</code>）。</p>
+            <p>遵守<strong>全分母意向治疗原则（ITT，Intention-to-Treat）</strong>保留全部随机分流请求，实验组整体 CTR 为 <code>0.70 × 12.60% + 0.30 × 2.00% = 9.42%</code>（<strong>−0.78 pp</strong>）。若有人图省事<strong>“剔除超时请求，只统计成功的 70,000 条”</strong>，实验组表面 CTR 立刻变成 <code>12.60%</code>，相对对照组虚高出 <strong>+2.40 pp 虚假大涨</strong>——因为它悄悄踢掉了原本点击率就偏低的慢路径样本。</p>
           </article>
         </div>
 
@@ -264,7 +264,7 @@
                 <td>1,600 / <strong>20.0%</strong></td>
                 <td>8,000（40%）</td>
                 <td>1,760 / <strong>22.0%</strong></td>
-                <td><strong>+2.0pp 上升</strong></td>
+                <td><strong>+2.0 pp 上升</strong></td>
               </tr>
               <tr>
                 <td>低活跃用户</td>
@@ -272,7 +272,7 @@
                 <td>100 / <strong>5.0%</strong></td>
                 <td>12,000（60%）</td>
                 <td>720 / <strong>6.0%</strong></td>
-                <td><strong>+1.0pp 上升</strong></td>
+                <td><strong>+1.0 pp 上升</strong></td>
               </tr>
               <tr>
                 <td><strong>单次触达加权合计</strong></td>
@@ -280,39 +280,39 @@
                 <td>1,700 / <strong>17.0%</strong></td>
                 <td>20,000（100%）</td>
                 <td>2,480 / <strong>12.4%</strong></td>
-                <td><strong>−4.6pp 反跌（构成偏移）</strong></td>
+                <td><strong>−4.6 pp 反跌（构成偏移）</strong></td>
               </tr>
               <tr>
-                <td><strong>同构成重放（80%/20%）</strong></td>
+                <td><strong>同构成重放（80% / 20%）</strong></td>
                 <td>10,000</td>
                 <td>1,700 / 17.0%</td>
                 <td>10,000（8,000 + 2,000）</td>
                 <td>1,880 / <strong>18.8%</strong></td>
-                <td><strong>+1.8pp（按相同构成计算的差）</strong></td>
+                <td><strong>+1.8 pp（按相同构成计算的差）</strong></td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <div class="formula">
-          模式 4 每组十万请求。对照有 10,200 次点击，实验有 9,420 次。剔除超时后得到的 12.60% 比实验全量高 3.18 个百分点。<br>
-          假设快慢占比及快路径表现固定，慢请求及时展示新列表时点击率为 6.60%。那么无超时估计为 70% × 12.60% + 30% × 6.60% = 10.80%。<br>
-          观测差 −0.78pp = 假设无超时的差 +0.60pp 加上降级影响 30% × (2.00% − 6.60%) = −1.38pp。
-          <small>同请求重放能重算列表和排序。慢请求当时看到的是兜底列表，新列表会带来多少点击仍未知。修复后需重新随机分组验证。</small>
+          模式 4 每组 100,000 次请求：对照组共 10,200 次点击（10.20%），实验组共 9,420 次点击（9.42%）；剔除超时得到的 12.60% 比全分母实验结果虚高 3.18 个百分点。<br>
+          若假设快慢请求比例与快路径表现不变，且慢请求未超时时点击率可达 6.60%，则无超时估计为：70% × 12.60% + 30% × 6.60% = 10.80%（+0.60 pp）。<br>
+          观测差 −0.78 pp = 假设无超时净提升 (+0.60 pp) + 超时降级损耗 30% × (2.00% − 6.60%) (−1.38 pp)。
+          <small>离线同请求重放只能重新计算候选排序；由于慢请求当时看到的是默认热门列表，展示新列表后的真实点击率仍属未知，因此修复超时后必须重新做随机对照实验验收。</small>
         </div>
       </section>
 
       <section class="article-section" id="detective-lab">
         <h2>04 · 交互实验台：线上事故侦探台（4 起完整案件）</h2>
-        <p>下面内置了四起脱敏合成的线上实验事故（与第 03 节的四个模式精确一一对应）。推荐按真实侦探节奏来玩：① 先看红灯症状卡并选出你的<strong>首要怀疑方向</strong>；② 依次点击四个调查工具按钮解锁监控数据表与动态诊断图；③ 锁定真因后，点击<strong>单变量修复重放</strong>或拖动故障强度滑块，比较公式设定的结果。也可以直接点<strong>▶ 自动播放演示</strong>观看完整的五步排障 SOP。</p>
+        <p>下面内置了四起与第 03 节一一对应的合成事故案例。建议按标准排障流程（SOP，Standard Operating Procedure）亲手排查：① 先看红灯症状卡并选出你的<strong>首要怀疑方向</strong>；② 依次点击四个调查工具按钮解锁监控表与诊断图；③ 锁定真因后，点击<strong>单变量修复重放</strong>或拖动故障强度滑块，观察指标如何随故障幅度演变；也可以直接点击播放按钮观看完整的五步排查流程。</p>
 
         <div class="lab" id="oedDetectiveLab">
           <div class="lab-head">
             <div>
-              <h3>线上实验事故侦探台（4 起合成事故 · 全本地精确复算）</h3>
-              <p>先看红灯症状猜假设 → 选调查工具逐层核验 → 揭示根因 → 单变量修复重放验证</p>
+              <h3>线上实验事故侦探台（4 起合成事故 · 本地精确计算）</h3>
+              <p>先看红灯症状猜假设 → 选调查工具逐层核验 → 锁定根因 → 单变量修复重放验证</p>
             </div>
-            <span class="badge">确定性教学模拟 · 零随机噪声</span>
+            <span class="badge">固定教学模拟 · 无随机噪声</span>
           </div>
 
           <div class="oed-case-tabs" id="oedCaseTabs" role="group" aria-label="选择实验事故案件"></div>
@@ -333,7 +333,7 @@
 
           <div class="oed-investigate-bar">
             <label for="oedHypothesis">
-              <span>Step 1 · 你的首要怀疑方向（先猜再查）</span>
+              <span>第 1 步 · 你的首要怀疑方向（先猜再查）</span>
               <select id="oedHypothesis">
                 <option value="">尚未选择（先直觉猜一个）</option>
                 <option value="srm">① 分流与 SRM 样本比例失衡</option>
@@ -343,7 +343,7 @@
               </select>
             </label>
             <div>
-              <p class="small muted" style="margin:0 0 6px">Step 2 · 点选排障调查工具，逐层解锁证据：</p>
+              <p class="small muted" style="margin:0 0 6px">第 2 步 · 点选排障调查工具，逐层解锁证据：</p>
               <div class="oed-tool-grid" id="oedToolButtons" role="group" aria-label="四层排障调查工具"></div>
             </div>
           </div>
@@ -356,7 +356,7 @@
 
           <div class="oed-fix-panel">
             <div id="oedSlowPanel" hidden>
-              <p>原记录中 70% 为快请求，点击率 12.60%。其余 30% 全部超时，兜底点击率 2.00%。下方模拟优先让慢请求超时，超过 30% 时快请求也会超时。</p>
+              <p>原记录中 70% 为快请求（点击率 12.60%），其余 30% 为慢请求且全部超时回退（回退点击率 2.00%）。下方模拟优先让慢请求超时，只有超时比例超过 30% 时快请求才会受影响。</p>
               <label for="oedSlowCtr">假设慢请求成功展示新列表时的点击率 <output id="oedSlowVal" for="oedSlowCtr"></output></label>
               <input id="oedSlowCtr" type="range" min="0" max="12" step="0.1" value="6.6" style="width:100%">
               <div class="toolbar"><button class="btn" id="oedTie" type="button">试试与对照打平</button>
@@ -402,7 +402,7 @@
         <h2>05 · 练习 · 6 道手算与排障检验题</h2>
         <p>所有题目均不依赖记忆背诵，请结合上文公式与侦探台亲自验算；数值题允许小数四舍五入容差。</p>
 
-        <form class="quiz numeric-exercise" id="oed-q1" data-answer="12.4" data-tolerance="0.05" data-explanation="总转化数 = 8,000×22% + 12,000×6% = 1,760 + 720 = 2,480；总触达数 = 20,000；加权总转化率 = 2,480 / 20,000 = 12.4%，低于对照组的 17.0%，呈现典型辛普森悖论。">
+        <form class="quiz numeric-exercise" id="oed-q1" data-answer="12.4" data-tolerance="0.05" data-explanation="总转化数 = 8,000 × 22% + 12,000 × 6% = 1,760 + 720 = 2,480；总触达数 = 20,000；加权总转化率 = 2,480 / 20,000 = 12.4%，低于对照组的 17.0%，呈现典型辛普森悖论。">
           <h3>1 · 辛普森悖论精确总转化率手算</h3>
           <label for="oed-a1">某触达实验组中，高活跃用户 8,000 次触达转化率 22.0%（对照组 20.0%），低活跃用户 12,000 次触达转化率 6.0%（对照组 5.0%）。请问实验组的加权总转化率是多少 %？（填百分数数值，保留一位小数，如 12.4）</label>
           <input id="oed-a1" type="text" inputmode="decimal" placeholder="例如 12.4">
@@ -411,13 +411,13 @@
           <details><summary>提示 / 推导</summary><p>分子 = 8,000 × 0.22 + 12,000 × 0.06 = 1,760 + 720 = 2,480；分母 = 8,000 + 12,000 = 20,000；2,480 / 20,000 = 0.124 = 12.4%。</p></details>
         </form>
 
-        <form class="quiz numeric-exercise" id="oed-q2" data-answer="3.18" data-tolerance="0.02" data-explanation="全分母 ITT 实验组 CTR = 0.70×12.60% + 0.30×2.00% = 9.42%，相对对照组 10.20% 的真实差值为 −0.78pp；错剔超时请求的表面收益为 +2.40pp，相对真实 ITT 高估了 2.40 − (−0.78) = 3.18 个百分点。">
+        <form class="quiz numeric-exercise" id="oed-q2" data-answer="3.18" data-tolerance="0.02" data-explanation="全分母 ITT 实验组 CTR = 0.70 × 12.60% + 0.30 × 2.00% = 9.42%，相对对照组 10.20% 的真实差值为 −0.78 pp；错剔超时请求的表面收益为 +2.40 pp，相对真实 ITT 高估了 2.40 − (−0.78) = 3.18 个百分点。">
           <h3>2 · ITT 全分母 vs 错剔超时请求的虚假收益差</h3>
-          <label for="oed-a2">对照组整体 CTR 为 10.20%。实验组 70% 的请求成功由新模型服务（CTR = 12.60%），其余 30% 因超时降级（CTR = 2.00%）。若有人错误剔除超时请求，算出表面收益 +2.40pp；请问这个虚假收益比保留全分母（ITT）算出的真实收益高估了多少个百分点（pp）？（保留两位小数）</label>
+          <label for="oed-a2">对照组整体 CTR 为 10.20%。实验组 70% 的请求成功由新模型服务（CTR = 12.60%），其余 30% 因超时降级（CTR = 2.00%）。若有人错误剔除超时请求，算出表面收益 +2.40 pp；请问这个虚假收益比保留全分母（ITT）算出的真实收益高估了多少个百分点（pp）？（保留两位小数）</label>
           <input id="oed-a2" type="text" inputmode="decimal" placeholder="例如 3.18">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 推导</summary><p>① 真实 ITT CTR = 0.70 × 12.60% + 0.30 × 2.00% = 8.82% + 0.60% = 9.42%；② 真实 ITT 差值 = 9.42% − 10.20% = −0.78pp；③ 高估幅度 = 2.40 − (−0.78) = 3.18pp（也等于 12.60% − 9.42%）。</p></details>
+          <details><summary>提示 / 推导</summary><p>① 真实 ITT CTR = 0.70 × 12.60% + 0.30 × 2.00% = 8.82% + 0.60% = 9.42%；② 真实 ITT 差值 = 9.42% − 10.20% = −0.78 pp；③ 高估幅度 = 2.40 − (−0.78) = 3.18 pp（也等于 12.60% − 9.42%）。</p></details>
         </form>
 
         <form class="quiz numeric-exercise" id="oed-q3" data-answer="2.0" data-tolerance="0.05" data-explanation="1,000 次真实点击丢失 60% 后只剩 400 条正例进入训练流，观测正例率 = 400 / 20,000 = 2.0%，其余 600 条点击被错标成负例拉偏模型校准。">
@@ -429,18 +429,18 @@
           <details><summary>提示 / 推导</summary><p>入库正例 = 1,000 × (1 − 0.60) = 400；观测正例率 = 400 / 20,000 = 0.02 = 2.0%。</p></details>
         </form>
 
-        <form class="quiz numeric-exercise" id="oed-q4" data-answer="14.4" data-tolerance="0.05" data-explanation="每组期望 E = 50,000，偏差均为 600；χ² = 600²/50,000 + 600²/50,000 = 7.2 + 7.2 = 14.4（对应卡方近似 p ≈ 1.48×10⁻⁴ &lt; 0.001，触发 SRM 红灯拦截）。">
+        <form class="quiz numeric-exercise" id="oed-q4" data-answer="14.4" data-tolerance="0.05" data-explanation="每组期望 E = 50,000，偏差均为 600；χ² = 600² / 50,000 + 600² / 50,000 = 7.2 + 7.2 = 14.4（对应卡方近似 p ≈ 1.48 × 10⁻⁴ &lt; 0.001，触发 SRM 红灯拦截）。">
           <h3>4 · SRM 分流卡方统计量手算</h3>
           <label for="oed-a4">一次 50% / 50% 对半分流实验共回收 100,000 名用户（每组期望 50,000 人），实测对照组 50,600 人、实验组 49,400 人。请计算两桶 SRM 卡方统计量 χ²（保留一位小数）。</label>
           <input id="oed-a4" type="text" inputmode="decimal" placeholder="例如 14.4">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 推导</summary><p>χ² = (50,600 − 50,000)² / 50,000 + (49,400 − 50,000)² / 50,000 = 360,000/50,000 + 360,000/50,000 = 7.2 + 7.2 = 14.4。</p></details>
+          <details><summary>提示 / 推导</summary><p>χ² = (50,600 − 50,000)² / 50,000 + (49,400 − 50,000)² / 50,000 = 360,000 / 50,000 + 360,000 / 50,000 = 7.2 + 7.2 = 14.4。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="oed-q5" data-answer="b" data-explanation="离线误用曝光之后才更新的终态特征会导致未来信息泄漏，离线 AUC 虚高而线上真实特征缺失/滞后导致掉分；必须严格对齐曝光时刻 t₀ 实时特征快照后重训。">
-          <h3>5 · 排障识别：离线大涨 +1.80pp、线上反跌的特征穿越</h3>
-          <p>新排序模型新增“物品当日总点击数”特征后，离线 AUC 暴涨 +1.80pp，但上线真实 CTR 下跌 −0.36pp；检查发现该特征在离线训练表里的均值是线上实时快照的 3 倍多（PSI = 0.38）。最合理的定位与修法是？</p>
+        <form class="quiz choice-exercise" id="oed-q5" data-answer="b" data-explanation="离线误用曝光之后才更新的终态特征会导致未来信息泄漏，离线 AUC 虚高而线上真实特征滞后导致掉分；必须严格按曝光时刻 t₀ 实时特征快照重训。">
+          <h3>5 · 排障识别：离线大涨 +1.80 pp、线上反跌的特征穿越</h3>
+          <p>新排序模型新增“物品当日总点击数”特征后，离线 AUC 暴涨 +1.80 pp，但上线真实 CTR 下跌 −0.36 pp；检查发现该特征在离线训练表里的均值是线上实时快照的 3 倍多（PSI = 0.38）。最合理的定位与修法是？</p>
           <label><input type="radio" name="oed-a5" value="a">把线上学习率调大 3 倍，让线上模型强行追上离线 AUC。</label>
           <label><input type="radio" name="oed-a5" value="b">离线样本拼接误读了曝光之后的当日终态值（未来特征穿越）；改为严格落盘曝光时刻 t₀ 实时特征快照后重新训练验证。</label>
           <label><input type="radio" name="oed-a5" value="c">只要线下高线上低就说明所有统计特征都没用，应直接删除全部非 ID 特征。</label>
@@ -451,10 +451,10 @@
 
         <form class="quiz choice-exercise" id="oed-q6" data-answer="c" data-explanation="全量请求 CTR 差为 −0.78 个百分点。假定慢请求成功时 CTR 为 6.60%，估算降级损失为 1.38 个百分点。修复后重新随机实验验证净收益。">
           <h3>6 · 排障与归因：如何正确拆分模型收益与超时降级损耗？</h3>
-          <p>本例按请求随机分流，样本比例检验通过，但总 CTR 下跌 −0.78pp，排查发现实验组 30% 请求因延迟超时回退到了热门列表。下一步最科学的归因与决策流程是？</p>
+          <p>本例按请求随机分流，样本比例检验通过，但总 CTR 下跌 −0.78 pp，排查发现实验组 30% 请求因延迟超时回退到了热门列表。下一步最科学的归因与决策流程是？</p>
           <label><input type="radio" name="oed-a6" value="a">在报表里过滤掉超时的 30% 请求，直接拿剩下 70% 成功请求和对照组全量比，看到正收益就全量发布。</label>
           <label><input type="radio" name="oed-a6" value="b">只要总盘下跌就说明新模型结构完全无效，立刻废弃模型不做进一步拆解。</label>
-          <label><input type="radio" name="oed-a6" value="c">保留全量请求的 −0.78pp。用同请求重放检查排序，对未曝光列表的点击率做假设，修复超时后重跑随机实验。</label>
+          <label><input type="radio" name="oed-a6" value="c">保留全量请求的 −0.78 pp。用同请求重放检查排序，对未曝光列表的点击率做假设，修复超时后重跑随机实验。</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 c。慢请求成功时若有 6.60% 的点击率，降级损失估计为 1.38 个百分点。若只有 4.60%，无超时的整体点击率就与对照打平。</p></details>
@@ -462,22 +462,23 @@
       </section>
 
       <section class="article-section" id="sources">
-        <h2>06 · 权威来源与边界声明</h2>
-        <aside class="note"><strong>证据分层与方法边界声明：</strong>本章严格区分三类内容——① <strong>经典文献与统计原则</strong>（在线对照实验的 SRM 与 ITT 原则、训练—推理一致性规范、延迟反馈建模与辛普森悖论）；② <strong>本页原创合成事故与离线复算</strong>（第 03–05 节的 4 起通用内容/商品推荐与消息触达案件均为本地确定性公式生成，用于直观暴露排障机制，不代表任何真实公司或线上业务数据）；③ <strong>真实生产环境排障</strong>（实际线上系统还常叠加多实验交互、长尾设备兼容性、跨端去重与业务季节波动，单变量修复后必须通过新的独立在线 A/B 实验实测验收）。</aside>
+        <h2>06 · 参考来源与延伸阅读</h2>
+        <aside class="note"><strong>延伸说明：</strong>本章的 4 起合成事故均由本地固定公式构造，用于手算核对排障逻辑；在真实线上生产环境中，实验故障还可能叠加多实验交互、端侧版本差异与季节波动，完成单变量修复后仍需开启新的独立 A/B 实验完成最终验收。</aside>
         <ol class="source-list">
-          <li><strong>Kohavi, Tang &amp; Xu（Cambridge University Press, 2020）</strong>：<em>Trustworthy Online Controlled Experiments: A Practical Guide to A/B Testing</em> — <a href="https://experimentguide.com/" target="_blank" rel="noopener">experimentguide.com</a>（在线实验可信度体系、Twyman 定律、SRM 诊断、辛普森悖论与全分母 ITT 口径权威教材）。</li>
+          <li><strong>Kohavi, Tang &amp; Xu（Cambridge University Press, 2020）</strong>：<em>Trustworthy Online Controlled Experiments: A Practical Guide to A/B Testing</em> — <a href="https://experimentguide.com/" target="_blank" rel="noopener">experimentguide.com</a>（在线实验可信度体系、Twyman 定律、SRM 诊断、辛普森悖论与全分母 ITT 原则的经典教材）。</li>
           <li><strong>Martin Zinkevich（Google）</strong>：<em>Rules of Machine Learning: Best Practices for ML Engineering</em> — <a href="https://developers.google.com/machine-learning/guides/rules-of-ml" target="_blank" rel="noopener">Google Developers 官方指南</a>（经典 Rules #29–#37：用线上推理时实时落盘的特征快照消除训练—推理偏差与特征穿越）。</li>
           <li><strong>Olivier Chapelle（KDD 2014）</strong>：<em>Modeling Delayed Feedback in Display Advertising</em> — <a href="https://dl.acm.org/doi/10.1145/2623330.2623634" target="_blank" rel="noopener">ACM Digital Library (KDD 2014)</a>（在线广告与推荐流式训练中延迟转化反馈与假负例偏差的奠基论文）。</li>
           <li><strong>Fabijan et al.（KDD 2019）</strong>：<em>Diagnosing Sample Ratio Mismatch in Online Controlled Experiments: A Taxonomy and Rules of Thumb for Practitioners</em>（系统归纳引发 SRM 的分流、日志、过滤与超时链路根因）。</li>
         </ol>
+        <p class="note"><strong>下一章衔接：</strong>排清线上实验链路故障后，如果回到离线论文和公开榜单，你还会遇到一个同样隐蔽的问题——模型与分数纹丝未动，为什么只换了评测采样方式或分母，榜首就会易主？下一章 <a href="recommendation-benchmark.html">C.16 推荐基准评测</a> 将用可穷举的书店排序算例，带你彻底看透榜单规则如何改写结论。</p>
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
-      <footer>学习实验室 · C.15 · 在线流式训练与线上实验故障侦探 · 离线可复算教学模拟</footer>
+      <footer>学习实验室 · C.15 · 在线流式训练与线上实验故障侦探</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
-  <script src="assets/lesson.js?v=79bae6222f65"></script>
-  <script src="assets/online-experiment-diagnostics.js?v=f166cd791b96"></script>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/online-experiment-diagnostics.js?v=cff4ec20f75f"></script>
 </body>
 </html>

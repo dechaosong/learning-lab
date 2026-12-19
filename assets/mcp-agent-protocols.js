@@ -1,5 +1,5 @@
 (function(){'use strict';const C=window.ProtocolLessonCore,by=id=>document.getElementById(id);let mcp,a2a;
-function renderMcp(){by('protocolStatus').textContent=`${mcp.status} · 服务阶段 ${mcp.serverPhase} · 工具执行 ${mcp.calls} · ${mcp.reason||'尚未结束'}`;by('protocolWire').textContent=mcp.messages.map(x=>x.direction+' '+JSON.stringify(x.message)).join('\n')||'等待第一条消息；网页中模拟stdio消息，不会启动本地进程。';
+function renderMcp(){by('protocolStatus').textContent=`${mcp.status} · 服务阶段 ${mcp.serverPhase} · 工具执行 ${mcp.calls} · ${mcp.reason||'尚未结束'}`;by('protocolWire').textContent=mcp.messages.map(x=>x.direction+' '+JSON.stringify(x.message)).join('\n')||'等待第一条消息（网页端在内存中模拟 stdio 往返）。';
  const {reply,matched,error,data}=mcp.evidence();
  by('protocolReply').textContent=reply?JSON.stringify(reply,null,2):'尚无调用响应';
  by('protocolError').textContent=error||'无';
@@ -11,6 +11,6 @@ by('protocolCase').addEventListener('change',resetMcp);by('protocolStep').addEve
 function renderA2a(){
  by('childPhase').textContent='子任务 · '+(a2a.child?.status.state||'尚未创建');
  by('parentPhase').textContent='父任务 · '+a2a.parent.status.state;
- by('a2aStatus').textContent=`${a2a.status} · ${a2a.reason||'尚未结束'}`;by('a2aState').textContent=JSON.stringify({parent:a2a.parent,child:a2a.child},null,2);by('a2aEvents').textContent=a2a.events.map(x=>`${x.seq} ${x.kind} ${JSON.stringify(x.data)}`).join('\n')||'任务尚未交接；本例只演示内存状态，不发送A2A网络消息。';by('a2aStep').disabled=a2a.status!=='pending';by('a2aRun').disabled=a2a.status!=='pending';}
+ by('a2aStatus').textContent=`${a2a.status} · ${a2a.reason||'尚未结束'}`;by('a2aState').textContent=JSON.stringify({parent:a2a.parent,child:a2a.child},null,2);by('a2aEvents').textContent=a2a.events.map(x=>`${x.seq} ${x.kind} ${JSON.stringify(x.data)}`).join('\n')||'任务尚未交接（网页端模拟 A2A 状态流转）。';by('a2aStep').disabled=a2a.status!=='pending';by('a2aRun').disabled=a2a.status!=='pending';}
 function resetA2a(){a2a=new C.Handoff(by('a2aCase').value);renderA2a();}
 by('a2aCase').addEventListener('change',resetA2a);by('a2aStep').addEventListener('click',()=>{a2a.step();renderA2a();});by('a2aRun').addEventListener('click',()=>{a2a.run();renderA2a();});by('a2aReset').addEventListener('click',()=>{by('a2aCase').value='normal';resetA2a();});resetMcp();resetA2a();})();

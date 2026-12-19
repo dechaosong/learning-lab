@@ -1,44 +1,231 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>B.09 Embedding 与表示学习 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/embeddings-representation.css?v=9ea2cf90d92d"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="B.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B.09 Embedding 与表示学习 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/embeddings-representation.css?v=9ea2cf90d92d">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.09">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
 <div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习与表示</a><span>B.09 · Embedding 与表示学习</span></div>
-<header class="lesson-hero"><p class="eyebrow">B.09 · 相近，是谁定义的？</p><h1>给每个名字一行数，<br>再让目标改写它。</h1><p class="lede">“山路徒步”和“雨天装备”主题接近，却未必总被同一群人使用；咖啡、星空与摄影也可能出现在同一种活动里。Embedding把离散对象放进可计算的向量空间，但“靠近”来自数据、目标与相似度的共同选择。本章亲手移动这些点，再用正负例真正更新它们，追踪邻居为什么改变。</p><ul class="objectives"><li>从离散ID查到Embedding行，区分索引、参数与编码器。</li><li>手算点积、余弦与距离，识别尺度、零向量和坐标不唯一的限制。</li><li>从二选一对比损失推导三个向量的梯度，核对全批归约与同步更新。</li><li>分开语义、行为和固定留出，解释训练目标下降能支持多大结论。</li></ul><div class="lesson-meta"><span>建议65–85分钟</span><span>8×2可训练查表 · 全批SGD</span><span>embedding-pairs-v1 · 原创公开合成数据</span></div><p id="mf-prerequisites">先修：<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="softmax-classification.html">A.05 多分类、Softmax 与交叉熵</a>、<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>。</p><p>点积与余弦可回补<a href="vectors-geometry.html">M.02</a>，偏导可回补<a href="derivatives-gradients.html">M.04</a>。所有参数和标签都在本页公开，本地独立运行，不读取前章状态，无在线模型或真实用户日志。</p></header>
 
-<section class="article-section" id="lookup"><h2>01 · ID只是地址，Embedding行才是参数</h2><p>先看一个最小问题：模型接到物品名，如何开始计算？字符串“山路徒步”不能直接做点积。我们先给每个已知物品一个唯一<strong>ID</strong>，再把ID映射成整数索引。索引0、1、2只是表中的行号；索引2不表示比索引1“大一倍”，两个行号相差1也不表示物品相似。</p><p><strong>Embedding（嵌入）</strong>是对象对应的向量表示。本章用最直接的<strong>查表</strong>：建立8行2列的矩阵E，每行存一个物品的两个可训练数字。输入整数索引i，输出第i行eᵢ=E[i]。这里的<strong>表示学习</strong>，就是通过训练损失改变这些行，让向量关系更适合声明的任务。查表动作本身只是读取；参数更新才发生学习。</p><div class="formula">E ∈ ℝ⁸ˣ²；ID E → 索引4 → E[4]=[−1, −0.1]。<br>若输入索引[0,4,0]，输出shape为3×2，同一个ID的两次读取共享同一行参数。<small>8是词表/对象表大小，2是表示维度，共16个可训练标量。坐标与分数均为无量纲教学量；索引从0开始。</small></div><p>也可以先把索引4写成长度8的<strong>one-hot</strong>行向量[0,0,0,0,1,0,0,0]，再计算one-hot × E，得到相同的第4行。实际查表省去了显式构造这一长串零，并不使行号获得了数值大小语义。同一行在多个样本中被读取时，梯度要累加；独立初始化两个“E的副本”会变成另一个模型。</p><p>本章初始坐标是<strong>人工摆放的起点</strong>，让同主题物品接近，方便观察训练前后。它们不是文本编码器的输出，也不是已经学到的语义Embedding。训练之后可称为“在本页行为目标上学到的表示”。更复杂的模型可以用图像、文本或用户特征经<strong>编码器</strong>计算向量；查表和编码器都能输出Embedding，但新ID能否处理、梯度会流向哪里，取决于模型结构。本页没有未知ID的可训练行，也没有用零向量伪造新物品表示。</p><aside class="note">维度d通常远小于对象数量V，所以E是V×d的稠密参数表；“稠密”描述大部分坐标有值，不表示每个坐标都能直接读成一个人类概念。维度2只是为了能在纸上和屏幕上看见它。</aside></section>
+<header class="lesson-hero">
+<p class="eyebrow">B.09 · 谁定义了两个对象“相近”？</p>
+<h1>给每个名字一行数，<br>再让目标改写它。</h1>
+<p class="lede">“山路徒步”和“雨天装备”在主题上很接近，却未必总被同一批人一起使用；咖啡、星空与摄影反而可能频繁出现在同一场活动里。Embedding（嵌入表示）把离散对象映射进连续向量空间，但“谁离谁近”取决于数据、训练目标与相似度度量的共同选择。本章让你亲手拖动这些点，再用正负例真实更新整张表，看清邻居为什么会重新排座次。</p>
+<ul class="objectives">
+<li>从离散 ID（唯一标识符）查表取出 Embedding 行向量，分清索引、可训练参数与特征编码器。</li>
+<li>手算点积、余弦相似度与欧氏（L2）距离，理解向量长度、零向量与坐标不唯一带来的限制。</li>
+<li>从二选一对比损失推导三个相关向量的梯度，核对全批平均与同步更新。</li>
+<li>区分语义接近、行为接近与固定留出评估，说清训练损失下降能支撑多大的结论。</li>
+</ul>
+<div class="lesson-meta"><span>建议 65–85 分钟</span><span>8 × 2 可训练查表 · 全批 SGD</span><span>8 个物品二维演示数据</span></div>
+<p id="mf-prerequisites">先修：<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="softmax-classification.html">A.05 多分类、Softmax 与交叉熵</a>、<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>；如需复习偏导数可回看 <a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>。</p>
+</header>
 
-<figure class="course-figure" id="cf-b09-shared-row"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="相同 ID 的多次出现，共用一行参数，可横向滚动"><img src="assets/course-figures/cf-b09-shared-row.svg" alt="读取次数可以增加，参数行数不会因此增加。绿色实线从同一参数行读出两个位置的向量；棕色虚线把两份输出梯度加回 E[1]。输出位置增多不等于参数行增多，也不把人造坐标标成语义能力。" loading="lazy"></div><figcaption><strong>图：相同 ID 的多次出现，共用一行参数。</strong>绿色实线从同一参数行读出两个位置的向量；棕色虚线把两份输出梯度加回 E[1]。输出位置增多不等于参数行增多，也不把人造坐标标成语义能力。 <a class="course-figure-open" href="assets/course-figures/cf-b09-shared-row.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="similarity"><h2>02 · 相似度是一条选择，坐标不是物品的本质</h2>
-<details><summary>试一试 · A=(1,1)、C=(1,−1) 的夹角是多少？把所有行同时逆时针旋转 90°，邻居会变吗？</summary><p>在工作台用 A 作锚点，选 C 对照。点积 1−1=0，两个长度都是 √2，余弦为 0，夹角为 90°。把每行 (x,y) 改成 (−y,x)，任意两行的点积与长度都保持，点积和余弦的排序也保持。仅旋转两行可能改变它们与其他行的排序。试把 C 改成 (0,0)，点积仍为 0，余弦分母为 0，夹角未定义。</p></details>
-<p>给定两行a=[a₁,a₂]、b=[b₁,b₂]，<strong>点积</strong>把对应分量相乘再相加；<strong>L2范数</strong>是从原点到端点的长度；<strong>余弦相似度</strong>把点积除以两个长度，只比较方向；<strong>L2距离</strong>比较两个端点的间隔。点积和余弦越大通常排得越前，距离越小通常排得越前；它们不是可以随意互换的分数。</p><div class="formula">a·b=a₁b₁+a₂b₂；‖a‖₂=√(a₁²+a₂²)。<br>cos(a,b)=(a·b)/(‖a‖₂‖b‖₂)；d(a,b)=√((a₁−b₁)²+(a₂−b₂)²)。<br>a·b=‖a‖₂‖b‖₂cos(a,b)。</div><details open><summary>逐步手算：同方向能有不同点积</summary><ol class="step-list"><li>取a=[1,2]、b=[2,4]：a·b=1×2+2×4=10。</li><li>‖a‖=√5，‖b‖=√20=2√5，所以cos=10/(√5×2√5)=1。</li><li>距离d=√((1−2)²+(2−4)²)=√5，说明方向相同不等于端点相同。</li><li>把b变成[20,40]，点积变成100，余弦仍为1。若把长向量的大点积直接解释成“更懂含义”，就把尺度当成了新增证据。</li></ol></details><p>当两行都被归一化成单位长度时，点积等于余弦，且d²=2−2cos，三者在同一候选池里的排序相容。这依赖“非零并已归一化”的条件。本页训练采用未归一化的点积；在邻居面板切换余弦，只改变观察规则，不会悄悄改训练损失。若某行全为0，它与任何行的点积都为0，但余弦的分母为0，因此保留<strong>未定义</strong>，不能补成“恰好不相似”。</p><p><strong>坐标不唯一</strong>是理解表示的另一道门槛。把所有点一起旋转90°，[x,y]变成[−y,x]，两两点积、余弦、距离和本页L2正则都不变；同一个目标可以有不同坐标解。所以“第一维一定是户外程度”没有依据。更一般地，统一正交变换保持这些几何量；统一平移只保证距离不变，点积与余弦通常会改变。不同模型或不同训练轮次的坐标，也不能在没有对齐时直接逐维比较。</p><aside class="warning">相似度需要带着任务读。训练时把哪些对象定义为正例，用什么分数，怎样采负例，会一起决定几何结构。向量“很近”只能描述这套表示和规则下的关系；它不是天然的真理，也不自动等于用户会满意。</aside></section>
-
-<section class="article-section" id="objective"><h2>03 · 正负例定义任务，梯度让向量真的移动</h2><p>现在给向量一个可训练的目标。每条样本是三元组(a,p,n)：a是<strong>锚点</strong>，p是按当前规则指定的<strong>正例</strong>，n是指定的<strong>负例</strong>。希望a与p的点积分数s⁺高于a与n的分数s⁻。这里“负例”是本页合成规则明确给出的跨组对，不是把“没有点击过”的真实物品一概当作讨厌。真实行为日志还要处理曝光、时间与假负例，见<a href="recommendation-feedback.html">C.01反馈</a>和<a href="recommendation-objectives.html">C.06训练目标</a>。</p><p>对比学习（contrastive learning）的共同想法，是相对于其他候选识别匹配对象；它有许多不同目标。本页只在一个正例和一个负例之间做二选一Softmax，再对正例做交叉熵。<strong>温度τ&gt;0</strong>缩放两个分数；τ越小，相同分数差对应的概率越尖锐，也改变梯度大小。它不是“模型可靠程度”的测量值。</p><div class="formula">s⁺=a·p，s⁻=a·n，gap=s⁺−s⁻。<br>P⁺=exp(s⁺/τ)/(exp(s⁺/τ)+exp(s⁻/τ))=σ(gap/τ)。<br>ℓ=−log P⁺=log(1+exp((s⁻−s⁺)/τ))=softplus(z)，z=−gap/τ。<br>L=(1/N)Σₜℓₜ + λ/(2P) ΣᵢⱼEᵢⱼ²；N=8，P=16。<small>σ是sigmoid；本页对三元组取mean，正则按16个标量参数归一。数值计算用稳定softplus，不先让exp溢出，也不从已下溢的显示概率取log。</small></div><p>链式法则给出q=σ(z)/τ。先求单条样本的导数：∂ℓ/∂a=q(n−p)，∂ℓ/∂p=−qa，∂ℓ/∂n=qa。直观上，负梯度使锚点向正例方向移动、离开负例方向；但p、n也同时移动，每个ID还会参与别的三元组，最终方向必须把所有角色的贡献加起来。不能只改锚点，也不能在同一步中用“刚更新的a”去更新p。</p><div class="formula">gᵢⱼ=(1/8)Σₜ∂ℓₜ/∂Eᵢⱼ + λEᵢⱼ/16。<br>一次完整step：先在同一张旧表上算全部g，再同步 E′ᵢⱼ=Eᵢⱼ−ηgᵢⱼ。<small>η是学习率。若把mean改成sum，数据项梯度会乘8；本页不提供暗中变换归约的选项。正则控制范数倾向，不保证目标唯一或必然泛化。</small></div><details open><summary>一个能手算完的独立更新：N=1、τ=1、λ=0、η=0.1</summary><p>取三个不同ID的行a=[1,0]、p=[1,0]、n=[0,1]。虽然a与p坐标相同，它们是两个参数行。s⁺=1，s⁻=0，z=−1，P⁺≈0.731059，ℓ≈0.313262，q≈0.268941。单条梯度分别是a:[−q,q]，p:[−q,0]，n:[q,0]。同步更新得到：</p><div class="formula">a′≈[1.026894, −0.026894]；p′≈[1.026894, 0]；n′≈[−0.026894, 1]。</div><p>这里N=1、λ=0是专门的手算检查点；工作台默认N=8、τ=0.5、λ=0.02，会再做共享累加、mean与正则，不能把这三个单条梯度原样抄成默认全批梯度。工作台还用独立数值前向做中心差分：(L(E+h)−L(E−h))/(2h)，每次只动一个坐标，h=10⁻⁵；它只核对当前点附近的实现一致性。</p></details><h3 id="mf-b09-temperature">温度改变梯度，但不是所有样本都同向放大</h3><p>单条导数系数q=σ(−gap/τ)/τ。对已经分对且gap=1的样本，τ从.5降到.1时，q从约.2384降到.000454；更尖的概率使这条容易样本饱和。对gap=−1的错误样本，同样变化把q从约1.7616提高到9.9995。因而“温度越低，所有梯度都越大”是错误概括，需同时看margin和归约。</p><p>负例定义也改变目标。把一个真实同组对象误当负例，梯度仍会按公式把它推远；这是标签/采样契约问题，不是优化器知道它其实相关。多负例Softmax还会改变分母和各负例权重，不能把本页一个负例复制K次后称为同一实验。本页固定正负三元组不模拟曝光或假负例纠正。</p></section>
-
-<section class="article-section" id="protocol"><h2>04 · 行为接近与语义接近，需要两本不同的账</h2><p>我们用8个原创物品构造一个公开、故意简单的任务。按主题看，A/B是户外、C/D是咖啡、E/F是天文、G/H是摄影；这些主题只是人工语义标签。另设两个虚构活动清单：<span class="em-data-label">夜行组{A,C,E,G}</span>和<span class="em-data-label">居家组{B,D,F,H}</span>。名称只帮助记忆，组别由本页直接声明；没有声称从真实人的行为中发现它们。</p><p>本页把同组的某些对声明为正边、跨组的指定对声明为负边。训练正边是组内四点环；留出正边是未用于训练的组内对角线。下表列出全部固定三元组，没有抽样随机性。ID与物品名称、主题、坐标可在编辑表里对应；同组并不意味着所有物品内容相似，更不意味着每个用户都偏好它们。</p><div class="table-scroll" id="emProtocol" tabindex="0" aria-label="公开训练与留出三元组，小屏可横向滚动"></div><p><strong>固定留出</strong>只做前向，不参与梯度，也不自动选择最佳训练轮数。它与训练共享8个ID，所以只能检查已知物品之间的新正边，不能检验新ID泛化。正边按无向对核对后，训练与留出互不重合；两者仍共享人工组别规则和部分实体，既不是独立人群，也不是未见分布。全部标签已经公开，反复看表调参属于开发过程，不能宣称盲测。</p><p>留出指标包括8条的mean对比损失和<strong>严格胜出数</strong>：仅当s⁺&gt;s⁻记1次，并列另计、不记半分。分母始终为8，不因失败或并列变小；它是固定二选一任务成绩，不是全目录Recall、真实点击率或推荐收益。邻居列表排除锚点自身，点积或余弦降序，相同分数按ID排列；未定义余弦排在后面并保留标记，这个显示顺序不代表有了相似度。</p><p>训练可能把A的邻居从同主题B改为组内E、C、G。这支持“这组参数更适合公开行为目标”，并不说明语义表示更差。文本编码器可能学到主题、同义与上下文关系；行为模型可能学到互补、使用场景或曝光习惯。选择哪种表示，需要回到任务及相同条件下的评价，后续可看<a href="two-tower-retrieval.html">C.07双塔检索</a>与<a href="text-representations.html">D.04文本表示</a>。</p><h3 id="mf-b09-cold">已知ID的新边，与从未见过的ID是两项任务</h3><p>8行表只能读取索引0…7。实操中真实nn.Embedding读取新ID 8会越界；“训练时没见过这条配对”不等于“能表示训练时没有这行的物品”。增添随机行只是给了地址与参数，没给这行任何相关性证据。静态查表也不随上下文改变，同一ID在同一模型中总返回同一行；编码器fθ(特征)可以读取新对象特征，上下文编码器还依赖当前序列，但这些是不同输入/架构契约。</p><p>实操单独声明新物品I：主题户外、行为夜行组。用已知8行的主题one-hot拟合最小二乘线性编码器，再为I生成向量，作为“能计算新对象表示”的机械基线。A、B主题相同但行为组不同，所以主题编码器必给二者同一向量，不能同时恢复两套行为区别。此处主题是公开人工标签，不是文本语义模型；一个新ID的结果不是冷启动基准。</p><figure style="overflow-x:auto"><svg role="img" aria-label="表示来源与可以评估的泛化对象" viewBox="0 0 720 175" style="width:100%;min-width:640px;height:auto"><text x="15" y="35" fill="#244264" font-size="17">静态查表 E[id]：需要已有行；留出新边仍可使用旧ID</text><text x="15" y="75" fill="#244264" font-size="17">特征编码器 fθ(features)：新ID也可计算，但信息由特征限制</text><text x="15" y="115" fill="#244264" font-size="17">上下文表示 fθ(sequence, position)：还依赖当前上下文</text></svg><figcaption>表示来源与可以评估的泛化对象</figcaption></figure><h3 id="mf-b09-evaluation">固定评价协议，才能解释邻居为什么变化</h3><p>真实PyTorch按本页8个固定三元组、τ=.5、λ=.02且正则按16个标量归一、SGD η=.6训练100次；每次8条三元组、24次查表出现，重复ID贡献自动累加，不按出现频率再平均。报告初始与结束的8条已知ID留出边严格胜出数、排除自身的行为组Top1与主题Top1，以及点积/余弦两种邻居。并列按较小ID，不偷偷换候选池或删除失败项。</p><p>先训练后观察不等于盲测：这批公开标签用于课程解释，没有独立现实测试。共同正交旋转保持点积目标及L2正则，坐标不唯一；数学零向量余弦未定义，PyTorch cosine_similarity的eps下界是数值接口约定，不能反过来宣布数学分母不再为0。</p><h3 id="mf-B09-transfer">随用随查：代码复算与迁移验收</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code>，按<a href="labs/math_foundations/README.md">实操指南</a>检查report.json的B09字段。使用固定公开数值、CPU float64，无外部数据或模型请求。</p><p>复算one-hot@E与真实查表；对索引[2,2,5]和上游[[1,2],[3,4],[−1,.5]]核对共享行梯度。再运行固定三元组训练并保存行为/主题评价、新ID失败和编码器结果。</p><details><summary>独立答案与自检量规</summary><p>第2行梯度[4,6]、第5行[−1,.5]，其余行0。开启scale_grad_by_freq或padding_idx会改变这条契约，本实操明确关闭。训练可改善行为目标同时损害主题邻居；新边胜出不能当成新ID可用。报告应保留两套目标与失败结论。</p></details></section>
-
-<section class="article-section" id="experiment"><h2>实验 · 看见一行被读取，再看见整张表被更新</h2><p>先猜：默认A最接近谁？它与C同属夜行组，为什么初始点积反而为负？建议先揭示四步，再单步训练；最后恢复默认并更新50步，查看固定留出的8条具体分数。每次更新都真实重算16个参数，不播放预存“训练动画”。</p><div class="lab"><div class="lab-head"><h3>二维Embedding工作台</h3><p>初始坐标可编辑：每项−20至20，非零绝对值至少10⁻¹⁰⁰。η为0.001–2、τ为0.1–2、λ为0–1；每批真实全量8条。总预算1000步，无计时器。</p></div>
-<div class="table-scroll" id="emEditor" tabindex="0" aria-label="8行Embedding坐标编辑器，小屏可横向滚动"></div><div class="em-controls"><label for="emEta">学习率η<input id="emEta" value=".6" inputmode="decimal"></label><label for="emTau">温度τ<input id="emTau" value=".5" inputmode="decimal"></label><label for="emLambda">正则λ<input id="emLambda" value=".02" inputmode="decimal"></label><label for="emFault">训练标签<select id="emFault"><option value="none">正确公开正负例</option><option value="swapped">故障：交换正负例</option></select></label></div>
-<div class="toolbar"><button class="btn primary" type="button" id="emApply">应用坐标与配置为新起点</button><button class="btn" type="button" id="emRestore">撤销草稿，恢复有效模型</button><button class="btn" type="button" id="emReset">恢复默认起点</button></div><p class="small muted">手动编辑会立即隐藏旧结果并禁止训练；应用成功后步数归0。撤销草稿恢复最后有效模型及其步数。训练后编辑器同步显示当前表，邻居起点对照仍使用本次应用时的表。</p><p class="em-status" id="emStatus" aria-live="polite"></p><p class="em-error" id="emError" role="alert"></p>
-<div class="toolbar"><button class="btn" type="button" id="emNext">揭示下一步</button><button class="btn" type="button" id="emAll">揭示全部计算</button><button class="btn primary" type="button" id="emStep">训练1步</button><button class="btn" type="button" id="emMany">训练50步</button><button class="btn" type="button" id="emCheck">核对当前16项梯度</button></div>
-<div id="emResults"><p id="emMetrics" class="readout" aria-live="polite"></p><div class="em-controls"><label for="emAnchor">观察锚点<select id="emAnchor"></select></label><label for="emMetric">邻居观察分数<select id="emMetric"><option value="dot">点积（与训练相同）</option><option value="cosine">余弦（只改变观察）</option></select></label><label for="emPeer">对照向量<select id="emPeer"><option value="top">当前第一名</option></select></label></div><p id="emAngle" class="readout"></p><div class="em-grid"><div><div id="emMap" class="em-chart" tabindex="0" aria-label="Embedding图容器，小屏可横向滚动"></div><p class="small muted">蓝点为夜行组、棕点为居家组；原点出发的蓝、紫实线分别指向锚点和对照项。绿虚线连接正确正例，错标签时橙色虚线连接实际用于训练的正例。点选圆点或按回车可查看该行的全批梯度。两轴按同一比例自动缩放，比较移动量请看参数表。Tab到圆点，方向键移动0.1；Shift+方向键移动0.5。键盘移动会即时应用整张当前表为新起点，步数归0，重新计算邻居，不算梯度训练。重合点仍可逐个Tab访问。</p></div><div><h4>同一候选池，当前与起点邻居</h4><div class="table-scroll" id="emNeighbors" tabindex="0" aria-label="当前与起点邻居对照，小屏可横向滚动"></div><p class="small muted">两个列表使用同一锚点、同一度量、相同7个候选；不拿点积与余弦的绝对分数互相评优。</p></div></div>
-<div id="emStages" hidden><div class="em-stage" id="emS1"><h4>1 · 读取当前训练T1的三行</h4><p id="emLookup"></p></div><div class="em-stage" id="emS2" hidden><h4>2 · 实际点积与分数差</h4><p id="emScores"></p></div><div class="em-stage" id="emS3" hidden><h4>3 · 二选一概率、损失与单条q</h4><p id="emLoss"></p></div><div class="em-stage" id="emS4" hidden><h4>4 · 汇集全部8条梯度，形成同步候选</h4><p id="emGradientNote"></p><div class="table-scroll" id="emGradient" tabindex="0" aria-label="全批梯度及尚未应用的候选更新"></div></div></div>
-<details><summary>最近一次真实更新的16项参数</summary><div class="table-scroll" id="emLast" tabindex="0" aria-label="最近一次同步更新参数"></div></details><details open><summary>固定留出8条：从点积复算损失和胜出</summary><div class="table-scroll" id="emHoldout" tabindex="0" aria-label="全部固定留出分数"></div></details><details><summary>起点与最近8次完整更新记录</summary><div class="table-scroll" id="emHistory" tabindex="0" aria-label="真实训练更新记录"></div></details></div><div class="table-scroll" id="emCheckResult" tabindex="0" aria-label="解析梯度与独立数值差分对照"></div>
-<div class="toolbar"><button class="btn" type="button" id="emCollapse">失败例：全零起点并训练1步</button><button class="btn" type="button" id="emSwap">失败例：错标签训练50步</button><button class="btn" type="button" id="emScale">独立尺度反例</button><button class="btn" type="button" id="emRotate">核对当前表旋转90°</button></div><div id="emDiagnostic" class="em-diagnostic" aria-live="polite"></div><p class="small muted">全零/错标签按钮会替换本工作台起点并执行标明的训练；尺度反例为独立固定三向量计算；旋转只核对当前表的前向不变性。任何候选坐标超出安全范围±100时，保留最后完整模型并报告拒绝。批次越过1000步预算会整体拒绝。</p></div>
-<details open><summary>对照任务与默认检查点</summary><ol><li>默认A·C=−0.09，A·B=0.92，所以T1的gap=−1.01，z=2.02。先核对这个起点，再揭示全批梯度。</li><li>默认优化目标约2.011616637；训练1步后约1.318412666，A从[0.9,0.2]变为[0.607727526,0.159478597]。这一步不是简单把A直接挪到C旁边。</li><li>恢复默认后训练50步：目标约0.011993896，固定留出对比项由1.343029007降至0.005331883，严格胜出2/8→8/8；A的前三邻居为E、C、G。仅对本页合成快照成立。</li><li>切换余弦，观察邻居而不改变参数或训练目标。把一行改成0并应用，检查其余弦未定义；恢复默认可重做。</li><li>试全零起点：即使有负例，所有梯度仍为0。错标签例中，自己的优化目标下降，正确标签训练与固定留出反而更差。</li><li>核对旋转，再看尺度反例：能保持什么、改变什么？不要用训练loss的下降直接宣布几何意义或推荐收益改善。</li></ol></details>
-<p>全零现象是一种<strong>表示坍缩</strong>：不同ID得到相同向量，区别消失。本页全零时s⁺=s⁻=0、每条损失ln2，梯度里的a、p、n全为0，正则梯度也为0，训练1步仍停在原处；这说明负例并非“无论怎么初始化都能防坍缩”的保证。这里严格展示的是这个目标的全零驻点，不能推广为所有相同非零行都必然是驻点。</p><p>另一个失败来自<strong>尺度</strong>：当已经有正确点积分数差时，把所有向量放大会把gap乘尺度的平方。λ=0时二选一损失可因此降低，角度和点积排序却完全没变；正则会为放大收取代价。本页尺度面板直接重算一个固定例子，既不称为训练，也不称为获得了新知识。错误正负例则更根本：求导再正确，也只会优化送进来的规则。</p></section>
-
-<section class="article-section" id="practice"><h2>练习 · 每个数字都带着一个前提</h2><p>10题独立于工作台当前状态。数值容差为10⁻⁵；展开答案不自动通过。</p>
-<form class="quiz numeric-exercise" id="em-q-lookup" data-answer="-1" data-tolerance="0.00001" data-explanation="索引4读取E这一行，初始E[4]=[−1,−0.1]。"><h3>1 · 索引与查表</h3><label for="em-a-lookup">本页ID E映射到索引4，默认Embedding的第一个坐标是多少？</label><input id="em-a-lookup" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>索引4是第五行，向量[−1,−0.1]；答案−1。不能把索引4当成向量坐标。</p></details></form>
-<form class="quiz numeric-exercise" id="em-q-dot" data-answer="10" data-tolerance="0.00001" data-explanation="1×2+2×4=10。"><h3>2 · 点积</h3><label for="em-a-dot">a=[1,2]、b=[2,4]，a·b是多少？</label><input id="em-a-dot" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>对应坐标相乘求和：2+8=10。</p></details></form>
-<form class="quiz numeric-exercise" id="em-q-cos" data-answer="1" data-tolerance="0.00001" data-explanation="10/(√5×√20)=1；同方向不要求相同长度。"><h3>3 · 余弦</h3><label for="em-a-cos">同一a、b，余弦相似度是多少？</label><input id="em-a-cos" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>两个范数乘积为10，所以10/10=1。</p></details></form>
-<form class="quiz choice-exercise" id="em-q-zero" data-answer="undefined" data-explanation="零范数使分母为0，余弦保留未定义；点积0是另一件事。"><h3>4 · 零向量</h3><p>a=[0,0]、b=[1,2]的余弦应该怎样报告？</p><label><input type="radio" name="em-zero" value="zero">0，表示方向垂直</label><label><input type="radio" name="em-zero" value="undefined">未定义，因为没有非零长度可归一化</label><label><input type="radio" name="em-zero" value="one">1，因为所有零向量都相同</label><button class="btn primary" type="submit">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>选“未定义”。零向量没有可定义的方向；不能把点积为0直接当成夹角90°。</p></details></form>
-<form class="quiz numeric-exercise" id="em-q-gap" data-answer="-1.01" data-tolerance="0.00001" data-explanation="−0.09−0.92=−1.01，正例暂时落后于负例。"><h3>5 · 默认三元组</h3><label for="em-a-gap">默认T1=(A,C,B)，s⁺=−0.09、s⁻=0.92，gap=s⁺−s⁻是多少？</label><input id="em-a-gap" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>−0.09−0.92=−1.01。负差表示这条二选一尚未排对。</p></details></form>
-<form class="quiz numeric-exercise" id="em-q-loss" data-answer="0.31326168751822286" data-tolerance="0.00001" data-explanation="τ=1时z=−1，softplus(−1)=ln(1+e⁻¹)≈0.313262。"><h3>6 · 单条对比损失</h3><label for="em-a-loss">s⁺=1、s⁻=0、τ=1，未加正则的ℓ=ln(1+exp((s⁻−s⁺)/τ))是多少？</label><input id="em-a-loss" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>z=−1；1+e⁻¹≈1.367879；取自然对数约0.313261688。</p></details></form>
-<form class="quiz numeric-exercise" id="em-q-update" data-answer="1.026894142137" data-tolerance="0.00001" data-explanation="N=1、λ=0下∂ℓ/∂p₁=−0.268941421；1−0.1×(−0.268941421)=1.026894142。"><h3>7 · 更新有方向</h3><label for="em-a-update">独立手算例中p₁=1、梯度−0.268941421、η=0.1，更新后的p₁是多少？</label><input id="em-a-update" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>参数减去学习率×梯度。负梯度使这个分量增加：1.026894142。</p></details></form>
-<form class="quiz numeric-exercise" id="em-q-mean" data-answer="0.2" data-tolerance="0.00001" data-explanation="先除8，再加正则；题干λ=0，所以1.6/8=0.2。"><h3>8 · 共享累加与mean</h3><label for="em-a-mean">某坐标在8条样本中的未归约梯度贡献合计1.6，λ=0；本页mean归约后的梯度是多少？</label><input id="em-a-mean" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>1.6/8=0.2；不按该ID出现的次数另除一次。</p></details></form>
-<form class="quiz choice-exercise" id="em-q-rotation" data-answer="invariant" data-explanation="统一旋转是正交变换，保留两两点积、范数和距离；坐标轴标签因此不唯一。"><h3>9 · 坐标的含义</h3><p>全部向量旋转90°后，哪项说法成立？</p><label><input type="radio" name="em-rotation" value="worse">坐标变了，所有相似度必然变差</label><label><input type="radio" name="em-rotation" value="invariant">点积、余弦与L2距离保持，第一维不能据此固定命名</label><label><input type="radio" name="em-rotation" value="translate">因此任意平移也一定保持点积</label><button class="btn primary" type="submit">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>选第二项。统一旋转保几何；平移对点积一般不成立。</p></details></form>
-<form class="quiz choice-exercise" id="em-q-scope" data-answer="limited" data-explanation="本页只支持已知8个ID的公开合成新正边评价；行为关联不等于同义，也不证明真实用户收益。"><h3>10 · 结果的边界</h3><p>默认50步后，A的邻居变为E、C、G，固定留出胜出8/8。哪项结论有依据？</p><label><input type="radio" name="em-scope" value="click">真实点击率必然提高</label><label><input type="radio" name="em-scope" value="semantic">这三个物品成为与A同义的文本</label><label><input type="radio" name="em-scope" value="limited">表示更适合本页公开行为规则；仍未检验新ID与真实推荐效果</label><button class="btn primary" type="submit">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>选第三项。评价对象、候选和标签都固定在这个合成实验里。</p></details></form>
+<section class="article-section" id="lookup">
+<h2>01 · ID 只是地址，Embedding 行才是参数</h2>
+<p>先从最实际的问题出发：模型拿到一个物品名称，该如何开始做数值计算？字符串“山路徒步”不能直接做点积，所以我们先给每个已知物品分配一个唯一 <strong>ID</strong>，再把 ID 对应到从 0 开始的整数索引。需要特别注意，索引 <code>0, 1, 2</code> 只是表中的行号——索引 <code>2</code> 并不比索引 <code>1</code>“大一倍”，相邻行号也不代表两个物品有任何相似性。</p>
+<p><strong>Embedding（嵌入）</strong>就是给每个离散对象分配的连续向量表示。最直接的实现方式是<strong>查表（Lookup）</strong>：维护一张 8 行 2 列的参数矩阵 <code>E</code>，每一行保存一个物品的 2 个可训练数值。给定整数索引 <code>i</code>，模型只需读出第 <code>i</code> 行 <code>eᵢ = E[i]</code>。所谓<strong>表示学习</strong>，就是借助训练损失的梯度不断修改矩阵 <code>E</code> 的各行，让向量之间的几何关系更贴合目标任务。查表本身只是读取动作，真正的学习发生在参数更新时。</p>
+<div class="formula">E ∈ ℝ⁸ˣ²；ID E → 索引 4 → E[4] = [−1, −0.1]。<br>若输入索引 [0, 4, 0]，输出形状为 3 × 2，同一个 ID 的两次读取共享同一行参数。<small>8 是物品表大小，2 是嵌入维度，共 16 个可训练标量；索引从 0 开始。</small></div>
+<p>从线性代数上看，也可以把索引 <code>4</code> 写成长度为 8 的 <strong>one-hot（独热）</strong>行向量 <code>[0, 0, 0, 0, 1, 0, 0, 0]</code>，再用它右乘矩阵 <code>E</code>，结果同样是第 4 行。框架里的 <code>Embedding</code> 层直接按索引取行，省去了构造和计算大量零元素的开销，但数学上与独热向量乘矩阵完全等价。因此，如果同一行在一个批次里被读取多次，反向传播时会把所有位置传回的梯度<strong>累加</strong>到这一行上。</p>
+<p>为了方便观察训练前后的对比，本章的初始二维坐标是人工摆放的起点，让同主题物品一开始彼此靠近——它们并非由文本模型编码得出，也不代表已经学好的语义向量。在更复杂的系统里，也可以用图像、文本或属性特征经由<strong>编码器</strong>输出向量。查表和编码器都能产出 Embedding，但在能否处理从未见过的新 ID、以及梯度流向哪些参数这两件事上，两者的结构边界完全不同。</p>
+<aside class="note">实际应用中，嵌入维度 <code>d</code> 通常远小于对象总数 <code>V</code>，因此 <code>E</code> 是一张 <code>V × d</code> 的稠密参数表。“稠密”只是说大多数坐标非零，并不意味着每一维都能直接对应一个人类可命名的概念。本章选用 2 维，主要是为了让你能在平面图上直观看到每个点的移动。</aside>
 </section>
 
-<section class="article-section" id="recap"><h2>回顾 · 相似关系要能追溯到目标</h2><p>读到一个Embedding系统时，先找“对象如何进来、哪一行或哪个编码器给出向量”，再找“相似度怎样计算、正负例如何定义”。最后追踪梯度归约和同步更新，并问：留出究竟没见过什么？本章把这条链缩成8行表，仍保留了参数学习与任务评价必须交代的边界。</p><ul><li>ID是离散地址；Embedding行是可训练参数。共享读取意味着共享梯度。</li><li>点积包含长度，余弦需要非零向量；几何坐标可以变换，不能随意逐维命名。</li><li>二选一对比损失推动正负分数差；mean、温度与正则必须一起声明。</li><li>行为和语义定义不同的“接近”；训练下降、留出排序与真实收益是不同证据。</li></ul><p>接下来在<a href="two-tower-retrieval.html">C.07双塔与向量检索</a>看“编码器→候选向量→检索”如何接成系统，在<a href="text-representations.html">D.04从词袋到上下文表示</a>分开静态查表与上下文隐藏状态。继续到<a href="semantic-behavior.html">F.03语义与行为表示</a>，在固定推荐协议下实际比较文本、摘要与协同证据。</p></section>
-<section class="article-section" id="sources"><h2>参考来源 · 用一手资料核对契约</h2><p class="small muted">以下页面和论文正文已实际阅读。正文、物品、分组、坐标与实验代码均为原创教学内容；本页二选一、未归一化点积查表目标不是SimCLR复现，也没有复用论文图片或数据。</p><ol class="source-list"><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.Embedding.html" target="_blank" rel="noopener noreferrer">PyTorch官方：torch.nn.Embedding</a>。核对离散索引查表、参数矩阵形状与共享行含义；本页不使用PyTorch运行时。</li><li><a href="https://developers.google.com/machine-learning/clustering/dnn-clustering/supervised-similarity" target="_blank" rel="noopener noreferrer">Google机器学习课程：Measuring similarity from embeddings</a>。核对点积、余弦、长度影响与单位归一化后的关系；本页范数不宣称代表真实物品流行度。</li><li><a href="https://proceedings.mlr.press/v119/chen20j/chen20j.pdf" target="_blank" rel="noopener noreferrer">Chen等，2020：A Simple Framework for Contrastive Learning of Visual Representations，§2.1公式1</a>。核对正对、负候选、温度与对比交叉熵；论文用增强图像和归一化相似度，本页用公开ID三元组及点积，目标范围分别说明。</li></ol><p>本次框架桥接核对<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.Embedding.html">PyTorch 2.9 Embedding</a>与<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.cosine_similarity.html">余弦接口</a>。<a href="https://proceedings.mlr.press/v119/chen20j.html">SimCLR原论文</a>使用图像增强、编码器与投影头、批内对比等组成；当前ID查表无图像增强或视觉编码器，因此只讲共享的对比目标思路，不称为SimCLR复现，不转用论文性能数字。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/embeddings-representation.js?v=2a30f6ae63e7"></script></body></html>
+<figure class="course-figure" id="cf-b09-shared-row"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="相同 ID 的多次出现，共用一行参数，可横向滚动"><img src="assets/course-figures/cf-b09-shared-row.svg" alt="绿色实线从同一参数行读出两个位置的向量，棕色虚线把两份输出梯度累加回 E[1]：读取次数增加不会增加参数行数。" loading="lazy"></div><figcaption><strong>图：相同 ID 的多次出现，共用一行参数。</strong>绿色实线表示从同一行 <code>E[1]</code> 读出两个输出位置的向量；棕色虚线表示反向传播时将两份输出梯度累加回同一行。输出位置变多，并不会让参数表多出一行。 <a class="course-figure-open" href="assets/course-figures/cf-b09-shared-row.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+
+<section class="article-section" id="similarity">
+<h2>02 · 相似度是一种度量选择，坐标不是物品的本质</h2>
+<details><summary>试一试：A = (1, 1)、C = (1, −1) 的夹角是多少？把所有行同时逆时针旋转 90°，邻居排序会变吗？</summary><p>你可以在下方工作台把 A 作为锚点、选 C 作对照。两者点积为 <code>1 − 1 = 0</code>，长度都是 <code>√2</code>，余弦为 <code>0</code>，夹角为 <code>90°</code>。若把所有行的 <code>(x, y)</code> 同步旋转成 <code>(−y, x)</code>，任意两行之间的点积与向量长度都保持不变，邻居排序也完全不变；但只旋转其中两行就会破坏它们与其他行的相对关系。再试着把 C 改成 <code>(0, 0)</code>：点积仍为 <code>0</code>，而余弦因分母为 0 处于未定义状态。</p></details>
+<p>给定两个二维向量 <code>a = [a₁, a₂]</code> 和 <code>b = [b₁, b₂]</code>，常用的三种几何关系各有侧重：<strong>点积</strong>把对应坐标相乘再求和，同时受方向和向量长度影响；<strong>L2 范数</strong>是向量到原点的长度；<strong>余弦相似度</strong>将点积除以两个长度的乘积，只衡量方向是否一致；<strong>L2（欧氏）距离</strong>则衡量两个端点的直线间隔。通常点积和余弦越大越靠前，距离越小越靠前，但这三种分数在向量长度不相等时并不能随意互换。</p>
+<div class="formula">a · b = a₁b₁ + a₂b₂；‖a‖₂ = √(a₁² + a₂²)。<br>cos(a, b) = (a · b) / (‖a‖₂ ‖b‖₂)；d(a, b) = √((a₁ − b₁)² + (a₂ − b₂)²)。<br>点积与夹角的关系：a · b = ‖a‖₂ ‖b‖₂ cos(a, b)。</div>
+<details open><summary>逐步手算：方向完全相同，点积却可以差十倍</summary>
+<ol class="step-list">
+<li>取 <code>a = [1, 2]</code>、<code>b = [2, 4]</code>，计算点积：<code>a · b = 1 × 2 + 2 × 4 = 10</code>。</li>
+<li>两者的范数分别为 <code>‖a‖ = √5</code>、<code>‖b‖ = √20 = 2√5</code>，因此 <code>cos(a, b) = 10 / (√5 × 2√5) = 1</code>。</li>
+<li>欧氏距离 <code>d = √((1 − 2)² + (2 − 4)²) = √5</code>，可见方向一致不等于端点重合。</li>
+<li>如果把 <code>b</code> 拉长 10 倍变成 <code>[20, 40]</code>，点积随之涨到 <code>100</code>，余弦依然是 <code>1</code>。若直接把长向量的大点积解读为“语义更相关”，就等于把向量长度误当成了方向一致的证据。</li>
+</ol>
+</details>
+<p>只有当所有非零向量都归一化为单位长度时，点积才恰好等于余弦，且满足 <code>d² = 2 − 2 cos</code>，三者在同一候选集合上的排序才会完全一致。本章的训练目标采用未归一化的点积；在工作台里把观察方式切换成余弦，只会改变你查看邻居的排序方式，不会偷偷改变训练目标。另外，如果某一行全是 <code>0</code>，它与任何向量的点积都为 <code>0</code>，但余弦因分母为 0 必须保留为<strong>未定义</strong>，不能强行填成 0 并解释成“方向垂直”。</p>
+<p>理解表示空间的另一道门槛是<strong>坐标不唯一</strong>。把整张表里的 8 个向量一起绕原点旋转 90°，即把 <code>[x, y]</code> 映射成 <code>[−y, x]</code>，所有两两点积、余弦、欧氏距离以及本章的 L2 正则项全都纹丝不动——这意味着同一个训练目标存在无数个几何等价的坐标解。正因如此，我们不能毫无依据地宣称“第 1 维代表户外程度”。更一般地，任何统一的正交变换都保持这些几何量；而统一平移虽然保持欧氏距离，却通常会改变点积与余弦。不同模型或不同随机种子训练出的向量表，在未做坐标变换对应之前，也无法直接逐维对比。</p>
+<aside class="warning">相似度一定要结合训练任务来解读。训练时把哪些对象配成正例、采用什么打分函数、怎样构造负例，会共同塑造出最终的空间几何。向量离得近，只说明它们在这套表示和目标下容易被归为一类，既不是天然真理，也不自动等同于用户满意度。</aside>
+</section>
+
+<section class="article-section" id="objective">
+<h2>03 · 正负例定义任务，梯度让向量真正移动</h2>
+<p>接下来，我们给这张 8 × 2 参数表设定一个可训练目标。每条训练样本是一个三元组 <code>(a, p, n)</code>：<code>a</code> 是作为查询参照的<strong>锚点（anchor）</strong>，<code>p</code> 是与之配对的<strong>正例（positive）</strong>，<code>n</code> 是需要推远的<strong>负例（negative）</strong>。目标很直观——让锚点与正例的点积分数 <code>s⁺</code> 高于锚点与负例的分数 <code>s⁻</code>。需要提醒的是，这里的负例是我们预先指定的跨组物品，而在真实推荐系统里，“没点击过”并不一定代表用户讨厌（可能只是没曝光或没看到），关于隐式反馈与假负例处理可继续看 <a href="recommendation-feedback.html">C.01 推荐反馈与标签偏差</a> 和 <a href="recommendation-objectives.html">C.06 推荐训练目标</a>。</p>
+<p>对比学习（Contrastive Learning）的核心思想，是在其他候选的映衬下把匹配对象区分出来。本章采用最简形式：在 1 个正例和 1 个负例之间做二选一 Softmax，再对正例取负对数似然（交叉熵）。其中的<strong>温度参数 <code>τ &gt; 0</code></strong> 负责缩放分数差：<code>τ</code> 越小，同样的分数差会被映射成越悬殊的概率，同时也会改变梯度幅度；注意它只是缩放超参数，不是模型“自信度”或可靠程度的度量。</p>
+<div class="formula">s⁺ = a · p，s⁻ = a · n，分数差 gap = s⁺ − s⁻。<br>正例胜出概率 P⁺ = exp(s⁺/τ) / (exp(s⁺/τ) + exp(s⁻/τ)) = σ(gap / τ)。<br>单条损失 ℓ = −log P⁺ = log(1 + exp((s⁻ − s⁺)/τ)) = softplus(z)，其中 z = −gap / τ。<br>全批目标 L = (1/N) Σₜ ℓₜ + λ/(2P) Σᵢⱼ Eᵢⱼ²（这里 N = 8，总标量参数数 P = 16）。<small>σ 为 sigmoid 函数；实现时用数值稳定的 softplus 避免 exp 溢出，正则项按 16 个标量参数取平均。</small></div>
+<p>利用链式法则，记导数系数 <code>q = σ(z) / τ</code>，就能立刻写出单条三元组对三个参与向量的梯度：<code>∂ℓ/∂a = q(n − p)</code>，<code>∂ℓ/∂p = −q a</code>，<code>∂ℓ/∂n = q a</code>。直观来看，沿着负梯度方向更新时，锚点 <code>a</code> 会朝正例 <code>p</code> 靠近、远离负例 <code>n</code>；与此同时，<code>p</code> 会被拉向 <code>a</code>，<code>n</code> 会被推离 <code>a</code>。由于每个物品往往同时出现在多条三元组里（时而做锚点，时而做正例或负例），最终的更新方向必须把所有角色的梯度全部汇总起来，再在同一张旧表上同步更新。</p>
+<div class="formula">全批梯度 gᵢⱼ = (1/8) Σₜ ∂ℓₜ/∂Eᵢⱼ + λ Eᵢⱼ / 16。<br>一步全批随机梯度下降（SGD）：先在旧表上算完全部 16 个梯度，再同步执行 E′ᵢⱼ = Eᵢⱼ − η gᵢⱼ。<small>η 为学习率；如果把数据项的“求平均（mean）”改成“求和（sum）”，数据梯度会立刻放大 8 倍，因此损失归约方式必须交代清楚。</small></div>
+
+<details open><summary>独立手算一遍：N = 1、τ = 1、λ = 0、η = 0.1</summary>
+<p>取三个不同 ID 对应的向量 <code>a = [1, 0]</code>、<code>p = [1, 0]</code>、<code>n = [0, 1]</code>（虽然 <code>a</code> 与 <code>p</code> 初始数值相同，但它们位于矩阵的不同行）。先算前向：<code>s⁺ = 1</code>，<code>s⁻ = 0</code>，<code>z = −1</code>，于是 <code>P⁺ ≈ 0.731059</code>，<code>ℓ ≈ 0.313262</code>，<code>q = σ(−1) ≈ 0.268941</code>。代入梯度公式得 <code>gₐ = [−q, q]</code>、<code>gₚ = [−q, 0]</code>、<code>gₙ = [q, 0]</code>。按学习率 <code>η = 0.1</code> 同步更新后得到：</p>
+<div class="formula">a′ ≈ [1.026894, −0.026894]；p′ ≈ [1.026894, 0]；n′ ≈ [−0.026894, 1]。</div>
+<p>上面这个 <code>N = 1, λ = 0</code> 的小例子专门用于核对单条梯度公式；下方工作台默认使用 <code>N = 8, τ = 0.5, λ = 0.02</code>，会对全部 8 条三元组做共享行累加、取平均并加上正则项。工作台还内置了中心差分梯度检验 <code>(L(E + h) − L(E − h)) / (2h)</code>（步长 <code>h = 10⁻⁵</code>），方便你随时核对解析梯度是否无误。</p>
+</details>
+
+<h3 id="mf-b09-temperature">温度降低时，所有样本的梯度都会变大吗？</h3>
+<p>不一定！观察单条导数系数 <code>q = σ(−gap / τ) / τ</code> 就能看出分岔。对于已经分对且 <code>gap = 1</code> 的容易样本，把 <code>τ</code> 从 <code>0.5</code> 降到 <code>0.1</code> 时，<code>q</code> 反而从约 <code>0.2384</code> 骤降到 <code>0.000454</code>——更尖锐的概率分布让容易样本迅速饱和，梯度几乎消失。而对于 <code>gap = −1</code> 的错分样本，同样的降温却会把 <code>q</code> 从约 <code>1.7616</code> 猛增到 <code>9.9995</code>。因此，降温实际上是在把梯度权重向难分样本和错分样本集中，而不是把所有样本的梯度一齐放大。</p>
+<p>此外，负例的构造规则也会直接塑造学到的表示：如果一个其实与锚点相关的物品被错误标成了负例，优化器不会“自己猜到它相关”，仍会忠实地按公式把它推远。而在包含多个负例的对比损失（如 InfoNCE，即 1 个正例与多个负例做多分类交叉熵的常用对比目标）里，分母和各负例之间的相对权重还会进一步改变梯度分配。</p>
+</section>
+
+<section class="article-section" id="protocol">
+<h2>04 · 行为接近与语义接近，需要分开衡量</h2>
+<p>为了直观看到训练目标如何重塑空间，我们设计了 8 个物品。按内容主题分为四对：A/B 是户外、C/D 是咖啡、E/F 是天文、G/H 是摄影；同时，再按使用场景把它们划分为两个活动清单——<span class="em-data-label">夜行组 {A, C, E, G}</span> 和 <span class="em-data-label">居家组 {B, D, F, H}</span>。也就是说，初始坐标反映的是“内容主题相近”，而接下来的训练任务反映的是“活动场景共现”。</p>
+<p>训练三元组从每个活动组内取四条环状正边，再配上一条跨组负边；留出三元组则取每个活动组内未出现在训练集里的对角线正边，同样配一条跨组负边。下表列出了全部 16 条固定三元组，没有随机抽样干扰，方便逐条核对。</p>
+<div class="table-scroll" id="emProtocol" tabindex="0" aria-label="训练与留出三元组，小屏可横向滚动"></div>
+<p>这里的<strong>固定留出集</strong>只用于前向评估，不参与梯度更新，也不用来自动挑选训练步数。按无向正边核对，训练集与留出集没有重合边；但因为两者共享同一批 8 个物品 ID，所以留出集检验的是“已知物品之间能否预测出新的同组配对”，而无法检验模型处理全新物品 ID 的能力。在实际开发中也要注意，如果反复对照留出集去调超参数，这份留出集就变成了验证集，不能再当作独立的最终测试成绩。</p>
+<p>评估指标包含 8 条留出三元组的平均对比损失与<strong>严格胜出数</strong>：只有当 <code>s⁺ &gt; s⁻</code> 时才记 1 次胜出，平局单独统计而不算半分，分母始终固定为 8。这个二选一指标用来观察表示是否学到了分组结构，不等同于全库召回率（Recall）或真实点击率。邻居列表会排除锚点自身，按点积或余弦降序排列，平局按 ID 字母序排布，未定义的余弦值统一放在末尾并标明“未定义”。</p>
+<p>训练 50 步之后，你会看到 A（山路徒步）最近的邻居不再是同属户外主题的 B（雨天装备），而变成了同属夜行组的 E、C、G。这说明参数已经适应了新的行为分组目标，但绝不代表“语义表示比行为表示差”。文本语义模型擅长捕捉主题与同义关系，行为模型擅长捕捉互补与场景共现——该选哪一种表示（或如何结合两者），取决于具体业务任务。后续可在 <a href="two-tower-retrieval.html">C.07 双塔与向量检索</a> 和 <a href="text-representations.html">D.04 从词袋到上下文表示</a> 中看到它们在系统里的分工。</p>
+
+<h3 id="mf-b09-cold">预测已知 ID 的新配对，与处理全新 ID 是两回事</h3>
+<p>一张 8 行查表只能接受 <code>0…7</code> 的索引。在 PyTorch 里把新物品索引 <code>8</code> 传给 8 行的 <code>nn.Embedding</code> 会直接越界报错——即使给它强行追加一行随机初始化参数，这一行也没有任何历史交互信息。“能预测已知物品之间未见过的配对”与“能表示从未见过的新物品”，对应的是两项完全不同的泛化任务。另外，静态查表对同一个 ID 永远返回同一行向量，不随上下文变化；若想表示新物品，需要借助读取内容属性的<strong>特征编码器</strong> <code>f<sub>θ</sub>(features)</code>，若想让表示随语境变化，则需要<strong>上下文编码器</strong> <code>f<sub>θ</sub>(sequence, position)</code>。</p>
+<p>为了直观对比，本地 Python 练习里专门新增了一个新物品 I（主题“户外”、活动“夜行组”），并用已有 8 个物品的主题独热向量拟合了一个简单的最小二乘线性编码器来给 I 生成向量。但因为 A 和 B 同属“户外”主题却分属不同活动组，仅靠主题输入的编码器必然给 A、B 产出相同的向量，无法同时区分两者的行为组归属——这也清楚地说明，特征编码器的表示上限受制于输入特征本身所携带的信息。</p>
+<figure style="overflow-x:auto"><svg role="img" aria-label="三种表示来源与各自适用的泛化范围" viewBox="0 0 720 175" style="width:100%;min-width:640px;height:auto"><rect x="10" y="10" width="700" height="44" rx="8" fill="#edf4fb" stroke="#b9d0e8"/><text x="26" y="38" fill="#244264" font-size="16">静态查表 E[id]：仅覆盖词表内已有 ID，可预测已知 ID 之间的新配对</text><rect x="10" y="64" width="700" height="44" rx="8" fill="#ebf6f2" stroke="#b4dcd0"/><text x="26" y="92" fill="#244264" font-size="16">特征编码器 fθ(features)：能为新 ID 生成向量，但区分度受输入特征所限</text><rect x="10" y="118" width="700" height="44" rx="8" fill="#f5f0fa" stroke="#d4c2ea"/><text x="26" y="146" fill="#244264" font-size="16">上下文编码器 fθ(sequence, position)：同一 ID 在不同上下文中输出不同向量</text></svg><figcaption>三种常见表示来源的能力边界：查表、特征编码器与上下文编码器对应不同的泛化对象。</figcaption></figure>
+
+<h3 id="mf-b09-evaluation">把评估细节固定下来，邻居变化才能解释清楚</h3>
+<p>在配套的 PyTorch 验证脚本里，我们用完全相同的 8 条训练三元组（<code>τ = 0.5</code>、<code>λ = 0.02</code> 且正则按 16 个标量归一、SGD 学习率 <code>η = 0.6</code>）训练 100 步。每步共有 8 条三元组、累计 24 次查表读取，同一 ID 多次出现时梯度自动累加，不额外按出现频次缩放。脚本同时记录训练前后的留出严格胜出数、行为组第 1 名邻居（Top-1）命中、主题 Top-1 命中，以及点积与余弦两套邻居榜单。另外需要区分数学定义与框架数值保护：数学上零向量的余弦没有定义，而 PyTorch 的 <code>cosine_similarity</code> 为防止除零默认在分母设置了 <code>eps</code> 下界，这只是数值接口保护，并不代表零向量在几何上有了夹角。</p>
+
+<h3 id="mf-B09-transfer">动手在本地运行代码</h3>
+<p>完成 <a href="environment-setup.html">0.03 环境搭建与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，对照 <a href="labs/math_foundations/README.md">数学基础实验说明</a> 查看输出报告 <code>report.json</code> 中的 <code>B09</code> 结果：</p>
+<pre><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></pre>
+<p>脚本在 CPU <code>float64</code> 下依次核对：独热矩阵乘法 <code>one_hot @ E</code> 与 <code>nn.Embedding</code> 查表是否等价；当输入索引为 <code>[2, 2, 5]</code>、上游梯度为 <code>[[1, 2], [3, 4], [−1, 0.5]]</code> 时，共享行梯度如何累加；以及完整 100 步训练前后的行为邻居、主题邻居、新 ID 越界和线性特征编码器对照。</p>
+<details><summary>参考答案与自检要点</summary><p>共享行梯度结果：第 2 行梯度累加为 <code>[1 + 3, 2 + 4] = [4, 6]</code>，第 5 行梯度为 <code>[−1, 0.5]</code>，其余各行均为 <code>[0, 0]</code>（注意开启 <code>scale_grad_by_freq</code> 或 <code>padding_idx</code> 会改变这条默认累加规则）。同时要核对：行为目标改善的同时主题邻居可能被拆散，且已知 ID 新配对胜出不能等同于解决了新 ID 冷启动。</p></details>
+</section>
+
+<section class="article-section" id="experiment">
+<h2>实验 · 看见一行被读取，再看见整张表被更新</h2>
+<p>动手前先猜一猜：默认起点下，离 A（山路徒步）最近的是谁？A 和 C 同属夜行组，为什么它们的初始点积反而是负数？建议先点“揭示下一步”把单步计算的四个环节走完，再点“训练 1 步”核对梯度更新，最后恢复默认并训练 50 步，观察留出 8 条配对的分数变化。</p>
+<div class="lab">
+<div class="lab-head"><h3>二维 Embedding 交互工作台</h3><p>8 行二维坐标均可直接编辑（坐标范围 −20 至 20，非零绝对值至少 10⁻¹⁰⁰）。可调学习率 <code>η</code>（0.001–2）、温度 <code>τ</code>（0.1–2）、正则 <code>λ</code>（0–1），每步执行全批 8 条梯度更新，总步数上限 1000 步。</p></div>
+<div class="table-scroll" id="emEditor" tabindex="0" aria-label="8 行 Embedding 坐标编辑器，小屏可横向滚动"></div>
+<div class="em-controls">
+<label for="emEta">学习率 η<input id="emEta" value=".6" inputmode="decimal"></label>
+<label for="emTau">温度 τ<input id="emTau" value=".5" inputmode="decimal"></label>
+<label for="emLambda">正则 λ<input id="emLambda" value=".02" inputmode="decimal"></label>
+<label for="emFault">训练标签<select id="emFault"><option value="none">正确正负例</option><option value="swapped">故障：交换正负例</option></select></label>
+</div>
+<div class="toolbar">
+<button class="btn primary" type="button" id="emApply">应用坐标与配置为新起点</button>
+<button class="btn" type="button" id="emRestore">撤销草稿，恢复有效模型</button>
+<button class="btn" type="button" id="emReset">恢复默认起点</button>
+</div>
+<p class="small muted">手动修改输入框后会先隐藏旧结果，点击“应用”后步数归 0 并按新起点重算；点击“撤销草稿”可退回上一次有效模型与步数。训练更新后，上方编辑表同步显示当前坐标，右侧“起点邻居”仍保留本次应用时的初始状态作对照。</p>
+<p class="em-status" id="emStatus" aria-live="polite"></p>
+<p class="em-error" id="emError" role="alert"></p>
+<div class="toolbar">
+<button class="btn" type="button" id="emNext">揭示下一步</button>
+<button class="btn" type="button" id="emAll">揭示全部计算</button>
+<button class="btn primary" type="button" id="emStep">训练 1 步</button>
+<button class="btn" type="button" id="emMany">训练 50 步</button>
+<button class="btn" type="button" id="emCheck">核对当前 16 项梯度</button>
+</div>
+<div id="emResults">
+<p id="emMetrics" class="readout" aria-live="polite"></p>
+<div class="em-controls">
+<label for="emAnchor">观察锚点<select id="emAnchor"></select></label>
+<label for="emMetric">邻居观察分数<select id="emMetric"><option value="dot">点积（与训练一致）</option><option value="cosine">余弦（仅改变观察）</option></select></label>
+<label for="emPeer">对照向量<select id="emPeer"><option value="top">当前第一名</option></select></label>
+</div>
+<p id="emAngle" class="readout"></p>
+<div class="em-grid">
+<div>
+<div id="emMap" class="em-chart" tabindex="0" aria-label="二维 Embedding 散点图，小屏可横向滚动"></div>
+<p class="small muted">蓝点为夜行组、棕点为居家组；从原点出发的蓝、紫实线分别指向锚点和对照项；绿色虚线连接正确正例，切换到“交换正负例”时橙色虚线标出实际送入训练的正例。点击圆点或按回车可查看该行的全批梯度构成；用 Tab 聚焦圆点后可用方向键每次移动 <code>0.1</code>（按住 Shift 移动 <code>0.5</code>），键盘拖动会立即应用为新起点并重算邻居。</p>
+</div>
+<div>
+<h4>同一候选池：当前邻居 vs 起点邻居</h4>
+<div class="table-scroll" id="emNeighbors" tabindex="0" aria-label="当前与起点邻居对照，小屏可横向滚动"></div>
+<p class="small muted">两栏共用同一个锚点、同一种相似度度量以及相同的 7 个候选物品。</p>
+</div>
+</div>
+<div id="emStages" hidden>
+<div class="em-stage" id="emS1"><h4>1 · 读取训练三元组 T1 的三行向量</h4><p id="emLookup"></p></div>
+<div class="em-stage" id="emS2" hidden><h4>2 · 计算点积与分数差</h4><p id="emScores"></p></div>
+<div class="em-stage" id="emS3" hidden><h4>3 · 二选一概率、单条损失与导数系数 q</h4><p id="emLoss"></p></div>
+<div class="em-stage" id="emS4" hidden><h4>4 · 汇总全部 8 条三元组梯度，生成同步更新候选</h4><p id="emGradientNote"></p><div class="table-scroll" id="emGradient" tabindex="0" aria-label="全批梯度及尚未应用的候选更新"></div></div>
+</div>
+<details><summary>最近一次真实更新的 16 项参数</summary><div class="table-scroll" id="emLast" tabindex="0" aria-label="最近一次同步更新参数"></div></details>
+<details open><summary>固定留出 8 条：从点积复算损失与胜出</summary><div class="table-scroll" id="emHoldout" tabindex="0" aria-label="全部固定留出分数"></div></details>
+<details><summary>起点与最近 8 次更新记录</summary><div class="table-scroll" id="emHistory" tabindex="0" aria-label="真实训练更新记录"></div></details>
+</div>
+<div class="table-scroll" id="emCheckResult" tabindex="0" aria-label="解析梯度与中心差分对照"></div>
+<div class="toolbar">
+<button class="btn" type="button" id="emCollapse">失败例：全零起点训练 1 步</button>
+<button class="btn" type="button" id="emSwap">失败例：错标签训练 50 步</button>
+<button class="btn" type="button" id="emScale">尺度放大反例</button>
+<button class="btn" type="button" id="emRotate">核对整表旋转 90°</button>
+</div>
+<div id="emDiagnostic" class="em-diagnostic" aria-live="polite"></div>
+<p class="small muted">前两个按钮会直接替换当前工作台并运行对应故障实验；“尺度放大反例”展示固定三向量的数值计算；“旋转 90°”只做前向不变性检查，不改写当前参数。若候选更新超出 <code>±100</code> 安全范围或超过 1000 步上限，系统会拒绝本次更新并保留上一个完整模型。</p>
+</div>
+
+<details open><summary>建议依次完成的 6 个核对步骤</summary>
+<ol>
+<li>核对默认起点：<code>A · C = −0.09</code>，<code>A · B = 0.92</code>，因此 T1 的 <code>gap = −1.01</code>、<code>z = 2.02</code>。再点“揭示全部计算”，看 A 行如何汇总来自多条三元组的梯度。</li>
+<li>核对第 1 步更新：默认优化目标约 <code>2.011616637</code>，训练 1 步后降至约 <code>1.318412666</code>，A 从 <code>[0.9, 0.2]</code> 移动到 <code>[0.607727526, 0.159478597]</code>——它并非简单沿直线朝 C 挪动，而是受到所有含 A 三元组的合力作用。</li>
+<li>恢复默认后训练 50 步：优化目标降至约 <code>0.011993896</code>，固定留出损失从 <code>1.343029007</code> 降至 <code>0.005331883</code>，严格胜出从 <code>2/8</code> 升至 <code>8/8</code>；A 的前三名邻居变为 E、C、G。</li>
+<li>把观察分数切到“余弦”，体会观察度量与训练目标的分离；再把某一行坐标改为 <code>[0, 0]</code> 并应用，观察余弦显示为“未定义”。</li>
+<li>运行“全零起点”和“错标签”两个失败例：全零时即便有负例，所有梯度依然是 0；错标签时，训练目标看似顺利下降，但按正确标签评估的训练损失与留出损失反而大幅恶化。</li>
+<li>运行“旋转 90°”与“尺度放大反例”，核对哪些几何量保持不变、哪些数值会受长度影响。</li>
+</ol>
+</details>
+
+<p>全零起点揭示的是一种典型的<strong>表示坍缩</strong>：所有 ID 落在同一点，彼此毫无区分度。全零时所有点积都为 0，每条损失恒为 <code>ln 2</code>，并且锚点、正例、负例的梯度项与正则项全为 0，因此训练 1 步后仍停在原地。这说明“引入负例”并不能自动把全零初始化拉出驻点（当然，这针对的是全零驻点，并不意味着所有相同非零向量也一定卡住）。</p>
+<p>另一个容易忽视的陷阱来自<strong>向量尺度</strong>：只要原本已经存在正的点积差 <code>gap &gt; 0</code>，把所有向量统一乘以 2，就会把 <code>gap</code> 放大到原来的 4 倍。在没有正则（<code>λ = 0</code>）时，二选一对比损失会因此大幅下降，但向量之间的夹角和点积排序其实纹丝未动！引入 L2 正则正是为了对无节制的范数膨胀施加约束。至于颠倒正负例则说明了一个更基本的道理：梯度求导再精确，也只会忠实地优化你送进去的标签规则。</p>
+</section>
+
+<section class="article-section" id="practice">
+<h2>练习 · 每个数字都带着一个前提</h2>
+<p>以下 10 道题独立于上方工作台的当前状态。数值题容差为 <code>10⁻⁵</code>，建议先手算再核对。</p>
+<form class="quiz numeric-exercise" id="em-q-lookup" data-answer="-1" data-tolerance="0.00001" data-explanation="索引 4 对应第 5 行（物品 E），初始坐标为 [−1, −0.1]，第一个坐标为 −1。"><h3>1 · 索引与查表</h3><label for="em-a-lookup">物品 E 映射到索引 4，默认 Embedding 表的第一个坐标是多少？</label><input id="em-a-lookup" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>索引从 0 开始，索引 4 是第 5 行 <code>[−1, −0.1]</code>，答案为 <code>−1</code>；不要把索引号 4 当作坐标值。</p></details></form>
+<form class="quiz numeric-exercise" id="em-q-dot" data-answer="10" data-tolerance="0.00001" data-explanation="对应分量相乘再相加：1 × 2 + 2 × 4 = 10。"><h3>2 · 点积计算</h3><label for="em-a-dot">已知 a = [1, 2]、b = [2, 4]，点积 a · b 是多少？</label><input id="em-a-dot" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p><code>1 × 2 + 2 × 4 = 2 + 8 = 10</code>。</p></details></form>
+<form class="quiz numeric-exercise" id="em-q-cos" data-answer="1" data-tolerance="0.00001" data-explanation="10 / (√5 × √20) = 1；方向相同的向量，即便长度不同，余弦相似度仍为 1。"><h3>3 · 余弦相似度</h3><label for="em-a-cos">同样是 a = [1, 2]、b = [2, 4]，余弦相似度是多少？</label><input id="em-a-cos" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>两向量范数乘积为 <code>√5 × 2√5 = 10</code>，因此 <code>10 / 10 = 1</code>。</p></details></form>
+<form class="quiz choice-exercise" id="em-q-zero" data-answer="undefined" data-explanation="零向量范数为 0，导致余弦公式分母为 0，应报告为未定义；点积为 0 与夹角 90° 不是一回事。"><h3>4 · 零向量的余弦</h3><p><code>a = [0, 0]</code>、<code>b = [1, 2]</code> 的余弦相似度应当怎样报告？</p><label><input type="radio" name="em-zero" value="zero">0，表示两个向量方向垂直</label><label><input type="radio" name="em-zero" value="undefined">未定义，因为零向量没有非零长度可以归一化</label><label><input type="radio" name="em-zero" value="one">1，因为零向量与自身方向一致</label><button class="btn primary" type="submit">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>选“未定义”。零向量没有方向，不能把点积为 0 直接当成夹角 90°。</p></details></form>
+<form class="quiz numeric-exercise" id="em-q-gap" data-answer="-1.01" data-tolerance="0.00001" data-explanation="−0.09 − 0.92 = −1.01，说明正例分数暂时低于负例。"><h3>5 · 默认三元组分数差</h3><label for="em-a-gap">默认起点下 T1 = (A, C, B)，已知 s⁺ = −0.09、s⁻ = 0.92，gap = s⁺ − s⁻ 是多少？</label><input id="em-a-gap" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p><code>−0.09 − 0.92 = −1.01</code>，负值说明这条二选一目前尚未排对。</p></details></form>
+<form class="quiz numeric-exercise" id="em-q-loss" data-answer="0.31326168751822286" data-tolerance="0.00001" data-explanation="τ = 1 时 z = −1，ℓ = softplus(−1) = ln(1 + e⁻¹) ≈ 0.313262。"><h3>6 · 单条对比损失</h3><label for="em-a-loss">已知 s⁺ = 1、s⁻ = 0、τ = 1，不加正则时的 ℓ = ln(1 + exp((s⁻ − s⁺) / τ)) 是多少？</label><input id="em-a-loss" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p><code>z = −1</code>，<code>1 + e⁻¹ ≈ 1.367879</code>，取自然对数约 <code>0.313262</code>。</p></details></form>
+<form class="quiz numeric-exercise" id="em-q-update" data-answer="1.026894142137" data-tolerance="0.00001" data-explanation="N = 1、λ = 0 时 ∂ℓ/∂p₁ = −0.268941421；更新后 p₁ = 1 − 0.1 × (−0.268941421) ≈ 1.026894。"><h3>7 · 参数更新方向</h3><label for="em-a-update">手算例中 p₁ = 1、梯度为 −0.268941421、学习率 η = 0.1，更新后的 p₁ 是多少？</label><input id="em-a-update" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>新参数等于旧参数减去学习率乘梯度，负梯度使该分量增大：<code>1.026894</code>。</p></details></form>
+<form class="quiz numeric-exercise" id="em-q-mean" data-answer="0.2" data-tolerance="0.00001" data-explanation="全批平均按样本数 8 除以总贡献，λ = 0 时为 1.6 / 8 = 0.2。"><h3>8 · 共享累加与批量平均</h3><label for="em-a-mean">某坐标在 8 条样本中的未平均梯度贡献合计 1.6，且 λ = 0；取批量平均后的梯度是多少？</label><input id="em-a-mean" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p><code>1.6 / 8 = 0.2</code>；默认按总样本数 8 平均，而不会再额外除以该 ID 出现的次数。</p></details></form>
+<form class="quiz choice-exercise" id="em-q-rotation" data-answer="invariant" data-explanation="统一旋转是正交变换，保持所有两两点积、向量范数和欧氏距离不变；因此不能凭单次训练结果给单个坐标轴赋予唯一含义。"><h3>9 · 坐标轴的含义</h3><p>把整张表的所有向量一起绕原点旋转 90° 后，哪项说法正确？</p><label><input type="radio" name="em-rotation" value="worse">坐标全部变了，所有相似度必然变差</label><label><input type="radio" name="em-rotation" value="invariant">点积、余弦与 L2 距离全部不变，因此不能凭此把第一维固定命名</label><label><input type="radio" name="em-rotation" value="translate">由此可推知，任意统一平移也一定保持点积不变</label><button class="btn primary" type="submit">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>选第二项。统一正交旋转保持点积、余弦和距离；统一平移则一般会改变点积。</p></details></form>
+<form class="quiz choice-exercise" id="em-q-scope" data-answer="limited" data-explanation="留出集只检验已知 8 个 ID 之间按行为规则构造的新配对；行为接近不等于文本同义，也不证明真实线上推荐收益。"><h3>10 · 实验结论的边界</h3><p>默认训练 50 步后，A 的邻居变为 E、C、G，固定留出集胜出 8/8。以下哪项结论有充分依据？</p><label><input type="radio" name="em-scope" value="click">这套表示上线后必然提高真实点击率</label><label><input type="radio" name="em-scope" value="semantic">这说明 E、C、G 在文本语义上成了 A 的同义词</label><label><input type="radio" name="em-scope" value="limited">向量空间已适配本页的行为分组目标，但尚未检验新 ID 冷启动与真实推荐效果</label><button class="btn primary" type="submit">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>选第三项。评价对象、候选集合和正负例规则都限定在这个小实验之内。</p></details></form>
+</section>
+
+<section class="article-section" id="recap">
+<h2>回顾 · 让每一条“相似关系”都能追溯回训练目标</h2>
+<p>以后每当看到一套 Embedding 系统，都可以按四步追问：对象怎么进来（查表还是编码器）、相似度怎么算（点积还是余弦）、正负例怎么定义、以及留出集究竟检验了哪一种泛化。本章把这条完整链路浓缩进一张 8 行参数表里，核心要点如下：</p>
+<ul>
+<li>ID 只是离散地址，Embedding 行才是可训练参数；同一行在一次前向中被多次读取时，反向传播会把各处梯度累加到同一行。</li>
+<li>点积受长度影响，余弦要求向量非零；整体正交旋转保持几何关系，单个坐标轴没有天然的固定语义。</li>
+<li>二选一对比损失拉大 <code>s⁺ − s⁻</code>，温度 <code>τ</code>、批量平均方式和正则项会共同决定梯度大小。</li>
+<li>语义接近与行为接近是两套不同的关系；训练损失下降、已知 ID 留出胜出、新 ID 冷启动与真实业务收益需要分别验证。</li>
+</ul>
+<p>接下来，可以进入 <a href="two-tower-retrieval.html">C.07 双塔与向量检索</a>，看“编码器 → 候选向量 → 向量检索”如何连成完整召回系统；也可以阅读 <a href="text-representations.html">D.04 从词袋到上下文表示</a>，对比静态词表查表与随语境变化的隐藏状态；或者在 <a href="semantic-behavior.html">F.03 语义与行为表示</a> 里系统比较文本特征与协同行为信号。如果你准备继续沿着深度学习模块深入优化器与经典网络专题，下一页将进入 <a href="momentum-nesterov.html">B.10 SGD、Momentum 与 Nesterov 动量</a>。</p>
+</section>
+
+<section class="article-section" id="sources">
+<h2>原始来源与延伸阅读</h2>
+<p class="small muted">本章使用原创二维查表任务演示 Embedding、相似度与对比目标的核心机理；二选一未归一化点积目标借鉴了对比学习思想，并非 SimCLR 视觉实验的复现。</p>
+<ol class="source-list">
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.Embedding.html" target="_blank" rel="noopener noreferrer">PyTorch 文档 · torch.nn.Embedding</a> 与 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.cosine_similarity.html" target="_blank" rel="noopener noreferrer">cosine_similarity</a>：查表接口、参数矩阵形状、共享行梯度累加，以及零向量保护 <code>eps</code> 的实现约定。</li>
+<li><a href="https://developers.google.com/machine-learning/clustering/dnn-clustering/supervised-similarity" target="_blank" rel="noopener noreferrer">Google 机器学习课程 · Measuring Similarity from Embeddings</a>：清晰比较了点积、余弦、欧氏距离以及单位归一化后的等价关系。</li>
+<li><a href="https://proceedings.mlr.press/v119/chen20j/chen20j.pdf" target="_blank" rel="noopener noreferrer">Chen et al. (2020) · SimCLR（A Simple Framework for Contrastive Learning of Visual Representations）</a>：第 2.1 节给出了带温度缩放的对比交叉熵形式；原论文面向图像数据增强、编码器与投影头的批内对比，本章只借用其正负对温度对比损失的核心形式。</li>
+</ol>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/embeddings-representation.js?v=ce5b0ca4129d"></script>
+</body>
+</html>

@@ -71,7 +71,7 @@
   function el(tag, content, className) { const x = document.createElement(tag); if (content !== undefined) x.textContent = content; if (className) x.className = className; return x; }
   function render() {
     const step = result.steps[Math.min(shown, result.n - 1)];
-    $('probContext').textContent = shown === result.n ? '已走完整句。下表保留最后一次预测。' : `▷ 待预测第 ${shown + 1} 项：${step.original}；条件上下文：${$('ngramOrder').value === '1' ? 'unigram 不使用上下文' : step.context}`;
+    $('probContext').textContent = shown === result.n ? '已走完整句。下表保留最后一次预测。' : `▷ 待预测第 ${shown + 1} 项：${step.original}；条件上下文：${$('ngramOrder').value === '1' ? 'Unigram（忽略上下文）' : step.context}`;
     const tbody = $('distributionBody'); tbody.replaceChildren();
     step.rows.forEach(row => {
       const tr = el('tr'); if (row.token === step.token) tr.className = 'selected-row';
@@ -84,9 +84,9 @@
     result.steps.slice(0, shown).forEach((s, i) => logs.append(el('li', `${i + 1}. ${s.original === s.token ? s.token : s.original + ' → ' + s.token}：p = ${format(s.p)}；−ln p = ${format(s.loss)}；累计 ln P = ${format(s.logProbability)}`)));
     const log = shown ? result.steps[shown - 1].logProbability : 0;
     $('probProduct').textContent = (shown?'✓ 第 '+shown+' 项 · ':'')+productText(result.steps, shown);
-    $('probReadout').textContent = `已计 ${shown}/${result.n} 项 · 总损失 = ${format(-log)} · P = ${probabilityText(log)} · 平均 NLL = ${shown ? format(-log / shown) : '—'} nat/token · PPL = ${shown ? format(Math.exp(-log / shown)) : '—'}`;
+    $('probReadout').textContent = `已计 ${shown} / ${result.n} 项 · 总损失 = ${format(-log)} · P = ${probabilityText(log)} · 平均 NLL = ${shown ? format(-log / shown) : '—'} nat/token · PPL = ${shown ? format(Math.exp(-log / shown)) : '—'}`;
     $('probNext').disabled = shown >= result.n;
-    $('probStatus').textContent = result.steps.some(s => s.p === null) ? '此路径先经过零概率边，整句 P=0，NLL 与 PPL 为 ∞。之后的未见上下文没有计数，其局部条件概率 0/0 仍未定义。可启用平滑对照。' : result.steps.some(s => s.p === 0) ? '注意：目标路径存在零概率。走到该步后 NLL 与 PPL 为 ∞；启用平滑可进行对照。' : `词表大小 V=${model.vocab.length}（含 EOS、UNK）；训练目标数=${model.total}；本次评估 ${result.n} 项。`;
+    $('probStatus').textContent = result.steps.some(s => s.p === null) ? '此路径先经过了零概率边，因此整句 P = 0，NLL 与 PPL 均为 ∞。之后的未见上下文没有计数，局部条件概率 0/0 未定义，可开启平滑对照。' : result.steps.some(s => s.p === 0) ? '注意：目标路径存在零概率边。走到该步后 NLL 与 PPL 会变为 ∞，可开启平滑对照。' : `词表大小 V = ${model.vocab.length}（含 EOS、UNK）；训练目标数 = ${model.total}；本次评估 ${result.n} 项。`;
   }
   function rebuild() {
     try {

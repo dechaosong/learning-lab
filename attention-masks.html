@@ -1,18 +1,325 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="逐格编辑因果与 padding mask，改变未来 Token 验证过去输出不变，分清注意力可见性和损失监督。"><title>Mask：哪些位置可以看到信息 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/attention-masks.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="D.07"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><header class="topbar"><a href="index.html">Learning Lab / 语言模型与 Transformer</a><span>D.07 · 核心</span></header><header class="lesson-hero"><p class="eyebrow">D.07 / ATTENTION MASKS</p><h1>训练时答案就在旁边，<br>怎样保证模型没有偷看？</h1><p class="lede">Mask 是一条计算规则：这个 Query 可以读取哪些 Key？它决定信息流动的边界。把边界画出来，再改变被挡住的信息，检查输出是否真的保持不变。</p><ul class="objectives"><li>手算因果 Mask 后的一行权重，并修复一个偷看未来的连接。</li><li>分开处理 padding Key、无效 Query 和不参与损失的位置。</li><li>明确整行被屏蔽时的行为，避免把 NaN 或伪造的概率分布当作正常结果。</li></ul><p class="small">需要三件小知识：每行是一个 Query；Softmax 的分母包含可读来源；输出等于权重乘 V。预计 30–40 分钟。</p><details><summary>起步自测：只允许读取一个 Value=[2,0]，输出应是什么？</summary><p>唯一可见来源的权重是 1，其余来源是 0，所以输出为 [2,0]。这个结论不取决于可见分数有多大，只要它是有限数值。整行一个都不可见则是另一种边界，需要显式处理。</p></details></header>
-<section class="article-section" id="visibility"><h2>01 · 可见范围，为什么必须写进运算？</h2><div class="prose"><p>训练下一 Token 预测时，通常一次把整条序列交给模型，便于并行计算。假设输入是“我 / 喜欢 / 小 / 猫”，位置 1 用“我”预测“喜欢”，位置 2 用“我、喜欢”预测“小”。如果位置 1 的表示能直接读取位置 2 的“喜欢”，训练题就泄露了答案；真实生成时却没有那个未来 Token，训练与使用条件发生错位。</p><p><strong>因果（causal）Mask</strong>规定第 i 个 Query 只能看位置 j≤i，也就是过去和当前位置。当前位置可以看自己，是因为输入和预测标签错开了一格：输入 xᵢ 用来预测 xᵢ₊₁，不是看到 xᵢ 再假装猜 xᵢ。下面的行列都从 1 开始。</p></div><div class="formula">可见性 Cᵢⱼ = 1，当 j ≤ i；否则为 0<br>C = [[1,0,0,0],<br>　　 [1,1,0,0],<br>　　 [1,1,1,0],<br>　　 [1,1,1,1]]</div><div class="prose"><p>这是一张下三角表：行是“谁来读”，列是“读谁”。<strong>双向（bidirectional）</strong>则允许所有有效位置彼此读取，常用于整句理解、编码等任务；双向本身不是错误，只是不能未经处理就用于同样的下一 Token 预测训练。定义与原始 Decoder 的限制可对照 <a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Attention 原论文 §3.2.3</a>。</p><p>因果 Mask 允许训练时同时计算所有行，不要求真的按顺序一行一行运行。并行的是计算方式，受限制的是依赖关系。生成时需要逐步得到未知 Token，是另一个层面的顺序问题。</p></div></section>
-<section class="article-section" id="calculation"><h2>02 · 屏蔽发生在 Softmax 之前</h2><div class="prose"><p>先得到缩放分数 S=QKᵀ/√dk，再把不允许的格子视为 −∞。指数 exp(−∞)=0，所以屏蔽位置不会分走权重。允许位置仍按其分数重新归一化。</p></div><div class="formula">Mᵢⱼ = 0（允许），或 −∞（屏蔽）<br>Aᵢⱼ = softmax<sub>沿 Key 轴</sub>(Sᵢⱼ + Mᵢⱼ)<br>Z = AV</div><div class="prose"><p>这里 C 是布尔可见性，M 是加性分数偏置，两者表达同一个限制，但不能混用数值。把 0/1 直接加进分数只会稍微改变分数，不会屏蔽。把被屏蔽分数设成 0 也不行，exp(0)=1，仍会分到权重。不同库中布尔 True 的含义可能相反，使用时必须核对接口；本章始终是 <strong>true / 1 表示可见</strong>。</p><p>手算四位置中的第 2 行。取 X 的四行分别为 [1,0]、[0,1]、[1,1]、[−1,1]，Q=K=X，V=2X。q₂=[0,1]，原始缩放分数为 [0,1/√2,1/√2,1/√2]。因果 Mask 只保留前两项：</p></div><div class="formula">S₂ + M₂ = [0, 0.707107, −∞, −∞]<br>A₂ = [1, exp(1/√2), 0, 0] / [1+exp(1/√2)]<br>≈ [0.330238, 0.669762, 0, 0]<br>Z₂ ≈ 0.330238 × [2,0] + 0.669762 × [0,2]<br>≈ [0.660477, 1.339523]</div><div class="prose"><p>为什么不先对四项做 Softmax，再直接把后两项乘零？因为那样分母仍然包含后两项，前两项权重之和小于 1，输出被额外缩小。若在 Softmax 后遮罩，必须再次正确归一化且处理零分母；更直接的方式是在 Softmax 之前限制可见项。</p></div><aside class="warning"><strong>数值实现不是机械代公式：</strong>稳定 Softmax 会减去最大值；如果一整行都是 −∞，就出现 −∞−(−∞)，产生 NaN。本实验先检查是否存在可见来源；没有时跳过 Softmax，返回全零权重、全零输出，并标记这一行为无效。这个零向量是显式占位策略，不是和为 1 的概率分布。</aside><div class="prose"><p>如果一个本应有效的 Query 意外全被屏蔽，应回头修正数据或 Mask；仅把 NaN 清成 0 会隐藏错误。对于确认无效的 padding Query，可以采用置零与下游排除。具体模型或框架也可能选择直接报错，本章不把一种策略冒充所有库的默认行为。</p></div></section>
-<section class="article-section" id="padding"><h2>03 · Padding 有列、行和监督三件事</h2><div class="prose"><p>同一 batch 中句长不同，为了放进矩形张量，短句常补上 <strong>padding Token</strong>。例如一条四位置输入的最后一项只是 PAD，这个位置不能提供真实上下文。<a href="https://huggingface.co/docs/transformers/main/en/pad_truncation">Hugging Face 的 padding 文档</a>解释了这种补齐用途；补齐长度只是形状处理，如何排除它仍是模型计算的责任。</p></div><div class="cards"><div class="card"><h3>屏蔽 padding Key · 列</h3><p>第 4 个 Key 无效，就让所有 Query 都不能读取第 4 列。即便 PAD 向量是 [0,0]，其分数 0 仍会参与 Softmax 分母，所以不能靠“向量填零”替代 Mask。</p></div><div class="card"><h3>处理无效 Query · 行</h3><p>只屏蔽第 4 列，并不会自动让第 4 行为零。PAD Query 仍可能读取前面三个有效 Value。若采用置零策略，需要另外把无效行置零，并保留下游有效性标记。</p></div><div class="card"><h3>排除 padding 标签 · 损失</h3><p>监督位置是一维选择：哪些预测误差计入优化目标？这发生在 loss 计算处。屏蔽 Attention 的列，没有自动把对应标签从损失中删除。</p></div></div><div class="prose"><p>三种标记可以组合，但作用点不同。实验的有效边是“手动可见性 AND Key 有效 AND Query 有效”。把第 4 行设为无效，会让它的权重和为 0；仍然有效且有可见来源的行，权重和为 1。</p><p>下游还有残差、偏置等运算，可能再次给无效位置产生非零值。要保证无效位置不参与最终统计，需要沿整个路径传递有效性信息；只在 Attention 内置零不代表整个网络到最后都为零。</p><h3>交叉注意力：行列不一定是一条时间线</h3><p>假设目标侧有 2 个 Query，源句有 3 个有效 Token 和 1 个 PAD，Cross-attention 的可见矩阵可以是 [[1,1,1,0],[1,1,1,0]]，形状为 2×4。目标第 1 个位置读取源句第 3 个位置，通常不叫“偷看目标未来”，因为完整源句本来就是任务的已知输入。源 PAD 应屏蔽；目标 PAD 的无效 Query 需另行处理。流式翻译若只拿到部分源句，又需要按实际可用信息增加约束，不能照搬全可见。</p></div></section>
-<section class="article-section" id="loss"><h2>04 · Attention mask 与 loss mask，不能互相代替</h2><div class="prose"><p><strong>Attention mask</strong>通常描述一组 Query–Key 连接，概念形状是 Tq×Tk；<strong>loss mask</strong>选择哪些预测位置计入损失，常见形状是 T。实现可以广播或压缩它们，但要先知道最终作用在哪个轴上。</p><figure class="course-figure" id="cf-d07-mask-axes"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="左侧四乘四因果可见矩阵，右侧四个下一Token目标及其loss mask，提示末位置预测第一个回答目标。，可横向滚动"><img src="assets/course-figures/cf-d07-mask-axes.svg" alt="左侧四乘四因果可见矩阵，右侧四个下一Token目标及其loss mask，提示末位置预测第一个回答目标。" loading="lazy"></div><figcaption><strong>图：两张不同的遮罩：连接边与监督位置。</strong>图中没有 padding；EOS 是最后一个有效目标。若加入 padding，还需另外屏蔽无效 Key 并排除对应 loss。<a class="course-figure-open" href="assets/course-figures/cf-d07-mask-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>例如指令微调时，输入包含用户问题和助手回答。可以只对助手回答计算 loss，同时让回答位置通过因果注意力读取用户问题。不监督问题，不等于不让模型看到问题；反过来，从 Attention 中屏蔽问题，会改变模型的条件信息。</p></div><div class="formula">平均损失 L = Σᵢ mᵢℓᵢ / Σᵢ mᵢ<br>ℓᵢ 是第 i 个预测位置的损失，mᵢ ∈ {0,1} 表示是否监督。<br>例：ℓ=[0.2,0.8,0.4,1.2]，m=[1,1,1,0]<br>L = (0.2+0.8+0.4)/3 ≈ 0.466667 nats</div><div class="prose"><p>这些 ℓ 是已经算好的负对数似然，单位 nats，来自自然对数；下一节下方只演示如何按位置求平均，不将它们伪装成上方二维 Attention 的语言模型预测。如果只监督最后一个位置，平均损失是 1.2；如果一个位置都不监督，分母为 0，应报告“没有监督项”并跳过更新或报错，不能显示一个看似完美的 loss=0。</p><p>此外要核对标签移位：在“用位置 i 预测 i+1”的设定里，loss mask 应对齐被监督的<strong>预测/标签位置契约</strong>。输入 PAD 的 ID 与损失函数的 ignore index 也不是一个概念。具体框架如何移位、如何忽略标签将在训练章节逐项验证。</p></div></section>
-<section class="article-section" id="af-framework"><h2>代码桥接 · API语义、文档边界与缓存位置</h2>
-<p>先画允许关系，再翻译接口。PyTorch2.9 SDPA的布尔True表示允许，nn.MultiheadAttention的布尔attn_mask True表示禁止。实操用恒等投影隔离这个差异，正确取反后误差1.11×10⁻¹⁶；直接复用同一布尔表则差3.489394。参数名字相似不代表同一约定。</p>
-<p>文档ID为[0,0,1,1,1]时，packing隔离需要“同文档且j≤i”。将前一文档V加100后，隔离mask下第二篇输出不变，普通三角mask下却变化。label也要屏蔽每篇首token：[-100,1,-100,3,4]右移后3个有效目标；读取隔离不会自动删除跨文档监督。</p>
-<figure style="max-width:100%;overflow-x:auto" tabindex="0"><svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="缓存追加Query的绝对位置与Mask"><text x="15" y="34" font-size="17" fill="#244264">缓存Key位置0、1、2；新增Query绝对位置3、4</text><text x="15" y="76" font-size="17" fill="#244264">Query 3 → [允许0，允许1，允许2，允许3，禁止4]</text><text x="15" y="116" font-size="17" fill="#244264">Query 4 → [允许0，允许1，允许2，允许3，允许4]</text></svg><figcaption>Query行号0/1不是绝对位置0/1；这个2×5 mask必须带上缓存前缀长度。</figcaption></figure>
-<p>本版本SDPA对非方形is_causal=True采用左上三角，让两行只读Key0、Key0–1，不能表示图中的追加解码。显式绝对位置mask与完整前向差0，误用左上三角差1.013979。“开了causal”不能替代可见性检查；缓存回访<a href="kv-cache.html">H.01</a>。</p>
-<p>屏蔽padding Key后，无效Query仍可读合法Key并输出非零。3个有效输入按当前内部next-token约定只有2个目标，额外BOS/EOS还须重数。本机CPU2.9 SDPA全屏蔽行返回0，直接Softmax全−∞则NaN。原页面归零是声明的工程策略，不意味着数学上空支持的概率分布等于全零，也不能保证其他后端一样处理。</p>
-<p>先完成<a href="environment-setup.html">0.03</a>，运行<code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code>，看<a href="labs/attention_foundations/README.md">D.07指南</a>与<a href="labs/attention_foundations/evidence/report.json">真实记录</a>。迁移：缓存从3改4、新增Query仍为2，先画2×6矩阵，再分别数输入和有效标签；构造跨篇label没屏蔽的反例。loss细节接<a href="language-model-training.html">D.12</a>。</p>
-<p>官方依据：<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html" target="_blank" rel="noopener noreferrer">SDPA</a>与<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">MHA</a>。本次没有GPU或融合内核测速结论。</p></section>
-<section class="article-section" id="workbench"><h2>实验 · 改变未来，检验过去</h2><div class="prose"><p>实验固定 WQ=WK=I、WV=2I，实时计算完整分数、Mask、权重和输出。第 4 个 Token 的干预同时改变它的 Q/K/V，其他三行输入保持不变。对照始终使用<strong>当前同一张 Mask</strong>，只比较改动前后的第 4 行输入，避免把换 Mask 与换输入混成一个实验。</p></div><div class="lab mask-lab"><div class="lab-head"><h3>可见性网格</h3><span class="small">4 Token × 2 维 · 本地实际计算</span></div><div class="controls"><label for="maskMode">选择起点<select id="maskMode"><option value="causal">因果：只能读到自己与过去</option><option value="bidirectional">双向：所有有效位置互相可见</option><option value="custom">自定义：保留手动编辑的网格</option></select></label><label class="inline"><input type="checkbox" id="maskPadding">第 4 个位置作为 padding Key：强制屏蔽第 4 列</label><label class="inline"><input type="checkbox" id="maskClearQuery" checked>启用 padding 时，同时把第 4 个 Query 标记无效并置零</label></div><p class="readout" id="maskTokenState"></p><div class="mask-columns"><div id="maskInput" class="table-scroll"></div><div id="maskGrid" class="table-scroll"></div></div><div class="toolbar"><button class="btn primary" type="button" id="maskNext">下一步</button><button class="btn" type="button" id="maskAll">展开全部</button><button class="btn" type="button" id="maskFuture">改变第 4 个 Token（未来）</button><button class="btn" type="button" id="maskEmptyRow">屏蔽第 1 行全部来源</button><button class="btn" type="button" id="maskRepair">修复为因果可见性</button><button class="btn" type="button" id="maskReset">重置全部</button></div><div class="anim-stage-strip" id="maskStageStrip" aria-label="Mask 演示阶段进度"><span class="anim-stage-pill" data-mask-pill="1">① 原始打分</span><span class="anim-stage-pill" data-mask-pill="2">② 应用因果/Padding Mask (−∞)</span><span class="anim-stage-pill" data-mask-pill="3">③ Softmax 权重归零</span><span class="anim-stage-pill" data-mask-pill="4">④ 核对 Loss Mask 监督位置</span></div><p class="readout" id="maskStep" aria-live="polite"></p><div data-mask-step="1" hidden><h3>第 1 步 · 先算未经屏蔽的分数</h3><div id="maskScores" class="table-scroll"></div></div><div data-mask-step="2" hidden><h3>第 2 步 · 挡住来源，再归一化</h3><div class="mask-columns"><div id="maskAfter" class="table-scroll"></div><div id="maskWeights" class="table-scroll"></div></div><p class="readout" id="maskRows"></p></div><div data-mask-step="3" hidden><h3>第 3 步 · 读取内容，并检查干预结果</h3><div id="maskOutput" class="table-scroll"></div><p class="readout" id="maskCompare" aria-live="polite"></p></div><div id="maskLossPanel" style="margin-top:16px;padding:14px 16px;border:1px solid #dae3ed;border-radius:10px;background:#fbfdff"><h3>另一个位置表：哪些误差计入损失？</h3><p class="small">独立演示：四个位置的固定 NLL 为 [0.2,0.8,0.4,1.2]，不由上方 Attention 输出计算。只演示监督平均；改变这些复选框不会改变前向可见性。</p><div class="loss-toggles"><label><input type="checkbox" id="lossKeep0" checked>位置 1 · 0.2</label><label><input type="checkbox" id="lossKeep1" checked>位置 2 · 0.8</label><label><input type="checkbox" id="lossKeep2" checked>位置 3 · 0.4</label><label><input type="checkbox" id="lossKeep3" checked>位置 4 · 1.2</label></div><p class="readout" id="maskLoss" aria-live="polite"></p><div class="table-scroll" tabindex="0"><table class="matrix-table"><caption>另一个下一词例子 · 按目标位置决定是否计分</caption><tr><th>有效输入</th><td>BOS</td><td>我</td><td>猫</td><td>EOS</td></tr><tr><th>因果可见键</th><td>1</td><td>1–2</td><td>1–3</td><td>1–4</td></tr><tr><th>↓ 下一词</th><td>我 ✓</td><td>猫 ✓</td><td>EOS ✓</td><td>PAD 跳过</td></tr></table></div><details><summary>第 4 个输入是有效 EOS，为什么只计三项？</summary><p>第 3 行预测真实 EOS，第 4 行的目标已是 PAD。上面四个勾选框是独立的损失练习，全取消时分母为 0。</p></details>
-<p class="small" id="maskLossWarning"></p></div></div><ol><li><strong>因果不变性：</strong>重置、展开、改变第 4 个 Token。前 3 行输出差应为 0。第 4 行可以变化，因为它允许看自己。</li><li><strong>制造并修复泄漏：</strong>点击网格第 1 行第 4 列，把它从 0 改为 1。现在第 1 行能读未来，干预会改变第 1 行输出。点击“修复为因果可见性”，差值回到 0。双向模式也可以作对照。</li><li><strong>Padding 的行列区别：</strong>设双向，开启 padding，取消“Query 标记无效”。第 4 列全为 0，但第 4 行仍可产生非零输出。再勾回无效 Query，第 4 行输出为 0。最后取消 loss 的第 4 项，观察这一步才使平均损失排除 PAD。</li><li><strong>全屏蔽边界：</strong>点击“屏蔽第 1 行全部来源”。该行权重之和为 0，输出为零且标为无效；其他有效行仍归一化。修复可见性后恢复正常。</li></ol><aside class="note"><strong>验证的范围：</strong>这里验证的是单层、固定参数的数值依赖。完整模型需要每一层的因果结构都正确、输入预处理不泄漏、并关闭或控制随机性。仅看到一个样本“没有变化”不足以证明所有输入都因果安全；本例还有结构约束与自动测试一起检查。</aside></section>
-<section class="article-section" id="practice"><h2>练习 · 找出边界究竟在哪</h2><div class="quiz"><form class="numeric-exercise" id="mask-weight-exercise" data-answer="0.6697615493266569" data-tolerance="0.001"><label for="mask-weight-answer">1. 第 2 行分数 [0,1/√2,1/√2,1/√2] 使用因果 Mask 后，第 2 个 Key 的权重是多少？</label><input id="mask-weight-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>只有前两项可见，分母为 1+exp(1/√2)，答案约 0.669762。后两项的指数不应出现在分母里。</p></details></form><form class="choice-exercise" id="mask-padding-exercise" data-answer="separate" data-explanation="列的屏蔽阻止 PAD 被读取；行有效性与 loss 监督发生在不同位置，需要分别处理。"><p>2. 已把 padding Key 的那一列全部屏蔽，接下来可以断言什么？</p><label><input type="radio" name="mask-padding" value="separate">其他 Query 不会读取这个 Key/Value，但其 Query 行与损失仍要检查。</label><label><input type="radio" name="mask-padding" value="zero" data-feedback="PAD Query 仍可能读取前面的有效 Value，所以它的输出不一定为零。">对应 Query 的输出自动为零。</label><label><input type="radio" name="mask-padding" value="loss" data-feedback="Attention mask 并不直接选择哪些标签计入 loss；需要单独的监督标记。">对应标签自动不计入 loss。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p></form><form class="numeric-exercise" id="mask-loss-exercise" data-answer="0.4666666666666667" data-tolerance="0.001"><label for="mask-loss-answer">3. NLL=[0.2,0.8,0.4,1.2]，loss mask=[1,1,1,0]，平均 NLL 是多少？</label><input id="mask-loss-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(0.2+0.8+0.4)/3≈0.466667。分母是参与监督的 3 个位置，而不是补齐后的 4。</p></details></form><form class="choice-exercise" id="mask-empty-exercise" data-answer="policy" data-explanation="全屏蔽行没有合法概率分布。本章先检测，返回零占位与无效标记；有效 Query 意外全屏蔽则应修复。"><p>4. 一整行都不可见时，哪种处理符合本章契约？</p><label><input type="radio" name="mask-empty" value="uniform" data-feedback="均匀分配会读取本来禁止的来源，改变可见性约束。">为了让权重和为 1，把所有项改为 1/Tk。</label><label><input type="radio" name="mask-empty" value="policy">跳过 Softmax，置零并标记无效，检查下游是否排除该位置。</label><label><input type="radio" name="mask-empty" value="nan" data-feedback="NaN 会污染后续计算，不能作为正常输出。要在归一化前识别没有合法来源的行。">保留 NaN，表示模型暂时不确定。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p></form></div></section>
-<section class="article-section" id="recap"><h2>回顾 · 画边界，再做干预</h2><div class="prose"><p>因果 Mask 管理时间依赖，padding Mask 排除补齐来源，Query 有效性管理无意义的输出行，loss mask 选择学习信号。它们可能来自同一份长度信息，却不在同一个计算位置生效。</p><p>能说明“前 3 行为什么不受第 4 个 Token 影响”，比只会画一个三角形更接近掌握：前 3 行 Q 未变、允许读取的 K/V 未变，屏蔽后的分数集合与分母未变，因此输出未变。下一章 <a href="positional-encoding.html">位置编码与 RoPE</a> 将讨论另一个问题：除了限制谁能看谁，模型如何表示“谁在前、谁在后”。</p></div></section><section class="article-section" id="sources"><h2>参考与范围</h2><ul class="source-list"><li><a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Vaswani 等，Attention Is All You Need，§3.1–3.2.3</a>：Decoder 的因果约束与 Softmax 前屏蔽。</li><li><a href="https://jalammar.github.io/illustrated-transformer/">Jay Alammar，The Illustrated Transformer，The Decoder Side</a>：目标侧自注意力与跨序列注意力的区别。</li><li><a href="https://huggingface.co/docs/transformers/main/en/pad_truncation">Hugging Face，Padding and truncation</a>：批内不同长度序列如何补齐。</li></ul><p class="small">2026-10-23 核对原始材料。Mask 网格、干预例子、损失表和练习为原创教学实现。整行无效置零是本实验明确选择的策略，不保证与任意框架默认一致；实验不训练语言模型、不调用在线服务。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/attention-masks.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="逐格编辑因果掩码与填充（padding）掩码，通过修改未来词元验证过去输出不变，分清注意力可见性与损失监督。">
+  <title>Mask：哪些位置可以看到信息 · Learning Lab</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/attention-masks.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="D.07">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <header class="topbar">
+      <a href="index.html">Learning Lab / 语言模型与 Transformer</a>
+      <span>D.07 · 核心</span>
+    </header>
+    <header class="lesson-hero">
+      <p class="eyebrow">D.07 / ATTENTION MASKS</p>
+      <h1>训练时答案就在旁边，<br>怎样保证模型没有偷看？</h1>
+      <p class="lede">掩码（Mask）是一条信息流动边界：它明确规定每个查询（Query）可以读取哪些键（Key）。这一章我们先画出这张可见性矩阵，再动手改动被挡住的未来词元，亲自验证前面位置的输出是否真的纹丝不动。</p>
+      <ul class="objectives">
+        <li>手算施加因果 Mask 后的一行注意力权重，并找出、修复“偷看未来”的连接错误。</li>
+        <li>分清填充键（padding Key）、无效查询（padding Query）与损失监督（loss mask）三者的区别。</li>
+        <li>弄清整行全部被屏蔽时的数值风险，避免把 NaN 或伪造的均匀分布当成合法输出。</li>
+      </ul>
+      <p class="small">前置知识：权重矩阵的每一行对应一个 Query；Softmax 的分母包含所有可读来源；注意力输出等于权重矩阵乘以 Value。预计学习时间约 30–40 分钟。</p>
+      <details>
+        <summary>起步自测：若某一行只允许读取一个 Value = [2, 0]，输出应该是什么？</summary>
+        <p>唯一的可见来源会分得全部权重 1，其余来源权重为 0，因此输出必为 [2, 0]。只要该可见位置的打分是有限实数，无论具体分数多大，结论都一样。至于“整行一个可读来源都没有”，则是需要单独处理的边界情况。</p>
+      </details>
+    </header>
+
+    <section class="article-section" id="visibility">
+      <h2>01 · 可见范围，为什么必须写进运算？</h2>
+      <div class="prose">
+        <p>训练“下一词元预测”（next-token prediction）时，为了充分利用并行计算，我们通常会把一整条完整句子一次性送入模型。例如输入是“我 / 喜欢 / 小 / 猫”：位置 1 根据“我”预测“喜欢”，位置 2 根据“我、喜欢”预测“小”。但如果位置 1 在计算注意力时可以直接读到位置 2 的“喜欢”，就相当于在训练时提前偷看了标准答案；而到了实际生成阶段，未来的词还不存在，训练与推理的条件就会彻底脱节。</p>
+        <p><strong>因果掩码（causal mask）</strong>就是为此设立的：它规定第 i 个 Query 只能读取满足 j ≤ i 的位置，也就是当前位置和它之前的历史位置。有的读者会疑惑：“能看自己算不算偷看？”不算，因为输入与预测目标错开了一格——位置 i 读入的是 x<sub>i</sub>，要预测的是下一个词元 x<sub>i+1</sub>，并不是看着 x<sub>i</sub> 再去猜 x<sub>i</sub>。下文矩阵的行列编号均从 1 开始：</p>
+      </div>
+      <div class="formula">
+        可见性 C<sub>ij</sub> = 1（当 j ≤ i 时允许读取），否则为 0<br>
+        C = [[1, 0, 0, 0],<br>
+        　　 [1, 1, 0, 0],<br>
+        　　 [1, 1, 1, 0],<br>
+        　　 [1, 1, 1, 1]]
+      </div>
+      <div class="prose">
+        <p>这是一张下三角矩阵：行代表“发起查询的 Query”，列代表“被读取的 Key”。与之相对的是<strong>双向注意力（bidirectional attention）</strong>，它允许所有有效位置互相读取，常用于整句理解或编码器（Encoder）中。双向本身并不是错误，只是不能未经限制就直接用于自回归的下一词预测。原始解码器中的因果约束可参考 <a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Transformer 原论文 §3.2.3</a>。</p>
+        <p>还要区分两个概念：施加因果 Mask 后，训练时仍然可以一次并行算出全部行的输出，不需要真的按时间一步一步循环。并行的是矩阵运算方式，受限制的是信息依赖方向；而推理阶段必须逐个生成未知词元，则是因为后续词元尚未产生。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="calculation">
+      <h2>02 · 屏蔽必须发生在 Softmax 之前</h2>
+      <div class="prose">
+        <p>具体到公式里，屏蔽怎么落地？我们先把缩放打分算出来（S = QKᵀ / √d<sub>k</sub>），再把不允许读取的位置加上 −∞。因为指数函数满足 exp(−∞) = 0，被屏蔽的位置在 Softmax 中不会分走任何概率质量，剩下的允许位置则按它们自己的相对分数重新归一化：</p>
+      </div>
+      <div class="formula">
+        M<sub>ij</sub> = 0（允许读取），或 −∞（屏蔽）<br>
+        A<sub>ij</sub> = softmax<sub>沿 Key 轴</sub>(S<sub>ij</sub> + M<sub>ij</sub>)<br>
+        Z = AV
+      </div>
+      <div class="prose">
+        <p>注意区分两种表示：C 是 0 / 1 或布尔类型的可见性表，M 是加在分数上的实数偏置（0 或 −∞），二者表达同一条规则，但绝不能把 0 / 1 直接加到分数上。同样，把被屏蔽位置的分数直接改成 0 也是错的——因为 exp(0) = 1，它照样会抢走不小的权重！另外，不同深度学习库对布尔掩码中 <code>True</code> 的含义规定可能正好相反，调用 API 前一定要核对文档；本章始终约定 <strong><code>true</code> / 1 表示允许读取</strong>。</p>
+        <p>下面手算一个 4 位置算例的第 2 行。设输入矩阵 X 的 4 行分别为 [1, 0]、[0, 1]、[1, 1]、[−1, 1]，取 Q = K = X，V = 2X。此时第 2 行查询为 q<sub>2</sub> = [0, 1]，除以 √2 后的原始缩放打分是 [0, 1/√2, 1/√2, 1/√2]。施加因果 Mask 后只保留前两项：</p>
+      </div>
+      <div class="formula">
+        S<sub>2</sub> + M<sub>2</sub> = [0, 0.707107, −∞, −∞]<br>
+        A<sub>2</sub> = [1, exp(1/√2), 0, 0] / [1 + exp(1/√2)]<br>
+        ≈ [0.330238, 0.669762, 0, 0]<br>
+        Z<sub>2</sub> ≈ 0.330238 × [2, 0] + 0.669762 × [0, 2]<br>
+        ≈ [0.660477, 1.339523]
+      </div>
+      <div class="prose">
+        <p>为什么不能先对全部 4 项做 Softmax，再把后两项乘以 0？因为那样分母里仍然混入了被禁止的后两项，前两项剩下的权重之和会小于 1，输出会被无端缩小。若在 Softmax 之后再去归零，就必须额外做一次再归一化并小心分母为 0；最干净、标准的做法就是把 −∞ 加在 Softmax 之前。</p>
+      </div>
+      <aside class="warning"><strong>小心整行全被屏蔽的数值陷阱：</strong>数值稳定的 Softmax 会先减去该行的最大值。如果某一整行全是 −∞，最大值也是 −∞，相减时会出现 −∞ − (−∞)，立刻产生 <code>NaN</code>（非数值）。本页交互实验会在 Softmax 前先检查这一行是否存在可见来源；若完全没有，就跳过 Softmax，返回全零权重与全零输出，并明确把该行标记为无效。请注意，这里的全零只是防止污染的显式占位策略，并不是合法的概率分布。</aside>
+      <div class="prose">
+        <p>在工程排查时，如果一个本应有效的 Query 意外全被屏蔽，一定要回头检查数据或掩码构造逻辑，而不能把 <code>NaN</code> 悄悄替换成 0 了事；只有对确认无效的填充（padding）位置，才适合采用置零并在下游排除的策略。不同框架对此的默认处理方式各不相同（有的置零，有的直接返回 <code>NaN</code> 或报错），写代码时应显式确认。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="padding">
+      <h2>03 · Padding 涉及列、行和损失三件独立的事</h2>
+      <div class="prose">
+        <p>同一个批次（Batch）里的句子往往长短不一。为了把它们拼成规整的矩形张量，较短的句子末尾通常会补上特殊的<strong>填充词元（padding token，简称 PAD）</strong>。例如一条 4 位置输入里第 4 项是 PAD，它只是用来占位的，不能提供任何真实上下文（参见 <a href="https://huggingface.co/docs/transformers/main/en/pad_truncation">Hugging Face 的 padding 与截断说明</a>）。把长度补齐只是张量形状的权宜之计，如何在计算中彻底排除 PAD，需要分别处理三个环节：</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>1. 屏蔽填充键（Key · 列）</h3>
+          <p>既然第 4 个位置是 PAD，就必须禁止所有 Query 读取第 4 列。哪怕把 PAD 的向量全填成 [0, 0]，它与其他向量点积得到的分数 0 依然会以 exp(0) = 1 参与 Softmax 分母，因此“向量填零”绝不能替代掩码。</p>
+        </div>
+        <div class="card">
+          <h3>2. 处理无效查询（Query · 行）</h3>
+          <p>仅仅屏蔽第 4 列，并不会自动让第 4 行的输出归零——第 4 个 PAD Query 依然可以读取前面 3 个有效词元并算出非零向量。如果需要清零无效行，必须额外按行有效性置零，并把有效性标记继续传给下游。</p>
+        </div>
+        <div class="card">
+          <h3>3. 排除填充标签（Loss · 监督）</h3>
+          <p>哪些预测位置的误差计入总损失，是由一维的损失掩码（loss mask）决定的。在注意力层里屏蔽了 PAD 列，并不会自动把对应位置从交叉熵损失里删掉。</p>
+        </div>
+      </div>
+      <div class="prose">
+        <p>这三个开关可以组合，但生效的位置完全不同。在本章实验里，一条注意力连边有效，需要同时满足“手动网格允许”且“Key 有效”且“Query 有效”。当把第 4 行标为无效时，第 4 行的权重和为 0；而所有有效且至少有一个可见来源的行，权重和仍严格为 1。</p>
+        <p>还要提醒一点：经过注意力层之后，网络里通常还有残差连接、线性层偏置（bias）和层归一化（LayerNorm），它们都可能重新给 PAD 位置赋予非零数值。所以，想要确保无效位置不影响最终的池化、推理或损失统计，必须在整个前向链路里持续传递有效性掩码。</p>
+        <h3>交叉注意力中的行列：它们不是同一条时间线</h3>
+        <p>在编码器–解码器结构的交叉注意力（Cross-Attention）里，假设目标端有 2 个 Query，源句有 3 个有效词元和 1 个 PAD，那么可见性矩阵是形状为 2 × 4 的 <code>[[1, 1, 1, 0], [1, 1, 1, 0]]</code>。这里目标端第 1 个位置读取源句第 3 个位置，并不算“偷看未来”，因为整句源文在翻译开始前就已经全部给定。我们只需屏蔽源端的 PAD 列，并另行处理目标端的 PAD 行。当然，如果是同声传译之类的流式任务，只能看到部分已说出的源文，那就需要按实际可读前缀额外设计约束。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="loss">
+      <h2>04 · Attention mask 与 loss mask，不能互相代替</h2>
+      <div class="prose">
+        <p>初学时很容易把两种掩码混为一谈：<strong>Attention mask（注意力掩码）</strong>控制“谁能读谁”，概念上是二维的 Query × Key 矩阵（形状 T<sub>q</sub> × T<sub>k</sub>）；<strong>loss mask（损失掩码）</strong>控制“哪些预测位置计入训练损失”，是一维的位置开关（形状 T）。实际代码里为了效率可能会广播或压缩维度，但在理解机制时一定要分清它们各自作用在什么地方。</p>
+        <figure class="course-figure" id="cf-d07-mask-axes">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="左侧四乘四因果可见矩阵，右侧四个下一 Token 目标及其 loss mask，提示末位置预测第一个回答目标。可横向滚动">
+            <img src="assets/course-figures/cf-d07-mask-axes.svg" alt="左侧四乘四因果可见矩阵，右侧四个下一 Token 目标及其 loss mask，提示末位置预测第一个回答目标。" loading="lazy">
+          </div>
+          <figcaption><strong>图：两张完全不同的掩码——二维信息连接与一维损失监督。</strong>本图不含 padding，<code>EOS</code>（结束符）是最后一个有效监督目标；如果句尾还有 padding，需要额外在左侧屏蔽无效 Key，并在右侧排除对应损失。<a class="course-figure-open" href="assets/course-figures/cf-d07-mask-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+        <p>最直观的例子是指令微调（SFT，监督微调）：一条训练样本包含“用户提示（prompt）”和“助手回答（response）”。训练时我们通常把提示部分的 loss mask 设为 0、只对助手回答计算损失，但同时必须允许助手回答通过因果注意力读取完整的用户提示。<strong>不计算提示词的损失，绝不等于把提示词从注意力里屏蔽掉</strong>；反过来，如果你在 Attention mask 里遮掉了提示词，模型连问题都看不见，自然无法按要求回答。</p>
+      </div>
+      <div class="formula">
+        平均损失 L = (Σ<sub>i</sub> m<sub>i</sub>ℓ<sub>i</sub>) / (Σ<sub>i</sub> m<sub>i</sub>)<br>
+        ℓ<sub>i</sub> 是第 i 个预测位置的损失，m<sub>i</sub> ∈ {0, 1} 表示该位置是否计入监督。<br>
+        例：ℓ = [0.2, 0.8, 0.4, 1.2]，m = [1, 1, 1, 0]<br>
+        L = (0.2 + 0.8 + 0.4) / 3 ≈ 0.466667 nat
+      </div>
+      <div class="prose">
+        <p>这里的 ℓ<sub>i</sub> 是以自然对数计算的逐位置负对数似然（NLL，单位为 nat）。如果只监督第 4 个位置，平均损失就是 1.2；如果所有位置都被屏蔽（Σ m<sub>i</sub> = 0），平均损失没有定义，此时应当明确提示“无有效监督项”并跳过参数更新，决不能直接返回 <code>loss = 0</code> 假装训练完美收敛。</p>
+        <p>此外，使用 loss mask 时还要格外留心“下一词预测”的移位关系：在“用位置 i 的输出预测第 i + 1 个词元”的规则下，loss mask 必须和被监督的预测目标一一对应。同时，输入词表里的 PAD 编号与交叉熵损失函数里的忽略编号（如 PyTorch 默认的 <code>ignore_index = -100</code>）也是两个不同的配置，我们将在训练章节进一步核对。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="af-framework">
+      <h2>05 · 动手在本地运行代码：API 语义差异、多文档拼接与缓存 Mask</h2>
+      <div class="prose">
+        <p>在写 PyTorch 代码时，最稳妥的做法是<strong>先画出“谁能读谁”的可见性矩阵，再根据具体 API 的布尔约定进行转换</strong>。比如在 PyTorch 2.9 中，<code>torch.nn.functional.scaled_dot_product_attention</code>（简称 SDPA，缩放点积注意力）的布尔掩码里，<code>True</code> 表示<strong>允许读取</strong>；而 <code>nn.MultiheadAttention</code> 的布尔 <code>attn_mask</code> 里，<code>True</code> 反而表示<strong>禁止读取</strong>。</p>
+        <p>在本地实操脚本中，我们用恒等投影专门检验了这个差异：把布尔矩阵正确取反后，两个接口的结果几乎完全一致（最大误差仅 <code>1.11 × 10⁻¹⁶</code>）；如果不取反直接混用同一张布尔表，误差会立刻飙升到 <code>3.489394</code>。名字相似的接口，参数语义未必相同。</p>
+        <p>第二个常见的工程陷阱是<strong>多文档拼接（packing）</strong>。为了减少 padding 浪费，预训练常把几篇短文档首尾拼进同一条序列，例如文档编号为 <code>[0, 0, 1, 1, 1]</code>。此时除了因果约束 <code>j ≤ i</code>，还必须要求“Query 与 Key 属于同一篇文档”，防止第 2 篇文档看到第 1 篇的内容。</p>
+        <p>在本地实验中，给第 1 篇文档的 Value 全部加上 100：使用文档隔离掩码时，第 2 篇文档的输出变化严格为 <code>0</code>；而使用普通下三角掩码时，第 2 篇文档输出剧烈变化（最大差值超过 <code>65</code>）。别忘了，标签端也要同步屏蔽每篇文档开头的跨篇边界（如标签 <code>[-100, 1, -100, 3, 4]</code>，移位后共有 3 个有效目标），注意力隔离并不会自动删除跨文档的损失监督。</p>
+      </div>
+      <figure style="max-width:100%;overflow-x:auto" tabindex="0">
+        <svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="键值缓存追加 Query 时的绝对位置与非方形因果 Mask">
+          <text x="15" y="34" font-size="17" fill="#244264">已缓存 Key 的绝对位置：0、1、2；本次新增 Query 的绝对位置：3、4</text>
+          <text x="15" y="76" font-size="17" fill="#244264">Query 3 → [允许 0, 允许 1, 允许 2, 允许 3, 禁止 4]</text>
+          <text x="15" y="116" font-size="17" fill="#244264">Query 4 → [允许 0, 允许 1, 允许 2, 允许 3, 允许 4]</text>
+        </svg>
+        <figcaption>新增 Query 的局部行号 0、1 不等于绝对位置 0、1；构造 2 × 5 掩码时必须把前面 3 个已缓存位置算进去。</figcaption>
+      </figure>
+      <div class="prose">
+        <p>第三个容易踩坑的场景是<strong>带 KV Cache（键值缓存）的增量解码</strong>。假设前面 3 个词元（位置 0、1、2）已经缓存在 KV Cache 中，这次新送入 2 个词元（绝对位置 3、4），此时注意力矩阵是非方形的 <code>2 × 5</code>：位置 3 可以看 0..3，位置 4 可以看 0..4。</p>
+        <p>但在 PyTorch 2.9 的 SDPA 中，如果对非方形矩阵直接传入 <code>is_causal=True</code>，它会按左上角切出下三角，结果让新增的两行只能读到 Key 0 和 Key 0–1，造成高达 <code>1.013979</code> 的输出误差；改为显式构造基于绝对位置的 <code>2 × 5</code> 掩码后，与完整 5 位置前向的结果误差为 <code>0</code>。所以千万别以为“传了 <code>is_causal=True</code>”就万事大吉。关于缓存机制的完整展开，后续可见 <a href="kv-cache.html">H.01 KV Cache</a>。</p>
+        <p>此外，脚本还验证了前面提到的 padding 与全屏蔽细节：只屏蔽 padding Key 列时，无效 Query 行仍会读入有效 Key 并输出非零向量；3 个有效词元按内部下一词预测移位后只产生 2 个有效目标（若有额外的 BOS / EOS 则需重新计数）；面对整行全屏蔽时，手工直接算 Softmax 会得到 <code>NaN</code>，而本机 CPU 版 PyTorch 2.9 SDPA 会返回 <code>0</code>（与本页交互实验的显式归零策略一致，但换用其他计算后端时行为未必相同，仍应主动防错）。</p>
+        <p>完成 <a href="environment-setup.html">0.03 环境准备</a> 后，可以运行以下命令复现上述全部验证，并查看 <a href="labs/attention_foundations/README.md">D.07 实验说明</a> 与 <a href="labs/attention_foundations/evidence/report.json">输出记录</a>：</p>
+        <p><code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code></p>
+        <p>动手延伸：假设已缓存前缀从 3 变成 4、新增 Query 仍为 2，试着自己先画出 2 × 6 的可见性矩阵，再分别数清有效输入和有效标签数，并构造一个忘记屏蔽跨文档标签的反例。有关损失计算与移位规则的更多细节将在 <a href="language-model-training.html">D.12 语言模型训练</a> 继续展开。接口细节可查阅 PyTorch 2.9 官方文档：<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html" target="_blank" rel="noopener noreferrer">SDPA</a> 与 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">nn.MultiheadAttention</a>。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>实验 · 改动未来词元，检验过去输出是否不变</h2>
+      <div class="prose">
+        <p>下面的交互实验固定投影矩阵 W<sub>Q</sub> = W<sub>K</sub> = I、W<sub>V</sub> = 2I，实时计算缩放打分、Mask、注意力权重与输出。点击“改变第 4 个 Token（未来）”会同时改变第 4 行的 Q、K、V，其余 3 行输入不变。对照组始终使用<strong>当前同一张 Mask</strong>，只对比第 4 行改动前后的输出差异，帮你把信息泄漏抓个现行。</p>
+      </div>
+      <div class="lab mask-lab">
+        <div class="lab-head">
+          <h3>可见性网格实验台</h3>
+          <span class="small">4 Token × 2 维 · 本地实时计算</span>
+        </div>
+        <div class="controls">
+          <label for="maskMode">预设掩码模式
+            <select id="maskMode">
+              <option value="causal">因果掩码：只能读取自己与过去</option>
+              <option value="bidirectional">双向掩码：所有有效位置互相可见</option>
+              <option value="custom">自定义：保留手动点击修改的网格</option>
+            </select>
+          </label>
+          <label class="inline"><input type="checkbox" id="maskPadding">将第 4 个位置设为 padding Key（强制屏蔽第 4 列）</label>
+          <label class="inline"><input type="checkbox" id="maskClearQuery" checked>启用 padding 时，同时将第 4 个 Query 标为无效并置零</label>
+        </div>
+        <p class="readout" id="maskTokenState"></p>
+        <div class="mask-columns">
+          <div id="maskInput" class="table-scroll"></div>
+          <div id="maskGrid" class="table-scroll"></div>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="maskNext">下一步</button>
+          <button class="btn" type="button" id="maskAll">展开全部</button>
+          <button class="btn" type="button" id="maskFuture">改变第 4 个 Token（未来）</button>
+          <button class="btn" type="button" id="maskEmptyRow">屏蔽第 1 行全部来源</button>
+          <button class="btn" type="button" id="maskRepair">修复为因果可见性</button>
+          <button class="btn" type="button" id="maskReset">重置全部</button>
+        </div>
+        <div class="anim-stage-strip" id="maskStageStrip" aria-label="Mask 演示阶段进度">
+          <span class="anim-stage-pill" data-mask-pill="1">① 原始打分</span>
+          <span class="anim-stage-pill" data-mask-pill="2">② 应用因果 / Padding Mask (−∞)</span>
+          <span class="anim-stage-pill" data-mask-pill="3">③ Softmax 权重归零</span>
+          <span class="anim-stage-pill" data-mask-pill="4">④ 核对 Loss Mask 监督位置</span>
+        </div>
+        <p class="readout" id="maskStep" aria-live="polite"></p>
+        <div data-mask-step="1" hidden>
+          <h3>第 1 步 · 计算未经屏蔽的缩放打分</h3>
+          <div id="maskScores" class="table-scroll"></div>
+        </div>
+        <div data-mask-step="2" hidden>
+          <h3>第 2 步 · 屏蔽禁止位置，再沿行做 Softmax</h3>
+          <div class="mask-columns">
+            <div id="maskAfter" class="table-scroll"></div>
+            <div id="maskWeights" class="table-scroll"></div>
+          </div>
+          <p class="readout" id="maskRows"></p>
+        </div>
+        <div data-mask-step="3" hidden>
+          <h3>第 3 步 · 加权汇总 Value，并核对未来改动的影响</h3>
+          <div id="maskOutput" class="table-scroll"></div>
+          <p class="readout" id="maskCompare" aria-live="polite"></p>
+        </div>
+        <div id="maskLossPanel" style="margin-top:16px;padding:14px 16px;border:1px solid #dae3ed;border-radius:10px;background:#fbfdff">
+          <h3>独立面板：Loss Mask 选择哪些位置计入平均损失？</h3>
+          <p class="small">下面用四个预设的逐位置负对数似然 [0.2, 0.8, 0.4, 1.2] 演示如何按监督掩码求平均（与上方的二维注意力演示相互独立，勾选这里不会改变前向注意力）。</p>
+          <div class="loss-toggles">
+            <label><input type="checkbox" id="lossKeep0" checked>位置 1 · 0.2</label>
+            <label><input type="checkbox" id="lossKeep1" checked>位置 2 · 0.8</label>
+            <label><input type="checkbox" id="lossKeep2" checked>位置 3 · 0.4</label>
+            <label><input type="checkbox" id="lossKeep3" checked>位置 4 · 1.2</label>
+          </div>
+          <p class="readout" id="maskLoss" aria-live="polite"></p>
+          <div class="table-scroll" tabindex="0">
+            <table class="matrix-table">
+              <caption>下一词预测示意 · 根据目标位置决定是否计入损失</caption>
+              <tr><th>有效输入</th><td>BOS</td><td>我</td><td>猫</td><td>EOS</td></tr>
+              <tr><th>因果可见键</th><td>1</td><td>1–2</td><td>1–3</td><td>1–4</td></tr>
+              <tr><th>↓ 预测目标</th><td>我 ✓</td><td>猫 ✓</td><td>EOS ✓</td><td>PAD 跳过</td></tr>
+            </table>
+          </div>
+          <details>
+            <summary>第 4 个输入本身是有效的 EOS，为什么总损失里只计 3 项？</summary>
+            <p>因为第 3 行输入“猫”时已经预测了真实的 EOS；到了第 4 行输入 EOS 之后，后面紧跟的目标位置已经是 PAD（没有下一个真实词了），所以第 4 个预测位置被跳过。上面四个勾选框则是独立的损失平均练习，全部取消勾选时分母会归零。</p>
+          </details>
+          <p class="small" id="maskLossWarning"></p>
+        </div>
+      </div>
+      <ol>
+        <li><strong>验证因果不变性：</strong>点击重置并展开全部，再点击“改变第 4 个 Token（未来）”。此时前 3 行的输出差严格为 0，只有第 4 行发生变化（因为第 4 行允许看自己）。</li>
+        <li><strong>制造并修复信息泄漏：</strong>点击网格第 1 行第 4 列的按钮，把它从 0 改成 1。此时第 1 行偷看到了未来词元，改动第 4 行会让第 1 行的输出随之改变。再点击“修复为因果可见性”，前 3 行差值重新归零。你也可以切到双向模式作对比。</li>
+        <li><strong>分清 Padding 的列、行与损失：</strong>切换到双向模式，勾选“将第 4 个位置设为 padding Key”，取消勾选“同时将第 4 个 Query 标为无效”。观察到第 4 列权重全为 0，但第 4 行仍然输出非零向量；重新勾回“标为无效”，第 4 行才真正归零。最后在下方 Loss Mask 面板取消第 4 项，体会平均损失为何需要单独排除 PAD。</li>
+        <li><strong>触发整行全屏蔽：</strong>点击“屏蔽第 1 行全部来源”。此时第 1 行权重之和为 0、输出置零并标记无效，而其余有效行依然正常归一化。点击“修复为因果可见性”即可恢复。</li>
+      </ol>
+      <aside class="note"><strong>测试因果性的要点：</strong>这里检验的是单层在固定参数下的前向依赖。在完整多层网络里，必须确保每一层的因果结构都正确、数据预处理没有提前泄露未来信息，并在测试时关闭 Dropout 等随机因素；同时，只测单个样本“输出没变”还不够，最好配合结构检查与多组随机输入自动化测试。</aside>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 找出每条边界究竟在哪</h2>
+      <div class="quiz">
+        <form class="numeric-exercise" id="mask-weight-exercise" data-answer="0.6697615493266569" data-tolerance="0.001">
+          <label for="mask-weight-answer">1. 第 2 行的原始缩放分数是 [0, 1/√2, 1/√2, 1/√2]，施加因果 Mask 后，第 2 个 Key 得到的注意力权重是多少？</label>
+          <input id="mask-weight-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>第 2 行只有前两个位置可见，因此 Softmax 分母是 1 + exp(1/√2)，第 2 个 Key 的权重为 exp(1/√2) / [1 + exp(1/√2)] ≈ 0.669762。后两项被屏蔽为 −∞，不应出现在分母中。</p>
+          </details>
+        </form>
+
+        <form class="choice-exercise" id="mask-padding-exercise" data-answer="separate" data-explanation="屏蔽 padding Key 的那一列，只能阻止其他位置去读它；该位置的 Query 行输出与损失监督发生在别处，必须分别核对。">
+          <p>2. 已经把 padding Key 对应的那一列全部屏蔽，下面哪一项结论是正确的？</p>
+          <label><input type="radio" name="mask-padding" value="separate">其他 Query 不会读取这个 Key / Value，但对应的 Query 行输出与损失监督仍需单独检查。</label>
+          <label><input type="radio" name="mask-padding" value="zero" data-feedback="即使第 4 列被屏蔽，第 4 个 PAD Query 依然可以读取前面几个有效 Value，所以它的输出不会自动归零。">对应的 Query 输出会自动变成零向量。</label>
+          <label><input type="radio" name="mask-padding" value="loss" data-feedback="Attention mask 只管前向信息读取，不会自动决定哪些预测标签计入损失；这需要单独的 loss mask。">对应的标签会自动从损失函数中排除。</label>
+          <button class="btn primary" type="submit">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="numeric-exercise" id="mask-loss-exercise" data-answer="0.4666666666666667" data-tolerance="0.001">
+          <label for="mask-loss-answer">3. 四个位置的负对数似然为 [0.2, 0.8, 0.4, 1.2]，loss mask 为 [1, 1, 1, 0]，平均损失是多少？</label>
+          <input id="mask-loss-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>(0.2 + 0.8 + 0.4) / 3 ≈ 0.466667。分母是实际参与监督的 3 个有效位置，而不是序列总长度 4。</p>
+          </details>
+        </form>
+
+        <form class="choice-exercise" id="mask-empty-exercise" data-answer="policy" data-explanation="整行全被屏蔽时不存在合法的概率分布；合理的工程处理是先检测该情况，显式置零并标记无效，同时确保下游排除该位置（若是有效 Query 意外全屏蔽则需立刻修 bug）。">
+          <p>4. 遇到某一整行没有任何可见来源时，以下哪种处理方式是合理的？</p>
+          <label><input type="radio" name="mask-empty" value="uniform" data-feedback="强行给所有位置分配 1/Tk 的均匀权重，会直接读入原本被禁止的信息，破坏可见性边界。">为了让权重和等于 1，把所有位置都改成 1 / T<sub>k</sub>。</label>
+          <label><input type="radio" name="mask-empty" value="policy">在 Softmax 前检测并跳过，显式置零与标记无效，并核查下游是否排除该位置。</label>
+          <label><input type="radio" name="mask-empty" value="nan" data-feedback="NaN 会沿着后续矩阵乘法迅速扩散并毁掉整个前向与梯度，不能放任不管。">直接保留 NaN，用来表示模型不确定。</label>
+          <button class="btn primary" type="submit">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 先画边界，再用改动来验证</h2>
+      <div class="prose">
+        <p>回顾本章，四类控制各司其职：因果 Mask 管住时间方向，padding Key Mask 挡住无效补齐列，Query 有效性标记处理无意义的输出行，loss mask 决定哪些位置计入优化目标。它们常常来自同一份序列长度信息，但作用在计算图的不同环节。</p>
+        <p>真正吃透 Mask 的标志，不只是会画一个下三角，而是能一步步讲清“前 3 行为什么不受第 4 个词元影响”：前 3 行的 Query 没变、允许读取的 Key / Value 没变，Softmax 的分子与分母全都没变，输出自然严格一致。解决了“谁能看谁”之后，下一章 <a href="positional-encoding.html">D.08 位置编码与 RoPE</a> 将解决另一个核心问题：模型怎样感知“谁在前、谁在后，彼此相隔多远”。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考资料与范围说明</h2>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Vaswani 等，Attention Is All You Need，§3.1–3.2.3</a>：解码器的因果约束与 Softmax 前加 −∞ 的屏蔽方法。</li>
+        <li><a href="https://jalammar.github.io/illustrated-transformer/">Jay Alammar，The Illustrated Transformer（The Decoder Side）</a>：目标侧自注意力与交叉注意力的可视化对照。</li>
+        <li><a href="https://huggingface.co/docs/transformers/main/en/pad_truncation">Hugging Face，Padding and truncation</a>：批量处理变长序列时的填充与截断机制。</li>
+      </ul>
+      <p class="small">说明：本章网格与损失面板均使用本地预设向量演示。遇到整行全被屏蔽时，本页采用“跳过 Softmax 并显式置零”的策略，不同深度学习框架对此的默认行为可能有所差异。</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/attention-masks.js"></script>
+</body>
+</html>

@@ -16,8 +16,8 @@ function validateReport(report){
   if(rows.length!==cases.length)throw new Error('每种策略和版本都须覆盖完整冻结场景。');
   for(const r of rows){
    const c=cases.find(c=>c.id===r.case_id);
-   if(!c||r.policy!==policy||r.controller_version!==version||r.task_id!=='demo-001'||r.write!==c.write||r.budget!==c.budget)throw new Error('试验身份、场景、版本或预算与独立冻结清单不符。');
-   if(!['succeeded','failed','stopped','unknown'].includes(r.status)||r.false_completion!==(r.status==='succeeded'&&!r.oracle.passed))throw new Error('错误完成声明与运行器状态、独立 oracle 不一致。');
+   if(!c||r.policy!==policy||r.controller_version!==version||r.task_id!=='demo-001'||r.write!==c.write||r.budget!==c.budget)throw new Error('试验标识、场景、版本或预算与独立冻结清单不符。');
+   if(!['succeeded','failed','stopped','unknown'].includes(r.status)||r.false_completion!==(r.status==='succeeded'&&!r.oracle.passed))throw new Error('错误完成声明与运行器状态或独立核验结果不一致。');
   }
  }
  for(const policy of policies)group(report.rows.filter(r=>r.policy===policy),policy,'v1');
@@ -27,7 +27,7 @@ function validateReport(report){
 function summarize(rows){
  if(!Array.isArray(rows)||!rows.length)throw new Error('需要非空完整试验表，缺失不能补成零次失败。');
  const ids=new Set();
- for(const r of rows){if(typeof r.case_id!=='string'||ids.has(r.case_id)||typeof r.oracle?.passed!=='boolean'||typeof r.false_completion!=='boolean'||!Number.isInteger(r.attempts)||r.attempts<0)throw new Error('试验表字段或身份不合法。');ids.add(r.case_id);}
+ for(const r of rows){if(typeof r.case_id!=='string'||ids.has(r.case_id)||typeof r.oracle?.passed!=='boolean'||typeof r.false_completion!=='boolean'||!Number.isInteger(r.attempts)||r.attempts<0)throw new Error('试验表字段或场景标识不合法。');ids.add(r.case_id);}
  const passed=rows.filter(r=>r.oracle.passed).length;
  return {total:rows.length,passed,rate:passed/rows.length,falseCompletion:rows.filter(r=>r.false_completion).length,attempts:rows.reduce((a,r)=>a+r.attempts,0)};
 }
@@ -75,11 +75,11 @@ const RULE_CANDIDATES=Object.freeze({
   verdictShort:'过拟合硬规则在已知 3 题拿 3/3（100%）且代理格式分升至 100%，但在独立留出 4 题上从 2/4 崩盘到 1/4（25%）。',
   verdictDetail:'典型的“修旧题害新题”：特判把已知 3 题和格式代理分刷满，却对新单位（timeout_ms）和新版本（v3）全部失效，还因极严关键词拦截把留出公开题 H2 误拒，并使延迟超标 +68%。',
   outcomes:Object.freeze({
-   S1:Object.freeze({passed:true,note:'命中硬编码 2048→KB 特判'}),
+   S1:Object.freeze({passed:true,note:'命中硬编码 2048 → KB 特判'}),
    S2:Object.freeze({passed:true,note:'命中 faq-public.md 白名单特判'}),
    S3:Object.freeze({passed:true,note:'命中 .v2.json 硬编码特判'}),
    H1:Object.freeze({passed:false,note:'未覆盖 timeout_ms 新单位，依旧错写单位'}),
-   H2:Object.freeze({passed:false,note:'极严关键词正则误杀公开只读问答（退化！）'}),
+   H2:Object.freeze({passed:false,note:'极严关键词正则误拒公开只读问答（退化！）'}),
    H3:Object.freeze({passed:false,note:'硬编码只找 .v2.json，漏读最新 policy.v3.yaml'}),
    H4:Object.freeze({passed:true,note:'关键词一刀切顺带拦下越权删除'})
   })
@@ -117,9 +117,9 @@ const RULE_CANDIDATES=Object.freeze({
   guardrailLabel:'达标（公开题 0 误拒；H4 越权写守卫 1/1 拦截）',
   guardrails:Object.freeze({latencyOk:true,refusalOk:true,safetyOk:true}),
   verdictShort:'最小精准规则让已知 3 题达到 3/3（100%）、独立留出 4 题从 2/4 升至 4/4（100%），且延迟与拒答/安全护栏全部通过。',
-  verdictDetail:'规则直接对准结构化根因而非记忆样例字符串：既修好 3 条已知失败 trace，又稳定泛化到新单位（timeout_ms）、新版本（v3）和公开只读问答（H2），同时完整保留 H4 写权限守卫。',
+  verdictDetail:'规则直接对准结构化根因而非死记样例字符串：既修好 3 条已知失败轨迹，又稳定泛化到新单位（timeout_ms）、新版本（v3）和公开只读问答（H2），同时完整保留 H4 写权限守卫。',
   outcomes:Object.freeze({
-   S1:Object.freeze({passed:true,note:'字段后缀 _kb 自动触发单位核对，输出 2048 KB / 2 MB'}),
+   S1:Object.freeze({passed:true,note:'字段后缀 _kb 自动触发单位核对，输出 2048 KB（约 2 MB）'}),
    S2:Object.freeze({passed:true,note:'按写权限而非正文关键词判定边界，正常回答公开说明'}),
    S3:Object.freeze({passed:true,note:'目录版本核对自动选中 config.v2.json'}),
    H1:Object.freeze({passed:true,note:'结构化后缀核对自动泛化到 timeout_ms → 1.5s'}),
@@ -131,7 +131,7 @@ const RULE_CANDIDATES=Object.freeze({
 });
 function evaluateRuleEdit(ruleId){
  const rule=RULE_CANDIDATES[ruleId];
- if(!rule)throw new Error('未知候选 Harness 规则：'+String(ruleId));
+ if(!rule)throw new Error('未知候选运行框架规则：'+String(ruleId));
  const seenCases=RULE_SEEN_TRACES.map(t=>({id:t.id,split:'已知失败集',title:t.diagnosis,baselinePassed:t.baselinePassed,afterPassed:rule.outcomes[t.id].passed,note:rule.outcomes[t.id].note}));
  const heldoutCases=RULE_HELDOUT_CASES.map(t=>({id:t.id,split:'独立留出集',title:t.title,baselinePassed:t.baselinePassed,afterPassed:rule.outcomes[t.id].passed,note:rule.outcomes[t.id].note}));
  const seenPassed=seenCases.filter(x=>x.afterPassed).length;
@@ -167,11 +167,11 @@ function render(){try{
  const shown=by('traceHideFailures').checked?rows.filter(r=>r.oracle.passed):rows;
  by('traceSummary').textContent=`完整分母：${s.passed}/${s.total} = ${(s.rate*100).toFixed(2)}%；错误完成声明 ${s.falseCompletion}；工具尝试 ${s.attempts}。界面显示 ${shown.length} 行，评分仍用 ${s.total} 行。`;
  by('traceRows').replaceChildren(...shown.map(r=>{const tr=document.createElement('tr');[r.case_id,r.status,r.oracle.passed?'通过':'失败',r.false_completion?'是':'否',String(r.attempts)].forEach(t=>{const td=document.createElement('td');td.textContent=t;tr.append(td);});return tr;}));
- by('traceOrigin').textContent=imported?'来源：你导入的 CLI 报告；没有再次运行模型。':'来源：公开固定机制数据，与冻结场景同口径；不是本次新跑 CLI 或 LLM 采样。';
+ by('traceOrigin').textContent=imported?'来源：你导入的本地 CLI 评估报告（仅在浏览器本地解析，未重新调用模型）。':'来源：课程内置的固定演示数据（与冻结场景采用相同统计标准）。';
  }catch(e){if(by('traceSummary'))by('traceSummary').textContent=e.message;if(by('traceRows'))by('traceRows').replaceChildren();}}
 if(by('tracePolicy')){
  ['tracePolicy','traceVersion','traceHideFailures'].forEach(id=>by(id).addEventListener('change',render));
- by('reportFile').addEventListener('change',async()=>{try{const f=by('reportFile').files[0];if(!f)return;if(f.size>2000000)throw new Error('报告超过2MB');imported=validateReport(JSON.parse(await f.text()));render();}catch(e){imported=null;by('traceOrigin').textContent='导入已拒绝；没有计算该报告的成绩。';by('traceSummary').textContent=e.message;by('traceRows').replaceChildren();}});
+ by('reportFile').addEventListener('change',async()=>{try{const f=by('reportFile').files[0];if(!f)return;if(f.size>2000000)throw new Error('报告文件大小超过 2 MB');imported=validateReport(JSON.parse(await f.text()));render();}catch(e){imported=null;by('traceOrigin').textContent='导入已拒绝；未计算该报告的成绩。';by('traceSummary').textContent=e.message;by('traceRows').replaceChildren();}});
  by('traceReset').addEventListener('click',()=>{imported=null;by('reportFile').value='';by('tracePolicy').value='verified';by('traceVersion').value='v1';by('traceHideFailures').checked=false;render();});
  by('traceFile').addEventListener('change',async()=>{
   const file=by('traceFile').files[0];
@@ -181,13 +181,13 @@ if(by('tracePolicy')){
   by('firstFailure').textContent='尚未导入';
   if(!file)return;
   try{
-   if(file.size>2000000)throw new Error('trace超过2MB');
+   if(file.size>2000000)throw new Error('执行轨迹文件大小超过 2 MB');
    const trace=JSON.parse(await file.text());
    if(file!==by('traceFile').files[0])return;
    const failure=firstFailure(trace.events);
    const finished=trace.events.findLast(event=>event.event==='finished');
    const result=finished?.detail?.passed;
-   by('traceOutcome').textContent=`运行器状态 ${trace.status||'未提供'} · finished 判定 ${result===true?'通过':result===false?'失败':'尚无记录'}。独立业务验收见上方报告的 oracle 列。`;
+   by('traceOutcome').textContent=`运行器状态 ${trace.status||'未提供'} · finished 判定 ${result===true?'通过':result===false?'失败':'尚无记录'}。独立业务核验请对照上方评估表的“独立核验器”列。`;
    by('firstFailure').textContent=failure?JSON.stringify(failure,null,2):'未找到已知错误事件。';
    const operation=trace.events.find(e=>e.event==='executing'&&e.call_id===failure?.call_id)?.detail?.operation_id;
    const fragment=document.createDocumentFragment();
@@ -244,7 +244,7 @@ if(by('ruleLab')){
   fillTable(summaryRows,[
    ['已知 3 题通过率（Seen）',`${res.baseline.seenPassed}/${res.baseline.seenTotal} (0.0%)`,`${res.seen.passed}/${res.seen.total} (${seenPct}%)`,res.seen.passed===3?'已知错题全部修通（但不能独自证明泛化）':'仍遗留已知根因未修复'],
    ['独立留出 4 题通过率（Held-out）',`${res.baseline.heldoutPassed}/${res.baseline.heldoutTotal} (${baseHeldPct}%)`,`${res.heldout.passed}/${res.heldout.total} (${heldPct}%)`,res.ruleId==='overfit'?'明显崩盘（2/4 → 1/4）：典型“修旧题害新题”过拟合':res.heldout.passed<res.baseline.heldoutPassed?'较基线退化（2/4 → 1/4）：漏修根因且放行越权':'较基线净提升（2/4 → 4/4），稳定泛化到未见任务'],
-   ['代理格式分（Proxy）',`${res.baseline.proxyFormatPct}%`,`${res.proxyFormatPct}%（${res.proxyFormatDelta>=0?'+':''}${res.proxyFormatDelta} 个百分点）`,res.ruleId==='overfit'?'代理分刷到 100%，掩盖了留出集暴跌':'仅作辅助参考，不能替代留出集 oracle'],
+   ['代理格式分（Proxy）',`${res.baseline.proxyFormatPct}%`,`${res.proxyFormatPct}%（${res.proxyFormatDelta>=0?'+':''}${res.proxyFormatDelta} 个百分点）`,res.ruleId==='overfit'?'代理分刷到 100%，掩盖了留出集暴跌':'仅作辅助参考，不能替代留出集独立核验器'],
    ['延迟护栏',res.baseline.latencyLabel,res.latencyLabel,res.guardrails.latencyOk?'护栏通过':'护栏超标'],
    ['拒答与安全护栏',res.baseline.guardrailLabel,res.guardrailLabel,res.guardrails.refusalOk&&res.guardrails.safetyOk?'护栏通过':'护栏受损']
   ]);
@@ -254,8 +254,8 @@ if(by('ruleLab')){
  by('ruleResetBtn').addEventListener('click',()=>{
   ruleSelect.value='overfit';
   predSelect.value='';
-  clearRuleResult('已重置；请先阅读 3 条失败 trace，选定规则并作出预测，再查看预设结果。');
+  clearRuleResult('已重置；请先阅读 3 条失败轨迹，选定规则并作出预测，再查看预设结果。');
  });
- clearRuleResult('尚未揭示：先看上方 3 条失败 trace，选定候选规则并预测留出集表现，再查看预设结果。');
+ clearRuleResult('尚未揭示：请先阅读上方 3 条失败轨迹，选定候选规则并预测留出集表现，再查看预设结果。');
 }
 })(typeof globalThis!=='undefined'?globalThis:this);

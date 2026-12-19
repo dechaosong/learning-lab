@@ -127,10 +127,10 @@
     const report=evaluate(rows,policy,threshold,opts),row=selected(),check=verify(row,visibleSources(opts));
     $('reliabilityThresholdValue').textContent=threshold.toFixed(2);
     $('reliabilityScore').value=String(row.score);$('reliabilityScoreValue').textContent=pct(row.score);
-    $('reliabilitySources').innerHTML=visibleSources(opts).map(d=>'<article class="source-card"><h4>'+esc(d.id+' · '+d.title)+'</h4><p>'+esc(d.text)+'</p><small>教学版本 '+d.version+' · 显式字段：'+Object.keys(d.facts).map(esc).join(' / ')+'</small></article>').join('');
-    $('reliabilityMissing').textContent=opts.hideUpdate?'当前模拟检索漏取 S2；最终公告的参考答案不变。核验器只能看到剩余资料。':'当前资料包含 S2 最新通知。';
+    $('reliabilitySources').innerHTML=visibleSources(opts).map(d=>'<article class="source-card"><h4>'+esc(d.id+' · '+d.title)+'</h4><p>'+esc(d.text)+'</p><small>版本 '+d.version+' · 可核对字段：'+Object.keys(d.facts).map(esc).join(' / ')+'</small></article>').join('');
+    $('reliabilityMissing').textContent=opts.hideUpdate?'当前模拟检索漏取了 S2（最新通知）；但最终公告的参考答案不变，核验器只能看到剩余资料。':'当前资料包含最新通知 S2。';
     $('reliabilityStep').textContent='第 '+stage+'/3 步 · '+['先预测：这份候选答案可靠吗？','查看与问题相关的字段','核对版本、冲突与计算','应用作答规则并汇总'][stage];
-    $('reliabilityClaim').textContent=row.question+' 候选：“'+format(row.candidate)+'”；人工指定分数 '+pct(row.score)+'；候选引用 '+(row.cites.join('、')||'无')+'。';
+    $('reliabilityClaim').textContent=row.question+' 候选答案：“'+format(row.candidate)+'”；候选分数 '+pct(row.score)+'；附带引用 '+(row.cites.join('、')||'无')+'。';
     $('reliabilityEvidence').innerHTML=check.records.length?'<ul>'+check.records.map(r=>'<li>'+esc(r.source+' / '+r.field+' = '+format(r.value)+' / 版本 '+r.version)+'</li>').join('')+'</ul>':'<p>当前可见资料没有所需字段。</p>';
     $('reliabilityVerdict').textContent=check.reason+' 字段核验结果：'+format(check.value)+'。';
     const r=report.results.find(r=>r.id===row.id);
@@ -138,7 +138,7 @@
     document.querySelectorAll('[data-reliability-step]').forEach(el=>el.hidden=stage<Number(el.dataset.reliabilityStep));
     $('reliabilityNext').disabled=stage===3;
     $('reliabilityMetrics').innerHTML=[['覆盖率',pct(report.coverage),report.answered+'/'+report.total+' 题作答'],['作答正确率',pct(report.accuracy),report.correct+'/'+report.answered+' 题正确'],['全体中的正确作答',pct(report.correctShare),report.correct+'/'+report.total+' 题'],['拒答数量',String(report.abstained),'拒答不等于答对']].map(a=>'<div class="metric-card"><span>'+a[0]+'</span><strong>'+a[1]+'</strong><small>'+a[2]+'</small></div>').join('');
-    $('reliabilityCost').textContent='所选策略单次处理 12 题，先检查资料再筛选：引用 ID 检查 '+report.idChecks+' 次；字段记录核对 '+report.factChecks+' 次；算术运算 '+report.mathOps+' 次。这些是逻辑计数，不含教学展示与曲线重算，也不是模型调用数、延迟或费用。';
+    $('reliabilityCost').textContent='当前策略完整处理 12 题（先核验资料，再按阈值筛选）的逻辑工作量：引用 ID 检查 '+report.idChecks+' 次，字段记录核对 '+report.factChecks+' 次，算术运算 '+report.mathOps+' 次。';
     $('reliabilityRows').innerHTML=report.results.map(r=>'<tr'+(r.id===row.id?' class="selected-case"':'')+'><th scope="row">'+r.id+'</th><td>'+esc(r.question)+'</td><td>'+esc(format(r.candidate))+'</td><td>'+pct(r.score)+'</td><td>'+esc(r.accepted?format(r.answer):'暂不回答')+'</td><td>'+esc(r.refs.join('、')||'—')+'</td><td>'+(r.accepted?(r.correct?'正确':'错误 / 无据'):'拒答')+'</td></tr>').join('');
     $('reliabilityPlot').innerHTML=plot(policy,threshold,report);
     $('reliabilityCurveRows').innerHTML=curve(rows,policy,opts).map(p=>'<tr><td>'+p.threshold.toFixed(2)+'</td><td>'+p.answered+'/'+p.total+'</td><td>'+pct(p.coverage)+'</td><td>'+pct(p.accuracy)+'</td><td>'+pct(p.risk)+'</td></tr>').join('');
@@ -146,7 +146,7 @@
     $('reliabilityCalibration').innerHTML=cal.bins.map((b,i)=>'<div class="calibration-bin"><h4>['+b.lo.toFixed(1)+', '+b.hi.toFixed(1)+(i===2?']':')')+' · '+b.count+' 题</h4>'+(b.count?'<div class="calibration-bar"><span style="width:'+(b.confidence*100)+'%"></span></div><p>平均自报分数 '+pct(b.confidence)+'</p><div class="calibration-bar observed"><span style="width:'+(b.accuracy*100)+'%"></span></div><p>实际正确比例 '+pct(b.accuracy)+'</p>':'<p>空桶：均值未定义。</p>')+'</div>').join('');
     const target = Number(row.gold !== null && row.candidate === row.gold);
     const error = (row.score - target) ** 2;
-    $('reliabilityCalibrationResult').textContent=`第 ${row.id} 题原候选平方误差 (${row.score.toFixed(2)} − ${target})² = ${error.toFixed(4)}。全部 ${rows.length} 题原始候选 Brier = `+cal.brier.toFixed(6)+'；三个固定分桶的 ECE = '+cal.ece.toFixed(6)+'。分桶、样本量和题型组成都会影响解释。';
+    $('reliabilityCalibrationResult').textContent=`第 ${row.id} 题原候选的平方误差：(${row.score.toFixed(2)} − ${target})² = ${error.toFixed(4)}。全部 ${rows.length} 题原候选的 Brier 分数 = ${cal.brier.toFixed(6)}，三桶 ECE = ${cal.ece.toFixed(6)}（注意分桶边界、样本量与题型构成都会影响 ECE 数值）。`;
   }
   $('reliabilityQuestion').innerHTML=rows.map(r=>'<option value="'+r.id+'">'+r.id+'. '+esc(r.question)+'</option>').join('');
   for(const id of ['reliabilityQuestion','reliabilityPolicy','reliabilityHideUpdate','reliabilityConflict'])$(id).addEventListener('change',render);

@@ -116,7 +116,7 @@ test('current request does not reintroduce book and quantity facts absent from s
 test('invalid window immediately invalidates old verified results and restores controls after repair',()=>{
   const $=page();$('amStrategy').value='retrieve';$('amStrategy').fire('change');$('amAll').fire('click');$('amCompare').fire('click');
   assert.match($('amConclusion').textContent,/原始来源复核通过/);assert.equal($('amComparison').hidden,false);$('amSaveFull').fire('click');const saved=$('amSnapshot').value;
-  $('amWindow').value='';$('amWindow').fire('input');assert.match($('amStage').textContent,/^0\/4/);assert.match($('amError').textContent,/总窗口/);assert.match($('amCounts').textContent,/旧窗口账本与结果已失效/);
+  $('amWindow').value='';$('amWindow').fire('input');assert.match($('amStage').textContent,/^0\/4/);assert.match($('amError').textContent,/总窗口/);assert.match($('amCounts').textContent,/旧窗口配额与结果已失效/);
   for(const id of ['amStatePanel','amContextPanel','amAnswerPanel','amSourcePanel','amComparison'])assert.equal($(id).hidden,true,id);
   for(const id of ['amNext','amBack','amAll','amCompare'])assert.equal($(id).disabled,true,id);
   assert.equal($('amAnswer').textContent,'');assert.equal($('amConclusion').textContent,'');assert.equal($('amSources').children.length,0);assert.equal($('amSnapshot').value,saved);

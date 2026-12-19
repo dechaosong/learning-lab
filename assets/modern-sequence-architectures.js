@@ -379,7 +379,7 @@
       {
         name: sim.nsa.name,
         weight: '精选词 ' + (sim.nsa.slcNeedleMass * 100).toFixed(1) + '%',
-        ops: sim.nsa.attnOps + ' 项（压' + sim.nsa.opsCmp + '+选' + sim.nsa.opsSlc + '+窗' + sim.nsa.opsWin + '）',
+        ops: sim.nsa.attnOps + ' 项（压缩 ' + sim.nsa.opsCmp + ' + 精选 ' + sim.nsa.opsSlc + ' + 滑窗 ' + sim.nsa.opsWin + '）',
         readKb: (sim.nsa.stepReadBytes / 1024).toFixed(2) + ' KB',
         kvKb: (sim.nsa.kvStorageBytes / 1024).toFixed(2) + ' KB（全存按需块读）',
         note: '压缩块 ' + (sim.nsa.cmpNeedleMass * 100).toFixed(1) + '% · 精选 ' + (sim.nsa.slcNeedleMass * 100).toFixed(1) + '% · 滑窗 ' + (sim.nsa.winNeedleMass * 100).toFixed(1) + '%'
@@ -424,9 +424,9 @@
     $('msaMtpMeanLoss').textContent = res.meanMtpLoss.toFixed(3);
     $('msaMtpTokens').textContent = res.expectedTokensPerStep.toFixed(3) + ' tokens/步';
     $('msaMtpSpeedup').textContent = res.theoreticalSpeedup.toFixed(2) + '×（理论估算）';
-    $('msaMtpDetail').textContent = '训练损失拆解：主头 2.100 + λ(' + lambda.toFixed(2) + ') × MTP 均损 ' +
-      res.meanMtpLoss.toFixed(3) + '（各头：' + res.headLosses.map(v => v.toFixed(2)).join(', ') + '）= ' +
-      res.totalLoss.toFixed(3) + '。推理每轮校验成本约 ' + res.cycleCost.toFixed(2) + ' 倍单步前向（非实测延迟）。';
+    $('msaMtpDetail').textContent = '训练损失拆解：主头 2.100 + λ(' + lambda.toFixed(2) + ') × MTP 平均损失 ' +
+      res.meanMtpLoss.toFixed(3) + '（各 MTP 头：' + res.headLosses.map(v => v.toFixed(2)).join(', ') + '）= ' +
+      res.totalLoss.toFixed(3) + '。推理每轮校验成本约 ' + res.cycleCost.toFixed(2) + ' 倍单步前向（理论估算，非实测延迟）。';
   }
 
   ['msaSeqLen', 'msaNeedlePos', 'msaWindow', 'msaBlock', 'msaTopK', 'msaAlpha', 'msaDistractor'].forEach(id => {

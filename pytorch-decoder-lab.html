@@ -1,8 +1,308 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用真实 PyTorch autograd 与 AdamW 完成CPU训练，明确数据切分、参数集合、因果性、缓存与checkpoint证据。"><title>E.15 训练一个小 Decoder：从可检查 batch，到新进程恢复 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc"></head><body data-chapter="E.15"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>E.15 · Transformer 纵向实操</span></div><header class="lesson-hero"><p class="eyebrow">E.15 · 机制、证据与可执行代码</p><h1>训练一个小 Decoder：<br>从可检查 batch，到新进程恢复。</h1><p class="lede">用真实 PyTorch autograd 与 AdamW 完成CPU训练，明确数据切分、参数集合、因果性、缓存与checkpoint证据。</p></header><div class="note" id="transformer-learning-route"><strong>把训练交给框架。</strong>沿用 <a href="pretraining.html">E.02</a> 的“取一批数据 → 前向算损失 → 反向求梯度 → 更新参数”。先在<a href="#data">标签对齐实验</a>检查第一行该预测谁，再去<a href="#checkpoint">恢复实验</a>看中途关掉进程需要保存什么。核心路线随后进入 <a href="model-families.html">D.10 模型家族</a>。</div><section class="article-section" id="contract"><h2>01 · 把“能画图”变成“能复跑一次训练”</h2><p>读图时，从你在 D.12 算过的一对输入和目标开始：输入 BOS 时猜第一词，猜错的代价记入损失。PyTorch 是运行这些张量运算的程序库，autograd 会沿同一条计算链，把损失对每个可训练权重的斜率算出来。优化器 AdamW 则使用这些梯度和过去的更新记录改变权重。这几个动作都能先在本页跟着图走。</p><details><summary>亲自运行 Python 实验前，需要准备什么？</summary><p>先完成 <a href="environment-setup.html">0.03 本地环境</a>，能运行命令行并读懂 Python 函数和类。需要展开某一步时，可查<a href="training-loop.html">自动微分与训练循环</a>、<a href="optimizers-learning-rate.html">优化器与学习率</a>、<a href="deep-generalization.html">训练与留出表现</a>。本地命令会运行 PyTorch 并输出训练记录。</p></details><div class="transformer-contract"><strong>三个实验对象：</strong>D.09 的 212 参数 Pre-Norm Decoder 固定前向；D.12 只更新 24 参数 head；E.02 对全部 212 参数做 JavaScript 训练。本页先用 float64 PyTorch 对齐那份固定模型，再训练另一份两层、64 宽、4 头的 Decoder。两者参数、词表与语料不同，loss 不能横向评优。</div><p>交付物包括：数据 manifest、模型账本、每步原始日志、未训练/head-only/full/bigram 对照、checkpoint、新进程恢复检查和固定提示生成。全部为 CPU、本地合成数据，无下载或在线服务；生成“像话”不是通过条件。先阅读 <a href="labs/transformer/README.md">完整运行指南</a>，环境安装按 <a href="environment-setup.html">0.03 本地环境</a>与项目统一锁定文件进行。</p><figure class="transformer-figure"><svg viewBox="0 0 820 225" role="img" aria-label="从文本到概率的形状链"><title>从文本到概率的形状链</title><defs><marker id="arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="235" height="72" rx="9"/><text x="137.5" y="44" text-anchor="middle">确定性 tokenizer</text><text x="137.5" y="66" text-anchor="middle">文本 → ids [B,T]</text><path class="line" d="M255 55 L290 55" marker-end="url(#arrow-1)"/><rect class="box" x="290" y="20" width="240" height="72" rx="9"/><text x="410.0" y="44" text-anchor="middle">Embedding + 学习位置</text><text x="410.0" y="66" text-anchor="middle">[B,T,64]</text><path class="line" d="M530 55 L565 55" marker-end="url(#arrow-1)"/><rect class="alt" x="565" y="20" width="235" height="72" rx="9"/><text x="682.5" y="44" text-anchor="middle">2 个 Pre-Norm blocks</text><text x="682.5" y="66" text-anchor="middle">[B,T,64]</text><path class="line" d="M685 94 L685 130" marker-end="url(#arrow-1)"/><rect class="box" x="565" y="130" width="235" height="72" rx="9"/><text x="682.5" y="154" text-anchor="middle">final LN → LM head</text><text x="682.5" y="176" text-anchor="middle">logits [B,T,13]</text><path class="line" d="M565 165 L530 165" marker-end="url(#arrow-1)"/><rect class="box" x="290" y="130" width="240" height="72" rx="9"/><text x="410.0" y="154" text-anchor="middle">交叉熵损失（CE）</text><text x="410.0" y="176" text-anchor="middle">结合标签 [B,T] 与 logits</text><path class="line" d="M290 165 L255 165" marker-end="url(#arrow-1)"/><rect class="alt" x="20" y="130" width="235" height="72" rx="9"/><text x="137.5" y="154" text-anchor="middle">标量平均 loss</text><text x="137.5" y="176" text-anchor="middle">仅对有效 token 取平均</text></svg><figcaption>合成主路径词表 V=13，D=64，H=4，每头 dₖ=16，FFN 宽128，两层，context=16，dropout=0，独立 head 不共享 embedding。自然文本选做使用自己的固定字符词表和同类模型，参数量必须重算。</figcaption></figure><p>从文本到整数的规则叫 tokenizer；这里采用公开 token 表，BOS=0、EOS=1、数字 0…7 的 ID=2…9、step1…3 的 ID=10…12。Embedding 把每个整数查成64维向量，模型产生13个 logits，交叉熵直接处理 logits，不必先手动 softmax 再取 log。</p></section><section class="article-section" id="data"><h2>02 · 先拆任务与模板，再生成 batch</h2><p>合成任务是模8数列：给 step 和起点，后续数字每次加 step 再取模8。例如 BOS, step2, 0, 2, 4, 6, 0, 2, 4, 6, EOS。24个生成模板由起点0…7与步长1…3组成。起点2或6的6个模板全部留出；其余18个训练。相邻 n-gram 仍会重叠，这是组合迁移测试，不是所有局部模式都未见的测试。</p><p>语法的下一个 step 与起点在 BOS/step 后并不完全可预测；因此不能要求整个留出 NLL 为零。记录整个序列的 token NLL 与 accuracy，报告验证未达预期也不删种子。bigram 基线只读训练相邻对，加1平滑；未训练、head-only、full 从同一份初始权重出发，训练预算与采样顺序相同。</p><figure class="transformer-figure"><svg viewBox="0 0 820 285" role="img" aria-label="索引和有效分母：只做一次shift"><title>索引和有效分母：只做一次shift</title><defs><marker id="arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="780" height="50" rx="9"/><text x="410.0" y="44" text-anchor="middle">完整 s：BOS / step1 / 0 / 1 / 2 / EOS</text><path class="line" d="M220 72 L220 105" marker-end="url(#arrow-2)"/><path class="line" d="M620 72 L620 105" marker-end="url(#arrow-2)"/><rect class="box" x="20" y="105" width="375" height="72" rx="9"/><text x="207.5" y="129" text-anchor="middle">X = s[:-1]</text><text x="207.5" y="151" text-anchor="middle">BOS / step1 / 0 / 1 / 2</text><rect class="alt" x="425" y="105" width="375" height="72" rx="9"/><text x="612.5" y="129" text-anchor="middle">Y = s[1:]</text><text x="612.5" y="151" text-anchor="middle">step1 / 0 / 1 / 2 / EOS</text><text x="25" y="230">位置：0 → step1；1 → 0；2 → 1；3 → 2；4 → EOS。分母为 5 个标签。</text><text x="25" y="260">固定长度合成序列无 PAD。变长语料的 padding 标签用 ignore_index 排除。</text></svg><figcaption>目标 EOS 是有效 token；BOS 只充当输入。若未来改用内部自动 shift 的模型接口，应在一处撤掉 shift，不可同时保留两套位移。</figcaption></figure><div class="lab"><div class="lab-head"><h3>对齐检查台：错误标签也能让代码运行</h3><p>结构交互，不执行训练。切换后立即重算 X/Y。</p></div><label for="shiftMode">标签方案<select id="shiftMode"><option value="once">正确：shift 一次</option><option value="same">故障：标签等于输入</option><option value="double">故障：shift 两次</option></select></label><button class="btn" id="shiftReset" type="button">恢复默认</button><pre id="shiftTable" class="transformer-output"></pre><p id="shiftStatus" aria-live="polite"></p></div><p>代码 <code>batch()</code> 做唯一一次切片。主合成数据等长，无 padding，也无 assistant-only mask；若引入变长文本，必须把无效标签排除，平均 loss 分母改成有效目标数。一个有效标签也没有时，应拒绝训练该 batch。</p></section><section class="article-section" id="model"><h2>03 · 先对齐局部算式，再接受一整份模型</h2><p><a href="labs/transformer/browser_parity.py">browser_parity.py</a> 用 PyTorch float64 独立表达 D.09 的 Embedding、正弦位置、Pre-Norm、QK/AV、FFN、final LN 与 head。从 Node 导出当前浏览器参数后，逐节点与 JavaScript 前向比较；绝对容差1e−9、相对容差1e−7。梯度另用中央有限差分检查多个参数组，不把复制一遍反向代码当独立证据。</p><p>正式训练模型不照搬212个参数：它有学习位置、两层多头与更宽FFN。Attention 先把 [B,T,64] 分成 [B,4,T,16]，分数 [B,4,T,T] 在最后一轴归一化，再合并头。每个 query 包含自己，所以不会出现全屏蔽行；输入长度超过 context 则明确拒绝。</p><figure class="transformer-figure"><svg viewBox="0 0 820 245" role="img" aria-label="参数、梯度、AdamW状态和激活是不同账本"><title>参数、梯度、AdamW状态和激活是不同账本</title><defs><marker id="arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="184" height="94" rx="9"/><text x="112" y="44" text-anchor="middle">权重（永久参数）</text><text x="112" y="66" text-anchor="middle">Embedding / Attn / FFN</text><text x="112" y="88" text-anchor="middle">Norm / 位置 / head</text><rect class="alt" x="218" y="20" width="184" height="94" rx="9"/><text x="310" y="44" text-anchor="middle">梯度（反向产生）</text><text x="310" y="66" text-anchor="middle">与可训练参数同形状</text><text x="310" y="88" text-anchor="middle">step 后清零或置 None</text><rect class="box" x="416" y="20" width="184" height="94" rx="9"/><text x="508" y="44" text-anchor="middle">优化器（恢复必需）</text><text x="508" y="66" text-anchor="middle">可训练参数的 m、v</text><text x="508" y="88" text-anchor="middle">step / 当前学习率</text><rect class="alt" x="614" y="20" width="186" height="94" rx="9"/><text x="707" y="44" text-anchor="middle">激活（本次前向）</text><text x="707" y="66" text-anchor="middle">[B,H,T,T] 注意力表</text><text x="707" y="88" text-anchor="middle">随 B/T 改变，非权重</text><text x="25" y="180">head-only：只让 head.weight 收到梯度；full：全部参数张量参与反向传播。</text><text x="25" y="215">共享参数按对象计一次；本实验 embedding/head 不共享，因此两份各 V×D。</text></svg><figcaption>参数随配置而定；激活随 batch、长度和计算路径改变。AdamW 的状态跟随可训练参数；导出只有模型权重能做推理，但不能等价恢复下一次训练更新。</figcaption></figure><div class="table-scroll" tabindex="0"><table class="matrix-table"><caption>训练样本 start0-step1 · 11 个符号，10 个预测目标</caption><tr><th>输入</th><td>BOS</td><td>step1</td><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr><tr><th>目标</th><td>step1</td><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>EOS</td></tr></table></div><p>移位台为六个符号、五个目标。真实样本每头形成 10 × 10 的分数矩阵，迁移到宽度 32、四个头后每头宽 8，分数形状 [B,4,10,10]。</p>
-<div class="formula">每层参数 = 4D² + 2DF + F + D + 4D<br>总参数 = 2VD + context×D + layers×(每层参数) + 2D<br>V=13,D=64,F=128,context=16,layers=2 → 69,248 参数</div><p>4D² 是无偏置的 Q/K/V/O 投影；2DF+F+D 是含两个 bias 的FFN；4D是两个LayerNorm的γ/β；最后2D是final LN。学习位置有16×64个参数；head-only只训练64×13=832个参数。参数账本由实际模型逐项导出并与公式测试对照，不靠手填展示值。</p><p>先做三个独立检查：零 Q/K 时，因果 attention 是可见 V 的均值；改变未来 token 时，过去 logits 不变；移除 causal mask 后这个负例必须显露泄漏。最后逐 token cache 与整段计算比较 logits，不能只比较生成文字，因为 argmax 可能掩盖明显数值差异。</p></section><section class="article-section" id="training"><h2>04 · 真正更新全模型，并如实保留结果</h2><p>训练使用 AdamW。矩阵参数进入0.01 weight decay 组；一维 bias 与归一化参数不衰减。前10步线性 warmup 到0.003，之后固定；反向后先记录全局梯度范数，再裁剪到1，最后执行更新。这个配方是有限CPU教学配置，不是任何语言模型的通用最优设置。</p><pre class="transformer-code">opt.zero_grad(set_to_none=True)
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用真实的 PyTorch 自动微分与 AdamW 在 CPU 上训练一个小 Decoder，讲清数据切分、标签移位、参数计算、KV 缓存核对与跨进程断点恢复。">
+  <title>E.15 训练一个小 Decoder：从可检查 batch，到新进程恢复 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
+</head>
+<body data-chapter="E.15">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-training">学习实验室 / 训练与微调</a>
+      <span>E.15 · Transformer PyTorch 实操</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">E.15 · 机制、验证与可执行代码</p>
+      <h1>训练一个小 Decoder：<br>从可检查的 batch，到新进程断点恢复。</h1>
+      <p class="lede">这一章把前面手算过的 Transformer 解码器交给真实的 PyTorch 自动微分（Autograd）和 AdamW 优化器，在普通电脑 CPU 上完整跑通一次训练：从数据切分、输入与标签移位、逐模块参数核对，到因果掩码校验、缓存一致性检查，以及关掉进程后的完整恢复。</p>
+    </header>
+
+    <div class="note" id="transformer-learning-route">
+      <strong>把训练交给框架：</strong>本章沿用 <a href="pretraining.html">E.02</a> 的核心循环——“取一批数据 → 前向算损失 → 反向求梯度 → 更新参数”。建议先在 <a href="#data">第 2 节标签移位检查台</a> 确认每个位置究竟该预测谁，再去 <a href="#checkpoint">第 5 节断点恢复</a> 弄清中途关掉进程时必须保存哪些状态。主线学习随后进入 <a href="model-families.html">D.10 模型家族</a>。
+    </div>
+
+    <section class="article-section" id="contract">
+      <h2>01 · 从“看懂结构图”到“能复跑一次完整训练”</h2>
+      <p>从你在 D.12 算过的最基本的一对输入与目标开始：看到起始符 <code>BOS</code>（Beginning of Sequence）时去猜第一个词，猜错的代价计入交叉熵损失。PyTorch 负责执行这些张量运算，它的自动微分引擎 <code>autograd</code> 会沿着前向计算图自动算出损失对每个可训练权重的梯度，而优化器 <strong>AdamW</strong> 会结合当前梯度与历史动量记录来更新权重。</p>
+      <details>
+        <summary>在本地运行 Python 实验前，需要准备什么？</summary>
+        <p>请先按 <a href="environment-setup.html">0.03 本地环境</a> 配置好虚拟环境，确保能运行命令行并读懂基本的 Python 函数与类。如果想复习背后原理，可以随时回看 <a href="training-loop.html">B.04 自动微分与训练循环</a>、<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a> 和 <a href="deep-generalization.html">B.08 深度网络的泛化</a>。</p>
+      </details>
+      <div class="transformer-contract">
+        <strong>三个不同规模的实验模型：</strong>D.09 里的 212 参数 Pre-Norm Decoder 用于演示固定前向；D.12 只更新其中的 24 参数输出头；E.02 在浏览器里对全部 212 参数做了 JavaScript 训练。本章先用 PyTorch <code>float64</code> 逐节点复现并核对那份 212 参数固定模型，再正式训练一个更大的两层、隐藏宽度 64、4 注意力头的 Decoder（共 69,248 参数）。两者的词表、参数量与语料都不同，损失数值不能直接横向比较。
+      </div>
+      <p>整套本地实操都在普通 CPU 上完成，使用公开合成数据，不依赖网络下载或外部服务。运行结束后，会产出数据清单（manifest）、逐模块参数表、每步训练日志、四组对照（未训练 / 仅训练输出头 / 全参数训练 / Bigram 基线）、训练快照（checkpoint）、新进程恢复验证报告以及固定提示的生成结果。详细命令可先查阅 <a href="labs/transformer/README.md">本地运行指南</a>，依赖安装按 <a href="environment-setup.html">0.03 本地环境</a> 的锁定文件进行。</p>
+
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 225" role="img" aria-label="从文本到概率的张量形状变化链">
+          <title>从文本到概率的张量形状变化链</title>
+          <defs>
+            <marker id="arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="235" height="72" rx="9"/>
+          <text x="137.5" y="44" text-anchor="middle">确定性分词器（Tokenizer）</text>
+          <text x="137.5" y="66" text-anchor="middle">文本 → ID 序列 [B, T]</text>
+          <path class="line" d="M255 55 L290 55" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="290" y="20" width="240" height="72" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">词嵌入 + 可学习位置编码</text>
+          <text x="410.0" y="66" text-anchor="middle">[B, T, 64]</text>
+          <path class="line" d="M530 55 L565 55" marker-end="url(#arrow-1)"/>
+          <rect class="alt" x="565" y="20" width="235" height="72" rx="9"/>
+          <text x="682.5" y="44" text-anchor="middle">2 个 Pre-Norm 解码层</text>
+          <text x="682.5" y="66" text-anchor="middle">[B, T, 64]</text>
+          <path class="line" d="M685 94 L685 130" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="565" y="130" width="235" height="72" rx="9"/>
+          <text x="682.5" y="154" text-anchor="middle">最终 LN → 输出头</text>
+          <text x="682.5" y="176" text-anchor="middle">logits [B, T, 13]</text>
+          <path class="line" d="M565 165 L530 165" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="290" y="130" width="240" height="72" rx="9"/>
+          <text x="410.0" y="154" text-anchor="middle">交叉熵损失（CE）</text>
+          <text x="410.0" y="176" text-anchor="middle">结合标签 [B, T] 与 logits</text>
+          <path class="line" d="M290 165 L255 165" marker-end="url(#arrow-1)"/>
+          <rect class="alt" x="20" y="130" width="235" height="72" rx="9"/>
+          <text x="137.5" y="154" text-anchor="middle">标量平均损失</text>
+          <text x="137.5" y="176" text-anchor="middle">仅对有效 token 取平均</text>
+        </svg>
+        <figcaption>合成主模型配置：词表大小 V = 13，隐藏宽度 D = 64，头数 H = 4（每头 dₖ = 16），前馈网络宽度 F = 128，2 层，上下文长度 16，dropout = 0，输出头与词嵌入不共享权重。</figcaption>
+      </figure>
+
+      <p>把文本映射成整数编号的规则叫分词器（Tokenizer）。这里用一张完全公开的 13 词小词表：<code>BOS = 0</code>、结束符 <code>EOS = 1</code>（End of Sequence）、数字 <code>0…7</code> 对应编号 <code>2…9</code>、步长标记 <code>step1…step3</code> 对应编号 <code>10…12</code>。嵌入层（Embedding）把每个整数查成 64 维向量，输出头在每个位置产生 13 维未归一化分数（<code>logits</code>），PyTorch 的交叉熵函数会直接接收 <code>logits</code> 并在内部做数值稳定的对数归一化，无需手动先算 Softmax 再取对数。</p>
+    </section>
+
+    <section class="article-section" id="data">
+      <h2>02 · 先划分任务模板，再检查输入与标签的移位</h2>
+      <p>我们构造一个规则清晰的合成任务——<strong>模 8 数列</strong>：给定步长（<code>step1</code>、<code>step2</code> 或 <code>step3</code>）和起始数字（<code>0…7</code>），后续每个数字都是前一个数加上步长再对 8 取余。例如 <code>BOS, step2, 0, 2, 4, 6, 0, 2, 4, 6, EOS</code>。8 个起点乘以 3 种步长共构成 24 条序列模板。为了检验组合泛化，我们把起点为 <code>2</code> 或 <code>6</code> 的全部 6 条模板划作留出验证集，其余 18 条用于训练。注意训练集和留出集在相邻数字对上仍有重叠，它测的是已知规则在未见起点上的组合迁移，而不是完全陌生的符号体系。</p>
+      <p>还有一个容易忽略的细节：在刚看到 <code>BOS</code> 时，模型无法提前猜中接下来是哪个步长；刚看到步长时，也无法确定起点是几。因此即使模型完美学会了加法取模规则，整条留出序列的平均负对数似然（NLL，Negative Log-Likelihood）也不可能降到 0。实验会记录完整序列的 token 级 NLL 与准确率，并与仅统计训练相邻词频的加 1 平滑 Bigram 基线、未训练模型和仅训练输出头（head-only）模型在完全相同的初始权重与数据顺序下做对照。</p>
+
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 285" role="img" aria-label="输入与目标标签错开一位：只做一次移位">
+          <title>输入与目标标签错开一位：只做一次移位</title>
+          <defs>
+            <marker id="arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="780" height="50" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">完整序列 s：BOS / step1 / 0 / 1 / 2 / EOS</text>
+          <path class="line" d="M220 72 L220 105" marker-end="url(#arrow-2)"/>
+          <path class="line" d="M620 72 L620 105" marker-end="url(#arrow-2)"/>
+          <rect class="box" x="20" y="105" width="375" height="72" rx="9"/>
+          <text x="207.5" y="129" text-anchor="middle">输入 X = s[:-1]</text>
+          <text x="207.5" y="151" text-anchor="middle">BOS / step1 / 0 / 1 / 2</text>
+          <rect class="alt" x="425" y="105" width="375" height="72" rx="9"/>
+          <text x="612.5" y="129" text-anchor="middle">标签 Y = s[1:]</text>
+          <text x="612.5" y="151" text-anchor="middle">step1 / 0 / 1 / 2 / EOS</text>
+          <text x="25" y="230">对应关系：位置 0 预测 step1；位置 1 预测 0；位置 2 预测 1；位置 3 预测 2；位置 4 预测 EOS，共 5 个有效标签。</text>
+          <text x="25" y="260">等长合成序列没有填充符（PAD）；若处理变长文本，需用 ignore_index 排除填充位置。</text>
+        </svg>
+        <figcaption>结束符 <code>EOS</code> 是必须参与损失的有效目标，起始符 <code>BOS</code> 只作输入不作预测目标。如果改用内部已自动移位的库函数，切记撤掉外层的切片，避免重复移位两次。</figcaption>
+      </figure>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>标签移位检查台：写错标签，代码照样不报错</h3>
+          <p>切换不同的移位方式，立即查看输入 <code>X</code> 与监督标签 <code>Y</code> 的对应关系。</p>
+        </div>
+        <label for="shiftMode">标签方案
+          <select id="shiftMode">
+            <option value="once">正确：右移一位</option>
+            <option value="same">故障：标签等于输入（忘了移位）</option>
+            <option value="double">故障：右移两位（多移了一次）</option>
+          </select>
+        </label>
+        <button class="btn" id="shiftReset" type="button">恢复默认</button>
+        <pre id="shiftTable" class="transformer-output"></pre>
+        <p id="shiftStatus" aria-live="polite"></p>
+      </div>
+
+      <p>在我们的脚本里，<code>batch()</code> 函数负责做且仅做这一次切片。合成数据全部等长，没有填充符（<code>PAD</code>），也不需要像对话微调那样屏蔽提示词。等你以后处理变长自然文本时，一定要把填充位置标为 <code>ignore_index</code>，让平均损失的分母等于真正有效的目标数；如果整批样本里一个有效目标都没有，程序应当直接报错拒绝更新。</p>
+    </section>
+
+    <section class="article-section" id="model">
+      <h2>03 · 先逐节点核对算式，再把整份模型送去训练</h2>
+      <p>在放手训练新模型之前，怎么确认自己写的 PyTorch 代码没有把注意力掩码、残差连接或维度转置写歪？第一步是用 <a href="labs/transformer/browser_parity.py">browser_parity.py</a> 在 PyTorch <code>float64</code> 下独立实现 D.09 的 212 参数模型（含词嵌入、正弦位置编码、Pre-Norm、多头注意力、前馈网络、最终 LayerNorm 与输出头），导入浏览器里的同一组权重，逐节点比对前向输出（绝对容差 <code>1e−9</code>、相对容差 <code>1e−7</code>），再用中心有限差分抽查多组参数的梯度。这样就能在真正训练之前把实现 bug 挡在门外。</p>
+      <p>正式训练的两层 Decoder 采用可学习位置编码、多头注意力与更宽的 FFN。前向计算时，注意力层把形状为 <code>[B, T, 64]</code> 的隐状态拆成 4 个头 <code>[B, 4, T, 16]</code>，算出的注意力分数形状为 <code>[B, 4, T, T]</code>，加上因果上三角掩码后在最后一个维度做 Softmax，再拼回 <code>[B, T, 64]</code>。由于每个位置都能看到自己，任何一行都不会被全部屏蔽；如果输入长度超过最大上下文 16，模型会直接抛出异常。</p>
+
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 245" role="img" aria-label="权重、梯度、AdamW 优化器状态和前向激活各自独立">
+          <title>权重、梯度、AdamW 优化器状态和前向激活各自独立</title>
+          <defs>
+            <marker id="arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="184" height="94" rx="9"/>
+          <text x="112" y="44" text-anchor="middle">权重（模型参数）</text>
+          <text x="112" y="66" text-anchor="middle">Embedding / Attn / FFN</text>
+          <text x="112" y="88" text-anchor="middle">Norm / 位置 / 输出头</text>
+          <rect class="alt" x="218" y="20" width="184" height="94" rx="9"/>
+          <text x="310" y="44" text-anchor="middle">梯度（反向产生）</text>
+          <text x="310" y="66" text-anchor="middle">与可训练参数同形状</text>
+          <text x="310" y="88" text-anchor="middle">更新后清零或置 None</text>
+          <rect class="box" x="416" y="20" width="184" height="94" rx="9"/>
+          <text x="508" y="44" text-anchor="middle">优化器状态（续训必需）</text>
+          <text x="508" y="66" text-anchor="middle">可训练参数的 m、v</text>
+          <text x="508" y="88" text-anchor="middle">步数 step 与学习率</text>
+          <rect class="alt" x="614" y="20" width="186" height="94" rx="9"/>
+          <text x="707" y="44" text-anchor="middle">激活值（单次前向）</text>
+          <text x="707" y="66" text-anchor="middle">[B, H, T, T] 注意力表</text>
+          <text x="707" y="88" text-anchor="middle">随 B、T 变化，非权重</text>
+          <text x="25" y="180">head-only 模式：只有 head.weight 接收梯度；full 模式：全部参数张量参与反向传播。</text>
+          <text x="25" y="215">共享权重按对象只计一次；本模型词嵌入与输出头不共享，各自占 V × D 个参数。</text>
+        </svg>
+        <figcaption>模型参数量只由网络配置决定，而激活值随批量和序列长度变化。只保存权重文件足以做推理，但无法等价恢复 AdamW 的下一次训练更新。</figcaption>
+      </figure>
+
+      <div class="table-scroll" tabindex="0">
+        <table class="matrix-table">
+          <caption>训练样本 start0-step1 · 共 11 个符号，错位后得到 10 个预测目标</caption>
+          <tr><th>输入</th><td>BOS</td><td>step1</td><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr>
+          <tr><th>目标</th><td>step1</td><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>EOS</td></tr>
+        </table>
+      </div>
+      <p>上面检查台里演示的是 6 个符号、5 个目标的短序列；正式训练的模 8 样本每条长 11 个符号、产生 10 个预测目标，因此每个注意力头会形成一张 <code>10 × 10</code> 的分数矩阵。若你在迁移练习里把宽度缩到 32、保留 4 个头，每头维度就是 8，分数张量形状为 <code>[B, 4, 10, 10]</code>。</p>
+
+      <div class="formula">
+        每层参数 = 4D² + 2DF + F + D + 4D<br>
+        总参数量 = 2VD + context × D + layers × (每层参数) + 2D<br>
+        代入 V = 13, D = 64, F = 128, context = 16, layers = 2 → 69,248 参数
+      </div>
+      <p>拆开来看每一项：<code>4D²</code> 是无偏置的 Q、K、V、O 四个线性投影；<code>2DF + F + D</code> 是带偏置的两层前馈网络（<code>D → F → D</code>）；<code>4D</code> 是层内两个 LayerNorm 的缩放与偏置；末尾 <code>2D</code> 是最终 LayerNorm；可学习位置编码占 <code>16 × 64 = 1,024</code>；而仅训练输出头（head-only）时，可训练参数只有 <code>64 × 13 = 832</code> 个。测试脚本会自动从真实模型导出参数清单并与公式比对。</p>
+      <p>正式开训前，单元测试还会跑三项关键自检：第一，把 Q、K 权重清零时，因果注意力退化为对可见历史 V 的简单算术平均；第二，改动序列后面的 token，前面所有位置的 logits 必须一模一样，一旦故意撤掉因果掩码，这个测试必须立刻捕捉到未来信息泄漏；第三，逐 token 使用 KV 缓存生成与整段一次性前向计算对比 logits 数值，而不是只看最终生成的文字——因为 <code>argmax</code> 往往会掩盖明显的数值偏差。</p>
+    </section>
+
+    <section class="article-section" id="training">
+      <h2>04 · 真正更新全模型，并如实记录所有结果</h2>
+      <p>训练采用 <strong>AdamW</strong> 优化器，按惯例把参数分为两组：二维权重矩阵设置 <code>0.01</code> 的解耦权重衰减（weight decay），一维偏置和归一化参数不衰减（<code>0.0</code>）。学习率在前 10 步从 0 线性预热（warmup）到 <code>0.003</code>，之后保持恒定。每一步反向传播后先记录未裁剪的全局梯度范数，再裁剪到 <code>1.0</code>，最后更新参数。</p>
+      <pre class="transformer-code">opt.zero_grad(set_to_none=True)
 loss = cross_entropy(logits.reshape(-1, V), y.reshape(-1))
 loss.backward()
-# 检查每个预期可训练参数都有有限梯度
+# 核对每个预期可训练参数都获得了有限梯度
 clip_grad_norm_(model.parameters(), 1.0)
-opt.step()</pre><p>“有梯度张量”不意味着每个标量都非零：没有被激活的ReLU通道、未出现的token/位置可有零梯度。验收应检查参数组是否接上反向图，检查实际改变的张量，并通过单batch过拟合判断模型确实有能力拟合最小问题。head-only对照还要逐张量证明底座完全冻结。</p><pre class="transformer-code">.venv/bin/python -m unittest discover -s labs/transformer -p 'test_*.py' -v
-.venv/bin/python labs/transformer/decoder_lab.py run --steps 160 --output runs/transformer</pre><p>运行会输出真实每步JSONL和最终report.json。报告包括训练/留出NLL、perplexity=exp(NLL)、token分母、changed_parameter_tensors、cache误差和恢复误差。若full没有优于基线，这是一次实验结果；先检查数据、mask和预算，再设计新实验，不能用人造曲线替换或事后修改通过阈值。本页不内嵌未经当前命令生成的效果曲线。</p><div class="warning"><strong>故障诊断顺序：</strong>loss=NaN先看数据/全屏蔽行/学习率；loss不动先看requires_grad、梯度和optimizer参数组；训练很好而留出差先核对模板隔离和任务难度；缓存偏移先检查绝对位置与每层缓存长度；恢复分叉先核对数据身份、step、m/v和采样RNG。</div></section><section class="article-section" id="checkpoint"><h2>05 · 关掉进程以后，还能继续同一步吗？</h2><figure class="transformer-figure"><svg viewBox="0 0 820 270" role="img" aria-label="保存更新边界与新进程恢复对照"><title>保存更新边界与新进程恢复对照</title><defs><marker id="arrow-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="235" height="94" rx="9"/><text x="137.5" y="44" text-anchor="middle">第 n 次更新完成</text><text x="137.5" y="66" text-anchor="middle">保存权重 + AdamW</text><text x="137.5" y="88" text-anchor="middle">配置 / 词表 / 数据身份</text><path class="line" d="M255 65 L290 65" marker-end="url(#arrow-4)"/><rect class="alt" x="290" y="20" width="240" height="94" rx="9"/><text x="410.0" y="44" text-anchor="middle">额外保存</text><text x="410.0" y="66" text-anchor="middle">sampler RNG / torch RNG</text><text x="410.0" y="88" text-anchor="middle">step 决定 warmup</text><path class="line" d="M530 65 L565 65" marker-end="url(#arrow-4)"/><rect class="box" x="565" y="20" width="235" height="94" rx="9"/><text x="682.5" y="44" text-anchor="middle">新 Python 进程加载</text><text x="682.5" y="66" text-anchor="middle">重建模型与优化器</text><text x="682.5" y="88" text-anchor="middle">恢复后抽取下一批</text><rect class="alt" x="20" y="165" width="780" height="72" rx="9"/><text x="410.0" y="189" text-anchor="middle">比较连续与恢复的下一批、loss、未裁剪梯度、下一步参数、m/v/step、RNG</text><text x="410.0" y="211" text-anchor="middle">同 CPU 环境容差 ≤ 1e−7；cache 对整段 logits 容差 ≤ 2e−5</text></svg><figcaption>验收发生在同一环境、同一数据身份、完整更新边界。若只恢复权重或丢失采样器状态，可能输出看似正常，却不是同一条训练轨迹。跨设备不承诺位级一致。</figcaption></figure><p>checkpoint在完整更新后保存：模型配置、token表、数据manifest和哈希、权重、AdamW状态、完成步数、CPU RNG及独立采样Generator状态。恢复程序先验证schema和数据身份，再重建模型/优化器。只加载本实验自己生成的checkpoint；不要求读者加载未知来源pickle。</p><p>训练命令为两个模式分别启动新的Python进程恢复。连续路和恢复路比较下一批、loss、裁剪前梯度、更新后权重、优化器与RNG。之后按固定提示贪心生成，EOS停止。全量与cache logits的容差较宽是因为不同矩阵尺寸改变float32舍入路径，不代表可以忽略因果错误。</p><p>原论文结构走读另运行 <code>python labs/transformer/decoder_lab.py paper</code>：Post-Norm、一层Encoder/Decoder、源padding、目标causal、cross源padding与一次CE。它验证Q/K/V来源和张量流；未经翻译训练，输出loss不能称为翻译质量。</p><p>真实自然文本选做见运行指南：使用自己有权使用的独立文档目录，按整篇文档切分，冻结字符词表并记录来源/许可。把长文随机切窗后混入训练和留出，会把近重复内容分到两边；小样本自然文本也不能证明LLM能力。</p></section><section class="article-section" id="resume-boundaries"><h2>恢复升级 · 跨过尾批、洗牌与调度边界</h2><p>原160步对照每步重新抽一个随机minibatch，已有的新进程检查只覆盖下一次更新；它不含epoch游标，不能据此声称跨epoch恢复也已验收。新增 <a href="labs/transformer/epoch_resume.py">epoch_resume.py</a> 是明确分开的epoch采样扩展：18条训练样本，每批8，保留2条尾批；每个epoch覆盖一次，再重新洗牌。</p><p>在第2次完整optimizer与scheduler更新后保存，此时已消费16/18条。新进程继续5步，实际跨过2条尾批、两次epoch切换和StepLR学习率变化0.003→0.0015→0.00075。逐步比较批ID、有效目标数、loss、裁剪前梯度、参数、AdamW、调度器、sampler order/cursor/RNG与torch RNG；当前CPU记录最大差0，容差1e−7。这个扩展使用16宽一层模型检验恢复协议，不替换之前64宽模型的训练效果报告。</p><pre class="transformer-code">.venv/bin/python labs/transformer/epoch_resume.py --output lab-runs/transformer/epoch-resume</pre><p><strong>覆盖性参数检查：</strong>全参数实验要确认预期Parameter都进入优化器、应连接的梯度存在且有限，并检查覆盖性样本下各参数组变化。独立测试确认EOS只是目标、尚未作为输入时，其Embedding行梯度可以为0；另用框架padding_idx验证PAD行规则。零梯度不等于一定零更新，AdamW衰减或已有动量仍可能改变参数；冻结部分则必须单独检查不变。不能要求每一步每个标量都非零变化。</p><p><a href="labs/transformer/evidence/epoch-resume.json">多步恢复原始记录</a>与<a href="labs/transformer/evidence/README.md">既有真实训练结果</a>分开保存。自然文本退化和UNK覆盖缺口继续保留；结构、恢复正确不等于语言泛化成功。</p></section><section class="article-section" id="exercises"><h2>独立练习与交付清单</h2><form class="quiz numeric-exercise" id="pytorch-head-count" data-answer="832"><label for="pytorch-head-count-answer">本页D=64、V=13且无bias的独立head有多少参数？</label><input id="pytorch-head-count-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>64×13=832。它不同于D.12的4×6=24，也不代表整个模型参数量。</p></details></form><form class="quiz numeric-exercise" id="pytorch-loss-denominator" data-answer="8"><label for="pytorch-loss-denominator-answer">两个样本原长分别为6和4（都含BOS/EOS），shift后只排除补齐PAD：CE分母是多少？</label><input id="pytorch-loss-denominator-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>每个样本少一个输入/目标配对位置：(6−1)+(4−1)=8。EOS仍计入；padding不计入。</p></details></form><form class="quiz choice-exercise" id="pytorch-resume" data-answer="b" data-explanation="AdamW还需要一阶/二阶矩、step，训练轨迹还需要采样与随机状态、数据身份。"><h3>只保存模型state_dict后，哪个承诺仍不成立？</h3><label><input type="radio" name="pytorch-resume" value="a">重新建同配置模型做前向。</label><label><input type="radio" name="pytorch-resume" value="b">等价恢复AdamW的下一次更新。</label><label><input type="radio" name="pytorch-resume" value="c">核对模型参数形状。</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>迁移作业：先写验收预期，再改配置</summary><p>命令行只控制运行方式、步数和输出等。复制 <code>labs/transformer/decoder_lab.py</code> 为 <code>decoder32.py</code>，在副本的 <code>train_run</code> 中替换初始化行。</p><pre tabindex="0">initial = Decoder(Config(width=32, heads=4, layers=1, ff=128))</pre><p>从仓库根目录运行，选择新的输出目录。</p><pre tabindex="0">.venv/bin/python decoder32.py run --steps 160 --output runs/transformer32</pre><p>核对 report.json 的 total_parameters 为 13,984，ledger 里 head.weight 为 32×13=416。若另把 ff 改成 64，总数变成 9,824。人为移除mask、冻结底座、丢弃optimizer状态各做一次故障，说明哪个检查应失败。提交manifest、环境锁、日志、报告、checkpoint和一页解释。保留失败结果；不得以“生成一句正确数列”替代数值/恢复检查。</p></details><p>完成标准：能不依赖网页跑通数据到生成；能解释哪些位置被监督、哪些参数被更新；能给出独立attention手算、因果负例、缓存误差与新进程恢复证据。页面阅读完成不自动代表代码验收完成。</p></section><section class="article-section" id="sources"><h2>回顾与进一步实操</h2><p>这里用前缀预测下一个词。去 <a href="model-families.html">D.10 比较 BERT、T5 和 GPT</a>，把同一句话的两个词遮住，分别看模型能读哪些位置、需要预测哪些词。</p><ul class="source-list"><li><a href="labs/transformer/README.md">本地运行指南与文件清单</a>、<a href="labs/transformer/decoder_lab.py">完整可执行实验</a>、<a href="labs/transformer/test_decoder_lab.py">独立参考与不变量测试</a>。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/basics/intro.html">PyTorch Learn the Basics</a>：Dataset、autograd与训练基本流程。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html">PyTorch 保存与加载</a>：模型和优化器状态的职责。</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.CrossEntropyLoss.html">CrossEntropyLoss</a>：输入logits、标签索引、ignore_index和归约。</li><li><a href="https://cs336.stanford.edu/spring2025/">Stanford CS336</a>：更大规模语言模型实现的延伸课程。</li></ul><div class="transformer-paper-links"><a href="transformer-paper.html">返回 D.P1 原论文结构</a><a href="pretraining.html">对照 E.02 浏览器全参数训练</a></div></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/transformer-paper.js?v=e7614db11fa7"></script></body></html>
+opt.step()</pre>
+      <p>注意一个常见误解：“某个参数张量拿到了梯度”并不等于里面每个标量都非零——比如从未被激活的 ReLU 通道，或本批里没出现过的词嵌入行，其梯度完全可以是 0。因此检查反向传播是否接通时，重点看预期可训练参数组是否都接入计算图、梯度是否有限、参数是否发生实际更新，并通过单批次过拟合测试确认模型具备基本拟合能力；而在 head-only 对照中，则要逐张量确认底座权重完全没有变动。</p>
+      <pre class="transformer-code">.venv/bin/python -m unittest discover -s labs/transformer -p 'test_*.py' -v
+.venv/bin/python labs/transformer/decoder_lab.py run --steps 160 --output runs/transformer</pre>
+      <p>运行上述命令后，程序会在输出目录写下每一步的 JSONL 日志和完整的 <code>report.json</code>，包含训练集与留出集的 NLL、困惑度（<code>Perplexity = exp(NLL)</code>）、有效 token 分母、发生改变的参数张量列表、KV 缓存最大误差以及新进程恢复误差。如果全参数训练在某次设置下没有超过基线，不要事后放宽标准或挑好曲线，而是回到数据切分、掩码和学习率里找真正原因。</p>
+      <div class="warning"><strong>排查训练故障的实用顺序：</strong>损失变成 NaN，先查数据标签、全屏蔽行和学习率；损失纹丝不动，先查 <code>requires_grad</code>、梯度是否存在以及参数是否放进优化器；训练集很好但留出集很差，先核对模板切分与任务本身的可预测性；KV 缓存推理跑偏，先查绝对位置编号与每层缓存长度；断点恢复后轨迹分岔，先查数据版本、步数、AdamW 的 <code>m/v</code> 状态和采样随机数生成器（RNG）。</div>
+    </section>
+
+    <section class="article-section" id="checkpoint">
+      <h2>05 · 关掉进程之后，还能无缝接上同一步吗？</h2>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 270" role="img" aria-label="在完整更新边界保存快照并在新进程恢复对照">
+          <title>在完整更新边界保存快照并在新进程恢复对照</title>
+          <defs>
+            <marker id="arrow-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="235" height="94" rx="9"/>
+          <text x="137.5" y="44" text-anchor="middle">第 n 次更新完成</text>
+          <text x="137.5" y="66" text-anchor="middle">保存权重 + AdamW 状态</text>
+          <text x="137.5" y="88" text-anchor="middle">配置 / 词表 / 数据版本</text>
+          <path class="line" d="M255 65 L290 65" marker-end="url(#arrow-4)"/>
+          <rect class="alt" x="290" y="20" width="240" height="94" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">同步保存运行状态</text>
+          <text x="410.0" y="66" text-anchor="middle">采样器 RNG / torch RNG</text>
+          <text x="410.0" y="88" text-anchor="middle">已完成步数（决定 warmup）</text>
+          <path class="line" d="M530 65 L565 65" marker-end="url(#arrow-4)"/>
+          <rect class="box" x="565" y="20" width="235" height="94" rx="9"/>
+          <text x="682.5" y="44" text-anchor="middle">全新 Python 进程加载</text>
+          <text x="682.5" y="66" text-anchor="middle">核对版本后重建模型/优化器</text>
+          <text x="682.5" y="88" text-anchor="middle">继续抽取下一批并更新</text>
+          <rect class="alt" x="20" y="165" width="780" height="72" rx="9"/>
+          <text x="410.0" y="189" text-anchor="middle">逐项比对连续训练与恢复训练：下一批样本、loss、未裁剪梯度、下一步权重、m/v/step 与 RNG</text>
+          <text x="410.0" y="211" text-anchor="middle">同一 CPU 环境恢复容差 ≤ 1e−7；KV 缓存与整段前向 logits 容差 ≤ 2e−5</text>
+        </svg>
+        <figcaption>只有在同一环境、相同数据版本和完整更新边界下保存全部状态，恢复后的下一步训练才与连续运行一致；跨硬件设备通常不保证逐位一致。</figcaption>
+      </figure>
+
+      <p>脚本在完整更新边界保存快照（checkpoint），写入的内容包括：模型配置、词表、数据清单与校验哈希、模型权重、AdamW 优化器状态、已完成步数、PyTorch CPU 随机数状态以及数据采样器的独立 <code>Generator</code> 状态。新进程加载时会先核对格式与数据哈希，再重建模型与优化器。安全起见，请只加载自己本地生成的快照文件，不要随意加载来历不明的 pickle 文件。</p>
+      <p>验证时，程序会真正拉起一个全新的 Python 子进程来恢复训练，并把“中途保存再重启”与“不中断连续运行”的下一批数据、损失、裁剪前梯度、更新后权重、优化器状态和随机数状态逐项对照。顺带一提，KV 缓存推理与整段前向推理的容差（<code>2e−5</code>）比恢复容差略宽，是因为单步矩阵乘法与整段矩阵乘法在 <code>float32</code> 下的浮点加法顺序略有不同，这属于正常舍入差异，与因果掩码错误完全是两回事。</p>
+      <p>如果想顺手对照 2017 年原始 Transformer 论文里的编码器–解码器结构，还可以运行 <code>python labs/transformer/decoder_lab.py paper</code>，它会构建一层 Post-Norm Encoder/Decoder，演示源端填充掩码、目标端因果掩码、交叉注意力掩码与一次交叉熵计算。</p>
+      <p>本地指南里还提供了一项选做练习：把脚本切到你手头拥有合法使用权的自然文本目录，按<strong>整篇文档</strong>切分训练集与留出集并冻结字符词表。千万不要把一篇长文先随机切窗再混分到训练和留出两边，那样会把几乎重复的片段泄漏进留出集。</p>
+    </section>
+
+    <section class="article-section" id="resume-boundaries">
+      <h2>延伸实践 · 跨过尾批、洗牌与学习率切换的断点恢复</h2>
+      <p>上面的 160 步主实验每步都是随机抽样一个微批次，而且只比对了恢复后的紧接着那一步，并没有涉及 epoch 游标（数据遍历到第几条）。在真实训练里，断点常常发生在某个 epoch 走到一半时，重启后既要接着跑完剩下的尾批（不足一整批的剩余样本），又要按原定随机顺序洗牌进入下一个 epoch，同时让学习率调度器在正确的步数触发衰减。</p>
+      <p>你可以运行仓库里的 <a href="labs/transformer/epoch_resume.py">epoch_resume.py</a> 来专门测试这种复杂边界：它用 18 条训练样本、每批 8 条，保留最后 2 条尾批，每个 epoch 遍历完后再重新洗牌。程序在第 2 次完整更新后（恰好读完 16 / 18 条）保存快照，然后在新进程里继续跑 5 步，完整跨过 2 条尾批、两次 epoch 切换，以及 <code>StepLR</code> 调度器 <code>0.003 → 0.0015 → 0.00075</code> 的两次降速。在固定 CPU 环境下，新进程续训与连续运行的逐项最大误差为 0（参考记录见 <a href="labs/transformer/evidence/epoch-resume.json">epoch-resume.json</a>，完整 64 宽主实验记录见 <a href="labs/transformer/evidence/README.md">evidence/README.md</a>）。</p>
+      <pre class="transformer-code">.venv/bin/python labs/transformer/epoch_resume.py --output lab-runs/transformer/epoch-resume</pre>
+      <p><strong>参数更新的细致核对：</strong>检查梯度时要注意两个容易混淆的现象。第一，像 <code>EOS</code> 这样只作为预测目标、从未作为输入送进嵌入层的符号，其词嵌入行收到 0 梯度是完全正常的（使用 <code>padding_idx</code> 时填充行同理）；第二，收到 0 梯度并不一定意味着权重不变——只要 AdamW 启用了权重衰减或该参数还带着历史动量，更新步依然可能微调它。所以“应该冻结的层”必须单独核对前后权重完全相等。</p>
+    </section>
+
+    <section class="article-section" id="exercises">
+      <h2>独立练习与动手作业</h2>
+
+      <form class="quiz numeric-exercise" id="pytorch-head-count" data-answer="832">
+        <label for="pytorch-head-count-answer">1 · 本章主模型隐藏宽度 D = 64、词表 V = 13，且输出头无偏置、与词嵌入不共享权重，这个输出头共有多少个参数？</label>
+        <input id="pytorch-head-count-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p>64 × 13 = 832。注意这只是输出头本身的参数量，不是整个 69,248 参数模型的总数。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="pytorch-loss-denominator" data-answer="8">
+        <label for="pytorch-loss-denominator-answer">2 · 批次里有两条样本，原长分别为 6 和 4（均含 BOS 与 EOS），补齐填充后做一次右移并排除 PAD：交叉熵平均损失的分母是多少？</label>
+        <input id="pytorch-loss-denominator-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p>每条样本做一次输入/目标移位后少一个位置：(6 − 1) + (4 − 1) = 8。EOS 算有效目标，PAD 被排除。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="pytorch-resume" data-answer="b" data-explanation="要等价恢复 AdamW 的下一次更新，还必须保存一阶矩 m、二阶矩 v、步数 step，以及数据采样与随机状态。">
+        <h3>3 · 如果只保存模型的 <code>state_dict</code>（权重），下面哪件事做不到？</h3>
+        <label><input type="radio" name="pytorch-resume" value="a">重新实例化同配置模型并执行前向推理。</label>
+        <label><input type="radio" name="pytorch-resume" value="b">从断点处等价恢复 AdamW 的下一次参数更新。</label>
+        <label><input type="radio" name="pytorch-resume" value="c">检查模型各层参数的张量形状。</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <details>
+        <summary>延伸动手作业：自己修改模型配置并设计故障对照</summary>
+        <p>复制 <code>labs/transformer/decoder_lab.py</code> 为 <code>decoder32.py</code>，把 <code>train_run</code> 中的模型初始化改成单层、宽度 32：</p>
+        <pre tabindex="0">initial = Decoder(Config(width=32, heads=4, layers=1, ff=128))</pre>
+        <p>在仓库根目录运行并输出到新目录：</p>
+        <pre tabindex="0">.venv/bin/python decoder32.py run --steps 160 --output runs/transformer32</pre>
+        <p>动手前先手算预期：总参数量应变为 <strong>13,984</strong>，其中 <code>head.weight</code> 为 <code>32 × 13 = 416</code>；如果再把 <code>ff</code> 改成 <code>64</code>，总数变为 <strong>9,824</strong>（这也正是 E.18 优化器实验采用的模型规模）。接着试着人为制造三次故障——移除因果掩码、冻结底座权重、恢复时丢弃优化器状态——分别验证哪一项测试会立刻报警。</p>
+      </details>
+
+      <p>读完这一章，最好的检验方式是脱开网页、亲自跑通本地命令：能够说清哪些位置进入了损失分母、哪些参数收到了梯度，并能拿出因果掩码负例、KV 缓存误差和新进程恢复一致的实测输出。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>回顾与延伸阅读</h2>
+      <p>这里我们让 Decoder 只看前缀来预测下一个词。下一站既可以前往 <a href="model-families.html">D.10 模型家族</a> 对比 BERT、T5 和 GPT（把同一句话里遮住两个词，直观比较三种架构分别能看见哪些位置、又在预测哪些位置），也可以沿着训练实践路线继续进入 <a href="pretrained-adaptation.html">E.16 预训练小模型适配</a>，在真实的 135M 开源语言模型上对比全参数微调与 LoRA。</p>
+      <ul class="source-list">
+        <li><a href="labs/transformer/README.md">本地运行指南与文件清单</a>、<a href="labs/transformer/decoder_lab.py">完整可执行实验脚本</a>、<a href="labs/transformer/test_decoder_lab.py">单元测试与不变量检查</a>。</li>
+        <li><a href="https://docs.pytorch.org/tutorials/beginner/basics/intro.html" target="_blank" rel="noreferrer">PyTorch Learn the Basics</a>：Dataset、自动微分与训练循环入门。</li>
+        <li><a href="https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html" target="_blank" rel="noreferrer">PyTorch 保存与加载模型</a>：权重与优化器状态的分工。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.CrossEntropyLoss.html" target="_blank" rel="noreferrer">PyTorch CrossEntropyLoss 文档</a>：输入 logits、标签索引、<code>ignore_index</code> 与平均方式。</li>
+        <li><a href="https://cs336.stanford.edu/spring2025/" target="_blank" rel="noreferrer">Stanford CS336</a>：更大规模语言模型从零实现的延伸课程。</li>
+      </ul>
+      <div class="transformer-paper-links">
+        <a href="transformer-paper.html">返回 D.P1 原论文结构</a>
+        <a href="pretraining.html">对照 E.02 浏览器全参数训练</a>
+      </div>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · E.15 训练一个小 Decoder</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/transformer-paper.js?v=e7614db11fa7"></script>
+</body>
+</html>

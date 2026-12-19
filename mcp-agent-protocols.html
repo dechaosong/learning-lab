@@ -1,19 +1,367 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.15 MCP 与 A2A：互操作不替代运行责任 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/mcp-agent-protocols.css">  <link rel="stylesheet" href="assets/course-figures.css">
-</head><body data-chapter="G.15"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-agent">学习实验室 / 应用与 Agent</a><span>G.15 · 协议与宿主责任</span></div><header class="lesson-hero"><p class="eyebrow">PROTOCOLS · 连通以后，谁还要负责？</p><h1>MCP 与 A2A：互操作不替代运行责任</h1><p class="lede">工具能被发现、消息能被识别，是协作的起点。调用是否获授权、结果是否正确、故障后业务是否已生效，仍需要各自的执行规则与证据。</p><ul class="objectives"><li>跟踪固定版本 MCP 的初始化、能力发现与工具调用。</li><li>区分 JSON-RPC 错误、工具执行错误和业务结果失败。</li><li>用 A2A 小型状态例解释任务、消息、工件与取消竞争。</li></ul><p class="lesson-meta">建议 65–90 分钟 · Python 3.9+ 标准库 · 固定规范 MCP 2025-11-25 / A2A 1.0.0</p></header>
-<section class="article-section" id="ready"><h2>开始前 · 假设与最小背景</h2><p>先修 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-harness.html">G.11 harness</a>、<a href="durable-agent-execution.html">G.12 持久恢复</a>、<a href="agent-tool-boundaries.html">G.13 执行边界</a>。</p><p><strong>JSON</strong> 表达结构化数据，字段类型和必需项仍要校验。<strong>HTTP</strong> 是请求/响应传输方式，状态码不能代替业务事实。<strong>异步</strong> 意味着发出请求与得到最终结果不一定同时发生；超时后对端也可能仍在处理。<strong>stdio</strong> 是父子进程的标准输入/输出管道，本章的真实路径使用它，不启动网络服务。</p><aside class="warning"><strong>范围：</strong>按上述固定规范版本学习，不称它们为最新版。Python 实验运行真实本地子进程，只实现 initialize、notifications/initialized、ping、tools/list、tools/call 的有限子集。浏览器是内存机制演示，A2A 仅做本地状态模型。无 LLM、无私有服务、无凭据读取、无 SDK 安装；不宣称完整协议兼容、认证或持久恢复已完成。</aside><p>版本是契约的一部分。更换规范、SDK或服务时应重新核对生命周期与字段，而不是保留旧消息再把版本号改新。</p></section>
-<section class="article-section" id="roles"><h2>01 · 角色、能力和宿主权限不是一回事</h2><p>MCP 把应用与外部工具/资料之间的消息约定标准化。以课程运行器为例，宿主决定任务与权限，客户端负责与某个服务建立连接，服务提供可发现的能力。工具列表中的名字、描述与 schema 帮助形成请求；发现一项能力不等于宿主必须允许调用它。</p><figure><div class="protocol-flow"><span>宿主 / harness<br>任务、权限、预算、结果检查</span><b aria-hidden="true">→</b><span>MCP 客户端<br>版本、请求ID、协议转换</span><b aria-hidden="true">⇄</b><span>MCP 服务<br>发现接口 + 参数检查</span><b aria-hidden="true">→</b><span>合成目录查询<br>只读 A/B/C/D/E</span></div><figcaption>图1：单客户端与单服务的教学范围。⇄表示协议消息；执行仍穿过宿主与服务检查。模型没有直接绕过两者操作环境的路径。</figcaption></figure><div class="table-scroll"><table class="protocol-table"><thead><tr><th>能力类别</th><th>理解方式</th><th>本实验</th></tr></thead><tbody><tr><td>Tools</td><td>按名称与参数调用功能</td><td>仅 catalog_query(max_price=20)</td></tr><tr><td>Resources</td><td>可读取的上下文资料</td><td>未声明；resources/list 返回方法不存在</td></tr><tr><td>Prompts</td><td>可提供的提示模板</td><td>未声明、未实现</td></tr><tr><td>客户端 sampling / roots 等</td><td>服务可能请求客户端提供的能力</td><td>客户端 capabilities 为空，不提供反向模型调用或文件根能力</td></tr></tbody></table></div><p>本例服务只声明 <code>"tools": {}</code>，没有声称列表变化通知。<code>readOnlyHint</code> 是说明性注解；不能只凭它判断服务可信或省略权限检查。规范也区分发现信息与可信来源。<a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 2025-11-25：Tools</a></p></section>
-<section class="article-section" id="lifecycle"><h2>02 · 先协商版本，再发正常请求</h2><figure><div class="protocol-flow"><span>① initialize 请求<br>协议版本 + 客户端能力</span><b aria-hidden="true">→</b><span>② 服务响应<br>支持版本 + 服务能力</span><b aria-hidden="true">→</b><span>③ initialized 通知<br>无 id、无回复</span><b aria-hidden="true">→</b><span>④ tools/list → tools/call<br>请求/响应逐项对应</span></div><figcaption>图2：MCP 2025-11-25 的初始化顺序。本例给请求1/2/3编号；同一会话不重复使用，响应必须回同一ID。通知不占请求ID。</figcaption></figure><p>服务若不支持客户端请求的版本，应返回自己支持的版本；客户端若不支持这个返回版本，就断开连接。本样板只支持 <code>2025-11-25</code>，版本不匹配时不会偷偷继续调用。连接关闭后重建的是新协议会话，不意味着业务状态自动恢复。<a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">固定版本 Lifecycle</a></p>
-<!-- cf-g15-mcp-lifelines -->
-<figure class="course-figure" id="cf-g15-mcp-lifelines"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="初始化、发现与调用有明确的先后关系，可横向滚动"><img src="assets/course-figures/cf-g15-mcp-lifelines.svg" alt="三条泳道按 MCP 2025-11-25 展示初始化握手、无 ID 的 initialized 通知、工具列表和调用的请求响应配对。" loading="lazy"></div><figcaption><strong>图：初始化、发现与调用有明确的先后关系。</strong>三条泳道按 MCP 2025-11-25 展示初始化握手、无 ID 的 initialized 通知、工具列表和调用的请求响应配对。 <a class="course-figure-open" href="assets/course-figures/cf-g15-mcp-lifelines.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-g15-mcp-lifelines -->
-<pre class="protocol-output">{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"learning-lab-host","version":"1.0.0"}}}
-// 服务响应确认版本与tools能力后：
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>G.15 MCP 与 A2A：互操作不替代运行责任 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/mcp-agent-protocols.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="G.15">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">学习实验室 / 应用与 Agent</a>
+      <span>G.15 · 协议与宿主责任</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">PROTOCOLS · 连通以后，谁还要负责？</p>
+      <h1>MCP 与 A2A：互操作不替代运行责任</h1>
+      <p class="lede">当一个应用要接十几个外部工具、多个 Agent 又要彼此转交任务时，为每一对组合手写胶水接口很快就会失控。<strong>MCP（Model Context Protocol，模型上下文协议）</strong>和 <strong>A2A（Agent2Agent，智能体间协作协议）</strong>把发现能力与收发消息标准化了；但消息能互通只是协作的起点——调用是否获得授权、返回结果是否属实、超时断线后业务是否已经发生，仍必须由宿主程序的执行规则与独立核验来把关。</p>
+      <ul class="objectives">
+        <li>按固定版本跟踪 MCP 的初始化握手、能力发现与工具调用流程。</li>
+        <li>分清 JSON-RPC 协议错误、工具执行错误与业务结果失败三类问题。</li>
+        <li>用小型状态模型理解 A2A 中的消息、任务、产物（Artifact）与取消竞争。</li>
+      </ul>
+      <p class="lesson-meta">建议 65–90 分钟 · Python 3.9+ 标准库 · 参考规范 MCP 2025-11-25 / A2A 1.0.0</p>
+    </header>
+
+    <section class="article-section" id="ready">
+      <h2>开始前 · 先修知识与几个基础概念</h2>
+      <p>建议先读 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-harness.html">G.11 Agent 运行框架（harness）</a>、<a href="durable-agent-execution.html">G.12 持久恢复</a>和 <a href="agent-tool-boundaries.html">G.13 执行边界</a>。</p>
+      <p>在拆解协议消息前，先把四个基础概念放到同一张台面上：</p>
+      <ul>
+        <li><strong>JSON 与 JSON-RPC 2.0</strong>：JSON 用来表达结构化数据，但字段类型和必填项仍须程序校验；JSON-RPC 2.0 是一种基于 JSON 的轻量远程过程调用约定，通过 <code>method</code> 指明操作，通过 <code>id</code> 把请求和响应一一配对。</li>
+        <li><strong>HTTP</strong>：常见的请求/响应传输方式，HTTP 状态码只说明网络传输或接口层的情况，不能直接等同于业务事实。</li>
+        <li><strong>异步执行</strong>：发出请求与拿到最终结果不必同时完成；客户端等待超时后，对端可能仍在继续处理。</li>
+        <li><strong>stdio（标准输入/输出管道）</strong>：父进程和子进程之间直接收发字节流的通道。本章的本地 Python 实验就通过 stdio 与子进程通信，不需要额外启动网络服务。</li>
+      </ul>
+      <aside class="warning"><strong>实验范围说明：</strong>本章以固定规范版本 <strong>MCP 2025-11-25</strong> 和 <strong>A2A 1.0.0</strong> 为例展开讲解。本地 Python 实验会启动真实子进程，演示 <code>initialize</code>、<code>notifications/initialized</code>、<code>ping</code>、<code>tools/list</code> 与 <code>tools/call</code> 核心子集；网页中的两个交互工作台在浏览器内存中模拟消息往返与 A2A 状态迁移，方便你单步排查每一层的故障。更换协议版本或 SDK（软件开发工具包）时，务必重新核对生命周期与字段定义，而不要拿着旧格式的消息直接改个版本号。</aside>
+    </section>
+
+    <section class="article-section" id="roles">
+      <h2>01 · 角色、能力发现与宿主权限不是一回事</h2>
+      <p>没有统一协议时，<code>M</code> 个应用接入 <code>N</code> 个数据源往往要写 <code>M × N</code> 套适配代码。MCP 的做法是在应用和外部能力之间划出一层标准消息接口，并区分三个角色：<strong>宿主（Host）</strong>负责整个 Agent 运行框架（harness）的任务编排、权限审批、预算控制与最终核验；<strong>MCP 客户端（Client）</strong>负责与某一个服务维护连接、管理请求编号和协议转换；<strong>MCP 服务端（Server）</strong>对外暴露可发现的工具或资料。</p>
+      <p>工具列表里给出的名称、描述和参数结构定义（Schema），只能告诉宿主“对端宣称自己提供哪些功能、参数长什么样”。<strong>能发现一项能力，绝不等于宿主就应该允许模型去调用它。</strong></p>
+      <figure>
+        <div class="protocol-flow">
+          <span>宿主 / 运行框架<br>任务、权限、预算、结果检查</span>
+          <b aria-hidden="true">→</b>
+          <span>MCP 客户端<br>版本协商、请求 ID、协议收发</span>
+          <b aria-hidden="true">⇄</b>
+          <span>MCP 服务端<br>能力发现 + 参数检查</span>
+          <b aria-hidden="true">→</b>
+          <span>模拟目录查询<br>只读项 A / B / C / D / E</span>
+        </div>
+        <figcaption>图 1：单客户端与单服务端的教学结构。双向箭头 ⇄ 表示标准协议消息，真正的调用必须依次经过宿主授权与服务端校验，模型没有绕过两道防线直接操作环境的路径。</figcaption>
+      </figure>
+      <div class="table-scroll">
+        <table class="protocol-table">
+          <thead>
+            <tr>
+              <th>能力类别</th>
+              <th>作用说明</th>
+              <th>本章实验中的实现</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>Tools</code>（工具）</td>
+              <td>由模型发起、按名称与参数调用的可执行动作</td>
+              <td>仅提供只读查询 <code>catalog_query(max_price=20)</code></td>
+            </tr>
+            <tr>
+              <td><code>Resources</code>（资源）</td>
+              <td>按地址读取的只读上下文资料</td>
+              <td>未声明；请求 <code>resources/list</code> 会返回方法不存在</td>
+            </tr>
+            <tr>
+              <td><code>Prompts</code>（提示模板）</td>
+              <td>服务端提供的可复用提示模板</td>
+              <td>未声明、未实现</td>
+            </tr>
+            <tr>
+              <td>客户端 <code>sampling</code> / <code>roots</code> 等</td>
+              <td>服务端反向请求客户端执行采样或访问文件根目录</td>
+              <td>客户端 <code>capabilities</code> 为空，不开放反向调用能力</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>本例中的服务端只声明了 <code>"tools": {}</code>。另外要注意，工具描述里的 <code>readOnlyHint</code> 只是服务端自己填写的参考注解，并不能证明该工具真的安全或只读；宿主依然必须依靠本地白名单与对象范围检查来做权限控制（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools">MCP 2025-11-25：Tools</a>）。</p>
+    </section>
+
+    <section class="article-section" id="lifecycle">
+      <h2>02 · 先协商版本，再发送业务请求</h2>
+      <p>MCP 会话不是连上就能直接调工具的，它必须先完成三步初始化握手：客户端发送带版本号的 <code>initialize</code> 请求；服务端回复自己支持的版本与能力清单；双方版本兼容后，客户端再发一条单向的 <code>notifications/initialized</code> 通知，此后才能发起 <code>tools/list</code> 与 <code>tools/call</code>。</p>
+      <figure>
+        <div class="protocol-flow">
+          <span>① <code>initialize</code> 请求<br>协议版本 + 客户端能力</span>
+          <b aria-hidden="true">→</b>
+          <span>② 服务端响应<br>支持版本 + 服务能力</span>
+          <b aria-hidden="true">→</b>
+          <span>③ <code>initialized</code> 通知<br>无 <code>id</code>、无回复</span>
+          <b aria-hidden="true">→</b>
+          <span>④ <code>tools/list</code> → <code>tools/call</code><br>请求与响应按 ID 对应</span>
+        </div>
+        <figcaption>图 2：MCP 2025-11-25 的初始化顺序。同一会话内请求编号（如 1、2、3）不可复用，响应必须带回相同的 <code>id</code>；单向通知不占用请求编号，也没有回复。</figcaption>
+      </figure>
+      <p>如果服务端不支持客户端请求的协议版本，它应当在响应中返回自己支持的版本；如果客户端无法兼容这个返回版本，就应该直接断开连接，而不能悄悄继续发后续调用。还要注意，连接断开后重新握手建立的是全新的协议会话，并不会自动恢复上一轮未完成的业务状态（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle">MCP 2025-11-25：Lifecycle</a>）。</p>
+
+      <!-- cf-g15-mcp-lifelines -->
+      <figure class="course-figure" id="cf-g15-mcp-lifelines">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="初始化、发现与调用有明确的先后关系，可横向滚动">
+          <img src="assets/course-figures/cf-g15-mcp-lifelines.svg" alt="三条泳道按 MCP 2025-11-25 展示初始化握手、无 ID 的 initialized 通知、工具列表和调用的请求响应配对。" loading="lazy">
+        </div>
+        <figcaption><strong>图 3：初始化、发现与调用有明确的先后关系。</strong>三条泳道按 MCP 2025-11-25 展示初始化握手、无 <code>id</code> 的 <code>initialized</code> 通知，以及工具列表与调用的请求响应配对。 <a class="course-figure-open" href="assets/course-figures/cf-g15-mcp-lifelines.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-g15-mcp-lifelines -->
+
+      <pre class="protocol-output">{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"learning-lab-host","version":"1.0.0"}}}
+// 收到服务端返回的版本与 tools 能力后，发送单向通知并拉取工具列表：
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/list"}</pre><p>这是格式示例，注释不属于实际发送的 JSON。Python 在 stdin/stdout 上每行发送一个 UTF-8 JSON 对象；换行写在字符串里时会被转义。stdout 不混入日志，日志应走 stderr；读取截止时间与消息大小上限是本样板的宿主约束。<a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/transports">固定版本 stdio transport</a></p><p>消息ID用于关联请求与响应，不是 G.12 的业务幂等键。把同一个写意图换成新的协议请求ID重发，仍须保留业务 operation_id。反过来，重复使用协议ID不能凭空获得业务去重保证。<a href="https://modelcontextprotocol.io/specification/2025-11-25/basic">消息与ID约定</a></p></section>
-<section class="article-section" id="mcp-lab"><h2>03 · 单步看错误在哪一层出现</h2><p>先选“未初始化就请求”，预测是否执行查询；再选“服务端参数越界”，观察它与“响应串错ID”的不同。此处参数越界情境故意绕过正常宿主入口，检验服务自己仍会拒绝；正常 Python 客户端先在宿主侧拦截。</p><div class="protocol-lab"><div class="protocol-controls"><label for="protocolCase">情境 <select id="protocolCase"><option value="normal">正常发现与只读调用</option><option value="preinit">未初始化就请求</option><option value="version">客户端不支持服务版本</option><option value="forbidden">宿主拒绝删除工具</option><option value="scope">服务端参数越界：30</option><option value="wrong-id">响应串错请求ID</option><option value="tool-error">工具执行失败</option></select></label><button class="btn primary" id="protocolStep">单步</button><button class="btn" id="protocolRun">运行到停止</button><button class="btn" id="protocolReset">重置全部</button></div><p id="protocolStatus" aria-live="polite"></p><div class="protocol-grid"><div><h3>网页内存消息往返</h3><p id="protocolSummary" aria-live="polite"></p><p>试价格越界、工具故障和错 ID，分别记录是否收到响应、ID 是否匹配、查询次数和可用证据。</p><details><summary>为什么都是 7 条消息？</summary><p>三次都收到了响应。前两次 ID 匹配且 isError 为真，分别执行 0 次和 1 次。错 ID 时执行 1 次，响应无法关联。三例都缺少可用目录证据。消息数只反映往返过程。</p></details><pre id="protocolWire" class="protocol-output"></pre></div><div><h3>tools/call 原始响应</h3><pre class="protocol-output" id="protocolReply"></pre><h3>错误信息</h3><p id="protocolError"></p><h3>已核验目录数据</h3><pre id="protocolResult" class="protocol-output"></pre></div></div></div><div class="table-scroll"><table class="protocol-table"><thead><tr><th>触发</th><th>本例形式</th><th>解释</th></tr></thead><tbody><tr><td>未知方法 / 未知工具</td><td>JSON-RPC error，示例 −32601 / −32602</td><td>方法或调用协议问题</td></tr><tr><td>范围不符 / 合成服务不可用</td><td>result 中 isError=true</td><td>有合法协议返回，但工具没有成功结果</td></tr><tr><td>错误响应ID</td><td>宿主 response_identity 错误</td><td>不能把别次响应填成这次观察</td></tr><tr><td>正文合法、结果违约</td><td>独立任务 oracle 拒绝</td><td>协议合法不证明业务正确</td></tr></tbody></table></div><p>未初始化时的 <code>−32000</code> 是本教学服务的应用错误，不是规范规定的统一初始化错误码。参数 schema 的字段检查与工具业务范围也要区分：本例调用包装形状错误走 JSON-RPC error，已到工具的非法价格走 isError。<a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling">Tools 错误分层</a></p></section>
-<section class="article-section" id="local"><h2>04 · 真正运行本地 stdio 子进程</h2><p>从仓库根目录运行，输出目录必须不存在。客户端启动固定的 <code>server.py</code> 子进程，初始化、发现、查询并关闭管道。bridge 只读导入 G.10–G.14 的目录契约和 query，不导入业务服务、不创建业务数据库、不提供 submit。</p><pre class="protocol-output">python3 labs/agent_protocols/demo.py --output /tmp/protocol-demo
-python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre><p>正常路径有3个请求/响应对和1条单向通知，共7条传输消息，工具实际执行1次。报告把封装后的结构结果与原查询结果比较，再用独立的 A=12/B=18/C=20、可用性与目录版本约束核验，避免只靠两处共享实现“互相证明”。恶意文档备注仍是返回数据，不会产生额外工具。</p><p>故障报告另记录服务端工具错误、错误响应ID、超时和版本不匹配；正常关闭应使子进程退出0。超时实验可能由宿主终止自己的子进程，退出码不同不等于发生业务写入。本例根本没有写业务工具。</p><p>可查看 <a href="labs/agent_protocols/README.md">完整CLI说明与已实现范围</a>。这里不是通用 JSON Schema 引擎：客户端只接受固定的一个 schema，未支持分页、多请求并发、HTTP、反向请求、resources、prompts、认证或完整SDK互操作。</p></section>
-<section class="article-section" id="a2a"><h2>05 · A2A：消息发出后，任务与工件怎样区分？</h2><p>A2A 关注代理之间的任务交互。Message 是一次交流，Task 有生命周期，Artifact 承载产物；<code>messageId</code> 标识消息，<code>taskId</code> 关联已创建任务，<code>contextId</code> 组织相关上下文。同一上下文可以包含多个任务；引用任务时混入另一个上下文，应被拒绝。<a href="https://a2a-protocol.org/v1.0.0/specification/#34-multi-turn-interactions">A2A 1.0.0 多轮语义</a></p><figure><div class="protocol-flow"><span>父任务<br>消息提出目标</span><b aria-hidden="true">→</b><span>子任务<br>SUBMITTED → WORKING</span><b aria-hidden="true">→</b><span>COMPLETED + Artifact<br>或 FAILED / CANCELED</span><b aria-hidden="true">→</b><span>父任务独立验收<br>不只信完成状态</span></div><figcaption>图3：本页原创交接模型。父任务如何传播子任务失败、验收什么工件，是应用策略，不是A2A自动替你设计的流程。</figcaption></figure><p>本节固定规范文档 <strong>1.0.0</strong>；线上协议版本用主次版本 <code>1.0</code>，不要把文档补丁号照搬到 <code>A2A-Version</code>。规范此版本的 JSON-RPC 操作名为 <code>SendMessage / GetTask / CancelTask</code>，不要混用早期版本命名。这里没有实现 A2A 网络绑定。<a href="https://a2a-protocol.org/v1.0.0/specification/#36-versioning">版本规则</a></p><div class="protocol-lab"><div class="protocol-controls"><label for="a2aCase">交接条件 <select id="a2aCase"><option value="normal">正常工件</option><option value="bad-artifact">子任务完成，但工件含D</option><option value="failure">子任务失败</option><option value="cancel">处理中取消，观察到已取消</option><option value="cancel-bad-artifact">完成后取消被拒，工件含 D</option><option value="cancel-race">完成后取消，取消被拒绝</option><option value="wrong-context">后续消息串错contextId</option></select></label><button class="btn primary" id="a2aStep">单步</button><button class="btn" id="a2aRun">运行到停止</button><button class="btn" id="a2aReset">重置全部</button></div><p id="a2aStatus" aria-live="polite"></p><div class="protocol-grid" aria-live="polite"><strong id="childPhase"></strong><strong id="parentPhase"></strong></div><p>选“完成后取消被拒，工件含 D”，单步到子任务已完成。再走一步，父任务会拒绝这份含超价物品的工件。</p><div class="protocol-grid"><pre id="a2aState" class="protocol-output"></pre><pre id="a2aEvents" class="protocol-output"></pre></div></div><p>取消是请求，不是天然成功：任务可能已完成或无法取消。实验让完成先到达，再发送取消，得到 <code>TaskNotCancelableError</code>；父任务仍须检查已有工件。它不能根据“点过取消”就把已存在的产物或业务效果抹掉。<a href="https://a2a-protocol.org/v1.0.0/specification/#315-cancel-task">Cancel Task</a></p><p>这只是状态迁移的选做实验，未实现 Agent Card 获取、鉴权、HTTP/gRPC、流式订阅或持久任务存储。失败/取消不会触发真实外部业务，也不代表跨代理恢复已验收。</p></section>
-<section class="article-section" id="responsibility"><h2>06 · 认证、超时、取消与恢复分别负责什么？</h2><p><strong>认证</strong>识别连接或请求主体，<strong>授权</strong>判断该主体能否对具体对象做某件事。MCP 的 HTTP 授权机制不能直接当成本地 stdio 的凭据实现；本例子进程使用明确最小环境，根本不读取凭据。不要为了示范认证把真实 key 填进消息或trace。工具注解、Agent Card 描述或模型置信度都不能替代对象范围检查。<a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization">MCP 授权范围</a></p><p>MCP 2025-11-25 可发送 <code>notifications/cancelled</code>，引用此前仍可能在处理的 requestId；客户端不能取消 initialize。接收端可能因请求已完成等原因忽略取消。样板超时后记录通知、停止接纳该调用并关闭自己的进程，未声称取得取消确认；快速顺序服务也没有真正的并行取消调度器。<a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation">取消与竞争条件</a></p><div class="table-scroll"><table class="protocol-table"><thead><tr><th>问题</th><th>协议提供的相关结构</th><th>本应用仍要实现</th></tr></thead><tbody><tr><td>返回属于哪次请求？</td><td>请求/响应ID</td><td>核对身份、拒绝迟到或串错结果</td></tr><tr><td>对端提供什么？</td><td>能力声明、工具schema / 任务接口</td><td>可信来源、白名单与对象授权</td></tr><tr><td>任务真的完成？</td><td>状态、结果或工件</td><td>独立任务约束、证据与结果检查</td></tr><tr><td>提交后断线怎么办？</td><td>协议错误/超时只能报告所见</td><td>原操作键、业务账本、unknown和恢复策略</td></tr></tbody></table></div><p>如果把只读查询换成写工具，须先回到 G.12 设计业务幂等和查证接口。新会话、新消息ID或取消请求，都不能代替原账本里的真实效果证明。</p></section>
-<section class="article-section" id="practice"><h2>练习与迁移验收</h2><div class="quiz"><form class="choice-exercise" id="protocol-count" data-answer="b" data-explanation="initialize、tools/list、tools/call各一对请求/响应，加1条initialized通知，共7条；通知没有响应。"><fieldset><legend>手算 · 正常路径有几条传输消息？</legend><label><input type="radio" name="protocol-count" value="a">8条，initialized也必须响应。</label><label><input type="radio" name="protocol-count" value="b">7条，工具实际执行1次。</label></fieldset><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form><form class="choice-exercise" id="protocol-cancel" data-answer="b" data-explanation="取消请求可能输给完成事件；必须读取任务结果并核对业务事实，不能宣称回滚。"><fieldset><legend>状态题 · 发出取消后，收到先前已完成的任务工件。</legend><label><input type="radio" name="protocol-cancel" value="a">丢弃工件并宣布业务从未发生。</label><label><input type="radio" name="protocol-cancel" value="b">检查任务状态、取消结果与工件，区分取消请求和实际取消。</label></fieldset><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form></div><ol><li>导出CLI正常trace，按ID配对每个请求与响应，指出无响应通知。再指出客户端版本不兼容时最后一条消息。</li><li>分别构造未知工具、合法工具非法价格和合法返回错误项目；给出协议层、执行层与结果层的拒绝预期。</li><li>迁移为“查询另一份目录”：给任务、工具输入、目录版本和独立oracle分别命名。不能仅改变查询参数而沿用旧范围授权。</li><li>选做：给交接例增加 INPUT_REQUIRED 状态，再用正确taskId/contextId补信息；另做串错上下文反例。保存完整失败分母，说明父任务如何等待或结束。</li></ol><details><summary>验收检查点</summary><p>协议往返必须来自真实本地进程；浏览器轨迹只证明内存状态。版本不兼容不执行工具；越权请求宿主拦截，绕过宿主的坏参数服务仍拒绝；错误ID不能成为证据。子任务自称完成但工件含D时父任务失败。迁移后的合法请求与独立结果都通过，原目录授权不能自动覆盖新对象。</p></details></section>
-<section class="article-section" id="sources"><h2>官方阅读与交付范围</h2><ul class="source-list"><li><a href="https://modelcontextprotocol.io/specification/2025-11-25">MCP 2025-11-25 规范</a>：重点读生命周期、stdio、工具错误及取消。</li><li><a href="https://a2a-protocol.org/v1.0.0/specification/">A2A 1.0.0 规范</a>：重点区分任务/消息/工件、版本与取消状态。</li></ul><p>来源核对日期 2026-10-29。下一步长任务会把这些协议返回接回可持久保存、能验收增量结果的运行系统；协议连通仍只是其中一层。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/mcp-agent-protocols-core.js"></script><script src="assets/mcp-agent-protocols.js"></script></body></html>
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}</pre>
+      <p>上面的注释行仅用于阅读说明，实际通过 stdio 传输时，标准输入和标准输出上每行只允许写一个完整的 UTF-8 编码 JSON 对象（字符串内部的换行必须转义）。服务端调试日志千万不能混进 <code>stdout</code>，而应写到 <code>stderr</code>，否则会直接破坏消息解析（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/transports">MCP 2025-11-25：Transports</a>）。</p>
+      <p>另一个容易混淆的点是编号的职责：<strong>JSON-RPC 的消息 <code>id</code> 只用于把单次请求与响应配对，它不是 G.12 里的业务幂等键。</strong>如果因为超时而重新发起同一个写操作，协议层应当使用新的请求 <code>id</code>，但业务参数里仍必须沿用原来的 <code>operation_id</code>；反过来，仅仅复用协议 <code>id</code> 既违反规范，也不能带来业务去重保证（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic">MCP 2025-11-25：Messages</a>）。</p>
+    </section>
+
+    <section class="article-section" id="mcp-lab">
+      <h2>03 · 交互实验：单步观察错误在哪一层发生</h2>
+      <p>在实际排查问题时，最容易踩的坑是把“收到了合法的 JSON 响应”当成“工具调用成功”，或者把“工具没报错”当成“业务结果正确”。下面可以在浏览器里逐条观察七种典型情境：先试“未初始化就请求”，预测服务端会不会执行查询；再依次比较“服务端参数越界”“工具执行失败”和“响应串错请求 ID”的差异。其中“参数越界”特意模拟绕过宿主直达服务端的坏请求，以检验服务端自身也会做范围校验。</p>
+      <div class="protocol-lab">
+        <div class="protocol-controls">
+          <label for="protocolCase">情境
+            <select id="protocolCase">
+              <option value="normal">正常发现与只读调用</option>
+              <option value="preinit">未初始化就请求</option>
+              <option value="version">客户端不支持服务端版本</option>
+              <option value="forbidden">宿主拒绝删除工具</option>
+              <option value="scope">服务端参数越界：max_price = 30</option>
+              <option value="wrong-id">响应串错请求 ID</option>
+              <option value="tool-error">工具执行失败</option>
+            </select>
+          </label>
+          <button class="btn primary" id="protocolStep">单步</button>
+          <button class="btn" id="protocolRun">运行到停止</button>
+          <button class="btn" id="protocolReset">重置全部</button>
+        </div>
+        <p id="protocolStatus" aria-live="polite"></p>
+        <div class="protocol-grid">
+          <div>
+            <h3>网页内存消息往返</h3>
+            <p id="protocolSummary" aria-live="polite"></p>
+            <p>试着切换“服务端参数越界”“工具执行失败”和“响应串错请求 ID”，对照记录四个细节：是否收到响应、ID 是否匹配、查询实际执行了几次，以及最终有没有可用证据。</p>
+            <details>
+              <summary>为什么这三种失败情境都走了 7 条消息？</summary>
+              <p>因为它们都完成了前面的初始化和列表查询，并在最后发出了 <code>tools/call</code> 且收到了回复。但本质完全不同：参数越界时 ID 匹配且 <code>isError</code> 为真，查询执行 0 次；工具执行失败时同样 ID 匹配且 <code>isError</code> 为真，查询已尝试执行 1 次；串错 ID 时查询执行了 1 次，但客户端无法把回复对应回本次调用。三者最终都没有形成可采信的目录证据——可见消息条数只反映通信过程，不能说明调用结果。</p>
+            </details>
+            <pre id="protocolWire" class="protocol-output"></pre>
+          </div>
+          <div>
+            <h3><code>tools/call</code> 原始响应</h3>
+            <pre class="protocol-output" id="protocolReply"></pre>
+            <h3>错误信息</h3>
+            <p id="protocolError"></p>
+            <h3>已核验目录数据</h3>
+            <pre class="protocol-output" id="protocolResult"></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="protocol-table">
+          <thead>
+            <tr>
+              <th>触发原因</th>
+              <th>本例中的表现形式</th>
+              <th>排查含义</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>未知方法 / 未知工具 / 参数结构非法</td>
+              <td>JSON-RPC <code>error</code>，错误码 <code>−32601</code> / <code>−32602</code></td>
+              <td>协议调用层出错，请求没有进入工具逻辑</td>
+            </tr>
+            <tr>
+              <td>业务范围不符 / 模拟服务不可用</td>
+              <td>正常 <code>result</code> 中返回 <code>isError: true</code></td>
+              <td>协议层往返合法，但工具明确报告执行失败</td>
+            </tr>
+            <tr>
+              <td>响应带回别的请求编号</td>
+              <td>宿主触发 <code>response_identity_mismatch</code></td>
+              <td>绝不能把另一笔调用的返回当作本次观察结果</td>
+            </tr>
+            <tr>
+              <td>格式全合法，但内容违反任务要求</td>
+              <td>独立核验规则（oracle）拒绝</td>
+              <td>协议与工具都没报错，也不代表业务结果正确</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>补充两个实现细节：未初始化时返回的 <code>−32000</code> 属于 JSON-RPC 预留给服务端自定义的应用错误码，并非 MCP 强制统一的初始化错误号；同时，参数字段类型校验与业务取值范围校验也应当分开——本例中调用结构本身不合法走 JSON-RPC <code>error</code>，而已经进入工具逻辑的非法价格则通过 <code>isError: true</code> 返回（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling">MCP 2025-11-25：Tools 错误分层</a>）。</p>
+    </section>
+
+    <section class="article-section" id="local">
+      <h2>04 · 延伸实践：在本地运行真实的 stdio 子进程</h2>
+      <p>浏览器演示帮助你直观看到消息结构，而真正的进程通信还要在本地终端跑一遍。在仓库根目录执行以下命令（请确保指定的输出目录尚不存在），客户端会拉起真实的 <code>server.py</code> 子进程，依次完成初始化、工具发现、只读查询并优雅关闭管道。本地适配模块只读复用 G.10–G.14 的目录定义与查询函数，不包含任何写入接口：</p>
+      <pre class="protocol-output">python3 labs/agent_protocols/demo.py --output /tmp/protocol-demo
+python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
+      <p>在正常路径下，客户端与子进程一共交换 3 对请求/响应和 1 条单向通知（共 7 条消息），工具实际执行 1 次。脚本除了核对封装后的结构化数据与原查询一致外，还会用独立的业务核验规则检查结果是否恰好包含 <code>A = 12</code>、<code>B = 18</code>、<code>C = 20</code>、均为可用状态且目录版本匹配，避免两处共享实现互相兜圈。即使目录记录里夹带恶意文本备注，它也只会被当作普通返回数据，不会凭空触发额外工具调用。</p>
+      <p>脚本还会额外记录工具执行失败、响应串错 ID、读取超时与版本不匹配四个故障场景的完整执行轨迹（trace）。详细命令说明与支持的范围见 <a href="labs/agent_protocols/README.md">本地实验说明文档</a>（本教学实现聚焦单页只读查询的核心子集，不包含分页、并发多请求、HTTP 远程传输或完整认证套件）。</p>
+    </section>
+
+    <section class="article-section" id="a2a">
+      <h2>05 · A2A：当 Agent 把任务转交给另一个 Agent</h2>
+      <p>MCP 解决的是“Agent 如何连接工具和数据”，而当一个主 Agent 需要把整块子任务委托给另一个具备独立推理能力的 Agent 时，就会进入 <strong>A2A（Agent2Agent）</strong> 协议的范畴。A2A 把协作拆成三个清晰的对象：<strong>Message（消息）</strong>代表一次交流，<strong>Task（任务）</strong>有明确的状态生命周期，<strong>Artifact（产物）</strong>承载最终交付的数据或文件。</p>
+      <p>与之对应，三个标识符各司其职：<code>messageId</code> 标识单条消息，<code>taskId</code> 关联已创建的任务，<code>contextId</code> 把同一会话上下文下的多轮交互组织在一起。一个上下文里可以包含多个任务；如果后续消息引用了某个 <code>taskId</code>，却混入了另一个 <code>contextId</code>，接收方应当直接拒绝（参见 <a href="https://a2a-protocol.org/v1.0.0/specification/#34-multi-turn-interactions">A2A 1.0.0：多轮交互</a>）。</p>
+      <figure>
+        <div class="protocol-flow">
+          <span>父任务<br>发送消息提出目标</span>
+          <b aria-hidden="true">→</b>
+          <span>子任务<br><code>SUBMITTED</code> → <code>WORKING</code></span>
+          <b aria-hidden="true">→</b>
+          <span><code>COMPLETED</code> + Artifact<br>或 <code>FAILED</code> / <code>CANCELED</code></span>
+          <b aria-hidden="true">→</b>
+          <span>父任务独立验收<br>不只轻信完成状态</span>
+        </div>
+        <figcaption>图 4：父子任务交接状态模型。子任务失败怎么向上传播、交付的产物是否合格，属于应用层的编排策略，A2A 协议不会替你自动判定。</figcaption>
+      </figure>
+      <p>使用 A2A <strong>1.0.0</strong> 规范时有两个易错细节：第一，线上请求头 <code>A2A-Version</code> 使用主次版本号 <code>1.0</code>，不要把文档补丁号 <code>1.0.0</code> 原样照搬；第二，该版本的 JSON-RPC 操作名固定为 <code>SendMessage</code>、<code>GetTask</code> 与 <code>CancelTask</code>，不要与早期草案命名混用（参见 <a href="https://a2a-protocol.org/v1.0.0/specification/#36-versioning">A2A 1.0.0：版本规则</a>）。</p>
+
+      <div class="protocol-lab">
+        <div class="protocol-controls">
+          <label for="a2aCase">交接情境
+            <select id="a2aCase">
+              <option value="normal">正常产物</option>
+              <option value="bad-artifact">子任务已完成，但产物混入超价项 D</option>
+              <option value="failure">子任务执行失败</option>
+              <option value="cancel">处理中取消，观察到已取消</option>
+              <option value="cancel-bad-artifact">完成后取消被拒，且产物含超价项 D</option>
+              <option value="cancel-race">完成后取消，取消请求被拒绝</option>
+              <option value="wrong-context">后续消息串错 contextId</option>
+            </select>
+          </label>
+          <button class="btn primary" id="a2aStep">单步</button>
+          <button class="btn" id="a2aRun">运行到停止</button>
+          <button class="btn" id="a2aReset">重置全部</button>
+        </div>
+        <p id="a2aStatus" aria-live="polite"></p>
+        <div class="protocol-grid" aria-live="polite">
+          <strong id="childPhase"></strong>
+          <strong id="parentPhase"></strong>
+        </div>
+        <p>建议选“完成后取消被拒，且产物含超价项 D”，单步推进到子任务显示 <code>TASK_STATE_COMPLETED</code>，再多走一步，观察父任务如何在取消失败后独立拒绝这份不合格产物。</p>
+        <div class="protocol-grid">
+          <pre id="a2aState" class="protocol-output"></pre>
+          <pre id="a2aEvents" class="protocol-output"></pre>
+        </div>
+      </div>
+
+      <p>这里最值得记住的一条工程直觉是：<strong>取消只是一次请求，并不保证一定成功。</strong>在异步协作里，子任务很可能在取消消息送达前就已经结束；此时对端返回 <code>TaskNotCancelableError</code>，父任务依然必须读取已有产物并核查真实状态，绝不能因为“我已经点过取消”就假装产物或业务副作用从未发生（参见 <a href="https://a2a-protocol.org/v1.0.0/specification/#315-cancel-task">A2A 1.0.0：Cancel Task</a>）。本实验聚焦任务状态流转与父任务独立验收，未涉及智能体能力卡片（Agent Card）的远程发现或 HTTP/gRPC 传输。</p>
+    </section>
+
+    <section class="article-section" id="responsibility">
+      <h2>06 · 认证、超时、取消与恢复分别归谁管？</h2>
+      <p>把协议接通以后，下面四件事很容易被错误地混为一谈，必须划清边界：</p>
+      <ul>
+        <li><strong>认证（Authentication）与授权（Authorization）</strong>：认证确认“你是谁”，授权决定“你能不能对某个具体对象执行这项操作”。MCP 的远程 HTTP 授权机制不能直接套用到本地 stdio 子进程上；同样，千万不要把真实密钥写进消息体或执行轨迹。工具注解、智能体能力卡片（Agent Card）里的文字说明，或者模型自报的置信度，都不能代替宿主的对象级权限检查（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization">MCP 2025-11-25：Authorization</a>）。</li>
+        <li><strong>超时与取消</strong>：MCP 2025-11-25 允许客户端发送 <code>notifications/cancelled</code> 指向仍在处理的 <code>requestId</code>（但不能取消 <code>initialize</code>）。然而，接收端可能因为请求早已完成而忽略这条通知。超时后，宿主可以停止采纳迟到的回复并清理本地子进程，但单凭超时通知并不能证明对端已经回滚（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation">MCP 2025-11-25：Cancellation</a>）。</li>
+      </ul>
+
+      <div class="table-scroll">
+        <table class="protocol-table">
+          <thead>
+            <tr>
+              <th>工程问题</th>
+              <th>协议本身提供的结构</th>
+              <th>应用 / 宿主仍须自行实现</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>这条回复对应哪次请求？</td>
+              <td>请求 / 响应 <code>id</code></td>
+              <td>严格核对编号，拒绝迟到或串错的回复</td>
+            </tr>
+            <tr>
+              <td>对端能提供什么能力？</td>
+              <td>能力声明、工具 Schema、任务接口</td>
+              <td>来源白名单、主体认证与对象级授权</td>
+            </tr>
+            <tr>
+              <td>任务真的按要求做完了吗？</td>
+              <td>完成状态、返回体或 Artifact</td>
+              <td>独立业务规则检查与结果验收</td>
+            </tr>
+            <tr>
+              <td>写操作提交后断线怎么办？</td>
+              <td>协议错误或超时只能报告通信现象</td>
+              <td>业务幂等键、持久化业务记录、<code>unknown</code> 状态查证与恢复策略</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>如果你要把本章的只读查询换成带副作用的写工具，务必先回到 <a href="durable-agent-execution.html">G.12 持久恢复</a> 设计好业务幂等键与状态查证接口。重开新会话、换个新消息 ID，或者发一条取消通知，都不能代替持久化业务状态里的真实执行证明。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习与动手检验</h2>
+      <div class="quiz">
+        <form class="choice-exercise" id="protocol-count" data-answer="b" data-explanation="initialize、tools/list 与 tools/call 各产生 1 对请求和响应（共 6 条），再加上 1 条无回复的 notifications/initialized 单向通知，总共 7 条消息，工具实际执行 1 次。">
+          <fieldset>
+            <legend>手算 · 正常路径一共传输几条消息？</legend>
+            <label><input type="radio" name="protocol-count" value="a">8 条，<code>notifications/initialized</code> 也必须回复一条响应。</label>
+            <label><input type="radio" name="protocol-count" value="b">7 条，且工具实际执行 1 次。</label>
+          </fieldset>
+          <button class="btn primary">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise" id="protocol-cancel" data-answer="b" data-explanation="取消请求可能在竞争中晚于完成事件到达；父任务必须读取实际状态、取消结果与产物，把“发出取消”和“真正取消成功”区分开。">
+          <fieldset>
+            <legend>状态辨析 · 发出取消请求后，收到先前已完成的任务产物，应当怎么处理？</legend>
+            <label><input type="radio" name="protocol-cancel" value="a">直接丢弃产物，并对外宣布该业务从未发生。</label>
+            <label><input type="radio" name="protocol-cancel" value="b">检查任务最终状态、取消反馈与产物内容，区分取消请求与实际取消。</label>
+          </fieldset>
+          <button class="btn primary">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <ol>
+        <li>运行本地 CLI 导出正常路径的执行轨迹，按 <code>id</code> 把每一对请求与响应连线，标出哪一条是无响应通知；再查看版本不兼容轨迹，指出断开前的最后一条消息。</li>
+        <li>分别构造“未知工具”“合法工具但价格越界”和“格式合法但内容包含超价项”三个用例，写出协议层、工具执行层与独立验收层各自应如何拒绝。</li>
+        <li>尝试把实验迁移到“查询另一份目录”的场景：为新任务、工具输入、目录版本与独立核验规则重新命名，并说明为什么不能只改查询参数却沿用旧目录的授权范围。</li>
+        <li>选做思考：在 A2A 交接模型里加入 <code>TASK_STATE_INPUT_REQUIRED</code>（需要补充信息）状态，用正确的 <code>taskId</code> 与 <code>contextId</code> 补发信息，再构造一个串错 <code>contextId</code> 的反例，设计父任务的等待与结束规则。</li>
+      </ol>
+      <details>
+        <summary>自查要点</summary>
+        <p>确认正常往返在本地真实子进程中完成；版本不兼容时工具执行次数为 0；越权工具先在宿主层被拦截，而绕过宿主的坏参数仍会被服务端拒绝；串错 ID 的返回绝不进入有效证据；子任务自称完成但产物包含超价项 <code>D</code> 时，父任务必须判定失败。迁移新目录后，原有的目录授权不得自动覆盖新对象。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>官方规范与延伸阅读</h2>
+      <ul class="source-list">
+        <li><a href="https://modelcontextprotocol.io/specification/2025-11-25">MCP 2025-11-25 规范</a>：重点阅读 Lifecycle、stdio Transports、Tools 错误分层、Cancellation 与 Authorization 章节。</li>
+        <li><a href="https://a2a-protocol.org/v1.0.0/specification/">A2A 1.0.0 规范</a>：重点区分 Message / Task / Artifact 三者边界、版本规则与 Cancel Task 语义。</li>
+      </ul>
+      <p>本章聚焦协议连通与运行责任的边界；下一章 <a href="long-running-agents.html">G.16 长期 Agent 任务</a> 将进一步讨论跨进程交接与可核验工件，而 <a href="context-engineering-protocols.html">G.18 上下文工程与现代协议栈</a> 会从上下文窗口预算与渐进披露的角度再次审视 MCP 工具加载的代价。</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/mcp-agent-protocols-core.js"></script>
+<script src="assets/mcp-agent-protocols.js"></script>
+</body>
+</html>

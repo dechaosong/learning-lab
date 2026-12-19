@@ -121,7 +121,7 @@ test('functions do not mutate inputs and published fixtures are frozen',()=>{
 test('chapter contains eight exercises, unique IDs, dated sources and available next chapter link',()=>{
  assert.equal((html.match(/<form class="(?:numeric|choice)-exercise quiz"/g)||[]).length,8);
  const allIds=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);assert.equal(new Set(allIds).size,allIds.length);
- assert.match(html,/data-chapter="C\.03"/);assert.match(html,/来源实际阅读日期：2026-10-24/);assert.match(html,/index\.html#module-rec/);
+ assert.match(html,/data-chapter="C\.03"/);assert.match(html,/2026-10-24/);assert.match(html,/index\.html#module-rec/);
  assert.match(html,/href="collaborative-filtering\.html"/);assert.doesNotMatch(html,/type="module"|<script[^>]+src="https:/);assert.doesNotMatch(source,/innerHTML|localStorage|fetch\(/);
 });
 function ui(){

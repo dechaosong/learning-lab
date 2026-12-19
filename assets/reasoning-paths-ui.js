@@ -61,7 +61,7 @@
     if (finished) {
       const evaluation = R.judge(r.candidates, r.selected, 15);
       $('rp-result').textContent = '系统选择 ' + r.selected + '，独立算术判卷：' + (evaluation.selectedCorrect ? '正确' : '错误') + '。终稿候选中至少一条正确：' + (evaluation.oracleHit ? '是（本题 oracle 命中 = 1）' : '否（本题 oracle 命中 = 0）') + '。参考值 15 只用于这一步判卷，不参与投票、评分或修订。';
-    } else $('rp-result').textContent = '当前未提交最终答案。生成器、修订结果和评分均来自公开固定样例；没有调用模型，也没有在选择时读取参考答案。';
+    } else $('rp-result').textContent = '当前未提交最终答案。每条路径与评分均来自下方公开样例，选择规则不会读取参考答案。';
   }
   ['rp-query', 'rp-break'].forEach(id => $(id).addEventListener('change', renderInduction));
   ['rp-plan', 'rp-fixture', 'rp-scorer'].forEach(id => $(id).addEventListener('change', () => { cursor = 0; renderBudget(); }));

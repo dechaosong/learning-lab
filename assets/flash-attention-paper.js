@@ -5,7 +5,7 @@
     if (!Array.isArray(scores) || !scores.length || scores.length !== values.length ||
         !Number.isInteger(block) || block < 1 || scores.some(s => !Number.isFinite(s) && s !== -Infinity) ||
         values.some(v => !Number.isFinite(v))) {
-      throw Error('需要有限 value、有限或被 mask 的 score，以及正整数块大小');
+      throw Error('需要有限的 value、有限或被遮挡（−∞）的 score，以及正整数块大小');
     }
     let m = -Infinity, l = 0, a = 0;
     const rows = [];
@@ -28,7 +28,7 @@
       m = next;
       rows.push({start, m, alpha, scale, previousA, carriedA, blockA, previousL, carriedL, blockL, l, a, output:a/l});
     }
-    if (!l) throw Error('全部 key 被 mask：本教学契约拒绝空分布');
+    if (!l) throw Error('全部 key 均被遮挡：空分布无法归一化，拒绝计算');
     const maximum = Math.max(...scores);
     const weights = scores.map(s => Math.exp(s - maximum));
     const den = weights.reduce((sum, weight) => sum + weight, 0);
@@ -72,18 +72,18 @@
       const row = result.rows[step - 1];
       const done = step === result.rows.length;
       if (!row || row.output === null) {
-        reading.textContent = (row ? '当前块全部被遮住，尚无合法键，m 仍为 −∞，a=0。' : '还没有处理任何 key。') + '此时 l = 0，部分输出尚未定义。';
+        reading.textContent = (row ? '当前块全部被遮住，尚无合法 key，m 仍为 −∞，a = 0。' : '还没有处理任何 key。') + '此时 l = 0，部分输出尚未定义。';
       } else {
         old.style.width = (row.carriedL / scores.length * 100) + '%';
         added.style.width = (row.blockL / scores.length * 100) + '%';
         const applied = row.scale;
         oldA.style.width = row.carriedA / 12 * 100 + '%';
         newA.style.width = row.blockA / 12 * 100 + '%';
-        byId('flashScale').textContent = `m = ${format(row.m)}。α 应乘 ${format(row.alpha)}，实乘 ${format(applied)}。分子 a = ${format(row.previousA)} × ${format(applied)} + ${format(row.blockA)} = ${format(row.a)}。`;
-        reading.textContent = '旧质量 ' + format(row.previousL) + ' × ' + format(applied) + ' = ' + format(row.carriedL) +
-          '，加上本块 ' + format(row.blockL) + '，得到 l = ' + format(row.l) + '。a/l = ' + format(row.output) + '。' +
-          (done ? ' 全行直接计算为 ' + format(result.reference) + '。' : '') +
-          (applied !== row.alpha ? ' 故障规则跳过了应乘的 α = ' + format(row.alpha) + '。' : '');
+        byId('flashScale').textContent = `当前最大基准 m = ${format(row.m)}。旧量应乘缩放系数 α = ${format(row.alpha)}，实际乘以 ${format(applied)}。分子 a = ${format(row.previousA)} × ${format(applied)} + ${format(row.blockA)} = ${format(row.a)}。`;
+        reading.textContent = '旧分母 ' + format(row.previousL) + ' × ' + format(applied) + ' = ' + format(row.carriedL) +
+          '，加上本块新质量 ' + format(row.blockL) + '，得到 l = ' + format(row.l) + '，当前输出 a / l = ' + format(row.output) + '。' +
+          (done ? ' 整行直接计算参考值为 ' + format(result.reference) + '。' : '') +
+          (applied !== row.alpha ? ' 注意：故障模式漏掉了应乘的缩放系数 α = ' + format(row.alpha) + '。' : '');
       }
       byId('flashOutput').textContent = JSON.stringify({已处理块:step, 总块数:result.rows.length,
         当前状态:row || {m:'−∞', l:0, a:0, output:null}, 最终对照:done ?

@@ -87,7 +87,7 @@ test('write-recovery state-fork animation wires Lesson.attachPlayer without time
   els.arConfirm.fire('click');
   els.arRun.fire('click');
   const view=txt(els.arStateFork);
-  assert.match(view,/全账本：2 笔，共 4 本/);
+  assert.match(view,/全部记录：2 笔，共 4 本/);
   assert.match(view,/当前意图 intent-002：1 笔，共 2 本/);
   assert.doesNotMatch(view,/重复写入 reservation-2/);
 });

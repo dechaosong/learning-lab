@@ -92,6 +92,6 @@ test('三页旧实验保留，新表格和代码有键盘横滚入口',()=>{
     const html=fs.readFileSync(path.join(root,name),'utf8');
     for(const id of ['ep-foundation','ev2-foundation','enc3-foundation','enc3Lab','enc3Split','enc3Case','enc3Field','enc3Method'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
     for(const id of ['enc3Summary','enc3Comparison','enc3Paired','enc3Candidates','enc3Tokens','enc3Record','enc3Prompt'])assert.match(html,new RegExp('id="'+id+'"[^>]*tabindex="0"[^>]*aria-label='));
-    assert.match(html,/96次批前向/);assert.match(html,/不沿用v2的0.35|新旧|不同协议/);assert.match(html,/不能当作自由生成能力/);
+    assert.match(html,/96\s*次批前向/);assert.match(html,/不沿用\s*v2\s*的\s*0\.35|新旧|不同协议/);assert.match(html,/不能当作自由生成能力/);
   }
 });

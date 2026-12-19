@@ -353,7 +353,7 @@
     const correct = buildModel('ab');
     const wrong = mismatchedModel(correct);
     const ids = encode(correct, 'abba');
-    $('bpeMismatchOutput').textContent = '输入 abba → ID [' + ids.join(', ') + ']。正确词表：4=a，5=b → ' + decode(correct, ids) + '；错误词表：4=b，5=a → ' + decode(wrong, ids) + '。数组长度、ID 范围都正确，但含义已改变。此对照使用独立固定词表，不修改上面的训练。';
+    $('bpeMismatchOutput').textContent = '输入 abba → ID [' + ids.join(', ') + ']。正确词表：4 = a，5 = b → ' + decode(correct, ids) + '；错配词表：4 = b，5 = a → ' + decode(wrong, ids) + '。序列长度与 ID 范围全部合法，但还原出的内容已经完全变了。';
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', stop);

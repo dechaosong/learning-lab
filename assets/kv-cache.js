@@ -62,7 +62,7 @@ function compare(result,prefix,model){const reference=C.forward(prefix,model),la
 function diagnoseFault(fault,model){
  const original=[0,1,2],token=3,first=prefill(original,model),changed=fault==='prefix'?[0,1,4]:original.slice();
  if(!['none','position','prefix'].includes(fault))throw new Error('未知故障。');
- let guardMessage='契约一致，可以继续复用。';
+ let guardMessage='缓存前提一致，可以继续复用。';
  if(fault!=='none'){try{prepareDecode(token,first.cache,model,{prefix:changed,position:fault==='position'?0:3});}catch(e){guardMessage=e.message;}}
  const plan=makePlan(token,first.cache,model,fault==='position'?0:3),result=completeUnchecked(plan,model),comparison=compare(result,[...changed,token],model);
  return {fault,original,changed,token,guardMessage,position:plan.projected.position,result,...comparison};
@@ -167,14 +167,14 @@ function render(){
  $('cachePrompt').disabled=phase!==0;
  $('cacheCurrent').innerHTML=(shown?shown.tokenIds:prefix()).map((id,i)=>`<span class="token ${shown&&i===visibleCount-1?'active':''}">${esc(word(id))}<small>位置 ${i}${phase===3&&i===visibleCount-1?' · 新写入':''}</small></span>`).join('')+(phase===2?`<span class="cache-pending">待处理：${esc(word(pending))}（还不在缓存里）</span>`:'');
  $('cacheLength').textContent=visibleCount;$('cacheShape').textContent=`[1, 1, ${visibleCount}, 4] × K/V 两份`;
- $('cacheNumericBytes').textContent=String(visibleCount*2*4*8)+' bytes（仅 8-byte 数值载荷估算）';
+ $('cacheNumericBytes').textContent=String(visibleCount*2*4*8)+' bytes（仅按每数 8 字节估算理论载荷）';
  $('cacheReadWrite').textContent=phase===0?'尚未写入。':phase===2?`缓存仍有 ${n} 对 K/V。选出 Token 并不会自动计算它的 K/V。`:phase===3?`只投影新位置 ${plan.projected.position}：1 个 Q、1 个 K、1 个 V；写入后可读取 0…${visibleCount-1}（包含当前 Token）。`:`本步读取位置 ${result.trace.readPositions.join('、')}。${phase===1?'Prefill 为每个提示位置计算并写入 K/V。':'只为新位置投影 Q/K/V，旧 K/V 保留。'}`;
  $('cacheVectors').innerHTML=shown?table(['位置','Token','K（4 维）','V（4 维）'],shown.keys.map((row,i)=>[i,word(shown.tokenIds[i]),row.map(fmt).join(', '),shown.values[i].map(fmt).join(', ')])):'<p class="small">Prefill 后显示实际缓存向量。</p>';
  $('cacheResultTitle').textContent=phase===2||phase===3?'上一步已完成的分布（新 Token 的结果尚未完成）':'最近完成位置的下一 Token 分布';
  $('cacheError').textContent=lastCompare?`${lastCompare.error.toExponential(3)}；容差 ≤ ${TOLERANCE}；${lastCompare.equivalent?'一致':'不一致'}`:'等待 Prefill';showResult();
  $('cacheQuery').textContent=phase===3?`新 Q = [${plan.projected.q.map(fmt).join(', ')}]；其位置是 ${plan.projected.position}。`:result&&result.trace.q?`本步 Q = [${result.trace.q.map(fmt).join(', ')}]；Attention 权重 = [${result.trace.weights.map(fmt).join(', ')}]。`:'Prefill 同时计算提示词的所有 Q；后续仅计算新位置的 Q。';
  $('cacheHistory').innerHTML=table(['已完成步骤','前缀长度','缓存路径新投影行数','整段路径投影行数','最大 logits 误差'],history.map(h=>[h.name,h.n,h.cached,h.full,h.error.toExponential(2)]));
- $('cacheWork').textContent=`累计已完成步骤的投影位置行数：缓存路径 ${cachedRows}，整段重算路径 ${fullRows}。每一行各算一份 Q/K/V；当前写入中的步骤完成后才计入。此处计计算结构，不计实际速度。`;
+ $('cacheWork').textContent=`累计已完成步骤的投影行数：缓存路径 ${cachedRows} 行，整段重算路径 ${fullRows} 行（每行分别计算一份 Q/K/V，写入中的步骤完成后计入）。此处衡量的是计算量，而非实际运行耗时。`;
  $('cacheLimit').textContent=n>=32?'已到 32 个缓存位置。当前仍有下一 Token 分布，但本教学模型不接受第 33 个输入位置。请重置。':'';
  renderAnim(shown);
  if(kvPlayer)kvPlayer.sync();
@@ -197,10 +197,10 @@ function advanceStep(autoPick){
 function reset(){if(kvPlayer)kvPlayer.stop();phase=0;cache=null;result=null;plan=null;pending=null;history=[];lastCompare=null;cachedRows=0;fullRows=0;cachedPairs=0;fullPairs=0;$('cacheToken').value='3';$('cacheActionError').textContent='';render();}
 $('cacheNext').addEventListener('click',()=>{try{advanceStep(false);}catch(e){$('cacheActionError').textContent=e.message;}});
 $('cacheReset').addEventListener('click',reset);$('cachePrompt').addEventListener('change',reset);
-function renderFault(){const f=diagnoseFault($('cacheFault').value,model);$('cacheFaultGuard').textContent=f.guardMessage;$('cacheFaultSummary').textContent=`旧缓存前缀 [${f.original.join(',')}]；本次目标前缀 [${f.changed.join(',')}]；追加 Token ID ${f.token}，使用位置 ${f.position}（应为3）。最大 logits 差=${f.error.toExponential(4)}，${f.equivalent?'在容差内':'超出容差'}。`;$('cacheFaultLogits').innerHTML=table(['词表项','复用旧缓存路径','目标前缀整段重算','误差'],C.vocabulary.map((w,i)=>[w,fmt(f.result.logits[i]),fmt(f.referenceLogits[i]),Math.abs(f.result.logits[i]-f.referenceLogits[i]).toExponential(3)]));}
+function renderFault(){const f=diagnoseFault($('cacheFault').value,model);$('cacheFaultGuard').textContent=f.guardMessage;$('cacheFaultSummary').textContent=`旧缓存前缀 [${f.original.join(', ')}]；本次目标前缀 [${f.changed.join(', ')}]；追加 Token ID ${f.token}，使用位置 ${f.position}（正确位置应为 3）。最大 logits 绝对误差 = ${f.error.toExponential(4)}，${f.equivalent?'在容差内':'超出容差'}。`;$('cacheFaultLogits').innerHTML=table(['词表项','复用旧缓存路径','目标前缀整段重算','误差'],C.vocabulary.map((w,i)=>[w,fmt(f.result.logits[i]),fmt(f.referenceLogits[i]),Math.abs(f.result.logits[i]-f.referenceLogits[i]).toExponential(3)]));}
 $('cacheFault').addEventListener('change',renderFault);
 function readInteger(id){const raw=$(id).value.trim();if(!/^\d+$/.test(raw))throw new Error('请填写完整的非负整数，不接受空值、小数或指数。');return Number(raw);}
-function renderCapacity(){try{const config={layers:readInteger('cacheLayers'),batch:readInteger('cacheBatch'),tokens:readInteger('cacheTokens'),kvHeads:readInteger('cacheHeads'),headDim:readInteger('cacheDim'),bytesPerElement:readInteger('cacheBytes')},budget=readInteger('cacheBudget');if(!Number.isSafeInteger(budget))throw new Error('预算超出安全整数范围。');const estimate=estimateKV(config),limit=maxCacheTokens(BigInt(budget)*1073741824n,config);$('cacheCapacity').textContent=`2 × ${config.layers} × ${config.batch} × ${config.tokens} × ${config.kvHeads} × ${config.headDim} × ${config.bytesPerElement} = ${estimate.bytes.toString()} bytes ≈ ${(Number(estimate.bytes)/1073741824).toFixed(4)} GiB。`;$('cacheCapacityLimit').textContent=`仅把 ${budget} GiB 全部用于 KV 数值时，可容纳每条序列最多 ${limit.toString()} 个位置（向下取整）；每增加 1 个位置，整个 batch 增加 ${estimate.bytesPerToken.toString()} bytes。模型上限和其他显存开销未计。`;$('cacheCapacityError').textContent='';}catch(e){$('cacheCapacity').textContent='';$('cacheCapacityLimit').textContent='';$('cacheCapacityError').textContent=e.message;}}
+function renderCapacity(){try{const config={layers:readInteger('cacheLayers'),batch:readInteger('cacheBatch'),tokens:readInteger('cacheTokens'),kvHeads:readInteger('cacheHeads'),headDim:readInteger('cacheDim'),bytesPerElement:readInteger('cacheBytes')},budget=readInteger('cacheBudget');if(!Number.isSafeInteger(budget))throw new Error('预算超出安全整数范围。');const estimate=estimateKV(config),limit=maxCacheTokens(BigInt(budget)*1073741824n,config);$('cacheCapacity').textContent=`2 × ${config.layers} × ${config.batch} × ${config.tokens} × ${config.kvHeads} × ${config.headDim} × ${config.bytesPerElement} = ${estimate.bytes.toString()} bytes ≈ ${(Number(estimate.bytes)/1073741824).toFixed(4)} GiB。`;$('cacheCapacityLimit').textContent=`若将 ${budget} GiB 全部用于存储 KV 数值，每条序列最多容纳 ${limit.toString()} 个位置（向下取整）；每增加 1 个位置，整个 batch 增加 ${estimate.bytesPerToken.toString()} bytes。实际部署还需扣除模型权重与其他显存开销。`;$('cacheCapacityError').textContent='';}catch(e){$('cacheCapacity').textContent='';$('cacheCapacityLimit').textContent='';$('cacheCapacityError').textContent=e.message;}}
 $('cacheEstimate').addEventListener('submit',event=>{event.preventDefault();renderCapacity();});
 $('cacheCapacityReset').addEventListener('click',()=>{for(const [id,v] of Object.entries({cacheLayers:32,cacheBatch:1,cacheTokens:4096,cacheHeads:32,cacheDim:128,cacheBytes:2,cacheBudget:4}))$(id).value=String(v);renderCapacity();});
 render();renderFault();renderCapacity();

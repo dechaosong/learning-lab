@@ -1,26 +1,271 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>E.18 LLM优化器与训练配方 · 学习实验室</title><meta name="description" content="从AdamW参数组与状态成本，到Adafactor行列统计、Muon矩阵更新，再用真实CPU小Decoder检验完整配方。"><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/llm-optimizer-recipes.css"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="E.18"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside id="lessonNav" class="lesson-nav" aria-label="章节导航"></aside><main id="main-content" class="lesson-main">
-<div class="topbar"><a href="index.html#module-training">学习实验室 / 训练与微调</a><span>E.18 · LLM优化器与训练配方</span></div><header class="lesson-hero"><p class="eyebrow">E.18 · LLM优化器与训练配方</p><h1>参数越来越多，<br>还要记住什么？</h1><p class="lede">理解优化器如何使用历史信息、怎样改变矩阵更新，再把参数分组、学习率和训练预算放进同一份可复核实验。</p><div class="objectives"><span>列清参数与状态</span><span>手算因子化近似</span><span>辨认Muon适用参数</span><span>解释受控配方比较</span></div></header>
-<section id="problem" class="article-section"><h2>01 · 先从一份训练账本出发</h2><p>先修：<a href="deep-generalization.html">B.08 深度网络的泛化</a>、<a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>、<a href="training-memory-engineering.html">E.14 训练工程与显存去哪了</a>、<a href="pytorch-decoder-lab.html">E.15 PyTorch小Decoder：从数据到可恢复训练</a>。首次实操先完成<a href="environment-setup.html">0.03 环境</a>；EMA或数值精度不熟时回补<a href="exponential-moving-average.html">M.13</a>、<a href="numerical-stability.html">M.14</a>。</p>
-<p>参数θ决定模型当前的预测，梯度g描述当前批次损失对θ的局部变化。优化器还可以记住过去的梯度方向和尺度。对N个FP32参数，权重和梯度各约4N字节；AdamW再保存一阶矩m和二阶原始矩v，各约4N。四项合计约16N，但还没包括激活、临时张量、分配器、其他副本与每个参数张量的step。训练内存不能只看模型文件。</p><p>这里的二阶矩是梯度平方的指数平均，不是Hessian，也不是减去均值后的方差。节省状态不必然节省每步计算；减少训练时间也不必然在相同目标token预算下得到更好模型。优化器选择至少需要同时看任务指标、资源约束与实现条件。</p>
-<div class="lr-contract"><strong>实验契约：</strong>核心路径是普通电脑 / Mac上的CPU单线程。真实PyTorch 2.9.1训练9,824参数、1层小Decoder，使用公开合成mod8序列；没有预训练权重、自然语言能力评价、GPU或分布式测试。网页的矩阵与内存例子实时计算；训练曲线和成绩来自18次已保存CPU运行，切换控件不重新训练。FP32模型；官方Muon内部的Newton–Schulz矩阵计算使用BF16，这是实现细节，不等于整个训练启用了AMP。</div></section>
-<section id="adamw" class="article-section"><h2>02 · AdamW先解决参数归属，再讨论学习率</h2><p>令gₜ为当前梯度，mₜ=β₁mₜ₋₁+(1−β₁)gₜ，vₜ=β₂vₜ₋₁+(1−β₂)gₜ²。零初始状态下用m̂=mₜ/(1−β₁ᵗ)、v̂=vₜ/(1−β₂ᵗ)修正初始化偏差。标准AdamW一步为θ′=(1−ηλ)θ−ηm̂/(√v̂+ε)。λ控制解耦收缩，没有先把λθ加进进入m/v的梯度。</p><p>“bias和norm不衰减”是常用配方选择，不是定义上必须如此。本实验将所有二维矩阵设λ=.01，一维参数设λ=0，包括norm的缩放与偏置；词embedding和位置embedding也属于二维衰减组。输入embedding和输出head不共享权重。如换成共享权重模型，要按参数对象去重，不能让同一对象被两个优化器更新两遍。</p><p>显式零梯度仍可触发衰减；若m保留历史，数据梯度为零也可能产生动量更新。<code>grad=None</code>在这里的PyTorch AdamW中跳过该参数，包括它的step和衰减。因而“本批没有梯度”和“梯度恰为零”必须分别检查。</p>
-<figure class="lr-figure"><svg viewBox="0 0 760 265" role="img" aria-label="参数分组到优化器状态再到更新的顺序"><title>参数归属与更新顺序</title><rect x="15" y="15" width="730" height="45" rx="8"/><text x="35" y="44">named_parameters → 每个参数恰好一个更新归属</text><rect x="15" y="90" width="350" height="65" rx="8"/><text x="35" y="117">隐藏层二维矩阵</text><text x="35" y="141">AdamW / Adafactor / Muon</text><rect x="395" y="90" width="350" height="65" rx="8"/><text x="415" y="117">embedding、head、norm、bias</text><text x="415" y="141">Muon组合中交给AdamW</text><path d="M380 60V75H190V90 M380 75H570V90 M190 155V180H380V195 M570 155V180H380"/><rect x="15" y="195" width="730" height="45" rx="8"/><text x="35" y="224">同一个累计梯度 → 全局裁剪一次 → 各组执行自己的更新</text></svg><figcaption>同为二维也不意味着都属于Muon隐藏矩阵组。两套优化器共享一个训练步边界。</figcaption></figure></section>
-<section id="schedule" class="article-section"><h2>03 · 一个update究竟读了多少数据？</h2><p>本课每次有效更新用8条序列，每条10个预测目标，共80个目标。分成两个microbatch时，各自交叉熵<strong>求和后除以总目标数80</strong>，再反向累加。不能分别取平均后直接相加，否则梯度放大；存在padding或不等长序列时，也不能只用microbatch个数来代替有效目标分母。独立检查使用5条拆成3+2，累计与整批梯度最大差约2.24×10⁻⁸。</p><p>更新顺序是：清梯度→逐microbatch反向→检查非有限值→全模型梯度范数裁剪到1→所有优化器各step一次。若使用带loss scaling的AMP，应先unscale再裁剪；overflow跳过更新时需要记录“尝试”与“有效”步，并约定调度是否推进。本CPU实验没有AMP、跳步或丢弃尾批。</p><p>调度横轴是有效update：第1–10步从0.1倍线性升至1倍；第11–100步余弦下降，第100步为0.1倍。每种方法都有2个预设候选，候选内种子11/22/33的初值和批次顺序配对。每run读8,000个训练目标，每种方法搜索共48,000个；验证与测试读取另计。相同候选数与目标读取量不等于相同FLOPs或时间。</p><p>记录每一步的损失、裁剪前范数、分组学习率和读取量，才能发现“loss下降了但更新次数不同”之类的比较问题。保存优化器状态也不自动证明可恢复训练；本章文件保存了参数与优化器，但没有完成新进程续训验收。完整恢复契约参见E.15，不能把该章证据借给本次文件。</p></section>
-<section id="adafactor" class="article-section"><h2>04 · Adafactor：用行与列近似逐元素尺度</h2><p>设当前梯度G为n×m矩阵。完整二阶统计需要nm个数；因子化方案保留每行的平方均值Rᵢ和每列的平方均值Cⱼ，再构造Ṽᵢⱼ=RᵢCⱼ/mean(R)。R和C同样随训练积累历史。它保留行列尺度，通常不能恢复每一个元素；一维参数使用完整的逐元素二阶统计，没有行列压缩。</p><p>PyTorch本课约定β₂,ₜ=1−t⁻⁰·⁸，首步β₂=0。Rₜ=β₂Rₜ₋₁+(1−β₂)mean列(G²)，C同理；ρₜ=min(lrₜ,1/√t)，αₜ=max(.001,RMS(θ))ρₜ。先得到U=G/max(√Ṽ,ε₁)，再除以max(1,RMS(U)/d)，最后乘αₜ更新。这里d=1、ε₁=10⁻⁸。重建R·C时还用ε₁保护mean(R)分母。</p><p>这说明<code>lr</code>是相对步长上限，不能直接当作AdamW的实际乘数。本实现用lr控制解耦衰减，数据更新用α；ε放置也与论文及其他库有差别。当前实验在其外面另做全局梯度裁剪：梯度范数裁剪和Adafactor的更新RMS裁剪是两道不同的操作。</p>
-<figure class="lr-figure"><svg viewBox="0 0 760 225" role="img" aria-label="平方梯度矩阵压缩成行列统计再重建近似"><title>Adafactor压缩的是统计，不是权重</title><rect x="15" y="65" width="190" height="80" rx="8"/><text x="35" y="98">G²：n × m个数</text><text x="35" y="125">一般包含逐元素结构</text><rect x="285" y="15" width="190" height="65" rx="8"/><text x="305" y="53">R：n个行统计</text><rect x="285" y="135" width="190" height="65" rx="8"/><text x="305" y="173">C：m个列统计</text><rect x="555" y="65" width="190" height="80" rx="8"/><text x="575" y="98">Ṽ = RC / mean(R)</text><text x="575" y="125">用于缩放梯度</text><path d="M205 90H240V48H285 M205 120H240V168H285 M475 48H515V90H555 M475 168H515V120H555"/></svg><figcaption>权重和梯度仍然是n×m；临时重建矩阵仍可能占内存。这里只减少持久二阶统计。</figcaption></figure>
-<div class="lab"><h3>先看近似丢掉了什么</h3><p>实时计算首步统计，省略EMA历史、衰减与参数更新；输入矩阵固定为两个明确例子。</p><div class="lr-controls"><label>梯度例子<select id="lrFactor"><option value="general">一般梯度 [[1,2,0],[0,1,3]]</option><option value="rank1">可分离平方 [[1,2,3],[2,4,6]]</option></select></label></div><div id="lrFactors"></div><div id="lrApproximation"></div><p id="lrFactorVerdict" aria-live="polite"></p></div>
-<p>对一般例子，R=[5/3,10/3]，C=[.5,2.5,4.5]，Ṽ=[[1/3,5/3,3],[2/3,10/3,6]]。原G²第一行第三项为0，近似却是3。将θ初始设[[1,2,3],[4,5,6]]、lr=.01，得到α≈.0389444、RMS(U)≈1.095445；按上述clip算出的首步与官方Adafactor最大差为0（本次float64检查）。不要用“近似不相等”判算法实现错误。</p></section>
-<section id="muon" class="article-section"><h2>05 · Muon：把矩阵更新当成矩阵来处理</h2><p>AdamW按元素尺度处理更新；Muon对隐藏层二维矩阵的动量更新进行矩阵变换。设矩阵 G 的秩为 r。紧凑奇异值分解 G=UᵣΣᵣVᵣᵀ 只保留 r 个非零奇异值及对应的左右方向。把这些奇异值都换成 1，得到 UᵣVᵣᵀ，原来的零方向仍映到零。Muon 用固定次数的 Newton–Schulz 多项式迭代处理动量矩阵。每个方向最后的尺度取决于初始奇异值和所用多项式；极小的非零奇异值经过这几步后仍可能远小于 1。</p><p>圆图展示理想极分解。独立数值算例只做五次迭代，奇异值约 1.09、0.68，仍偏离 1。</p><figure class="course-figure" id="cf-e18-polar-geometry"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="左图对单位圆应用对角矩阵diag3,1得到长轴三倍的椭圆，右图极分解方向为单位矩阵，两个奇异值均为1。，可横向滚动"><img src="assets/course-figures/cf-e18-polar-geometry.svg" alt="左图对单位圆应用对角矩阵diag3,1得到长轴三倍的椭圆，右图极分解方向为单位矩阵，两个奇异值均为1。" loading="lazy"></div><figcaption><strong>图：从椭圆到圆：用极分解理解矩阵更新的尺度。</strong>图中两个方向都非零，diag(3,1) 的单位圆先变成椭圆，取极分解方向后变回圆。如果把第二个奇异值改成 0，diag(3,0) 将单位圆压成线段，取上面的极分解方向得到 diag(1,0)。线段缩短，垂直方向仍为零。<a class="course-figure-open" href="assets/course-figures/cf-e18-polar-geometry.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>以本地PyTorch 2.9.1源码为准，动量缓冲b←.95b+.05g，启用Nesterov时z←.05g+.95b。将z转BF16并按Frobenius范数归一化；若行数大于列数（n&gt;m）先转置为m×n。重复5次：A=XXᵀ，X←aX+(bA+cA²)X，系数(a,b,c)=(3.4445,−4.775,2.0315)；若迭代前转置过，迭代结束后再转置回原形状n×m，使其与权重矩阵同形状后再做更新。这里多项式系数b与动量缓冲b不是同一个量；代码名称可帮助避免混淆。</p><p>本课使用<code>adjust_lr_fn='original'</code>：矩阵更新乘η√max(1,n/m)，解耦衰减仍用基础ηλ。另一个<code>match_rms_adamw</code>选项使用0.2η√max(n,m)；它们是不同尺度配方，不能换了实现还原样解释同一个lr。论文中的大规模效果依赖其模型、数据、训练配方和比较条件，本课不复现该基准。</p><p>独立2×3例子中，官方一步提取出的更新奇异值约1.08978与.67990，与精确UVᵀ的最大元素差约.21453。因此图中标“近似矩阵变换”，不能标“精确正交矩阵”。Muon持久保存一份完整动量；它的内存目标与Adafactor的行列压缩不同。</p><p>实际组合只让四个隐藏矩阵进入Muon：QKV、Attention输出、FFN两层，共8,192参数。embedding、位置、输出head及所有一维参数共1,632个，交给AdamW，辅助lr为Muon候选的0.1倍。这是完整组合配方；结果不能归因于一个孤立的更新公式。</p></section>
-<section id="memory" class="article-section"><h2>06 · 状态少多少，要按参数形状求和</h2><div class="lab"><p>下表只计算<strong>一个二维FP32矩阵</strong>的持久逻辑载荷。AdamW和Adafactor各含一个4字节step，Muon含同形状动量；不含激活、临时矩阵、allocator、Python对象、其他参数及AMP主权重。</p><div class="lr-controls"><label>行数 n<input id="lrRows" type="number" min="1" max="8192" value="32"></label><label>列数 m<input id="lrCols" type="number" min="1" max="8192" value="64"></label></div><p id="lrMemoryError" class="lr-error" role="status"></p><div id="lrMemory"></div></div><p>32×64矩阵的权重与梯度各8,192 B；AdamW状态16,388 B，Adafactor状态388 B，Muon动量8,192 B。很小的矩阵可能n+m≥nm，不能只看到“因子化”就判断更省。完整模型还要把向量、各张量step与Muon辅助AdamW状态加回来。</p><p>本次全模型真实状态遍历得到：AdamW 78,652 B，Adafactor 3,300 B，Muon+AdamW 45,868 B。三者权重都39,296 B。这里没有测进程峰值或GPU显存；Adafactor仍可能分配完整矩阵临时量，Muon有BF16矩阵运算，不能把这张表当整机峰值测量。</p></section>
-<section id="experiment" class="article-section"><h2>07 · 三个种子，两档候选，所有结果保留</h2><p>模型宽32、4头、FFN64、1层、词表13、上下文16；LayerNorm、ReLU、可学习位置，非共享head，非现代完整LLM。序列按起点切成12训练/6验证/6测试模板；每条含10个next-token目标。起点不重叠，但符号、步进规则与句式相同，测试只覆盖这个狭窄合成分布。</p><p>AdamW候选[.001,.003]，Adafactor及Muon主候选[.01,.03]。每法按三个种子的最终验证NLL均值选一个候选，平局取较小值；三法选择全部固定后，才加载对应终点权重评价最终测试。最终选择分别为.003、.01、.03；不挑每个种子的最佳checkpoint，也不根据测试重新调参。所有18run均完成100有效更新、15/15参数张量变化；完整梯度存在性和有限性逐步检查。</p>
-<div class="lab"><h3>读取真实训练记录</h3><div class="lr-controls"><label>已选配方<select id="lrMethod"><option value="adamw">AdamW</option><option value="adafactor">Adafactor</option><option value="muon">Muon + AdamW</option></select></label><label>配对种子<select id="lrSeed"><option>11</option><option>22</option><option>33</option></select></label><button id="lrReset" class="btn" type="button">恢复默认</button></div><div id="lrMetrics" aria-live="polite"></div><svg id="lrCurve" class="lr-curve" viewBox="0 0 650 245" role="img" aria-label="训练批次NLL随有效更新次数的变化"></svg><p>曲线为每步更新前的训练批次NLL，批次会变化；它不是全训练集损失，也不是验证曲线。每100步恰好8,000个训练目标读取。</p><h4>本方法全部候选与种子</h4><details><summary>Adafactor、种子 11，把学习率从 0.01 调到 0.03，命中更多就该入选吗？</summary><p>命中由 21/60 到 29/60，验证 NLL 却从 1.68551 增到 2.22102。命中只看最大项，NLL 看正确词的概率，少数很自信的错误就能拉高均值。按三种子的平均验证 NLL 选配方。</p></details>
-<div id="lrCandidates"></div><details><summary>参数组及衰减逐项核对</summary><div id="lrGroups"></div></details><details><summary>所选run的完整曲线、配置与测试记录</summary><pre id="lrRaw" class="lr-raw"></pre></details></div>
-<p>一个值得解释的失败：Adafactor候选.03的种子11，验证NLL为2.22102，高于.01的1.68551，尽管逐token argmax正确率从35%升至48.33%。概率评价会惩罚少数过度自信错误，不能用另一项更好指标悄悄替换预定NLL选择规则。Muon配方在种子33的测试NLL为1.64177，也高于AdamW的1.44240；本例没有“所有种子都赢”的结论。</p><p>训练段时钟覆盖调度、取批次、前后向、裁剪、更新和内存中记录；排除模型创建、评价与写盘。它是共享CPU上每run的一次短测量，没有独立性能重复或置信区间，不能宣传某优化器在Mac/GPU上稳定更快。有限合成数据、两档候选与三个种子也不足以支持大模型性能排名。</p></section>
-<section id="practice" class="article-section"><h2>08 · 实操：先复算，再改变一项条件</h2><p>环境与步骤见<a href="labs/llm_optimizers/README.md">完整实操指南</a>，原始记录见<a href="labs/llm_optimizers/evidence/report.json">report.json</a>。使用已配置的Python 3.12 / PyTorch 2.9.1 / NumPy 2.3.5，无下载和外部API。每次选择新的输出目录，避免覆盖已有记录。</p><pre class="lr-code"><code>.venv/bin/python -m unittest labs.llm_optimizers.test_optimizers -v
-.venv/bin/python -m labs.llm_optimizers.run --out lab-runs/my-llm-optimizers</code></pre><ol><li>先读protocol，写出每法的候选数、总读取目标及验证选择规则。</li><li>从参数表独立加总8,192/1,632两个归属，检查同一参数没有重复或漏项。</li><li>手算因子例子的一个非零和一个零位置；再查看官方首步对照。</li><li>运行完整18run，保留较差候选和所有种子；复算选择后再解释最终测试。</li><li>另立新协议，仅改更新预算或一种分组选择，先冻结方案再运行；不要覆盖旧结果或把旧测试当新调参集。</li></ol><details><summary>迁移练习与验收量规</summary><p>将单矩阵改为3×5：FP32权重60 B，AdamW状态124 B、Adafactor36 B、Muon60 B。说明这没有包含另一套优化器及临时张量。再解释5条样本拆3+2时，为什么应按总有效目标数归一化，而不是两个mean直接相加。提交协议、完整run清单、参数归属、梯度和状态检查、验证选择、留出结果和失败解释；不以“我的方法赢了”作为通过条件。若要声称可恢复训练、GPU峰值或真实文本效果，必须另补相应实验，本章现有记录不覆盖这些项。</p></details></section>
-<section id="check" class="article-section"><h2>09 · 检查能否把条件说清楚</h2><form id="lrQuiz1" class="numeric-exercise" data-answer="36" data-tolerance="0"><label>一个3×5 FP32矩阵，Adafactor行列因子加4字节step，共多少B？<input type="number" step="any" required></label><button type="submit" class="btn">核对</button><output class="feedback" aria-live="polite"></output></form><form id="lrQuiz2" class="choice-exercise" data-answer="b"><p>Muon组合中，二维embedding应怎样处理？</p><label><input type="radio" name="lr2" value="a">只要二维就自动放入Muon</label><label><input type="radio" name="lr2" value="b">按明确的参数归属交给辅助AdamW，避免重复更新</label><button type="submit" class="btn">核对</button><output class="feedback" aria-live="polite"></output></form><form id="lrQuiz3" class="choice-exercise" data-answer="a"><p>Adafactor某候选正确率更高，但验证NLL更差；已预定按NLL选型，应怎样做？</p><label><input type="radio" name="lr3" value="a">保持预定选择，并解释两项指标为何可能相反</label><label><input type="radio" name="lr3" value="b">临时改用正确率，让该候选获胜</label><button type="submit" class="btn">核对</button><output class="feedback" aria-live="polite"></output></form></section>
-<section id="sources" class="article-section"><h2>原论文与继续阅读</h2><ul class="source-list"><li><a href="https://arxiv.org/abs/1804.04235">Adafactor论文</a>：行列统计、更新裁剪与相对尺度。先读动机，再比较实现约定。</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Adafactor.html">PyTorch 2.9 Adafactor</a>：lr、epsilon与论文不同；本次调用和源码摘要记录在报告。</li><li><a href="https://arxiv.org/abs/2502.16982">Muon is Scalable for LLM Training</a>：阅读尺度适配及实验条件，不把大规模论文结论移植到本课任务。</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Muon.html">PyTorch 2.9 Muon</a>：隐藏层二维矩阵、辅助参数及不同adjust_lr_fn。递推细节以锁定2.9.1源码和本课真实记录为准。</li><li><a href="https://cs336.stanford.edu/spring2025/">Stanford CS336</a>：把优化器与分词、模型、数据和系统实验串成完整实践；<a href="training-diagnostics.html">B.14 训练排障</a>用于先排除代码故障，再比较方法。</li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 所有方法保留完整候选与失败解释；短CPU实验不代表大模型性能。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/llm-optimizer-evidence.js"></script><script src="assets/llm-optimizer-recipes.js"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>E.18 LLM 优化器与训练配方 · 学习实验室</title>
+  <meta name="description" content="深入比较 AdamW、Adafactor 与 Muon 三类 LLM 优化器的状态开销、矩阵更新几何与学习率调度配方，并在真实 CPU 小 Decoder 上做受控对照。">
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/llm-optimizer-recipes.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="E.18">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside id="lessonNav" class="lesson-nav" aria-label="章节导航"></aside>
+  <main id="main-content" class="lesson-main">
+    <div class="topbar">
+      <a href="index.html#module-training">学习实验室 / 训练与微调</a>
+      <span>E.18 · LLM 优化器与训练配方</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">E.18 · LLM 优化器与训练配方</p>
+      <h1>参数越来越多，<br>优化器到底该记住什么？</h1>
+      <p class="lede">大模型训练中，优化器往往比模型权重本身更吃显存，同时也深刻影响着收敛速度与稳定性。这一章从经典的 AdamW 参数分组出发，拆解用行列统计压缩显存的 Adafactor，以及把隐藏层权重当作矩阵来正交化更新的 Muon，再把学习率调度、梯度累积和受控对照实验串成一套完整配方。</p>
+      <div class="objectives">
+        <span>算清优化器状态开销</span>
+        <span>手算 Adafactor 因子近似</span>
+        <span>看懂 Muon 矩阵正交更新</span>
+        <span>设计公平的优化器对照实验</span>
+      </div>
+    </header>
+
+    <section id="problem" class="article-section">
+      <h2>01 · 先看优化器到底占了多少内存</h2>
+      <p>先修建议：<a href="deep-generalization.html">B.08 深度网络的泛化</a>、<a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>、<a href="training-memory-engineering.html">E.14 训练工程与显存去哪了</a> 和 <a href="pytorch-decoder-lab.html">E.15 PyTorch 小 Decoder 实操</a>。如果想在本地运行代码，先完成 <a href="environment-setup.html">0.03 本地环境</a>；若对指数移动平均（EMA）或浮点精度细节生疏，可以回看 <a href="exponential-moving-average.html">M.13</a> 和 <a href="numerical-stability.html">M.14</a>。</p>
+      <p>模型参数 <code>θ</code> 决定当前预测，梯度 <code>g</code> 反映损失在当前批次上的局部变化方向；而现代优化器除了用当前梯度，还会为参数记住历史梯度方向和尺度。在 FP32 精度下，<code>N</code> 个参数的权重和梯度各占约 <code>4N</code> 字节；<strong>AdamW</strong> 额外为每个参数存一份一阶矩 <code>m</code> 和二阶原始矩 <code>v</code>，又是各 <code>4N</code> 字节，四项常驻数值合起来约 <code>16N</code> 字节——这还没算前向激活、临时张量、分配器开销和每个参数张量的步数标量（<code>step</code>）。</p>
+      <p>这里顺便厘清一个常见误解：AdamW 的二阶矩 <code>v</code> 是梯度平方的指数移动平均，它既不是二阶导数矩阵（Hessian），也不是减去均值后的方差。此外，换用更省内存的优化器，并不必然减少每步计算量；单步算得更快，也不必然在相同训练 token 预算下得到更好的留出损失。评价优化器，必须同时看任务指标、状态开销和计算成本。</p>
+      <div class="lr-contract">
+        <strong>实验设定：</strong>本章的真实对比在单线程 CPU 上用 PyTorch 2.9.1 训练一个 9,824 参数、1 层的合成模 8 数列小 Decoder，所有 18 组试验（3 种优化器 × 2 档学习率 × 3 个随机种子）的完整记录保存在本地，切换下方控件时直接展示已保存结果；交互式的矩阵近似与字节计算则在浏览器实时完成。注意：全模型采用 FP32，PyTorch 官方 Muon 内部执行 Newton–Schulz 矩阵迭代时会临时转成 BF16（这是算子内部细节，不等于全局开启混合精度 AMP）。
+      </div>
+    </section>
+
+    <section id="adamw" class="article-section">
+      <h2>02 · AdamW：先分清参数归属，再谈学习率</h2>
+      <p>设第 <code>t</code> 步梯度为 <code>gₜ</code>，AdamW 维护一阶矩 <code>mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ</code> 与二阶原始矩 <code>vₜ = β₂ vₜ₋₁ + (1 − β₂) gₜ²</code>，在零初始化下通过偏差修正得到 <code>m̂ = mₜ / (1 − β₁ᵗ)</code> 与 <code>v̂ = vₜ / (1 − β₂ᵗ)</code>，然后按以下公式更新参数：</p>
+      <p><code>θ′ = (1 − η λ) θ − η · m̂ / (√v̂ + ε)</code></p>
+      <p>这里的 <code>λ</code> 就是<strong>解耦权重衰减（Decoupled Weight Decay）</strong>：它直接按比例收缩权重，而不是像旧版 L2 正则那样把 <code>λ θ</code> 混进梯度里再经过 <code>m / √v</code> 缩放。</p>
+      <p>工程上通常把“一维偏置和归一化层参数不做权重衰减”当作默认配方。在本章实验里，所有二维权重矩阵设 <code>λ = 0.01</code>（包括词嵌入和位置嵌入），所有一维参数（LayerNorm 的缩放/偏置与 FFN 偏置）设 <code>λ = 0</code>；词嵌入与输出头不共享权重。如果你的模型采用了权重共享（Tied Embeddings），分组时必须按张量对象去重，避免同一个参数被更新两次。</p>
+      <p>还要注意 PyTorch AdamW 中“梯度为 0”和“没有梯度（<code>grad = None</code>）”的区别：如果某个张量拿到了全零梯度张量，权重衰减和已有历史动量 <code>m</code> 依然会推动参数更新；而 <code>grad = None</code> 时，AdamW 会直接跳过该参数，既不推进它的 <code>step</code> 也不执行权重衰减。</p>
+
+      <figure class="lr-figure">
+        <svg viewBox="0 0 760 265" role="img" aria-label="从参数分组到优化器状态再到统一步进更新的流程">
+          <title>参数分组与更新顺序</title>
+          <rect x="15" y="15" width="730" height="45" rx="8"/>
+          <text x="35" y="44">遍历 named_parameters → 每个参数张量恰好归入一个优化器组</text>
+          <rect x="15" y="90" width="350" height="65" rx="8"/>
+          <text x="35" y="117">隐藏层二维权重矩阵</text>
+          <text x="35" y="141">交由 AdamW / Adafactor / Muon 更新</text>
+          <rect x="395" y="90" width="350" height="65" rx="8"/>
+          <text x="415" y="117">Embedding、输出头、Norm、Bias</text>
+          <text x="415" y="141">在 Muon 组合配方中交由辅助 AdamW</text>
+          <path d="M380 60V75H190V90 M380 75H570V90 M190 155V180H380V195 M570 155V180H380"/>
+          <rect x="15" y="195" width="730" height="45" rx="8"/>
+          <text x="35" y="224">共享同一份累积梯度 → 全模型统一梯度裁剪一次 → 各优化器同步 step</text>
+        </svg>
+        <figcaption>同为二维矩阵也不代表都该放进 Muon：词嵌入和输出头在 Muon 组合中通常仍由辅助 AdamW 负责，所有优化器共享同一个更新步边界。</figcaption>
+      </figure>
+    </section>
+
+    <section id="schedule" class="article-section">
+      <h2>03 · 学习率调度与微批次：一次更新读了多少数据？</h2>
+      <p>优化器从来不是孤立工作的，它必须和梯度累积、梯度裁剪以及学习率调度配合起来，组成完整的<strong>训练配方（Training Recipe）</strong>。本章每次有效更新使用 8 条序列，每条含 10 个预测目标，共 80 个有效目标 token。拆成两个微批次累积时，我们把每个微批次的交叉熵<strong>求和后除以总目标数 80</strong> 再反向累加，而不是各取均值后直接相加（否则梯度会被放大一倍）。在 5 条序列拆成 3 + 2 的独立验证中，这种加权累积与整批一次性反传的梯度最大误差仅约 <code>2.24 × 10⁻⁸</code>。</p>
+      <p>单步更新的标准顺序是：清空梯度 → 逐微批次反向累加 → 校验有限值 → 对全模型参数做一次全局梯度范数裁剪（上限 <code>1.0</code>）→ 所有优化器各执行一次 <code>step</code>。如果迁移到带损失缩放的混合精度训练，则应先 <code>unscale</code> 再裁剪；若遇到溢出跳过更新，要清楚区分“尝试步数”和“有效更新步数”。</p>
+      <p>学习率调度的横轴应当是<strong>有效更新次数</strong>。本章 100 步实验采用经典的<strong>线性预热 + 余弦衰减（Warmup + Cosine Decay）</strong>：第 1–10 步从峰值学习率的 0.1 倍线性升到 1.0 倍，第 11–100 步按余弦曲线平滑降回 0.1 倍。每种方法准备 2 档候选学习率，配对 3 个随机种子（11、22、33），每次运行读取 8,000 个有效目标 token，每种方法搜索总预算均为 48,000 个目标 token。</p>
+      <p><strong>从 Cosine 到现代 WSD 调度：</strong>余弦衰减在总步数固定时非常稳健，但有一个明显的工程限制——开训第一天就必须锁死总步数 <code>T</code>；一旦衰减到终点，若想继续喂入新数据或拉长上下文，往往很难平滑续训。因此现代大规模预训练与中期训练越来越多采用 <strong>WSD（Warmup–Stable–Decay，预热–稳定–退火）</strong>调度：预热后长期维持恒定的稳定平台学习率，随时可以从平台上的任意检查点切出短周期退火分支。我们将在下一章 <a href="post-training-frontiers.html">E.19 现代后训练与强化学习前沿</a> 结合 Mid-training 深入剖析 WSD 的公式与交互曲线，本章则集中把不同优化器的更新几何与参数分组算透。</p>
+      <p>最后提醒一点：每次运行虽然保存了权重和优化器状态，但本章实验重点在优化器对照，没有单独跑跨进程断点续训校验；完整的断点恢复流程请回到 <a href="pytorch-decoder-lab.html">E.15</a> 查看。</p>
+    </section>
+
+    <section id="adafactor" class="article-section">
+      <h2>04 · Adafactor：用行均值和列均值压缩二阶统计</h2>
+      <p>在 AdamW 里，每个 <code>n × m</code> 矩阵都要存一张同样大小的二阶矩表 <code>v</code>（共 <code>nm</code> 个数）。<strong>Adafactor</strong> 的核心巧思是：能不能不存整张 <code>n × m</code> 表，而是只记每一行的平方梯度均值 <code>Rᵢ</code>（<code>n</code> 个数）和每一列的平方梯度均值 <code>Cⱼ</code>（<code>m</code> 个数），需要缩放梯度时再临时拼出秩 1 近似 <code>Ṽᵢⱼ = Rᵢ Cⱼ / mean(R)</code>？这样持久状态就从 <code>O(nm)</code> 骤降到 <code>O(n + m)</code>（一维参数本身已经很小，仍保留完整逐元素二阶统计，不做行列压缩）。</p>
+      <p>以本实验运行的 PyTorch 2.9 Adafactor 为例，衰减系数随步数变化 <code>β₂,ₜ = 1 − t⁻⁰·⁸</code>（第 1 步 <code>β₂ = 0</code>），行统计按 <code>Rₜ = β₂ Rₜ₋₁ + (1 − β₂) · mean<sub>列</sub>(G²)</code> 更新，列统计 <code>Cₜ</code> 同理。相对步长上限取 <code>ρₜ = min(lrₜ, 1 / √t)</code>，再乘以参数自身的均方根尺度得到有效步长 <code>αₜ = max(0.001, RMS(θ)) · ρₜ</code>。归一化梯度先算 <code>U = G / max(√Ṽ, ε₁)</code>，再做更新 RMS 裁剪 <code>U / max(1, RMS(U) / d)</code>（默认 <code>d = 1, ε₁ = 10⁻⁸</code>），最后乘以 <code>αₜ</code> 更新权重。</p>
+      <p>由此可见，Adafactor 里的 <code>lr</code> 是<strong>相对步长上限</strong>，不能和 AdamW 的学习率直接拿来比大小；同时 Adafactor 内部的更新 RMS 裁剪与外层的全局梯度范数裁剪也是两道不同的保护。</p>
+
+      <figure class="lr-figure">
+        <svg viewBox="0 0 760 225" role="img" aria-label="平方梯度矩阵压缩成行统计和列统计再重建近似">
+          <title>Adafactor 压缩的是二阶统计，不是权重本身</title>
+          <rect x="15" y="65" width="190" height="80" rx="8"/>
+          <text x="35" y="98">G²：n × m 个数</text>
+          <text x="35" y="125">包含完整逐元素结构</text>
+          <rect x="285" y="15" width="190" height="65" rx="8"/>
+          <text x="305" y="53">R：n 个行均值</text>
+          <rect x="285" y="135" width="190" height="65" rx="8"/>
+          <text x="305" y="173">C：m 个列均值</text>
+          <rect x="555" y="65" width="190" height="80" rx="8"/>
+          <text x="575" y="98">Ṽ = R C / mean(R)</text>
+          <text x="575" y="125">重建后用于缩放梯度</text>
+          <path d="M205 90H240V48H285 M205 120H240V168H285 M475 48H515V90H555 M475 168H515V120H555"/>
+        </svg>
+        <figcaption>权重和梯度本身仍然是 <code>n × m</code>，计算步内也会临时重建近似矩阵；Adafactor 节省的是长期驻留内存的二阶矩状态。</figcaption>
+      </figure>
+
+      <div class="lab">
+        <h3>动手核对：行列因子近似丢掉了什么信息？</h3>
+        <p>实时计算第 1 步的行均值 <code>R</code>、列均值 <code>C</code> 与重建矩阵 <code>Ṽ</code>，对比一般梯度矩阵与可分离平方矩阵的差异。</p>
+        <div class="lr-controls">
+          <label>梯度例子
+            <select id="lrFactor">
+              <option value="general">一般梯度 [[1, 2, 0], [0, 1, 3]]</option>
+              <option value="rank1">可分离平方 [[1, 2, 3], [2, 4, 6]]</option>
+            </select>
+          </label>
+        </div>
+        <div id="lrFactors"></div>
+        <div id="lrApproximation"></div>
+        <p id="lrFactorVerdict" aria-live="polite"></p>
+      </div>
+
+      <p>以一般梯度为例，平方矩阵为 <code>[[1, 4, 0], [0, 1, 9]]</code>，行均值 <code>R = [5/3, 10/3]</code>（总体均值 <code>2.5</code>），列均值 <code>C = [0.5, 2.5, 4.5]</code>，重建得到 <code>Ṽ = [[1/3, 5/3, 3], [2/3, 10/3, 6]]</code>。注意第一行第三列真实平方梯度是 <code>0</code>，近似矩阵却给出了 <code>3</code>——这正是秩 1 因子近似丢掉逐元素相关性付出的代价。若把初始权重设为 <code>[[1, 2, 3], [4, 5, 6]]</code>、<code>lr = 0.01</code>，算得 <code>α ≈ 0.0389444</code>、<code>RMS(U) ≈ 1.095445</code>，与 PyTorch 官方 Adafactor 在 <code>float64</code> 下的第一步输出完全一致。</p>
+    </section>
+
+    <section id="muon" class="article-section">
+      <h2>05 · Muon：把权重矩阵当成一个整体来做几何更新</h2>
+      <p>无论是 AdamW 还是 Adafactor，本质上都是把矩阵拆成一个个孤立的数字、逐元素调整步长。但神经网络里的线性层权重是执行线性变换的<strong>矩阵</strong>：如果梯度的某一个奇异方向特别大，而其他方向很小，按普通动量走就会几乎全扑在主导方向上，忽略其余子空间。</p>
+      <p><strong>Muon（MomentUm Orthogonalized by Newton–Schulz）</strong>换了一个全新的几何视角：把隐藏层二维矩阵的动量先“拉平尺度、保留方向”。设动量矩阵 <code>G</code> 的秩为 <code>r</code>，其紧凑奇异值分解（SVD）为 <code>G = Uᵣ Σᵣ Vᵣᵀ</code>。如果把所有非零奇异值全部替换成 <code>1</code>，就得到矩阵的极分解方向 <code>Uᵣ Vᵣᵀ</code>——每个有效方向迈出的步幅相同，原本为零的方向仍保持为零。由于每步直接算精确 SVD 太贵，Muon 改用几步纯矩阵乘法的 <strong>Newton–Schulz 多项式迭代</strong>来高效近似 <code>Uᵣ Vᵣᵀ</code>。经过有限步迭代后，大多数中大奇异值会被压向 1 附近，极小的非零奇异值则可能仍明显小于 1。</p>
+      <p>下面的几何图展示了理想极分解把“拉长的椭圆”变成“正圆”的直觉；而在真实 2 × 3 数值算例里，只跑 5 次 Newton–Schulz 迭代后，奇异值约落在 <code>1.09</code> 与 <code>0.68</code>，属于近似正交化而非精确等于 <code>Uᵣ Vᵣᵀ</code>。</p>
+
+      <figure class="course-figure" id="cf-e18-polar-geometry">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="左图对单位圆应用对角矩阵 diag(3, 1) 得到长轴为三倍的椭圆，右图极分解方向为单位矩阵，两个奇异值均为 1。可横向滚动">
+          <img src="assets/course-figures/cf-e18-polar-geometry.svg" alt="左图对单位圆应用对角矩阵 diag(3, 1) 得到长轴为三倍的椭圆，右图极分解方向为单位矩阵，两个奇异值均为 1。" loading="lazy">
+        </div>
+        <figcaption><strong>图：从椭圆到圆：用极分解理解矩阵更新的尺度。</strong>当两个奇异值都非零时，<code>diag(3, 1)</code> 把单位圆拉成椭圆，极分解方向把它还原成单位圆；如果第二个奇异值为 0，<code>diag(3, 0)</code> 把圆压成线段，极分解方向为 <code>diag(1, 0)</code>，只归一化非零方向，零方向仍保持为零。<a class="course-figure-open" href="assets/course-figures/cf-e18-polar-geometry.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <p>对照 PyTorch 2.9.1 官方 <code>torch.optim.Muon</code> 源码，每一步的精确操作可以拆成四步：</p>
+      <ol>
+        <li>更新动量缓冲 <code>b ← 0.95 b + 0.05 g</code>（开启 Nesterov 动量时构造 <code>z ← 0.05 g + 0.95 b</code>）。</li>
+        <li>将 <code>z</code> 转为 BF16，并除以矩阵的 Frobenius 范数（所有元素平方和的平方根）完成归一化；若行数大于列数（<code>n &gt; m</code>），先转置成 <code>m × n</code> 以减少小维乘法开销。</li>
+        <li>重复执行 5 次五次多项式迭代 <code>A = X Xᵀ</code>、<code>X ← a X + (b A + c A²) X</code>，默认系数为 <code>(a, b, c) = (3.4445, −4.775, 2.0315)</code>。</li>
+        <li>如果迭代前做过转置，迭代结束后再<strong>转置回原形状</strong> <code>n × m</code>，恢复到与权重矩阵一致的形状后再执行参数更新。</li>
+      </ol>
+      <p class="small muted">注：多项式系数 <code>b</code> 与动量缓冲 <code>b</code> 是两个不同变量，源码中分别命名为 <code>ns_coefficients</code> 与 <code>momentum_buffer</code>。</p>
+      <p>不同形状矩阵的步长缩放也很关键：本实验选用 <code>adjust_lr_fn = 'original'</code>，实际矩阵更新乘以 <code>η √max(1, n / m)</code>，解耦衰减仍使用 <code>η λ</code>；另一个常用选项 <code>match_rms_adamw</code> 则用 <code>0.2 η √max(n, m)</code> 来把更新均方根调整到与 AdamW 接近的量级。换了缩放选项，同一个学习率数值的含义就会彻底改变。</p>
+      <p>在独立 2 × 3 数值检验中，PyTorch Muon 单步算出的更新矩阵奇异值约为 <code>1.08978</code> 和 <code>0.67990</code>，与精确极分解 <code>U Vᵀ</code> 的最大元素差约 <code>0.21453</code>。在状态存储方面，Muon 对每个矩阵只持久保存一份动量缓冲（<code>4nm</code> 字节，比 AdamW 省一半，但比 Adafactor 多）。</p>
+      <p>还要牢记一点：Muon 只适用于<strong>隐藏层二维权重矩阵</strong>。在本章小 Decoder 中，进入 Muon 的只有 4 个矩阵——注意力的 QKV 投影、注意力输出投影以及 FFN 两层线性权重，合计 <code>8,192</code> 个参数；而词嵌入、位置嵌入、输出头和所有一维参数共 <code>1,632</code> 个，全部交由辅助 AdamW 更新（辅助学习率设为 Muon 候选学习率的 <code>0.1</code> 倍）。因此我们评测的其实是 <strong>Muon + AdamW 组合配方</strong>。</p>
+    </section>
+
+    <section id="memory" class="article-section">
+      <h2>06 · 到底省了多少内存，要按参数形状逐个加总</h2>
+      <div class="lab">
+        <p>下表实时计算<strong>单个 <code>n × m</code> FP32 矩阵</strong>的持久优化器状态字节数（AdamW 与 Adafactor 各含 1 个 4 字节 <code>step</code> 标量，Muon 含一份同形状动量缓冲，不含激活值与临时矩阵）：</p>
+        <div class="lr-controls">
+          <label>行数 n<input id="lrRows" type="number" min="1" max="8192" value="32"></label>
+          <label>列数 m<input id="lrCols" type="number" min="1" max="8192" value="64"></label>
+        </div>
+        <p id="lrMemoryError" class="lr-error" role="status"></p>
+        <div id="lrMemory"></div>
+      </div>
+      <p>对于一个 <code>32 × 64</code> 的 FP32 矩阵，权重和梯度各占 <code>8,192 B</code>；AdamW 状态要占 <code>16,388 B</code>，Muon 动量占 <code>8,192 B</code>，而 Adafactor 的行列因子只需 <code>388 B</code>。但如果矩阵极小（例如 <code>2 × 2</code>），<code>n + m ≥ nm</code>，因子化反而不会更省。统计整张模型时，必须把所有一维向量、每个张量的 <code>step</code> 以及 Muon 组外的辅助 AdamW 状态全部加回来。</p>
+      <p>遍历本次 9,824 参数小 Decoder 的全部 15 个张量（权重总计 <code>39,296 B</code>），三种配方的完整持久优化器状态如下：<strong>AdamW 为 78,652 B</strong>，<strong>Muon + AdamW 为 45,868 B</strong>，<strong>Adafactor 仅为 3,300 B</strong>。当然，这统计的是持久状态逻辑字节，实际运行峰值还要计入 Adafactor 临时重建的完整矩阵和激活开销。</p>
+    </section>
+
+    <section id="experiment" class="article-section">
+      <h2>07 · 三种子、两档学习率：完整保留所有对照结果</h2>
+      <p>本节使用单层小 Decoder（隐藏宽度 32、4 头、FFN 64、词表 13、上下文 16、LayerNorm、ReLU、不共享输出头）在模 8 数列任务上做受控对照：24 条序列按起点严格切分为 12 条训练 / 6 条验证 / 6 条测试（每条 10 个有效预测目标）。</p>
+      <p>候选学习率在开跑前锁定：AdamW 试 <code>[0.001, 0.003]</code>，Adafactor 和 Muon 主学习率试 <code>[0.01, 0.03]</code>。每种方法在 3 个配对随机种子（相同的初始权重和批次顺序）上各跑满 100 步有效更新（8,000 个目标 token），按三种子平均验证 NLL 选出最终学习率（平局选小值），三组全部锁死后再去评测测试集。最终入选的学习率分别为：AdamW <code>0.003</code>、Adafactor <code>0.01</code>、Muon <code>0.03</code>。</p>
+
+      <div class="lab">
+        <h3>探索 18 次真实 CPU 训练记录</h3>
+        <div class="lr-controls">
+          <label>已选配方
+            <select id="lrMethod">
+              <option value="adamw">AdamW</option>
+              <option value="adafactor">Adafactor</option>
+              <option value="muon">Muon + AdamW</option>
+            </select>
+          </label>
+          <label>配对种子
+            <select id="lrSeed">
+              <option>11</option>
+              <option>22</option>
+              <option>33</option>
+            </select>
+          </label>
+          <button id="lrReset" class="btn" type="button">恢复默认</button>
+        </div>
+        <div id="lrMetrics" aria-live="polite"></div>
+        <svg id="lrCurve" class="lr-curve" viewBox="0 0 650 245" role="img" aria-label="训练批次 NLL 随有效更新次数的变化"></svg>
+        <p>曲线展示每步更新前的训练批次 NLL（因每批数据不同而自然波动，不是验证曲线）；每条曲线对应 100 次更新、共读取 8,000 个目标 token。</p>
+        <h4>该优化器的全部候选与种子记录</h4>
+        <details>
+          <summary>思考题：Adafactor 种子 11 把学习率从 0.01 提到 0.03，验证命中更多，为什么反而没入选？</summary>
+          <p>把学习率调到 0.03 后，验证集逐 token 命中从 <code>21 / 60</code> 涨到 <code>29 / 60</code>，但验证 NLL 却从 <code>1.68551</code> 恶化到 <code>2.22102</code>。原因是准确率只看最高概率词有没有猜中，而 NLL 会重罚那些“非常自信却猜错”的样本；再加上我们事先约定了按三种子平均验证 NLL 选型，就不能在看完结果后临时换指标。</p>
+        </details>
+        <div id="lrCandidates"></div>
+        <details><summary>展开查看 15 个参数张量的优化器分组与权重衰减</summary><div id="lrGroups"></div></details>
+        <details><summary>展开当前运行的完整原始 JSON 记录</summary><pre id="lrRaw" class="lr-raw"></pre></details>
+      </div>
+
+      <p>把三个种子摊开看，还有一个重要教训：虽然 Muon + AdamW 在种子 11 和种子 22 上拿到了更低的测试 NLL（<code>1.377</code> 和 <code>1.314</code>），但在<strong>种子 33 上它的测试 NLL 为 <code>1.64177</code>，反而比 AdamW 的 <code>1.44240</code> 更差</strong>。任何小规模、少种子的单次对比都不存在“某个优化器必胜”的结论，如实保留较差的种子才能做出靠谱判断。</p>
+    </section>
+
+    <section id="practice" class="article-section">
+      <h2>08 · 在本地复现并修改一项配方条件</h2>
+      <p>完整实操步骤见 <a href="labs/llm_optimizers/README.md">本地实操指南</a>，页面展示的全部原始记录存放在 <a href="labs/llm_optimizers/evidence/report.json">report.json</a>。在虚拟环境下直接运行以下命令即可跑通单元测试并重跑全部 18 次试验：</p>
+      <pre class="lr-code"><code>.venv/bin/python -m unittest labs.llm_optimizers.test_optimizers -v
+.venv/bin/python -m labs.llm_optimizers.run --out lab-runs/my-llm-optimizers</code></pre>
+      <ol>
+        <li>先查看实验配置，确认每种方法的候选学习率、总目标读取量（8,000）与验证选型规则。</li>
+        <li>对照参数表手动加总 <code>8,192</code>（Muon 组）与 <code>1,632</code>（辅助 AdamW 组），确认全部 15 个张量不重不漏。</li>
+        <li>手算 Adafactor 例子的一个非零位置和一个真实零位置，核对秩 1 近似误差。</li>
+        <li>运行全部 18 次试验，保留所有较差候选和种子，复算验证选型后再解读最终测试成绩。</li>
+        <li>尝试只改动一项配方（例如更新预算、权重衰减或 Muon 辅助学习率比例），输出到全新目录做独立对照。</li>
+      </ol>
+      <details>
+        <summary>延伸练习与核对清单</summary>
+        <p>试把单矩阵改成 <code>3 × 5</code>：FP32 权重 <code>60 B</code>，AdamW 状态 <code>124 B</code>，Adafactor <code>36 B</code>，Muon <code>60 B</code>。再动手推导一次：5 条样本拆成 3 + 2 两批累积时，为什么必须按总有效目标数归一化，而不是把两批均值直接相加？完成自己的对比报告时，请一并给出参数分组表、梯度检查、验证选型记录与失败种子分析。</p>
+      </details>
+    </section>
+
+    <section id="check" class="article-section">
+      <h2>09 · 自测题 · 核对状态字节、分组与选型规则</h2>
+
+      <form id="lrQuiz1" class="numeric-exercise" data-answer="36" data-tolerance="0" data-explanation="3 个行因子 + 5 个列因子 + 1 个 step 标量，共 9 个 FP32 数值，9 × 4 = 36 字节。">
+        <label>1 · 一个 3 × 5 的 FP32 权重矩阵，Adafactor 的行因子、列因子加上 4 字节 step 标量，总共占多少字节（B）？
+          <input type="number" step="any" required>
+        </label>
+        <button type="submit" class="btn">核对</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <form id="lrQuiz2" class="choice-exercise" data-answer="b" data-explanation="Muon 仅用于隐藏层二维权重矩阵；词嵌入和输出头通常划归辅助 AdamW，且每个参数张量只能归入一个优化器组。">
+        <p>2 · 在 Muon 组合配方中，二维词嵌入矩阵（Embedding）通常应该怎么分配？</p>
+        <label><input type="radio" name="lr2" value="a">只要是二维矩阵就一律放进 Muon</label>
+        <label><input type="radio" name="lr2" value="b">按明确的参数分组交由辅助 AdamW 负责，并确保不被重复更新</label>
+        <button type="submit" class="btn">核对</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <form id="lrQuiz3" class="choice-exercise" data-answer="a" data-explanation="选型标准必须在查看实验结果前锁定，避免事后挑指标；同时可以把准确率与 NLL 的分歧写进误差分析。">
+        <p>3 · Adafactor 某个候选学习率的验证正确率更高，但验证 NLL 更差；如果实验前已约定按验证 NLL 选型，应该怎么做？</p>
+        <label><input type="radio" name="lr3" value="a">遵守预定规则按验证 NLL 选型，并在分析中解释两项指标为何走向相反</label>
+        <label><input type="radio" name="lr3" value="b">临时改用验证正确率作为选型标准，让该候选入选</label>
+        <button type="submit" class="btn">核对</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+    </section>
+
+    <section id="sources" class="article-section">
+      <h2>原论文与延伸阅读</h2>
+      <p>本章围绕单个训练阶段拆解了<strong>优化器更新几何（AdamW / Adafactor / Muon）</strong>与<strong>步级训练配方</strong>。接下来前往 <a href="post-training-frontiers.html">E.19 现代后训练与强化学习前沿</a>，把视角拉高到多阶段训练流程：看看 <strong>WSD 调度</strong>如何支撑中期高质量退火（Mid-training），以及长思维链与 MoE 强化学习如何用 <strong>DAPO</strong> 与 <strong>GSPO</strong> 修补原始 GRPO。</p>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/abs/1804.04235" target="_blank" rel="noopener noreferrer">Shazeer &amp; Stern · Adafactor 论文</a>：行列因子二阶统计、更新 RMS 裁剪与相对学习率。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Adafactor.html" target="_blank" rel="noopener noreferrer">PyTorch 2.9 · Adafactor 文档</a>：官方实现中的 <code>lr</code> 与 <code>eps</code> 约定。</li>
+        <li><a href="https://arxiv.org/abs/2502.16982" target="_blank" rel="noopener noreferrer">Liu et al. · Muon is Scalable for LLM Training</a>：Muon 在大规模 LLM 训练中的尺度适配与实验分析。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Muon.html" target="_blank" rel="noopener noreferrer">PyTorch 2.9 · Muon 文档</a>：隐藏层二维矩阵正交化更新、辅助优化器与 <code>adjust_lr_fn</code> 选项。</li>
+        <li><a href="https://cs336.stanford.edu/spring2025/" target="_blank" rel="noopener noreferrer">Stanford CS336</a>：将优化器与分词、架构、数据及系统工程贯通的课程；排查训练代码故障前，也可回看 <a href="training-diagnostics.html">B.14 训练排障</a>。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · E.18 LLM 优化器与训练配方</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/llm-optimizer-evidence.js"></script>
+<script src="assets/llm-optimizer-recipes.js"></script>
+</body>
+</html>

@@ -17,7 +17,7 @@
   }
 
   function trainingExample(clean, time, draws) {
-    if (!(time > 0 && time <= 1)) throw new RangeError('遮挡率须在 (0,1] 内');
+    if (!(time > 0 && time <= 1)) throw new RangeError('遮挡率须在 (0, 1] 内');
     const input = clean.map((word, i) => draws[i] < time ? null : word);
     const terms = input.map((word, i) => {
       if (word !== null) return null;
@@ -110,10 +110,10 @@
       if (canvas.includes(null)) message += ' 下一轮会用刚写回的词重算剩下那格。';
       else message += ' 最终组合在原卡堆中占 ' + counts[canvas[0]][canvas[1]] + '/100；共走了 ' + round + ' 轮。';
     }
-    if(previous)previous.proposals.forEach((p,i)=>{
-      if(p && !previous.selected.includes(i))message+='上轮暂缓“'+wordAt(i,p.best)+'” ('+percent(p.confidence)+')，加入已写回的条件后重算。';
+    if (previous) previous.proposals.forEach((p, i) => {
+      if (p && !previous.selected.includes(i)) message += ' 上一轮暂缓了“' + wordAt(i, p.best) + '”（' + percent(p.confidence) + '），加入新写回的条件后本轮已重新计算。';
     });
-    byId('dmDecodeReadout').textContent = message+' 每格取概率最大项。';
+    byId('dmDecodeReadout').textContent = message + '（每格均取条件概率最高的候选词。）';
   }
   function resetDecode() {
     canvas = [null, null];

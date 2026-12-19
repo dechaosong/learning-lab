@@ -66,9 +66,9 @@ function project(){
  ['pcAngle','pcSlider','pcBest','pcPerpendicular'].forEach(id=>$(id).disabled=dims!==1);
  try{
   const v=view(),p=M.project(state,v.angle,v.dimensions);currentProjection=p;
-  $('pcMetrics').textContent='保留'+p.dimensions+'维'+(p.dimensions===1?'，θ='+fmt(p.angle)+'°':'')+'；保留能量'+fmt(p.retainedEnergy)+' / 总能量'+fmt(p.totalEnergy)+'，'+(state.config.center?'解释方差比例':'原点能量比例')+'='+fmt(p.ratio)+'。分析空间SSE='+fmt(p.sse)+'，每元素 MSE='+fmt(p.mse/2)+'，SSE/'+state.prepared.points.length+'='+fmt(p.mse)+'；对保留坐标去均值后的样本方差和='+fmt(p.trueVariance)+'。恢复原单位后的SSE='+fmt(p.originalErrors.reduce((a,b)=>a+b,0))+'。';
+  $('pcMetrics').textContent='保留 '+p.dimensions+' 维'+(p.dimensions===1?'，轴角度 θ = '+fmt(p.angle)+'°':'')+'；保留能量 '+fmt(p.retainedEnergy)+' / 总能量 '+fmt(p.totalEnergy)+'，'+(state.config.center?'解释方差比例':'原点能量比例')+' = '+fmt(p.ratio)+'。分析空间 SSE='+fmt(p.sse)+'（每样本均值 SSE / '+state.prepared.points.length+' = '+fmt(p.mse)+'，每元素 MSE = '+fmt(p.mse/2)+'）；保留坐标去均值后的样本方差和 = '+fmt(p.trueVariance)+'；恢复原单位后的 SSE = '+fmt(p.originalErrors.reduce((a,b)=>a+b,0))+'。';
   $('pcScatter').innerHTML=scatter(p);
-  $('pcProjectionTable').innerHTML=table(['点','分析输入','保留坐标z','分析重构','恢复原单位','分析误差²','原单位误差²'],state.prepared.points.map((row,i)=>['P'+(i+1),vec(row),'['+p.scores[i].slice(0,p.dimensions).map(fmt).join(', ')+']',vec(p.reconstructed[i]),vec(p.restored[i]),fmt(p.errors[i]),fmt(p.originalErrors[i])]));
+  $('pcProjectionTable').innerHTML=table(['样本','分析坐标','保留坐标 z','分析空间重构','还原原单位','分析误差²','原单位误差²'],state.prepared.points.map((row,i)=>['P'+(i+1),vec(row),'['+p.scores[i].slice(0,p.dimensions).map(fmt).join(', ')+']',vec(p.reconstructed[i]),vec(p.restored[i]),fmt(p.errors[i]),fmt(p.originalErrors[i])]));
   $('pcCurveArea').hidden=p.dimensions!==1;if(p.dimensions===1)$('pcCurve').innerHTML=curve(p);
   $('pcProjection').hidden=false;
  }catch(e){$('pcAngleError').textContent=e.message;}
@@ -80,22 +80,22 @@ function best(perp=false){
 }
 function render(){
  $('pcResults').hidden=false;$('pcNext').disabled=state.done;$('pcAll').disabled=state.done;
- $('pcStatus').textContent='已完成'+state.stage+'/4阶段：'+['尚未计算','训练预处理','二阶矩','正交主方向','投影与重构'][state.stage]+'。'+(state.done?'拟合阶段完成；可独立改变投影视角。':'下一步继续实际计算。');
+ $('pcStatus').textContent='已完成 '+state.stage+'/4 阶段：'+['尚未计算','训练预处理','二阶矩计算','求正交主方向','投影与重构'][state.stage]+'。'+(state.done?'拟合阶段已完成，可在下方自由旋转投影轴或切换维数。':'可继续点击计算下一阶段。');
  for(let i=1;i<=4;i++)$('pcStage'+i).hidden=state.stage<i;
  if(state.stage>=1){
   const p=state.prepared;
-  $('pcPreprocess').textContent='训练点n='+p.raw.length+'；单位变换后均值='+vec(p.mean)+'；本次减去offset='+vec(p.offset)+'；训练样本std='+vec(p.std)+'，实际除数='+vec(p.divisors)+'。'+(state.config.center?'已减训练均值。':'未中心化对照，以下二阶矩不称样本协方差。')+(p.zeroStd.some(Boolean)?' 常量列'+p.zeroStd.flatMap((zero,j)=>zero?[j+1]:[]).join('/')+'无标准差，除数按约定取1。':'');
-  $('pcData').innerHTML=table(['训练行','原坐标','单位变换后','当前分析坐标'],p.raw.map((row,i)=>['P'+(i+1),vec(row),vec(p.scaled[i]),vec(p.points[i])]));
+  $('pcPreprocess').textContent='训练样本数 n = '+p.raw.length+'；缩放后均值 = '+vec(p.mean)+'；减去平移量 offset = '+vec(p.offset)+'；样本标准差 std = '+vec(p.std)+'，实际除数 = '+vec(p.divisors)+'。'+(state.config.center?'已完成中心化（减去训练均值）。':'未中心化对照：以下二阶矩不等同于样本协方差。')+(p.zeroStd.some(Boolean)?' 第 '+p.zeroStd.flatMap((zero,j)=>zero?[j+1]:[]).join('、')+' 列为常量（标准差 0），除数按约定取 1。':'');
+  $('pcData').innerHTML=table(['样本','原坐标','缩放后坐标','分析坐标'],p.raw.map((row,i)=>['P'+(i+1),vec(row),vec(p.scaled[i]),vec(p.points[i])]));
  }
  if(state.stage>=2){
   const a=state.moments,n=state.prepared.points.length;
-  $('pcMatrixNote').textContent=(state.config.center?'中心化样本协方差C':'未中心化二阶矩M')+' = YᵀY / '+(n-1)+'；分析总能量='+fmt(a.totalEnergy)+'。'+(state.config.center?'总样本方差为矩阵迹。':'矩阵迹是原点二阶矩之和，不是样本方差之和。');
-  $('pcMatrix').innerHTML=table(['对象','第1行','第2行'],[['YᵀY',vec(a.scatter[0]),vec(a.scatter[1])],[state.config.center?'C':'M',vec(a.matrix[0]),vec(a.matrix[1])]]);
+  $('pcMatrixNote').textContent=(state.config.center?'中心化样本协方差 C':'未中心化二阶矩 M')+' = YᵀY / '+(n-1)+'；分析空间总能量 = '+fmt(a.totalEnergy)+'。'+(state.config.center?'矩阵迹即总样本方差。':'矩阵迹是原点二阶矩之和，不是样本方差之和。');
+  $('pcMatrix').innerHTML=table(['矩阵','第 1 行','第 2 行'],[['YᵀY',vec(a.scatter[0]),vec(a.scatter[1])],[state.config.center?'C':'M',vec(a.matrix[0]),vec(a.matrix[1])]]);
  }
  if(state.stage>=3){
   const e=state.eigen;
-  $('pcEigenNote').textContent='数值秩='+e.rank+'（相对容差128×Number.EPSILON）；第一轴角度='+fmt(e.angle)+'°。'+(e.zeroSpread?'当前二阶矩为零，方向不唯一，中心化解释比例未定义。':!e.unique?'两特征值在数值容差内相同，第一主轴不唯一；这里画确定性参考轴。':'第一/第二方向正交；轴的符号可成对翻转而不改变重构。')+(!state.config.center?' 当前是未中心化二阶矩的方向，不称中心化PCA主轴。':'');
-  $('pcEigen').innerHTML=table(['方向','特征值','单位向量','解释'],e.values.map((v,i)=>['u'+(i+1),fmt(v),vec(e.vectors[i]),state.config.center?'该主方向的样本方差':'原点二阶矩特征值']));
+  $('pcEigenNote').textContent='数值秩 = '+e.rank+'（相对容差 128 × Number.EPSILON）；第一主轴角度 = '+fmt(e.angle)+'°。'+(e.zeroSpread?'当前二阶矩全零，方向不唯一，中心化解释方差比例未定义。':!e.unique?'两个特征值在容差内相等，第一主轴方向不唯一（此处取确定性参考轴）。':'两条主轴互相正交；轴向量取反（u → −u）不改变重构结果。')+(!state.config.center?' 当前方向基于未中心化二阶矩，不是中心化 PCA 主轴。':'');
+  $('pcEigen').innerHTML=table(['方向','特征值','单位向量','含义'],e.values.map((v,i)=>['u'+(i+1),fmt(v),vec(e.vectors[i]),state.config.center?'该主方向的样本方差':'原点二阶矩特征值']));
  }
  if(state.stage>=4)project();
 }
@@ -112,7 +112,7 @@ function predict(){
   const v=view(),raw=[number('pcProbeX','探针x',-20,20),number('pcProbeY','探针y',-20,20)];
   if(raw.some(v=>v!==0&&Math.abs(v)<1e-6))throw new Error('探针非零坐标的绝对值须至少为10⁻⁶。');
   const p=M.probe(state,raw,v.angle,v.dimensions);
-  $('pcProbeResult').textContent='新点'+vec(raw)+' → 原训练变换后的'+vec(p.analysisPoint)+' → 保留坐标['+p.scores.slice(0,v.dimensions).map(fmt).join(', ')+'] → 原单位还原'+vec(p.restored)+'。分析误差²='+fmt(p.error)+'，原单位误差²='+fmt(p.errorOriginal)+'。未更新任何训练统计。';$('pcProbeResult').hidden=false;
+  $('pcProbeResult').textContent='新样本 '+vec(raw)+' → 经训练变换后 '+vec(p.analysisPoint)+' → 保留坐标 ['+p.scores.slice(0,v.dimensions).map(fmt).join(', ')+'] → 原单位还原 '+vec(p.restored)+'。分析误差² = '+fmt(p.error)+'，原单位误差² = '+fmt(p.errorOriginal)+'（未更新任何训练统计）。';$('pcProbeResult').hidden=false;
  }catch(e){$('pcProbeError').textContent=e.message;}
 }
 $('pcNext').addEventListener('click',()=>advance(false));$('pcAll').addEventListener('click',()=>advance(true));$('pcReset').addEventListener('click',defaults);

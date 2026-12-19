@@ -1,44 +1,346 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M.05 链式法则、Jacobian 与反向累加 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/chain-rule-jacobian.css?v=cb5af62edc72"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="M.05"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a><span>M.05 · 链式法则、Jacobian 与反向累加</span></div>
-<header class="lesson-hero"><p class="eyebrow">M.05 · 一次变化，经过了几条路？</p><h1>向前传变化，<br>向后加回每一份影响</h1><p class="lede">两个输入先生成三个中间量，再汇成一个标量。局部偏导该放哪一行？给输入一个方向，与给输出一个种子，传回来的到底是不是同一种东西？这一章用同一组数，把链式法则、Jacobian 的形状与多路径累加接起来。</p><ul class="objectives"><li>从标量链式法则推到多变量求和，独立列出一个非方形 Jacobian。</li><li>按“行是输出、列是输入”的约定，区分 Jd 与 Jᵀc 的方向、形状和含义。</li><li>逐条追踪上游余切与局部导数，解释为什么反向必须累加。</li><li>用独立中心差分识别漏路径与覆盖错误，并说明零种子为何会掩盖故障。</li></ul><div class="lesson-meta"><span>建议65–85分钟</span><span>8阶段实验 · 10题</span><span>原创多项式 · 原生JavaScript</span></div><p id="mf-prerequisites">先修：<a href="matrix-shapes.html">M.03 矩阵乘法、转置、张量形状与轴</a>、<a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>。</p><p>学完回到 <a href="backpropagation.html">B.02反向传播</a>、<a href="batch-tensors.html">B.03批量与张量</a>或 <a href="training-loop.html">B.04训练循环</a>。本页真实计算公开函数与差分，没有模型训练或在线AI。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用一个 2 输入 → 3 中间量 → 1 标量的小例子，拆解链式法则、非方形 Jacobian 矩阵、JVP 与 VJP 的区别，以及多路径反向累加。">
+  <title>M.05 链式法则、Jacobian 与反向累加 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/chain-rule-jacobian.css?v=cb5af62edc72">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="M.05">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a>
+      <span>M.05 · 链式法则、Jacobian 与反向累加</span>
+    </div>
 
-<section class="article-section" id="composition"><h2>01 · 先把一条路上的影响乘起来</h2><p>把一台计算器的输出交给下一台，就是函数复合。若u=g(t)、R=r(u)，两段函数在所讨论的点可微，则t变动一点会先引起u的变化，再引起R的变化。用局部一阶近似代入，就得到链式法则：</p><div class="formula">Δu ≈ g′(t)Δt；ΔR ≈ r′(u)Δu。<br>dR/dt = (dR/du)(du/dt)。</div><p>“先乘起来”只对应一条影响路线。为了看清何时还要相加，本章固定一个原创函数：输入x=[a,b]∈ℝ²，产生h(x)∈ℝ³，再用三个分量计算标量评分F。所有变量均无量纲，F可能为负；它不是模型损失或概率。</p><div class="formula">h₁=ab，h₂=a+b，h₃=a²+b。<br>F(h)=h₁h₂+½h₃²；复合函数F(h(x)): ℝ² → ℝ。<br>默认x=[2,−1] → h=[−2,1,3] → F=(−2)×1+½×3²=2.5。</div><p>先只看R=½h₃²这一项，把b固定。h₃=a²+b，所以∂h₃/∂a=2a，dR/dh₃=h₃。于是这条路线对a的贡献为h₃·2a；默认点等于3×4=12。这个12还不是整个F对a的偏导，因为a同时改变h₁和h₂。链式法则没有允许我们忽略那些路线。</p><aside class="note">局部导数回答“这个操作的输出随某个输入怎样变”；上游敏感度回答“最终标量随这个操作的输出怎样变”。局部导数要在当前前向值处评价，求导期间不能边传回梯度边更改a、b。</aside></section>
+    <header class="lesson-hero">
+      <p class="eyebrow">M.05 · 一次变化，经过了几条路？</p>
+      <h1>向前传变化，<br>向后加回每一份影响</h1>
+      <p class="lede">在神经网络里，输入很少一步就变成损失：两个输入会先算出三个中间量，再汇成一个标量输出。面对这种多层嵌套，局部偏导应该排成什么形状？顺着输入向前推方向变化，和顺着输出向后传梯度，算出来的到底是不是同一种向量？这一章用同一组手算数字，把链式法则、Jacobian 矩阵和多路径反向累加彻底打通。</p>
+      <ul class="objectives">
+        <li>从单变量的链式法则推广到多变量求和，能独立列出一个非方形 Jacobian 矩阵。</li>
+        <li>按照“行对应输出、列对应输入”的约定，分清 Jd（前向 JVP）与 Jᵀc（反向 VJP）的方向、形状与含义。</li>
+        <li>逐条追踪上游梯度（输出余切）与局部偏导，理解反向传播为什么必须做路径累加。</li>
+        <li>用独立的中心差分识别漏路径与覆盖错误，明白为什么零种子会掩盖实现故障。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 65–85 分钟</span>
+        <span>8 阶段实验 · 10 道练习</span>
+        <span>离线可运行</span>
+      </div>
+      <p id="mf-prerequisites">先修：<a href="matrix-shapes.html">M.03 矩阵乘法、转置、张量形状与轴</a>、<a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>。</p>
+      <p class="small muted">学完本章后，可以回到 <a href="backpropagation.html">B.02 反向传播</a>、<a href="batch-tensors.html">B.03 批量与张量</a> 或 <a href="training-loop.html">B.04 完整训练循环</a>，看看这里的矩阵乘积如何直接对应代码里的 <code>backward()</code>。</p>
+    </header>
 
-<section class="article-section" id="jacobian"><h2>02 · Jacobian 把偏导按输入与输出排好</h2><p>向量函数有多个输出，通常不能用一支“梯度向量”完整描述。<strong>Jacobian（雅可比矩阵）</strong>把每个输出对每个输入的偏导排成矩阵。本页始终采用<strong>行对应输出，列对应输入</strong>：若f:ℝⁿ→ℝᵐ，则J_f的形状为m×n，元素(J_f)ⱼₖ=∂fⱼ/∂xₖ。读其他资料时先核对约定，有些资料直接写这个矩阵的转置。</p><div class="formula">J_h = ∂h/∂x = [[b, a], [1, 1], [2a, 1]]，形状(3,2)。<br>默认 J_h = [[−1, 2], [1, 1], [4, 1]]。<br>J_F = ∂F/∂h = [h₂, h₁, h₃] = [1, −2, 3]，形状(1,3)。</div><p>例如J_h的第1行第2列是∂(ab)/∂b=a=2；它与第2行第1列的∂(a+b)/∂a=1不是同一个偏导。对可微的复合函数，矩阵链式法则按函数依赖的顺序相乘：</p><div class="formula">J_(F∘h) = J_F J_h：(1,3) × (3,2) → (1,2)。<br>∂F/∂xₖ = Σⱼ₌₁³ (∂F/∂hⱼ)(∂hⱼ/∂xₖ)。</div><p>这里每个求和项对应一个中间分量的影响；共同轴j不是输入坐标k。对标量F，本页把梯度∇ₓF写成列向量，因而∇ₓF=J_(F∘h)ᵀ，形状(2,1)。JavaScript一维数组显示为[9,3]并标(2,)，只是省略了列轴，坐标顺序仍是[a,b]。不要只凭一个数“长得像向量”就混用方向与敏感度。</p></section>
+    <section class="article-section" id="composition">
+      <h2>01 · 先把一条路上的影响乘起来</h2>
+      <p>把前一步函数的输出直接送进下一步函数，就是<strong>函数复合</strong>。设 u = g(t)、R = r(u)，两段函数都在当前点可微：当 t 变动一点点 Δt 时，u 先跟着变化约 g′(t) Δt，接着 R 再跟着变化约 r′(u) Δu。把两步一阶近似合在一起，就得到最基本的标量链式法则：</p>
+      <div class="formula">
+        Δu ≈ g′(t) Δt；ΔR ≈ r′(u) Δu<br>
+        dR / dt = (dR / du) · (du / dt)
+      </div>
+      <p>“相乘”只处理了<strong>一条路径</strong>上的连锁反应。但真实网络里，一个输入往往同时分叉流向多个中间节点，最后再汇聚到同一个标量。为了看清什么时候该相乘、什么时候必须相加，本章全程使用同一个便于手算的多项式例子：输入二维向量 x = [a, b] ∈ ℝ²，先算出三个中间量 h(x) ∈ ℝ³，再合成标量输出 F（这里不带物理单位，F 只是普通标量函数值，可以为正也可以为负）：</p>
+      <div class="formula">
+        h₁ = ab，h₂ = a + b，h₃ = a² + b<br>
+        F(h) = h₁h₂ + ½ h₃²；复合函数 F(h(x)): ℝ² → ℝ<br>
+        取默认输入 x = [2, −1] → h = [−2, 1, 3] → F = (−2) × 1 + ½ × 3² = 2.5
+      </div>
+      <p>先只盯着 F 中的后半项 R = ½ h₃²，把 b 固定不动：因为 h₃ = a² + b，所以 ∂h₃ / ∂a = 2a；而 dR / dh₃ = h₃。沿着 h₃ 这一条路，a 变动一点对 R 的影响是 h₃ · 2a，在默认点等于 3 × 4 = 12。但要注意：这个 12 还不是整个 ∂F / ∂a，因为改动 a 时，h₁ 和 h₂ 也会跟着变，进而通过 h₁h₂ 改变 F。链式法则要求把所有分叉路径的影响全部收齐。</p>
+      <aside class="note">写反向传播时要分清两个量：<strong>局部导数</strong>回答“当前算子的输出随它的某个输入变多快”，<strong>上游敏感度</strong>回答“最终标量随当前算子的输出变多快”。所有局部导数都必须在当前这次前向算出的数值处求值——求导中途绝不能一边往回传梯度一边改动 a、b。</aside>
+    </section>
 
-<section class="article-section" id="jvp"><h2>03 · Jd 向前传的是方向变化率</h2><p>给输入一个方向d∈ℝ²，沿路径x(t)=x+t·d移动。由局部线性近似h(x+Δx)≈h(x)+J_hΔx可知，每个中间量随t的变化率组成<strong>Jacobian–vector product（JVP）</strong>：</p><div class="formula">dh(x+t·d)/dt |ₜ₌₀ = J_h d：(3,2) × (2,1) → (3,1)。<br>默认d=[1,2]：J_hd=[−1×1+2×2, 1×1+1×2, 4×1+1×2]=[3,3,6]。</div><p>这三个数分别描述h₁、h₂、h₃沿同一条输入路径的局部变化速度，<strong>不是∇ₓF</strong>；它既没有读取F怎样组合h，也没有读取输出种子。d可以不归一化，变成2d时Jd也变为两倍，这改变了路径速度。d=0合法，表示路径不动，Jd=0；此处没有求“零向量的单位方向”。</p><p>若再经过标量F，最终沿该路径的变化率为J_F(J_hd)。默认是1×3+(−2)×3+3×6=15。实验另用[h(x+Δt·d)−h(x−Δt·d)]/(2Δt)直接评价三个前向值，核对Jd；这不是把解析值复制成“数值检查”。有限差分中的Δt是取样间隔，d是路径方向，二者职责不同。</p></section>
+    <section class="article-section" id="jacobian">
+      <h2>02 · Jacobian 把偏导按输入与输出排好</h2>
+      <p>当一个函数只有 1 个标量输出时，所有偏导排成一支梯度向量就够了；可当中间层像 h(x) 一样有 3 个输出、2 个输入时，就有 3 × 2 = 6 个局部偏导，需要用一张矩阵整齐装起来——这就是<strong>雅可比矩阵（Jacobian）</strong>。本章始终采用<strong>行对应输出、列对应输入</strong>的约定：若 f: ℝⁿ → ℝᵐ，则 J<sub>f</sub> 的形状是 (m, n)，第 j 行第 k 列的元素为 (J<sub>f</sub>)<sub>jk</sub> = ∂f<sub>j</sub> / ∂x<sub>k</sub>。（翻阅其他教材或论文时记得先核对约定，少数文献会把 Jacobian 定义成这里的转置。）</p>
+      <div class="formula">
+        J<sub>h</sub> = ∂h / ∂x = [[b, a], [1, 1], [2a, 1]]，形状 (3, 2)<br>
+        在默认点 x = [2, −1]：J<sub>h</sub> = [[−1, 2], [1, 1], [4, 1]]<br>
+        J<sub>F</sub> = ∂F / ∂h = [h₂, h₁, h₃] = [1, −2, 3]，形状 (1, 3)
+      </div>
+      <p>看看格子的位置感：J<sub>h</sub> 的第 1 行第 2 列是 ∂h₁ / ∂b = ∂(ab) / ∂b = a = 2；而第 2 行第 1 列是 ∂h₂ / ∂a = ∂(a + b) / ∂a = 1，两者完全不同。把两个可微函数复合成 F(h(x)) 后，矩阵形式的链式法则竟然就是普通的矩阵乘法：</p>
+      <div class="formula">
+        J<sub>(F∘h)</sub> = J<sub>F</sub> J<sub>h</sub>：(1, 3) × (3, 2) → (1, 2)<br>
+        ∂F / ∂x<sub>k</sub> = Σ<sub>j=1</sub>³ (∂F / ∂h<sub>j</sub>) · (∂h<sub>j</sub> / ∂x<sub>k</sub>)
+      </div>
+      <p>对照 M.03 的矩阵乘法规则就会豁然开朗：求和下标 j 扫过全部 3 个中间分量 h₁、h₂、h₃，正好把三条路径对输入 x<sub>k</sub> 的贡献加在了一起。对于标量函数 F，本章习惯把梯度 ∇<sub>x</sub>F 写成列向量，因此 ∇<sub>x</sub>F = J<sub>(F∘h)</sub>ᵀ，形状为 (2, 1)。（在下方页面的一维数组展示中记作 [9, 3]，形状简写为 (2,)，坐标顺序仍与 [a, b] 一致。）</p>
+    </section>
 
-<section class="article-section" id="vjp"><h2>04 · Jᵀc 向后传的是标量目标的敏感度</h2><p>现在换个问题：最终标量对各中间量有多敏感？把这个信息记为c∈ℝ³，称为<strong>输出余切（cotangent）</strong>。在本页的欧氏坐标中，余切用一列数表示；它代表一个线性规则，把小变化Δh映射成标量变化cᵀΔh。它的分量数对应h的输出数3，不是x的输入数2。</p><p>实验让你从F收到一个可改的标量种子s。它等价于对目标Φ=sF求导，s在求导时固定：c=∇ₕΦ=s·[h₂,h₁,h₃]ᵀ。默认s=1就是原始F；s=−1反转目标；s=0使Φ恒为0。种子只改变目标敏感度，不改变前向h、F和局部J_h。</p><div class="formula">ΔΦ ≈ cᵀΔh ≈ cᵀJ_hΔx。<br>gₓ = ∇ₓΦ = J_hᵀc：(2,3) × (3,1) → (2,1)。<br>行向量写法为cᵀJ_h：(1,3) × (3,2) → (1,2)，称为VJP。<br>默认c=[1,−2,3]，J_hᵀc=[9,3]。</div><p><strong>Vector–Jacobian product（VJP）</strong>常按行向量写成cᵀJ；本页用等价的列表示Jᵀc，不会把c直接放到J右边。非方形矩阵让区别明显：Jd输出3项，Jᵀc输出2项。只有先给定最终标量目标及其余切，才能把反向结果解释成该目标相对输入的梯度。</p><p>同一局部标量变化也能从两边核对：c·(Jd)=(Jᵀc)·d。默认两边都是15。这里c是当前点已评价的上游余切；这一阶链式法则不再对c求导。若研究梯度本身如何变化，那是后续Hessian的问题。</p><aside class="note">真正的大模型通常按算子直接实现JVP或VJP，避免把完整Jacobian展开。本页显式列矩阵是为了教学与手算，不宣称这种实现更快，也不把矩阵表格当作真实框架的内部存储。</aside><h3 id="mf-m05-api">直接调用乘积，不展开整个Jacobian</h3><p>实操沿用本页x=[a,b]=[2,−1]、h=[ab,a+b,a²+b]，d=[1,2]，F=h₁h₂+½h₃²。框架<code>torch.func.jvp(h,(x,),(d,))</code>返回h(x)与Jd；<code>primal,pullback=torch.func.vjp(h,x)</code>先得到前向，再用<code>pullback(c)</code>返回Jᵀc。本例没有显式构造3×2的Jacobian，只通过局部自动微分规则实现乘积。</p><p>在当前点c=[h₂,h₁,h₃]=[1,−2,3]，Jd=[3,3,6]、Jᵀc=[9,3]，双重核对c·Jd=(Jᵀc)·d=15。改变c不会改变前向h；如果把c当成x的函数再对标量c(x)ᵀh(x)整体求导，还会出现c自身导数，那是另一个目标。不要将“当前上游余切的数值”与“一个新构造目标中的可微变量”混为一谈。</p><h3 id="mf-M05-transfer">随用随查：代码复算与迁移验收</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code>，按<a href="labs/math_foundations/README.md">实操指南</a>检查report.json的M05字段。使用固定公开数值、CPU float64，无外部数据或模型请求。</p><p>提交框架JVP/VJP、方向有限差分以及展开多项式的坐标差分三份表。将最终标量反向种子改成0、1、−2，观察前向F与梯度各变什么。</p><details><summary>独立答案与自检量规</summary><p>F固定为2.5；梯度分别[0,0]、[9,3]、[−18,−6]。0种子会掩盖漏路径错误，所以验收需非零且能激活所有路径的种子。形状、方向、余切定义、共享路径累加与独立差分各应能解释；回链B.02共享参数与B.04叶子缓冲。</p></details></section>
+    <section class="article-section" id="jvp">
+      <h2>03 · Jd 向前传的是方向变化率（JVP）</h2>
+      <p>有了 3 × 2 的矩阵 J<sub>h</sub>，我们可以从两个相反方向去乘它，而这两个乘积回答的完全是两个不同的问题。</p>
+      <p>先看<strong>向前推</strong>：给输入 x 一个变化方向 d ∈ ℝ²，让输入沿着直线路径 x(t) = x + t·d 移动。由局部线性近似 h(x + Δx) ≈ h(x) + J<sub>h</sub> Δx 可知，三个中间输出随 t 的瞬时变化率恰好等于矩阵乘向量 J<sub>h</sub> d——这就是前向自动微分的核心操作，称为<strong>雅可比–向量积（JVP, Jacobian–Vector Product）</strong>：</p>
+      <div class="formula">
+        dh(x + t·d) / dt |<sub>t=0</sub> = J<sub>h</sub> d：(3, 2) × (2, 1) → (3, 1)<br>
+        默认方向 d = [1, 2]：J<sub>h</sub> d = [−1×1 + 2×2, 1×1 + 1×2, 4×1 + 1×2] = [3, 3, 6]
+      </div>
+      <p>这三个数 [3, 3, 6] 描述的是当输入沿 d 方向前进时，h₁、h₂、h₃ 各自的瞬时变化速度。注意：它<strong>不是梯度 ∇<sub>x</sub>F</strong>——算 J<sub>h</sub> d 的时候，我们压根还没看后面的函数 F 长什么样！这里的方向向量 d 不必归一化：把 d 放大成 2d，路径速度加倍，J<sub>h</sub> d 也会跟着加倍；取 d = [0, 0] 也完全合法，表示输入不动，输出变化率自然是 [0, 0, 0]。</p>
+      <p>如果想继续往前推到最终标量 F，只需把 J<sub>h</sub> d 再左乘 J<sub>F</sub>：J<sub>F</sub>(J<sub>h</sub> d) = 1×3 + (−2)×3 + 3×6 = 15。下方实验还会独立计算中心差分 [h(x + Δt·d) − h(x − Δt·d)] / (2Δt) 来核对 J<sub>h</sub> d；这里 Δt 是微小的数值取样间隔，d 是路径方向，两者各司其职。</p>
+    </section>
 
-<figure class="course-figure" id="cf-m05-jvp-vjp"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一张 Jacobian，前推与反传穿过不同的轴，可横向滚动"><img src="assets/course-figures/cf-m05-jvp-vjp.svg" alt="用非方阵避免把方向变化率和标量目标梯度误认成同一向量。Jd=[3,3,6] 描述三项输出沿输入方向的变化；Jᵀc=[9,3] 才是给定目标的输入敏感度。" loading="lazy"></div><figcaption><strong>图：同一张 Jacobian，前推与反传穿过不同的轴。</strong>Jd=[3,3,6] 描述三项输出沿输入方向的变化；Jᵀc=[9,3] 才是给定目标的输入敏感度。 <a class="course-figure-open" href="assets/course-figures/cf-m05-jvp-vjp.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="accumulate"><h2>05 · 每条路内部相乘，到同一输入处相加</h2><p>将Jᵀc按行拆开，默认点对两个输入的贡献非常具体：经h₁返回1×[−1,2]=[−1,2]；经h₂返回−2×[1,1]=[−2,−2]；经h₃返回3×[4,1]=[12,3]。累加器必须从零开始，把三项加到同一[a,b]顺序中：</p><div class="formula">gₓ ← [0,0]。<br>经h₁：gₓ += [−1,2] → [−1,2]。<br>经h₂：gₓ += [−2,−2] → [−3,0]。<br>经h₃：gₓ += [12,3] → [9,3]。</div><p>如果把<code>+=</code>写成<code>=</code>，按h₁、h₂、h₃处理后只剩[12,3]；如果漏掉h₃，只剩[−3,0]。这两个错误的shape都还是(2,)，而覆盖错误的b分量还恰好为3。单看形状、单查一个分量或只用零种子，都不足以验证反向实现。</p><p>h₃中的a²若写成a×a，乘法节点有两条指向同一个a的父边，每条局部导数都是a，合起来才是2a；不能因“父节点ID相同”而只留一条边。整张图实际按反向拓扑顺序，收齐一个节点的所有后续贡献，再向其父节点传播。没有必要枚举大网络里指数多条完整路径。</p><p>在 <a href="batch-tensors.html">B.03</a>，共享参数被多个样本使用，就是同一类汇合。若逐样本标量输出z∈ℝᴮ依赖P个参数θ，则J_z,θ形状为(B,P)，mean损失给出的c形状为(B,)，反向Jᵀc给(P,)：第k项为Σᵢcᵢ·∂zᵢ/∂θₖ。mean的1/B应进入c一次；最后是沿样本轴求和，不要再平均一遍。批量展平只是说明形状，不把样本轴当特征轴。</p><p>一次反向内部要累加分支；下一次训练反向前是否清零，是 <a href="training-loop.html">B.04</a>的另一层状态管理。它们并不矛盾。本页每次重新运行从零开始，只计算，不执行参数step。</p></section>
+    <section class="article-section" id="vjp">
+      <h2>04 · Jᵀc 向后传的是标量目标的敏感度（VJP）</h2>
+      <p>现在把问题倒过来问：不再问“动一下输入，中间量怎么变”，而是问“<strong>已知最终标量对各中间量有多敏感，它对原始输入有多敏感？</strong>”把最终标量对中间量 h 的敏感度记作 c ∈ ℝ³，在自动微分文献里称为<strong>输出余切（cotangent，也就是常说的上游梯度）</strong>。它把中间量的微小变化 Δh 映射成最终标量的变化 cᵀ Δh，因此它的维数等于 h 的输出个数 3，而不是输入个数 2。</p>
+      <p>为了看清上游梯度的缩放行为，下方实验允许你给最终输出 F 传入一个可调的标量系数 s（常称为<strong>输出种子</strong>）。给 F 传种子 s，数学上等价于对新目标 Φ = sF 求导（求导时 s 视为常数）：上游余切 c = ∇<sub>h</sub>Φ = s · [h₂, h₁, h₃]ᵀ。默认 s = 1 就是原始目标 F；s = −1 相当于把目标取反；s = 0 使目标恒为 0。注意，修改种子 s 只改变反向传回的目标敏感度，完全不会改变前向算出的 h、F 和局部矩阵 J<sub>h</sub>。</p>
+      <div class="formula">
+        ΔΦ ≈ cᵀ Δh ≈ cᵀ J<sub>h</sub> Δx<br>
+        g<sub>x</sub> = ∇<sub>x</sub>Φ = J<sub>h</sub>ᵀ c：(2, 3) × (3, 1) → (2, 1)<br>
+        等价的行向量写法为 cᵀ J<sub>h</sub>：(1, 3) × (3, 2) → (1, 2)，称为 VJP<br>
+        默认 c = [1, −2, 3]ᵀ 时，J<sub>h</sub>ᵀ c = [9, 3]ᵀ
+      </div>
+      <p>反向自动微分的核心操作称为<strong>向量–雅可比积（VJP, Vector–Jacobian Product）</strong>，行向量写法是 cᵀ J，等价的列向量写法就是 Jᵀ c——千万别把三维的 c 直接乘到 3 × 2 矩阵 J 的右边，那样连内维都对不上！故意选用 3 × 2 的非方形矩阵，正是为了让你一眼区分：向前推的 Jd 输出 3 个数，向后传的 Jᵀc 输出 2 个数，二者形状和含义都截然不同。</p>
+      <p>更妙的是，JVP 和 VJP 在标量变化率上恰好构成一条对称的核对恒等式：<strong>c · (Jd) = (Jᵀc) · d</strong>。在默认点上，左边是 [1, −2, 3] · [3, 3, 6] = 15，右边是 [9, 3] · [1, 2] = 15。这是因为 c 在一阶链式法则里是当前点算好的已知数值，不再对 c 本身求导（如果继续对梯度再求导，就进入二阶导数和黑塞矩阵 Hessian 的范畴，详见 <a href="curvature-hessian.html">M.11 优化几何</a>）。</p>
+      <aside class="note">神经网络有几百万个参数时，直接把完整的 Jacobian 矩阵存进内存会瞬间撑爆显存。实际深度学习框架（如 PyTorch、JAX）会为每个基本算子直接实现 JVP 或 VJP 规则，算出乘积结果而不展开整张大矩阵。本章把 3 × 2 矩阵完整摆出来，是为了方便手算和建立直觉。</aside>
 
-<section class="article-section" id="experiment"><h2>实验 · 逐条累加，再让独立差分判卷</h2>
-<details><summary>默认第 6 阶段，b 的部分和为什么为零？换成覆盖会留下多少？</summary><p>前两路分别送来 2 和 −2，累加为 0，覆盖只剩 −2。第三路加入 [12,3] 后正确梯度为 [9,3]，与 [1,2] 点乘得 15。用第 8 题核对。再把种子从 0 切回 1，观察故障差异重新出现。</p></details>
-<div class="lab"><div class="lab-head"><h3>同一组输入，向前与向后各走一次</h3><p>8个阶段全部由公开公式真实计算。修改任一输入、方向或种子，旧矩阵、图与故障结果立即失效；“从头揭示”保留当前输入，“恢复默认”还原输入。输入须为0或绝对值在10⁻⁶至10之间的有限十进制数，负数与科学计数法均可。</p></div><div class="cj-controls"><label for="cjA">输入a<input id="cjA" value="2" inputmode="decimal"></label><label for="cjB">输入b<input id="cjB" value="-1" inputmode="decimal"></label><label for="cjSeed">F收到的标量种子s<input id="cjSeed" value="1" inputmode="decimal"></label><label for="cjD1">输入方向d₁<input id="cjD1" value="1" inputmode="decimal"></label><label for="cjD2">输入方向d₂<input id="cjD2" value="2" inputmode="decimal"></label></div><div class="toolbar"><button class="btn primary" type="button" id="cjNext">揭示下一步</button><button class="btn" type="button" id="cjPrev" disabled>退回上一步</button><button class="btn" type="button" id="cjAll">完整计算</button><button class="btn" type="button" id="cjRewind">从头揭示</button><button class="btn" type="button" id="cjZeroSeed">对照：零种子</button><button class="btn" type="button" id="cjZeroInput">对照：零输入</button><button class="btn" type="button" id="cjReset">恢复默认</button></div><p id="cjStatus" class="cj-status" aria-live="polite"></p><p id="cjError" class="cj-error" role="alert"></p>
-<div id="cjResults" hidden><div id="cjGraph" class="cj-graph" tabindex="0" aria-label="函数依赖图，小屏可左右滚动"></div><p class="cj-legend">图与表共用当前计算对象；连线表示前向依赖，<strong>橙线</strong>标记已累加的反向分量路径。图框可独立滚动，也可Tab到图框后用方向键。</p>
-<div id="cjStage1" class="cj-stage" hidden><h4>1 · 两个输入，三个中间量，一个标量</h4><div class="table-scroll" id="cjForward" tabindex="0" aria-label="前向计算表，可横向滚动"></div></div>
-<div id="cjStage2" class="cj-stage" hidden><h4>2 · 按输出行、输入列列出局部 Jacobian</h4><div class="table-scroll" id="cjJacobian" tabindex="0" aria-label="局部Jacobian，可横向滚动"></div><p id="cjOutputJacobian"></p></div>
-<div id="cjStage3" class="cj-stage" hidden><h4>3 · 给输入方向，向前计算 Jd</h4><div class="table-scroll" id="cjTangent" tabindex="0" aria-label="方向变化率与独立差分，可横向滚动"></div><p id="cjTangentNote" class="small muted"></p></div>
-<div id="cjStage4" class="cj-stage" hidden><h4>4 · 给输出种子，向后传余切 c</h4><p id="cjCotangent"></p><p id="cjVjpShape" class="cj-status"></p></div>
-<div id="cjStage5" class="cj-stage" hidden><h4>5–7 · 每揭示一步，再累加一条路径</h4><div class="table-scroll" id="cjPaths" tabindex="0" aria-label="反向路径贡献和累加器，可横向滚动"></div><p id="cjAccumulation" class="cj-status"></p></div>
-<div id="cjStage6" class="cj-stage" hidden><p class="small muted">第6阶段：h₂贡献已加入同一累加器；同一输入从两条分支收到信息，不能覆盖h₁。</p></div>
-<div id="cjStage7" class="cj-stage" hidden><p class="small muted">第7阶段：h₃贡献已加入，三条路径收齐；现在才得到完整输入梯度。</p></div>
-<div id="cjStage8" class="cj-stage" hidden><h4>8 · 用独立前向展开式作中心差分</h4><div class="table-scroll" id="cjCheck" tabindex="0" aria-label="独立中心差分核对，可横向滚动"></div><p id="cjCheckMessage" class="cj-status"></p><p id="cjDuality"></p><p class="small muted">每坐标εₖ=10⁻⁴×max(1,|xₖ|)，其他坐标与种子s固定。多项式处处可微，但差分仍有截断和浮点舍入误差；小到容差以下的错误可能无法区分。显示保留约8位小数或科学计数法，比较使用未舍入数值；0单独显示为0，不把无效计算替换成0。</p><details><summary>变式：差分未一致，就一定是反向错了吗？</summary><p>设a=2、b=−4、s=1。独立展开式的解析梯度是[0,−12]，本页Jᵀc也给出这个结果；但a方向使用ε=0.0002，中心差分约1.60005×10⁻⁷，超过该分量约10⁻⁷的容差，面板会显示未一致。仅四次项½a⁴就产生2aε²=1.6×10⁻⁷的截断项，足以解释偏差。应先检查步长、尺度和独立解析式；数值警报是诊断线索，不是反向错误的证明。减小间隔会改变截断与舍入的取舍，本页固定间隔，不自动挑选最有利结果。</p></details></div></div>
-<div class="cj-fault"><h4>故障对照 · 合法形状为什么仍会错？</h4><p>先完成第8阶段，再选择一种实际累加方式。每行显示处理同一路径后的两个累加器，差分基准始终来自完整原函数。</p><label for="cjFaultMode">反向累加模式<select id="cjFaultMode"><option value="omit">漏掉h₃路径</option><option value="overwrite">用 = 覆盖，而不是 +=</option><option value="correct">正确：保留全部三条贡献</option></select></label><div class="toolbar"><button class="btn" type="button" id="cjFaultRun" disabled>计算当前对照</button></div><div id="cjFaultResult" hidden><div class="table-scroll" id="cjFaultTable" tabindex="0" aria-label="故障与正确累加器对照，可横向滚动"></div><p id="cjFaultMessage" class="cj-status" aria-live="polite"></p></div></div></div>
-<details><summary>先猜再验：四个可以复算的任务</summary><ol><li>默认点先预测第三条路线会加[12,3]，单步走完，检查部分和[−3,0]如何变成[9,3]。</li><li>只把方向d改成[2,4]，重新计算；Jd与最终方向变化率应加倍，反向梯度应保持[9,3]。</li><li>恢复默认，先比较漏路径与覆盖两种错误；逐坐标检查，找出覆盖模式中恰好没错的b。</li><li>装入零种子，确认原前向F仍为2.5，三种累加却全给0；恢复s=1重新诊断。再看零输入：梯度同样为0，也不能独自证明实现正确。</li></ol></details></section>
+      <h3 id="mf-m05-api">在 PyTorch 里直接调用 JVP 和 VJP</h3>
+      <p>回到同一个例子 x = [2, −1]、h = [ab, a + b, a² + b]、d = [1, 2] 和 F = h₁h₂ + ½ h₃²，在 PyTorch 中不必手动构造 3 × 2 矩阵：</p>
+      <ul>
+        <li><code>torch.func.jvp(h, (x,), (d,))</code> 一步返回前向输出 h(x) 和方向变化率 Jd = [3, 3, 6]。</li>
+        <li><code>primal, pullback = torch.func.vjp(h, x)</code> 先返回前向输出 <code>primal</code>（即 h(x)）和一个反向函数 <code>pullback</code>；再把上游余切 c = [1, −2, 3] 喂给 <code>pullback(c)</code>，就得到输入梯度 Jᵀc = [9, 3]。</li>
+      </ul>
+      <p>两边再验算一次对偶恒等式：c · Jd = (Jᵀc) · d = 15。这里有一个容易混淆的细节：改变常量向量 c 不会改变前向 h；但如果你把 c 写成依赖 x 的函数 c(x)，再对新标量 c(x)ᵀ h(x) 整体求导，就会多出 c(x) 自身的导数项——不要把“当前点固定的上游余切数值”和“一个新构造目标里的可微变量”混成同一件事。</p>
 
-<section class="article-section" id="practice"><h2>练习 · 同时检查数值、形状与路径</h2><p>10题均按固定默认函数作答，与当前实验状态无关。数值题绝对容差10⁻⁵；展开提示不会自动标记通过。</p>
-<form class="quiz numeric-exercise" id="cj-q-forward" data-answer="2.5" data-tolerance="0.00001" data-explanation="h=[−2,1,3]，所以F=−2+4.5=2.5。"><h3>1 · 前向不是求导</h3><label for="cj-a-forward">a=2、b=−1，h=[ab,a+b,a²+b]，F=h₁h₂+½h₃²。F是多少？</label><input id="cj-a-forward" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>先算h=[−2,1,3]，再算(−2)×1+½×9=2.5。</p></details></form>
-<form class="quiz numeric-exercise" id="cj-q-local" data-answer="4" data-tolerance="0.00001" data-explanation="固定b，∂h₃/∂a=2a=4；不是h₃的值3。"><h3>2 · Jacobian的一个格</h3><label for="cj-a-local">默认点的∂h₃/∂a是多少，即J_h第3行、第1列？</label><input id="cj-a-local" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>h₃=a²+b，b固定，局部偏导2a=4。</p></details></form>
-<form class="quiz choice-exercise" id="cj-q-shape" data-answer="3x2" data-explanation="三个输出各占一行，两个输入各占一列，因此J_h为(3,2)。"><h3>3 · 非方形矩阵</h3><p>本页的J_h采用“行输出、列输入”，它的形状是什么？</p><label><input type="radio" name="cj-shape" value="2x3"> (2,3)</label><label><input type="radio" name="cj-shape" value="3x2"> (3,2)</label><label><input type="radio" name="cj-shape" value="2x2"> (2,2)</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 解释</summary><p>J_h映射输入小变化ℝ²到输出小变化ℝ³，形状为(3,2)。</p></details></form>
-<form class="quiz numeric-exercise" id="cj-q-jvp" data-answer="6" data-tolerance="0.00001" data-explanation="J第3行[4,1]点乘d=[1,2]，得4+2=6。这是h₃沿路径的变化率。"><h3>4 · 向前传一个方向</h3><label for="cj-a-jvp">默认J_h第3行为[4,1]，d=[1,2]，J_hd的第3项是多少？</label><input id="cj-a-jvp" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>4×1+1×2=6。完整Jd=[3,3,6]，有3项，不是输入梯度。</p></details></form>
-<form class="quiz numeric-exercise" id="cj-q-cotangent" data-answer="-6" data-tolerance="0.00001" data-explanation="∂F/∂h₂=h₁=−2，乘种子s=3得到c₂=−6。"><h3>5 · 种子要传到正确分量</h3><label for="cj-a-cotangent">仍在默认点，但s=3、Φ=3F。c₂=∂Φ/∂h₂是多少？</label><input id="cj-a-cotangent" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>∂F/∂h₂=h₁=−2，c₂=s×(−2)=−6。前向h不随种子改变。</p></details></form>
-<form class="quiz numeric-exercise" id="cj-q-path" data-answer="12" data-tolerance="0.00001" data-explanation="一条路径内部相乘：c₃×∂h₃/∂a=3×4=12；另外两条仍须相加。"><h3>6 · 一条标量链</h3><label for="cj-a-path">默认s=1，经h₃这一条路径，对a贡献多少？</label><input id="cj-a-path" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>F的平方项对h₃求导得h₃=3，再乘h₃对a的偏导2a=4，得到12。</p></details></form>
-<form class="quiz numeric-exercise" id="cj-q-sum" data-answer="9" data-tolerance="0.00001" data-explanation="−1−2+12=9。每条路内部相乘，汇合处相加。"><h3>7 · 三条路径收齐</h3><label for="cj-a-sum">对a的三条贡献是−1、−2、12。∂F/∂a是多少？</label><input id="cj-a-sum" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>从0开始依次加：−1 → −3 → 9。shape正确不能替代这次求和。</p></details></form>
-<form class="quiz numeric-exercise" id="cj-q-direction" data-answer="15" data-tolerance="0.00001" data-explanation="梯度[9,3]点乘d=[1,2]，得9+6=15；也等于[1,−2,3]点乘[3,3,6]。"><h3>8 · 两个方向核对同一个标量</h3><label for="cj-a-direction">默认∇ₓF=[9,3]，沿x+t[1,2]，dF/dt在t=0是多少？</label><input id="cj-a-direction" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>9×1+3×2=15。等价地，c·Jd=1×3−2×3+3×6=15。</p></details></form>
-<form class="quiz choice-exercise" id="cj-q-overwrite" data-answer="12,3" data-explanation="每次覆盖只留下最后h₃的[12,3]。b恰好对了，完整向量仍然错误。"><h3>9 · 合法形状中的错误</h3><p>依h₁、h₂、h₃处理贡献[−1,2]、[−2,−2]、[12,3]，把 += 错写成 =，最终是什么？</p><label><input type="radio" name="cj-overwrite" value="9,3"> [9,3]</label><label><input type="radio" name="cj-overwrite" value="-3,0"> [−3,0]</label><label><input type="radio" name="cj-overwrite" value="12,3"> [12,3]</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 解释</summary><p>覆盖不保留前面的累加器，最后只剩h₃路径[12,3]；漏h₃则是另一错误[−3,0]。</p></details></form>
-<form class="quiz choice-exercise" id="cj-q-zero" data-answer="masked" data-explanation="s=0时Φ恒为0，全部路径贡献也为0；该用例无法区分这三种实现，需要非零种子和多点检查。"><h3>10 · 零种子为什么会误导诊断？</h3><p>s=0时，正确、漏h₃、覆盖模式都得到[0,0]且与差分一致。能推出什么？</p><label><input type="radio" name="cj-zero" value="proved"> 三种实现都已证明正确。</label><label><input type="radio" name="cj-zero" value="invalid"> 0不是合法上游种子，所以应报错。</label><label><input type="radio" name="cj-zero" value="masked"> 零目标掩盖了路径错误；需恢复非零种子继续检查。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 解释</summary><p>0合法，但Φ=0·F处处为0。一个不能激活差异的测试用例，不足以证明累加机制正确。</p></details></form></section>
+      <h3 id="mf-M05-transfer">延伸练习：用 Python 在本地复算</h3>
+      <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，把 PyTorch 的 JVP/VJP 与有限差分对照一遍：</p>
+      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 查看 <code>report.json</code> 中的 <code>M05</code> 字段。动手检查时，对照三份结果：框架的 JVP / VJP、方向有限差分、以及把 F 展开成关于 a, b 的多项式后的坐标差分。然后试着把最终标量的反向种子 s 依次改成 0、1、−2，观察前向值 F 和算出的输入梯度各自怎么变化。</p>
+      <details>
+        <summary>参考答案与解析</summary>
+        <p>无论 s 取 0、1 还是 −2，前向值 F 都固定为 2.5；而输入梯度依次是 [0, 0]、[9, 3] 和 [−18, −6]。特别要注意 s = 0 的情形：因为目标变成 0 · F = 0，哪怕反向代码漏掉了一条路径，算出来依然是 [0, 0]，故障会被彻底掩盖——所以检查反向实现时一定要用非零且能激活所有路径的种子。学完后可以结合 <a href="backpropagation.html">B.02 反向传播</a> 看共享参数的梯度累加，到 <a href="training-loop.html">B.04 完整训练循环</a> 看每个训练步开始前如何清零参数梯度缓冲区（如 <code>optimizer.zero_grad()</code>）。</p>
+      </details>
+    </section>
 
-<section class="article-section" id="recap"><h2>回顾 · 先写形状，再追踪每条贡献</h2><ul><li>标量单一路线的链式法则是局部导数相乘；多变量汇合后还要对中间分量求和。</li><li>本页J按输出行、输入列排列。Jd把输入方向传成输出变化率；Jᵀc把输出余切传成输入敏感度。</li><li>VJP的c必须与当前输出同形；最终标量的种子1、−1、0均有明确意义。</li><li>反向贡献必须累加；同shape、单分量碰巧正确或零种子通过，都不保证实现正确。</li><li>独立中心差分评价原函数，是带步长与容差的数值核对，不是链式法则或自动微分的定义。</li></ul><p>回到 <a href="backpropagation.html">B.02</a>，把标量节点的“上游×局部”读成最小VJP；到 <a href="batch-tensors.html">B.03</a>，沿batch检查共享参数的贡献与归约；在 <a href="training-loop.html">B.04</a>区别一次反向内部累加和下一次反向前清零。<a href="language-model-training.html">D.12语言模型的一次训练</a>会把输出余切接到Token级目标与有效位置归约。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">以下一手材料相关部分于2026-10-25实际阅读。函数、数值、图表、故障与练习均为本页原创。页面不依赖JAX或PyTorch；框架接口与本页数组简写的差异已在正文注明。</p><ul class="source-list"><li><a href="https://d2l.ai/chapter_preliminaries/calculus.html#chain-rule" target="_blank" rel="noreferrer">Dive into Deep Learning · Calculus §2.4.4 Chain Rule</a>：标量复合与多变量求和的链式法则；本页统一采用输出行、输入列的Jacobian约定。</li><li><a href="https://docs.jax.dev/en/latest/notebooks/autodiff_cookbook.html" target="_blank" rel="noreferrer">JAX · The Autodiff Cookbook</a>：JVP作为输入切向变化的映射，VJP作为余切的反向映射，以及不用显式构造完整矩阵的实际计算方式。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html#optional-reading-tensor-gradients-and-jacobian-products" target="_blank" rel="noreferrer">PyTorch · Automatic Differentiation with torch.autograd</a>：输出余切的形状、Jacobian乘积、标量种子与梯度累加；跨次backward的缓冲状态在B.04另行讨论。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/chain-rule-jacobian.js?v=981e4e3680a7"></script></body></html>
+    <figure class="course-figure" id="cf-m05-jvp-vjp">
+      <div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一张 Jacobian，前推与反传穿过不同的轴，可横向滚动">
+        <img src="assets/course-figures/cf-m05-jvp-vjp.svg" alt="用非方阵避免把方向变化率和标量目标梯度误认成同一向量。Jd=[3,3,6] 描述三项输出沿输入方向的变化；Jᵀc=[9,3] 才是给定目标的输入敏感度。" loading="lazy">
+      </div>
+      <figcaption><strong>图：同一张 Jacobian，前推与反传穿过不同的轴。</strong>Jd = [3, 3, 6] 描述 3 个输出沿输入方向的变化率；Jᵀc = [9, 3] 才是给定标量目标对 2 个输入的敏感度。 <a class="course-figure-open" href="assets/course-figures/cf-m05-jvp-vjp.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+    </figure>
+
+    <section class="article-section" id="accumulate">
+      <h2>05 · 每条路内部相乘，到同一输入处相加</h2>
+      <p>把矩阵乘积 J<sub>h</sub>ᵀ c 按 J<sub>h</sub> 的三行拆开，就能一步步看清反向传播在干什么：经 h₁ 返回 1 × [−1, 2] = [−1, 2]；经 h₂ 返回 (−2) × [1, 1] = [−2, −2]；经 h₃ 返回 3 × [4, 1] = [12, 3]。输入梯度累加器必须从 [0, 0] 开始，按 [a, b] 的顺序把这三路贡献逐条加起来：</p>
+      <div class="formula">
+        初始化：g<sub>x</sub> ← [0, 0]<br>
+        经 h₁：g<sub>x</sub> += [−1, 2] → [−1, 2]<br>
+        经 h₂：g<sub>x</sub> += [−2, −2] → [−3, 0]<br>
+        经 h₃：g<sub>x</sub> += [12, 3] → [9, 3]
+      </div>
+      <p>现在看看两个极其隐蔽的代码缺陷：如果不小心把累加 <code>+=</code> 写成了覆盖 <code>=</code>，依次处理完 h₁、h₂、h₃ 后只剩下最后一路的 [12, 3]；如果漏掉了 h₃ 分支，则只剩下 [−3, 0]。最容易麻痹人的是：<strong>这两个错误结果的形状依然是合法的 (2,)</strong>，而且覆盖错误里的第 2 个分量 b 还碰巧等于正确答案 3！这说明单看张量形状、只抽查某一个分量，或者只拿零种子测试，都不足以验证反向传播是否正确。</p>
+      <p>甚至在单个节点内部也是如此：如果把 h₃ 里的 a² 拆成乘法节点 a × a，那么这个乘法节点有两条输入边指向同一个变量 a，每条边的局部导数都是 a，合起来累加才是 2a——绝不能因为“两条边来自同一个父节点”就去重只留一条。真实自动微分引擎会按照<strong>反向拓扑顺序</strong>（从最终输出倒着往回算，确保处理一个节点前，它下游所有分叉传回的梯度都已收齐）逐节点累加，从而避免把深层网络展开成指数级数量的完整路径。</p>
+      <p>在 <a href="batch-tensors.html">B.03 批量与张量</a> 中，一批样本共享同一套模型参数 θ，本质上就是同一个参数分叉流向了 B 条样本。设 B 条样本各自的标量输出组成向量 z ∈ ℝ<sup>B</sup>，依赖 P 个参数 θ，则 J<sub>z,θ</sub> 的形状是 (B, P)。若损失取平均（<code>mean</code>），上游余切 c 的形状是 (B,)，里面的 1 / B 系数已经放进 c 了；反向计算 Jᵀc 得到形状 (P,)，其中第 k 个参数的梯度是 Σᵢ cᵢ · (∂zᵢ / ∂θ<sub>k</sub>)——最后是对样本轴<strong>求和</strong>，切记不要再除以一次 B。</p>
+      <p>最后分清两种容易混淆的“累加”：<strong>同一次</strong>反向传播内部，不同分支汇合到同一变量时必须做累加（<code>+=</code>）；而在进入<strong>下一次</strong>训练迭代前是否需要把参数梯度清零，则是 <a href="training-loop.html">B.04 完整训练循环</a> 讨论的优化器状态管理问题，两者并不矛盾。</p>
+    </section>
+
+    <section class="article-section" id="experiment">
+      <h2>实验 · 逐条累加，再让独立差分判卷</h2>
+      <div class="lab">
+        <div class="lab-head">
+          <h3>同一组输入，向前与向后各走一次</h3>
+          <p>8 个阶段全部按公式实时计算。修改任意输入、方向或种子都会清空旧矩阵、依赖图和故障对照；“从头揭示”保留你填的输入，“恢复默认”还原全部输入框。输入支持 0 或绝对值在 10⁻⁶ 至 10 之间的有限数（支持负数与科学记数法）。</p>
+        </div>
+        <div class="cj-controls">
+          <label for="cjA">输入 a<input id="cjA" value="2" inputmode="decimal"></label>
+          <label for="cjB">输入 b<input id="cjB" value="-1" inputmode="decimal"></label>
+          <label for="cjSeed">F 收到的标量种子 s<input id="cjSeed" value="1" inputmode="decimal"></label>
+          <label for="cjD1">输入方向 d₁<input id="cjD1" value="1" inputmode="decimal"></label>
+          <label for="cjD2">输入方向 d₂<input id="cjD2" value="2" inputmode="decimal"></label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="cjNext">揭示下一步</button>
+          <button class="btn" type="button" id="cjPrev" disabled>退回上一步</button>
+          <button class="btn" type="button" id="cjAll">完整计算</button>
+          <button class="btn" type="button" id="cjRewind">从头揭示</button>
+          <button class="btn" type="button" id="cjZeroSeed">对照：零种子</button>
+          <button class="btn" type="button" id="cjZeroInput">对照：零输入</button>
+          <button class="btn" type="button" id="cjReset">恢复默认</button>
+        </div>
+        <p id="cjStatus" class="cj-status" aria-live="polite"></p>
+        <p id="cjError" class="cj-error" role="alert"></p>
+
+        <div id="cjResults" hidden>
+          <div id="cjGraph" class="cj-graph" tabindex="0" aria-label="函数依赖图，小屏可左右滚动"></div>
+          <p class="cj-legend">依赖图与下方表格共用同一份计算结果：灰线表示前向依赖，<strong>彩色粗线</strong>标记已经完成反向累加的路径。</p>
+          <div id="cjStage1" class="cj-stage" hidden><h4>1 · 两个输入，三个中间量，一个标量</h4><div class="table-scroll" id="cjForward" tabindex="0" aria-label="前向计算表，可横向滚动"></div></div>
+          <div id="cjStage2" class="cj-stage" hidden><h4>2 · 按输出行、输入列列出局部 Jacobian</h4><div class="table-scroll" id="cjJacobian" tabindex="0" aria-label="局部 Jacobian，可横向滚动"></div><p id="cjOutputJacobian"></p></div>
+          <div id="cjStage3" class="cj-stage" hidden><h4>3 · 给输入方向，向前计算 Jd（JVP）</h4><div class="table-scroll" id="cjTangent" tabindex="0" aria-label="方向变化率与独立差分，可横向滚动"></div><p id="cjTangentNote" class="small muted"></p></div>
+          <div id="cjStage4" class="cj-stage" hidden><h4>4 · 给输出种子，向后传余切 c</h4><p id="cjCotangent"></p><p id="cjVjpShape" class="cj-status"></p></div>
+          <div id="cjStage5" class="cj-stage" hidden><h4>5–7 · 每揭示一步，再累加一条路径</h4><div class="table-scroll" id="cjPaths" tabindex="0" aria-label="反向路径贡献和累加器，可横向滚动"></div><p id="cjAccumulation" class="cj-status"></p></div>
+          <div id="cjStage6" class="cj-stage" hidden><p class="small muted">第 6 阶段：h₂ 的贡献已加入同一个累加器；同一输入同时接收多条分支信息，绝不能覆盖 h₁。</p></div>
+          <div id="cjStage7" class="cj-stage" hidden><p class="small muted">第 7 阶段：h₃ 的贡献已加入，全部三条路径收齐，现在才得到完整的输入梯度。</p></div>
+          <div id="cjStage8" class="cj-stage" hidden>
+            <h4>8 · 用独立前向展开式做中心差分核对</h4>
+            <div class="table-scroll" id="cjCheck" tabindex="0" aria-label="独立中心差分核对，可横向滚动"></div>
+            <p id="cjCheckMessage" class="cj-status"></p>
+            <p id="cjDuality"></p>
+            <p class="small muted">每个坐标取间隔 ε<sub>k</sub> = 10⁻⁴ × max(1, |x<sub>k</sub>|)，固定其余坐标与种子 s。尽管多项式处处可微，中心差分仍存在截断误差和浮点舍入误差；页面显示保留约 8 位小数，核对时使用未舍入的原始双精度值。</p>
+            <details>
+              <summary>进阶思考：差分核对没通过，就一定是反向传播写错了吗？</summary>
+              <p>不一定！试试把输入改成 a = 2、b = −4、s = 1。此时解析梯度精确等于 [0, −12]，本页 Jᵀc 也准确算出了 [0, −12]；但在 a 方向上步长 ε = 0.0002，由于展开式含四次项 ½a⁴，中心差分自带 2aε² = 1.6 × 10⁻⁷ 的截断误差，略微超过了当前约 10⁻⁷ 的容差，面板就会提示“未一致”。因此，数值梯度检查报警是排查线索，而不是定罪证据——还要结合步长、量级和解析式一并判断。</p>
+            </details>
+          </div>
+        </div>
+
+        <div class="cj-fault">
+          <h4>故障对照 · 合法形状为什么仍会算错？</h4>
+          <p>走完第 8 阶段后，可以任选一种累加方式对比：表格逐行展示处理同一条路径后的累加结果，中心差分基准始终来自完整原函数。</p>
+          <label for="cjFaultMode">反向累加模式<select id="cjFaultMode"><option value="omit">漏掉 h₃ 路径</option><option value="overwrite">用 = 覆盖，而不是 +=</option><option value="correct">正确：保留全部三条贡献</option></select></label>
+          <div class="toolbar"><button class="btn" type="button" id="cjFaultRun" disabled>计算当前对照</button></div>
+          <div id="cjFaultResult" hidden>
+            <div class="table-scroll" id="cjFaultTable" tabindex="0" aria-label="故障与正确累加器对照，可横向滚动"></div>
+            <p id="cjFaultMessage" class="cj-status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+
+      <details>
+        <summary>思考自查：默认第 6 阶段，b 的部分和为什么变成 0？换成覆盖会剩多少？</summary>
+        <p>前两条路径分别往 b 送来 +2 和 −2，正确累加后互相抵消为 0，而覆盖只会留下第 2 路的 −2。第 3 路加上 [12, 3] 后，正确梯度是 [9, 3]，与方向 [1, 2] 做点积正好等于 15。另外，如果你先切到“零种子”再切回 s = 1，就能亲眼看到原本被掩盖的故障差异重新显露出来。</p>
+      </details>
+
+      <details>
+        <summary>先猜再验：四个推荐动手复算的任务</summary>
+        <ol>
+          <li>在默认点先手算预测第 3 条路线会加上 [12, 3]，然后单步走完，观察部分和 [−3, 0] 如何变成 [9, 3]。</li>
+          <li>只把方向 d 改成 [2, 4] 重算：Jd 和最终方向变化率都会翻倍，而反向梯度依然稳稳停在 [9, 3]。</li>
+          <li>恢复默认，先后运行“漏掉 h₃”与“用 = 覆盖”两种故障，逐坐标核对，找出覆盖模式里碰巧没错的分量 b。</li>
+          <li>点击“对照：零种子”，看前向 F 如何保持 2.5 而三种累加全变成 [0, 0]；再点“对照：零输入”，体会为什么零梯度点同样不能独自证明代码无误。</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 同时检查数值、形状与路径</h2>
+      <p>以下 10 题均基于本章默认函数手算，与实验面板当前输入无关；数值题绝对容差为 10⁻⁵。</p>
+
+      <form class="quiz numeric-exercise" id="cj-q-forward" data-answer="2.5" data-tolerance="0.00001" data-explanation="h = [−2, 1, 3]，所以 F = (−2) × 1 + 0.5 × 9 = 2.5。">
+        <h3>1 · 前向不是求导</h3>
+        <label for="cj-a-forward">给定 a = 2、b = −1，h = [ab, a + b, a² + b]，F = h₁h₂ + ½ h₃²。前向值 F 是多少？</label>
+        <input id="cj-a-forward" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>先算 h = [−2, 1, 3]，再算 (−2) × 1 + ½ × 9 = 2.5。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cj-q-local" data-answer="4" data-tolerance="0.00001" data-explanation="固定 b，∂h₃ / ∂a = 2a = 4；不要误填 h₃ 本身的值 3。">
+        <h3>2 · Jacobian 的一个格</h3>
+        <label for="cj-a-local">默认点处的 ∂h₃ / ∂a（即 J<sub>h</sub> 第 3 行第 1 列）是多少？</label>
+        <input id="cj-a-local" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>h₃ = a² + b，固定 b 对 a 求偏导得 2a = 4。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="cj-q-shape" data-answer="3x2" data-explanation="3 个输出各占一行，2 个输入各占一列，因此 J_h 的形状是 (3, 2)。">
+        <h3>3 · 非方形矩阵</h3>
+        <p>本章的 J<sub>h</sub> 采用“行对应输出、列对应输入”的约定，它的形状是什么？</p>
+        <label><input type="radio" name="cj-shape" value="2x3"> (2, 3)</label>
+        <label><input type="radio" name="cj-shape" value="3x2"> (3, 2)</label>
+        <label><input type="radio" name="cj-shape" value="2x2"> (2, 2)</label>
+        <button class="btn primary" type="submit">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 解释</summary><p>J<sub>h</sub> 把二维输入小变化 ℝ² 映射到三维输出小变化 ℝ³，形状为 (3, 2)。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cj-q-jvp" data-answer="6" data-tolerance="0.00001" data-explanation="J 第 3 行 [4, 1] 与 d = [1, 2] 做点积得 4 + 2 = 6，表示 h₃ 沿该方向的变化率。">
+        <h3>4 · 向前传一个方向</h3>
+        <label for="cj-a-jvp">默认 J<sub>h</sub> 的第 3 行是 [4, 1]，输入方向 d = [1, 2]，J<sub>h</sub> d 的第 3 个分量是多少？</label>
+        <input id="cj-a-jvp" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>4 × 1 + 1 × 2 = 6。完整结果 Jd = [3, 3, 6] 有 3 项，不是输入梯度。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cj-q-cotangent" data-answer="-6" data-tolerance="0.00001" data-explanation="∂F / ∂h₂ = h₁ = −2，乘上输出种子 s = 3 得到 c₂ = −6。">
+        <h3>5 · 种子要传到正确分量</h3>
+        <label for="cj-a-cotangent">仍在默认点，但设种子 s = 3（即目标 Φ = 3F），上游余切 c₂ = ∂Φ / ∂h₂ 是多少？</label>
+        <input id="cj-a-cotangent" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>∂F / ∂h₂ = h₁ = −2，乘上 s = 3 得到 c₂ = −6。前向值 h 不会随种子改变。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cj-q-path" data-answer="12" data-tolerance="0.00001" data-explanation="单条路径内部相乘：c₃ × (∂h₃ / ∂a) = 3 × 4 = 12；另外两条路径仍须相加。">
+        <h3>6 · 一条标量链</h3>
+        <label for="cj-a-path">默认种子 s = 1 时，经由 h₃ 这一条路径对输入 a 贡献了多少梯度？</label>
+        <input id="cj-a-path" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>F 的平方项对 h₃ 求导得 h₃ = 3，再乘以 h₃ 对 a 的偏导 2a = 4，得到 12。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cj-q-sum" data-answer="9" data-tolerance="0.00001" data-explanation="−1 + (−2) + 12 = 9。每条路径内部相乘，汇合到同一输入时相加。">
+        <h3>7 · 三条路径收齐</h3>
+        <label for="cj-a-sum">三条路径对 a 的贡献分别是 −1、−2 和 12，完整的 ∂F / ∂a 是多少？</label>
+        <input id="cj-a-sum" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>从 0 开始依次累加：−1 → −3 → 9。形状正确不能替代完整累加。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="cj-q-direction" data-answer="15" data-tolerance="0.00001" data-explanation="梯度 [9, 3] 点乘方向 [1, 2] 得 9 + 6 = 15；也等于余切 [1, −2, 3] 点乘 Jd = [3, 3, 6]。">
+        <h3>8 · 两个方向核对同一个标量</h3>
+        <label for="cj-a-direction">默认点梯度 ∇<sub>x</sub>F = [9, 3]，沿路径 x + t[1, 2]，dF / dt 在 t = 0 时是多少？</label>
+        <input id="cj-a-direction" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>9 × 1 + 3 × 2 = 15。等价地，c · Jd = 1 × 3 − 2 × 3 + 3 × 6 = 15。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="cj-q-overwrite" data-answer="12,3" data-explanation="每次用 = 覆盖会冲掉前面两路的贡献，最终只留下最后处理的 h₃ 路径 [12, 3]；即使 b 分量碰巧也是 3，整个向量仍然错误。">
+        <h3>9 · 合法形状里的错误</h3>
+        <p>依次处理 h₁、h₂、h₃ 的贡献 [−1, 2]、[−2, −2]、[12, 3] 时，如果把 <code>+=</code> 误写成 <code>=</code>，最终会得到什么？</p>
+        <label><input type="radio" name="cj-overwrite" value="9,3"> [9, 3]</label>
+        <label><input type="radio" name="cj-overwrite" value="-3,0"> [−3, 0]</label>
+        <label><input type="radio" name="cj-overwrite" value="12,3"> [12, 3]</label>
+        <button class="btn primary" type="submit">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 解释</summary><p>覆盖不保留先前的累加值，最后只剩 h₃ 的贡献 [12, 3]；漏掉 h₃ 则是另一种错误 [−3, 0]。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="cj-q-zero" data-answer="masked" data-explanation="当 s = 0 时目标 Φ 恒为 0，所有路径贡献都是 0；该测试无法区分正确实现与错误实现，必须换用非零种子继续检查。">
+        <h3>10 · 零种子为什么会误导诊断？</h3>
+        <p>当输出种子 s = 0 时，“正确累加”“漏掉 h₃”“用 = 覆盖”三种模式都算出 [0, 0] 且与中心差分一致。据此能得出什么结论？</p>
+        <label><input type="radio" name="cj-zero" value="proved"> 三种实现都已经证明正确。</label>
+        <label><input type="radio" name="cj-zero" value="invalid"> 0 不是合法的上游种子，程序应该直接报错。</label>
+        <label><input type="radio" name="cj-zero" value="masked"> 零目标掩盖了路径错误，需要恢复非零种子继续排查。</label>
+        <button class="btn primary" type="submit">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 解释</summary><p>s = 0 在数学上合法，但 Φ = 0 · F 处处为 0。一个无法激发差异的测试用例，不能用来证明累加逻辑正确。</p></details>
+      </form>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 先写形状，再追踪每条贡献</h2>
+      <ul>
+        <li>单条路径的链式法则是局部导数相乘；多条路径汇合到同一输入时，必须把各路贡献相加。</li>
+        <li>按“行对应输出、列对应输入”排列 Jacobian 后，Jd（JVP）向前传输入方向变化率，Jᵀc（VJP）向后传标量目标敏感度。</li>
+        <li>VJP 的上游余切 c 必须与输出同形状；最终标量的种子 1、−1、0 各自对应原目标、取反目标与零目标。</li>
+        <li>反向贡献必须累加；形状合法、某个分量碰巧对得上，或者零种子通过检查，都不能证明反向实现无误。</li>
+        <li>独立中心差分是带步长与容差的数值核对工具，本身并不是链式法则或自动微分的定义。</li>
+      </ul>
+      <p>接下来可以进入 <a href="probability-bayes.html">M.06 概率、条件概率、独立性与贝叶斯定理</a>，开启概率统计部分；也可以回到 <a href="backpropagation.html">B.02 反向传播</a>、<a href="batch-tensors.html">B.03 批量与张量</a>、<a href="training-loop.html">B.04 完整训练循环</a> 和 <a href="language-model-training.html">D.12 语言模型的一次训练</a>，把 VJP 与真实模型里的参数梯度、有效词元汇总接起来。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考与延伸</h2>
+      <ul class="source-list">
+        <li><a href="https://d2l.ai/chapter_preliminaries/calculus.html#chain-rule" target="_blank" rel="noreferrer">Dive into Deep Learning · Calculus §2.4.4 Chain Rule</a>：标量复合与多变量求和形式的链式法则。</li>
+        <li><a href="https://docs.jax.dev/en/latest/notebooks/autodiff_cookbook.html" target="_blank" rel="noreferrer">JAX · The Autodiff Cookbook</a>：JVP 与 VJP 的直观解释，以及无需显式构造完整 Jacobian 的实现思想。</li>
+        <li><a href="https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html#optional-reading-tensor-gradients-and-jacobian-products" target="_blank" rel="noreferrer">PyTorch · Automatic Differentiation with torch.autograd</a>：输出余切、Jacobian 乘积、标量种子与梯度累加。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/chain-rule-jacobian.js?v=2e30b7eb1263"></script>
+</body>
+</html>

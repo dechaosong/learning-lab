@@ -40,7 +40,7 @@
     let expected = 'user';
     messages.forEach((m, i) => {
       if (m.role === 'system' && i === 0) return;
-      if (m.role !== expected) issues.push('消息 ' + i + ' 应为 ' + expected + '，实际为 ' + m.role + '（仅本 toy 轮次约束）。');
+      if (m.role !== expected) issues.push('消息 ' + i + ' 应为 ' + expected + '，实际为 ' + m.role + '（本示例要求严格交替）。');
       expected = expected === 'user' ? 'assistant' : 'user';
     });
     return issues;
@@ -58,7 +58,7 @@
     add(t.bos, 'protocol', 'bos', -1);
     if (fault === 'bos') add(t.bos, 'protocol', 'duplicate', -1);
     messages.forEach((m, i) => {
-      if (!['system', 'user', 'assistant'].includes(m.role)) throw new Error('本 toy 不支持角色 ' + m.role + '；需要扩展协议，不能静默转成 user。');
+      if (!['system', 'user', 'assistant'].includes(m.role)) throw new Error('本示例不支持角色 ' + m.role + '；需要扩展协议，不能静默转成 user。');
       add(t[m.role], m.role, 'header', i);
       add(m.content, m.role, 'content', i);
       if (!(mode === 'prefill' && i === messages.length - 1)) {
@@ -118,7 +118,7 @@
     }
     const issues = roleIssues(messages);
     if (roleFaultSkipped) issues.push('角色错误未注入：当前输入没有 assistant 消息可改写（单轮生成前缀属于正常情况）。');
-    if (o.template !== o.expected) issues.push('模板与期望协议不一致：ID 可以合法，但角色/边界 ID 不符合约定；没有模型效果测量。');
+    if (o.template !== o.expected) issues.push('模板与期望协议不一致：ID 本身合法，但角色与边界 ID 已不符合约定。');
     if (o.fault === 'bos') issues.push('重复 BOS：模板已添加开头符，模拟后续分词再次添加。');
     if (o.fault === 'separator') issues.push('重复消息结束符：同一条消息被结束两次。');
     if (o.fault === 'role' && !roleFaultSkipped && !messages.some(m => m.role === 'assistant')) issues.push('没有 assistant 正文；请检查用途和角色映射。');
@@ -186,7 +186,7 @@
     $('sftTokenStrip').replaceChildren();
     $('sftRows').replaceChildren();
     $('sftSummary').textContent = result ? '阶段 ' + phase + '/3 · 保留 ' + result.tokens.length + '/' + result.allTokens.length + ' Token · assistant 正文字节 ' + result.tokens.filter(t => t.answer).length + ' · 边界标记 ' + result.tokens.filter(t => t.special).length : '样本无效，请修复。';
-    $('sftDiagnostics').textContent = result ? (result.issues.length ? result.issues.join('\n') : '结构检查通过：角色顺序、模板匹配、完整长度均符合本 toy 契约。这不证明示范答案正确或模型学会。') : '';
+    $('sftDiagnostics').textContent = result ? (result.issues.length ? result.issues.join('\n') : '结构检查通过：角色顺序、模板协议与序列长度均符合本示例要求（答案事实是否正确仍需另行核对）。') : '';
     $('sftRanges').textContent = result && phase >= 3 ? result.answerRanges.map(r => '消息 ' + r.message + '：正文 ' + (r.start === null ? '无保留位置' : '[' + r.start + ', ' + r.end + ']') + '，保留 ' + r.kept + '/' + r.original + ' 字节，' + (r.closed ? 'EOT 完整' : '无 EOT（预填时正常，训练时需检查）')).join('\n') : '答案范围将在 Token 阶段显示。';
     $('sftDecoded').textContent = result && phase >= 3 ? result.decoded : '待执行：保留 ID → 解码核对';
     if (result && phase >= 3) {

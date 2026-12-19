@@ -50,7 +50,7 @@
       const fields=s.config.fault==='duplicate'?['price','price','shipping']:FIELDS;
       s.nodes=nodesFor(fields,0,s.config.mode);
       if(s.config.mode==='multi'){s.coordCost++;s.clock+=20;}
-      add(s,'派工',s.config.fault==='duplicate'?'故障计划：两项都查单价，漏掉库存。三种模式收到同一错误计划。':'生成独立的单价、库存、运费任务；合成必须等它们返回。',s.nodes);
+      add(s,'派工',s.config.fault==='duplicate'?'故障计划：两个子任务都在查单价，漏掉了库存查询；三种模式收到相同的错误计划。':'生成互相独立的单价、库存、运费查询任务；三项结果都交付后才能合成报价。',s.nodes);
       s.phase='schedule';return s;
     }
     if(s.phase==='schedule'){
@@ -68,7 +68,7 @@
       const n=s.nodes.filter(n=>s.running.includes(n.id)).sort((a,b)=>a.end-b.end||a.id.localeCompare(b.id))[0];
       s.clock=Math.max(s.clock,n.end);s.running=s.running.filter(id=>id!==n.id);n.status='returned';
       const records=execute(n.field,s.task,n.callId,s.config.fault);s.receipts.push(...copy(records));s.inbox={nodeId:n.id,from:n.owner,to:s.config.mode==='multi'?'协调者':'共享状态',records};
-      add(s,'工具返回',`${n.id} 的工具已返回；尚在收件箱，合成器暂时看不到。`,s.inbox);s.phase='deliver';return s;
+      add(s,'工具返回',`${n.id} 的工具调用已返回结果，但尚在收件箱中，合成器暂时看不到。`,s.inbox);s.phase='deliver';return s;
     }
     if(s.phase==='deliver'){
       const message=s.inbox;if(s.config.mode==='multi'){s.clock+=10;s.coordCost++;}
@@ -80,12 +80,12 @@
       const missing=FIELDS.filter(f=>!s.shared[f]);
       if(missing.length&&s.config.guard&&!s.repairUsed&&s.calls<s.config.maxCalls){
         s.repairUsed=true;const extra=nodesFor(missing,s.nodes.length,s.config.mode);s.nodes.push(...extra);if(s.config.mode==='multi'){s.clock+=20;s.coordCost++;}
-        add(s,'补派','依据共享状态的缺字段补派一次；不读取隐藏价格或库存。',extra);s.phase='schedule';return s;
+        add(s,'补派','根据共享状态中缺失的字段补派一次任务，不直接读取隐藏环境数据。',extra);s.phase='schedule';return s;
       }
       add(s,'依赖检查',missing.length?'依赖未齐全，合成结果只能是未知。':'三项证据已交付；开始合成。',missing);s.phase='synthesize';return s;
     }
-    if(s.phase==='synthesize'){s.output=synthesize(s.task,s.shared);add(s,'合成','只读取任务与已交付共享记录；这还是候选，尚未被独立判卷。',s.output);s.phase='verify';return s;}
-    if(s.phase==='verify'){s.grade=grade(s.task,s.output,s.receipts);add(s,'终局核验',s.grade.success?'任务、金额与当前版本来源全部通过。':'未通过；共享状态一致或角色都同意，不代表最终任务正确。',s.grade);s.phase='done';return s;}
+    if(s.phase==='synthesize'){s.output=synthesize(s.task,s.shared);add(s,'合成','仅根据任务参数和已交付的共享状态生成候选结果，尚未经过独立核验。',s.output);s.phase='verify';return s;}
+    if(s.phase==='verify'){s.grade=grade(s.task,s.output,s.receipts);add(s,'终局核验',s.grade.success?'任务绑定、总价重算与当前版本来源全部核验通过。':'核验未通过；各角色达成一致不代表最终任务正确。',s.grade);s.phase='done';return s;}
     throw Error('未知调度阶段。');
   }
   function run(options={}){let s=initial(options);for(let i=0;i<100&&s.phase!=='done';i++)s=advance(s);if(s.phase!=='done')throw Error('超出有限调度边界。');return s;}
@@ -133,7 +133,7 @@
   function render(){
     $('mcTime').innerHTML=state?timeline(state):'';
     $('mcStep').disabled=!state||state.phase==='done';$('mcRun').disabled=!state||state.phase==='done';$('mcCompare').disabled=!state;
-    if(!state){$('mcProtocol').textContent=dirty?'配置已编辑，旧结果已清除。应用配置后重新开始。':'先应用有效配置。';$('mcNodes').innerHTML='';$('mcLedger').textContent='尚无本轮账本。';$('mcShared').textContent='尚无本轮共享状态。';$('mcInbox').textContent='尚无本轮收件箱。';$('mcTrace').innerHTML='';$('mcOutcome').textContent='尚未核验。';return;}
+    if(!state){$('mcProtocol').textContent=dirty?'配置已修改，旧运行结果已清除；请重新应用配置后开始。':'请先应用有效配置。';$('mcNodes').innerHTML='';$('mcLedger').textContent='尚无本轮成本与耗时记录。';$('mcShared').textContent='尚无本轮共享状态。';$('mcInbox').textContent='尚无本轮收件箱。';$('mcTrace').innerHTML='';$('mcOutcome').textContent='尚未核验。';return;}
     const c=state.config,m=metrics(state);$('mcProtocol').textContent=`${MODES[c.mode]}；MA1 × ${c.quantity}，预算 ${c.budget} 分；工具槽 ${c.slots}（串行模式仅使用 1 个），最多 ${c.maxCalls} 次调用；${c.guard?'校验版本并补齐缺项':'按到达顺序覆盖，不补缺项'}。`;
     $('mcNodes').innerHTML=state.nodes.map(n=>`<article class="mc-node ${esc(n.status)}"><b>${esc(n.id)} · ${esc(TOOLS[n.field].label)}</b><span>${esc(n.owner)}</span><small>${esc({pending:'待执行',running:'执行中',returned:'等待交付',done:'已合并',blocked:'预算阻止'}[n.status])}${n.start===null?'':` · ${n.start}–${n.end} ms`}</small></article>`).join('');
     $('mcLedger').textContent=`工具 ${m.calls} 次 / ${m.toolCost} 点 + 协调 ${m.coordCost} 点 = ${m.totalCost} 点\n逻辑时刻 ${m.logicalMs} ms；重复工具 ${m.duplicates} 次；角色结果消息 ${m.messages} 条\n当前阶段：${state.phase}。工具区间不包含消息交付；已返回不等于已合并。`;
@@ -148,6 +148,6 @@
   $('mcStep').addEventListener('click',()=>{if(state&&state.phase!=='done'){state=advance(state);render();}});
   $('mcRun').addEventListener('click',()=>{if(!state)return;for(let i=0;i<100&&state.phase!=='done';i++)state=advance(state);render();});
   $('mcReset').addEventListener('click',()=>{$('mcConfig').reset();apply();});
-  $('mcCompare').addEventListener('click',()=>{if(!state)return;const rows=compare(state.config);$('mcCompareResult').innerHTML='<div class="table-scroll"><table><thead><tr><th>模式</th><th>终局</th><th>工具次数 / 重复</th><th>工具 + 协调 = 总点数</th><th>逻辑 ms</th></tr></thead><tbody>'+rows.map(r=>`<tr><th>${esc(MODES[r.mode])}</th><td>${r.success?'通过':'未通过'}</td><td>${r.calls} / ${r.duplicates}</td><td>${r.toolCost} + ${r.coordCost} = ${r.totalCost}</td><td>${r.logicalMs}</td></tr>`).join('')+'</tbody></table></div><p class="small">每行从空状态独立执行，工具、计划故障、修复开关、输入和调用上限相同。串行/并发是显式调度选择，不是角色数量定律。</p>';});
+  $('mcCompare').addEventListener('click',()=>{if(!state)return;const rows=compare(state.config);$('mcCompareResult').innerHTML='<div class="table-scroll"><table><thead><tr><th>调度模式</th><th>核验结果</th><th>工具调用 / 重复次数</th><th>工具 + 协调 = 总成本点</th><th>逻辑耗时（ms）</th></tr></thead><tbody>'+rows.map(r=>`<tr><th>${esc(MODES[r.mode])}</th><td>${r.success?'通过':'未通过'}</td><td>${r.calls} / ${r.duplicates}</td><td>${r.toolCost} + ${r.coordCost} = ${r.totalCost}</td><td>${r.logicalMs}</td></tr>`).join('')+'</tbody></table></div><p class="small">每行均从空状态独立运行，共享相同的任务输入、故障设置、修复开关和调用上限。能否并发取决于调度策略与槽位，而不取决于角色数量。</p>';});
   apply();
 })(typeof globalThis!=='undefined'?globalThis:window);

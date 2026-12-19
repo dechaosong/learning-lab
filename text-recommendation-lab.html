@@ -1,11 +1,260 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>F.09 · 真实文本表示推荐实验 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/text-recommendation.css">  <link rel="stylesheet" href="assets/course-figures.css">
-</head><body class="tr-body" data-chapter="F.09"><a class="skip-link" href="#main">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav"><a class="brand" href="index.html"><span class="brandmark">∂</span>学习实验室</a><div class="nav-chapter">F.09 · LLM 与推荐<b>真实文本表示推荐实验</b></div><nav class="lesson-toc" id="lessonToc"><a href="#contract"><span>01</span>先写任务与资源契约</a><a href="#splits"><span>02</span>时间、冷启动与分母</a><a href="#encoding"><span>03</span>从Token到384维向量</a><a href="#models"><span>04</span>同一目录里的基线与选择</a><a href="#workbench"><span>05</span>读完整结果，保留不利对照</a><a href="#practice"><span>06</span>亲手复跑与独立验收</a><a href="#references"><span>07</span>扩展阅读与下一步</a></nav><div class="nav-bottom"><span id="readingProgress">阅读进度</span><div class="reading-track"><i id="readingBar"></i></div></div></aside><main class="lesson-main" id="main"><div class="topbar"><a href="index.html">← 完整课程</a><span>F.09 · 真实本地实操</span></div><header class="lesson-hero"><p class="eyebrow">LOCAL CPU · REAL MODEL</p><h1>让真实文本向量，<br>接受同一套推荐评价。</h1><p class="lede">冻结一个真实编码器，对照热门、协同、MF和融合；用完整分母、固定选择与可恢复工件判断结果。</p><ul class="objectives"><li>执行真实文本编码并检查mask、pooling与缓存身份。</li><li>把同一目录和时间切分用于全部方法，保留冷启动与长尾。</li><li>分别报告离线编码成本、内存和在线查询范围。</li></ul><div class="lesson-meta"><span>建议90–120分钟</span><span>普通电脑 / Mac · GPU可选</span></div><p>先修：<a href="recommendation-comparison.html">F.02 协议</a>、<a href="semantic-behavior.html">F.03 语义与行为</a>、<a href="matrix-factorization.html">C.05 MF</a>、<a href="two-tower-retrieval.html">C.07 检索</a>。</p></header><section class="article-section" id="contract"><h2>01 · 先写任务与资源契约</h2><p>本章真正执行一个冻结文本编码器，并把它放进同一套推荐评价。文本向量可以带来内容信息，但它没有看过当前用户行为，也没有自动获得排序目标。我们要比较热门、ItemCF、MF、文本相似与融合，用独立验证选择，保留失败和数据限制。</p><p>输入是 MovieLens 100K 的一个固定子集：用户ID≤120、电影ID≤400，且有可解析、早于1997-11-01的上映日期，共386部。评分≥4转为正反馈，其余评分在本实验不作显式负标签。原始评分和电影文本只保存在本地缓存；不使用人口属性。<a href="https://files.grouplens.org/datasets/movielens/ml-100k-README.txt">原始许可</a>允许研究用途并要求致谢，未经另行许可不得再分发原数据或商用。课程只附聚合派生结果与重建代码。</p><aside class="note">这是离线教学研究：目录/文本由后来的快照整理，编码器也晚于行为数据训练。上映日期门槛不证明1997年系统当时就能看到这些元数据；预训练污染未知。不能将本实验称为严格历史在线回放。</aside><figure class="tr-schematic"><svg viewBox="0 0 740 150" role="img" aria-label="真实文本表示进入推荐系统"><title>真实文本表示进入推荐系统</title><rect x="15" y="25" width="155" height="80" rx="8"/><text x="92" y="57" text-anchor="middle">电影文本</text><text x="92" y="82" text-anchor="middle">标题 + 类型</text><text x="177" y="72">→</text><rect x="200" y="25" width="155" height="80" rx="8"/><text x="277" y="57" text-anchor="middle">冻结编码器</text><text x="277" y="82" text-anchor="middle">386 × 384</text><text x="362" y="72">→</text><rect x="385" y="25" width="155" height="80" rx="8"/><text x="462" y="57" text-anchor="middle">历史正反馈</text><text x="462" y="82" text-anchor="middle">用户向量/冷用户回退</text><text x="547" y="72">→</text><rect x="570" y="25" width="155" height="80" rx="8"/><text x="647" y="57" text-anchor="middle">同一候选目录</text><text x="647" y="82" text-anchor="middle">Top-10与完整正例</text></svg><figcaption>文本编码与推荐训练是两个独立阶段；只在训练历史上形成用户画像。</figcaption></figure></section><section class="article-section" id="splits"><h2>02 · 时间、冷启动与分母</h2><p>固定训练窗口为1997-11-01之前；验证窗口到1998-01-01，测试窗口到1998-03-01，右端均不含。训练后画像冻结，测试也不加入验证期行为。为了检验无行为物品，ID能被17整除的物品训练正反馈被人为扣留41条；它们的文本仍可使用。最终训练829、验证1790、测试953个正反馈对。切片里的“无训练正反馈”同时包含自然缺少与人为扣留，不能全部称自然冷启动。</p><figure class="tr-schematic"><svg viewBox="0 0 740 150" role="img" aria-label="三个固定时间窗口"><title>三个固定时间窗口</title><rect x="15" y="25" width="155" height="80" rx="8"/><text x="92" y="57" text-anchor="middle">训练</text><text x="92" y="82" text-anchor="middle">早于1997-11-01</text><text x="177" y="72">→</text><rect x="200" y="25" width="155" height="80" rx="8"/><text x="277" y="57" text-anchor="middle">验证</text><text x="277" y="82" text-anchor="middle">至1998-01-01</text><text x="362" y="72">→</text><rect x="385" y="25" width="155" height="80" rx="8"/><text x="462" y="57" text-anchor="middle">冻结选择</text><text x="462" y="82" text-anchor="middle">alpha与MF学习率</text><text x="547" y="72">→</text><rect x="570" y="25" width="155" height="80" rx="8"/><text x="647" y="57" text-anchor="middle">最终测试</text><text x="647" y="82" text-anchor="middle">至1998-03-01</text></svg><figcaption>排序始终屏蔽训练中已知正例。无正例请求单列，不赋予虚假的NDCG=1。</figcaption></figure><p>120个用户中测试期43个有目录内正例，另77个无本次评分分母；43个里33个在训练窗口没有正反馈，这些请求统一回退到热门。只有10个有训练画像的测试用户，因此总体结果会被冷用户回退显著影响。按是否有训练历史划分，全部120个用户分为有历史28个（测试有正例10个、无正例18个）与无历史92个（有正例33个、无正例59个）。下方可切换用户维度核对，宏平均分母分别是10和33，不是28和92。物品长尾阈值来自训练正反馈计数的正值下四分位，不从测试热度重算。</p></section><section class="article-section" id="encoding"><h2>03 · 从Token到384维向量</h2><p>使用 <a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2</a>（Apache-2.0），固定revision <code>1110a243…9b4d41</code>。它经过句对训练，不是随机向量或手写语义标签。通过 Transformers 的真实 BertModel 前向得到 <code>[B,T,384]</code>，以 attention mask 排除PAD后求均值，再L2归一化；按模型卡的路径包含有效特殊Token。22,713,216个模型参数全部冻结，CPU FP32，batch16，上限64Token，实际最长28，超长会报错而非静默截断。</p>
-<!-- cf-f09-masked-text-pooling -->
-<figure class="course-figure" id="cf-f09-masked-text-pooling"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="从 token 表示到一个物品向量，可横向滚动"><img src="assets/course-figures/cf-f09-masked-text-pooling.svg" alt="T×384 表示矩阵按 attention mask 排除 PAD 后取均值，再做 L2 归一化，得到单个 384 维物品向量。" loading="lazy"></div><figcaption><strong>图：从 token 表示到一个物品向量。</strong>T×384 表示矩阵按 attention mask 排除 PAD 后取均值，再做 L2 归一化，得到单个 384 维物品向量。 <a class="course-figure-open" href="assets/course-figures/cf-f09-masked-text-pooling.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-f09-masked-text-pooling -->
-<div class="formula">e = normalize(Σₜ mₜhₜ / Σₜmₜ)<br>qᵤ = normalize(Σᵢ∈Hᵤ eᵢ)，s(u,j)=qᵤᵀeⱼ<small>m为非PAD位置；Hᵤ只来自训练正反馈。用户没有历史时不归一化零向量来伪造语义，使用明确的热门回退。</small></div><p>本次386部电影共6,402个输入Token；实际向量数组592,896字节。首次编码、完整进程峰值RSS和360次顺序内存查询耗时分别记录。查询计时包含画像、点积、屏蔽和排序，排除模型加载、离线编码、网络与并发；不能拿它和线上API延迟直接比较。</p><p>缓存绑定模型revision、每文件SHA、文本SHA、pooling、长度、dtype和shape；加载时还验证载荷哈希。换文本、模型或pooling必须重建。相同维度并不表示向量空间兼容。</p></section><section class="article-section" id="models"><h2>04 · 同一目录里的基线与选择</h2><p>热门分数为训练正反馈计数的log(1+c)。ItemCF使用训练二元交互列向量的余弦相似度，去掉自身项后累加用户历史。MF使用16维用户/物品向量，BPR负采样只在有训练正反馈的物品中选该用户未知项；在已归档报告中无训练正反馈物品的MF评价分数曾固定为0（见下方说明；当前复跑脚本 <code>labs/text_recommendation/run.py</code> 已改为 <code>-inf</code>）。BPR目标比较训练正例与这些未知候选；未知项可能是将来的正反馈，不是已知讨厌。每候选100步×batch64，lr∈{0.01,0.03}，各3seed；训练日志全部保留。</p><p>文本与ItemCF先各自做带并列平均秩的百分位变换，再以alpha∈{0,.25,.5,.75,1}融合。验证集平均NDCG@10选择alpha=.25；MF按三seed平均验证NDCG选择lr=.01。两项选择写盘后才计算最终测试。相同更新数并不等于相同计算量；文本编码成本另外记录。</p><p>在这个固定子集中，热门的测试平均Recall@10约0.114470，高于真实文本0.101319和融合0.108308。文本在160个无训练正反馈正例中命中3个，融合0个；这说明整体和切片要一起看，并不证明文本普遍优劣。将12部电影的已编码向量直接置零后，另列敏感性结果。这模拟表示缺失，未清空原文或重新编码空字符串；不能把它解释为真实文本缺失机制。</p><aside class="note"><strong>归档读数注意（冷物品 0.0 分假象）：</strong>已冻结的归档结果（<code>evidence/report.json</code>）在旧版评分中把无训练正反馈物品的纯 ID-MF 分数置为 <code>0.0</code>。由于 BPR 会把许多暖负例的点积压到负数（<code>&lt; 0</code>），<code>0.0</code> 反而排在负分暖物品前面，再叠加稳定升序 ID 解并列，使纯 ID-MF 在 <code>no_train_positive</code> 切片上出现 <code>2/160</code> 命中（宏平均 Recall <code>0.017544</code>，高于真实文本的 <code>0.006798</code>）——这是 <code>0.0</code> 占位与负分暖项错位造成的评测假象，不代表 ID-MF 具备冷启动能力。本仓 <code>labs/text_recommendation/run.py</code> 已改为将冷物品的纯 ID-MF 分数屏蔽为 <code>-inf</code> 供复跑验证，已归档静态证据保持原样以便核对。</aside></section><section class="article-section" id="workbench"><h2>05 · 读完整结果，保留不利对照</h2><div class="tr-controls"><label for="trDimension">评价维度</label><select id="trDimension" aria-describedby="trDimensionNote"><option value="item">按物品目标</option><option value="user">按用户训练历史</option></select><label for="trSlice">当前维度切片</label><select id="trSlice"><option value="all">全部目标</option><option value="no_train_positive">无训练正反馈物品</option><option value="warm">有训练正反馈物品</option><option value="long_tail_warm">有行为长尾</option><option value="controlled_text_missing">人工表示缺失物品</option></select><button class="btn" type="button" id="trReset">恢复默认</button></div><p id="trDimensionNote">两种评价维度互斥切换：物品维度改变目标正例集合，用户维度改变参与评价的用户集合。现有报告未保存用户×物品交叉统计，因此不能同时筛选“无历史用户＋冷物品”。切换只读取已保存指标，不重新推荐或训练。</p><p class="tr-summary" id="trSummary" aria-live="polite"></p><div class="table-scroll"><table class="tr-table"><thead><tr><th scope="col">方法</th><th scope="col">有效用户数</th><th scope="col">按正例平均 Recall</th><th scope="col">按用户平均 Recall@10</th><th scope="col">ΔRecall 对热门</th><th scope="col">宏平均NDCG@10</th><th scope="col">ΔNDCG 对热门</th><th scope="col">命中/完整正例</th></tr></thead><tbody id="trRows"></tbody></table></div><details><summary>切到无训练正反馈物品。文本和 MF seed11 谁的 Recall 更高？</summary>
-<p>按正例平均，文本 3/160=0.01875，高于 MF 的 2/160=0.0125。按用户平均只取本切片有正例的 38 人，文本 0.006798，低于 MF 的 0.017544。每多命中一本，若该用户有 n 个正例，宏平均增加 1/(38n)。例如 n=1 的贡献是 n=4 的四倍。</p>
-<p>全测试集有正例的 43 人里，10 人有训练画像。这里显示归档 MF 的冷物品占位分 0。当前脚本为有画像用户屏蔽冷列，无画像用户仍回退热门。</p></details><p id="trInterpretation" class="note" aria-live="polite"></p><details><summary>查看本切片完整指标与基线差值</summary><pre class="tr-raw" id="trRaw"></pre></details><p>宏平均先算每个有正例用户再平均；微平均汇总所有命中与正例。因此116/953≈0.121721不必等于宏平均0.114470。表中“无分母”不是0分。Δ是同切片两个宏平均指标的绝对差，单位与原指标相同，不是相对增长率；例如有训练历史用户的文本Recall比热门低约0.056547，即5.655个百分点。用户历史两组互斥；物品切片之间可能重叠。</p></section><section class="article-section" id="practice"><h2>06 · 亲手复跑与独立验收</h2><p>完整命令、固定协议、工件与失败说明见 <a href="labs/text_recommendation/README.md">实操指南</a>；聚合证据可直接读 <a href="labs/text_recommendation/evidence/report.json">F.09报告</a>。核心无需GPU；第一次下载后，训练与推理均在本地离线执行。</p><pre class="tr-code">.venv/bin/python -m labs.text_recommendation.download
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.09 · 真实文本表示推荐实验 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/text-recommendation.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body class="tr-body" data-chapter="F.09">
+  <a class="skip-link" href="#main">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav">
+      <a class="brand" href="index.html"><span class="brandmark">∂</span>学习实验室</a>
+      <div class="nav-chapter">F.09 · LLM 与推荐<b>真实文本表示推荐实验</b></div>
+      <nav class="lesson-toc" id="lessonToc">
+        <a href="#contract"><span>01</span>明确任务设定与数据范围</a>
+        <a href="#splits"><span>02</span>时间切分、冷启动与评估分母</a>
+        <a href="#encoding"><span>03</span>从词元到 384 维物品向量</a>
+        <a href="#models"><span>04</span>同一目录下的基线与超参选择</a>
+        <a href="#workbench"><span>05</span>查看完整结果与冷启动切片</a>
+        <a href="#practice"><span>06</span>在本地复现实验与自测</a>
+        <a href="#references"><span>07</span>扩展阅读与下一步</a>
+      </nav>
+      <div class="nav-bottom">
+        <span id="readingProgress">阅读进度</span>
+        <div class="reading-track"><i id="readingBar"></i></div>
+      </div>
+    </aside>
+
+    <main class="lesson-main" id="main">
+      <div class="topbar">
+        <a href="index.html">← 完整课程</a>
+        <span>F.09 · 本地实操</span>
+      </div>
+
+      <header class="lesson-hero">
+        <p class="eyebrow">LOCAL CPU · REAL MODEL</p>
+        <h1>让真实文本向量，<br>接受同一套推荐评测。</h1>
+        <p class="lede">在本地运行一个冻结参数的真实文本编码器，把它与热门推荐、协同过滤、矩阵分解和融合方案放进同一候选目录、同一时间切分与同一评估分母下直接比较，看看文本语义何时能帮上忙、何时反而敌不过行为信号。</p>
+        <ul class="objectives">
+          <li>理解真实文本编码流程，学会检查注意力掩码（attention mask）、池化（pooling）与向量缓存的校验信息。</li>
+          <li>用同一候选目录和时间切分公平对比各类推荐方法，完整保留冷启动和长尾切片。</li>
+          <li>区分离线编码开销、进程内存占用与在线检索耗时的测量范围，避免误读性能数字。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 90–120 分钟</span>
+          <span>普通电脑 / Mac · CPU 即可运行</span>
+        </div>
+        <p>先修：<a href="recommendation-comparison.html">F.02 公平比较</a>、<a href="semantic-behavior.html">F.03 语义与行为</a>、<a href="matrix-factorization.html">C.05 矩阵分解</a>、<a href="two-tower-retrieval.html">C.07 双塔检索</a>。</p>
+      </header>
+
+      <section class="article-section" id="contract">
+        <h2>01 · 明确任务设定与数据范围</h2>
+        <p>给物品配上预训练文本向量，是把语言模型引入推荐系统最直接的做法之一。文本表示能提供标题、类型等内容语义，尤其在物品缺乏历史交互时很有吸引力；但它并没有看过当前业务的用户行为，也未经推荐排序目标微调。因此，我们不能凭直觉假设“加上语义一定更强”，而是要把它与热门推荐、基于物品的协同过滤（Item-based Collaborative Filtering，简称 ItemCF）、矩阵分解（Matrix Factorization，简称 MF）以及文本加协同的融合方法放在同一套评测标准下做实证对比。</p>
+        <p>本实验使用经典推荐数据集 MovieLens 100K 的一个固定子集：选取用户编号不大于 120、电影编号不大于 400，且上映日期格式可解析并早于 1997-11-01 的电影，共计 386 部。交互处理上，将评分大于等于 4 分的记录视为正反馈，其余评分不作为显式负标签，且不使用任何用户人口统计属性。依据 <a href="https://files.grouplens.org/datasets/movielens/ml-100k-README.txt">MovieLens 100K 原始许可</a>，该数据允许研究与教学使用并需注明来源，但未经另行许可不得再分发原始评分或用于商业用途；因此课程仓库只附带聚合统计结果与本地复现脚本，原始数据仅缓存在你本机目录中。</p>
+        <aside class="note"><strong>离线对照的边界：</strong>电影目录与文本信息来自后来整理的快照，而现代文本编码器的预训练时间也远晚于 1997 年的评分记录。因此，虽然我们按上映日期和交互时间做了严格切分，本实验依然属于受控的离线方法对照，不能等同于 1997 年线上系统的真实历史回放。</aside>
+        <figure class="tr-schematic">
+          <svg viewBox="0 0 740 150" role="img" aria-label="真实文本表示进入推荐系统的四个步骤">
+            <title>真实文本表示进入推荐系统的四个步骤</title>
+            <rect x="15" y="25" width="155" height="80" rx="8"/>
+            <text x="92" y="57" text-anchor="middle">电影文本</text>
+            <text x="92" y="82" text-anchor="middle">标题 + 类型</text>
+            <text x="177" y="72">→</text>
+            <rect x="200" y="25" width="155" height="80" rx="8"/>
+            <text x="277" y="57" text-anchor="middle">冻结编码器</text>
+            <text x="277" y="82" text-anchor="middle">386 × 384 向量</text>
+            <text x="362" y="72">→</text>
+            <rect x="385" y="25" width="155" height="80" rx="8"/>
+            <text x="462" y="57" text-anchor="middle">历史正反馈</text>
+            <text x="462" y="82" text-anchor="middle">用户向量 / 冷用户回退</text>
+            <text x="547" y="72">→</text>
+            <rect x="570" y="25" width="155" height="80" rx="8"/>
+            <text x="647" y="57" text-anchor="middle">同一候选目录</text>
+            <text x="647" y="82" text-anchor="middle">Top-10 与完整正例</text>
+          </svg>
+          <figcaption>文本编码与推荐排序分为两个独立阶段，用户画像仅依据训练窗口内的历史正反馈构建。</figcaption>
+        </figure>
+      </section>
+
+      <section class="article-section" id="splits">
+        <h2>02 · 时间切分、冷启动与评估分母</h2>
+        <p>为了模拟“用过去预测未来”的真实排序场景，我们将交互记录按时间切成三个互不重叠的左闭右开窗口：训练窗口为 1997-11-01 之前，验证窗口为 1997-11-01 至 1998-01-01，测试窗口为 1998-01-01 至 1998-03-01（右端点均不含）。模型训练完成后即冻结用户画像，测试阶段不再引入验证期的新行为。</p>
+        <p>为了专门检验“完全没有训练交互”的冷启动物品，我们还将编号能被 17 整除的电影从训练正反馈中人为扣留了 41 条记录，只保留它们的标题与类型文本。切分完成后，训练集包含 829 条正反馈，验证集 1,790 条，测试集 953 条。需要留意的是，后续表格中的“无训练正反馈物品”切片同时包含自然缺少交互的物品与人为扣留的物品，解读时不要把它们全部等同于自然冷启动。</p>
+        <figure class="tr-schematic">
+          <svg viewBox="0 0 740 150" role="img" aria-label="三个固定时间窗口">
+            <title>三个固定时间窗口</title>
+            <rect x="15" y="25" width="155" height="80" rx="8"/>
+            <text x="92" y="57" text-anchor="middle">训练窗口</text>
+            <text x="92" y="82" text-anchor="middle">早于 1997-11-01</text>
+            <text x="177" y="72">→</text>
+            <rect x="200" y="25" width="155" height="80" rx="8"/>
+            <text x="277" y="57" text-anchor="middle">验证窗口</text>
+            <text x="277" y="82" text-anchor="middle">至 1998-01-01</text>
+            <text x="362" y="72">→</text>
+            <rect x="385" y="25" width="155" height="80" rx="8"/>
+            <text x="462" y="57" text-anchor="middle">冻结超参</text>
+            <text x="462" y="82" text-anchor="middle">α 与 MF 学习率</text>
+            <text x="547" y="72">→</text>
+            <rect x="570" y="25" width="155" height="80" rx="8"/>
+            <text x="647" y="57" text-anchor="middle">最终测试</text>
+            <text x="647" y="82" text-anchor="middle">至 1998-03-01</text>
+          </svg>
+          <figcaption>排序时始终屏蔽用户在训练期已交互过的正例；测试期没有任何正例的用户单独列出，不赋予虚假的 NDCG = 1。</figcaption>
+        </figure>
+        <p>看清评估分母同样关键。全部 120 位用户中，只有 43 位在测试窗口内有目录内正例，其余 77 位没有本次测试分母。更值得注意的是，这 43 位有效测试用户里，有 33 位在训练窗口里没有任何正反馈记录，系统只能为他们统一回退到热门推荐；真正既有训练画像、又有测试正例的用户只有 10 位。因此，全集总体指标会在很大程度上被“冷用户回退”主导。</p>
+        <p>按用户在训练期是否有历史正反馈，全部 120 位用户恰好分成两组：<strong>有训练历史</strong> 28 人（其中测试期有正例 10 人、无正例 18 人）和<strong>无训练历史</strong> 92 人（其中测试期有正例 33 人、无正例 59 人）。在下方的结果面板中切换到“按用户训练历史”维度时，宏平均（先算每位有效用户的指标再求算术平均）的分母分别是 10 和 33，而不是 28 和 92。至于“有行为长尾”物品切片，其热度阈值直接取自训练集正反馈计数的正值下四分位，不会偷看测试期热度重新划分。</p>
+      </section>
+
+      <section class="article-section" id="encoding">
+        <h2>03 · 从词元到 384 维物品向量</h2>
+        <p>本实验选用开源句向量模型 <a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2</a>（Apache-2.0 协议），并固定代码提交版本（revision）为 <code>1110a243…9b4d41</code>。该模型经过大规模句对对比训练，能输出真实的语义表示，而非随机向量或人工标签。前向推理时，代码通过 Transformers 的 <code>BertModel</code> 得到每条电影文本的逐词元隐藏状态 <code>[B, T, 384]</code>，随后用注意力掩码（attention mask）把批量补齐引入的填充符（PAD，padding）置零排除，对有效位置取均值，最后做 L2 归一化（将向量除以其欧氏范数，使长度变为 1）。按照官方模型卡的做法，有效特殊词元包含在掩码均值中。</p>
+        <p>整个编码阶段在 CPU 单精度浮点（FP32）下运行，模型全部 22,713,216 个参数保持冻结，批大小设为 16，单条文本上限为 64 个词元（Token）。在这 386 部电影中，实际最长的文本只有 28 个词元；若未来输入超过上限，脚本会直接报错而不是静默截断，避免丢失尾部类型信息。</p>
+        <!-- cf-f09-masked-text-pooling -->
+        <figure class="course-figure" id="cf-f09-masked-text-pooling">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="从 token 表示到一个物品向量，可横向滚动">
+            <img src="assets/course-figures/cf-f09-masked-text-pooling.svg" alt="T×384 表示矩阵按 attention mask 排除 PAD 后取均值，再做 L2 归一化，得到单个 384 维物品向量。" loading="lazy">
+          </div>
+          <figcaption><strong>图：从 token 表示到一个物品向量。</strong>T×384 表示矩阵按 attention mask 排除 PAD 后取均值，再做 L2 归一化，得到单个 384 维物品向量。 <a class="course-figure-open" href="assets/course-figures/cf-f09-masked-text-pooling.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+        <!-- /cf-f09-masked-text-pooling -->
+        <div class="formula">e = normalize(Σₜ mₜhₜ / Σₜmₜ)<br>qᵤ = normalize(Σᵢ∈Hᵤ eᵢ)，s(u, j) = qᵤᵀ eⱼ<small>mₜ 标示非 PAD 的有效词元位置；Hᵤ 仅包含用户 u 在训练窗口内的正反馈物品。若用户没有训练历史，绝不对零向量做归一化去伪造语义画像，而是明确回退到热门推荐。</small></div>
+        <p>在工程开销方面，这 386 部电影共消耗 6,402 个输入词元，编码后存盘的 FP32 向量矩阵大小为 592,896 字节（恰好等于 386 × 384 × 4 字节）。实验分别记录了首次编码耗时、进程常驻内存峰值（RSS，Resident Set Size）以及 360 次顺序内存检索耗时。需要区分的是，这里的查询耗时只统计了构建用户向量、点积打分、屏蔽已看正例和排序，不包含模型加载、离线编码、网络传输和并发开销，因此不能直接与线上服务的接口延迟画等号。</p>
+        <p>最后，向量的本地缓存严格绑定了模型版本、每个权重文件的 SHA-256 哈希值、电影文本哈希、池化方式、最大长度、数据类型和张量形状，加载时还会校验向量内容的完整性。只要更换了编码模型、文本拼接方式或池化规则，就必须重新编码；<strong>向量维度同样是 384，并不意味着两个模型处于同一个可比的向量空间。</strong></p>
+      </section>
+
+      <section class="article-section" id="models">
+        <h2>04 · 同一目录下的基线与超参选择</h2>
+        <p>为了让对比有说服力，所有方法都在同一套 386 部电影目录与同一时间切分下运行，包含四类基线与融合方案：</p>
+        <ul>
+          <li><strong>热门推荐（Popularity）：</strong>以训练集正反馈次数 <code>c</code> 计算对数热度 <code>log(1 + c)</code>，用于提供全局流行度基准，同时承担冷用户的回退排序。</li>
+          <li><strong>基于物品的协同过滤（ItemCF）：</strong>在训练集二元交互矩阵上计算物品列向量之间的余弦相似度，对用户历史正反馈物品的相似分数累加（排除物品自身）。</li>
+          <li><strong>矩阵分解（MF + BPR）：</strong>学习 16 维用户和物品隐向量，使用贝叶斯个性化排序（Bayesian Personalized Ranking，简称 BPR）损失训练。负采样只在有训练正反馈的物品集合中抽取用户尚未交互过的候选项；需要注意，这类未交互项里可能包含用户未来会喜欢的电影，它们只是“未知项”，而非明确讨厌的负例。每组超参训练 100 步、批大小 64，候选学习率为 0.01 与 0.03，各跑 3 个随机种子并保留全部训练日志。</li>
+          <li><strong>文本相似与融合（Text / Fusion）：</strong>先分别计算纯文本余弦分数和 ItemCF 分数，再将两者各自做带并列平均秩的百分位归一化（把不同量纲的打分映射到同一尺度），按权重 α ∈ {0, 0.25, 0.5, 0.75, 1} 线性融合。</li>
+        </ul>
+        <p>所有超参数都在验证集上依据宏平均归一化折损累计增益（NDCG@10）选出：融合权重选定 α = 0.25，MF 学习率按 3 个种子的平均验证 NDCG@10 选定 <code>lr = 0.01</code>。选择结果写入文件锁定后，才在测试集上做一次性评测。另外，各方法更新步数相同并不意味着算力开销相同，文本编码的离线成本需单独核算。</p>
+        <p>最终在这份固定子集上，结果并不符合“越复杂一定越好”的直觉：热门推荐的测试集宏平均 Recall@10 约为 0.114470，反而高于纯文本相似（0.101319）和融合方案（0.108308）。但如果切到 160 条“无训练正反馈物品”测试正例上，纯文本命中了 3 条，而融合方案为 0 条。这恰恰提醒我们：<strong>整体指标与细分子切片必须结合起来看</strong>，同时单一小数据集上的胜负也不足以推广为“文本普遍不如热门”的绝对结论。实验还额外附带了一组敏感性对照：把 12 部电影的已编码向量人为置零，用来观察“表示缺失”对排序的影响——这只模拟向量丢失，并未清空原文或重新编码空字符串，不能直接等同于真实业务中的文本缺失问题。</p>
+        <aside class="note"><strong>归档读数注意（冷物品 0.0 分假象）：</strong>在最初归档并冻结的结果文件（<code>evidence/report.json</code>）中，旧版评测代码把没有训练正反馈的物品在纯 ID-MF 下的打分默认留成了 <code>0.0</code>。由于 BPR 训练会把许多有交互历史的暖物品负例点积压成负数（<code>&lt; 0</code>），这些冷物品的 <code>0.0</code> 占位分反而排在了负分暖物品前面；再叠加按编号升序解并列的规则，导致纯 ID-MF 在 <code>no_train_positive</code> 切片上意外拿到了 <code>2/160</code> 命中（宏平均 Recall 为 <code>0.017544</code>，表面上甚至高于真实文本的 <code>0.006798</code>）。这完全是 <code>0.0</code> 占位分与负分暖物品错位引发的评测假象，绝不说明纯 ID 矩阵分解具备冷启动能力。当前仓库中的复跑脚本 <code>labs/text_recommendation/run.py</code> 已将冷物品的纯 ID-MF 分数屏蔽为 <code>-inf</code>，供本地复跑验证；已归档的静态结果则原样保留，方便你对照排查这一常见评测陷阱。</aside>
+      </section>
+
+      <section class="article-section" id="workbench">
+        <h2>05 · 查看完整结果与冷启动切片</h2>
+        <p>利用下面的交互面板，你可以从“按物品目标”或“按用户训练历史”两个维度切换切片，检查每一种方法在完整分母下的真实表现，包括表现不如热门基线的反例。</p>
+        <div class="tr-controls">
+          <label for="trDimension">评价维度</label>
+          <select id="trDimension" aria-describedby="trDimensionNote">
+            <option value="item">按物品目标</option>
+            <option value="user">按用户训练历史</option>
+          </select>
+          <label for="trSlice">当前维度切片</label>
+          <select id="trSlice">
+            <option value="all">全部目标</option>
+            <option value="no_train_positive">无训练正反馈物品</option>
+            <option value="warm">有训练正反馈物品</option>
+            <option value="long_tail_warm">有行为长尾</option>
+            <option value="controlled_text_missing">人工表示缺失物品</option>
+          </select>
+          <button class="btn" type="button" id="trReset">恢复默认</button>
+        </div>
+        <p id="trDimensionNote">两种评价维度互斥切换：按物品维度筛选会改变目标正例集合，按用户维度筛选会改变参与统计的用户集合。当前报告只保存了单维度聚合统计，因此无法同时交叉筛选“无历史用户＋冷物品”；切换控件直接读取已保存的评测记录，不重新训练模型。</p>
+        <p class="tr-summary" id="trSummary" aria-live="polite"></p>
+        <div class="table-scroll">
+          <table class="tr-table">
+            <thead>
+              <tr>
+                <th scope="col">方法</th>
+                <th scope="col">有效用户数</th>
+                <th scope="col">按正例平均 Recall</th>
+                <th scope="col">按用户平均 Recall@10</th>
+                <th scope="col">ΔRecall 对热门</th>
+                <th scope="col">宏平均 NDCG@10</th>
+                <th scope="col">ΔNDCG 对热门</th>
+                <th scope="col">命中 / 完整正例</th>
+              </tr>
+            </thead>
+            <tbody id="trRows"></tbody>
+          </table>
+        </div>
+        <details>
+          <summary>思考：切到“无训练正反馈物品”后，文本和 MF seed 11 谁的 Recall 更高？</summary>
+          <p>两种平均方式会给出相反的排序。按所有正例汇总（微平均）来看，真实文本命中 3 / 160 = 0.01875，高于 MF seed 11 的 2 / 160 = 0.0125；但按用户分别算 Recall 再取平均（宏平均，仅统计本切片有正例的 38 人）时，真实文本只有 0.006798，反而低于 MF 的 0.017544。原因是当某位用户有 <code>n</code> 个目标正例时，多命中 1 个只给宏平均增加 <code>1 / (38n)</code>——命中 <code>n = 1</code> 用户的贡献是命中 <code>n = 4</code> 用户的四倍。</p>
+          <p>此外，测试集有正例的 43 人里只有 10 人拥有训练画像。上表展示的是归档报告里 MF 冷物品占位分为 0 时的读数；如果你运行最新本地脚本，有训练画像的用户会自动把冷物品的 MF 分数屏蔽为 <code>-inf</code>，无画像用户则继续统一回退到热门推荐。</p>
+        </details>
+        <p id="trInterpretation" class="note" aria-live="polite"></p>
+        <details>
+          <summary>查看本切片完整指标与基线差值</summary>
+          <pre class="tr-raw" id="trRaw"></pre>
+        </details>
+        <p>阅读上表时请注意三个统计细节：第一，宏平均先计算每位有效用户的指标再求均值，微平均则直接汇总全部命中数除以全部正例数，因此热门基线的微平均 116 / 953 ≈ 0.121721 与宏平均 0.114470 并不相等；第二，表中标注“无分母”的用户或切片不能记作 0 分；第三，<code>ΔRecall</code> 和 <code>ΔNDCG</code> 表示与热门基线在同一切片下的绝对差值（单位与原指标相同，不是相对百分比增幅），例如在有训练历史的用户组中，文本方法的宏平均 Recall@10 比热门低约 0.056547，即低 5.655 个百分点。另外，用户历史的两个分组彼此互斥，而物品维度的不同切片之间可能存在重叠。</p>
+      </section>
+
+      <section class="article-section" id="practice">
+        <h2>06 · 在本地复现实验与自测</h2>
+        <p>如果你想亲自跑通从下载模型、编码电影文本、训练基线到导出评测报告的完整流程，可以参考 <a href="labs/text_recommendation/README.md">本地实操指南</a>，也可以直接查阅已归档的 <a href="labs/text_recommendation/evidence/report.json">F.09 聚合报告 JSON</a>。整套代码在普通电脑的 CPU 上即可完成，首次下载模型与数据后，后续编码、训练和评测全程离线运行。</p>
+        <pre class="tr-code">.venv/bin/python -m labs.text_recommendation.download
 .venv/bin/python -m labs.text_recommendation.download_data
 .venv/bin/python -m labs.text_recommendation.run --out lab-runs/my-text-rec
-.venv/bin/python -m unittest labs.text_recommendation.test_text_recommendation -v</pre><p>先阅读数据许可，下载命令只在首次准备时联网。交付新输出目录里的协议、选择记录、聚合报告、embedding绑定和MF工件；原始数据/逐用户工件留本地。新建目录以免覆盖旧证据。加载selected-mf后分数最大差0、全部Top-10一致；这是同进程写盘重建验证，不是训练optimizer/RNG恢复。</p><form class="numeric-exercise quiz" id="tr-pool" data-answer="0.7071067812" data-tolerance="0.000001" data-explanation="先平均得[1,1]，再除以√2；第一维1/√2≈0.707107。"><p>有效位置为[2,0]与[0,2]，PAD为[99,99]。排除PAD并平均、L2归一后，第一维是多少？</p><input type="number" step="any" required aria-label="数值答案"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>先平均得[1,1]，再除以√2；第一维1/√2≈0.707107。</p></details></form><form class="numeric-exercise quiz" id="tr-recall" data-answer="0.3333333333" data-tolerance="0.000001" data-explanation="分母仍是3，Recall=1/3；不能把未召回的正例从分母移除。"><p>完整目录内有3个目标正例，候选系统最终只返回其中1个。Recall是多少？</p><input type="number" step="any" required aria-label="数值答案"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>分母仍是3，Recall=1/3；不能把未召回的正例从分母移除。</p></details></form><form class="choice-exercise quiz" id="tr-cache" data-answer="rebuild" data-explanation="向量坐标系取决于模型和pooling；维度相同不能证明可比。"><p>文本没变，但换了同维度编码器，旧缓存能否直接用？</p><label><input type="radio" name="tr-cache" value="reuse">维度相同就可复用。</label><label><input type="radio" name="tr-cache" value="rebuild">空间身份已变，重建并重新验证。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p></form><form class="choice-exercise quiz" id="tr-selection" data-answer="keep" data-explanation="最终测试用于报告；按它反复选alpha会把它变成开发集。"><p>看到测试集融合不如热门，应如何报告？</p><label><input type="radio" name="tr-selection" value="tune">在测试上反复改alpha后只报最好结果。</label><label><input type="radio" name="tr-selection" value="keep">保留原验证选择及测试失败，新探索另建开发协议。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p></form></section><section class="article-section" id="references"><h2>07 · 扩展阅读与下一步</h2><ul class="source-list"><li><a href="https://aclanthology.org/D19-1410/">Sentence-BERT</a>：句子表示训练目标与检索接口；MiniLM具体训练和pooling以本章模型卡为准，不混称同一个模型。</li><li><a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">固定模型的官方模型卡</a>：使用方法、句对训练与适用范围。</li><li><a href="https://doi.org/10.1145/2827872">Harper &amp; Konstan, The MovieLens Datasets: History and Context</a>：数据来源与限制。</li><li><a href="llm-reranking-lab.html">F.10 真实LLM重排</a>：冻结候选后再研究生成和排序。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 本页展示已保存的真实运行；本地命令可重新生成结果。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/text-recommendation-evidence.js"></script><script src="assets/text-recommendation.js"></script></body></html>
+.venv/bin/python -m unittest labs.text_recommendation.test_text_recommendation -v</pre>
+        <p>运行前请先阅读 MovieLens 数据许可说明，下载步骤仅在首次准备环境时需要联网。建议把复跑输出写入新建目录（如 <code>lab-runs/my-text-rec</code>），避免覆盖已有归档文件；核对结果时重点查看输出目录里的实验配置、验证集选参记录、聚合指标报告、向量缓存校验文件以及选中的 MF 模型文件（原始评分数据保留在本地缓存即可）。脚本自带的读取校验会验证重新加载选中的 MF 模型后打分最大误差为 0、所有 Top-10 列表完全一致；这一步检查的是推理端权重还原，不包括训练期优化器与随机数状态的断点续训。</p>
+
+        <form class="numeric-exercise quiz" id="tr-pool" data-answer="0.7071067812" data-tolerance="0.000001" data-explanation="先排除 PAD，对 [2, 0] 与 [0, 2] 取均值得到 [1, 1]，再除以 L2 范数 √2，因此第一维为 1 / √2 ≈ 0.707107。">
+          <p><strong>练习 1（掩码池化与归一化）：</strong>假设一条短文本包含两个有效词元，对应的隐藏向量分别为 [2, 0] 与 [0, 2]，另有一个填充符 PAD 位置的向量为 [99, 99]。排除 PAD 做均值池化并执行 L2 归一化后，输出向量的第一维是多少？</p>
+          <input type="number" step="any" required aria-label="数值答案">
+          <button class="btn primary" type="submit">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>先排除 PAD，对 [2, 0] 与 [0, 2] 取均值得到 [1, 1]，其 L2 范数为 √(1² + 1²) = √2；归一化后第一维为 1 / √2 ≈ 0.707107。</p>
+          </details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="tr-recall" data-answer="0.3333333333" data-tolerance="0.000001" data-explanation="评估分母必须保持为完整目录内的 3 个正例，因此 Recall = 1 / 3 ≈ 0.333333，不能把未召回的正例从分母中剔除。">
+          <p><strong>练习 2（完整分母下的 Recall）：</strong>完整目录内有 3 个目标正例，某推荐系统的 Top-10 列表最终只命中了其中 1 个。该请求的 Recall 是多少？</p>
+          <input type="number" step="any" required aria-label="数值答案">
+          <button class="btn primary" type="submit">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>分母仍是完整目录中的 3 个正例，Recall = 1 / 3 ≈ 0.333333；不能把未召回的正例从分母移除。</p>
+          </details>
+        </form>
+
+        <form class="choice-exercise quiz" id="tr-cache" data-answer="rebuild" data-explanation="向量坐标系取决于具体的模型权重和池化方式；输出维度相同不代表两个向量空间彼此兼容。">
+          <p><strong>练习 3（向量缓存兼容性）：</strong>商品文本完全没变，但团队换了一个同样输出 384 维的新文本编码器，之前缓存的物品向量能否直接拿来与新模型编码的查询做点积？</p>
+          <label><input type="radio" name="tr-cache" value="reuse">只要维度同为 384，就可以直接复用旧缓存。</label>
+          <label><input type="radio" name="tr-cache" value="rebuild">不能复用；向量空间已经变化，必须重新编码并重新验证效果。</label>
+          <button class="btn primary" type="submit">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise quiz" id="tr-selection" data-answer="keep" data-explanation="最终测试集只能用于一次性汇报；如果看着测试集反复调 α，测试集就会退化成开发集，导致结果虚高。">
+          <p><strong>练习 4（防止测试集泄漏）：</strong>当你在验证集锁定 α = 0.25 后，发现测试集上融合方案反而不如热门推荐，最规范的处理方式是什么？</p>
+          <label><input type="radio" name="tr-selection" value="tune">在测试集上反复调整 α，直到超过热门后再只汇报最好的那次结果。</label>
+          <label><input type="radio" name="tr-selection" value="keep">如实保留验证集选参结果与测试集表现；若要改进模型，另设新的开发与验证方案。</label>
+          <button class="btn primary" type="submit">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="article-section" id="references">
+        <h2>07 · 扩展阅读与下一步</h2>
+        <ul class="source-list">
+          <li><a href="https://aclanthology.org/D19-1410/">Sentence-BERT（Reimers &amp; Gurevych, 2019）</a>：理解句向量对比训练目标与向量检索接口；本章使用的 MiniLM 具体训练细节和池化配置以官方模型卡为准，两者不可混为一谈。</li>
+          <li><a href="https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2">all-MiniLM-L6-v2 官方模型卡</a>：查看句对训练数据、推荐池化方式及适用范围。</li>
+          <li><a href="https://doi.org/10.1145/2827872">Harper &amp; Konstan (2015), The MovieLens Datasets: History and Context</a>：了解 MovieLens 数据的采集背景、偏差与使用边界。</li>
+          <li><a href="llm-reranking-lab.html">下一章 · F.10 真实 LLM 重排与可选适配实验</a>：在固定候选集合后，进一步实测语言模型的自由生成与由外部程序（宿主）约束的单位置打分排序。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · 本页展示已保存的本地真实运行结果，所有结论均可按上方命令在本机复现。</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/text-recommendation-evidence.js"></script>
+  <script src="assets/text-recommendation.js"></script>
+</body>
+</html>

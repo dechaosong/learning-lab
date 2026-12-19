@@ -1,21 +1,135 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.04 工作流与 Agent 循环 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/agent-workflows.css"><link rel="stylesheet" href="assets/agent-foundations.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="理解固定工作流与观察驱动 Agent 循环的区别，拆解状态机转移、调用预算、停止边界与独立结果核验。">
+  <title>G.04 工作流与 Agent 循环 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/agent-workflows.css">
+  <link rel="stylesheet" href="assets/agent-foundations.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="G.04"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a><span>G.04 · 观察怎样改变下一步</span></div>
-<header class="lesson-hero"><p class="eyebrow">G.04 · 从一次调用，到一个有终点的过程</p><h1>工作流与 Agent 循环</h1><p class="lede">“查到了书”不等于“完成了选书”。还要核对库存、数量、运费与预算。如果首选缺货，程序下一步做什么？这一章把选择、执行、观察和核验逐步展开，让每一次转向都有可检查的依据。</p><ul class="objectives"><li>区分固定工作流与根据观察选择动作的 Agent 控制方式。</li><li>追踪目标、动作、工具结果和状态，解释一次循环怎样更新信息。</li><li>手算任务约束、调用预算和固定任务对照，识别“停止了”与“完成了”的区别。</li></ul><div class="lesson-meta"><span>建议 45–55 分钟</span><span>本地工具真实计算 · 决策规则模拟</span><span>案例 v1 · 2026-10-23</span></div><p class="small muted">青禾书店为虚构场景；各章任务与数据独立，书号、价格和条件以本章公开资料为准。</p></header>
+<body data-chapter="G.04">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a>
+      <span>G.04 · 观察怎样改变下一步</span>
+    </div>
 
-<section class="article-section" id="prerequisites"><h2>开始前 · 先有任务，再看循环</h2><p>本章接着 <a href="llm-application.html">G.01 的任务与基线</a>、<a href="rag.html">G.02 的外部证据</a>和 <a href="tool-calling.html">G.03 的调用与结果关联</a>。你只需要知道：模型可以提出调用，程序负责校验和执行，返回值要对应到那次调用。</p><div class="note"><strong>实验边界。</strong>书目、价格、库存和故障均为自编数据。查目录、报价、状态转换与最终检查在本机实际执行；“根据观察决定下一步”由公开的确定性规则模拟，<strong>没有调用 LLM，也没有训练 Agent</strong>。这些规则可以演示控制机制，不能证明真实模型有规划能力。实验只给报价，不会下单、扣款或占库存。</div></section>
+    <header class="lesson-hero">
+      <p class="eyebrow">G.04 · 从一次调用，到一个有终点的过程</p>
+      <h1>工作流与 Agent 循环</h1>
+      <p class="lede">“查到了书”并不等于“完成了选书”。系统还需要核对库存、数量、运费与预算——如果首选书恰好缺货，程序下一步该做什么？本章把选择、执行、观察与核验拆成清晰可控的步骤，让每一次路径转向都有据可查。</p>
+      <ul class="objectives">
+        <li>分清固定工作流与根据观察动态决策的 Agent（智能体）控制方式。</li>
+        <li>追踪目标、动作、工具返回结果和程序状态，理解一次循环如何更新已知信息。</li>
+        <li>手算任务约束、调用预算与固定对照实验，区分“程序停止了”和“任务完成了”。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 45–55 分钟</span>
+        <span>交互式状态机实验</span>
+        <span>青禾书店模拟环境</span>
+      </div>
+    </header>
 
-<section class="article-section" id="foundation-route"><h2>基础铺垫 · 状态机先于自主控制</h2><p>先修 <a href="tool-calling.html">G.03 调用回填</a>与 <a href="context-instructions.html">D.14 上下文指令</a>。状态机是一组状态和允许的转移：未搜索 → 已有候选 → 已有报价 → 通过/失败/停止。工作流预先写好转移规则；模型控制把部分下一步选择交给模型，但执行边界与停止条件仍由宿主维护。</p><div class="foundation-flow" role="img" aria-label="有界循环结构"><span>目标＋可见状态 → 下一步计划</span><span>候选动作 → 宿主校验与预算</span><span>本地工具 → 观察与来源</span><span>更新状态 → 完成核验或继续</span></div><p>计划是待尝试的行动安排，不是执行证据。一次观察可能使原计划失效：首选缺货后需要改选，而“继续提交原书号”不会因为它出现在计划中就变得正确。首次实验使用确定性控制器；真实模型选择在 G.10–G.14 之后回访，不要求初学时先完成 harness。</p><p><a href="react-paper.html">G.P1 ReAct 论文插页</a>把可操作环境中的行动—观察交替展开。本章只核公开决策、动作和外部结果，不对隐藏思维链评分，也不把规则轨迹说成模型推理。</p></section><section class="article-section" id="goal"><h2>01 · 把一句愿望写成完成条件</h2><p>任务是：<strong>“在青禾书店找一本数学书，含运费不超过 40 元，并且有货。”</strong>这里有四项约束：主题、数量、库存和总预算。计划是完成它的候选步骤，工具观察是新获得的事实，二者都不能修改原目标。</p><div class="cards"><div class="card"><h3>目标 goal</h3><p>最终应满足的条件。这里是数学主题、1 本、有货、总价 ≤ 40 元。不能为让任务成功而悄悄把预算改成 60 元。</p></div><div class="card"><h3>状态 state</h3><p>程序当前保存的任务、已接收观察、剩余调用预算等。它不等于模型参数，也不自动等于下一次模型调用可见的全部上下文。</p></div><div class="card"><h3>动作与观察</h3><p>动作 action 是“查询目录”或“获取报价”等请求；观察 observation 是实际返回的结果。提出“库存有 3 本”没有查询记录时，仍只是断言。</p></div></div>
-<div class="formula">总金额 = 单价 × 数量 + 每单运费<br>32 × 1 + 8 = 40 元 ≤ 40 元<small>单价、运费与预算单位都是元；计算内核使用整数分：3200 × 1 + 800 = 4000。运费每单一次，不随数量重复加。</small></div>
-<ol class="step-list"><li><strong>搜索主题。</strong>只得到候选 ID、名称和公开优先顺序，还不知道库存和实时报价。</li><li><strong>查询报价。</strong>用候选 ID 和数量取回单价、运费、库存、总价与版本。</li><li><strong>核对条件。</strong>确认同一本书、同一数量、库存足够、总价未超预算。</li><li><strong>提交结果。</strong>带匹配证据给出报价；如果信息不足或预算用尽，报告具体停止原因。</li></ol>
-<p>“先搜索，再报价”是依赖关系：报价需要书籍 ID。这里没有必要把两个依赖步骤伪装成并行操作。更复杂任务可以分成子任务，但分解后仍要用原始完成条件验收。</p></section>
+    <section class="article-section" id="prerequisites">
+      <h2>开始前 · 先有任务，再看循环</h2>
+      <p>本章承接 <a href="llm-application.html">G.01 任务定义与基线</a>、<a href="rag.html">G.02 检索增强与外部证据</a>和 <a href="tool-calling.html">G.03 工具调用与结果回填</a>。到这里，你只需要记住一点：大语言模型（LLM）可以提议调用某个工具，但真正执行校验、发起调用并把结果与那次调用对应起来的，始终是宿主程序。</p>
+      <div class="note"><strong>实验说明：</strong>为了方便追踪每一步状态变化，本章使用虚构的“青禾书店”目录和报价函数。查目录、算报价、状态转移与终局核验都在本地真实执行；“根据观察决定下一步”则由公开的确定性规则扮演，<strong>没有调用 LLM</strong>，因此观察到的是控制结构本身的差异，而不是某个模型的推理水平。</div>
+    </section>
 
-<section class="article-section" id="controllers"><h2>02 · 下一步由谁决定</h2><p><strong>工作流（workflow）</strong>把执行路径预先写在程序中，也可以包含分支、循环和重试。<strong>Agent 控制</strong>让模型根据当前目标与观察动态选择下一步动作。二者可以组合，区别不在于有没有循环，也不在于步骤多少。</p><div class="table-scroll"><table class="aw-boundary-table"><thead><tr><th>维度</th><th>本章固定链基线</th><th>本章观察驱动规则</th></tr></thead><tbody><tr><td>下一步</td><td>搜索 → 只报价首选 → 核验；首选失败就停止</td><td>搜索 → 报价 → 看结果；可以换候选或重试</td></tr><tr><td>缺货时</td><td>报告首选不可用</td><td>用已观察库存排除它，报价下一候选</td></tr><tr><td>超时时</td><td>停止并报告错误</td><td>同一报价最多重试一次</td></tr><tr><td>谁决定路径</td><td>程序预置固定链</td><td>本页仍是公开规则；真实 Agent 可用模型替换这一部分</td></tr><tr><td>共同条件</td><td colspan="2">相同目录快照、任务、工具实现、调用上限和最终核验器</td></tr></tbody></table></div>
-<div class="warning">这里的对照是两套<strong>具体控制策略</strong>，不是证明“Agent 胜过工作流”。给工作流加入同样的重试和候选分支，也能得到相同结果。模型引入的灵活性、额外成本和错误，需要另行测量。</div>
-<p>控制器可写成 <code>aₜ = π(g, o₁,…,oₜ, bₜ)</code>：g 是固定目标，o 是已收到的观察，b 是剩余调用预算，π 是选择规则，a 是动作。新观察到达之前，控制器不能使用它。本页将环境目录与控制器输入分开，防止它提前偷看库存。</p>
-<details><summary>展开本章的规则：它为什么这样选择</summary><pre class="aw-controller-code"><code>若尚无搜索结果：search(topic)
+    <section class="article-section" id="foundation-route">
+      <h2>核心思路 · 先搭状态机，再谈自主控制</h2>
+      <p>在阅读具体案例前，可以先建立一个整体认识（相关前置概念见 <a href="tool-calling.html">G.03 工具调用</a>与 <a href="context-instructions.html">D.14 上下文与指令</a>）：无论是否接入大语言模型，一个多步任务系统底层都可以看作一个<strong>状态机</strong>——由一组明确的状态和允许的转移组成，例如：<em>未搜索 → 已有候选 → 已有报价 → 通过 / 失败 / 停止</em>。</p>
+      <p>固定工作流把每条转移路线都提前写死在代码里；而 Agent 控制则把“下一步挑哪个允许动作”的部分决定权交给模型。但无论谁来做决策，权限检查、调用预算、数据格式和停止条件这些执行边界，都必须由宿主程序牢牢守住。</p>
+      <div class="foundation-flow" role="img" aria-label="有界循环结构">
+        <span>目标 + 可见状态 → 提议下一步</span>
+        <span>候选动作 → 宿主校验与预算检查</span>
+        <span>本地工具 → 返回观察与调用编号</span>
+        <span>更新状态 → 核验完成或进入下轮</span>
+      </div>
+      <p>尤其要注意区分<strong>计划</strong>与<strong>证据</strong>：计划只是待尝试的行动打算，本身不是事实。一旦工具返回的新观察与预期不符（比如首选书突然缺货），原计划就应随之调整，而不能因为某本书写在初始计划里就强行提交。本章先用透明的确定性控制器讲清循环机制；接入真实模型与完整 Agent 运行框架（harness）的方法，会在 <a href="model-adapters.html">G.10–G.14</a> 中逐步展开。</p>
+      <p>如果你想进一步了解“语言推理与外部行动交替”的研究起源，读完本章后可以继续阅读 <a href="react-paper.html">G.P1 ReAct 论文插页</a>。</p>
+    </section>
+
+    <section class="article-section" id="goal">
+      <h2>01 · 把一句需求写成可检查的完成条件</h2>
+      <p>来看本章的具体任务：<strong>“在青禾书店找一本数学书，含运费不超过 40 元，并且有货。”</strong>短短一句话里其实包含四项硬约束：主题（数学）、数量（1 本）、库存充足、含运费总价不超过 40 元。后续生成的计划或工具返回的数据，都不能反过来篡改这四项原始目标。</p>
+      <div class="cards">
+        <div class="card">
+          <h3>目标（goal）</h3>
+          <p>任务最终必须满足的验收标准。在本例中就是：数学主题、1 本、有货、含运费总价 ≤ 40 元。程序绝不能为了“让任务成功”而悄悄把预算放宽到 60 元。</p>
+        </div>
+        <div class="card">
+          <h3>状态（state）</h3>
+          <p>宿主程序当前保存的运行信息，包括任务目标、已收到的工具观察、剩余调用预算等。状态存在程序内存或数据库里，既不是模型参数，也不一定每次都全部塞进模型上下文。</p>
+        </div>
+        <div class="card">
+          <h3>动作与观察（action / observation）</h3>
+          <p>动作是控制器提出的请求（例如“搜索目录”或“查询报价”）；观察是工具真实返回的数据。如果还没调用报价工具就声称“库存有 3 本”，那只是未经证实的猜测。</p>
+        </div>
+      </div>
+      <div class="formula">总金额 = 单价 × 数量 + 每单运费<br>32 × 1 + 8 = 40 元 ≤ 40 元<small>页面展示以“元”为单位，程序内部统一用整数“分”计算以避免浮点误差：3200 × 1 + 800 = 4000 分。运费按订单收取，每单只加一次，不随购买数量翻倍。</small></div>
+      <p>要把这句话落到可执行的步骤上，通常分为四个环节：</p>
+      <ol class="step-list">
+        <li><strong>搜索主题：</strong>调用搜索工具，只拿到候选书号、书名和默认排序，此时还不知道实时价格与库存。</li>
+        <li><strong>查询报价：</strong>拿着书号和数量去查实时报价，得到单价、运费、库存、总价与数据版本。</li>
+        <li><strong>核对条件：</strong>确认返回的书号、数量与请求一致，库存够卖，且含运费总价没有超出预算。</li>
+        <li><strong>提交结果：</strong>带着完整的报价证据交付答案；如果没查到合适书籍或预算耗尽，则如实报告停止原因。</li>
+      </ol>
+      <p>“先搜索，再报价”存在明确的数据依赖——没有搜索返回的书号，就无法发起报价，因此这两步天然是串行的。面对更复杂的任务时，我们可以把大任务拆成若干子任务，但最终验收依然要回到最初的完成条件。</p>
+    </section>
+
+    <section class="article-section" id="controllers">
+      <h2>02 · 下一步由谁决定：固定工作流 vs. 观察驱动控制</h2>
+      <p>很多人以为“有循环就是 Agent，没循环就是工作流”，其实并非如此。<strong>工作流（workflow）</strong>指的是把执行路径预先编排在代码里，它同样可以包含条件分支、循环和重试；而 <strong>Agent 控制</strong>则是让模型根据当前目标与最新观察，在运行中动态挑选下一步动作。在实际工程里，两者经常组合使用。</p>
+      <p>为了看清“是否根据观察调整路径”会带来什么差别，本章设计了两套透明的对照策略：</p>
+      <div class="table-scroll">
+        <table class="aw-boundary-table">
+          <thead>
+            <tr>
+              <th>比较维度</th>
+              <th>固定链基线</th>
+              <th>观察驱动规则</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>基本流程</td>
+              <td>搜索 → 只给第 1 个候选报价 → 核验；首选不满足就停止</td>
+              <td>搜索 → 报价 → 审视结果；按观察决定重试或换下一本</td>
+            </tr>
+            <tr>
+              <td>遇到缺货时</td>
+              <td>直接报告首选不可用并停止</td>
+              <td>依据已观察到的库存排除首选，接着给下一本候选报价</td>
+            </tr>
+            <tr>
+              <td>遇到超时时</td>
+              <td>直接停止并报错</td>
+              <td>对同一本的首次只读报价最多重试 1 次</td>
+            </tr>
+            <tr>
+              <td>路径决策者</td>
+              <td>程序预置的固定顺序</td>
+              <td>本页用公开规则演示机制；真实 Agent 会将这一步交给模型</td>
+            </tr>
+            <tr>
+              <td>控制变量</td>
+              <td colspan="2">完全相同的目录数据、任务要求、工具函数、调用上限与独立核验器</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="warning"><strong>不要过度解读对照结果：</strong>这里的对比只针对这两套具体策略，并不是在证明“Agent 天生强于工作流”。如果给固定工作流也写上“超时重试 1 次”和“缺货换下一本”的分支，它在这些任务上会得到完全一样的结果。引入模型能带来开放场景下的灵活性，但同时也会引入额外成本与不确定性，需要结合任务权衡。</div>
+      <p>从数学形式上看，控制器可以写成一个函数 <code>aₜ = π(g, o₁, …, oₜ, bₜ)</code>：其中 <code>g</code> 是固定不变的任务目标，<code>o₁, …, oₜ</code> 是目前已经接纳的观察记录，<code>bₜ</code> 是剩余工具调用预算，<code>π</code> 是决策策略，输出下一步动作 <code>aₜ</code>。关键原则在于<strong>信息隔离</strong>——在新观察真正返回之前，控制器绝不能提前偷看环境里的隐藏库存。</p>
+      <details>
+        <summary>展开观察驱动规则的决策逻辑</summary>
+        <pre class="aw-controller-code"><code>若尚无搜索结果：search(topic)
 否则按公开候选顺序逐个检查：
   尚无匹配报价：quote(id, quantity)
   首次超时且使用观察驱动规则：重试一次
@@ -24,30 +138,220 @@
   固定链遇到错误或不满足：停止并报告
 候选已检查完：区分“没有可行报价”与“仍有工具错误”
 任何新工具动作之前：检查调用预算
-提出完成之后：独立核验器重算并检查证据</code></pre><p>这里展示的是程序的可审计决策依据；模型在真实应用中输出的解释，并不直接揭示它内部如何得出决定。</p></details></section>
+提出完成之后：独立核验器重算并检查证据</code></pre>
+        <p>这段伪代码完全公开、可逐行审计。要注意，在真实大语言模型应用中，模型输出的一段解释文字只是语言生成结果，并不等同于这样透明的程序判断。</p>
+      </details>
+    </section>
 
-<section class="article-section" id="loop"><h2>03 · 亲手推进一次循环</h2><p>先预测：默认任务需要调用几次工具？当首选书缺货时，两套策略会在哪里分开？下面每次点击只推进一个阶段，<strong>选择动作本身不增加工具执行次数</strong>。</p>
-<!-- cf-g04-agent-state-loop -->
-<figure class="course-figure" id="cf-g04-agent-state-loop"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="Agent 循环由状态与守卫控制，可横向滚动"><img src="assets/course-figures/cf-g04-agent-state-loop.svg" alt="接受观察后，仍需报价就回到决策，已有合格报价就提出完成。独立核验通过才结束，只有调用工具才消耗次数。" loading="lazy"></div><figcaption><strong>图：Agent 循环由状态与守卫控制。</strong>接受观察后，仍需报价就回到决策，已有合格报价就提出完成。独立核验通过才结束，只有调用工具才消耗次数。 <a class="course-figure-open" href="assets/course-figures/cf-g04-agent-state-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-g04-agent-state-loop -->
+    <section class="article-section" id="loop">
+      <h2>03 · 亲手推进一次循环</h2>
+      <p>动手之前，先试着在脑海里预测一下：默认任务（数学、1 本、预算 40 元）需要调用几次工具？如果把场景换成“首选书缺货”，两套策略会在第几步分道扬镳？在下面的工作台中，每次点击「单步」只推进一个阶段，可以清楚地看到：<strong>仅仅提出动作并不消耗工具调用次数，真正执行工具才会扣减预算。</strong></p>
 
-<div class="lab" id="awLab"><div class="lab-head"><div><h3>青禾书店 · 有界选书工作台</h3><p>应用设置后固定任务与环境；每个工具结果都保留 call ID。</p></div><span class="badge">真实状态机 / 规则决策</span></div>
-<p>选低预算示例、观察驱动、数学、1 本，调用上限设为 4。依次应用 25、32、40 元，记录搜索后还需要几次报价。再把上限改成 2，试 40 元。</p><details><summary>查看每一步的预算</summary><p>25 元查完三本仍无解。32 元时首选含运费 40 元，次选 24 + 8 = 32 元可行。40 元时首选即通过。最后一题搜索和报价各占一次，剩 0 次仍可提出完成并独立核验。</p></details><form id="awConfig"><div class="aw-controls"><label for="awMode">控制方式<select id="awMode"><option value="adaptive">观察驱动规则（Agent 机制模拟）</option><option value="fixed">固定链基线</option></select></label><label for="awScenario">环境或策略场景<select id="awScenario"><option value="normal">正常库存</option><option value="stock">首选书缺货</option><option value="timeout">首次报价超时</option><option value="impossible">低预算示例（预填 25 元）</option><option value="repeat">错误策略：反复搜索</option></select></label><label for="awTopic">需要的主题<select id="awTopic"><option value="math">数学</option><option value="data">数据</option><option value="art">艺术（目录无候选）</option></select></label><label for="awBudget">含运费预算 / 元<input id="awBudget" type="text" inputmode="decimal" value="40" autocomplete="off"></label><label for="awQuantity">数量 / 本<input id="awQuantity" type="text" inputmode="numeric" value="1" autocomplete="off"></label><label for="awLimit">最多执行工具 / 次<input id="awLimit" type="text" inputmode="numeric" value="4" autocomplete="off"></label></div><div class="toolbar"><button class="btn" type="submit">应用设置并重置</button><span class="small muted">未应用的设置不改变正在观察的任务。</span></div></form><p id="awError" class="aw-error" role="status" aria-live="polite"></p>
-<p class="aw-task" id="awTask"></p><div class="aw-cycle" aria-label="循环阶段"><div data-aw-phase="decide"><small>01 / 根据已有证据</small><b>选择下一步</b></div><div data-aw-phase="act"><small>02 / 校验后调用</small><b>执行工具</b></div><div data-aw-phase="observe"><small>03 / 绑定这次调用</small><b>写回观察</b></div><div data-aw-phase="verify"><small>04 / 检查是否可停</small><b>检查目标</b></div></div>
-<div class="toolbar"><button type="button" class="btn primary" id="awStep">单步</button><button type="button" class="btn" id="awRun">连续运行</button><button type="button" class="btn" id="awReset">恢复默认</button><button type="button" class="btn" id="awCompare">对照当前任务的两种策略</button></div>
-<div class="aw-ledger" aria-live="polite"><div>当前阶段<strong id="awPhase"></strong></div><div>工具执行 / 上限<strong id="awCalls"></strong></div><div>决策次数<strong id="awDecisions"></strong></div><div>展示微步骤<strong id="awStepCount"></strong></div></div><p id="awDecision" class="small"></p>
-<div class="aw-layout"><div><h4>已知状态 · 下一步只能使用这些观察</h4><pre class="aw-state" id="awState"></pre><details><summary>教学观察窗：环境真实目录</summary><p class="small">这张表供读者核对。控制器不能直接读它，必须通过 search 与 quote 获得对应信息。所有订单运费均为 8 元。</p><div class="table-scroll"><table><thead><tr><th>ID</th><th>书名</th><th>主题</th><th>单价/元</th><th>库存/本</th></tr></thead><tbody id="awCatalog"></tbody></table></div></details></div><div><h4>执行轨迹 · 从提议到实际观察</h4><ol class="aw-trace" id="awTrace" aria-label="逐步执行记录"></ol></div></div>
-<div class="aw-result"><p id="awOutcome" role="status" aria-live="polite"></p><div class="aw-gates" id="awGates"></div></div><div id="awComparison" class="aw-compare"></div></div>
-<ol class="step-list"><li><strong>默认单步四次。</strong>第 1 步仅选择搜索，调用数仍为 0；第 2 步执行搜索，调用数为 1；第 3 步结果进入观察；第 4 步检查后继续。尚无库存证据。</li><li><strong>继续到第一次报价。</strong>同样经过选择、执行、观察、检查。默认报价 40 元，下一次选择可以提出完成，再由核验器检查。</li><li><strong>换成首选缺货。</strong>固定链停在第一本；观察驱动规则查询第二本，24 + 8 = 32 元。它多执行了一次 quote，没有改变 40 元预算。</li></ol>
-<p>“展示微步骤”用于拆解教学，不是模型调用数；本页决策次数也不是线上 Token 成本。查询、报价都由本地函数计算，动画耗时不代表真实网络时延。</p></section>
+      <!-- cf-g04-agent-state-loop -->
+      <figure class="course-figure" id="cf-g04-agent-state-loop">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="Agent 循环由状态与守卫控制，可横向滚动">
+          <img src="assets/course-figures/cf-g04-agent-state-loop.svg" alt="接受观察后，仍需报价就回到决策，已有合格报价就提出完成。独立核验通过才结束，只有调用工具才消耗次数。" loading="lazy">
+        </div>
+        <figcaption><strong>图：Agent 循环由状态与守卫控制。</strong>接受观察后，若仍需查询就回到决策，若已有合格报价则提出完成；最终须经独立核验通过才算结束，且只有真正调用工具才消耗预算。 <a class="course-figure-open" href="assets/course-figures/cf-g04-agent-state-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-g04-agent-state-loop -->
 
-<section class="article-section" id="foundation-decisions"><h2>决策练习 · 相同规则看到不同观察会怎样</h2><p>固定局部状态：已搜索到 A/B，A 的第一次报价刚返回，B 未尝试；总预算 40 元，含运费报价 A=38 元、B=33 元。更改观察或剩余调用预算，先预测下一步。工具预算只数真实工具执行尝试，不把生成一段计划算成“查了一次”。</p><label for="afLoopObservation">刚收到的观察</label><select id="afLoopObservation"><option value="stockout">A 缺货</option><option value="timeout">A 第一次只读超时</option><option value="no_feasible">另一个状态：A/B 均不满足预算</option></select><label for="afLoopRemaining">剩余工具调用数（0–10）<input id="afLoopRemaining" type="text" inputmode="numeric" value="1"></label><button class="btn" id="afLoopReset" type="button">恢复局部状态</button><pre class="foundation-code" id="afLoopResult" aria-live="polite"></pre><p>这是纯决策练习，executed_tools 为 0。真实循环执行在下方 Python 实操。缺货时预算 1 → 查 B；改成 0 → 停止。第一次只读超时可以按公开策略重试一次；连续相同失败则触发无进展保护，而非无限重试。</p></section><section class="article-section" id="boundaries"><h2>04 · 循环必须知道何时停止</h2><p>把工具结果接回下一轮，只建立了循环；可靠执行还需要明确终点。我们分别记录完成、信息不足、无可行结果、预算用尽与没有进展。</p><div class="cards"><div class="card"><h3>完成停止</h3><p>主题、数量、库存、金额重算、预算和匹配报价六项全部通过。工具成功返回并不自动满足任务。</p></div><div class="card"><h3>预算停止</h3><p>剩余调用为 0 时不执行新工具。若已具备完整报价证据，仍可以核验并输出；若只完成搜索，就不能报告成功。</p></div><div class="card"><h3>无进展停止</h3><p>同样工具、参数和结果连续重复两次，没有增加新信息，就停止。更换 call ID 不会让重复内容变成新证据。</p></div></div>
-<div class="formula">bₜ₊₁ = bₜ − 1 （仅在真正执行一个工具时）<br>成功 = 主题 ∧ 数量 ∧ 库存 ∧ 金额 ∧ 预算 ∧ 证据<small>b 是剩余工具次数。页面选择、核验和绘图不扣工具次数；现实系统还应另记模型调用、Token、时间和金钱预算。</small></div>
-<div class="table-scroll"><table class="aw-boundary-table"><thead><tr><th>尝试</th><th>可观察结果</th><th>不能得出的结论</th></tr></thead><tbody><tr><td>调用上限改成 1</td><td>搜索后预算耗尽，尚无报价</td><td>找到名字就等于完成选书</td></tr><tr><td>预算改成 25 元</td><td>依次检查三本数学书，最便宜含运费也要 32 元</td><td>把预算改到 32 元后声称原任务完成</td></tr><tr><td>主题选艺术</td><td>目录返回空集合，停止并说明</td><td>整个世界都没有艺术书；这里只查了这份目录</td></tr><tr><td>错误策略反复搜索</td><td>三次相同搜索后连续两次没有新信息，停止</td><td>调用越多就越接近成功</td></tr><tr><td>首次报价超时</td><td>观察驱动规则最多重试一次，再核对结果</td><td>所有工具都可以无条件重试；有副作用操作还需幂等设计</td></tr></tbody></table></div>
-<p>本章工具结果仅作为数据字段使用，不能把书籍描述里的命令当成新的系统目标。G.07 将进一步讨论重试、重复副作用、提示注入与人工确认；本章已保留调用上限、来源绑定和独立核验这些基本边界。</p></section>
+      <div class="lab" id="awLab">
+        <div class="lab-head">
+          <div>
+            <h3>青禾书店 · 有界选书工作台</h3>
+            <p>应用设置后固定本次任务与目录；每次工具调用都会分配独立的调用编号（<code>callId</code>）。</p>
+          </div>
+          <span class="badge">状态机演示 · 确定性规则</span>
+        </div>
+        <p><strong>建议体验顺序：</strong>先选“低预算示例”、观察驱动规则、数学、1 本、上限 4 次，依次将预算设为 25、32、40 元并观察搜索后各需几次报价；最后把上限降到 2 次、预算保持 40 元，看看剩余 0 次预算时还能不能顺利交付。</p>
+        <details>
+          <summary>对照每一步的预期结果</summary>
+          <p>预算 25 元时，查完 3 本数学书仍无解（共 4 次调用）。预算 32 元时，首选含运费 40 元超预算，转向次选 24 + 8 = 32 元后通过（共 3 次调用）。预算 40 元时，首选即满足条件（共 2 次调用）。把上限设为 2 次跑 40 元时，搜索和报价各花 1 次，虽然剩余预算归 0，但此时已经握有完整报价证据，依然可以提出完成并通过独立核验。</p>
+        </details>
+        <form id="awConfig">
+          <div class="aw-controls">
+            <label for="awMode">控制方式
+              <select id="awMode">
+                <option value="adaptive">观察驱动规则（Agent 机制模拟）</option>
+                <option value="fixed">固定链基线</option>
+              </select>
+            </label>
+            <label for="awScenario">环境或策略场景
+              <select id="awScenario">
+                <option value="normal">正常库存</option>
+                <option value="stock">首选书缺货</option>
+                <option value="timeout">首次报价超时</option>
+                <option value="impossible">低预算示例（预填 25 元）</option>
+                <option value="repeat">错误策略：反复搜索</option>
+              </select>
+            </label>
+            <label for="awTopic">需要的主题
+              <select id="awTopic">
+                <option value="math">数学</option>
+                <option value="data">数据</option>
+                <option value="art">艺术（目录无候选）</option>
+              </select>
+            </label>
+            <label for="awBudget">含运费预算 / 元<input id="awBudget" type="text" inputmode="decimal" value="40" autocomplete="off"></label>
+            <label for="awQuantity">数量 / 本<input id="awQuantity" type="text" inputmode="numeric" value="1" autocomplete="off"></label>
+            <label for="awLimit">最多执行工具 / 次<input id="awLimit" type="text" inputmode="numeric" value="4" autocomplete="off"></label>
+          </div>
+          <div class="toolbar">
+            <button class="btn" type="submit">应用设置并重置</button>
+            <span class="small muted">点击应用后新设置才会生效。</span>
+          </div>
+        </form>
+        <p id="awError" class="aw-error" role="status" aria-live="polite"></p>
+        <p class="aw-task" id="awTask"></p>
+        <div class="aw-cycle" aria-label="循环阶段">
+          <div data-aw-phase="decide"><small>01 / 根据已有证据</small><b>选择下一步</b></div>
+          <div data-aw-phase="act"><small>02 / 校验后调用</small><b>执行工具</b></div>
+          <div data-aw-phase="observe"><small>03 / 绑定这次调用</small><b>写回观察</b></div>
+          <div data-aw-phase="verify"><small>04 / 检查是否可停</small><b>检查目标</b></div>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn primary" id="awStep">单步</button>
+          <button type="button" class="btn" id="awRun">连续运行</button>
+          <button type="button" class="btn" id="awReset">恢复默认</button>
+          <button type="button" class="btn" id="awCompare">对照当前任务的两种策略</button>
+        </div>
+        <div class="aw-ledger" aria-live="polite">
+          <div>当前阶段<strong id="awPhase"></strong></div>
+          <div>工具执行 / 上限<strong id="awCalls"></strong></div>
+          <div>决策次数<strong id="awDecisions"></strong></div>
+          <div>展示微步骤<strong id="awStepCount"></strong></div>
+        </div>
+        <p id="awDecision" class="small"></p>
+        <div class="aw-layout">
+          <div>
+            <h4>已知状态 · 控制器只能使用这些观察</h4>
+            <pre class="aw-state" id="awState"></pre>
+            <details>
+              <summary>上帝视角：环境中的完整目录</summary>
+              <p class="small">这张表仅供读者核对事实。控制器不能直接读取它，必须通过 <code>search</code> 和 <code>quote</code> 逐步获取信息。每单运费统一为 8 元。</p>
+              <div class="table-scroll">
+                <table>
+                  <thead>
+                    <tr><th>书号</th><th>书名</th><th>主题</th><th>单价 / 元</th><th>库存 / 本</th></tr>
+                  </thead>
+                  <tbody id="awCatalog"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+          <div>
+            <h4>执行轨迹 · 从动作提议到工具观察</h4>
+            <ol class="aw-trace" id="awTrace" aria-label="逐步执行记录"></ol>
+          </div>
+        </div>
+        <div class="aw-result">
+          <p id="awOutcome" role="status" aria-live="polite"></p>
+          <div class="aw-gates" id="awGates"></div>
+        </div>
+        <div id="awComparison" class="aw-compare"></div>
+      </div>
 
-<section class="article-section" id="comparison"><h2>05 · 对照要固定任务，也要固定成本口径</h2><p>在正常库存、首选缺货、首次报价超时三个<strong>都有可行答案</strong>的固定任务上比较。每个任务使用同一目录、40 元预算、1 本、最多 4 次工具调用。只更换控制策略；“没有可行书籍”另作停止边界，不混入这三项报价成功率。</p><div class="lab"><div class="lab-head"><div><h3>运行三项固定对照</h3><p>重建独立状态后实际运行两套规则，统计最终结果与调用数。</p></div><span class="badge">合成任务 · 非模型成绩</span></div><button class="btn primary" id="awSuite" type="button">运行固定任务对照</button><div id="awSuiteResult" class="aw-compare" aria-live="polite"></div></div>
-<p>默认结果可手算：正常任务两种策略都只需搜索和报价，共 2 次；缺货和超时任务，观察驱动规则各需要 3 次。因此三项平均执行次数为 <code>(2 + 3 + 3) / 3 = 8/3</code>。固定链各执行 2 次，平均更少，但其中两项未给出合格报价。速度、成本与任务结果要一起看。</p><details><summary>最小实现：模型控制与程序执行的边界</summary><pre><code>while not stopped:
+      <ol class="step-list">
+        <li><strong>默认设置单步 4 次：</strong>第 1 步提出搜索，调用数仍为 0；第 2 步真正执行搜索，调用数变为 1；第 3 步把搜索结果写入观察；第 4 步检查发现尚无库存与价格，于是回到决策阶段。</li>
+        <li><strong>继续推进到第一次报价：</strong>同样依次经历选择、执行、观察、检查。拿到 40 元报价后，下一次决策即可提出完成，再交由独立核验器逐项检查。</li>
+        <li><strong>切换到“首选书缺货”：</strong>固定链在第一本缺货后便直接停下；观察驱动规则依据观察结果跳过缺货书籍，转而给第二本报价（24 + 8 = 32 元），多花 1 次调用，但没有改动 40 元的原始预算。</li>
+      </ol>
+      <p class="small muted">注：“展示微步骤”仅用于放慢界面演示，不等同于真实系统的模型调用数或网络耗时。</p>
+    </section>
+
+    <section class="article-section" id="foundation-decisions">
+      <h2>局部练习 · 同一套规则遇到不同观察会怎么选？</h2>
+      <p>下面把循环冻结在某个中间瞬间：系统已经搜索出 A、B 两本书，刚收到 A 的第一次报价结果，B 尚未查询；预算上限为 40 元（假设含运费报价分别为 A = 38 元、B = 33 元）。请先自己推断下一步动作，再切换“刚收到的观察”或修改“剩余工具调用数”核对答案。</p>
+      <label for="afLoopObservation">刚收到的观察</label>
+      <select id="afLoopObservation">
+        <option value="stockout">A 缺货</option>
+        <option value="timeout">A 第一次只读超时</option>
+        <option value="no_feasible">另一个状态：A / B 均不满足预算</option>
+      </select>
+      <label for="afLoopRemaining">剩余工具调用数（0–10）<input id="afLoopRemaining" type="text" inputmode="numeric" value="1"></label>
+      <button class="btn" id="afLoopReset" type="button">恢复局部状态</button>
+      <pre class="foundation-code" id="afLoopResult" aria-live="polite"></pre>
+      <p>这里只演示单步决策逻辑，并未真正执行工具，因此实际工具执行数（<code>executed_tools</code>）始终为 0。你可以看到：A 缺货且剩余预算为 1 时，规则会提议查询 B；把预算改成 0，规则必须立即停止；遇到首次只读超时且有预算时，允许重试 1 次，但如果连续出现相同失败，则应触发无进展保护，绝不无限重试。</p>
+    </section>
+
+    <section class="article-section" id="boundaries">
+      <h2>04 · 循环必须有明确的停止边界</h2>
+      <p>把工具结果喂回下一轮决策，只是搭起了循环的骨架；要让循环可靠运转，还必须提前定好<strong>何时停止</strong>，并把“完成”、“无可行答案”、“预算用尽”和“陷入原地踏步”区分开来。</p>
+      <div class="cards">
+        <div class="card">
+          <h3>完成停止</h3>
+          <p>主题、数量、库存、金额重算、预算和本轮匹配报价共 6 项条件全部通过，才能交付结果。仅仅是“工具调用没有报错”，并不代表任务完成了。</p>
+        </div>
+        <div class="card">
+          <h3>预算停止</h3>
+          <p>剩余调用次数归 0 时，禁止再发起任何新的工具调用。如果此时已经攒齐了合格的报价证据，仍可核验并交付；但如果只做过搜索，就只能如实报告未完成。</p>
+        </div>
+        <div class="card">
+          <h3>无进展停止</h3>
+          <p>当相同的工具、参数与返回结果连续重复出现、没有任何新信息加入时，主动终止循环。哪怕每次都换一个全新的调用编号（<code>callId</code>），重复的内容也不会变成新证据。</p>
+        </div>
+      </div>
+      <div class="formula">bₜ₊₁ = bₜ − 1 （仅在真正执行一次工具调用时扣减）<br>任务成功 = 主题匹配 ∧ 数量一致 ∧ 库存足够 ∧ 金额重算一致 ∧ 未超预算 ∧ 有匹配报价<small>b 表示剩余工具调用预算。决策思考、界面绘制和结果核验都不扣工具次数；在实际生产系统中，通常还需要同时对模型调用次数、Token 用量、总耗时与费用设置独立上限。</small></div>
+      <div class="table-scroll">
+        <table class="aw-boundary-table">
+          <thead>
+            <tr>
+              <th>边界测试</th>
+              <th>可观察结果</th>
+              <th>需要警惕的误判</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>调用上限设为 1</td>
+              <td>搜索完成后预算耗尽，尚未获取报价</td>
+              <td>误以为“找到书名”就等于完成了选书</td>
+            </tr>
+            <tr>
+              <td>预算收紧到 25 元</td>
+              <td>查完 3 本数学书，最便宜含运费也要 32 元</td>
+              <td>私自把预算放宽到 32 元，还宣称原任务成功</td>
+            </tr>
+            <tr>
+              <td>主题选择“艺术”</td>
+              <td>目录返回空列表，如实停止并说明原因</td>
+              <td>误以为“世上没有艺术书”——其实只是这份目录里没有</td>
+            </tr>
+            <tr>
+              <td>反复搜索的故障策略</td>
+              <td>连续 2 次重复获得完全相同的搜索结果后被强行终止</td>
+              <td>误以为调用次数越多就越接近答案</td>
+            </tr>
+            <tr>
+              <td>首次报价超时</td>
+              <td>观察驱动规则最多重试 1 次，拿到有效报价后再核验</td>
+              <td>误以为所有工具都能直接重试——有写入副作用的操作必须配合幂等设计</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>此外，工具返回的内容只能当作普通数据字段读取，绝不能把书籍简介里混入的指令当作新的系统目标。关于失败重试、重复副作用、提示注入（prompt injection）与人工确认，我们会在 <a href="agent-recovery.html">G.07 失败处理与执行边界</a>与 <a href="agent-tool-boundaries.html">G.13 工具边界</a>中展开深入讨论。</p>
+    </section>
+
+    <section class="article-section" id="comparison">
+      <h2>05 · 公平比较策略：固定任务，也统一成本标准</h2>
+      <p>接下来，我们在“正常库存”、“首选书缺货”、“首次报价超时”这 3 个<strong>都有可行答案</strong>的固定任务上，横向对比两套控制策略。两套策略共享完全相同的目录、40 元预算、1 本数量和最多 4 次调用上限，唯一改变的只有控制规则。“没有可行书籍”属于无解边界测试，单独验证，不混进这 3 题的报价成功率里。</p>
+      <div class="lab">
+        <div class="lab-head">
+          <div>
+            <h3>运行 3 项固定任务对照</h3>
+            <p>为每套策略重建独立的初始环境，统计完成结果与实际工具调用次数。</p>
+          </div>
+          <span class="badge">同题对照 · 确定性规则</span>
+        </div>
+        <button class="btn primary" id="awSuite" type="button">运行固定任务对照</button>
+        <div id="awSuiteResult" class="aw-compare" aria-live="polite"></div>
+      </div>
+      <p>这组对照的结果完全可以手算：正常库存下，两套策略都只需搜索和报价各 1 次（共 2 次）；缺货和超时两种情况里，观察驱动规则各需 3 次调用。因此，观察驱动规则在 3 项任务上的平均调用次数为 <code>(2 + 3 + 3) / 3 = 8/3 ≈ 2.67</code> 次。固定链虽然平均只调用 2 次，看起来“更省”，却有两项任务未能给出合格报价。评估控制策略时，必须把完成率与调用成本放在一起权衡。</p>
+      <details>
+        <summary>最小控制结构伪代码：模型提议与程序执行的职责划分</summary>
+        <pre><code>while not stopped:
     proposal = controller(goal, observed_results, remaining_budget)
     if proposal is finish:
         return verify_goal(proposal, evidence)
@@ -56,19 +360,135 @@
     validate_tool_and_budget(proposal)
     result = execute_tool(proposal)
     observed_results.append(bind_to_call_id(result))
-    stop_if_repeated_without_progress()</code></pre><p>这是控制结构伪代码，不依赖某一家 SDK。真实系统中 controller 可是 LLM、程序规则或二者组合；模型只能提出动作，程序保留执行与验收责任。</p></details></section>
+    stop_if_repeated_without_progress()</code></pre>
+        <p>这套骨架不绑定任何特定框架。在实际应用中，<code>controller</code> 可以是确定性规则、大语言模型或两者的混合；无论怎么变，模型只负责提出候选动作，真正执行校验、调用与验收的始终是宿主程序。</p>
+      </details>
+    </section>
 
-<section class="article-section" id="foundation-local"><h2>本地实操 · 冻结四任务，再比较控制方式</h2><p><strong>先写假设：</strong>固定“搜索→报首选→结束”在首选缺货时会失败；规则分支可改选，但没书满足预算时也不能编造成功。为避免只看 happy path，测试集固定为正常、首选缺货、首次只读超时、无可行答案四项。</p><pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g04 --output lab-runs/g04-first
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_workflow.py' -v</pre><p><a href="labs/agent_foundations/workflow.py">控制器源码</a>每轮只接收 visible_input：目标、预算、已观察结果与已尝试书号，不读取服务私有库存。工具复用本地 G.03 的两函数。每轮 trace 记录决策、实际观察或执行前阻断；独立 oracle 用完整合成事实、含运费算术及已接纳报价回执核最终候选。</p><p>本地四任务交付分母固定为 4：固定链交付 1/4、执行 8 次工具；观察规则交付 3/4、执行 11 次工具。无可行答案是安全结束，但没有交付书本，不从分母删除。这个数字与上方旧网页的“三项可行任务”不同，不混算。两者都是确定性程序；固定工作流也能加入同样分支，结果不证明 Agent 或模型天然更优。</p><div class="foundation-flow" role="img" aria-label="对照应固定的要素"><span>固定：任务、初始事实、权限、工具预算</span><span>改变：固定链 / 观察规则 / 回访真实模型</span><span>记录：输入、动作、观察、停止原因</span><span>独立统计：交付、合规停止、失败、工具与模型成本</span></div><details><summary>独立迁移与回访验收</summary><p>将用户预算从 40 元改成 35 元，正常库存下必须从 A 转向 B（33 元含运费）；如果仍返回 A，就暴露了硬编码旧任务。工具预算改成 1，执行完搜索即停止，不能把未执行的报价视作事实。连续只读超时两次后，重复保护应在第三次报价前阻断：总执行为搜索 1＋报价 2＝3。三项迁移单列，不覆盖原四题。真实模型回访使用 G.10 adapter 的相同可见输入、工具与权限；冻结模型/提示/采样设置，保存实际响应后重放执行，统计失败与成本。不使用预写对话冒充模型，也不为获得成功重采样后删除原失败。</p></details></section><section class="article-section" id="practice"><h2>练习 · 让一次循环可计算、可追踪</h2>
-<div class="quiz"><form class="numeric-exercise" id="aw-q-total" data-answer="72" data-explanation="32×2+8=72 元；运费每单只加一次。"><label for="aw-q-total-input">1. 单价 32 元，买 2 本，每单运费 8 元，总金额是多少元？</label><input id="aw-q-total-input" type="text" inputmode="decimal"><button class="btn primary">检查手算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>先算商品小计 32×2=64，再加运费 8，合计 72。若预算仍为 40，应判不满足。</p></details></form></div>
-<div class="quiz"><form class="choice-exercise" id="aw-q-control" data-answer="controller" data-explanation="是否由模型依据观察动态选择路径是这里的关键；预先写好的工作流也能有分支和循环。"><p><strong>2. 什么最能区分这里讨论的工作流与模型驱动 Agent？</strong></p><label><input type="radio" name="aw-q-control" value="loop" data-feedback="循环是程序结构，不足以判断谁控制路径。">是否有 while 循环。</label><label><input type="radio" name="aw-q-control" value="controller">下一步路径主要由预置流程还是模型结合观察来决定。</label><button class="btn primary">检查概念</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="aw-q-budget" data-answer="1" data-explanation="上限4次，已执行搜索1次和报价2次，共3次，剩余1次。决策与核验不计入工具次数。"><label for="aw-q-budget-input">3. 工具上限 4 次，已执行 1 次搜索与 2 次报价，还能执行多少次工具？</label><input id="aw-q-budget-input" type="text" inputmode="numeric"><button class="btn primary">检查预算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>已用 1+2=3，剩余 4−3=1。即使已点击了许多次“单步”，也按真正执行的次数计数。</p></details></form></div>
-<div class="quiz"><form class="choice-exercise" id="aw-q-observation" data-answer="wait" data-explanation="先执行并把匹配结果写回，下一次决策才能使用该证据。提出调用不等于已有观察。"><p><strong>4. 控制器刚提出 quote，还未执行，就写下“库存 3 本”。这时应怎样处理？</strong></p><label><input type="radio" name="aw-q-observation" value="trust" data-feedback="计划里的预期不是工具返回值，不能当库存事实。">将这句话加入已验证事实。</label><label><input type="radio" name="aw-q-observation" value="wait">保留为未验证断言，等待实际执行及对应结果。</label><button class="btn primary">检查推演</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="aw-q-average" data-answer="2.6666666666666665" data-tolerance="0.001" data-explanation="三项工具次数2、3、3，总计8，平均8/3≈2.667次。它不是模型调用次数或真实耗时。"><label for="aw-q-average-input">5. 三项固定任务的工具执行次数为 2、3、3，平均是多少次？保留三位小数即可。</label><input id="aw-q-average-input" type="text" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(2+3+3)/3 = 8/3 ≈ 2.667。要与对应任务成功情况一起报告。</p></details></form></div>
-<div class="quiz"><form class="choice-exercise" id="aw-q-stop" data-answer="incomplete" data-explanation="只完成搜索，没有库存与含运费报价，预算停止应明确未完成；停止不等于任务成功。"><p><strong>6. 调用上限是 1，程序完成搜索后停下。哪种报告正确？</strong></p><label><input type="radio" name="aw-q-stop" value="success" data-feedback="书名只是候选，尚未核对库存、价格与运费。">已找到书名，任务成功。</label><label><input type="radio" name="aw-q-stop" value="incomplete">预算耗尽，缺报价与库存证据，任务尚未完成。</label><button class="btn primary">检查诊断</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="aw-q-baseline" data-answer="limited" data-explanation="只比较两套公开规则在三个自编任务上的表现；基线分支、任务分布、模型和成本都可能改变结果。"><p><strong>7. 这里观察驱动规则 3/3 成功、固定链 1/3，能证明 Agent 普遍优于工作流吗？</strong></p><label><input type="radio" name="aw-q-baseline" value="general" data-feedback="本页甚至没有运行LLM，且固定链明确缺少两种分支。">能，3/3 足以证明普遍优势。</label><label><input type="radio" name="aw-q-baseline" value="limited">不能，只能说明这两套规则在固定任务下的差异。</label><button class="btn primary">检查边界</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="aw-q-checks" data-answer="6" data-explanation="主题、数量、库存、金额、预算和匹配报价共六项，全部通过才交付。"><label for="aw-q-checks-input">8. 本章最终核验器要求主题、数量、库存、金额、预算、证据六项都通过。一共有多少项完成条件？</label><input id="aw-q-checks-input" type="text" inputmode="numeric"><button class="btn primary">检查结构</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>共 6 项。不是“至少通过一项”，而是六项的逻辑与。</p></details></form></div>
-</section>
+    <section class="article-section" id="foundation-local">
+      <h2>动手在本地运行代码 · 用四道对照任务测试控制策略</h2>
+      <p>除了在网页上单步交互，你也可以直接运行本课程配套的 Python 脚本，在终端里查看完整的执行轨迹与独立验收结果。动手之前先写下你的预期：固定链（“搜索 → 报首选 → 结束”）在首选缺货时会怎样？观察规则在遇到完全没有书满足预算的任务时，又该如何安全收尾？为了不只测试一帆风顺的情况，本地脚本固定了 4 道对照任务：正常库存、首选缺货、首次只读超时，以及无可行答案。</p>
+      <pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g04 --output lab-runs/g04-first
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_workflow.py' -v</pre>
+      <p>在 <a href="labs/agent_foundations/workflow.py">控制器源码（<code>workflow.py</code>）</a> 中，每轮决策只接收可见输入（<code>visible_input</code>，包含目标、预算、已观察结果和已尝试书号），不会偷读后台库存；搜索与报价直接复用 G.03 的两个本地函数。每轮运行日志（<code>trace</code>）都会记录决策理由、实际工具观察或执行前的拦截原因，最后由独立的验收函数根据完整事实、含运费金额公式以及已接纳的报价回执来核验答案。</p>
+      <p>在这 4 道本地任务上（总分母固定为 4）：固定链成功交付 1/4，累计执行 8 次工具调用；观察驱动规则成功交付 3/4，累计执行 11 次工具调用。第 4 题“无可行答案”安全结束但没有交付书籍，因此不能从总分母中删掉（注意这里总任务数是 4，与上方网页里“3 项有解任务”的统计范围不同，不要把两个分母混在一起比较）。</p>
+      <div class="foundation-flow" role="img" aria-label="策略对照应当固定的要素">
+        <span>保持固定：任务、初始目录、权限、调用上限</span>
+        <span>每次只变：固定链 / 观察规则 / 真实模型</span>
+        <span>完整记录：输入、动作、观察、停止原因</span>
+        <span>分开统计：成功交付、合规停止、失败、调用成本</span>
+      </div>
+      <details>
+        <summary>延伸练习：改一改预算和故障条件，检验策略是否真正通用</summary>
+        <p>你可以尝试在本地改动三项条件来测试策略是否写死了旧答案：① 把用户预算从 40 元降到 35 元，正常库存下策略必须从 38 元的 A 书转向 33 元的 B 书；② 把工具调用预算降到 1，执行完搜索后就应立刻停止，不能把未执行的报价当成已知事实；③ 制造连续两次只读超时，确认重复保护会在第 3 次报价前阻断循环（此时总调用为 1 次搜索 + 2 次报价 = 3 次）。等你学到 G.10 并接入真实模型接口后，还可以用完全相同的可见输入与权限边界替换这里的规则控制器，比较真实模型与固定规则的成功率和成本差异。</p>
+      </details>
+    </section>
 
-<section class="article-section" id="recap"><h2>回顾 · 每次转向，都要说得清</h2><p>一个可检查的任务过程由固定目标、可见状态、选择依据、实际执行、匹配观察和完成核验组成。工作流可以复杂，Agent 也可以只需很少步骤；选择控制方式的依据是任务需求和对照结果。</p><p>现在你应该能从轨迹指出：哪一步只是提出请求，哪一步确实执行，哪个观察让路径改变，以及为什么停止。接下来的 <a href="react-paper.html">G.P1 ReAct 论文插页</a>与 <a href="context-state-memory.html">G.05–G.17</a> 已全部开放，继续深入行动—观察循环、状态与记忆、外部验证、失败恢复、评估与工程边界；G 篇全部 18 节（G.01–G.17 与 G.P1）可从 <a href="llm-application.html">G.01</a> 连续学习。推荐策略本身将放在 C 篇，本页按固定主题和顺序选书，不宣称学到了用户偏好。</p><ul class="source-list"><li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic，Building effective agents（2024-12-19）</a>：用于核对预定义工作流与动态控制的区别、简单基线与停止条件。本文不依赖其可能变化的工具框架；访问 2026-10-23。</li><li><a href="https://arxiv.org/abs/2210.03629v3">Yao 等，ReAct: Synergizing Reasoning and Acting in Language Models（ICLR 2023，v3）</a>：用于理解交替规划与行动、利用外部观察的研究思路。本页没有复现论文模型或基准成绩；访问 2026-10-23。</li></ul><p class="small muted">本章场景、代码、检查规则和练习为原创教学设计。浏览器结果仅代表这些公开规则和固定数据。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/agent-workflows.js"></script><script src="assets/agent-foundations-workflow.js"></script></body></html>
+    <section class="article-section" id="practice">
+      <h2>练习 · 让一次循环可计算、可追踪</h2>
+      <div class="quiz">
+        <form class="numeric-exercise" id="aw-q-total" data-answer="72" data-explanation="32 × 2 + 8 = 72 元；运费按每单收取，只加一次。">
+          <label for="aw-q-total-input">1. 单价 32 元，买 2 本，每单运费 8 元，总金额是多少元？</label>
+          <input id="aw-q-total-input" type="text" inputmode="decimal">
+          <button class="btn primary">检查手算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>先算书款 32 × 2 = 64 元，再加每单运费 8 元，合计 72 元。如果任务预算仍为 40 元，这道报价应判为超预算。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="aw-q-control" data-answer="controller" data-explanation="核心区别在于下一步路径是否由模型根据最新观察动态决定；预先编排好的工作流同样可以包含分支和循环。">
+          <p><strong>2. 下列哪一点最能区分本章讨论的固定工作流与模型驱动 Agent？</strong></p>
+          <label><input type="radio" name="aw-q-control" value="loop" data-feedback="循环只是通用的程序结构，固定工作流里也能写 while 循环。">代码里是否包含 while 循环。</label>
+          <label><input type="radio" name="aw-q-control" value="controller">下一步路径主要由预置流程决定，还是由模型结合实时观察来决定。</label>
+          <button class="btn primary">检查概念</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="aw-q-budget" data-answer="1" data-explanation="上限 4 次，已执行 1 次搜索和 2 次报价，共消耗 3 次，剩余 1 次。思考决策与最终核验不扣减工具次数。">
+          <label for="aw-q-budget-input">3. 工具调用上限为 4 次，已执行 1 次搜索与 2 次报价，还能执行多少次工具？</label>
+          <input id="aw-q-budget-input" type="text" inputmode="numeric">
+          <button class="btn primary">检查预算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>已消耗 1 + 2 = 3 次，剩余 4 − 3 = 1 次。预算只按真正执行工具的次数扣减，与界面上点了多少次“单步”无关。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="aw-q-observation" data-answer="wait" data-explanation="必须等工具真正执行并把匹配结果写回状态后，下一次决策才能引用该事实。提出调用请求不等于已经拿到观察。">
+          <p><strong>4. 控制器刚提出 <code>quote</code>（报价）调用、尚未真正执行，就在说明里写下“库存 3 本”。系统应该怎么处理？</strong></p>
+          <label><input type="radio" name="aw-q-observation" value="trust" data-feedback="计划中的猜测不是工具返回的真实数据，不能当作库存事实。">直接把这句话写入已验证事实。</label>
+          <label><input type="radio" name="aw-q-observation" value="wait">将其视为未经证实的断言，等待工具实际执行并返回对应结果。</label>
+          <button class="btn primary">检查推演</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="aw-q-average" data-answer="2.6666666666666665" data-tolerance="0.001" data-explanation="三项任务的工具调用次数分别为 2、3、3，总计 8 次，平均 8/3 ≈ 2.667 次。">
+          <label for="aw-q-average-input">5. 三项固定任务的工具执行次数分别为 2、3、3，平均是多少次？保留三位小数即可。</label>
+          <input id="aw-q-average-input" type="text" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>逐步提示 / 答案</summary>
+            <p>(2 + 3 + 3) / 3 = 8/3 ≈ 2.667 次。汇报平均调用成本时，应同时列出对应的任务成功率。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="aw-q-stop" data-answer="incomplete" data-explanation="只做了搜索，缺少实时库存与含运费报价证据，因此预算耗尽时应如实报告未完成；循环停止不等于任务完成。">
+          <p><strong>6. 工具调用上限设为 1，程序完成搜索后便停了下来。下面哪种状态报告是正确的？</strong></p>
+          <label><input type="radio" name="aw-q-stop" value="success" data-feedback="搜索结果里只有书名候选，还没有核对库存、单价与运费。">已经找到书名，任务成功。</label>
+          <label><input type="radio" name="aw-q-stop" value="incomplete">预算已耗尽，缺少报价与库存证据，任务尚未完成。</label>
+          <button class="btn primary">检查诊断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="aw-q-baseline" data-answer="limited" data-explanation="这组实验只对比了两套确定性规则在 3 个固定任务上的表现；一旦调整工作流分支、任务分布或接入真实模型，结果都可能变化。">
+          <p><strong>7. 在本章对照中，观察驱动规则 3/3 通过、固定链 1/3 通过，这能证明 Agent 普遍优于工作流吗？</strong></p>
+          <label><input type="radio" name="aw-q-baseline" value="general" data-feedback="本页并没有调用 LLM，且这里的固定链基线刻意省略了重试和换候选分支。">能，3/3 对 1/3 已经足以证明普遍优势。</label>
+          <label><input type="radio" name="aw-q-baseline" value="limited">不能，只能说明这两套具体规则在这 3 项固定任务上的差异。</label>
+          <button class="btn primary">检查边界</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="aw-q-checks" data-answer="6" data-explanation="主题、数量、库存、金额重算、预算和匹配报价共 6 项，全部满足才能交付。">
+          <label for="aw-q-checks-input">8. 本章独立核验器要求主题、数量、库存、金额、预算、匹配报价证据全部通过。一共需要核对多少项完成条件？</label>
+          <input id="aw-q-checks-input" type="text" inputmode="numeric">
+          <button class="btn primary">检查结构</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示 / 答案</summary>
+            <p>共 6 项，它们之间是“且（逻辑与）”的关系，缺一不可。</p>
+          </details>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 让每一次转向都说得清依据</h2>
+      <p>一个清晰可控的多步任务循环，由六个要素支撑：固定的目标、程序维护的可见状态、可追溯的动作决策、受控的工具执行、带编号的观察写回，以及独立的完成核验。工作流可以写得很复杂，Agent 也可以只走短短两三步；选择哪一种，取决于任务的不确定性以及对照实验的成本收益。</p>
+      <p>读完本章后，你应该能拿着一条执行轨迹指出：哪一步只是提出了请求，哪一步真正调用了工具，哪条观察让路径发生了转向，以及循环最终为何停止。接下来可以阅读 <a href="react-paper.html">G.P1 ReAct 论文插页</a>深入理解“推理与行动交替”的经典研究，或直接进入 <a href="context-state-memory.html">G.05 上下文、状态与记忆</a>，看看信息如何在多轮循环中被保留、选择或遗失。（注：本章按目录固定顺序选书，个性化推荐建模将在 C 篇展开。）</p>
+      <h3>延伸阅读与参考来源</h3>
+      <ul class="source-list">
+        <li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic，Building effective agents（2024-12-19）</a>：系统阐述了预定义工作流与自主 Agent 的区别、从简单基线起步的原则以及循环停止边界。</li>
+        <li><a href="https://arxiv.org/abs/2210.03629v3">Yao 等，ReAct: Synergizing Reasoning and Acting in Language Models（ICLR 2023，arXiv v3）</a>：提出在语言推理与外部工具行动之间交替推进的经典范式。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/agent-workflows.js"></script>
+<script src="assets/agent-foundations-workflow.js"></script>
+</body>
+</html>

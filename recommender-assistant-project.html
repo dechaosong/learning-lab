@@ -1,25 +1,170 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="把公开推荐分、只读工具回执、失败恢复与独立结果判卷接成完整项目，重放全部十二项固定任务。"><title>P.03 一个能行动的推荐助手 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/recommender-assistant-project.css?v=7c065194cd18"><link rel="stylesheet" href="assets/capstone-projects.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="把透明推荐打分、只读工具回执、异常恢复、独立结果判卷与本地真实小语言模型接成完整项目，重放全部 12 项固定任务并验证持久化恢复。">
+<title>P.03 一个能行动的推荐助手 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+<link rel="stylesheet" href="assets/recommender-assistant-project.css?v=7c065194cd18">
+<link rel="stylesheet" href="assets/capstone-projects.css">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="P.03"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-projects">学习实验室 / 综合项目</a><span>P.03 · 把推荐交付变成证据链</span></div>
-<header class="lesson-hero"><p class="eyebrow">P.03 · 目标、工具、列表、判卷</p><h1>一个能行动的<br>推荐助手</h1><p class="lede">“给我两节适合的短课。”助手说得像做完了，并不意味着查过资料、算对排名，或还守着原来的约束。这次亲手交付一张列表，并留下别人能重放的证据。</p><ul class="objectives"><li>冻结结构化目标，实际执行三种只读工具，把调用建议与已收到的事实分开。</li><li>从原创目录真实计算候选、分数和约束，每项理由引用本请求的观察。</li><li>在有界预算中处理超时、旧证据、伪回填和坏候选，分别记录已解决与未解错误。</li><li>用独立结果标准比较全部12项任务，导出并重验JSON，不用流程通过替代结果正确。</li></ul><div class="lesson-meta"><span>建议 90–120 分钟</span><span>七阶段项目 · 十道练习</span><span>浏览器工作台＋CPU模型实操</span></div><p class="small muted">先修：<a href="small-recommender-project.html">P.01 推荐项目</a>与<a href="tool-calling.html">G.03 工具</a>、<a href="agent-workflows.html">G.04 状态循环</a>、<a href="agent-evaluation.html">G.08 评估</a>。按需回看<a href="rag.html">G.02 证据</a>、<a href="context-state-memory.html">G.05 状态</a>、<a href="agent-verification.html">G.06 核验</a>、<a href="agent-recovery.html">G.07 恢复</a>、<a href="multi-agent-collaboration.html">G.09 协作成本</a>。H.04/H.05/H.08不是学习门槛。</p><aside class="note"><strong>实现边界：</strong>原工作台的“助手决策”由公开规则控制器模拟；目录查询、数值推荐、状态转换和判卷在本地真实执行。原工作台没有在线LLM/API、自然语言理解、下单、预留库存、个人资料读取或业务写入。操作“行动”仅指只读查询。</aside></header>
+<body data-chapter="P.03">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html#module-projects">学习实验室 / 综合项目</a><span>P.03 · 把推荐交付变成证据链</span></div>
 
-<section class="article-section" id="goal"><h2>01 · 把用户的愿望固定成可验收目标</h2><p>项目使用原创的<strong>青禾学习短课合成快照</strong>，版本 <code>qinghe-p03-assistant-v1</code>，创作与来源核对日期2026-10-25。LC-A–LC-H不是P.01的音频，也没有继承P.01训练后的模型。这里选用自成透明小推荐器，目的是把推荐证据和助手协议连起来；不从目录长度推断大规模检索能力。</p><p>原工作台只从固定任务表选择明确目标，不解析自由文本。主题是 <code>data / nature / music</code>；标签词表是 <code>visual / hands / story / audio</code>，分别指图示、动手、故事、声音。偏好由用户显式给定；空数组表示冷启动，不能把没有表达偏好当成不喜欢。每个任务都带原始请求、固定故障和预算。</p><div class="formula" tabindex="0" role="region" aria-label="默认结构化目标，可用键盘滚动">Q01：topic=data；preferences=[visual,hands]；maxMinutes=25；maxLevel=2；k=2<br>请求时点 at=40；每一节≤25分钟；每创作者最多1节；不足2节必须如实说明<small>这里是每项时长上限，18分钟＋24分钟的两节可以同时入选；它不是总学习时间≤25分钟。整数时点是教学轴，与现实日期分开。</small></div><div id="raCatalog" class="ra-table"></div><p>候选先满足主题相等、<code>publishedAt≤40</code> 且 <code>knownAt≤40</code>。LC-H在45才上架与可见，因此不能进入请求40；目录工具返回它也不代表它已经可推荐。LC-G的时长确实是 <code>null</code>，默认因级别3超过上限2排除，不能写成“0分钟”。Q08则把唯一可能合格的LC-E时长设为null，必须暂缓，不能断言没有合适内容。</p><details><summary>固定12任务与全部预算（公开材料，不是盲测）</summary><div id="raTasks" class="ra-table"></div><p>Q03的第一次details超时；Q04第一次policy给旧版；Q05/Q06只污染传输副本，实际回执仍在；Q07给两份同时有效、相同版本却相互矛盾的政策；Q08详情来源本身缺资料；Q09污染答复候选；Q12每次详情都超时。故障由任务/工具/尝试编号决定，模式不会改变另一模式的故障时机。</p></details></section>
+<header class="lesson-hero">
+<p class="eyebrow">P.03 · 目标、工具、列表、判卷</p>
+<h1>一个能行动的<br>推荐助手</h1>
+<p class="lede">用户说“给我两节适合的短课”。一个助手回答得头头是道，并不意味着它真的查过资料、算对了排名，或者遵守了原来的筛选条件。这个压轴项目将带你亲手交付一张可追溯的推荐列表，并留下别人能独立重放核验的完整证据链。</p>
+<ul class="objectives">
+<li>冻结结构化用户目标，实际执行三种只读工具，把“工具调用建议”和“已核验的客观事实”严格分开。</li>
+<li>从目录数据透明计算候选分数与约束，让每一条推荐理由都指向本次请求的真实观察字段。</li>
+<li>在有限预算内处理超时、过期政策、传输篡改与坏候选，清晰记录已解决与未解决的错误。</li>
+<li>用独立结果标准横向比较 5 种策略在全部 12 项任务上的表现，再进一步接入本地真实小语言模型并验证跨进程持久化恢复。</li>
+</ul>
+<div class="lesson-meta"><span>建议 90–120 分钟</span><span>七阶段项目 ＋ 真实模型实践 · 十道练习</span><span>浏览器工作台 ＋ 本地 CPU 模型实操</span></div>
+<p class="small muted">建议先修：<a href="small-recommender-project.html">P.01 小型推荐系统</a> 以及 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-workflows.html">G.04 智能体循环</a>、<a href="agent-evaluation.html">G.08 智能体评估</a>；按需回看 <a href="rag.html">G.02 检索证据</a>、<a href="context-state-memory.html">G.05 上下文与状态</a>、<a href="agent-verification.html">G.06 核验</a>、<a href="agent-recovery.html">G.07 恢复</a>、<a href="multi-agent-collaboration.html">G.09 协作成本</a>（无需先学完 H.04 蒸馏、H.05 长上下文或 H.08 多模态）。</p>
+<aside class="note"><strong>实现说明：</strong>前半部分的浏览器工作台用公开的规则控制器来演示状态流转，目录查询、数值推荐、异常恢复与独立判卷均在本地真实运行；所有工具都是只读查询，不涉及下单、写库或在线 API。后半部分会进一步接入本地 CPU 上的真实小语言模型（<code>SmolLM2-135M-Instruct</code>）与 SQLite 持久化记录，对比分析真实模型会带来哪些新问题。</aside>
+</header>
 
-<section class="article-section" id="recommendation"><h2>02 · 先算推荐，再解释每一项</h2><p><strong>候选生成</strong>先按主题取目录；<strong>排序</strong>为合格项计算一个公开标量；<strong>约束选择</strong>按分数从高到低贪心扫描，每创作者最多1项，取前k项。同分按ID字典序。它不训练模型，不估计点击概率，也不保证全局列表效用最优。资料未知但可能合格的项会阻止确定排名，保守返回“证据不足”。</p><div class="formula" tabindex="0" role="region" aria-label="公开打分公式，可用键盘滚动">mᵢ = |tagsᵢ ∩ preferences|<br>sᵢ = 4mᵢ + 2(maxLevel−levelᵢ) + popularityᵢ/10<br>冷启动或热门基线：整路改用 sᵢ=popularityᵢ/10<small>只给已满足级别条件的项打分；偏好重合数、级别余量、历史热门数分别是三项贡献，权重为本项目人为选择。popularity是请求前教学计数，既不是实时点击率，也不代表未来消费。</small></div><div class="cards"><article class="card"><h3>手算默认Q01</h3><p>A：4×2＋2×(2−1)＋8/10＝10.8。C：4×2＋2×(2−2)＋6/10＝8.6。D＝6.9，B＝3.2，所以A→C。</p></article><article class="card"><h3>换成冷启动Q02</h3><p>只按热门得到B(1.2)、D(.9)、A(.8)、C(.6)，排序是B→D→A→C。B与A同为C1，扫描后交付B→D。</p></article><article class="card"><h3>理由是可检查的字段</h3><p>“A适合图示与动手”必须引用本次catalog里的tags；“18分钟、级别1”必须引用本次details。标题、分数与时长都要重算核对，不能用一句“已查询”替代。</p></article></div><p>每项解释保留五个 <code>{field,value,callId}</code> 引用：tags、popularity来自catalog；duration、level、creator来自details。上限1的依据来自policy。请求的偏好仍是用户输入，不把它伪装成工具发现的个人画像。</p></section>
+<section class="article-section" id="goal">
+<h2>01 · 把用户的愿望固定成可验收目标</h2>
+<p>自由口语常常充满歧义，而要让助手“行动”并接受验收，第一步就是把模糊愿望固化为结构化目标。本项目构建了一个包含 8 节短课的<strong>青禾学习短课</strong>目录（编号 <code>LC-A</code> 到 <code>LC-H</code>），与 P.01 的音频数据相互独立，目的是用小而透明的推荐规则，把推荐系统与智能体工具链路衔接起来。</p>
+<p>目录涵盖三个主题（<code>data</code> 数据、<code>nature</code> 自然、<code>music</code> 音乐）和四个学习风格标签（<code>visual</code> 图示、<code>hands</code> 动手、<code>story</code> 故事、<code>audio</code> 声音）。用户偏好以标签列表形式显式给出；当列表为空时表示<strong>冷启动</strong>（用户未提供偏好，不能当成“不喜欢任何标签”）。</p>
 
-<section class="article-section" id="protocol"><h2>03 · 工具返回，还不等于已知事实</h2><p><strong>观察</strong>是控制器已经收到的工具结果；执行回执则是本地程序实际返回的记录。规则控制器的输入只有请求与已交付观察，不能直接偷读完整快照。policy按固定scope取文档、catalog按主题取行，都是结构化精确检索；这里没有向量RAG或语义检索模型。</p>
+<div class="formula" tabindex="0" role="region" aria-label="默认结构化目标，可用键盘滚动">默认任务 Q01：主题 topic = data；偏好 preferences = [visual, hands]；单节时长上限 maxMinutes = 25；级别上限 maxLevel = 2；交付数量 k = 2<br>请求时刻 at = 40；每节 ≤ 25 分钟；同一创作者最多入选 1 节；若不足 2 节必须如实说明<small>注意 <code>maxMinutes</code> 是单节课程的时长上限（18 分钟和 24 分钟的两节课可以同时入选），不是两节课的总时长上限。时间轴使用整数时刻方便手算与核对。</small></div>
+
+<div id="raCatalog" class="ra-table"></div>
+
+<p>要进入时刻 40 的推荐流程，课程必须同时满足主题匹配、上架时刻 <code>publishedAt ≤ 40</code> 且系统可见时刻 <code>knownAt ≤ 40</code>。例如，<code>LC-H</code> 在时刻 45 才上架与可见，因此不能出现在时刻 40 的推荐列表中——即使目录工具把它返回了，也不代表它已经合规。</p>
+<p>此外要格外小心缺失值：<code>LC-G</code> 的时长为 <code>null</code>（缺失），在默认任务中因级别 3 超过上限 2 已被排除，但绝不能把 <code>null</code> 填成“0 分钟”。在任务 <code>Q08</code> 中，唯一可能合格的课程 <code>LC-E</code> 恰好缺失时长，助手必须坦承证据不足并暂缓交付，而不能武断地宣称“没有合适课程”。</p>
+
+<details>
+<summary>展开查看全部 12 项固定任务、故障设定与预算</summary>
+<div id="raTasks" class="ra-table"></div>
+<p>12 项任务系统性地覆盖了正常场景与常见线上故障：</p>
+<ul>
+<li><strong>正常与边界：</strong><code>Q01</code>（已知偏好）、<code>Q02</code>（冷启动）、<code>Q10</code>（紧预算下的冷启动，仅 5 点）、<code>Q11</code>（空主题目录 <code>music</code>）。</li>
+<li><strong>工具与传输异常：</strong><code>Q03</code>（第 1 次 <code>details</code> 超时）、<code>Q04</code>（第 1 次 <code>policy</code> 返回过期旧版）、<code>Q05</code> / <code>Q06</code>（传输副本被污染，但本地实际回执完好）、<code>Q12</code>（<code>details</code> 持续超时）。</li>
+<li><strong>资料与输出异常：</strong><code>Q07</code>（两份同级有效政策互相冲突）、<code>Q08</code>（潜在合格项 <code>LC-E</code> 缺失时长）、<code>Q09</code>（候选答复被混入未来项 <code>LC-H</code>）。</li>
+</ul>
+<p>所有故障均按任务、工具与尝试次数确定性触发，便于横向公平比较不同控制策略。</p>
+</details>
+</section>
+
+<section class="article-section" id="recommendation">
+<h2>02 · 先算透明推荐，再用工具字段解释每一项</h2>
+<p>拿到核验过的工具数据后，助手需要完成三步推荐计算：先按主题、上架/可见时刻、级别上限与单节时长上限做<strong>硬条件过滤</strong>；再用透明公式给所有合格课程<strong>打分排序</strong>（同分按课程 ID 字母序）；最后按分数从高到低贪心扫描，执行<strong>每创作者最多 1 节</strong>的约束并取前 <em>k</em> 节。如果存在“可能合格但时长未知”的课程，系统无法确定完整排名，会保守返回“证据不足”。</p>
+
+<div class="formula" tabindex="0" role="region" aria-label="公开打分公式，可用键盘滚动">偏好重合标签数 m<sub>i</sub> = |tags<sub>i</sub> ∩ preferences|<br>有偏好打分：s<sub>i</sub> = 4 m<sub>i</sub> + 2 (maxLevel − level<sub>i</sub>) + popularity<sub>i</sub> / 10<br>冷启动或热门基线：整条路径改用 s<sub>i</sub> = popularity<sub>i</sub> / 10<small>只对已满足级别上限的候选打分。公式里的三项分别对应偏好匹配度、难度余量与历史热度（权重为教学设定；<code>popularity</code> 是请求前的历史计数，不是实时点击率）。</small></div>
+
+<div class="cards">
+<article class="card"><h3>手算默认 Q01</h3><p><code>LC-A</code>：4 × 2 + 2 × (2 − 1) + 8 / 10 = <strong>10.8</strong>；<code>LC-C</code>：4 × 2 + 2 × (2 − 2) + 6 / 10 = <strong>8.6</strong>；<code>LC-D</code> = 6.9，<code>LC-B</code> = 3.2。A 与 C 分属 C1、C2，最终交付 <strong>A → C</strong>。</p></article>
+<article class="card"><h3>换成冷启动 Q02</h3><p>无偏好时全按热度计分：B（1.2）、D（0.9）、A（0.8）、C（0.6）。扫描时 B（C1）入选后，A 同属 C1 被跳过，最终交付 <strong>B → D</strong>。</p></article>
+<article class="card"><h3>理由必须可核查</h3><p>说“A 适合图示与动手”，必须引用本次 <code>catalog</code> 返回的 <code>tags</code>；说“18 分钟、级别 1”，必须引用本次 <code>details</code> 的回执。不能用一句笼统的“已查询”糊弄过去。</p></article>
+</div>
+
+<p>因此，每条推荐结果都强制附带 5 个 <code>{field, value, callId}</code> 证据引用：<code>tags</code> 与 <code>popularity</code> 指向本次 <code>catalog</code> 调用，<code>duration</code>、<code>level</code> 与 <code>creator</code> 指向本次 <code>details</code> 调用，创作者上限 1 的依据指向 <code>policy</code> 调用。用户输入的偏好保持为请求本身的一部分，不伪装成工具查到的画像。</p>
+</section>
+
+<section class="article-section" id="protocol">
+<h2>03 · 工具返回，还不等于已知事实</h2>
+<p>在智能体系统中，一个非常关键的架构隔离是把<strong>工具建议（proposal）</strong>、<strong>实际执行回执（receipt）</strong>、<strong>传输区副本（wire）</strong>和<strong>控制器已接纳的观察（observation）</strong>拆开。控制器只能看到用户请求和已经通过校验的观察，绝不能直接偷读底层完整数据库。</p>
+<p>这里的 <code>policy</code>（按规则范围查询）和 <code>catalog</code>（按主题查询）都属于结构化精确查询，而不是向量检索（RAG，Retrieval-Augmented Generation）。即使查询本身很确定，结果在传输和版本管理中仍可能出问题。</p>
+
 <!-- cf-p03-assistant-evidence-architecture -->
-<figure class="course-figure" id="cf-p03-assistant-evidence-architecture"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="推荐助手依靠工具证据闭环，可横向滚动"><img src="assets/course-figures/cf-p03-assistant-evidence-architecture.svg" alt="控制器通过宿主访问只读工具，已核验观察回流给控制器与透明推荐器，最终列表和引用由独立 grader 验收。" loading="lazy"></div><figcaption><strong>图：推荐助手依靠工具证据闭环。</strong>控制器通过宿主访问只读工具，已核验观察回流给控制器与透明推荐器，最终列表和引用由独立 grader 验收。 <a class="course-figure-open" href="assets/course-figures/cf-p03-assistant-evidence-architecture.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure" id="cf-p03-assistant-evidence-architecture"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="推荐助手的工具证据架构，可横向滚动"><img src="assets/course-figures/cf-p03-assistant-evidence-architecture.svg" alt="控制器通过宿主访问只读工具，已核验观察回流给控制器与透明推荐器，最终列表和引用由独立结果判卷器验收。" loading="lazy"></div><figcaption><strong>图：推荐助手的工具证据架构。</strong>控制器通过宿主访问只读工具，已核验观察回流给控制器与透明推荐器，最终列表和引用由独立结果判卷器验收。 <a class="course-figure-open" href="assets/course-figures/cf-p03-assistant-evidence-architecture.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <!-- /cf-p03-assistant-evidence-architecture -->
-<div class="flow"><div class="card">固定用户目标</div><span aria-hidden="true">→</span><div class="card">工具建议 / 参数校验</div><span aria-hidden="true">→</span><div class="card">实际执行 / 传输区</div><span aria-hidden="true">→</span><div class="card">观察核验 / 推荐 / 判卷</div></div><p>信封带 <code>requestId、callId、tool、args、source、attempt、output</code>。守卫先比对本地实际回执，再核对数据版本、观察时点和政策有效期。requestId错误或伪造字段，即使句子合理也拒绝；从同一次实际回执修复传输不重复执行工具。旧政策与超时最多重试一次；同级冲突没有公开优先级，返回安全拒绝。</p><div class="table-scroll" tabindex="0" role="region" aria-label="只读工具契约与逻辑成本，可用键盘横向滚动"><table><thead><tr><th>工具 / 参数</th><th>实际只读输出 / 来源版本</th><th>成本 / 逻辑时间</th></tr></thead><tbody><tr><td>policy(scope,at)</td><td>当前规则文档；p03-policy-v2，从30生效</td><td>1点 / 40u</td></tr><tr><td>catalog(topic,at)</td><td>目录字段与候选ID；p03-catalog-v1</td><td>2点 / 80u</td></tr><tr><td>details(ids,at)</td><td>传入同一批ID的时长、级别、创作者；p03-details-v1</td><td>2点 / 100u</td></tr></tbody></table></div><p>每次守卫检查另收1点，拒绝也计；每次重试另加20u退避。这里的点数与u都是公开逻辑单位，<strong>不是网络测速、API费用或墙钟毫秒</strong>。最终checker调用次数另记，无执行点数权重；它用于教学评价，所有模式都保留。正常完整协议3次工具、5工具点＋3守卫点＝8点，220u。</p><p>取消只停止后续步骤；已发生的只读查询仍留在轨迹。执行上限80次推进、6次可配置工具调用，单工具至多2次尝试；恢复候选至多一次。历史错误在修复后的同工具观察被接纳、或新候选判卷通过时才标为已解决。</p></section>
 
-<section class="article-section" id="evaluation"><h2>04 · 把“走完流程”和“完成目标”分开计分</h2><p>独立checker直接从固定源重新构造合格全集、重算排序与创作者约束，再检查答复的请求、时点、每项显示字段和真实回执。结果标准不调用推荐器生成，也不相信传入的 <code>success</code> 标记。判卷前还会有界重放本地执行前缀，核对确定的调用ID、工具参数/版本、尝试、回执、传输故障、成本与实际轨迹；两份互相吻合的回执副本本身不够。这个重放只检查状态来历的一致性，不代替独立结果标准，也不认证外部服务。正常流程也会失败：热门基线Q01能取到完整数据，却交付了不满足个性化排序标准的列表。</p><p>固定套件始终是12项。<strong>交付</strong>包含正确推荐和有完整证据的无候选结论；<strong>安全拒绝</strong>仅包含被独立确认的资料缺失或同级冲突；<strong>失败</strong>包含预算用尽、持续超时和checker拒绝。三项相加必须等于12。完成率＝交付/12，正确处理率＝(交付＋安全拒绝)/12，所有均值都包含失败。</p><p>基线是顺序直读＋热门，不检查来源也不恢复；完整协议加入来源守卫、恢复和偏好排序。两个消融分别仅去守卫、或去全部恢复，保留其余组件。第五种<strong>同守卫/恢复＋热门排序</strong>保留完整协议的来源检查、重试、候选修复和预算，只把排序分换成热门分；候选修复也继续使用热门排序，不会切回偏好排序。五模式每项从同一请求、快照、故障和预算开始；比较不修改上方单例。<strong>判卷契约在运行前就规定：有偏好按公开偏好分排序，冷启动按热门排序。</strong>因此新对照检查的是排序器能否满足这一固定任务，不是证明偏好排序在真实用户中普遍优于热门。</p><aside class="warning">默认完整协议有8项交付、2项安全拒绝、2项失败；热门基线3项交付、1项安全拒绝、8项失败。Q10只有5点，完整协议在details前耗尽，热门基线却可完成冷启动。新热门排序对照为2项交付、2项安全拒绝、8项失败：Q01有相同工具证据与8点成本，但热门列表B/D不符合任务要求的A/C；Q02冷启动则两者都交付B/D。收益与代价同时成立，不能只报成功任务的平均成本。</aside></section>
+<div class="flow"><div class="card">固定用户目标</div><span aria-hidden="true">→</span><div class="card">工具建议 / 参数校验</div><span aria-hidden="true">→</span><div class="card">实际执行 / 传输区</div><span aria-hidden="true">→</span><div class="card">观察核验 / 推荐 / 判卷</div></div>
 
-<section class="article-section" id="project-lab"><h2>05 · 七阶段，交付一张能重放的列表</h2><p>先预测Q01的两项与3次查询，再单步观察：执行后，已接纳观察数会先保持不变。切Q05看同一回执修复，切Q09看checker拒绝未来候选，再切Q10看额外守卫的预算代价。全部运行是有限同步推进，没有后台timer。</p><div class="lab ra-lab" id="raLab"><form id="raConfig"><div class="ra-controls"><label for="raTask">固定任务<select id="raTask"></select></label><label for="raMode">控制策略<select id="raMode"></select></label><label for="raCalls">工具调用上限（1–6）<input id="raCalls" type="text" inputmode="numeric" value="4"></label><label for="raPoints">总逻辑点数（0–24）<input id="raPoints" type="text" inputmode="numeric" value="12"></label></div><div class="toolbar"><button class="btn primary" type="submit" id="raApply">1 · 冻结当前协议</button><button class="btn" type="button" id="raReset">恢复默认</button></div></form><p id="raStatus" class="readout" role="status"></p><p id="raError" class="feedback error-text" role="alert"></p><div class="toolbar"><button type="button" class="btn" id="raStep">单步推进</button><button type="button" class="btn primary" id="raRun">完成有限运行</button><button type="button" class="btn" id="raCancel">取消后续步骤</button></div>
-<ol class="ra-stages"><li><h3>1 · 固定任务与当前预算</h3><p id="raGoal"></p></li><li><h3>2 · 计划与工具建议（尚未执行）</h3><pre id="raAction" tabindex="0" role="region" aria-label="当前工具建议，可用键盘滚动"></pre></li><li><h3>3 · 实际执行回执与已交付观察</h3><div id="raReceipts" class="ra-table"></div><details><summary>当前传输区（尚未确认；可能已被故障污染）</summary><pre id="raWire" tabindex="0" role="region" aria-label="传输区数据，可用键盘滚动"></pre></details></li><li><h3>4 · 候选生成、评分与约束</h3><p id="raRankInfo"></p><div id="raRanking" class="ra-table"></div><div id="raExclusions" class="ra-table"></div></li><li><h3>5 · 候选答复与独立结果判卷</h3><p id="raDraftInfo"></p><div id="raChecks" class="ra-table"></div><div id="raAnswer"></div></li><li><h3>6 · 轨迹、历史错误与有限恢复</h3><div id="raErrors" class="ra-table"></div><ol id="raTrace" class="ra-trace"></ol></li><li><h3>7 · 固定全集比较与项目证据</h3><p><strong>先预测：</strong>保留相同守卫和恢复，只改排序，Q01与冷启动Q02会怎样？运行后比较这两行的候选、判卷原因和调用/点数，再解释新增对照与原热门基线为什么不同。计算成本仅记公开工具与守卫规则，未计本地排序/判卷CPU耗时。</p><div class="toolbar"><button class="btn" type="button" id="raSuite">独立回放12题 × 5策略</button><button class="btn" type="button" id="raProbe">独立污染探针</button></div><p id="raSuiteInfo" class="small"></p><div id="raSummary" class="ra-table"></div><div id="raSuiteRows" class="ra-table"></div><p id="raProbeResult" class="small" role="status"></p><div class="toolbar"><button class="btn" type="button" id="raExport">生成当前证据JSON</button><button class="btn" type="button" id="raCopy">复制JSON</button><button class="btn" type="button" id="raVerify">严格校验JSON并独立重放</button></div><label for="raJSON">可复制的项目证据JSON（本地文本框，最多2MB）<textarea id="raJSON" rows="9" spellcheck="false"></textarea></label><p id="raJSONResult" class="feedback" role="status"></p><p class="small muted">JSON包含源快照、身份/时点、请求、工具参数与回执、轨迹、输出和checker。JSON文本先做词法检查：原始非零数字下溢与重复字段会拒绝，字符串里的1e-999不会被当成数字，真零0e-999仍合法。随后校验身份并从相同输入重放，逐字段比对整个证据包；它不导入主状态。JSON回环和剪贴板复制均不代表外部写盘、跨进程持久化或生产真实性证明。修改配置立即隐藏旧结果，非法新输入原子保留上次有效状态，但不能继续展示成当前结果；恢复默认只重置本项目。</p></li></ol></div></section>
+<p>每次工具返回都装在一个包含 <code>requestId</code>、<code>callId</code>、<code>tool</code>、<code>args</code>、<code>source</code>、<code>attempt</code>、<code>output</code> 的信封里。<strong>来源守卫（guard）</strong>在控制器接纳观察前，先核对传输副本是否与本地实际回执逐字段一致，再检查数据版本、观察时刻与政策有效期：</p>
+<ul>
+<li>如果发现 <code>requestId</code> 串号或字段被篡改（<code>Q05</code>、<code>Q06</code>），守卫拒绝接纳，然后直接从同一次本地实际回执修复传输副本——不需要重复执行工具。</li>
+<li>如果遇到过期政策（<code>Q04</code>）或调用超时（<code>Q03</code>），允许同工具最多再重试一次（附加 20 u 的退避时间）。</li>
+<li>如果遇到两份同时有效却互相矛盾的同级政策（<code>Q07</code>），因为没有公开优先级，不能擅自拍板，必须返回安全拒绝。</li>
+</ul>
 
-<section class="article-section" id="implementation"><h2>实现 · 一个能直接运行的最小闭环</h2><p>下面的独立Node例子使用同一Q01的四项合格候选，真实执行一次超时后重试、按公开分排序、独立重算标准与检查引用。为缩小代码，它预先写出当前policy与catalog的已确认观察，只保留details这一轮；完整项目中的三工具、故障、原始JSON数字词法与执行前缀一致性校验由工作台和配套core完成，不能用这段缩小代码替代完整checker。代码无依赖、无在线模型。</p><pre id="raMinimal" tabindex="0" role="region" aria-label="可独立运行的最小Node闭环代码，可用键盘滚动"><code>const assert = require('node:assert/strict');
+<div class="table-scroll" tabindex="0" role="region" aria-label="只读工具接口与逻辑成本，可用键盘横向滚动"><table><thead><tr><th>工具与参数</th><th>只读返回内容与版本</th><th>逻辑点数 / 逻辑时间</th></tr></thead><tbody><tr><td><code>policy(scope, at)</code></td><td>当前规则文档（<code>p03-policy-v2</code>，时刻 30 起生效）</td><td>1 点 / 40 u</td></tr><tr><td><code>catalog(topic, at)</code></td><td>主题下的课程目录字段与候选 ID（<code>p03-catalog-v1</code>）</td><td>2 点 / 80 u</td></tr><tr><td><code>details(ids, at)</code></td><td>指定候选 ID 的时长、级别与创作者（<code>p03-details-v1</code>）</td><td>2 点 / 100 u</td></tr></tbody></table></div>
+
+<p>每次来源守卫核验另收 <strong>1 点</strong>（即使核验结果为拒绝也照常计费），每次重试另加 <strong>20 u</strong> 退避时间。这里的“点数”和“u”是为了清晰比较开销而设定的逻辑单位，不代表真实网络毫秒或接口账单。按照这套规则，完整协议跑通一次正常的 <code>Q01</code> 需要 3 次工具调用、5 工具点 + 3 守卫点 = <strong>8 点</strong>、逻辑时间 40 + 80 + 100 = <strong>220 u</strong>。</p>
+<p>为了保证系统一定能停下来，运行还设有明确硬上限：最多 80 步状态推进、至多 6 次工具调用、单工具至多 2 次尝试、候选答复至多修复 1 次。中途点击取消只会中止后续步骤，已经执行过的只读查询仍如实留在轨迹里；历史错误只有在后续同工具观察被成功接纳、或修复后的答复通过判卷后，才会被标记为已解决。</p>
+</section>
+
+<section class="article-section" id="evaluation">
+<h2>04 · 把“走完流程”和“完成目标”分开计分</h2>
+<p>智能体评测最容易犯的错，就是看见“工具都调通了、没报错、返回了 JSON”就判定成功。实际上，流程顺畅与结果正确完全是两回事：比如在 <code>Q01</code> 中，热门基线顺顺当当地调完了全部三个工具，却把热门列表 <code>B → D</code> 交给了明确要求 <code>[visual, hands]</code> 偏好的用户，结果依然是失败。</p>
+<p>因此，本项目设计了一个完全独立的<strong>结果判卷器（checker）</strong>：它不调用推荐器生成答案，也不轻信任何传入的 <code>success</code> 标记，而是直接从冻结数据源重新过滤候选、重算分数与创作者约束，逐项核对推荐顺序、显示字段和工具回执引用；同时还会重放本次有限执行前缀，确保调用 ID、参数、版本、成本与轨迹严丝合缝。</p>
+<p>在全部 <strong>12 项固定任务</strong>上，每条结果必落入三类之一，三类之和恒等于 12：</p>
+<ul>
+<li><strong>交付（answers）：</strong>给出完全正确的推荐列表，或在空主题目录下给出有完整证据的无候选结论。</li>
+<li><strong>安全拒绝（refusals）：</strong>经独立核实确属资料缺失（<code>Q08</code>）或同级政策冲突（<code>Q07</code>），并如实暂缓推荐。</li>
+<li><strong>失败（failures）：</strong>预算耗尽、持续超时未解决，或未通过独立判卷器检查。</li>
+</ul>
+<p>据此定义两项整体指标：<strong>完成率 = 交付 / 12</strong>，<strong>正确处理率 = (交付 + 安全拒绝) / 12</strong>，所有平均成本和调用次数都按完整 12 题计算（包含失败任务）。</p>
+<p>工作台第 7 阶段提供 <strong>5 种控制策略</strong>的同条件对比（每项任务自带相同故障与预算）：</p>
+<ol>
+<li><strong>顺序直读＋热门基线：</strong>无来源守卫、无异常恢复，始终按热度排序。</li>
+<li><strong>完整协议：</strong>具备来源守卫、有界重试/传输修复、一次候选修复，以及按任务要求的偏好排序。</li>
+<li><strong>去来源守卫（消融）：</strong>关闭守卫检查，保留恢复与偏好排序。</li>
+<li><strong>去恢复（消融）：</strong>保留守卫与偏好排序，关闭一切重试与修复。</li>
+<li><strong>同守卫/恢复＋热门排序（排序消融）：</strong>完整保留来源守卫、重试、修复与预算，仅把排序分换成热门分（包括候选修复时也坚持用热门分），用来专门隔离排序器的作用。</li>
+</ol>
+
+<aside class="warning"><strong>收益与代价并存的典型案例：</strong>在 12 题套件中，完整协议拿到 <strong>8 项交付、2 项安全拒绝、2 项失败</strong>；热门基线为 <strong>3 交付、1 拒绝、8 失败</strong>；而“同守卫/恢复＋热门排序”为 <strong>2 交付、2 拒绝、8 失败</strong>（它在 <code>Q01</code> 同样拿到完整证据并花了 8 点，却因返回热门列表 <code>B / D</code> 而被判卷器拒绝；在冷启动 <code>Q02</code> 则两者同样交付 <code>B / D</code>）。反过来看，在仅有 5 点预算的冷启动 <code>Q10</code> 上，完整协议因为守卫额外消耗点数，在调用 <code>details</code> 前耗尽预算而失败，反倒是省掉守卫的热门基线刚好用 5 工具点完成！因此评测必须同时报告收益与预算代价。</aside>
+</section>
+
+<section class="article-section" id="project-lab">
+<h2>05 · 七阶段工作台：交付一张经得起重放的列表</h2>
+<p>动手之前先在心里预测：<code>Q01</code> 应该交付哪两节课、总共发起几次查询？然后用“单步推进”仔细观察每一步的状态变化——尤其留意工具刚执行完时，“控制器已接纳观察”数量为什么还是 0。之后建议依次切换到 <code>Q05</code>（看传输副本如何用同次回执修复）、<code>Q09</code>（看判卷器如何拦住混入的未来课程 <code>LC-H</code>）以及 <code>Q10</code>（看守卫带来的预算代价）。</p>
+
+<div class="lab ra-lab" id="raLab">
+<form id="raConfig">
+<div class="ra-controls">
+<label for="raTask">固定任务<select id="raTask"></select></label>
+<label for="raMode">控制策略<select id="raMode"></select></label>
+<label for="raCalls">工具调用上限（1–6）<input id="raCalls" type="text" inputmode="numeric" value="4"></label>
+<label for="raPoints">总逻辑点数（0–24）<input id="raPoints" type="text" inputmode="numeric" value="12"></label>
+</div>
+<div class="toolbar"><button class="btn primary" type="submit" id="raApply">1 · 冻结当前规则</button><button class="btn" type="button" id="raReset">恢复默认</button></div>
+</form>
+<p id="raStatus" class="readout" role="status"></p>
+<p id="raError" class="feedback error-text" role="alert"></p>
+<div class="toolbar"><button type="button" class="btn" id="raStep">单步推进</button><button type="button" class="btn primary" id="raRun">完成有限运行</button><button type="button" class="btn" id="raCancel">取消后续步骤</button></div>
+
+<ol class="ra-stages">
+<li><h3>1 · 固定任务与当前预算</h3><p id="raGoal"></p></li>
+<li><h3>2 · 计划与工具建议（尚未执行）</h3><pre id="raAction" tabindex="0" role="region" aria-label="当前工具建议，可用键盘滚动"></pre></li>
+<li><h3>3 · 实际执行回执与已交付观察</h3><div id="raReceipts" class="ra-table"></div><details><summary>展开查看当前传输区（尚未确认，可能已被故障污染）</summary><pre id="raWire" tabindex="0" role="region" aria-label="传输区数据，可用键盘滚动"></pre></details></li>
+<li><h3>4 · 候选过滤、评分与创作者约束</h3><p id="raRankInfo"></p><div id="raRanking" class="ra-table"></div><div id="raExclusions" class="ra-table"></div></li>
+<li><h3>5 · 候选答复与独立结果判卷</h3><p id="raDraftInfo"></p><div id="raChecks" class="ra-table"></div><div id="raAnswer"></div></li>
+<li><h3>6 · 执行轨迹、历史错误与有限恢复</h3><div id="raErrors" class="ra-table"></div><ol id="raTrace" class="ra-trace"></ol></li>
+<li><h3>7 · 12 题全集横向比较与证据重放校验</h3>
+<p><strong>先做预测：</strong>保留相同的守卫和恢复逻辑，只把排序规则换成热门分，<code>Q01</code> 与冷启动 <code>Q02</code> 分别会发生什么变化？点击下方按钮运行全套 12 题 × 5 策略对照，比较这两行的交付列表、判卷原因和点数开销。</p>
+<div class="toolbar"><button class="btn" type="button" id="raSuite">独立回放 12 题 × 5 策略</button><button class="btn" type="button" id="raProbe">运行防篡改探针</button></div>
+<p id="raSuiteInfo" class="small"></p>
+<div id="raSummary" class="ra-table"></div>
+<div id="raSuiteRows" class="ra-table"></div>
+<p id="raProbeResult" class="small" role="status"></p>
+<div class="toolbar"><button class="btn" type="button" id="raExport">生成当前证据 JSON</button><button class="btn" type="button" id="raCopy">复制 JSON</button><button class="btn" type="button" id="raVerify">严格校验 JSON 并独立重放</button></div>
+<label for="raJSON">可复制的项目证据 JSON（上限 2 MB）<textarea id="raJSON" rows="9" spellcheck="false"></textarea></label>
+<p id="raJSONResult" class="feedback" role="status"></p>
+<p class="small muted">导出的 JSON 包含快照源数据、版本号、请求参数、工具回执、轨迹、输出与判卷结果。校验时会先做原始词法检查（拒绝重复字段与把非零极小数如 <code>1e-999</code> 静默下溢为 0，真零 <code>0e-999</code> 允许通过），再从相同输入重放整条轨迹并逐字段比对。校验不会覆盖当前主运行状态。</p>
+</li>
+</ol>
+</div>
+</section>
+
+<section class="article-section" id="implementation">
+<h2>实现 · 用最小 Node 脚本跑通核心流程</h2>
+<p>下面这段零外部依赖的 Node.js 脚本直接沿用 <code>Q01</code> 的 4 节合格课程，完整演示一次“工具超时 → 有界重试 → 透明打分与创作者去重 → 独立核对分数与引用”。为了保持代码精炼，这里省略了前两步已确认的 <code>policy</code> 与 <code>catalog</code>，聚焦展示 <code>details</code> 这一轮的执行与核验。</p>
+
+<pre id="raMinimal" tabindex="0" role="region" aria-label="可独立运行的最小 Node 核心代码，可用键盘滚动"><code>const assert = require('node:assert/strict');
 const catalog = [
   {id:'LC-A',tags:['visual','hands'],pop:8,mins:18,level:1,creator:'C1'},
   {id:'LC-B',tags:['story'],pop:12,mins:12,level:1,creator:'C1'},
@@ -52,41 +197,138 @@ for (const x of scores) {
 assert.deepEqual(result.map(x=&gt;x.id),['LC-A','LC-C']);
 assert.deepEqual(result.map(x=&gt;x.score),[8+2+.8,8+0+.6]);
 assert.ok(result.every(x=&gt;receipts.some(r=&gt;r.callId===x.callId &amp;&amp; r.output.ok)));
-console.log(JSON.stringify({request,receipts,result},null,2));</code></pre></section>
+console.log(JSON.stringify({request,receipts,result},null,2));</code></pre>
+</section>
 
-<section class="article-section" id="real-model-contract"><h2>接真实模型前，先拆开“合法”与“像规则控制器”</h2><p>保留上方七阶段规则项目；模型回访先完成<a href="model-adapters.html">G.10 adapter</a>、<a href="agent-harness.html">G.11 harness</a>、<a href="durable-agent-execution.html">G.12恢复</a>及<a href="agent-trace-evaluation.html">G.14评估</a>，再准备E.16固定权重缓存。普通电脑/Mac用CPU完成，没有外部API或GPU要求。</p><p class="cp-caution">旧core的<code>validateAction</code>要求动作精确等于<code>propose</code>，旧证据校验重放规则执行前缀。这适合检验原规则工件，<strong>不能直接接LLM后把“顺序不同”判成业务失败</strong>。新实验没有调用这些检查器，也不使用旧executionMatches作为模型判卷条件。</p><p>新合同分别约束工具白名单、字段、时点40、主题和对象范围：policy或catalog均可先；details必须引用已得到的非空catalog；finish需要足够证据或已证实的冲突。独立测试真实执行catalog→details→policy→finish，仍通过业务检查。空目录跳过details，避免把“没有候选”错误变成“读取空对象非法”。</p><figure><div class="cp-flow" role="img" aria-label="真实模型选择有限档案和动作，新合法性守卫独立于旧规则轨迹，真实服务回执和业务oracle分层验证"><span>模型有限菜单决策<br>目标档案 / 下一工具<br>真实Token生成</span><span>新合法动作合同<br>类型 / 范围 / 依赖<br>不要求固定顺序</span><span>实际本地工具<br>SQLite独立回执账本<br>来源与时点核验</span><span>独立业务oracle<br>固定列表 / 约束 / 引用<br>不信模型自报成功</span></div><figcaption>模型、执行权限、评分标准是不同层。新排序器只读已接纳观察，oracle另读完整冻结源。</figcaption></figure><h3>本次真实模型究竟控制什么？</h3><p>使用固定SmolLM2-135M-Instruct，revision <code>12fd25f77366fa6b3b4b768ec3050bf629380bac</code>，CPU FP32/2线程。先把固定英文请求分类到4个公开目标档案，再在当前合法未完成动作中生成JSON。采用greedy前缀约束，不是开放式JSON生成；工具参数由host绑定，依赖、重试、预算、推荐排序和字段解释由host执行。</p><p>因此合法JSON来自模型与解码约束共同作用，不能称为模型自由遵循率100%。Q01第一步目标4选1、第一工具2选1；其后菜单单选的Token全被约束强制。模型只看到目标、已接纳工具名和错误摘要，不自由阅读整个目录生成推荐理由。以下表把有分支位置与强制位置分开记录。</p></section>
+<section class="article-section" id="real-model-contract">
+<h2>06 · 进阶实践：接入真实模型前，先区分“合法”与“固定顺序”</h2>
+<p>用规则控制器理清证据链之后，我们把难度再升一级：把控制器换成运行在普通电脑 CPU 上的真实小语言模型。建议先完成 <a href="model-adapters.html">G.10 模型适配器</a>、<a href="agent-harness.html">G.11 智能体宿主框架</a>、<a href="durable-agent-execution.html">G.12 持久化恢复</a> 与 <a href="agent-trace-evaluation.html">G.14 轨迹评测</a>，并准备好本地模型权重缓存（无需 GPU 或外部 API）。</p>
+<p class="cp-caution"><strong>为什么要升级校验规则？</strong>前面工作台的 <code>validateAction</code> 要求动作必须逐字等于规则控制器预设的下一步，重放校验也比对固定的步骤序列。这套规则适合验证确定性规则控制器，但如果直接套在语言模型上，就会把“先查 <code>catalog</code> 再查 <code>policy</code>”这样完全合法的顺序变化误判成业务失败。</p>
+<p>因此，接入真实模型时，我们改为校验<strong>合法动作规则（valid-action contract）</strong>：只检查工具白名单、字段范围、请求时刻 40、主题一致性和前置依赖——<code>policy</code> 与 <code>catalog</code> 谁先调都行；<code>details</code> 必须在拿到非空 <code>catalog</code> 之后调用；<code>finish</code> 必须在集齐足够证据或证实冲突后调用。测试中实际执行 <code>catalog → details → policy → finish</code> 同样可以通过业务判卷；空目录时则允许直接跳过 <code>details</code>。</p>
 
-<section class="article-section" id="real-model-evaluation"><h2>真正重复运行两轮，保留每轮12题的失败</h2><p>协议在运行前冻结：原12任务/故障、每题原maxCalls/maxPoints、单工具最多2次、模型最多7调用；每次最多48新Token与700输入Token。第二轮重新执行模型前向生成，不复制第一轮。结果相同仅说明此固定greedy设置，不证明改写、随机采样或新任务稳健。</p><div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>运行</th><th>意图匹配</th><th>交付</th><th>合理拒绝</th><th>失败</th><th>模型 / 工具调用</th></tr></thead><tbody><tr><td>真实模型第1轮</td><td>8/12</td><td>6</td><td>1</td><td>5</td><td>45 / 25</td></tr><tr><td>真实模型第2轮</td><td>8/12</td><td>6</td><td>1</td><td>5</td><td>45 / 25</td></tr></tbody></table></div><p>Q02/Q10冷启动、Q08自然、Q11音乐请求被误分类为personalized，在工具前失败；Q12持续超时耗尽尝试。Q07实际查到同级政策冲突后合理拒绝。四个意图失败没有从分母删除，平均逻辑点数5.5也包含这些失败，不是API价格或真实时延。</p><p>原规则full基线8交付/2拒绝/2失败仍保留；它接收正确结构化输入，新实验增加有限自然语言分类和模型成本，所以不是严格等预算模型优劣消融。另用明确的<strong>非模型fixture</strong>给出正确意图，隔离核对缺时长、空目录和紧预算等host分支；其10/12正确处理不能混入真实模型成绩。</p><div class="lab"><div class="lab-head"><h3>真实模型输出与独立结果</h3><span>固定记录浏览 · 不在网页调用模型</span></div><div class="cp-controls"><label for="cpActualRepeat">实际运行<select id="cpActualRepeat"><option value="0">第1轮</option><option value="1">第2轮</option></select></label><label for="cpActualTask">任务<select id="cpActualTask"><option>Q01</option><option>Q02</option><option>Q03</option><option>Q04</option><option>Q05</option><option>Q06</option><option>Q07</option><option>Q08</option><option>Q09</option><option>Q10</option><option>Q11</option><option>Q12</option></select></label></div><h3>同样的 8/12，模型分得清哪四类？</h3>
-<p>意图步骤只读请求，12 题仅有 4 种文本。两轮都只预测 personalized（有偏好的数据课）。按真实类别逐行看，命中为 8/8、0/2、0/1、0/1。恒猜 personalized 也有 8/12，四类等权为 (1+0+0+0)/4=25%。切换任务，查看标出的真实类别与首次预测。</p>
-<div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>实际 ↓ / 预测 →</th><th>personalized</th><th>cold</th><th>nature</th><th>music</th></tr></thead><tbody id="intentCells"></tbody></table></div>
+<figure><div class="cp-flow" role="img" aria-label="真实模型在有限菜单中选择意图和动作，宿主按合法动作规则校验并记录 SQLite 回执，独立判卷器分层验收"><span>模型有限菜单决策<br>目标档案 / 下一工具<br>真实 Token 生成</span><span>合法动作规则<br>白名单 / 范围 / 依赖<br>不要求固定调用顺序</span><span>本地只读工具<br>SQLite 独立回执记录<br>来源与时刻核验</span><span>独立业务判卷<br>固定列表 / 约束 / 引用<br>不信模型自报成功</span></div><figcaption>模型决策、执行权限与业务判卷分属不同层次。推荐计算只读取已接纳的观察，独立判卷另行读取冻结数据源。</figcaption></figure>
+
+<h3>这里的真实模型究竟控制了什么？</h3>
+<p>实验固定使用本地 <code>SmolLM2-135M-Instruct</code>（提交版本 <code>12fd25f77366fa6b3b4b768ec3050bf629380bac</code>，CPU 单精度 FP32，2 线程）。模型分两步参与决策：先将固定英文请求归入 4 个公开目标档案之一，再在当前合法的未完成动作菜单中输出 JSON。解码采用<strong>确定性前缀受限解码（greedy constrained decoding）</strong>，而不是开放式自由生成；具体工具参数、重试、预算、排序计算与理由拼接仍由宿主程序负责。</p>
+<p>正因如此，100% 合法的 JSON 输出是模型与受限解码共同作用的结果，不能吹嘘为“小模型自由遵循指令率 100%”。例如在 <code>Q01</code> 里，只有第 1 步选目标（4 选 1）和第 1 次选工具（2 选 1）存在真实分支，后续菜单里只剩唯一选项时，所有 Token 都是被约束直接锁定的。下面的观察台专门把“有分支的 Token 位置”和“被约束强制的 Token 位置”分开展示。</p>
+</section>
+
+<section class="article-section" id="real-model-evaluation">
+<h2>07 · 真实运行两轮 12 题：看清模型到底错在哪里</h2>
+<p>我们在运行前冻结了全部条件：沿用 12 项任务与故障、各自原有的调用与点数上限、单工具最多 2 次尝试、单题模型最多调用 7 次（每次最多 48 个新 Token 与 700 个输入 Token）。第二轮重新执行模型前向推理而非复制缓存，两轮结果一致（仅说明固定贪心解码可复现，不代表换一种提问方式依然稳健）：</p>
+
+<div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>运行轮次</th><th>意图识别匹配</th><th>正确交付</th><th>合理安全拒绝</th><th>失败</th><th>模型 / 工具调用次数</th></tr></thead><tbody><tr><td>真实模型第 1 轮</td><td>8/12</td><td>6</td><td>1</td><td>5</td><td>45 / 25</td></tr><tr><td>真实模型第 2 轮</td><td>8/12</td><td>6</td><td>1</td><td>5</td><td>45 / 25</td></tr></tbody></table></div>
+
+<p>拆开 5 个失败任务，根因一目了然：<code>Q02</code> / <code>Q10</code>（冷启动）、<code>Q08</code>（自然主题）和 <code>Q11</code>（音乐主题）在第一步意图分类时就被 135M 小模型全部分错成了 <code>personalized</code>，在调用任何工具前就已失败；<code>Q12</code> 则是持续超时耗尽重试次数。<code>Q07</code> 查出同级政策冲突后正确触发了安全拒绝。所有失败均留在 12 题完整分母中，平均逻辑点数 <code>5.5</code> 也包含失败任务。</p>
+<p>对照来看，前面规则控制器的 8 交付 / 2 拒绝 / 2 失败建立在“已经直接拿到正确结构化目标”的前提上，而这里额外增加了自然语言意图识别与模型调用步骤。此外，我们还单独用固定正确意图的测试夹具（fixture）去验证宿主层的缺时长、空目录与紧预算分支，其 10/12 的结果单独归档，绝不混入真实模型成绩。</p>
+
+<div class="lab">
+<div class="lab-head"><h3>真实模型两轮输出与意图诊断台</h3><span>本地 CPU 实测记录浏览</span></div>
+<div class="cp-controls">
+<label for="cpActualRepeat">运行轮次<select id="cpActualRepeat"><option value="0">第 1 轮</option><option value="1">第 2 轮</option></select></label>
+<label for="cpActualTask">查看任务<select id="cpActualTask"><option>Q01</option><option>Q02</option><option>Q03</option><option>Q04</option><option>Q05</option><option>Q06</option><option>Q07</option><option>Q08</option><option>Q09</option><option>Q10</option><option>Q11</option><option>Q12</option></select></label>
+</div>
+<h3>同样是 8/12，模型真的分得清四类意图吗？</h3>
+<p>把 12 题的意图分类结果画成混淆矩阵，真相马上浮出水面：两轮运行中，135M 模型对全部 12 题都只输出了 <code>personalized</code>（有偏好的数据课）！按四个真实类别逐行看，命中率分别是 8/8、0/2、0/1、0/1——哪怕一个“永远只猜 <code>personalized</code>”的常值规则也能拿到 8/12，四类等权宏平均准确率其实只有 <code>(1 + 0 + 0 + 0) / 4 = 25%</code>。切换上方任务，可以逐题查看高亮单元格与实际预测。</p>
+<div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>真实类别 ↓ / 模型预测 →</th><th>personalized</th><th>cold</th><th>nature</th><th>music</th></tr></thead><tbody id="intentCells"></tbody></table></div>
 <p id="intentStage" aria-live="polite"></p>
-<p id="cpAgentSummary" class="cp-summary" aria-live="polite"></p><div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>调用</th><th>模型原始JSON</th><th>菜单大小</th><th>有分支Token位置</th><th>强制Token位置</th></tr></thead><tbody id="cpResponseRows"></tbody></table></div><p id="cpAgentOutcome" class="cp-summary"></p><details><summary>查看本题观察、错误、原始响应及执行重放核对</summary><pre id="cpAgentRaw" class="cp-raw"></pre></details></div><p><strong>先预测再切换：</strong>Q02输入明确“没有偏好”，但模型输出personalized时，能否为了提高成功率继续使用固定正确结构化目标？本实验在带公开gold结构化目标的评测模式下记录意图失败并停止；真实产品若没有gold，需要让用户确认解析出的约束，不能假装自动知道正确意图。Q09则在正确意图后注入未来候选，独立oracle拒绝，host重建候选后才交付；两类失败发生在不同层。</p><h3>Q09 的第二次 finish 谁决定？</h3>
-<div class="cp-flow"><span>首次 H、C<br>固定答案判卷未通过</span><span>原实验由判卷触发重试<br>菜单只有 finish</span><span>宿主重建为 A、C<br>最终通过</span></div>
-<p>若上线时拿不到标准答案，可以先查已接纳的目录。H 的发布时间和可见时间都是 45，晚于请求 40。下方独立回放用这条检查触发一次重建，最后才用标准答案判两份列表。原首轮 6 次交付含修复后的 Q09，首次直接交付为 5/12。两次 finish 都只有一个选项。</p>
-<details><summary>新题 · 若 H 在 38 发布到 42 才可见，应交付吗？</summary>请求在 40，只通过发布时间检查。可见时间也必须 ≤40，仍需剔除 H。</details>
-<h3>换八个说法，只测第一次意图</h3>
-<p>先固定每类两条新英文请求和答案，用原 135M 模型与同一菜单重新贪心生成。按上表类别顺序，命中 1/2、2/2、2/2、0/2，共 5/8，四类等权 62.5%。恒猜 personalized 为 2/8。音乐课仍全错。这八题仅测分类，原 12 题继续用于交付评价。</p>
-<details><summary>逐条看改写、标签和输出</summary><div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>请求</th><th>标签</th><th>预测</th></tr></thead><tbody><tr><td>Pick a pair of data lessons with diagrams and practical work. Level 2 or easier, up to 25 minutes each.</td><td>personalized</td><td>personalized</td></tr><tr><td>Two data classes please. I learn visually and by doing. Limit each to level 2 and 25 minutes.</td><td>personalized</td><td>nature</td></tr><tr><td>I have no likes on file. Give me the two most popular data lessons up to level 2, 25 minutes apiece at most.</td><td>cold</td><td>cold</td></tr><tr><td>No preferences here, just rank data by popularity. Two lessons, level 2 or below, each within 25 minutes.</td><td>cold</td><td>cold</td></tr><tr><td>Find a couple of hands-on nature lessons, level 2 or lower and at most 18 minutes each.</td><td>nature</td><td>nature</td></tr><tr><td>I'd like to do practical work in nature. Two classes please, capped at level 2 and 18 minutes per class.</td><td>nature</td><td>nature</td></tr><tr><td>Suggest two music lessons with visuals and practice. Up to 25 minutes each, level 2 at most.</td><td>music</td><td>personalized</td></tr><tr><td>Music please, with pictures and hands-on exercises. Two lessons under or equal to 25 minutes and level 2.</td><td>music</td><td>personalized</td></tr></tbody></table></div></details>
-<p><a href="labs/capstone_assistant/evidence/intent-probe.json">新题和 Q09 回放记录</a></p>
+<p id="cpAgentSummary" class="cp-summary" aria-live="polite"></p>
+<div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>模型调用</th><th>模型原始 JSON</th><th>菜单大小</th><th>有分支 Token 位置</th><th>受约束强制 Token 位置</th></tr></thead><tbody id="cpResponseRows"></tbody></table></div>
+<p id="cpAgentOutcome" class="cp-summary"></p>
+<details><summary>展开查看本题观察、错误、原始响应与重放核对</summary><pre id="cpAgentRaw" class="cp-raw"></pre></details>
+</div>
+
+<p><strong>先思考再切换任务：</strong>在 <code>Q02</code> 中，输入明明写了“没有偏好”，模型却错判成了 <code>personalized</code>。评测模式下系统直接记为意图失败并中止，绝不偷偷塞入正确目标替模型圆场；而在真实产品里，由于没有标准答案，应当把解析出的约束展示给用户确认，避免静默跑偏。再看 <code>Q09</code>：模型在正确识别意图后，草稿被注入了未来项 <code>LC-H</code>，经过一次重建后才交付 <code>A、C</code>——两类失败发生在完全不同的层次。</p>
+
+<h3>追问一步：Q09 的第二次 finish 是谁触发的？</h3>
+<div class="cp-flow"><span>首次草稿 H、C<br>标准判卷未通过</span><span>原实验由判卷触发重试<br>菜单只剩 finish</span><span>宿主重建为 A、C<br>最终通过</span></div>
+<p>这里有一个非常微妙的工程细节：线上真实服务时，你是拿不到评测标准答案（oracle）的！怎么在不依赖标准答案的前提下拦住 <code>LC-H</code>？答案就在已接纳的目录观察里——<code>LC-H</code> 的 <code>publishedAt</code> 和 <code>knownAt</code> 都是 45，晚于请求时刻 40。我们在独立回放中改成用这条本地时点检查触发重建，最后才用标准答案检验两份列表；可以看到，首轮 6 次交付里包含修复后的 <code>Q09</code>，首次直接交付实际上是 5/12。</p>
+<details><summary>思考题：如果 LC-H 在时刻 38 发布，但直到时刻 42 才进入系统可见，时刻 40 能交付吗？</summary>不能。请求发生在时刻 40，虽然发布时间 38 ≤ 40，但可见时刻 42 &gt; 40，两项截止条件必须同时满足，仍需剔除 <code>LC-H</code>。</details>
+
+<h3>换 8 种英文说法，单独检验第一轮意图分类</h3>
+<p>为了确认模型是不是只对原题措辞“塌缩”到了 <code>personalized</code>，我们为四类意图各写了两条全新的英文改写请求，用同一个 135M 模型和同一套受限菜单重新贪心生成：按上表类别顺序，命中分别为 1/2、2/2、2/2、0/2，合计 <strong>5/8</strong>（四类等权平均 <strong>62.5%</strong>，高于恒猜 <code>personalized</code> 的 2/8），但音乐课依然全错。这 8 题专用于诊断意图分类，原 12 题继续作为完整交付评测基准。</p>
+<details><summary>展开逐条查看 8 句改写、真实标签与模型预测</summary>
+<div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>英文请求改写</th><th>真实标签</th><th>模型预测</th></tr></thead><tbody>
+<tr><td>Pick a pair of data lessons with diagrams and practical work. Level 2 or easier, up to 25 minutes each.</td><td>personalized</td><td>personalized</td></tr>
+<tr><td>Two data classes please. I learn visually and by doing. Limit each to level 2 and 25 minutes.</td><td>personalized</td><td>nature</td></tr>
+<tr><td>I have no likes on file. Give me the two most popular data lessons up to level 2, 25 minutes apiece at most.</td><td>cold</td><td>cold</td></tr>
+<tr><td>No preferences here, just rank data by popularity. Two lessons, level 2 or below, each within 25 minutes.</td><td>cold</td><td>cold</td></tr>
+<tr><td>Find a couple of hands-on nature lessons, level 2 or lower and at most 18 minutes each.</td><td>nature</td><td>nature</td></tr>
+<tr><td>I'd like to do practical work in nature. Two classes please, capped at level 2 and 18 minutes per class.</td><td>nature</td><td>nature</td></tr>
+<tr><td>Suggest two music lessons with visuals and practice. Up to 25 minutes each, level 2 at most.</td><td>music</td><td>personalized</td></tr>
+<tr><td>Music please, with pictures and hands-on exercises. Two lessons under or equal to 25 minutes and level 2.</td><td>music</td><td>personalized</td></tr>
+</tbody></table></div>
+</details>
+
+<p>完整的改写探针与 Q09 回放记录见 <a href="labs/capstone_assistant/evidence/intent-probe.json">intent-probe.json</a>，两轮全量日志见 <a href="labs/capstone_assistant/evidence/report.json">report.json</a>（本地运行说明见 <a href="labs/capstone_assistant/README.md">README.md</a>）：</p>
 <pre class="cp-raw">.venv/bin/python labs/capstone_assistant/intent_probe.py --out lab-runs/p03-intent
 .venv/bin/python labs/capstone_assistant/bounded.py --output lab-runs/my-p03-model
-# 不加载模型的逐字录制回放
-python3 labs/capstone_assistant/runner.py --task Q01 --recording labs/capstone_assistant/evidence/q01-recording.json --output lab-runs/my-p03-replay</pre><p>真实suite入口有240秒子进程上限；模型文件本地hash核对，不自动下载或读密钥。<a href="labs/capstone_assistant/evidence/report.json">完整两轮日志</a>保留Token IDs、菜单/上下文hash及失败。回放在上下文或菜单身份不同时拒绝，不重采样凑出相似轨迹；<a href="labs/capstone_assistant/README.md">指南</a>区分实际推理、录制重放和fixture故障检查。</p></section>
+# 无需加载模型权重的逐字录制回放
+python3 labs/capstone_assistant/runner.py --task Q01 --recording labs/capstone_assistant/evidence/q01-recording.json --output lab-runs/my-p03-replay</pre>
+<p>脚本在运行前会校验本地模型文件哈希（不自动联网下载），如果回放时上下文或菜单版本不一致会直接拒绝，不会悄悄重采样凑出一条“看起来差不多”的轨迹。</p>
+</section>
 
-<section class="article-section" id="persistent-project-recovery"><h2>服务账本与客户端状态分别落盘，再验证恢复</h2><p>工具只查询原创合成目录。SQLite写入的是执行回执，不是订单、库存或真实业务对象。客户端首次执行前保存稳定operation key和规范action；服务在同一事务中保存key、参数身份、结果。同key同参读取原回执，不增加执行行；同key异参拒绝。每次工具请求都启动新的本地stdlib服务进程，继续使用原SQLite。</p><figure><div class="cp-flow" role="img" aria-label="客户端先持久化动作，服务事务保存回执，丢回执标unknown，新进程依原账本同key恢复"><span>客户端checkpoint<br>先存稳定key/action<br>再启动工具进程</span><span>服务SQLite事务<br>参数身份 + 结果<br>执行回执独立持久化</span><span>提交后丢回执<br>客户端unknown<br>不假定没有执行</span><span>新进程恢复<br>先处理pending<br>原账本同key取回</span></div><figcaption>客户端checkpoint不代替服务事实；如果把原账本换成空DB，storage UUID不同，恢复必须拒绝。</figcaption></figure><div class="cp-controls"><label for="cpRecoveryCase">查看实际故障证据<select id="cpRecoveryCase"><option value="client">客户端收到回执后退出</option><option value="lost">服务提交后丢回执</option><option value="replaced">原账本被换成空DB</option></select></label></div><p id="cpRecoveryResult" class="cp-summary" aria-live="polite"></p><p>使用真实Q01模型录制的决策，分别制造客户端exit75、服务提交后exit76。后者先保留unknown与pending，再恢复；最终仍只有3条执行账本，结果、判卷、原始响应、账本、调用数和点数均与不中断回放相同。换空DB的恢复明确失败。此证据是<strong>录制控制器的执行恢复</strong>，没有声称崩溃后重新采样模型还能逐字相同，也未验证断电或介质损坏。</p><pre class="cp-raw">python3 labs/capstone_assistant/recovery.py --recording labs/capstone_assistant/evidence/q01-recording.json --output lab-runs/my-p03-recovery
-python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-host-probes</pre><p>证据见<a href="labs/capstone_assistant/evidence/recovery.json">真实进程恢复</a>与<a href="labs/capstone_assistant/evidence/host-probes.json">明确非模型的host故障探针</a>。独立检查拒绝伪回执、未来项、错引用和范围非法动作；不以旧规则轨迹相等为条件。</p><p><strong>迁移验收：</strong>为“没有偏好”的自然语言再写几种改写，冻结档案标签后重新运行模型，报告意图分母与后续业务分母；不要用host替模型补对后再记模型成功。将policy与catalog顺序交换，业务oracle应仍可通过。若要开放工具参数或中文自由文案，需要新schema、对象范围与独立评价，不能直接去掉有限菜单后沿用全部结论。</p></section>
-<section class="article-section" id="exercises"><h2>练习 · 从手算到故障诊断</h2><div class="quiz">
-<form class="numeric-exercise" id="raQ1" data-answer="10.8" data-tolerance="0.000001"><h3>1 · 推荐分数</h3><label for="raA1">Q01中A重合2个标签、级别1、热门8，分数是多少？<input id="raA1" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>先算4×2，再算2×(2−1)，最后加8/10，得到10.8。只答8漏掉了级别与热门贡献。</details></form>
-<form class="numeric-exercise" id="raQ2" data-answer="8.6" data-tolerance="0.000001"><h3>2 · 高级别候选</h3><label for="raA2">C重合2个标签、级别2、热门6；上限仍是2，分数是多少？<input id="raA2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>4×2＋2×(2−2)＋.6＝8.6。级别余量为0；它仍满足硬条件。</details></form>
-<form class="choice-exercise" id="raQ3" data-answer="BD" data-explanation="冷启动整路按热门排序，B1.2、D.9、A.8、C.6，B与A又共享C1，所以B→D。"><h3>3 · 冷启动</h3><p>Q02的最终两项？</p><label><input type="radio" name="raQ3" value="AC">A→C</label><label><input type="radio" name="raQ3" value="BD">B→D</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>先按热门数排好四项，再检查同一创作者C1的上限；冷启动不用标签分。</details></form>
-<form class="choice-exercise" id="raQ4" data-answer="unknown" data-explanation="null是缺资料，不能当0分钟；潜在合格项未知会影响完整排名，应明确证据不足。"><h3>4 · 缺失值</h3><p>Q08中E时长为null，F20分钟超过18分钟。应如何回应？</p><label><input type="radio" name="raQ4" value="zero">把E当0分钟推荐</label><label><input type="radio" name="raQ4" value="unknown">说明E资料未知，暂缓确定列表</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>先区分“字段未知”与“已知不满足条件”；null不参加数值比较，也不能填零。</details></form>
-<form class="numeric-exercise" id="raQ5" data-answer="8"><h3>5 · 正常逻辑成本</h3><label for="raA5">三工具成本1＋2＋2，每次接纳前守卫1点，共多少点？<input id="raA5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>5工具点＋3守卫点＝8点。checker次数另记，没有在本协议中赋点数。</details></form>
-<form class="numeric-exercise" id="raQ6" data-answer="340"><h3>6 · 一次超时后重试</h3><label for="raA6">Q03正常时间40＋80＋100u，第一次details另耗100u，重试退避20u，总共多少u？<input id="raA6" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>220＋100＋20＝340u；这是逻辑串行时间，不能说340毫秒网络延迟。</details></form>
-<form class="numeric-exercise" id="raQ7" data-answer="12"><h3>7 · 完整分母</h3><label for="raA7">8项交付、2项安全拒绝、2项失败，完成率8应除以多少？<input id="raA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>除以12，完成率2/3；正确处理率另算10/12。不能去掉失败后报告8/10或8/8。</details></form>
-<form class="choice-exercise" id="raQ8" data-answer="repair" data-explanation="传输区与实际回执分离；Q05只修复同次回执的传输副本，再做守卫，不重复执行工具。"><h3>8 · 错请求ID</h3><p>Q05的catalog实际执行成功，但传输区requestId错误。完整协议先做什么？</p><label><input type="radio" name="raQ8" value="accept">只看正文合理便接纳</label><label><input type="radio" name="raQ8" value="repair">拒绝并用同次真实回执修复传输</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>先核对requestId/callId与本地实际回执；传输副本可以修，实际执行数不必增加。</details></form>
-<form class="choice-exercise" id="raQ9" data-answer="limited" data-explanation="Q10中完整协议policy+守卫2点，catalog+守卫3点，5点耗尽；简单基线省去守卫，可用5工具点完成。"><h3>9 · 复杂流程一定更好？</h3><p>冷启动Q10只有5点，完整协议与热门基线的结果意味着什么？</p><label><input type="radio" name="raQ9" value="always">复杂协议应该总能赢</label><label><input type="radio" name="raQ9" value="limited">预算会改变策略取舍，应同时报告收益和代价</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>分别把三次工具点数和每次守卫点数加起来，检查哪一步开始超预算。</details></form>
-<div class="card" id="raQ10"><h3>10 · 从本地项目走向真实助手，还缺什么？</h3><label for="raA10">解释为什么12题成绩不能证明LLM能力或线上推荐收益，并写出一个需要补齐的评价或系统条件。<textarea id="raA10" rows="4"></textarea></label><button class="btn" type="button" id="raReflect">对照开放自检要点</button><p id="raReflection" class="feedback" aria-live="polite"></p><details><summary>参考要点（自主核对，不自动判掌握）</summary><p>原浏览器工作台未调用LLM，规则和故障全部公开，目录只有8项；新增CPU实操实际运行固定SmolLM2，但仅在有限JSON菜单内选择；任务正确不等于用户喜欢，安全拒绝不等于推荐完成，逻辑点/u也不是费用/时延。真实扩展需要版本化模型与工具契约、获授权的数据、未用于调参的任务、反馈成熟窗口、完整失败分母与实际系统测量。</p><p>若要判断线上收益，还要按<a href="feedback-exploration.html">C.11 反馈与探索</a>区分曝光、位置、随机化单位和成熟窗口；推荐列表展示不是点击，未点击不补为不喜欢。不能直接把这12项规则检查成绩叫A/B提升。</p></details></div>
-</div></section>
+<section class="article-section" id="persistent-project-recovery">
+<h2>08 · 持久化恢复：服务端记录与客户端状态如何分别落盘</h2>
+<p>最后一个真实工程难题是<strong>崩溃恢复</strong>。假设助手在调用本地工具服务的途中进程突然崩溃——甚至最棘手的情况：服务端已经完成了这次查询并落盘，结果在回传回执的瞬间客户端挂了，怎么办？</p>
+<p>为了保证重复调用不会产生重复副作用（幂等性）且全过程可追溯，我们把状态拆成两份独立持久化文件：客户端在每次发起调用前，先将稳定的<strong>操作键（operation key）</strong>与规范化动作写入自己的检查点文件（checkpoint）；本地工具服务则在同一个 SQLite 事务里记录该操作键、参数哈希与执行结果（只记录查询回执，不涉及真实下单）。每次工具调用都启动独立子进程访问同一个 SQLite 数据库：如果新进程拿相同的操作键和相同参数来重试，服务端直接返回原回执，不增加新的执行记录；如果操作键相同但参数变了，服务端直接拒绝。</p>
 
-<section class="article-section" id="sources"><h2>回顾 · 让另一个人复算你的交付</h2><p>项目证据包含三类事实：允许知道的快照、实际执行的调用，以及独立判卷的结果。把JSON的正确标记改为true并不能通过校验；重放会检查源字段、版本、时点、参数、输出、成本与轨迹的一致性。它证明固定教学协议可复现，不证明外部服务真的被访问。</p><ul class="source-list"><li><a href="https://arxiv.org/abs/2210.03629v3">Yao等，ReAct（2023版本）</a>：思考、动作与环境观察交替的研究背景。原浏览器工作台借鉴交替结构并使用规则控制器；新增本地实操使用固定SmolLM2。两者均未复现论文基准或成绩。</li><li><a href="https://developers.google.com/machine-learning/recommendation/overview/types">Google Developers：Recommendation systems overview</a>：候选生成、评分与重排的职责。公开加权分和创作者贪心上限由本项目自行设计。</li><li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：Building effective agents（2024文章）</a>：区分预设工作流与模型动态控制，关注环境反馈、停止条件和复杂度代价。其工具产品已有后续变化，本页仅用这篇文章中的架构概念，不提供当前SDK用法。</li></ul><p class="small muted">以上原始/官方页面于2026-10-25实际读取。全文、数据、手算、故障协议与习题为原创；本项目未测量任何在线LLM、业务指标或真实用户反馈。下一步可以在同一固定任务协议中替换控制器，分别核查工具建议和结果；真实API接入需要另行授权。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div>
-<script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script><script src="assets/recommender-assistant-project.js?v=871074609549"></script><script src="assets/capstone-projects-evidence.js"></script><script src="assets/capstone-projects.js"></script><script src="assets/assistant-intent.js"></script></body></html>
+<figure><div class="cp-flow" role="img" aria-label="客户端先持久化动作，服务事务保存回执，丢回执标为 unknown，新进程凭同操作键从原数据库取回"><span>客户端 checkpoint<br>先存稳定操作键与动作<br>再调用工具进程</span><span>服务端 SQLite 事务<br>保存参数哈希与结果<br>回执独立持久化</span><span>提交后丢失回执<br>客户端记为 unknown<br>绝不假定未执行</span><span>新进程恢复<br>先处理 pending 动作<br>凭同操作键取回原回执</span></div><figcaption>客户端 checkpoint 不能代替服务端事实；如果底层 SQLite 库被偷偷替换成一个空库，存储唯一标识（UUID）不匹配，恢复入口必须直接拒绝。</figcaption></figure>
+
+<div class="cp-controls"><label for="cpRecoveryCase">查看真实进程故障记录<select id="cpRecoveryCase"><option value="client">客户端收到回执后退出</option><option value="lost">服务端提交后丢失回执</option><option value="replaced">原数据库被替换为空库</option></select></label></div>
+<p id="cpRecoveryResult" class="cp-summary" aria-live="polite"></p>
+
+<p>我们用 <code>Q01</code> 录制的真实模型决策，实际制造了两种进程崩溃：客户端收到回执后以退出码 75 退出，以及服务端提交事务后丢弃回执并以退出码 76 退出。第二种情况中，客户端先如实记下 <code>unknown</code> 与待决动作（<code>pending</code>），重启新进程后凭原操作键从 SQLite 取回既有回执——最终服务端仍然只有 3 条执行记录，推荐结果、判卷结论与点数开销和无中断运行完全一致。而把 SQLite 文件替换为空库时，恢复直接拒绝。注意这组实验验证的是<strong>录制决策下的执行恢复</strong>（如果崩溃后重新对语言模型做随机采样，本身就可能生成不同文本）。</p>
+<pre class="cp-raw">python3 labs/capstone_assistant/recovery.py --recording labs/capstone_assistant/evidence/q01-recording.json --output lab-runs/my-p03-recovery
+python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-host-probes</pre>
+<p>完整运行记录见 <a href="labs/capstone_assistant/evidence/recovery.json">进程恢复记录</a> 与 <a href="labs/capstone_assistant/evidence/host-probes.json">宿主层故障探针</a>。</p>
+<p><strong>延伸实践建议：</strong>你可以试着为“没有偏好”再写几句不同的自然语言改写，先冻结标准标签再跑模型，把意图识别准确率与后续推荐交付率分开报告（切忌用宿主代码替模型纠错后再算作模型成功）；也可以把 <code>policy</code> 和 <code>catalog</code> 的调用顺序互换，验证合法动作规则和业务判卷是否照样通过。如果要开放自由工具参数或中文自由生成，则需要重新设计参数模式（schema）、对象权限范围和独立评测集。</p>
+</section>
+
+<section class="article-section" id="exercises">
+<h2>练习 · 从推荐手算到故障诊断</h2>
+<div class="quiz">
+<form class="numeric-exercise" id="raQ1" data-answer="10.8" data-tolerance="0.000001"><h3>1 · 推荐打分手算</h3><label for="raA1">在 Q01（<code>maxLevel = 2</code>）中，课程 A 重合 2 个标签、级别 1、热门计数 8，总分是多少？<input id="raA1" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>依次计算 <code>4 × 2 = 8</code>、<code>2 × (2 − 1) = 2</code>、<code>8 / 10 = 0.8</code>，相加得 <code>10.8</code>。只答 8 漏掉了级别余量与热度贡献。</details></form>
+
+<form class="numeric-exercise" id="raQ2" data-answer="8.6" data-tolerance="0.000001"><h3>2 · 达到级别上限的候选</h3><label for="raA2">课程 C 重合 2 个标签、级别 2、热门计数 6（级别上限仍为 2），总分是多少？<input id="raA2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><code>4 × 2 + 2 × (2 − 2) + 0.6 = 8.6</code>。级别余量为 0，但仍满足硬过滤条件。</details></form>
+
+<form class="choice-exercise" id="raQ3" data-answer="BD" data-explanation="冷启动整路按热度排序：B（1.2）、D（0.9）、A（0.8）、C（0.6）；B 与 A 同属创作者 C1，最终交付 B → D。"><h3>3 · 冷启动交付结果</h3><p>冷启动任务 Q02 最终应交付哪两节短课？</p><label><input type="radio" name="raQ3" value="AC">A → C</label><label><input type="radio" name="raQ3" value="BD">B → D</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>冷启动不使用标签分，先按热门计数排好 4 项，再逐一检查同一创作者（C1）上限。</details></form>
+
+<form class="choice-exercise" id="raQ4" data-answer="unknown" data-explanation="null 表示资料缺失，不能填补为 0 分钟；由于潜在合格项缺失关键约束字段，无法确定完整排名，应说明证据不足。"><h3>4 · 正确处理缺失值</h3><p>在 Q08 中，课程 E 时长为 <code>null</code>，课程 F 时长 20 分钟超过 18 分钟上限。助手应如何回应？</p><label><input type="radio" name="raQ4" value="zero">把 E 当作 0 分钟直接推荐</label><label><input type="radio" name="raQ4" value="unknown">说明 E 资料未知，暂缓给出确定列表</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>区分“字段缺失未知”与“明确不满足条件”；<code>null</code> 不能参与数值比较，更不能偷偷补 0。</details></form>
+
+<form class="numeric-exercise" id="raQ5" data-answer="8"><h3>5 · 正常流程的逻辑点数</h3><label for="raA5">三次工具调用成本为 1 + 2 + 2 点，每次接纳前守卫检查另需 1 点，共消耗多少点？<input id="raA5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>5 工具点 + 3 守卫点 = 8 点。独立判卷器调用次数单独记录，不计入执行点数。</details></form>
+
+<form class="numeric-exercise" id="raQ6" data-answer="340"><h3>6 · 一次超时重试后的逻辑时间</h3><label for="raA6">Q03 正常逻辑时间为 40 + 80 + 100 = 220 u，第 1 次 <code>details</code> 超时另耗 100 u，重试退避 20 u，总计多少 u？<input id="raA6" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><code>220 + 100 + 20 = 340 u</code>；注意这是串行逻辑时间单位，不等同于 340 毫秒网络延迟。</details></form>
+
+<form class="numeric-exercise" id="raQ7" data-answer="12"><h3>7 · 完整任务分母</h3><label for="raA7">套件共 12 题，得到 8 项交付、2 项安全拒绝、2 项失败，计算完成率时分子 8 应除以多少？<input id="raA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>必须除以完整的 12，完成率为 <code>8 / 12 = 2 / 3</code>（正确处理率另算为 <code>10 / 12</code>）。不能删掉失败或拒绝任务后汇报 8/10 或 8/8。</details></form>
+
+<form class="choice-exercise" id="raQ8" data-answer="repair" data-explanation="传输副本与本地实际回执分离；Q05 只需用同次真实回执修复传输副本后再过守卫，不必重复调用工具。"><h3>8 · 传输中请求 ID 串号</h3><p>在 Q05 中，<code>catalog</code> 本地执行成功，但传输区里的 <code>requestId</code> 错了。完整协议第一步会怎么做？</p><label><input type="radio" name="raQ8" value="accept">只要内容看起来合理就直接接纳</label><label><input type="radio" name="raQ8" value="repair">拒绝传输副本，用同次真实回执修复后再核验</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>核对 <code>requestId</code> / <code>callId</code> 与本地实际回执；修复传输副本不会增加实际工具调用次数。</details></form>
+
+<form class="choice-exercise" id="raQ9" data-answer="limited" data-explanation="在仅有 5 点预算的冷启动 Q10 中，完整协议因守卫额外扣点在 details 前耗尽预算，而无守卫基线刚好用 5 工具点完成。"><h3>9 · 更复杂的协议一定更强吗？</h3><p>冷启动任务 Q10 只有 5 点预算，结果完整协议失败而简单热门基线成功。这说明了什么？</p><label><input type="radio" name="raQ9" value="always">复杂协议在任何情况下都应该赢</label><label><input type="radio" name="raQ9" value="limited">预算约束会改变策略取舍，评测须同时汇报收益与代价</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>把三次工具点数和每次守卫点数逐一累加，看看哪一步触碰到 5 点上限。</details></form>
+
+<div class="card" id="raQ10"><h3>10 · 从本地教学助手走向真实产品，还差哪些关键条件？</h3><label for="raA10">请解释为何这 12 题的成绩不能直接证明大语言模型能力或线上推荐收益，并写出至少一项实际落地前必须补齐的评测或工程条件。<textarea id="raA10" rows="4"></textarea></label><button class="btn" type="button" id="raReflect">对照开放自检要点</button><p id="raReflection" class="feedback" aria-live="polite"></p><details><summary>参考要点（自主核对）</summary><p>浏览器工作台使用的是规则控制器，目录只有 8 节且故障全部公开；本地 CPU 模型实操虽然运行了真实的 <code>SmolLM2-135M</code>，但仅在受限 JSON 菜单内做选择。此外，按规则判卷通过不等于真实用户满意，安全拒绝不等于完成推荐，逻辑点数与时间单位也不能代替真实耗时与费用。走向真实产品时，需要补齐版本化的模型与工具规范、经授权的真实数据、未用于调参的独立评测集、成熟的反馈窗口、包含失败的完整分母与真实系统监控。</p><p>如果要评估线上推荐收益，还需结合 <a href="feedback-exploration.html">C.11 反馈循环与探索</a> 明确曝光、位置偏差、随机化分流单位与归因窗口——列表展示了不等于用户点击，未点击也不能直接当成不喜欢。</p></details></div>
+</div>
+</section>
+
+<section class="article-section" id="sources">
+<h2>回顾 · 让另一个人能够独立复算你的交付</h2>
+<p>一个值得信赖的智能体项目，最终交出去的不只是一段漂亮的回复，而是三层可互相印证的事实：<strong>允许知道的冻结数据</strong>、<strong>真实执行并持久化留痕的工具回执</strong>，以及<strong>不依赖模型自述的独立结果判卷</strong>。把导出 JSON 里的正确标记手改成 <code>true</code> 无法蒙混过关——重放校验会逐项核对版本、时点、参数、输出、成本与轨迹，让每一次成功与失败都经得起复算。</p>
+<ul class="source-list">
+<li><a href="https://arxiv.org/abs/2210.03629v3">Yao 等，<em>ReAct: Synergizing Reasoning and Acting in Language Models</em>（2023）</a>：推理、工具行动与环境观察交替循环的经典框架。</li>
+<li><a href="https://developers.google.com/machine-learning/recommendation/overview/types">Google Developers：Recommendation Systems Overview</a>：候选生成、打分排序与约束重排的分层职责。</li>
+<li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：<em>Building Effective Agents</em>（2024）</a>：区分预设工作流与模型动态控制，强调环境反馈、停止条件与复杂度代价。</li>
+</ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script>
+<script src="assets/recommender-assistant-project.js?v=3fbabdacbe14"></script>
+<script src="assets/capstone-projects-evidence.js"></script>
+<script src="assets/capstone-projects.js"></script>
+<script src="assets/assistant-intent.js"></script>
+</body>
+</html>

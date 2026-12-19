@@ -32,9 +32,9 @@ function solve(t,options={}){
   result=product+gift;candidates=1;events.push({type:'candidate',title:'合并候选答案',text:product+' + '+gift+' = '+result,value:result});
  }else{
   const limit=mode==='verified'?budget:Math.min(1,pool.length);
-  for(let i=0;i<limit;i++){const p=pool[i],value=p.run(t.a,t.b);candidates++;events.push({type:'candidate',title:'尝试 '+candidates+'：'+p.label,text:'代入 a='+t.a+'、b='+t.b+'，得到 '+value+'。这是程序候选，不是真实 LLM 输出。',value,program:p.id});
+  for(let i=0;i<limit;i++){const p=pool[i],value=p.run(t.a,t.b);candidates++;events.push({type:'candidate',title:'尝试 '+candidates+'：'+p.label,text:'代入 a = '+t.a+'、b = '+t.b+'，算得候选值 '+value+'。',value,program:p.id});
    if(mode!=='verified'){result=value;break;}
-   checks++;const pass=verify(value,t,verifier);events.push({type:'check',title:'验证 '+checks+'：'+(pass?'通过':'拒绝'),text:(verifier==='exact'?'完整算术规则核验':'弱验证：仅比奇偶性')+'，候选 '+value+'（对照判读 · 奇偶'+(verify(value,t,'parity')?'通过':'失败')+' / 完整规则'+(verify(value,t,'exact')?'正确':'判错')+'）'+(pass?' 被接受。':' 未被接受，仍有预算时继续。'),value,passed:pass});
+   checks++;const pass=verify(value,t,verifier);events.push({type:'check',title:'验证 '+checks+'：'+(pass?'通过':'拒绝'),text:(verifier==='exact'?'按完整算术规则核验':'弱检查（仅比对奇偶性）')+'，候选 '+value+'（对照：奇偶'+(verify(value,t,'parity')?'一致':'不一致')+' / 完整规则'+(verify(value,t,'exact')?'正确':'错误')+'）'+(pass?' —— 已接受。':' —— 未通过，若仍有预算则继续尝试。'),value,passed:pass});
    if(pass){result=value;accepted=true;break;}
   }
  }
@@ -53,14 +53,14 @@ function config(){return {mode:$('contextMode').value,examples:$('contextExample
 function current(){return tasks[Number($('contextTask').value)];}
 function grid(headers,rows){return '<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}
 function render(){const c=config(),t=current(),run=solve(t,c);cursor=Math.min(cursor,run.events.length);$('contextQuestion').textContent=question(t);$('contextMessages').textContent=JSON.stringify(run.messages,null,2);$('contextSerialized').textContent=serialize(run.messages,!$('contextFlatten').checked);
- $('contextTemplateNote').textContent=$('contextFlatten').checked?'角色边界已删，只能看见拼接正文。本教学计算器仍读取上方结构化配置，结果不受这个展示开关影响；不能据此判断某真实模型对坏模板的反应。':'⟦role⟧ 是本页原创展示标记；正文用 JSON 字符串展示边界，不是任何真实模型的特殊 Token 协议。';
- $('contextEvents').innerHTML=run.events.slice(0,cursor).map(e=>'<li class="context-event '+e.type+'"><h4>'+esc(e.title)+'</h4><p>'+esc(e.text)+(e.type==='candidate'&&$('contextVerbose').checked?' '+esc('我们已认真考虑这个问题，下面的数字看起来十分合理，因此可以充满信心地采用这个答案。这段加长说明不参与任何计算。'):'')+'</p></li>').join('');
+ $('contextTemplateNote').textContent=$('contextFlatten').checked?'角色边界已隐藏，下方只剩下拼接后的纯文本。工作台仍依据上方配置执行算术演示，不受此显示开关影响。':'这里的 ⟦role⟧ 是便于阅读的教学记法，正文以 JSON 字符串标出换行与引号边界，各家真实模型的控制符需以各自模板为准。';
+ $('contextEvents').innerHTML=run.events.slice(0,cursor).map(e=>'<li class="context-event '+e.type+'"><h4>'+esc(e.title)+'</h4><p>'+esc(e.text)+(e.type==='candidate'&&$('contextVerbose').checked?' '+esc('我们已经仔细审题并反复核对，下面的数值看起来十分合理，可以放心地直接采用。——注意：这段加长的修辞并未改变任何计算。'):'')+'</p></li>').join('');
  const visible=run.events.slice(0,cursor),count=visible.filter(e=>e.type==='candidate').length,checks=visible.filter(e=>e.type==='check').length;
- $('contextProgress').textContent='已展开 '+cursor+' / '+run.events.length+' 个步骤；出具候选 '+count+' 次；验证 '+checks+' 次；示例核对 '+(visible.some(e=>e.type==='filter')?run.exampleChecks:0)+' 次；权重更新 0 次（本页没有神经网络权重）。';
+ $('contextProgress').textContent='已展开 '+cursor+' / '+run.events.length+' 步；生成候选 '+count+' 次；外部验证 '+checks+' 次；示例核对 '+(visible.some(e=>e.type==='filter')?run.exampleChecks:0)+' 次；权重更新 0 次。';
  $('contextNext').disabled=cursor===run.events.length;$('contextPin').disabled=cursor<run.events.length;
- $('contextVerdict').textContent=cursor===run.events.length?'最终答案：'+(run.result===null?'未作答':run.result)+'；完整规则：'+(run.correct?'正确':'未通过')+'。出具候选 '+run.candidates+'，验证 '+run.checks+'，示例核对 '+run.exampleChecks+'。':'按“下一步”推进到提交与核验。';
- $('contextSnapshot').textContent=pinned?'保存对照：任务 '+pinned.task+'，'+pinned.mode+'，答案 '+pinned.answer+'，候选 '+pinned.candidates+' 次，验证 '+pinned.checks+' 次。':'尚未保存。完成一轮后保存，再改变示例或验证器作对照。';
- $('contextExampleNote').textContent='当前示例组：'+(examples(c.examples).map(e=>'('+e.a+','+e.b+')→'+e.y).join('；')||'无')+'。仅“加示例筛选”模式把它们加入输入和候选筛选。';
+ $('contextVerdict').textContent=cursor===run.events.length?'最终答案：'+(run.result===null?'未作答':run.result)+'；完整规则核对：'+(run.correct?'正确':'未通过')+'（生成候选 '+run.candidates+' 次，验证 '+run.checks+' 次，示例核对 '+run.exampleChecks+' 次）。':'点击“下一步”逐步推进到答案提交与核验。';
+ $('contextSnapshot').textContent=pinned?'已保存对照：题目 '+pinned.task+'，'+pinned.mode+'，结果 '+pinned.answer+'，候选 '+pinned.candidates+' 次，验证 '+pinned.checks+' 次。':'尚未保存对照。完成一轮后可点击“保存本轮对照”，再切换示例或验证器对比。';
+ $('contextExampleNote').textContent='当前示例组：'+(examples(c.examples).map(e=>'('+e.a+', '+e.b+') → '+e.y).join('；')||'无')+'（仅“加示例筛选”模式会把它们加入输入并筛选候选）。';
  $('contextComparison').hidden=!comparison;
  if(comparison){const rows=Object.keys(names).map(mode=>{const runs=tasks.map(t=>solve(t,{...c,mode}));return [names[mode],...runs.map(r=>r.result===null?'未作答':r.result+(r.correct?' ✓':' ✕')),runs.filter(r=>r.correct).length+'/4',runs.filter(r=>r.result!==null).length+'/4',runs.reduce((s,r)=>s+r.candidates,0),runs.reduce((s,r)=>s+r.checks,0),runs.reduce((s,r)=>s+r.exampleChecks,0)];});$('contextComparison').innerHTML=grid(['模式','A / 15','B / 16','C / 10','D / 13','正确题数','作答题数','候选次数','验证次数','示例核对'],rows);}
 }

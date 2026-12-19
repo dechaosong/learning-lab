@@ -63,34 +63,32 @@ function render(){
   result.selected.includes(index)?'选中':'未选中',number(result.weights[index]),number(expert),number(result.weights[index]*expert)
  ]));
  const mode=gateMode==='normalized'
-  ?'支持集内 softmax：固定扰动条件下对应 2017 稀疏门控形式。'
-  :k===1?(Number($('mpNoise').value)===0?'保留全专家 softmax 的选中概率：对应 Switch 的 top-1 门控形式。':'Switch 式原概率门值 + 本页固定扰动对照；不是原论文的完整路由实现。')
-  :'保留全专家 softmax 的 top-2 选中概率：仅教学对照，不是 Switch 门控。';
+  ?'（选中集合内 Softmax 归一化，对应 2017 稀疏门控形式）'
+  :k===1?(Number($('mpNoise').value)===0?'（保留全专家 Softmax 原概率，对应 Switch 的 top-1 门控形式）':'（保留全专家 Softmax 原概率，并叠加固定扰动 sε 观察选路切换）')
+  :'（保留全专家 Softmax 的 top-2 选中概率，仅作教学对照）';
  $('mpRouteSummary').textContent='选中 '+result.selected.map(index=>'E'+index).join('、')+
   '；权重和 = '+number(result.weights.reduce((sum,value)=>sum+value,0))+
   '；y = '+number(result.output)+'；L = y²/2 = '+number(result.loss)+'。'+mode+
-  ' ε = [0, 1, −1] 为固定扰动，不是随机采样或训练。'+
-  (result.boundaryTie?'当前处于 top-k 选择边界：并列按专家编号选取，局部梯度不代表跨边界导数。':'');
+  (result.boundaryTie?' 当前恰好位于 top-k 切换边界（并列按专家编号优先），此处局部梯度不适用于跨边界求导。':'');
  $('mpGradient').textContent='∂L/∂z = '+vector(result.gradient)+'\n'+
-  (gateMode==='normalized'?'∂y/∂zⱼ = wⱼ(Eⱼ − y)；未选中项为 0。':'∂y/∂zⱼ = pⱼ(𝟙[j∈S]Eⱼ − y)；所有专家参与 softmax 分母。')+
-  '\n∂L/∂zⱼ = y · ∂y/∂zⱼ。固定专家输出、固定扰动与局部支持集；不适用于跨选择边界。';
+  (gateMode==='normalized'?'∂y/∂zⱼ = wⱼ(Eⱼ − y)；未选中项梯度为 0。':'∂y/∂zⱼ = pⱼ(𝟙[j∈S]Eⱼ − y)；所有专家均参与 Softmax 分母。')+
+  '\n∂L/∂zⱼ = y · ∂y/∂zⱼ（在当前选路不变且专家输出固定时的局部解析梯度）。';
  const balance=MoEPaper.balanceCase($('mpBalanceCase').value);
  balanceDiagram(balance);
  table($('mpBalanceTable'),balance.probabilities.map((row,index)=>[
   'token '+(index+1),number(row[0]),number(row[1]),'E'+balance.selected[index]
  ]));
  const interpretation={
-  balanced:'硬分配均衡，f 与 P 均为 [0.5, 0.5]。',
-  tied:'概率并列时确定选 E0：损失等于 1，但硬分配完全不均衡。',
-  collapsed:'所有 token 都偏向 E0：概率与硬分配共同集中。',
-  'below-uniform':'0.885 < 1：均匀基准 1 不是该有限批次表达式的一般下界。'
+  balanced:'硬分配完全均衡，f 与 P 均为 [0.5, 0.5]。',
+  tied:'概率完全并列时按编号全部选 E0：辅助标量仍等于 1，但硬分配已完全倾斜。',
+  collapsed:'所有 token 都强烈偏向 E0：软概率与硬分配同时向 E0 集中。',
+  'below-uniform':'辅助标量 0.885 < 1，说明均匀分布的基准值 1 并非该表达式在有限批次下的数学下界。'
  }[$('mpBalanceCase').value];
  $('mpBalanceSummary').textContent='N = 2，T = 4；硬计数 = '+vector(balance.hardCounts)+
   '；f = '+vector(balance.f)+'；P = '+vector(balance.P)+
   '；L_aux/α = N Σᵢ fᵢPᵢ = '+number(balance.scaledLoss)+
   '；硬计数 CV² = '+(balance.cvSquared===null?'未定义':number(balance.cvSquared))+'。'+interpretation+
-  ' 本面板 importance = Σₜ pᵢ(xₜ) = '+vector(balance.importance)+
-  '，仅指 Switch 全概率列和，不是 2017 稀疏 G 的 importance。';
+  ' 此处全概率列和 Σₜ pᵢ(xₜ) = '+vector(balance.importance)+'，与 2017 论文按稀疏门值计算的 importance 并非同一量。';
 }
 controls.forEach(id=>$(id).addEventListener('change',render));
 $('mpReset').addEventListener('click',()=>{

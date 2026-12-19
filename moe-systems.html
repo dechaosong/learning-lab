@@ -1,9 +1,238 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="固定token和专家，只改设备映射，核对输出、重复发送、容量和负载。"><title>I.04 MoE上设备：同一路由，怎样发送和合并？ · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/architecture-variants.css?v=5744ae43b7e4"><link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="I.04"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.04 · LLM架构与系统</span></div><header class="lesson-hero"><p class="eyebrow">I.04 · 机制、证据与可执行代码</p><h1>MoE上设备：<br>同一路由，怎样发送和合并？</h1><p class="lede">固定token和专家，只改设备映射，核对输出、重复发送、容量和负载。</p></header><section class="article-section" id="start"><h2>01 · 少激活专家，不等于少存参数</h2><p>先修：<a href="moe-routing.html">D.16路由与容量</a>、<a href="model-config-architecture.html">I.02配置账本</a>；代码先完成<a href="environment-setup.html">0.03环境</a>。本章复用top-k的概念，新增设备映射与真实dispatch/compute/combine数据流。</p><p>普通Dense FFN每个token用同一套权重；MoE保留多套，按路由选择其中几套。它增加总容量而限制每token激活分支，但没选中的专家仍需存在于某处。总参数、每token使用的参数、整批覆盖的专家、实际执行量和各设备驻留量是不同口径。</p><p>原创CPU例子：4token、宽2，4个专家各2→3→2，ReLU，两层均有bias；每专家2×3+3+3×2+2=17参数。router为2→4的权重矩阵，<strong>没有bias</strong>，共2×4=8参数。唯一模型参数68+8=<strong>76</strong>；容量足够时top2每token涉及34专家参数加8router参数，共42个，并不表示每token只做42次运算。全批仍覆盖4位专家。</p><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 375" role="img" aria-label="同一token两条专家支路再带权合并"><title>同一token两条专家支路再带权合并</title><defs><marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="210" height="72" rx="9"/><text x="125.0" y="44" text-anchor="middle">token0：x=[1,0]</text><text x="125.0" y="66" text-anchor="middle">owner设备0</text><path class="line" d="M230 55 L290 55" marker-end="url(#arch-arrow-0)"/><rect class="box" x="290" y="20" width="240" height="94" rx="9"/><text x="410.0" y="44" text-anchor="middle">router logits=[1,0,−1,0]</text><text x="410.0" y="66" text-anchor="middle">top2选择E0与E1</text><text x="410.0" y="88" text-anchor="middle">门值约0.731 / 0.269</text><path class="line" d="M530 65 L590 65" marker-end="url(#arch-arrow-0)"/><rect class="alt" x="590" y="20" width="210" height="72" rx="9"/><text x="695.0" y="44" text-anchor="middle">dispatch两条请求</text><text x="695.0" y="66" text-anchor="middle">不平均输入token</text><path class="line" d="M695 92 V138 H220 V163" marker-end="url(#arch-arrow-0)"/><path class="line" d="M695 92 V138 H580 V163" marker-end="url(#arch-arrow-0)"/><rect class="box" x="100" y="165" width="240" height="72" rx="9"/><text x="220.0" y="189" text-anchor="middle">E0(x) = FFN₀(x)</text><text x="220.0" y="211" text-anchor="middle">门值g₀</text><rect class="box" x="460" y="165" width="240" height="72" rx="9"/><text x="580.0" y="189" text-anchor="middle">E1(x) = FFN₁(x)</text><text x="580.0" y="211" text-anchor="middle">门值g₁</text><path class="line" d="M220 239 L220 280" marker-end="url(#arch-arrow-0)"/><path class="line" d="M580 239 L580 280" marker-end="url(#arch-arrow-0)"/><rect class="alt" x="180" y="280" width="440" height="72" rx="9"/><text x="400.0" y="304" text-anchor="middle">combine：y₀=g₀E0(x)+g₁E1(x)</text><text x="400.0" y="326" text-anchor="middle">按原token ID回填，不能按到达顺序拼接</text></svg><figcaption>固定原始输入与专家参数。选中集合内门值归一；这不是Switch原论文top1原概率门函数。D.16使用的专家宽度、bias和残差设置不同，不能把它的参数与字节数套到本章。</figcaption></figure></section><section class="article-section" id="dispatch"><h2>02 · 先明确一次请求是什么</h2><p>输入T0=[1,0]、T1=[0,1]、T2=[−1,0]、T3=[0,−1]；router logits=[a,b,−a,−b]，并列按专家编号升序。选中top2后在两项内softmax；不因容量掉支路而重新归一。请求负载是[3,3,1,1]，不是均匀的[2,2,2,2]。</p><p>一次token→专家是一个分支请求。同一token选两位专家，就有两条请求；即使两位专家在同设备，计算仍是两次专家前向。dispatch把输入按专家与服务轮分组，compute真的执行对应FFN，combine把结果按token ID乘门值累加。CPU程序同时有逐token参考路径，避免只检查shape。</p><p>容量C限制每位专家每轮处理量，FIFO按token编号。queue保留全部请求，C=2时要2轮；drop只保留首轮，丢2条支路且改变输出。drop不是删除整条token；若放在残差块中，残差主路仍可保留。本实验输出仅MoE分支，未加残差，不能与D.16含残差的数值直接比较。</p></section><section class="article-section" id="placement"><h2>03 · EP、复制与两种设备映射</h2><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 325" role="img" aria-label="同一路由，设备边界改变通信与负载"><title>同一路由，设备边界改变通信与负载</title><defs><marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="350" height="94" rx="9"/><text x="195.0" y="44" text-anchor="middle">方案A：热门专家同机</text><text x="195.0" y="66" text-anchor="middle">设备0：E2/E3，2请求</text><text x="195.0" y="88" text-anchor="middle">设备1：E0/E1，6请求</text><rect class="alt" x="450" y="20" width="350" height="94" rx="9"/><text x="625.0" y="44" text-anchor="middle">方案B：热门专家分开</text><text x="625.0" y="66" text-anchor="middle">设备0：E0/E2，4请求</text><text x="625.0" y="88" text-anchor="middle">设备1：E1/E3，4请求</text><rect class="box" x="20" y="160" width="350" height="94" rx="9"/><text x="195.0" y="184" text-anchor="middle">输入归属固定：T0/T1在0</text><text x="195.0" y="206" text-anchor="middle">T2/T3在1</text><text x="195.0" y="228" text-anchor="middle">跨边界6支路，4个token-目的地</text><rect class="alt" x="450" y="160" width="350" height="94" rx="9"/><text x="625.0" y="184" text-anchor="middle">输入归属仍然相同</text><text x="625.0" y="206" text-anchor="middle">跨边界4支路</text><text x="625.0" y="228" text-anchor="middle">4个token-目的地</text><path class="line" d="M195 117 L195 160" marker-end="url(#arch-arrow-1)"/><path class="line" d="M625 117 L625 160" marker-end="url(#arch-arrow-1)"/><text x="25" y="295">A：T0/T1各给同一远端设备的两位专家发送两遍输入，可考虑目的地去重。</text></svg><figcaption>逻辑设备在一个CPU进程内实现分组与张量计算；不是多GPU实测。满容量时两种放置输出相同，负载与通信不同。</figcaption></figure><p>EP（expert parallel）把不同专家放在不同设备。这里每台各放2位，router复制到两台；按这一部署假设，参数槽共68+2×8=<strong>84</strong>，每台34+8=42，逻辑唯一参数仍76。若两台都复制完整专家库及router，参数槽2×76=<strong>152</strong>，可把请求留在本机，但付出驻留空间与训练梯度同步成本。复制不是免费取消通信；本章只计算前向专家流量，不计训练同步。<strong>84/152是两设备部署的假设账本</strong>：当前CPU脚本只创建一份76个权重元素，没有真的复制router或创建分布式参数存储，也不测进程内存。</p><p>方案A的专家映射[E0,E1,E2,E3]→[1,1,0,0]，方案B→[0,1,0,1]。token归属固定[0,0,1,1]。换映射必须搬整位专家的同一参数，不能重新随机初始化后把输出差异说成放置效应。当前CPU每种方案都以相同seed41生成相同专家，输出与参考一致。</p></section><section class="article-section" id="traffic"><h2>04 · 字节账本：重复发送和元数据不能消失</h2><p>为了可复算，声明逻辑传输为FP32二维向量，每条载荷8B，虽然CPU参考运算用float64。dispatch每条远端支路还带token ID int32、expert ID int32、gate float32，共12B；combine每条返回载荷8B，token/expert ID共8B。共36B/远端支路，未含协议、对齐、通信库buffer。我们没有实际序列化或发送网络包。</p><div class="formula">方案A：6×(8+12+8+8)=216B<br>方案B：4×36=144B<br>方案A输入去重机会：6×8=48B → 4×8=32B</div><p>最后一行只减少输入载荷，不代表总通信变32B：每个专家的路由元数据、输出和返回合并仍须处理。若远端先做加权聚合再返回，可采用另一协议，但必须重算口径，不能混用本表。</p><p>一个可声明的延迟模型是t≈轮数×启动延迟+总字节/有效带宽，再加每设备计算与等待；网络重叠、拓扑和争用会改变它。本页不填虚构的微秒值。B在这个批次负载更均衡、跨机字节更少，并不能证明它在另一token归属或真实网络中总是更快。</p><div class="lab"><div class="lab-head"><h3>同一计算，逐阶段看数据流</h3><p>专家输出来自已保存CPU实测；浏览器按保存的真实张量形状重算参数账本，并重算流量与带权combine，不创建分布式进程。选中参数与容量接纳后涉及参数分别显示；排队/丢支路不改变模型总参数。</p></div><div class="controls"><label for="moeLayout">专家放置<select id="moeLayout"><option value="clustered">A：热门专家同机</option><option value="balanced">B：热门专家分开</option></select></label><label for="moeCapacity">容量处理<select id="moeCapacity"><option value="full">C=3，全部</option><option value="queue">C=2，排队</option><option value="drop">C=2，丢超量支路</option></select></label></div><div class="toolbar"><button class="btn primary" id="moeNext">下一阶段</button><button class="btn" id="moeReset">重置</button></div><pre class="architecture-output" id="moeParameterLedger" aria-live="polite"></pre><div id="moeRoutes"></div><div id="moeSystemsOutputSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="architecture-output" id="moeSystemsOutput"></pre></details></div></section><section class="article-section" id="training-bridge"><h2>训练衔接 · 前向负载均衡之后，还有反向和同步</h2>
-<p><a href="moe-paper.html">D.P2论文精读</a>把2017的importance/load、Switch和现代MoE串起来。落到本章设备图时，先区分<strong>逻辑专家负载</strong>和<strong>设备负载</strong>：专家请求数一样，若专家尺寸、设备速度或同机专家数不同，完成时间仍可能不同；均匀放置专家也不能自动修复路由热点。</p>
-<p>训练还要反向走回同一条数据流：combine把上游梯度按gate送给已接纳专家；专家计算参数梯度和输入梯度，后者回到token来源并按token ID相加；门值梯度再进入router。若同一专家或router在多个数据并行位置有副本，还要在<strong>同一参数的副本组</strong>同步梯度。不同专家持有不同参数，不能把它们当副本直接平均。</p>
-<p>因此原表216B/144B只覆盖已经声明的前向dispatch/combine协议；训练流量还涉及反向、参数副本同步与可能的重计算，不能直接把前向总量称作整个step成本。本页保留router8、唯一参数76、两设备EP84/完整复制152的账本；后两项仍是部署假设。训练反向与真实多设备通信在本节讲清接口，未新增运行证据。</p>
-<details><summary>先猜：把两个热门专家分到两台机器就一定更快吗？</summary><p>可能减少单机排队，也可能增加远端分派。还取决于输入owner、每专家微批、网络启动开销与通信计算重叠。应先以同一路由核对输出，再比较负载/字节/实际时间；专家更细、请求更多也可能使单次矩阵太小。继续到<a href="hybrid-parallelism.html#moe-groups">I.09副本组与专家组</a>。</p></details>
-<figure class="course-figure" id="cf-i04-moe-backward"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="反向返回的是哪一份梯度，可横向滚动"><img src="assets/course-figures/cf-i04-moe-backward.svg" alt="上游梯度沿门值加权返回各专家，同时沿门值对 x 的依赖返回路由器。两条路径的梯度在同一输入处相加。" loading="lazy"></div><figcaption><strong>图：反向返回的是哪一份梯度。</strong>蓝色读前向，绿色读反向；上半图追踪专家支路，下半图补出门值依赖 x 的 router 支路。两部分返回的输入梯度相加才是完整的 ∇x；这里固定离散选中集合，不对专家编号求导。此图没有新增反向通信实测，也不把前向字节翻倍当作训练流量。 <a class="course-figure-open" href="assets/course-figures/cf-i04-moe-backward.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-</section>
-<details><summary>方案 A，容量 2，为什么丢掉两条支路仍传 216 B？</summary><p>T2→E1、T3→E0 都在本设备。六条远端支路各需 36 B。丢弃后保留原门值，因此丢掉的专家项不会分摊给另一条支路。合并时先核对同规则的逐条参考，再比较排队和丢弃。</p></details><section class="article-section" id="practice"><h2>05 · 运行、故障与验收</h2><pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.architecture_variants.moe
-.venv/bin/python -m unittest labs.architecture_variants.test_moe -v</pre><p><a href="labs/architecture_variants/moe.py">源码</a>执行真实张量打包、专家MLP和结果回填；<a href="labs/architecture_variants/evidence/moe-ledger-v2.json">6组修正账本后的完整记录</a>含每条路由、输入、专家输出、门值、服务轮与通信账本。两种放置在相同容量策略下输出相同；C=2排队保持输出，drop真实改变它。单进程CPU不测设备并发、网络collective或训练收敛。</p><p><strong>记录勘误：</strong>旧版误把未实现的router bias计入参数，曾报80/92/160。<a href="labs/architecture_variants/evidence/moe.json">原始实验JSON</a>与<a href="assets/moe-systems-evidence.js">原展示快照</a>原样保留作历史记录；当前使用tensor-ledger-v2，参数由实际张量numel统计，六场景路由、门值、打包、输出和通信与旧记录逐项一致。详情见<a href="labs/architecture_variants/evidence/moe-ledger-v2-identity.json">修复身份与对照记录</a>。</p><form class="quiz numeric-exercise" id="moes-q1" data-answer="216"><label for="moes-q1-answer">默认方案A，6条远端支路每条36B，总计多少B？</label><input id="moes-q1-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>6×36=216，包含输入/返回及本协议元数据。</p></details></form><form class="quiz numeric-exercise" id="moes-q2" data-answer="84"><label for="moes-q2-answer">4专家每位17参数，router无bias共8；假设两台复制router而分片专家，共多少参数槽？</label><input id="moes-q2-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>4×17+2×8=84；这是两设备部署假设，当前CPU脚本只创建一份76个权重元素。</p></details></form><form class="quiz choice-exercise" id="moes-q3" data-answer="b" data-explanation="数值有限不能证明语义不变，必须核对每条请求及合并输出。"><h3>drop后没有NaN，能认为与queue等价吗？</h3><label><input type="radio" name="moes-q3" value="a">可以，shape相同即可</label><label><input type="radio" name="moes-q3" value="b">不可以，删掉带权专家贡献会改变函数</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>独立变式</summary><p>①把token2的owner从1改0，先手算两方案流量再改源码验证。②故意把combine按包到达顺序回填，检查哪个token错位。③设计所有token路由同一专家的输入，说明均匀专家放置为何不能解决逻辑热点。④保留路由，比较远端先聚合与逐专家返回协议，分别给元数据和载荷，不能只报“发送token数”。</p></details><p>完成标准：沿一条请求讲清来源、专家、目的地、门值和回填，输出一致性有数值证据；字节、排队与测量明确区分。</p></section><section class="article-section" id="sources"><h2>原论文延伸</h2><ul><li><a href="https://arxiv.org/abs/2101.03961">Switch Transformers v3</a>：top1稀疏与容量，不能把本页top2门函数称为原论文复现。</li><li><a href="https://arxiv.org/abs/2412.19437v2">DeepSeek-V3报告v2</a>：观察实际训练系统如何组织专家负载与通信，硬件实验不迁移成本页证据。</li><li><a href="moe-routing.html">D.16原机制</a>；<a href="distributed-data-parallel.html">I.07 DDP</a>：数据并行复制与专家并行分片不是同一维度。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/moe-systems-ledger-v2.js"></script><script src="assets/moe-systems.js?v=db7a3c69924f"></script><script src="assets/architecture-results.js?v=790f57856b42"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="固定同一批 token 与 MoE 路由结果，只改变专家在多设备上的分布与容量策略，一步步核对分发、计算、合并输出与跨卡通信量。">
+  <title>I.04 MoE 上设备：同一路由，怎样分发与合并？ · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/architecture-variants.css?v=5744ae43b7e4">
+  <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.04">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">学习实验室</a>
+      <span>I.04 · LLM 架构与系统</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">I.04 · 专家并行与跨设备路由数据流</p>
+      <h1>MoE 上设备：<br>同一路由，怎样发送和合并？</h1>
+      <p class="lede">混合专家模型（MoE）让每个 token 只激活少数几个专家，看起来计算量大幅下降。但把这些专家切分到多张卡上之后，token 如何在设备间往返、容量不够时排队还是丢弃、反向梯度又该如何传回？本章用一个可完全手算的 4 专家示例把整条数据流拆开看清。</p>
+    </header>
+
+    <section class="article-section" id="start">
+      <h2>01 · 少激活专家，不等于少存参数</h2>
+      <p>上一章 <a href="architecture-evolution.html#moe-axis">I.03 架构演进</a> 已经指出，混合专家（MoE）作用在前馈网络（FFN）子层，与注意力变体处于正交维度。本章把视角转向多设备部署，重点追踪 MoE 的<strong>分发（dispatch）、专家计算（compute）与加权合并（combine）</strong>全过程。学习本章前，建议先熟悉 <a href="moe-routing.html">D.16 MoE 路由与容量</a> 和 <a href="model-config-architecture.html">I.02 真实配置拆解</a>；如需运行本地代码，请先配置好 <a href="environment-setup.html">0.03 开发环境</a>。</p>
+      <p>在标准稠密（Dense）前馈网络中，每个 token 都会经过完全相同的一套权重；而在混合专家（MoE，Mixture of Experts）层中，系统同时维护多套专家前馈网络，路由器（router）为每个 token 挑选其中权重最高的 k 个分支来执行。这种稀疏激活虽然降低了单个 token 的计算量，但<strong>所有未被选中的专家权重依然必须常驻在某台设备的显存里</strong>。因此，在分析 MoE 系统时，必须把五个数值严格区分开：模型唯一总参数、单个 token 涉及的激活参数、整批样本实际覆盖的专家数、容量截断后实际执行的参数，以及多卡部署时每台设备上驻留的参数槽。</p>
+      <p>来看本章的极简教学模型：一批共有 4 个 token（隐藏宽度为 2），层内共有 4 个专家，每个专家都是一个 <code>2 → 3 → 2</code>、带 ReLU 激活的两层多层感知机（MLP），两层线性变换均含偏置项（bias），因此单个专家共有 <code>2 × 3 + 3 + 3 × 2 + 2 = 17</code> 个参数。路由器是一个 <code>2 → 4</code> 的线性投影矩阵，<strong>没有 bias</strong>，共有 <code>2 × 4 = 8</code> 个参数。整层的唯一参数总数为 <code>4 × 17 + 8 = 76</code> 个。在容量充足且采用 top-2 路由时，单个 token 会经过路由器加 2 位专家，共涉及 <code>8 + 2 × 17 = 42</code> 个参数（注意这只是参数个数，不等于只做 42 次浮点运算）；而把整批 4 个 token 合在一起看，4 位专家全都会被用到。</p>
+
+      <figure class="architecture-figure" tabindex="0">
+        <svg viewBox="0 0 820 375" role="img" aria-label="同一 token 两条专家支路再带权合并">
+          <title>同一 token 两条专家支路再带权合并</title>
+          <defs><marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs>
+          <rect class="box" x="20" y="20" width="210" height="72" rx="9"/>
+          <text x="125.0" y="44" text-anchor="middle">token 0：x = [1, 0]</text>
+          <text x="125.0" y="66" text-anchor="middle">归属设备 0</text>
+          <path class="line" d="M230 55 L290 55" marker-end="url(#arch-arrow-0)"/>
+          <rect class="box" x="290" y="20" width="240" height="94" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">router logits = [1, 0, −1, 0]</text>
+          <text x="410.0" y="66" text-anchor="middle">top-2 选中 E0 与 E1</text>
+          <text x="410.0" y="88" text-anchor="middle">门值约 0.731 / 0.269</text>
+          <path class="line" d="M530 65 L590 65" marker-end="url(#arch-arrow-0)"/>
+          <rect class="alt" x="590" y="20" width="210" height="72" rx="9"/>
+          <text x="695.0" y="44" text-anchor="middle">分发（dispatch）2 条请求</text>
+          <text x="695.0" y="66" text-anchor="middle">两条支路独立前向</text>
+          <path class="line" d="M695 92 V138 H220 V163" marker-end="url(#arch-arrow-0)"/>
+          <path class="line" d="M695 92 V138 H580 V163" marker-end="url(#arch-arrow-0)"/>
+          <rect class="box" x="100" y="165" width="240" height="72" rx="9"/>
+          <text x="220.0" y="189" text-anchor="middle">E0(x) = FFN₀(x)</text>
+          <text x="220.0" y="211" text-anchor="middle">门值 g₀</text>
+          <rect class="box" x="460" y="165" width="240" height="72" rx="9"/>
+          <text x="580.0" y="189" text-anchor="middle">E1(x) = FFN₁(x)</text>
+          <text x="580.0" y="211" text-anchor="middle">门值 g₁</text>
+          <path class="line" d="M220 239 L220 280" marker-end="url(#arch-arrow-0)"/>
+          <path class="line" d="M580 239 L580 280" marker-end="url(#arch-arrow-0)"/>
+          <rect class="alt" x="180" y="280" width="440" height="72" rx="9"/>
+          <text x="400.0" y="304" text-anchor="middle">合并（combine）：y₀ = g₀ E0(x) + g₁ E1(x)</text>
+          <text x="400.0" y="326" text-anchor="middle">按原 token ID 回填，切忌按网络到达顺序拼接</text>
+        </svg>
+        <figcaption>本例采用 top-2 并在选中集合内做 Softmax 归一化（不同于 Switch Transformer 的 top-1 原概率门控，也与 D.16 的网络尺寸和残差配置不同）。</figcaption>
+      </figure>
+    </section>
+
+    <section class="article-section" id="dispatch">
+      <h2>02 · 拆解一次路由请求：分发、计算与容量截断</h2>
+      <p>设 4 个输入向量分别为 <code>T0 = [1, 0]</code>、<code>T1 = [0, 1]</code>、<code>T2 = [−1, 0]</code>、<code>T3 = [0, −1]</code>，路由器对任意输入 <code>[a, b]</code> 输出打分 <code>[a, b, −a, −b]</code>（分数并列时按专家编号从小到大优先）。每个 token 选出得分最高的 2 位专家后，只在选中的两项内计算 Softmax 门值，且后续即使有支路因容量受限被丢弃，也不会重新归一化门值。算下来，4 位专家 <code>E0, E1, E2, E3</code> 收到的请求数分别是 <strong><code>[3, 3, 1, 1]</code></strong>——虽然输入本身非常对称，路由负载却已经出现明显的冷热不均，而不是理想的 <code>[2, 2, 2, 2]</code>。</p>
+      <p>在系统实现中，每一条“token → 专家”的配对就是一条独立的分支请求。因为采用 top-2，4 个 token 总共产生 8 条专家请求；哪怕某个 token 选中的两位专家碰巧位于同一张卡上，依然要分别执行两次专家前向计算。整个执行过程分为三步：<strong>dispatch</strong> 把各 token 的输入向量按目标专家打包分组；<strong>compute</strong> 在各自设备上运行对应专家的 MLP；<strong>combine</strong> 把各专家算出的结果发回原设备，乘以对应门值并严格按原始 <code>token ID</code> 累加还原。</p>
+      <p>当某位热门专家收到的请求过多时，系统需要设置<strong>专家容量上限 C</strong>（工业界常用容量因子表示：<code>C = capacity_factor × (N<sub>tokens</sub> · k / E)</code>，这里平均每专家 2 条请求，故 <code>C = 2</code> 对应容量因子 1.0，<code>C = 3</code> 对应容量因子 1.5）。假设按 token 编号先到先服务（FIFO，First-In First-Out）：</p>
+      <ul>
+        <li><strong>排队策略（queue）</strong>：<code>C = 2</code> 时，超出的 2 条请求（<code>T2 → E1</code> 与 <code>T3 → E0</code>）放到第 2 轮处理，最终数学输出与不限容量时完全一致，但增加了计算轮次；</li>
+        <li><strong>丢弃策略（drop，token dropping）</strong>：只执行第 1 轮，直接放弃超额的 2 条专家支路。注意，丢弃支路并不是把整条 token 从序列里删掉——在真实 Transformer 中，残差主路（skip connection）仍会把原输入直接传往下一层；不过因为少加了对应专家的带权输出，该层计算出的函数值确实发生了实质改变。</li>
+      </ul>
+    </section>
+
+    <section class="article-section" id="placement">
+      <h2>03 · 专家并行（EP）与两种设备放置方案</h2>
+      <figure class="architecture-figure" tabindex="0">
+        <svg viewBox="0 0 820 325" role="img" aria-label="同一路由，设备边界改变通信与负载">
+          <title>同一路由，设备边界改变通信与负载</title>
+          <defs><marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs>
+          <rect class="box" x="20" y="20" width="350" height="94" rx="9"/>
+          <text x="195.0" y="44" text-anchor="middle">方案 A：热门专家同机</text>
+          <text x="195.0" y="66" text-anchor="middle">设备 0：E2 / E3（2 条请求）</text>
+          <text x="195.0" y="88" text-anchor="middle">设备 1：E0 / E1（6 条请求）</text>
+          <rect class="alt" x="450" y="20" width="350" height="94" rx="9"/>
+          <text x="625.0" y="44" text-anchor="middle">方案 B：热门专家分开</text>
+          <text x="625.0" y="66" text-anchor="middle">设备 0：E0 / E2（4 条请求）</text>
+          <text x="625.0" y="88" text-anchor="middle">设备 1：E1 / E3（4 条请求）</text>
+          <rect class="box" x="20" y="160" width="350" height="94" rx="9"/>
+          <text x="195.0" y="184" text-anchor="middle">token 归属固定：T0 / T1 在设备 0</text>
+          <text x="195.0" y="206" text-anchor="middle">T2 / T3 在设备 1</text>
+          <text x="195.0" y="228" text-anchor="middle">跨机 6 条支路，4 个 token-目标对</text>
+          <rect class="alt" x="450" y="160" width="350" height="94" rx="9"/>
+          <text x="625.0" y="184" text-anchor="middle">token 归属保持不变</text>
+          <text x="625.0" y="206" text-anchor="middle">跨机仅 4 条支路</text>
+          <text x="625.0" y="228" text-anchor="middle">4 个 token-目标对</text>
+          <path class="line" d="M195 117 L195 160" marker-end="url(#arch-arrow-1)"/>
+          <path class="line" d="M625 117 L625 160" marker-end="url(#arch-arrow-1)"/>
+          <text x="25" y="295">方案 A 中，T0 和 T1 各向远端设备 1 上的两位专家发送了两次相同输入，存在按目的地去重的优化空间。</text>
+        </svg>
+        <figcaption>在容量充足且专家权重完全相同时，方案 A 与方案 B 算出的最终合并输出一模一样，但两张卡的计算负载与跨设备通信量截然不同。</figcaption>
+      </figure>
+
+      <p><strong>专家并行（EP，Expert Parallelism）</strong>的核心做法，是将不同的专家分片存放在不同设备上，而把体积很小的路由器复制到每台设备。按我们的 2 卡部署方案，每台设备存放 2 个专家外加 1 份路由器，各占 <code>2 × 17 + 8 = 42</code> 个参数槽，两台设备共占 <strong>84</strong> 个参数槽（模型逻辑唯一参数仍是 76）。如果反过来在两台设备上完整复制全部 4 个专家和路由器，参数槽将膨胀到 <code>2 × 76 = 152</code> 个——虽然所有前向专家请求都能留在本地完成，却付出了双倍显存占用，并在训练阶段引入跨卡的专家梯度同步开销。注意，84 与 152 是两设备部署的参数槽估算，当前 CPU 脚本只创建一份 76 个权重元素用于逻辑验证。</p>
+      <p>保持 token 归属固定在 <code>[设备 0, 设备 0, 设备 1, 设备 1]</code>，我们对比两种专家放置方案：<strong>方案 A（热门同机）</strong>将 <code>[E0, E1, E2, E3]</code> 放到 <code>[1, 1, 0, 0]</code>，导致设备 1 独揽 6 条请求、设备 0 只算 2 条，且有 6 条支路需要跨设备通信；<strong>方案 B（热门分开）</strong>将专家放到 <code>[0, 1, 0, 1]</code>，两台设备各算 4 条请求，跨设备支路降到 4 条。只要搬移的是同一组专家权重（不重新随机初始化），在容量足够时两种放置方案的数学输出完全一致。</p>
+    </section>
+
+    <section class="article-section" id="traffic">
+      <h2>04 · 跨卡通信量核算：别忘了重复发送与路由元数据</h2>
+      <p>把专家拆到多张卡后，每层前向都会触发两次跨卡全对全通信（<strong>All-to-All</strong>）：第一次是 dispatch，把 token 特征发送到对应专家所在设备；第二次是 combine，把专家输出传回 token 原属设备。为了把每一字节算清楚，我们按 FP32 二维向量（载荷 8 B）核算单条跨设备支路的逻辑传输量：</p>
+      <ul>
+        <li><strong>dispatch 阶段</strong>：发送输入向量 8 B，附带路由元数据 12 B（<code>token_id</code> int32 占 4 B、<code>expert_id</code> int32 占 4 B、门值 <code>gate</code> float32 占 4 B），共 20 B；</li>
+        <li><strong>combine 阶段</strong>：返回专家输出 8 B，附带归位元数据 8 B（<code>token_id</code> 与 <code>expert_id</code> 各 4 B），共 16 B；</li>
+        <li><strong>单条远端支路合计</strong>：<code>20 + 16 = 36 B</code>（不含底层通信库协议头与内存字节对齐填充）。</li>
+      </ul>
+      <div class="formula">方案 A（6 条远端支路）：6 × (8 + 12 + 8 + 8) = 216 B<br>方案 B（4 条远端支路）：4 × 36 = 144 B<br>方案 A 按目标设备去重发送输入：dispatch 载荷可从 6 × 8 = 48 B 降至 4 × 8 = 32 B</div>
+      <p>注意第三行的去重优化：在方案 A 中，<code>T0</code> 和 <code>T1</code> 各自都要发给远端设备 1 上的 <code>E0</code> 和 <code>E1</code>，如果先按目标设备去重，输入特征只需传 4 次（32 B）而不是 6 次（48 B）。但这只减少了 dispatch 载荷，每个目标专家的路由元数据以及 combine 阶段的返回输出依然需要传输（如果想进一步省下 combine 流量，可以让远端先按门值把同设备的专家结果局部加权求和再传回，那是另一种通信协议）。</p>
+      <p>从延迟角度看，通信耗时大致遵循 <code>t ≈ 通信轮数 × 启动延迟 + 总字节数 / 有效带宽</code>，再加上最慢设备的计算等待时间（木桶效应）。在这个特定批次里，方案 B 既降低了跨机流量又均衡了设备负载，但换一个 token 归属或更偏斜的路由分布时，热点依然可能转移。</p>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>逐阶段追踪 MoE 数据流</h3>
+          <p>切换专家放置与容量策略，分步查看路由分发、设备负载、通信字节以及最终合并输出（排队或丢弃支路不会改变模型总参数量）。</p>
+        </div>
+        <div class="controls">
+          <label for="moeLayout">专家放置
+            <select id="moeLayout">
+              <option value="clustered">方案 A：热门专家同机</option>
+              <option value="balanced">方案 B：热门专家分开</option>
+            </select>
+          </label>
+          <label for="moeCapacity">容量策略
+            <select id="moeCapacity">
+              <option value="full">C = 3，全部接纳</option>
+              <option value="queue">C = 2，超量排队（多轮）</option>
+              <option value="drop">C = 2，丢弃超量支路</option>
+            </select>
+          </label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="moeNext">下一阶段</button>
+          <button class="btn" id="moeReset">重置</button>
+        </div>
+        <pre class="architecture-output" id="moeParameterLedger" aria-live="polite"></pre>
+        <div id="moeRoutes"></div>
+        <div id="moeSystemsOutputSummary" aria-live="polite"></div>
+        <details><summary>查看原始记录</summary><pre class="architecture-output" id="moeSystemsOutput"></pre></details>
+      </div>
+    </section>
+
+    <section class="article-section" id="training-bridge">
+      <h2>训练衔接 · 前向均衡之后，反向传播怎么走？</h2>
+      <p><a href="moe-paper.html">D.P2 MoE 论文精读</a> 介绍了负载均衡损失如何防止路由坍缩。落到多卡系统上，还要区分<strong>逻辑专家负载</strong>与<strong>物理设备负载</strong>：即便不同专家收到的 token 数一样，如果把热门专家堆在同一台机器上，依然会拖慢整体同步；反过来，再均匀的专家放置也救不了把所有 token 都送进同一个专家的极端路由热点。</p>
+      <p>在训练阶段，反向传播会沿着同一条路由路径原路折返（同样带来两次 All-to-All 通信）：</p>
+      <ol>
+        <li>上游梯度 <code>δ</code> 在 combine 处按门值加权（<code>g<sub>i</sub> δ</code>），发回各个已被接纳的专家设备；</li>
+        <li>每个专家算出自身的参数梯度 <code>∇θ<sub>i</sub></code> 和输入梯度，再把输入梯度传回 token 来源设备并按原始 <code>token ID</code> 累加；</li>
+        <li>与此同时，因为门值 <code>g(x)</code> 本身也是输入 <code>x</code> 经路由器算出来的，梯度还会沿 <code>∂L / ∂g<sub>i</sub> = δ<sup>⊤</sup> E<sub>i</sub>(x)</code> 经过路由器传回输入端，与专家支路返回的输入梯度相加，才构成完整的 <code>∇x</code>；</li>
+        <li>如果这套模型还叠加了数据并行（同一专家或路由器在多张卡上有副本），梯度同步只能在<strong>持有同一份参数的副本组内</strong>执行——不同专家参数各不相同，绝不能跨专家做梯度平均。</li>
+      </ol>
+      <p>因此，前文算出的 216 B / 144 B 只是单次前向的 dispatch 与 combine 流量；完整训练一步的总通信量还需额外计入反向 All-to-All 和副本组梯度同步。</p>
+      <details>
+        <summary>思考题：把两个热门专家拆到两台机器，一定能提速吗？</summary>
+        <p>不一定。拆开热门专家能缓解单机排队瓶颈，但也可能把原本在本地处理的请求变成跨机传输；此外，拆分得过细还可能导致单次专家矩阵乘法的批大小过小、GPU 算力吃不满。工程上必须综合考虑输入归属、微批大小、网络延迟以及通信与计算重叠策略。关于多维并行的通信组划分，可继续阅读 <a href="hybrid-parallelism.html#moe-groups">I.09 混合并行中的副本组与专家组</a>。</p>
+      </details>
+      <figure class="course-figure" id="cf-i04-moe-backward">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="反向返回的是哪一份梯度，可横向滚动">
+          <img src="assets/course-figures/cf-i04-moe-backward.svg" alt="上游梯度沿门值加权返回各专家，同时沿门值对 x 的依赖返回路由器。两条路径的梯度在同一输入处相加。" loading="lazy">
+        </div>
+        <figcaption><strong>图：MoE 反向传播的两条梯度路径。</strong>蓝色实线表示前向计算，绿色虚线表示反向回传。上半部分追踪已接纳专家的参数梯度与输入梯度，下半部分补出门值经由 router 回传的梯度路径；两者在输入 x 处相加才是完整的 ∇x（固定离散路由集合，不对专家编号求导）。 <a class="course-figure-open" href="assets/course-figures/cf-i04-moe-backward.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+    </section>
+
+    <details>
+      <summary>思考题：方案 A 在容量 C = 2 时丢掉了两条支路，为什么跨机流量仍然是 216 B？</summary>
+      <p>因为按编号优先排队后，被丢弃的两条超额支路分别是 <code>T2 → E1</code> 和 <code>T3 → E0</code>——在方案 A 中，<code>T2, T3</code> 与 <code>E0, E1</code> 恰好都在设备 1 上，这两条本就是<strong>本地请求</strong>！6 条跨设备远端支路全部被接纳，因此每条 36 B、总跨机流量仍为 216 B。同时，丢弃支路后不重新归一化门值，被丢弃的专家贡献直接归零，导致最终合并输出发生变化。</p>
+    </details>
+
+    <section class="article-section" id="practice">
+      <h2>05 · 本地复现与练习</h2>
+      <p>你可以在本地运行验证脚本，复现真实张量打包、专家 MLP 计算、回填合并，以及 6 组场景下的通信量与逐条参考误差：</p>
+      <pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.architecture_variants.moe
+.venv/bin/python -m unittest labs.architecture_variants.test_moe -v</pre>
+      <p>脚本源码见 <a href="labs/architecture_variants/moe.py">moe.py</a>，6 组场景的完整输出记录保存在 <a href="labs/architecture_variants/evidence/moe-ledger-v2.json">moe-ledger-v2.json</a>（所有参数计数均直接由真实张量形状算出，路由器不含 bias）。</p>
+
+      <form class="quiz numeric-exercise" id="moes-q1" data-answer="216">
+        <label for="moes-q1-answer">默认方案 A 共有 6 条远端支路，按本协议每条支路传输 36 B，跨设备通信总计多少 B？</label>
+        <input id="moes-q1-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p><code>6 × 36 = 216 B</code>，包含 dispatch 的输入与路由元数据，以及 combine 的专家输出与归位元数据。</p></details>
+      </form>
+      <form class="quiz numeric-exercise" id="moes-q2" data-answer="84">
+        <label for="moes-q2-answer">4 位专家每人 17 个参数，路由器无 bias 共 8 个参数。如果两台设备各复制一份路由器、并均匀分片专家，两台设备合计占多少参数槽？</label>
+        <input id="moes-q2-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p><code>4 × 17 + 2 × 8 = 84</code>（每台设备 <code>2 × 17 + 8 = 42</code>）。这是两设备部署的参数槽假设；当前 CPU 脚本只创建一份 76 个权重元素。</p></details>
+      </form>
+      <form class="quiz choice-exercise" id="moes-q3" data-answer="b" data-explanation="输出张量形状一致、没有出现 NaN（非数值），并不能说明数学计算等价；丢弃部分带权专家支路直接改变了该层的输出值。">
+        <h3>采用丢弃策略（drop）后输出形状正常且没有出现 NaN（非数值），可以认为它与排队策略（queue）计算等价吗？</h3>
+        <label><input type="radio" name="moes-q3" value="a">可以，只要张量形状和数值范围正常就行</label>
+        <label><input type="radio" name="moes-q3" value="b">不可以，删掉超额的带权专家贡献会实质改变该层的输出函数</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <details>
+        <summary>延伸练习：动手改代码验证四个变体</summary>
+        <p>① 把 <code>token 2</code> 的归属从设备 1 改到设备 0，先手算方案 A 和方案 B 的新跨机流量，再改源码验证；② 故意在 combine 时不按 <code>token ID</code> 而是按到达顺序拼接，观察哪几个 token 发生了错位；③ 构造一组让全部 token 都选同一个专家的输入，体会为何再均匀的物理放置也无法消除逻辑热点；④ 保持路由不变，设计“远端先做局部加权聚合再传回”的通信协议，重新核算载荷与元数据。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>回顾与延伸阅读</h2>
+      <ul>
+        <li><a href="https://arxiv.org/abs/2101.03961">Switch Transformers 论文</a>：深入理解 top-1 稀疏路由、专家容量因子与负载均衡辅助损失。</li>
+        <li><a href="https://arxiv.org/abs/2412.19437v2">DeepSeek-V3 技术报告</a>：观察超大规模 MoE 训练系统如何设计无辅助损失的负载均衡与跨节点 All-to-All 通信重叠。</li>
+        <li>站内衔接：<a href="moe-routing.html">D.16 MoE 路由机制</a> · <a href="multimodal-architecture.html">I.05 多模态 LLM 端到端架构（下一章）</a> · <a href="distributed-data-parallel.html">I.07 分布式数据并行（DDP）</a> · <a href="hybrid-parallelism.html#moe-groups">I.09 混合并行</a>。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · I.04 MoE 系统部署与通信分析</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/moe-systems-ledger-v2.js"></script>
+<script src="assets/moe-systems.js?v=ebb5c082bbcd"></script>
+<script src="assets/architecture-results.js?v=55d573baf41b"></script>
+</body>
+</html>

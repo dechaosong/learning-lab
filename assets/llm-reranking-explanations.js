@@ -80,24 +80,24 @@ let state=makeState();
 function read(){return {mode:$('rrMode').value,pool:$('rrPool').value,k:$('rrK').value,order:$('rrOrder').value,descriptions:$('rrDescriptions').value};}
 function fill(){const c=state.config;for(const [key,id]of Object.entries({mode:'rrMode',pool:'rrPool',k:'rrK',order:'rrOrder',descriptions:'rrDescriptions'}))$(id).value=c[key];$('rrOutput').value=state.output===null?'':state.output;}
 function render(){
- $('rrStage').textContent=state.stage+'/5 · '+['准备：先猜哪些改动该改变排序','固定扩展快照与完整留出','构造prompt并逐项评分','生成或编辑JSON提议','语法、schema与候选ID核验','排序效果与解释证据分别判卷'][state.stage];
+ $('rrStage').textContent=state.stage+'/5 · '+['准备：先预测哪些呈现改动会改变排序','固定候选信息、偏好与购买目标','构造提示词并逐项打分','生成或手动编辑 JSON 输出','分层校验语法、结构与候选 ID','分别评估排序指标与解释证据'][state.stage];
  for(let i=1;i<=5;i++)$('rrPanel'+i).hidden=state.stage<i;$('rrNext').disabled=state.stage===5;$('rrCompareResult').hidden=!state.comparison;
- if(state.comparison){$('rrCompareTable').innerHTML=table(['公开规则反例','实际排序','Recall@K','NDCG@K','字段事实成立/总引用'],state.comparison.map(x=>[x.name,x.order.join(' → ')||'空',fmt(x.metrics.recall),fmt(x.metrics.ndcg),x.evidence.supported+'/'+x.evidence.total]));}
+ if(state.comparison){$('rrCompareTable').innerHTML=table(['对比规则反例','实际排序','Recall@K','NDCG@K','事实成立 / 总引用'],state.comparison.map(x=>[x.name,x.order.join(' → ')||'空',fmt(x.metrics.recall),fmt(x.metrics.ndcg),x.evidence.supported+'/'+x.evidence.total]));}
  const r=state.result;if(!r)return;const p=r.presentation,a=r.audit;
- $('rrContract').textContent=VERSION+'：请求q0/u0@40；历史ID A/F沿用F.03，本章新增显式入门/60分钟偏好与难度/分钟字段，不是前章原始快照。所有资料事件/可见≤40。购买窗(40,50]观察到50，完整正例C/D，Recall分母固定2；当前池 '+(p.items.map(i=>i.id).join('/')||'空')+'。';
- $('rrItems').innerHTML=table(['ID/标题','主题','难度','分钟','呈现描述','事件/可见'],p.items.map(i=>[i.id+' '+i.title,i.topic,i.level,i.minutes,i.description,i.at+'/'+i.visible]));
- $('rrPrompt').textContent=r.prompt;$('rrScores').innerHTML=table(['ID','主题4','入门2','≤60分钟1','位置附加','长度附加','总分'],r.scores.map(x=>[x.id,x.topic,x.level,x.time,fmt(x.position),fmt(x.length),fmt(x.score)]));
- $('rrProposal').textContent='待核验输出由'+({grounded:'字段匹配',position:'字段匹配＋位置偏置',length:'字段匹配＋描述长度偏置'}[p.config.mode])+'规则生成；没有调用LLM。分数没有概率单位，同分按ID。可在上方可编辑JSON框修改后重新逐步核验。';
- $('rrSyntax').textContent='JSON语法：'+(a.syntax?'通过':'失败')+'；schema：'+(a.schema===null?'尚未检查':a.schema?'通过':'失败')+'；候选ID排列：'+(a.ids===null?'尚未检查':a.ids?'通过':'失败')+'。';
+ $('rrContract').textContent='请求 q0（用户 u0 @ t = 40）：历史收藏 A / F 沿用 F.03，本章新增入门难度与 ≤ 60 分钟的显式偏好，所有资料的事件与可见时间均不晚于 40。购买窗口 (40, 50] 观察到 t = 50，完整正例为 C / D，Recall 分母固定为 2；当前候选池：'+(p.items.map(i=>i.id).join(' / ')||'空')+'。';
+ $('rrItems').innerHTML=table(['ID / 书名','主题','难度','阅读分钟','呈现描述','上架 / 可见时刻'],p.items.map(i=>[i.id+' '+i.title,i.topic,i.level,i.minutes,i.description,i.at+'/'+i.visible]));
+ $('rrPrompt').textContent=r.prompt;$('rrScores').innerHTML=table(['ID','主题 (+4)','入门 (+2)','≤ 60 分钟 (+1)','位置附加项','长度附加项','总分'],r.scores.map(x=>[x.id,x.topic,x.level,x.time,fmt(x.position),fmt(x.length),fmt(x.score)]));
+ $('rrProposal').textContent='当前待检输出由“'+({grounded:'字段匹配',position:'字段匹配 + 位置偏置',length:'字段匹配 + 描述长度偏置'}[p.config.mode])+'”规则生成，同分按 ID 升序排列。你可以在上方 JSON 编辑框里手动修改后重新运行检验。';
+ $('rrSyntax').textContent='JSON 语法：'+(a.syntax?'通过':'失败')+'；结构约束（schema）：'+(a.schema===null?'尚未检查':a.schema?'通过':'失败')+'；候选 ID 排列：'+(a.ids===null?'尚未检查':a.ids?'通过':'失败')+'。';
  $('rrAuditErrors').textContent=a.errors.join(' ');$('rrResultBody').hidden=!a.metrics;
  if(!a.metrics){$('rrMetricTable').innerHTML='';$('rrMetricTerms').innerHTML='';$('rrBars').innerHTML='';}
- else{const m=a.metrics;$('rrMetricTable').innerHTML=table(['对象','Top-K','命中/完整正例','Recall','DCG','IDCG','NDCG'],[['输入顺序基线',p.items.slice(0,p.config.k).map(i=>i.id).join('/')||'空',r.baseline.hits+'/2',fmt(r.baseline.recall),fmt(r.baseline.dcg),fmt(r.baseline.idcg),fmt(r.baseline.ndcg)],['待核验排序',a.value.ranking.slice(0,p.config.k).join('/')||'空',m.hits+'/2',fmt(m.recall),fmt(m.dcg),fmt(m.idcg),fmt(m.ndcg)]]);
- $('rrMetricTerms').innerHTML=table(['位置','ID','购买标签','折扣','DCG贡献'],m.rows.map(x=>[x.position,x.id,x.label,fmt(x.discount),fmt(x.gain)]));
+ else{const m=a.metrics;$('rrMetricTable').innerHTML=table(['评估对象','Top-K','命中 / 完整正例','Recall','DCG','IDCG','NDCG'],[['输入顺序基线',p.items.slice(0,p.config.k).map(i=>i.id).join(' / ')||'空',r.baseline.hits+'/2',fmt(r.baseline.recall),fmt(r.baseline.dcg),fmt(r.baseline.idcg),fmt(r.baseline.ndcg)],['待核验排序',a.value.ranking.slice(0,p.config.k).join(' / ')||'空',m.hits+'/2',fmt(m.recall),fmt(m.dcg),fmt(m.idcg),fmt(m.ndcg)]]);
+ $('rrMetricTerms').innerHTML=table(['排序位置','ID','购买标签','位置折扣','DCG 贡献'],m.rows.map(x=>[x.position,x.id,x.label,fmt(x.discount),fmt(x.gain)]));
  $('rrBars').innerHTML=[['输入顺序',r.baseline.ndcg],['待核验排序',m.ndcg]].map(([name,v])=>'<div class="rr-bar"><span>'+esc(name)+'</span><div class="rr-track"><i style="width:'+Math.max(0,Math.min(100,v*100))+'%"></i></div><b>'+fmt(v)+'</b></div>').join('');}
- if(!a.evidence){$('rrEvidenceTable').innerHTML='';$('rrEvidenceSummary').textContent='输出未通过语法或schema核验，不发布排序指标与解释证据；请先修复上方错误。';return;}
+ if(!a.evidence){$('rrEvidenceTable').innerHTML='';$('rrEvidenceSummary').textContent='输出未通过语法或结构校验，暂停发布排序指标与解释证据；请先修正上方错误。';return;}
  const e=a.evidence;
- $('rrEvidenceTable').innerHTML=table(['引用ID/字段','声明值','实际值','偏好ID','事实/相关','判断'],e.rows.map(c=>[c.item_id+'.'+c.field,c.value,c.actual===null?'无候选':c.actual,c.preference_id,(c.supported?'真':'不支持')+'/'+(c.relevant?'相关':'无支持'),c.reason+(c.duplicate?'；重复引用，不增加覆盖':'')]));
- $('rrEvidenceSummary').textContent=(a.metrics?'':'输出未通过候选ID核验，已隐藏排序指标；解释证据仍独立核验：')+'字段事实成立 '+e.supported+'/'+e.total+'（'+fmt(e.factRate)+'）；字段与声明偏好对应 '+e.relevant+'/'+e.total+'（'+fmt(e.relevanceRate)+'）；'+(a.ids?'Top-K有真实且相关引用 '+e.covered+'/'+e.topCount+'，缺少覆盖 '+(e.missingTop.join('/')||'无'):'Top-K 覆盖：排列无效，暂不计算')+'。重复引用 '+e.duplicates+'。这些是结构化检查，不是自由文本语义验证，也不证明排序器真的依靠这些证据作决定。';
+ $('rrEvidenceTable').innerHTML=table(['引用 ID / 字段','声明值','实际值','关联偏好','事实 / 相关','核验结论'],e.rows.map(c=>[c.item_id+'.'+c.field,c.value,c.actual===null?'无此候选':c.actual,c.preference_id,(c.supported?'真':'不支持')+' / '+(c.relevant?'相关':'无关'),c.reason+(c.duplicate?'；重复引用，不增加覆盖':'')]));
+ $('rrEvidenceSummary').textContent=(a.metrics?'':'输出未通过候选 ID 校验，已隐藏排序指标；解释证据仍独立核验：')+'字段事实成立 '+e.supported+'/'+e.total+'（'+fmt(e.factRate)+'）；字段与声明偏好对应 '+e.relevant+'/'+e.total+'（'+fmt(e.relevanceRate)+'）；'+(a.ids?'Top-K 有真实且相关引用 '+e.covered+'/'+e.topCount+'，缺少覆盖：'+(e.missingTop.join(' / ')||'无'):'Top-K 覆盖：排列无效，暂不计算')+'。重复引用 '+e.duplicates+' 条。注意：字段核验只检查结构化陈述，不能代替自由文本理解，也不证明排序器内部真的依赖这些特征作决定。';
 }
 function invalidateConfig(){state.stage=0;state.result=null;state.output=null;state.comparison=null;$('rrOutput').value='';$('rrError').textContent='';try{state.config=config(read());$('rrRun').disabled=false;render();}catch(e){$('rrError').textContent=e.message;$('rrRun').disabled=true;render();$('rrNext').disabled=true;}}
 function execute(all){try{state.config=config(read());advance(state,all);$('rrOutput').value=state.output;$('rrError').textContent='';render();}catch(e){state.stage=0;state.result=null;state.comparison=null;render();$('rrError').textContent=e.message;}}

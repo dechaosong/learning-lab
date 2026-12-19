@@ -1,38 +1,284 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>0.01 AI、模型与学习任务地图 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/ai-task-map.css?v=b85e6c1cb54b"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="0.01"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">学习实验室 / 导学</a><span>0.01 · AI、模型与学习任务地图</span></div>
-<header class="lesson-hero"><p class="eyebrow">0.01 · 用四个问题读懂一个系统</p><h1>先看任务与反馈，<br>再给模型贴标签</h1><p class="lede">“这是AI”“它是大模型”“我们要做Agent”还不足以说明系统怎样工作。把输入、目标、反馈和当前阶段写清楚，就能分辨哪些数在变、哪些证据还缺，也能为自己选择第一条学习路线。</p><ul class="objectives"><li>用四个轴描述任务，区分预测、生成、分组、决策与规则执行。</li><li>从目标的来源辨认监督、无监督、自监督与强化学习。</li><li>区分模型训练、固定参数推理和应用系统的工具动作。</li><li>在八个原创情境中逐步核对接口，而不把领域名称当成互斥类别。</li></ul><div class="lesson-meta"><span>建议35–50分钟</span><span>8张情境卡 · 4轴判断 · 8道练习</span><span>task-map-v1 · 2026-10-25</span></div><p class="small muted">无先修要求；遇到公式可先读文字。这里执行公开规则的分类与流程展示，不调用在线模型，不以卡片成绩评价真实AI能力。下一节是 <a href="learning-guide.html">0.02 学习方法与先修自测</a>。</p></header>
-<section class="article-section" id="four-questions"><h2>01 · 先写一张任务说明卡</h2><p>青禾书店想知道明天会卖出多少本书。先把问题写成一句可检验的话：“读取天气和活动等已知特征，预测明天销量，与事后实际销量比较。”这里的<strong>输入</strong>是可读取的信息，<strong>目标</strong>是希望输出的量，<strong>反馈</strong>是检查或改进预测所用的信息。最后还要补一句：现在是在利用数据改变模型，还是已经固定模型给新样本做预测？</p><p>输入不能偷看目标。明天销量如果在预测时尚未发生，就不能提前放入输入；预测结束后才得到的销量可以作为训练标签或评估依据。反馈还可能迟到、缺失或只覆盖被展示的物品，不能把缺失随手写成0。这个问题会在 <a href="recommendation-feedback.html">C.01反馈</a>及 <a href="data-experiments.html">A.02实验协议</a>里进一步展开。</p><div class="table-scroll"><table class="matrix-table"><thead><tr><th>轴</th><th>销量例子</th><th>容易混淆的地方</th></tr></thead><tbody><tr><td>输入是什么</td><td>预测时已知的天气、活动强度</td><td>不能读到未来销量</td></tr><tr><td>希望输出什么</td><td>一个销量数值</td><td>数值预测、类别、列表和动作不同</td></tr><tr><td>这一步用什么信号更新参数？</td><td>已观测实际销量</td><td>标签可以来自记录，不必人工逐项填写</td></tr><tr><td>当前做什么</td><td>拟合权重，或固定权重预测</td><td>同一架构可经历训练与推理两个阶段</td></tr></tbody></table></div><p>一个系统可能包含多个任务。推荐助手既可能预测点击、筛选库存，也可能生成解释和调用工具。先拆组件再描述，通常比给整个系统只选一个术语更准确。</p></section>
-<section class="article-section" id="labels"><h2>02 · 领域、方法与系统角色可以重叠</h2><p><strong>AI</strong>是更宽的研究与工程领域，讨论感知、推理、决策等能力；<strong>机器学习（ML）</strong>强调从数据拟合模型；<strong>深度学习（DL）</strong>使用多层神经网络学习表示与映射。<strong>语言模型</strong>以文本/Token序列的概率建模为核心；LLM是其中通常规模较大的一类，规模没有本课统一采用的硬阈值。聊天、检索、推荐则描述任务和系统用途，不能仅凭界面反推出模型结构。</p><p>例如，多层神经网络按点击标签训练后用于推荐，可以同时属于ML、DL和推荐。一个由冻结对话模型和工具控制器组成的助手，可以同时是LLM应用与Agent；控制器、目录、权限与核验代码属于整个系统的一部分，却不必都由神经网络实现。<strong>Agent</strong>强调根据观察选择行动、接收结果并继续，不能仅从“会调用工具”推断它正在强化学习。</p><aside class="note">同一个词也可能在不同粒度使用：语言模型每步预测下一Token，应用层的任务却是生成回答或选择工具。判断时先说清当前讨论模型内部的一步、训练目标，还是整个产品的输出。</aside><p>反例：库存为0就隐藏条目的固定规则可以是推荐系统组件，但这段规则若从未从数据拟合，就不能因为它出现在AI应用里而称它为机器学习训练。</p></section>
-<section class="article-section" id="signals"><h2>03 · 学习方式由训练信号决定</h2><p><strong>监督学习</strong>使用输入与目标配对的数据，预测后对照标签调整模型；销量回归和曝光点击分类都可以这样训练。<strong>无监督学习</strong>不提供预设目标类别等标签，而根据结构目标组织数据，例如K-means降低簇内距离；它有目标函数，也不能保证每个簇天然对应人想要的类别。</p><p><strong>自监督学习</strong>从原数据本身构造预测目标。例如原文Token为[春、风、来]，构造“春→风”和“春风→来”。没有人工逐条写答案，仍有明确的标签位置、概率和损失。它与监督训练可以共享损失计算形式；这里只为区分信号来源单列一类，不宣称四类在所有教材中构成严格互斥分区。</p><p><strong>强化学习（RL）</strong>让策略根据状态采取动作，以动作之后的奖励及后续轨迹改进期望累计回报。奖励不是每一步的标准答案，也可能延迟；一次成功不保证策略长期有效。已有点击标签训练预测器并不自动变成RL，执行已训练策略也不等于当场训练策略。</p><div class="formula">监督：输入x + 标签y → 预测与损失 → 更新参数<br>自监督：原始数据 → 构造(x,y) → 预测与损失 → 更新参数<br>无监督聚类：向量 → 分配/结构目标 → 更新中心<br>强化学习：状态 → 动作 → 奖励/后续状态 → 策略更新</div><p>这些方式可出现在不同阶段：语言模型可能先做自监督预训练，再做监督微调与奖励驱动的后训练；应用时又以固定参数推理。不能只看最终输出是文字，就决定所有阶段的训练方法。</p></section>
-<section class="article-section" id="task-lab"><h2>04 · 八个情境，先预测再展开证据</h2><div class="lab"><div class="lab-head"><h3>四轴任务工作台</h3><p>选择一张卡，逐步看它经过哪些接口，再独立选择四个判断。原生下拉框、按钮与表单均可用键盘操作。展开流程不算提交正确答案。</p></div><label class="task-case-label" for="taskCase">原创情境<select id="taskCase"></select></label><p id="taskScenario" class="task-scenario"></p><div class="toolbar"><button type="button" class="btn primary" id="taskNext">揭示下一步</button><button type="button" class="btn" id="taskReveal">显示完整流程</button><button type="button" class="btn" id="taskReset">重置工作台</button></div><p id="taskStage" class="task-stage" aria-live="polite"></p><ol class="task-flow" id="taskSteps" aria-label="当前已揭示流程"></ol><p id="taskDomains" class="task-domain" hidden></p><form id="taskClassify"><div class="task-controls"><label for="task-input">输入<select id="task-input"><option value="">请选择输入</option></select></label><label for="task-goal">目标<select id="task-goal"><option value="">请选择目标</option></select></label><label for="task-feedback">更新参数的信号<select id="task-feedback"><option value="">请选择训练反馈</option></select></label><label for="task-phase">当前阶段<select id="task-phase"><option value="">请选择阶段</option></select></label></div><button type="submit" class="btn primary">核对四轴判断</button><p id="taskFeedback" class="feedback" aria-live="polite"></p><ul id="taskChecks" aria-label="逐轴证据"></ul></form></div><p>变式练习：把“销量回归”中的更新权重改成固定权重预测新一天，其历史训练方式不变，但当前阶段变成推理，本次没有训练反馈。再把点击预测器换成直接按奖励更新动作概率，训练目标和反馈轴才会改变。每次更换情境或修改判断，旧判题都会失效。</p></section>
-<section class="article-section" id="training-inference"><h2>05 · 一个数字例子：算输出与改参数是两件事</h2><p>用最小线性模型追踪销量预测：输入x=3，权重w=2，截距b=1，预测为ŷ=wx+b=7。这里的数值经过缩放，仅为教学计算。得到标签y=9后，平方误差L=(ŷ−y)²=4；对w的梯度为2(ŷ−y)x=−12。固定b，只更新w，学习率η=0.05时，w′=w−η×梯度=2.6，新预测变为8.8，误差变成0.04。</p><div class="formula">固定参数推理：2×3+1=7，w仍是2。<br>训练一步：w′=2−0.05×(−12)=2.6；2.6×3+1=8.8。<br>同一个样本损失下降：4 → 0.04；还没有独立验证集证据。</div><p>输出变化不总是参数变化：改x也会改预测，给LLM补上下文也会改回答。反过来，做了一次参数更新也不能说明对新样本更好；还要固定切分、基线和评估口径。<a href="linear-regression.html">A.01</a>提供真实线性计算与单步更新；<a href="backpropagation.html">B.02</a>进一步追踪求梯度。</p>
-<figure class="course-figure" id="cf-001-training-loop"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="训练改变哪条通路，可横向滚动"><img src="assets/course-figures/cf-001-training-loop.svg" alt="两条路径都用 x=3、w=2、b=1 得到预测 7。上方推理停在输出；下方将预测与标签 9 比较，梯度 −12 回传并把 w 更新为 2.6，下一次输出 8.8。" loading="lazy"></div><figcaption><strong>图：训练改变哪条通路。</strong>先沿实线算出 7，再沿绿色反馈路找到唯一改变的权重；换输入也能改变输出，但不需要这条更新路。此图只核对单样本更新，不代表泛化改善。 <a class="course-figure-open" href="assets/course-figures/cf-001-training-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用输入、目标、反馈和当前阶段四个问题拆解 AI 系统，分清监督、自监督、无监督、强化学习以及训练与推理的边界。">
+  <title>0.01 AI、模型与学习任务地图 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/ai-task-map.css?v=b85e6c1cb54b">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="0.01">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html">学习实验室 / 导学</a><span>0.01 · AI、模型与学习任务地图</span></div>
+
+<header class="lesson-hero">
+  <p class="eyebrow">0.01 · 用四个问题读懂一个系统</p>
+  <h1>先看任务与反馈，<br>再给模型贴标签</h1>
+  <p class="lede">光说“这是 AI”“它用了大模型”或“我们要做一个 Agent（智能体）”，其实还没说清系统到底在干什么。只要把<strong>输入、目标、反馈和当前阶段</strong>这四个问题写清楚，你就能一眼看懂系统里哪些数字在变化、哪些问题还没解决，也能顺手选出最适合自己的第一条学习路线。</p>
+  <ul class="objectives">
+    <li>用四个问题拆解一个学习任务，分清预测、生成、分组、决策与固定规则。</li>
+    <li>根据训练信号的来源，辨认监督学习、无监督学习、自监督学习与强化学习。</li>
+    <li>分清“正在训练改参数”“固定参数做推理”以及“系统调用外部工具”三种状态。</li>
+    <li>在八个具体场景中动手演练，不再把 AI、深度学习、推荐、Agent 等词当成非此即彼的标签。</li>
+  </ul>
+  <div class="lesson-meta"><span>建议 35–50 分钟</span><span>8 个场景演练 · 4 维拆解 · 8 道练习</span><span>零基础友好 · 无需编程环境</span></div>
+  <p class="small muted">本章没有任何前置要求，遇到公式先读文字直觉即可；所有交互演示都在浏览器本地离线运行。学完后可以继续读 <a href="learning-guide.html">0.02 如何学习与先修自测</a>。</p>
+</header>
+
+<section class="article-section" id="four-questions">
+  <h2>01 · 先写一张任务说明卡</h2>
+  <p>当你第一次接触一个新系统时，与其急着记它的模型名字，不如先问四个最朴素的问题。以“青禾书店想知道明天会卖出多少本书”为例，我们可以把任务写成一句能被核对的话：<em>“根据预测时已知的天气和门店活动强度，预测明天的销量，并在明天结束后对照实际销量来检验和改进。”</em></p>
+  <p>这句话里藏着拆解任何学习系统的四个维度：<strong>输入</strong>是做判断时手里已经拿到的数据；<strong>目标</strong>是希望系统给出的结果；<strong>反馈</strong>是用来衡量好坏、指导改进的信号；而<strong>当前阶段</strong>则回答了一个常被忽略的问题——现在是在用数据修改模型参数，还是模型已经固定，只是拿它给新情况做预测？</p>
+  <p>写输入时有一条绝对不能踩的红线：<strong>输入不能偷看未来的目标</strong>。明天的实际销量在今天做预测时还没有发生，自然不能提前放进输入里；它只能在明天结束后作为训练标签或检验依据。此外，现实里的反馈往往会迟到、缺失，或者只发生在“恰好被展示给用户的商品”上——如果一本书根本没展示过，点击记录是空的，绝不能随手把缺失填成 0。这个关键陷阱会在 <a href="recommendation-feedback.html">C.01 推荐系统中的反馈</a> 和 <a href="data-experiments.html">A.02 数据、基线与有效实验</a> 里进一步展开。</p>
+  <div class="table-scroll">
+    <table class="matrix-table">
+      <thead><tr><th>拆解维度</th><th>青禾书店的销量例子</th><th>容易混淆的地方</th></tr></thead>
+      <tbody>
+        <tr><td>输入是什么？</td><td>预测时已知的天气、门店活动强度</td><td>不能把预测时刻尚未发生的未来销量放进输入</td></tr>
+        <tr><td>希望输出什么？</td><td>一个代表销量的数值</td><td>数值预测、类别判断、排序列表与执行动作各不相同</td></tr>
+        <tr><td>靠什么反馈改进？</td><td>事后观测到的实际销量</td><td>标签可以来自业务记录，不必都靠人工逐条填写</td></tr>
+        <tr><td>当前在做什么？</td><td>拟合权重，或固定权重做预测</td><td>同一个模型会先后经历训练与推理两个不同阶段</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>还要记住，现实中的一个产品往往由多个小任务拼装而成。比如一个书店推荐助手，内部可能同时在做点击率预测、库存规则筛选、推荐理由生成以及查询工具调用。先把它拆成几个具体环节，再分别写出输入和输出，比硬给整个系统贴一个笼统的标签要准确得多。</p>
 </section>
-<section class="article-section" id="practice"><h2>练习 · 给出证据，再选术语</h2><p>以下八题分别检查手算、训练信号、标签重叠与系统边界。可以先尝试，再展开提示；显示提示不会自动判对。</p><form class="quiz numeric-exercise" id="task-q1" data-answer="7" data-explanation="先乘后加：2×3+1=7。w是每单位x对应的预测增量，b是截距。"><h3>1 · w=2、x=3、b=1，预测 wx+b 是多少？</h3><label for="task-q1-input">你的数值答案</label><input id="task-q1-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与推导</summary><p>先乘后加：2×3+1=7。w是每单位x对应的预测增量，b是截距。</p></details></form>
-<form class="quiz numeric-exercise" id="task-q2" data-answer="4" data-explanation="误差为7−9=−2，平方误差为(−2)²=4；正负误差都受到惩罚。"><h3>2 · 预测7、真实标签9，单样本平方误差是多少？</h3><label for="task-q2-input">你的数值答案</label><input id="task-q2-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与推导</summary><p>误差为7−9=−2，平方误差为(−2)²=4；正负误差都受到惩罚。</p></details></form>
-<form class="quiz choice-exercise" id="task-q3" data-answer="self" data-explanation="自监督依然构造输入/目标并计算损失；不能把无人工逐项标注等同于无监督聚类。"><h3>3 · 下一Token标签来自原文，这属于什么训练信号？</h3><label><input type="radio" name="task-q3" value="none"> 没有人工标签，所以完全没有目标</label><label><input type="radio" name="task-q3" value="self"> 自监督：由原始序列构造预测目标</label><label><input type="radio" name="task-q3" value="reward"> 只要预测文字就是强化学习</label><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与解释</summary><p>自监督依然构造输入/目标并计算损失；不能把无人工逐项标注等同于无监督聚类。</p></details></form>
-<form class="quiz choice-exercise" id="task-q4" data-answer="structure" data-explanation="簇编号由拟合过程决定，簇内距离是目标；给簇起名字属于后续解释。"><h3>4 · K-means没有类别标签，怎样判断它在做什么？</h3><label><input type="radio" name="task-q4" value="structure"> 按距离目标分配并更新中心</label><label><input type="radio" name="task-q4" value="guess"> 任意分组，没有优化目标</label><label><input type="radio" name="task-q4" value="supervised"> 簇编号天然就是人工类别标签</label><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与解释</summary><p>簇编号由拟合过程决定，簇内距离是目标；给簇起名字属于后续解释。</p></details></form>
-<form class="quiz choice-exercise" id="task-q5" data-answer="overlap" data-explanation="领域、方法、训练信号和工作阶段是不同轴；深度模型也可用于推荐。"><h3>5 · 同时称一个系统为“深度学习推荐系统”是否矛盾？</h3><label><input type="radio" name="task-q5" value="exclusive"> 矛盾，只能归入一个领域</label><label><input type="radio" name="task-q5" value="overlap"> 不矛盾，DL是方法，推荐是任务/系统场景</label><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与解释</summary><p>领域、方法、训练信号和工作阶段是不同轴；深度模型也可用于推荐。</p></details></form>
-<form class="quiz choice-exercise" id="task-q6" data-answer="fixed" data-explanation="判断更新要看是否执行训练更新；少样本提示本身不等同于微调。"><h3>6 · 冻结模型读入两条示例后回答，权重是否自动更新？</h3><label><input type="radio" name="task-q6" value="updated"> 示例进入上下文就必然更新权重</label><label><input type="radio" name="task-q6" value="fixed"> 本情境只改变上下文，权重固定</label><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与解释</summary><p>判断更新要看是否执行训练更新；少样本提示本身不等同于微调。</p></details></form>
-<form class="quiz choice-exercise" id="task-q7" data-answer="no" data-explanation="执行动作与训练策略不同。观察可改变任务状态，而没有改变模型参数。"><h3>7 · Agent调用工具成功一次，是否足以说明在做强化学习？</h3><label><input type="radio" name="task-q7" value="yes"> 成功就是奖励，所以必然是RL训练</label><label><input type="radio" name="task-q7" value="no"> 还要看是否用奖励目标更新策略；工具循环本身不足</label><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与解释</summary><p>执行动作与训练策略不同。观察可改变任务状态，而没有改变模型参数。</p></details></form>
-<form class="quiz choice-exercise" id="task-q8" data-answer="supervised" data-explanation="监督标签可来自观测日志。标签成熟、曝光绑定和选择偏差仍需单独检查。"><h3>8 · 点击日志训练MLP，最准确的判断是什么？</h3><label><input type="radio" name="task-q8" value="rl"> 有用户反馈，所以一定是RL</label><label><input type="radio" name="task-q8" value="supervised"> 按曝光点击标签做监督学习，可用于推荐</label><label><input type="radio" name="task-q8" value="none"> 日志不是人工写的，所以没有监督</label><button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示与解释</summary><p>监督标签可来自观测日志。标签成熟、曝光绑定和选择偏差仍需单独检查。</p></details></form></section>
-<section class="article-section" id="component-map"><h2>把同一个推荐助手拆成组件</h2>
-<p>读者提出“找三本适合入门的书”后，模型可以提出查询，程序核对参数并读取目录，再把结果作为下一轮观察。下图只画这个简化闭环：模型权重固定、工具只读、资料来自合成目录；没有在线学习、真实购买或模型自动获得权限。</p>
-<div class="table-scroll"><svg viewBox="0 0 760 215" width="760" height="215" style="max-width:none" role="img" aria-labelledby="component-title component-desc"><title id="component-title">模型、执行器与目录的不同责任</title><desc id="component-desc">任务输入进入固定模型，模型给出动作建议，执行器检查后读取目录，目录结果再作为观察送回模型。所有箭头改变的是数据或任务状态，不更新模型参数。</desc>
-<g fill="#edf3ff" stroke="#9db2d8"><rect x="15" y="32" width="160" height="78" rx="9"/><rect x="225" y="32" width="225" height="78" rx="9"/><rect x="500" y="32" width="235" height="78" rx="9"/></g>
-<g fill="#253e56" font-size="15"><text x="30" y="61">固定模型</text><text x="30" y="86">任务 + 可见观察</text><text x="240" y="61">工具执行器</text><text x="240" y="86">校验参数 → 只读查询</text><text x="515" y="61">目录与业务事实</text><text x="515" y="86">返回条目、版本与来源</text></g>
-<g fill="none" stroke="#526c91" stroke-width="2"><path d="M175 66H218m-7-5 7 5-7 5M450 66H493m-7-5 7 5-7 5"/><path d="M615 110V150H95V116m-5 7 5-7 5 7" stroke-dasharray="5 4"/></g><g fill="#526c91" font-size="13"><text x="181" y="25">建议</text><text x="455" y="25">读取</text><text x="265" y="173">结果成为观察，继续判断或结束</text><text x="15" y="204">数据与任务状态变化 ≠ 训练参数变化；执行成功 ≠ 最终任务一定正确。</text></g></svg></div>
-<p>学习时给每个框分别写输入、输出、反馈和阶段。模型的训练历史可以包含自监督或奖励训练，但图中这一轮只在推理；执行器的白名单规则也不是神经网络训练。若结果里有三本书，但其中一本缺货，工具可能正确返回了目录，最终推荐仍不满足任务。</p>
-<h3>都收到了反馈，谁在学习？</h3>
-<div class="table-scroll"><table class="matrix-table">
-<thead><tr><th>情境</th><th>第 3 步，收到什么？</th><th>第 4 步，写回哪里？</th></tr></thead>
-<tbody><tr><th>推荐助手</th><td>目录返回“库存不足”</td><td>观察 → 下一次输入。下次查另一本，模型沿用原权重。</td></tr>
-<tr><th>网格导航训练</th><td>走一步得到奖励和新位置</td><td>轨迹 → 估计回报 → <strong style="color:#146f60">更新策略参数</strong></td></tr></tbody>
-</table></div>
-<details><summary>库存查询失败后，助手换了一本书。哪一项变了？</summary>
-<p>工具回执进入了对话，模型看到的输入变了。要证明这一步在训练，还需要指出计算损失或奖励、再更新参数的过程。</p></details>
-<h3>独立迁移</h3><p>分别为销量预测、文本续写、带工具助手写三张四轴任务卡，再画一张包含至少两个组件的系统图。标出哪些步骤可能更新参数、哪些只改上下文或业务状态；为每张卡给一个信息不可用或目标不满足的反例。</p><details><summary>自检量规</summary><ul><li>输入在使用时刻可获得，没有把未来标签塞进输入。</li><li>讨论粒度明确：模型输出、工具结果和最终业务目标分别写。</li><li>没有训练更新的步骤不标作正在学习；Agent循环不自动等于RL。</li><li>失败由任务约束和证据判断，不仅由模型自己声称成功。</li></ul></details>
-<p>继续用 <a href="llm-architecture-overview.html">I.01</a> 分开模型、训练与运行系统三种图；用 <a href="tool-calling.html">G.03</a> 追踪一次具体工具调用。</p></section>
-<section class="article-section" id="recap"><h2>回顾 · 你现在能写出怎样的任务说明？</h2><ol><li>输入是什么？这些信息在使用时真的已经可用吗？</li><li>输出是数值、概率、文字、簇、列表还是动作？讨论的是哪一层？</li><li>反馈从标签、数据自身、结构目标还是奖励而来？</li><li>当前是否更新参数？任务状态变化与模型参数变化分别在哪里？</li></ol><p>为一个自己的任务写四句话，再选路线：想先看数据与模型，从 <a href="linear-regression.html">A.01</a>开始；想看语言模型，从 <a href="llm-introduction.html">D.01</a>开始；想看推荐，从 <a href="recommendation-feedback.html">C.01</a>开始；想看能行动的系统，从 <a href="llm-application.html">G.01</a>开始。接下来用 <a href="learning-guide.html">0.02学习与先修自测</a>安排阅读深度和按需回补。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">以下一手材料相关内容于2026-10-25实际阅读。情境、数字与工作台均为原创；这里展示规则分类与确定性流程，不复现任何来源模型。</p><ul class="source-list"><li><a href="https://developers.google.com/machine-learning/intro-to-ml/supervised" target="_blank" rel="noreferrer">Google · Supervised Learning</a>：输入、标签、训练与推理的区别。</li><li><a href="https://developers.google.com/machine-learning/intro-to-ml/what-is-ml" target="_blank" rel="noreferrer">Google · What is Machine Learning?</a>：回归、分类、聚类及强化学习的任务概念。</li><li><a href="https://developers.google.com/machine-learning/glossary#self-supervised-learning" target="_blank" rel="noreferrer">Google ML Glossary · Self-supervised learning</a>：从原数据构造代理标签的信号来源。</li><li><a href="https://arxiv.org/abs/2005.14165v4" target="_blank" rel="noreferrer">Brown等 · Language Models are Few-Shot Learners</a>：摘要中明确无梯度更新的few-shot评估条件，支持区分上下文示例与微调。</li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/ai-task-map.js?v=7ab0950c52ef"></script></body></html>
+
+<section class="article-section" id="labels">
+  <h2>02 · 领域、方法与系统角色可以重叠</h2>
+  <p>很多初学者容易被一连串缩写绕晕，其实它们大多不是互相排斥的分类，而是从不同角度描述同一个系统：</p>
+  <ul>
+    <li><strong>人工智能（AI，Artificial Intelligence）</strong>是最宽泛的研究与工程领域，涵盖感知、语言理解、推理与决策等各类智能行为。</li>
+    <li><strong>机器学习（ML，Machine Learning）</strong>强调不靠人工把所有规则写死，而是让程序从数据中拟合出规律。</li>
+    <li><strong>深度学习（DL，Deep Learning）</strong>是机器学习的一个重要分支，它通过多层神经网络（例如最基础的多层感知机 <strong>MLP</strong>，Multi-Layer Perceptron）自动学习数据表示与复杂映射。</li>
+    <li><strong>语言模型</strong>的核心任务是对文本序列的下一个 <strong>Token（词元，模型切分文本的基本单位，可能是一个汉字、一个英文单词或词片段）</strong>做概率建模；<strong>大语言模型（LLM，Large Language Model）</strong>则是其中参数和数据规模都很庞大的一类，不过“多大才算大”并没有一条放之四海而皆准的硬界线。</li>
+    <li><strong>聊天、检索、推荐</strong>描述的是具体的任务与产品用途——单看一个聊天窗口，你并不能直接反推出背后究竟用了哪一种模型结构。</li>
+  </ul>
+  <p>因此，同一个系统完全可以同时拥有好几个标签。例如，一个多层神经网络用用户点击记录训练好，再拿来做书籍排序，它就同时属于机器学习、深度学习和推荐系统。又比如，一个由参数固定的对话模型加上工具控制器组成的书店助手，既是大语言模型应用，也是一个 <strong>Agent（智能体，能观察外部反馈并分步调用工具完成任务的系统）</strong>。要注意的是，系统里的控制器、目录查询、权限检查和结果校验通常都是普通程序代码，没必要也不可能全都交给神经网络来完成；而且，仅仅看到一个 Agent 会调用工具，绝不能直接推断它正在做强化学习。</p>
+  <aside class="note">同一个词往往会在不同层次上被使用：语言模型在内部每一步只是预测“下一个 Token 是什么”，但在产品层面上，它呈现出来的任务却是“回答问题”或“决定调用哪个工具”。讨论问题时，最好先说清你正在看模型内部的一步计算、训练阶段的目标，还是整个应用的最终输出。</aside>
+  <p>反过来也要小心误贴标签。比如一条固定规则“库存等于 0 时自动隐藏该书”，它确实是推荐系统里非常实用的组件，但只要这条规则是工程师预先写定、从未从数据中学习拟合出来的，就不能因为它出现在 AI 产品里，就把它叫做机器学习。</p>
+</section>
+
+<section class="article-section" id="signals">
+  <h2>03 · 学习方式由训练信号决定</h2>
+  <p>既然“模型怎么学”是核心问题，我们就可以直接按照<strong>训练反馈信号从哪来</strong>，把最常见的四种学习方式区分开来：</p>
+  <p><strong>监督学习（Supervised Learning）</strong>使用“输入与目标配对”的数据：模型先给出预测，再对照标准答案计算误差并调整参数。销量数值预测（回归）和曝光点击判断（分类）都是典型的监督学习。相比之下，<strong>无监督学习（Unsupervised Learning）</strong>并不提供预设的类别标签，而是按照某种数据结构目标去整理样本——例如经典的 <strong>K-means（K 均值聚类）</strong>算法，会反复把数据点分配给距离最近的中心，再更新中心位置以缩小每组内部的距离。无监督学习同样有明确的优化目标，只是分出来的组未必天然对应人类心里想要的业务类别。</p>
+  <p><strong>自监督学习（Self-Supervised Learning）</strong>则是大语言模型崛起的关键：它直接从原始数据自身构造出“输入与目标”。比如给定一句原文 <code>[春, 风, 来]</code>，系统可以自动切出“看到‘春’预测‘风’”和“看到‘春 风’预测‘来’”两条训练样本。虽然没有人逐条手写答案，但每一步依然有清晰的目标位置、预测概率和损失函数。在数学计算上，自监督和监督学习共享同一套损失形式；这里把它单独列出来，是为了帮你一眼看清“标签来自人工/业务记录，还是来自原始数据本身”。</p>
+  <p><strong>强化学习（RL，Reinforcement Learning）</strong>面对的是连续决策问题：策略根据当前环境状态采取动作，环境会给出奖励并进入下一个状态，训练的目标是让长期期望累计回报越来越高。这里的奖励往往不是每一步的“标准答案”，还可能滞后很久才出现；走对一步也不保证整个策略长期有效。因此，拿历史点击日志训练一个点击率预测器，依然属于监督学习而不是强化学习；而让一个已经训练好的策略去执行任务，也只是推理而不是当场训练。</p>
+  <div class="formula">监督学习：输入 x + 已知标签 y → 预测并计算损失 → 更新参数<br>自监督学习：原始数据 → 自动构造 (x, y) → 预测并计算损失 → 更新参数<br>无监督聚类：样本向量 → 按距离分配并评估紧凑度 → 更新聚类中心<br>强化学习：当前状态 → 采取动作 → 获得奖励与新状态 → 更新策略参数</div>
+  <p>更有趣的是，一个现代模型往往在不同阶段会接力使用好几种学习方式。比如一个大语言模型，通常会先用海量文本做自监督预训练，再用人工整理的高质量问答做监督微调，最后借助奖励信号做偏好优化；等到真正上线服务用户时，它的参数又会被固定下来，只做推理。因此，绝不能只看最终输出是一段文字，就以为它从头到尾只用了一种训练方式。</p>
+</section>
+
+<section class="article-section" id="task-lab">
+  <h2>04 · 八个场景演练：先预测，再核对</h2>
+  <div class="lab">
+    <div class="lab-head">
+      <h3>四维任务拆解工作台</h3>
+      <p>挑选一个场景，先点击“揭示下一步”逐环节看清系统怎么运转，再独立选出四个维度的判断并核对解析。</p>
+    </div>
+    <label class="task-case-label" for="taskCase">选择场景<select id="taskCase"></select></label>
+    <p id="taskScenario" class="task-scenario"></p>
+    <div class="toolbar">
+      <button type="button" class="btn primary" id="taskNext">揭示下一步</button>
+      <button type="button" class="btn" id="taskReveal">显示完整流程</button>
+      <button type="button" class="btn" id="taskReset">重置工作台</button>
+    </div>
+    <p id="taskStage" class="task-stage" aria-live="polite"></p>
+    <ol class="task-flow" id="taskSteps" aria-label="当前已揭示流程"></ol>
+    <p id="taskDomains" class="task-domain" hidden></p>
+    <form id="taskClassify">
+      <div class="task-controls">
+        <label for="task-input">输入<select id="task-input"><option value="">请选择输入</option></select></label>
+        <label for="task-goal">目标<select id="task-goal"><option value="">请选择目标</option></select></label>
+        <label for="task-feedback">训练反馈信号<select id="task-feedback"><option value="">请选择训练反馈</option></select></label>
+        <label for="task-phase">当前阶段<select id="task-phase"><option value="">请选择阶段</option></select></label>
+      </div>
+      <button type="submit" class="btn primary">核对四维判断</button>
+      <p id="taskFeedback" class="feedback" aria-live="polite"></p>
+      <ul id="taskChecks" aria-label="逐项解析"></ul>
+    </form>
+  </div>
+  <p>做完几张卡片后，不妨试着在脑海里做两个小改动：第一，如果把“销量回归”从拟合权重改成用固定权重预测明天销量，模型过去的训练方式并没有变，但此刻的阶段变成了<strong>推理</strong>，这一步不再有训练反馈。第二，如果把“点击预测器”改成根据每次推荐后用户的长期收益来直接调整推荐动作的概率，那么它的目标和反馈信号才会真正转向强化学习。</p>
+</section>
+
+<section class="article-section" id="training-inference">
+  <h2>05 · 一个数字例子：算输出与改参数是两件事</h2>
+  <p>光靠文字描述，“训练”和“推理”的界线有时还是有点抽象。让我们用一个最简单的线性模型把数字走一遍。为了方便手算，这里把青禾书店的销量数值做了简化：设输入特征 <code>x = 3</code>，模型当前的权重 <code>w = 2</code>、截距 <code>b = 1</code>，那么模型算出的预测值是 <code>ŷ = wx + b = 2 × 3 + 1 = 7</code>。</p>
+  <p>如果现在处于<strong>推理阶段</strong>，计算到这里就结束了，权重 <code>w</code> 依然是 2。如果现在处于<strong>训练阶段</strong>，而且我们事后得知当天的真实销量标签是 <code>y = 9</code>，就可以计算平方误差 <code>L = (ŷ − y)² = (7 − 9)² = 4</code>。</p>
+  <p>接下来求出误差对权重 <code>w</code> 的变化率（即梯度）：<code>∂L/∂w = 2(ŷ − y)x = 2 × (−2) × 3 = −12</code>。梯度为负，说明把 <code>w</code> 稍微调大可以让误差变小。固定截距 <code>b</code>、只更新 <code>w</code>，当学习率（控制每一步迈多大的步长）<code>η = 0.05</code> 时，新权重变成 <code>w′ = w − η × 梯度 = 2 − 0.05 × (−12) = 2.6</code>。拿这个新权重重新算一次，预测值变成 <code>2.6 × 3 + 1 = 8.8</code>，误差从 <code>4</code> 降到了 <code>0.04</code>。</p>
+  <div class="formula">固定参数推理：2 × 3 + 1 = 7，权重 w 依然是 2。<br>训练更新一步：w′ = 2 − 0.05 × (−12) = 2.6；新预测 2.6 × 3 + 1 = 8.8。<br>同一条样本的误差下降：4 → 0.04（但还需要独立测试集来检验对新数据的效果）。</div>
+  <p>由此可以看到两点非常容易混淆的事实：第一，<strong>模型输出变了，不代表参数变了</strong>——给同一个模型换一个新的输入 <code>x</code>，或者在和大语言模型对话时多补充几句背景信息，输出都会改变，但权重一个数字都没动。第二，<strong>单个样本上的误差下降，也不等于模型整体变强了</strong>——要证明它对没见过的新数据同样有效，必须在独立的测试集上、用统一的评估标准和基线做对比。如果你想亲手体验多条数据的线性拟合，可以去看 <a href="linear-regression.html">A.01 线性回归</a>；想弄清楚梯度究竟是怎么一步步反推出来的，可以继续读 <a href="backpropagation.html">B.02 计算图与反向传播</a>。</p>
+  <figure class="course-figure" id="cf-001-training-loop">
+    <div class="course-figure-scroll" tabindex="0" role="region" aria-label="训练改变哪条通路，可横向滚动">
+      <img src="assets/course-figures/cf-001-training-loop.svg" alt="两条路径都用 x=3、w=2、b=1 得到预测 7。上方推理停在输出；下方将预测与标签 9 比较，梯度 −12 回传并把 w 更新为 2.6，下一次输出 8.8。" loading="lazy">
+    </div>
+    <figcaption><strong>图：训练比推理多出哪一条通路。</strong>先沿上方实线算出预测值 7；只有在下方训练路径中，误差才会顺着绿色箭头回传，把权重 w 从 2 更新为 2.6。换一个输入也能改变输出，但不需要走这条更新路。注意，单条样本误差变小并不自动代表泛化能力变好。 <a class="course-figure-open" href="assets/course-figures/cf-001-training-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+  </figure>
+</section>
+
+<section class="article-section" id="practice">
+  <h2>练习 · 先找依据，再选答案</h2>
+  <p>下面八道小题分别检验手算、训练信号、标签重叠与系统边界。建议先自己思考作答，再展开提示核对推理过程。</p>
+  <form class="quiz numeric-exercise" id="task-q1" data-answer="7" data-explanation="先乘后加：2 × 3 + 1 = 7。w 表示 x 每增加 1 个单位时预测值的变化量，b 是截距。">
+    <h3>1 · 已知 w = 2、x = 3、b = 1，线性预测 wx + b 是多少？</h3>
+    <label for="task-q1-input">你的数值答案</label>
+    <input id="task-q1-input" inputmode="decimal" autocomplete="off">
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与推导</summary><p>先乘后加：2 × 3 + 1 = 7。权重 w 表示 x 每增加 1 时预测值的增量，b 是截距。</p></details>
+  </form>
+  <form class="quiz numeric-exercise" id="task-q2" data-answer="4" data-explanation="误差为 7 − 9 = −2，平方误差为 (−2)² = 4；取平方后，偏高和偏低都会受到正向惩罚。">
+    <h3>2 · 预测值是 7、真实标签是 9，单条样本的平方误差是多少？</h3>
+    <label for="task-q2-input">你的数值答案</label>
+    <input id="task-q2-input" inputmode="decimal" autocomplete="off">
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与推导</summary><p>误差为 7 − 9 = −2，平方误差为 (−2)² = 4；平方让正负误差都转化为非负惩罚。</p></details>
+  </form>
+  <form class="quiz choice-exercise" id="task-q3" data-answer="self" data-explanation="自监督学习依然会构造明确的输入与目标并计算损失，不能把“没有人工逐条标注”等同于无监督聚类。">
+    <h3>3 · 语言模型预测下一个 Token 时，标准答案直接取自原文后续内容，这属于哪种训练信号？</h3>
+    <label><input type="radio" name="task-q3" value="none"> 没有人工标注，所以完全没有训练目标</label>
+    <label><input type="radio" name="task-q3" value="self"> 自监督学习：由原始序列自身构造预测目标</label>
+    <label><input type="radio" name="task-q3" value="reward"> 只要输出是文字，就属于强化学习</label>
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与解释</summary><p>自监督学习依然会构造明确的输入与目标并计算损失，不能把“没有人工逐条标注”等同于无监督聚类。</p></details>
+  </form>
+  <form class="quiz choice-exercise" id="task-q4" data-answer="structure" data-explanation="簇编号是在拟合过程中按距离目标自动形成的；给每个簇起业务名字属于事后的人工解读。">
+    <h3>4 · K-means 聚类没有类别标签，该如何准确描述它在做什么？</h3>
+    <label><input type="radio" name="task-q4" value="structure"> 按照簇内距离目标分配样本，并迭代更新聚类中心</label>
+    <label><input type="radio" name="task-q4" value="guess"> 随机分组，没有任何优化目标</label>
+    <label><input type="radio" name="task-q4" value="supervised"> 算出来的簇编号天然就是人工定义好的类别</label>
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与解释</summary><p>簇编号是在拟合过程中按距离目标自动形成的；给每个簇起业务名字属于事后的人工解读。</p></details>
+  </form>
+  <form class="quiz choice-exercise" id="task-q5" data-answer="overlap" data-explanation="领域、模型方法、训练信号和运行阶段属于不同维度，深度学习完全可以用于推荐系统。">
+    <h3>5 · 把同一个系统同时称为“深度学习推荐系统”，这种说法矛盾吗？</h3>
+    <label><input type="radio" name="task-q5" value="exclusive"> 矛盾，一个系统只能归入一个领域</label>
+    <label><input type="radio" name="task-q5" value="overlap"> 不矛盾，深度学习描述方法，推荐系统描述任务场景</label>
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与解释</summary><p>领域、模型方法、训练信号和运行阶段属于不同维度，深度学习完全可以用于推荐系统。</p></details>
+  </form>
+  <form class="quiz choice-exercise" id="task-q6" data-answer="fixed" data-explanation="判断是否在训练，要看是否计算损失并更新权重；在提示词里放几条示例本身并不等同于微调。">
+    <h3>6 · 参数固定的模型在读入两条对话示例后给出回答，它的权重会自动更新吗？</h3>
+    <label><input type="radio" name="task-q6" value="updated"> 会，示例只要进入上下文就会更新模型权重</label>
+    <label><input type="radio" name="task-q6" value="fixed"> 不会，这只改变了当前输入上下文，权重保持固定</label>
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与解释</summary><p>判断是否在训练，要看是否计算损失并更新权重；在提示词里放几条示例本身并不等同于微调。</p></details>
+  </form>
+  <form class="quiz choice-exercise" id="task-q7" data-answer="no" data-explanation="执行工具动作和训练策略是两件事：工具回执改变的是当前任务状态，并没有更新模型参数。">
+    <h3>7 · 一个 Agent 成功调用了一次外部工具，这足以说明它正在做强化学习吗？</h3>
+    <label><input type="radio" name="task-q7" value="yes"> 足以说明，成功就是奖励，所以一定是强化学习</label>
+    <label><input type="radio" name="task-q7" value="no"> 不能，还要看是否用奖励信号去更新策略参数；单看工具调用循环本身不够</label>
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与解释</summary><p>执行工具动作和训练策略是两件事：工具回执改变的是当前任务状态，并没有更新模型参数。</p></details>
+  </form>
+  <form class="quiz choice-exercise" id="task-q8" data-answer="supervised" data-explanation="监督标签完全可以来自线上曝光点击日志，不过标签是否成熟、曝光偏差与选择偏差仍需在建模时单独处理。">
+    <h3>8 · 用历史点击日志训练一个多层感知机（MLP），最准确的描述是什么？</h3>
+    <label><input type="radio" name="task-q8" value="rl"> 只要有用户行为反馈，就一定是强化学习</label>
+    <label><input type="radio" name="task-q8" value="supervised"> 基于曝光点击标签做监督学习，可用于推荐排序</label>
+    <label><input type="radio" name="task-q8" value="none"> 日志不是人工手写的答案，所以不属于监督学习</label>
+    <button class="btn primary" type="submit">检查答案</button>
+    <p class="feedback" aria-live="polite"></p>
+    <details><summary>提示与解释</summary><p>监督标签完全可以来自线上曝光点击日志，不过标签是否成熟、曝光偏差与选择偏差仍需在建模时单独处理。</p></details>
+  </form>
+</section>
+
+<section class="article-section" id="component-map">
+  <h2>06 · 把一个推荐助手拆成组件来看</h2>
+  <p>学完上面的原则，我们再回头看一个更接近真实产品的例子：读者对青禾书店助手说“帮我找三本适合入门的书”。此时，大语言模型先提出一条查询建议，由程序校验参数并读取书店目录，再把查到的结果作为新一轮观察送回给模型。下图展示了这个简化的工作流：模型权重保持固定，工具只执行查询，不会修改模型参数，也不会替用户自动下单。</p>
+  <div class="table-scroll">
+    <svg viewBox="0 0 760 215" width="760" height="215" style="max-width:none" role="img" aria-labelledby="component-title component-desc">
+      <title id="component-title">模型、执行器与目录的不同责任</title>
+      <desc id="component-desc">任务输入进入固定模型，模型给出动作建议，执行器检查后读取目录，目录结果再作为观察送回模型。所有箭头改变的是数据或任务状态，不更新模型参数。</desc>
+      <g fill="#edf3ff" stroke="#9db2d8">
+        <rect x="15" y="32" width="160" height="78" rx="9"/>
+        <rect x="225" y="32" width="225" height="78" rx="9"/>
+        <rect x="500" y="32" width="235" height="78" rx="9"/>
+      </g>
+      <g fill="#253e56" font-size="15">
+        <text x="30" y="61">固定参数模型</text>
+        <text x="30" y="86">任务 + 当前观察</text>
+        <text x="240" y="61">工具执行器</text>
+        <text x="240" y="86">校验参数 → 只读查询</text>
+        <text x="515" y="61">书店目录与库存</text>
+        <text x="515" y="86">返回书目、库存与来源</text>
+      </g>
+      <g fill="none" stroke="#526c91" stroke-width="2">
+        <path d="M175 66H218m-7-5 7 5-7 5M450 66H493m-7-5 7 5-7 5"/>
+        <path d="M615 110V150H95V116m-5 7 5-7 5 7" stroke-dasharray="5 4"/>
+      </g>
+      <g fill="#526c91" font-size="13">
+        <text x="181" y="25">建议</text>
+        <text x="455" y="25">查询</text>
+        <text x="265" y="173">结果成为新观察，继续判断或结束</text>
+        <text x="15" y="204">数据与任务状态变化 ≠ 模型参数更新；工具执行成功 ≠ 最终回答一定满足需求。</text>
+      </g>
+    </svg>
+  </div>
+  <p>拆开来看，每个方框的职责就非常清楚了：语言模型在训练历史上可能经历过自监督预训练和奖励优化，但图中这一轮交互只在做推理；中间工具执行器的参数白名单检查是普通程序逻辑，而不是神经网络训练。哪怕工具准确返回了三本书的信息，只要其中一本刚好缺货，最终交给读者的推荐依然没有满足需求。</p>
+  <h3>同样收到了反馈，到底谁在“学习”？</h3>
+  <div class="table-scroll">
+    <table class="matrix-table">
+      <thead><tr><th>场景</th><th>第 3 步收到了什么？</th><th>第 4 步写回到了哪里？</th></tr></thead>
+      <tbody>
+        <tr><th>书店推荐助手</th><td>目录工具返回“库存不足”</td><td>写入对话上下文，成为下一轮输入。模型随后换查另一本书，但权重原封未动。</td></tr>
+        <tr><th>网格导航训练</th><td>移动一步后得到奖励和新位置</td><td>记入轨迹，用来估计累计回报并 <strong style="color:#146f60">更新策略参数</strong>。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <details>
+    <summary>想一想：库存查询失败后，助手主动换了一本书，哪一项变了？</summary>
+    <p>变的是模型的<strong>输入上下文</strong>——工具回执被拼进了对话记录。要说明一个系统正在“学习”，必须明确看到它计算了损失或奖励，并用优化算法更新了模型参数。</p>
+  </details>
+  <h3>动手迁移：拆解你身边的系统</h3>
+  <p>试着在草稿纸上为“销量预测”“文本续写”和“带工具的问答助手”各写一张四维任务卡，再画一张至少包含两个组件的系统草图。在图上标出：哪一步会更新参数，哪一步只改变上下文或业务状态；再为每张卡片想一个“输入拿不到信息”或“输出不满足任务要求”的反例。</p>
+  <details>
+    <summary>自检清单</summary>
+    <ul>
+      <li>输入在预测那一刻确实能拿到，没有偷偷塞进未来才会产生的标签。</li>
+      <li>层次分明：把模型输出、工具回执和最终业务目标分开写清楚。</li>
+      <li>没有参数更新的步骤不要写成“正在学习”；Agent 会循环调用工具并不自动等于强化学习。</li>
+      <li>判断任务成败要看客观约束和结果，而不是轻信模型自己说“已完成”。</li>
+    </ul>
+  </details>
+  <p>如果想进一步看清复杂系统的结构，可以顺着读 <a href="llm-architecture-overview.html">I.01 从输入到输出看懂大模型系统</a>，学习区分模型图、训练图与服务图；或者跳到 <a href="tool-calling.html">G.03 工具调用与接口约束</a>，亲手追踪一次完整的工具调用流程。</p>
+</section>
+
+<section class="article-section" id="recap">
+  <h2>回顾 · 四句话拆解任何学习任务</h2>
+  <ol>
+    <li><strong>输入是什么？</strong>这些信息在做预测的那一刻真的已经可用了吗？</li>
+    <li><strong>输出是什么？</strong>它是数值、概率、文字、分组、排序列表还是动作？当前讨论的是模型内部还是整个产品？</li>
+    <li><strong>反馈从哪来？</strong>是已知标签、原始数据自身、数据结构目标，还是行动后的奖励？</li>
+    <li><strong>当前处于哪个阶段？</strong>有没有更新模型参数？变化发生在参数里，还是只发生在对话上下文与业务状态里？</li>
+  </ol>
+  <p>拿一个你最感兴趣的问题写出这四句话，就可以挑选起点了：想从数据与经典模型打底，从 <a href="linear-regression.html">A.01 线性回归</a> 开始；想直接了解语言模型，从 <a href="llm-introduction.html">D.01 语言模型在做什么</a> 开始；想学推荐系统，从 <a href="recommendation-feedback.html">C.01 推荐系统中的反馈</a> 开始；想搭能调用工具的应用，从 <a href="llm-application.html">G.01 大模型应用的结构</a> 开始。接下来，欢迎先读 <a href="learning-guide.html">0.02 如何学习与先修自测</a>，按自己的基础安排阅读深度与查漏补缺。</p>
+</section>
+
+<section class="article-section" id="sources">
+  <h2>参考与延伸</h2>
+  <p class="small muted">以下经典教材与论文可供延伸阅读，帮助你对照工业界和学术界对上述核心术语的定义。</p>
+  <ul class="source-list">
+    <li><a href="https://developers.google.com/machine-learning/intro-to-ml/supervised" target="_blank" rel="noreferrer">Google · Supervised Learning</a>：清晰区分输入特征、标签、训练与推理。</li>
+    <li><a href="https://developers.google.com/machine-learning/intro-to-ml/what-is-ml" target="_blank" rel="noreferrer">Google · What is Machine Learning?</a>：回归、分类、聚类与强化学习等基本任务类型。</li>
+    <li><a href="https://developers.google.com/machine-learning/glossary#self-supervised-learning" target="_blank" rel="noreferrer">Google ML Glossary · Self-supervised learning</a>：从原始数据自身构造监督信号的说明。</li>
+    <li><a href="https://arxiv.org/abs/2005.14165v4" target="_blank" rel="noreferrer">Brown 等 · Language Models are Few-Shot Learners</a>：明确指出少样本（few-shot）提示在推理时不进行梯度更新，有助于区分上下文示例与参数微调。</li>
+  </ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main></div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/ai-task-map.js?v=6e7b156b31e5"></script>
+</body></html>

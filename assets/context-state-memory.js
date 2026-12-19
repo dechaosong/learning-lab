@@ -57,7 +57,7 @@
     }return checks;
   }
   function analyze(state,options={}){const context=selectContext(state,options),answer=infer(context.blocks),checks=auditSources(state,context.blocks);return {context,answer,checks,confirmed:answer.complete&&checks.length>0&&checks.every(x=>x.status==='verified')};}
-  function ownKeys(value,allowed,label){if(value===null||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==allowed.length||allowed.some(k=>!Object.hasOwn(value,k)))throw Error(label+' 字段不符合快照契约。');}
+  function ownKeys(value,allowed,label){if(value===null||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==allowed.length||allowed.some(k=>!Object.hasOwn(value,k)))throw Error(label+' 字段不符合快照格式规范。');}
   function validateSummary(s){
     if(s===null)return;
     ownKeys(s,['kind','units','claims','sources'],'摘要');if(!['faithful','lossy','distorted'].includes(s.kind)||s.units!==(s.kind==='lossy'?5:8))throw Error('摘要类型或槽位数无效。');
@@ -90,14 +90,14 @@
     ['amStatePanel','amContextPanel','amAnswerPanel','amSourcePanel','amComparison'].forEach(id=>{$(id).hidden=true;});
     ['amSelection','amAnswer','amConclusion'].forEach(id=>{$(id).textContent='';});
     ['amVisible','amSources','amComparison'].forEach(id=>$(id).replaceChildren());
-    $('amCounts').textContent='当前配置无效，旧窗口账本与结果已失效；运行状态及快照未改变。';$('amError').textContent=message;
+    $('amCounts').textContent='当前配置无效，旧窗口配额与结果已失效；运行状态及快照未改变。';$('amError').textContent=message;
   }
   function render(){
     let a;try{a=analyze(state,opts());$('amError').textContent='';}catch(e){invalidateView(e.message);return;}
     const ctx=a.context;$('amStage').textContent=`${stage}/4 · ${['等待推进','查看系统记录','组装可见上下文','仅据可见内容计算','核对原始来源'][stage]}`;$('amNext').disabled=stage===4;$('amBack').disabled=stage===0;
     $('amAll').disabled=false;$('amCompare').disabled=false;
     $('amLedger').textContent=JSON.stringify({taskId:state.taskId,originalRecordIds:state.records.map(r=>r.id),originalFacts:ledger(state.records),summary:state.summary},null,2);
-    $('amCounts').textContent=`原始记录 ${state.records.length} 条；摘要 ${state.summary?'1':'0'} 条；窗口 ${ctx.config.window} − 指令4 − 当前问题4 − 输出预留4 = 历史容量 ${ctx.available}；本次装入 ${ctx.used}，空余 ${ctx.remaining}。`;
+    $('amCounts').textContent=`原始记录 ${state.records.length} 条；摘要 ${state.summary?'1':'0'} 条；窗口 ${ctx.config.window} − 指令 4 − 当前问题 4 − 输出预留 4 = 历史容量 ${ctx.available}；本次装入 ${ctx.used}，空余 ${ctx.remaining}。`;
     ['amStatePanel','amContextPanel','amAnswerPanel','amSourcePanel'].forEach((id,i)=>{$(id).hidden=stage<i+1;});
     const visible=$('amVisible');visible.replaceChildren();if(!ctx.blocks.length)visible.append(el('p','没有历史块进入本次上下文。'));
     for(const block of ctx.blocks){const item=el('div');item.className='am-memory-card';item.append(el('strong',`${block.id} · ${block.units} 槽位 · ${block.kind==='summary'?'派生摘要':'原始记录'}`),el('p',block.text),el('pre',JSON.stringify(block.facts,null,2)));visible.append(item);}
@@ -105,7 +105,7 @@
     $('amAnswer').textContent=a.answer.complete?`${a.answer.facts.priceCents} × ${a.answer.facts.quantity} + ${a.answer.facts.shippingCents} = ${a.answer.totalCents} 分；可见预算 ${a.answer.facts.budgetCents} 分。候选判断：${a.answer.withinBudget?'预算满足':'超过预算'}，${a.answer.inStock?'库存满足':'库存不足'}。`:'候选规则暂停计算：'+a.answer.missing.map(k=>LABELS[k]).join('、')+' 未进入上下文；未知不能补为 0。';
     const source=$('amSources');source.replaceChildren();table(source,['字段','可见值','引用来源','原文值','检查'],a.checks.map(x=>[LABELS[x.key],x.value===null?'null':x.value,x.sourceId||'无',x.original===null?'未知':x.original,{verified:'一致',conflict:'冲突',missing:'来源缺失或未含此字段'}[x.status]]));
     $('amConclusion').textContent=desc(a);
-    $('amComparison').hidden=!comparison;if(comparison){const out=$('amComparison');out.replaceChildren(el('h4','同一系统状态与窗口，只更换选择策略'));table(out,['策略','已选记录','槽位','候选与来源检查'],['recent','summary','retrieve'].map(strategy=>{const x=analyze(state,{...opts(),strategy});return [{recent:'最近历史',summary:'当前摘要',retrieve:'原文检索'}[strategy],x.context.blocks.map(b=>b.id).join('、')||'无',x.context.used,desc(x)];}));out.append(el('p','这里比较公开规则，不是模型准确率。检索列沿用当前字段选择和 top-k；恢复后的原文缺失也不会被对照暗中补齐。'));}
+    $('amComparison').hidden=!comparison;if(comparison){const out=$('amComparison');out.replaceChildren(el('h4','同一系统状态与窗口，只更换选择策略'));table(out,['策略','已选记录','槽位','候选与来源检查'],['recent','summary','retrieve'].map(strategy=>{const x=analyze(state,{...opts(),strategy});return [{recent:'最近历史',summary:'当前摘要',retrieve:'原文检索'}[strategy],x.context.blocks.map(b=>b.id).join('、')||'无',x.context.used,desc(x)];}));out.append(el('p','此处对比的是三种选择策略在当前状态与窗口下的差异；检索列沿用当前字段设置与 top-k，原文缺失也不会被悄悄补齐。'));}
   }
   function guarded(fn){try{fn();render();}catch(e){$('amError').textContent=e.message;}}
   $('amNext').addEventListener('click',()=>guarded(()=>{config(opts());stage=nextStage(stage);}));$('amBack').addEventListener('click',()=>{stage=Math.max(0,stage-1);render();});

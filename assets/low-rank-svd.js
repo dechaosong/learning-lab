@@ -56,8 +56,8 @@
   function writeMatrix(prefix,A){A.forEach((r,i)=>r.forEach((x,j)=>$(prefix+i+j).value=String(x)));}
   function toggle(prefix,count,step){for(let i=1;i<=count;i++)$(prefix+i).hidden=step<i;}
   function fail(id,fn){try{fn();text(id,'');}catch(e){text(id,e.message);}}
-  function invalidate(){state=null;stage=0;toggle('lrPanel',4,0);$('lrView').hidden=true;$('lrComparison').hidden=true;['lrNext','lrAll','lrCompare'].forEach(id=>$(id).disabled=true);text('lrStatus','输入已改变；旧分解已隐藏，请应用矩阵。');text('lrError','');text('lrProbeResult','请先应用矩阵。');}
-  function updateProbe(){if(!state)return;fail('lrProbeError',()=>{const p=probe(state,[$('lrX0').value,$('lrX1').value]);text('lrProbeResult','x='+vec(p.x)+' → Vᵀx='+vec(p.rotated)+' → ΣVᵀx='+vec(p.scaled)+' → UΣVᵀx='+vec(p.result)+'；直接 Ax='+vec(p.direct)+'。探针只做前向计算，未改变分解。');});}
+  function invalidate(){state=null;stage=0;toggle('lrPanel',4,0);$('lrView').hidden=true;$('lrComparison').hidden=true;['lrNext','lrAll','lrCompare'].forEach(id=>$(id).disabled=true);text('lrStatus','矩阵或容差已修改，旧分解已清空，请点击“应用矩阵”。');text('lrError','');text('lrProbeResult','请先点击“应用矩阵”。');}
+  function updateProbe(){if(!state)return;fail('lrProbeError',()=>{const p=probe(state,[$('lrX0').value,$('lrX1').value]);text('lrProbeResult','x = '+vec(p.x)+' → Vᵀx = '+vec(p.rotated)+' → ΣVᵀx = '+vec(p.scaled)+' → UΣVᵀx = '+vec(p.result)+'；直接 Ax='+vec(p.direct)+'。探针只计算当前向量的映射，不改动分解结果。');});}
   function renderPlot(){
     const svg=$('lrDrawing');svg.replaceChildren();const svgNS='http://www.w3.org/2000/svg';
     function add(tag,attrs,label){const n=document.createElementNS(svgNS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));if(label!==undefined)n.textContent=label;svg.append(n);return n;}
@@ -78,25 +78,25 @@
   function render(){
     toggle('lrPanel',4,stage);text('lrStatus',stage+'/4 · '+['已应用；从第一阶段开始','把单位圆送进 A','从 AᵀA 找正交输入方向','拆成旋转/反射、缩放、旋转/反射','比较保留 0、1、2 项'][stage]);$('lrNext').disabled=stage===4;$('lrAll').disabled=stage===4;
     if(stage>=1){text('lrMap','A='+mat(state.A)+'；列向量 Ae₁='+vec([state.A[0][0],state.A[1][0]])+'，Ae₂='+vec([state.A[0][1],state.A[1][1]])+'。');renderPlot();}
-    if(stage>=2){text('lrGram','AᵀA='+mat(state.gram)+'；特征值 λ='+vec(state.eigenvalues)+'。V='+mat(state.V)+'（每一列为 vᵢ）。');text('lrUniqueness',state.zero?'全零矩阵：任意正交输入/输出基都可用，本页选择单位基；没有唯一主方向。':state.repeated?'两奇异值在舍入精度内无法分离，不能据此声称唯一主方向；本页展示一组数值正交方向，精确重复时方向不唯一。':'本例奇异值可分离；每对 uᵢ、vᵢ 同时翻转符号不改变对应外积。');}
-    if(stage>=3){text('lrFactors','U='+mat(state.U)+'；Σ=diag'+vec(state.singular)+'；Vᵀ='+mat(state.VT)+'。\nσᵢ=√λᵢ；非零项满足 Avᵢ=σᵢuᵢ。σᵢ=0 时不用除零，补选正交基。\n数值秩='+state.rank+'：只计 σᵢ>τ，τ=rtol×σ₁='+fmt(state.threshold)+'，rtol='+fmt(state.rtol)+'。数值秩是容差判断，不是代数证明。');}
+    if(stage>=2){text('lrGram','AᵀA = '+mat(state.gram)+'；特征值 λ = '+vec(state.eigenvalues)+'；右奇异向量矩阵 V = '+mat(state.V)+'（每一列为一个 vᵢ）。');text('lrUniqueness',state.zero?'全零矩阵：任意正交基都可以作为输入/输出方向，这里取单位基，没有唯一主方向。':state.repeated?'两个奇异值在数值精度内重合，对应平面内任何正交基都等效，方向不唯一；这里展示其中一组数值正交方向。':'本例两个奇异值互不相等，主方向唯一（仅允许每对 uᵢ、vᵢ 同时翻转正负号，外积不变）。');}
+    if(stage>=3){text('lrFactors','U = '+mat(state.U)+'；Σ = diag'+vec(state.singular)+'；Vᵀ = '+mat(state.VT)+'。\nσᵢ = √λᵢ；非零奇异值满足 Avᵢ = σᵢuᵢ，零奇异值则补选正交输出基（不做 0/0）。\n数值秩 = '+state.rank+'（按 σᵢ > τ 计数，其中 τ = rtol × σ₁ = '+fmt(state.threshold)+'，rtol = '+fmt(state.rtol)+'）。数值秩取决于容差选择，不是代数证明。');}
     if(stage>=4){const k=Number($('lrKeep').value),r=state.approximations[k];
-      $('lrResiduals').innerHTML='<table class="matrix-table"><caption>残差 A−Aₖ · 四项平方相加核对误差</caption><tbody>'+state.A.map((row,i)=>
+      $('lrResiduals').innerHTML='<table class="matrix-table"><caption>残差矩阵 A − Aₖ · 四格平方相加核对重构误差</caption><tbody>'+state.A.map((row,i)=>
         '<tr>'+row.map((v,j)=>{
           const error=v-r.matrix[i][j];
           return '<td style="background:'+(error<0?'#ffe6de':'#e4f3ef')+';color:#20354b">('+fmt(error)+')² = '+fmt(error**2)+'</td>';
         }).join('')+'</tr>').join('')+'</tbody></table>';
-      text('lrReconstruction','保留 k='+k+' 项，Aₖ='+mat(r.matrix)+'；实际 Σ(A−Aₖ)²='+fmt(r.squaredError)+'；丢弃奇异值平方和='+fmt(r.tailSquared)+'；Frobenius 误差='+fmt(Math.sqrt(r.squaredError))+'。'+(state.zero?' 相对误差在 A=0 时为 0/0，未定义。':' 相对 Frobenius 误差='+fmt(Math.sqrt(r.squaredError/state.approximations[0].squaredError))+'。'));}
+      text('lrReconstruction','保留 k = '+k+' 项，Aₖ = '+mat(r.matrix)+'；实际 Σ(A−Aₖ)²='+fmt(r.squaredError)+'；丢弃奇异值平方和='+fmt(r.tailSquared)+'；Frobenius 误差 = '+fmt(Math.sqrt(r.squaredError))+'。'+(state.zero?' 原矩阵 A = 0 时相对误差为 0/0，未定义。':' 相对 Frobenius 误差 = '+fmt(Math.sqrt(r.squaredError/state.approximations[0].squaredError))+'。'));}
   }
-  function compare(){if(!state)return;const s=state.approximations.map(r=>'k='+r.k+'：平方误差 '+fmt(r.squaredError)+'，丢弃谱能量 '+fmt(r.tailSquared)).join('；');text('lrComparison',s+'。这里的最优性只针对固定完整矩阵、秩至多 k、Frobenius 范数；不是推荐效果或任意训练目标的最优保证。');$('lrComparison').hidden=false;}
+  function compare(){if(!state)return;const s=state.approximations.map(r=>'k = '+r.k+'：平方误差 '+fmt(r.squaredError)+'，丢弃奇异值平方和 '+fmt(r.tailSquared)).join('；');text('lrComparison',s+'。这里的最优性针对固定完整矩阵在秩至多 k 下的 Frobenius 误差，不自动等价于下游任务或带缺失项的矩阵分解目标。');$('lrComparison').hidden=false;}
   function apply(){invalidate();fail('lrError',()=>{state=analyze(readMatrix('lrA'),$('lrTolerance').value);['lrNext','lrAll','lrCompare'].forEach(id=>$(id).disabled=false);render();updateProbe();});}
   const presets={default:DEFAULT,negative:[[0,-3],[2,0]],rank1:[[2,4],[1,2]],zero:[[0,0],[0,0]],repeated:[[0,-2],[2,0]],near:[[1,0],[0,1e-12]]};
   function loadPreset(){writeMatrix('lrA',presets[$('lrPreset').value]||DEFAULT);invalidate();}
-  function invalidateP(){pState=null;pStage=0;toggle('lrPPanel',3,0);$('lrPComparison').hidden=true;['lrPNext','lrPAll','lrPCompare'].forEach(id=>$(id).disabled=true);text('lrPStatus','本实验输入已改变；请重新应用。主实验不受影响。');text('lrPError','');}
-  function renderP(){toggle('lrPPanel',3,pStage);$('lrPNext').disabled=pStage===3;$('lrPAll').disabled=pStage===3;text('lrPStatus',pStage+'/3 · '+['已应用独立矩阵 C 与方向','方向单位化','逐列投影与残差','与最优秩1重构、因子更新对照'][pStage]);const p=pState.projection,f=pState.factor;
-    if(pStage>=1)text('lrPDirection','C='+mat(p.C)+'；q='+vec(p.q)+' → q̂='+vec(p.unit)+'；q̂ᵀC='+vec(p.coefficients)+'（两个列投影系数）。');
-    if(pStage>=2)text('lrPResult','P=q̂q̂ᵀ='+mat(p.P)+'；PC='+mat(p.projected)+'；残差 C−PC='+mat(p.residual)+'；平方 Frobenius 误差='+fmt(p.squaredError)+'。P²=P、Pᵀ=P（浮点容差内）。');
-    if(pStage>=3){text('lrPBest','同一 C 的截断 SVD：C₁='+mat(p.best.matrix)+'，平方误差='+fmt(p.best.squaredError)+'。任取一个投影方向得到秩≤1，并不保证选中了最好的方向。');text('lrFactorResult','B='+vec(f.b)+'ᵀ（2×1），F='+vec(f.f)+'（1×2）；ΔW=BF='+mat(f.update)+'；数值秩 '+f.rank+'≤1。\nW₀=I₂，W₀+BF='+mat(f.merged)+'，数值秩='+f.mergedRank+'。本例因子共 4 个参数，原 2×2 也是 4 个，微型例没有参数节省。');}
+  function invalidateP(){pState=null;pStage=0;toggle('lrPPanel',3,0);$('lrPComparison').hidden=true;['lrPNext','lrPAll','lrPCompare'].forEach(id=>$(id).disabled=true);text('lrPStatus','本实验输入已修改，请点击“应用本实验”。上方实验一不受影响。');text('lrPError','');}
+  function renderP(){toggle('lrPPanel',3,pStage);$('lrPNext').disabled=pStage===3;$('lrPAll').disabled=pStage===3;text('lrPStatus',pStage+'/3 · '+['已应用当前矩阵 C 与投影方向','将方向 q 单位化','逐列投影并计算残差','对比最优秩 1 重构与低秩因子更新'][pStage]);const p=pState.projection,f=pState.factor;
+    if(pStage>=1)text('lrPDirection','C = '+mat(p.C)+'；方向 q = '+vec(p.q)+' → 单位方向 q̂ = '+vec(p.unit)+'；两列在 q̂ 上的投影坐标 q̂ᵀC = '+vec(p.coefficients)+'。');
+    if(pStage>=2)text('lrPResult','投影矩阵 P = q̂q̂ᵀ = '+mat(p.P)+'；投影结果 PC = '+mat(p.projected)+'；残差 C − PC = '+mat(p.residual)+'；平方 Frobenius 误差='+fmt(p.squaredError)+'（满足 P² = P、Pᵀ = P）。');
+    if(pStage>=3){text('lrPBest','同一矩阵 C 的最优秩 1 截断 SVD：C₁ = '+mat(p.best.matrix)+'，平方误差='+fmt(p.best.squaredError)+'。任意选一条一维方向投影都会得到秩 ≤ 1 的结果，但不一定是最优方向。');text('lrFactorResult','因子 B = '+vec(f.b)+'ᵀ（2×1），F = '+vec(f.f)+'（1×2）；乘积 ΔW = BF = '+mat(f.update)+'，数值秩 '+f.rank+'≤1。\n与基础权重 W₀ = I₂ 相加得 W₀ + BF = '+mat(f.merged)+'，数值秩='+f.mergedRank+'。注意在这个 2×2 的小例子里，因子共 4 个数、原矩阵也是 4 个数，只有大矩阵且 r(m+n) < mn 时才能节省参数。');}
   }
   function applyP(){invalidateP();fail('lrPError',()=>{pState={projection:projection(readMatrix('lrC'),[$('lrQ0').value,$('lrQ1').value]),factor:factorUpdate([$('lrB0').value,$('lrB1').value],[$('lrF0').value,$('lrF1').value])};['lrPNext','lrPAll','lrPCompare'].forEach(id=>$(id).disabled=false);renderP();});}
   $('lrApply').addEventListener('click',apply);$('lrNext').addEventListener('click',()=>{if(state&&stage<4){stage++;render();}});$('lrAll').addEventListener('click',()=>{if(state){stage=4;render();}});$('lrCompare').addEventListener('click',compare);

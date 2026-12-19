@@ -2,10 +2,11 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="从浏览器手算走到真实 Python/PyTorch：独立环境、张量轴、CPU 梯度检查、配置与可复现报告。">
-  <title>0.03 实验环境与代码桥接 · 学习实验室</title>
+  <meta name="description" content="从浏览器手算走到本地 Python 与 PyTorch：搭建独立虚拟环境、理解张量轴、运行 CPU 自动微分梯度检查，并保存可复现实验报告。">
+  <title>0.03 实验环境与 Python / PyTorch 入门 · 学习实验室</title>
   <link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/environment-setup.css">
-<link rel="stylesheet" href="assets/course-figures.css"></head>
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
 <body data-chapter="0.03">
 <a class="skip-link" href="#main-content">跳到正文</a>
 <div class="lesson-shell">
@@ -13,112 +14,197 @@
 <main class="lesson-main" id="main-content">
 <div class="topbar"><a href="index.html#module-guides">学习实验室 / 导学</a><span>0.03 · 把例子搬到代码里</span></div>
 <header class="lesson-hero">
-  <p class="eyebrow">从网页的一个数，到可重跑的一次实验</p>
+  <p class="eyebrow">从网页里的一个数，到本地可重跑的实验</p>
   <h1>先搭好一个小实验，<br>再开始训练模型。</h1>
-  <p class="lede">读懂公式和跑通代码之间，常隔着几个不起眼的问题：用的是哪一个 Python？这个轴表示样本还是特征？重跑为什么结果不同？本章把这些问题变成可以自己核对的步骤。</p>
-  <ul class="objectives"><li>在项目独立环境中安装固定依赖，不混用解释器与 pip。</li><li>区分 shape、dtype 和 device，解释一次按轴平均。</li><li>运行真实 CPU 自动微分，与解析梯度对照。</li><li>保存配置和报告，准确说明已经验证与尚未验证的能力。</li></ul>
+  <p class="lede">在“看懂公式”和“跑通代码”之间，往往隔着几个看似不起眼的小门槛：当前终端到底在用哪一个 Python？张量的这一维代表样本还是特征？为什么重跑一次结果对不上？这一章把这些问题拆成一套可以亲手核对的步骤。</p>
+  <ul class="objectives">
+    <li>在项目专属的虚拟环境中安装固定版本依赖，避免混用 Python 解释器与包管理工具。</li>
+    <li>分清张量的形状（<code>shape</code>）、数据类型（<code>dtype</code>）和计算设备（<code>device</code>），彻底搞懂按轴求平均。</li>
+    <li>在本地 CPU 上运行真正的 PyTorch 自动微分，并与纸笔手算出的解析梯度逐位对照。</li>
+    <li>养成保存环境配置与数值报告的习惯，清楚区分“已经测过什么”和“还没测过什么”。</li>
+  </ul>
 </header>
+
 <section class="article-section" id="contract">
-<h2>1 · 三种实验层，各自能证明什么</h2>
+<h2>1 · 三层验证，各自负责什么</h2>
 <div class="prose">
-<p>先读 <a href="learning-guide.html">0.02 学习指南</a>。代码部分默认你见过 Python 变量、函数、列表、循环和文件路径；下面会回顾本章用到的写法，不要求你先会搭建神经网络。完全没有编程经验时，可以先做浏览器实验，再按 <a href="https://docs.python.org/3.12/tutorial/">Python 官方教程</a>的基础数据类型、控制流和函数章节补齐。</p>
-<div class="environment-contract"><strong>先说明实验边界：</strong>浏览器面板执行 JavaScript 数组运算，没有在网页里安装或运行 PyTorch。Python 实操才使用真实 PyTorch 自动微分；默认 CPU、float64、三个合成样本、一个参数、一次更新。不下载模型、不调用外部服务，不用一次损失下降证明泛化能力。</div>
-<div class="table-scroll" tabindex="0" aria-label="三层实验的职责图，可横向滚动">
+<p>如果你还没读过 <a href="learning-guide.html">0.02 如何学习与先修自测</a>，建议先浏览一下学习方法。本章的本地代码部分默认你见过 Python 的变量、函数、列表、循环和文件路径；下面会带着你逐行读懂核心脚本，不要求你已经写过神经网络。如果暂时没有编程经验，可以先只做网页里的交互实验，等需要写代码时再配合 <a href="https://docs.python.org/3.12/tutorial/" target="_blank" rel="noreferrer">Python 官方教程</a>补齐基础数据类型、控制流与函数。</p>
+<div class="environment-contract"><strong>开始前先分清两种运行环境：</strong>页面里的交互计算器用浏览器内置的 JavaScript 做数组运算，点开就能试，不需要安装任何依赖；而本地 Python 脚本会调用真正的 PyTorch 自动微分（默认在 CPU 上用 64 位浮点数 <code>float64</code> 对三个小样本做一步梯度更新），全程离线运行，也不需要下载大模型权重。</div>
+<div class="table-scroll" tabindex="0" aria-label="三层验证的职责图，可横向滚动">
 <svg class="environment-diagram" viewBox="0 0 720 172" role="img" aria-labelledby="envDiagramTitle envDiagramDesc">
-<title id="envDiagramTitle">从手算到代码的三层验证</title><desc id="envDiagramDesc">手算给出独立答案，浏览器逐步展示数值，Python 在真实框架运行并记录版本。三者相互核对，但验证范围不同。</desc>
+<title id="envDiagramTitle">从手算到代码的三层验证</title><desc id="envDiagramDesc">手算给出独立参考答案，浏览器逐步展示数值，Python 在真实框架中运行并记录环境版本。三者互相核对，但验证范围各不相同。</desc>
 <rect x="10" y="24" width="204" height="108" rx="12"/><rect x="258" y="24" width="204" height="108" rx="12"/><rect x="506" y="24" width="204" height="108" rx="12"/>
 <path d="M218 78H250m-8-6 8 6-8 6M466 78H498m-8-6 8 6-8 6"/>
-<text x="30" y="54">① 纸笔 / 解析参考</text><text class="caption" x="30" y="82">检查公式、单位和目标</text><text class="caption" x="30" y="108">此例梯度 = −28 / 3</text>
-<text x="278" y="54">② 浏览器机制实验</text><text class="caption" x="278" y="82">逐步观察、改变输入</text><text class="caption" x="278" y="108">这里执行 JS 数组运算</text>
-<text x="526" y="54">③ Python / PyTorch</text><text class="caption" x="526" y="82">真实框架、版本、文件</text><text class="caption" x="526" y="108">输出环境与数值报告</text>
+<text x="30" y="54">① 纸笔 / 解析参考</text><text class="caption" x="30" y="82">核对公式、单位与目标</text><text class="caption" x="30" y="108">此例梯度 = −28 / 3</text>
+<text x="278" y="54">② 浏览器机制实验</text><text class="caption" x="278" y="82">逐步观察、改动输入</text><text class="caption" x="278" y="108">用 JS 演示数组计算</text>
+<text x="526" y="54">③ Python / PyTorch</text><text class="caption" x="526" y="82">真实框架、版本与文件</text><text class="caption" x="526" y="108">保存环境与数值报告</text>
 </svg></div>
-<p>三层不是互相替代：一个漂亮的轨迹不能证明框架梯度正确；成功导入 torch 不能证明训练代码正确；CPU 上完成计算也不等于已经验证 GPU 性能。</p>
+<p>这三层验证各有分工，不能互相替代：浏览器里漂亮的动画不能证明框架代码没写错；终端里成功 <code>import torch</code> 不代表梯度算对了；而在 CPU 上跑通一个小例子，也不等于已经验证了 GPU 的训练速度和显存表现。</p>
 </div></section>
+
 <section class="article-section" id="environment">
-<h2>2 · 把依赖放进项目自己的盒子</h2>
+<h2>2 · 把依赖装进项目自己的“独立盒子”</h2>
 <div class="prose">
-<p>解释器负责执行 Python，包是被解释器导入的代码。<code>venv</code> 为这个项目提供独立包目录；激活环境只是在当前终端调整命令查找顺序。下面直接写出环境内解释器路径，省去“以为激活了”的歧义。</p>
-<p>先进入本仓库根目录——那里同时有 <code>index.html</code> 和 <code>requirements-labs.txt</code>。参考环境是 Python 3.12、PyTorch 2.9.1、NumPy 2.3.5。固定版本是本组实验的复现基线，不是在宣称它们永远最新。浏览网页不需要安装这些依赖。</p>
-<details open><summary>macOS：创建环境与安装核心依赖</summary>
+<p>写 Python 时最让人头疼的故障，往往不是算法写错了，而是“明明装过包，运行却提示找不到”。原因在于：<strong>Python 解释器</strong>负责执行代码，而 <code>pip</code>（Python 的包安装工具）把依赖装在某个解释器对应的目录下；如果终端里装包和运行用的不是同一个解释器，两边就对不上号。Python 内置的 <code>venv</code>（虚拟环境工具）可以在项目根目录创建一个独立的 <code>.venv</code> 文件夹，把本课程的依赖隔离开。为了省去“到底有没有成功激活环境”的困惑，下面的命令直接写出虚拟环境里解释器的完整路径。</p>
+<p>请先在终端进入本仓库根目录（同时能看到 <code>index.html</code> 和 <code>requirements-labs.txt</code> 的目录）。本课程的参考环境为 <strong>Python 3.12、PyTorch 2.9.1、NumPy 2.3.5</strong>；固定这组版本号是为了让你的运行结果与教程数值保持一致。如果你目前只想浏览网页并体验交互面板，可以跳过安装，随时需要跑本地代码时再回来配环境。</p>
+<details open><summary>macOS：创建虚拟环境并安装核心依赖</summary>
 <pre class="environment-code"><code>python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements-labs.txt
 .venv/bin/python labs/environment/check.py --output lab-runs/environment.json</code></pre>
-<p>NumPy 2.3.5 的 macOS ARM wheel 对系统版本有要求；依赖安装不支持你的设备时，先对照官方安装页。不要为“跑起来”静默换版本；换了版本就重新执行检查并记录差异。</p></details>
-<details><summary>Linux / Windows 的 CPU 环境</summary>
-<p>Linux 先创建 <code>python3.12 -m venv .venv</code>。为避免安装不需要的 CUDA 运行库，CPU 主路径使用 PyTorch 官方 CPU wheel 源；再安装课程依赖。</p>
+<p>提示：NumPy 2.3.5 的 macOS ARM 预编译安装包（wheel）对系统版本有一定要求。如果安装报错，请对照下方的官方安装页检查系统兼容要求；如果确实需要更换版本号，记得重新跑一遍检查脚本，并把实际版本差异记进你的实验笔记。</p></details>
+<details><summary>Linux / Windows：搭建纯 CPU 环境</summary>
+<p>在 Linux 上先执行 <code>python3.12 -m venv .venv</code> 创建环境。为了避免默认下载体积庞大的 NVIDIA CUDA（显卡加速计算平台）运行库，纯 CPU 环境建议先从 PyTorch 官方 CPU 安装源安装 <code>torch</code>，再补齐其余依赖：</p>
 <pre class="environment-code"><code>.venv/bin/python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
 .venv/bin/python -m pip install -r requirements-labs.txt
 .venv/bin/python labs/environment/check.py --output lab-runs/environment.json</code></pre>
-<p>Windows 用 <code>py -3.12 -m venv .venv</code> 创建环境，并将命令里的 <code>.venv/bin/python</code> 换成 <code>.venv\Scripts\python.exe</code>。不需要修改 PowerShell 执行策略。本课程发布的实测平台见实验报告；这些安装说明本身不构成所有平台已验收的证明。</p></details>
+<p>在 Windows 上用 <code>py -3.12 -m venv .venv</code> 创建环境，并把上面命令中的 <code>.venv/bin/python</code> 替换为 <code>.venv\Scripts\python.exe</code> 即可。这种写法直接指定解释器，不需要修改 PowerShell 的脚本执行策略。</p></details>
 <details><summary>选修扩展：运行真实预训练模型实验（E.16 / F.09 / F.10 / P.02 / P.03）</summary>
-<p>基础 <code>requirements-labs.txt</code> 仅含 NumPy 与 PyTorch，足够完成绝大部分教学实操。运行涉及 Hugging Face 真实小模型与句向量的章节前，再额外安装预训练扩展依赖：</p>
+<p>基础依赖文件 <code>requirements-labs.txt</code> 只包含 NumPy 和 PyTorch，已经足够运行课程里绝大多数本地代码实验。等你学到需要加载 Hugging Face（开源模型社区）小模型与句向量的章节时，再按需安装扩展依赖：</p>
 <pre class="environment-code"><code>.venv/bin/python -m pip install -r requirements-labs-pretrained.txt</code></pre>
-<p>首次运行对应实验时需联网下载固定 revision 的公开权重并缓存至本地；缓存完成后核心计算在离线 CPU 上进行。</p></details>
-<p><code>python -m pip</code> 的价值是让安装包与执行代码使用同一个解释器。课程环境缺包时安装在 <code>.venv</code>，不执行系统级安装，不要求改变其他项目的环境。参考 <a href="https://docs.python.org/3.12/library/venv.html" target="_blank" rel="noreferrer">venv 文档</a>与 <a href="https://pytorch.org/get-started/previous-versions/" target="_blank" rel="noreferrer">PyTorch 对应版本安装页</a>。</p>
-<div class="environment-device"><div><strong>CPU 主路径</strong><p>本章和基础小模型从 CPU 开始，结果可与 float64 手算对照。</p></div><div><strong>可选 GPU 扩展</strong><p>CUDA/MPS 可用只是能力探测；后续实验需要明确指定设备并单独验证数值、计时和内存。</p></div><div><strong>外部模型服务</strong><p>仅在 Agent 真实模型选做中显式配置；本页和默认命令不发起模型请求。</p></div></div>
+<p>首次运行这些扩展实验时，需要联网下载指定版本（revision）的公开模型权重并缓存到本地；下载完成后，核心计算同样都在离线 CPU 上执行。</p></details>
+<p>顺带记住一个小窍门：始终用 <code>.venv/bin/python -m pip</code> 来装包，能保证“装包的地方”和“运行代码的地方”永远指向同一个解释器，也不会污染你电脑上的其他 Python 项目。更多安装细节可查阅 <a href="https://docs.python.org/3.12/library/venv.html" target="_blank" rel="noreferrer">Python venv 官方文档</a> 与 <a href="https://pytorch.org/get-started/previous-versions/" target="_blank" rel="noreferrer">PyTorch 历史版本安装指南</a>。</p>
+<div class="environment-device">
+  <div><strong>CPU 主路径</strong><p>本章和课程里的基础小模型实验默认在 CPU 上跑通，方便和 <code>float64</code> 手算结果精确核对。</p></div>
+  <div><strong>可选 GPU 加速</strong><p>报告里查到 CUDA（NVIDIA 显卡）或 MPS（Apple Silicon 芯片的 GPU 后端）可用，只是说明硬件支持；真正改用 GPU 时，要显式指定设备并单独核对数值、耗时与显存。</p></div>
+  <div><strong>外部模型服务</strong><p>只有做到 Agent 真实模型对接的选修实验时才会按你的配置调用，本页与默认本地脚本全程离线运行。</p></div>
+</div>
 </div></section>
+
 <section class="article-section" id="python-tensor">
-<h2>3 · 从列表到张量，先把每条轴说清楚</h2>
+<h2>3 · 从列表到张量，先把每一条轴说清楚</h2>
 <div class="prose">
-<p>下面的列表有两个样本，每个样本三个特征。列表本身没有“样本轴”概念，这是我们约定的语义。把它变成 Tensor 后，<code>shape=(2,3)</code> 表示轴长度；<code>dtype</code> 表示数的存储/运算类型；<code>device</code> 表示在哪个设备。改变存储类型或设备，不会自动改正轴的含义。</p>
+<p>在深度学习框架里，数据通常存放在<strong>张量（Tensor，可以理解为支持自动微分的加强版多维数组）</strong>中。看下面这段代码：二维列表 <code>samples</code> 里有 2 条样本，每条样本有 3 个特征。注意，列表本身并不知道哪一维是“样本”、哪一维是“特征”——这完全是我们自己约定好的含义。把它转成 PyTorch 张量后，有三个最常检查的属性：<strong>形状（<code>shape</code>）</strong>表示每一条轴的长度（这里是 <code>(2, 3)</code>）；<strong>数据类型（<code>dtype</code>）</strong>表示每个数字的存储精度（例如 <code>torch.float64</code>）；<strong>计算设备（<code>device</code>）</strong>表示张量当前放在 CPU 还是 GPU 上。改变精度或设备，并不会自动替你纠正写错的轴含义。</p>
 <pre class="environment-code"><code>import torch
 
 samples = [[1., 2., 3.], [4., 5., 6.]]
 x = torch.tensor(samples, dtype=torch.float64, device="cpu")
-feature_means = x.mean(dim=0)  # 沿样本轴归约，保留三个特征
-sample_means = x.mean(dim=1)   # 沿特征轴归约，保留两个样本
+feature_means = x.mean(dim=0)  # 沿样本轴求平均，保留三个特征
+sample_means = x.mean(dim=1)   # 沿特征轴求平均，保留两个样本
 assert tuple(x.shape) == (2, 3)</code></pre>
-<p>“沿 axis=0 求平均”指把第 0 轴的多个数汇合掉，不是“结果长度等于第 0 轴”。例如第一个特征是 <code>(1+4)/2=2.5</code>，第一条样本的均值是 <code>(1+2+3)/3=2</code>。<a href="batch-tensors.html">B.03 张量与批量</a>会继续解释为什么形状合法仍可能语义错误。</p>
+<p>初学者最容易看反的一点是：<strong>“沿 <code>dim = 0</code> 求平均”指的是把第 0 轴（不同样本）上的数合并起来算平均，而不是“让结果的长度等于第 0 轴”</strong>。具体到上面的 2 × 3 张量，第 1 个特征的均值是 <code>(1 + 4) / 2 = 2.5</code>，三个特征合起来输出长度为 3；而沿 <code>dim = 1</code> 求平均则是把每条样本内部的 3 个特征合并，第 1 条样本的均值是 <code>(1 + 2 + 3) / 3 = 2</code>，两条样本输出长度为 2。顺便一提：在 PyTorch 里这个参数叫 <code>dim</code>，在 NumPy 里叫 <code>axis</code>，两者表达的是同一件事。想深入了解批量张量运算里“形状合法但语义写反”的常见陷阱，后面可以接着看 <a href="batch-tensors.html">B.03 向量化、张量与批量</a>。</p>
 </div>
 
-<figure class="course-figure" id="cf-003-reduction-axes"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="按轴平均怎样汇合，可横向滚动"><img src="assets/course-figures/cf-003-reduction-axes.svg" alt="同一个两行三列的张量，左图沿 dim=0 把上下两格汇成三个列均值 2.5、3.5、4.5；右图沿 dim=1 把每行三格汇成两个行均值 2、5。" loading="lazy"></div><figcaption><strong>图：按轴平均怎样汇合。</strong>顺着箭头追踪哪些格子合到一起，再在下方计算器切换 axis。图中使用默认的 <code>keepdim=False</code>，输出形状分别是 (3,) 和 (2,)。若设 <code>keepdim=True</code>，均值相同，形状分别为 (1,3) 和 (2,1)。 <a class="course-figure-open" href="assets/course-figures/cf-003-reduction-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<div class="lab"><div class="lab-head"><h3>按轴计算器</h3><p>真实数组算术；没有模拟 GPU，也没有训练模型。</p></div>
-<div class="lab-grid"><div class="controls">
-<label for="tensorInput">二维数组（每行一个样本）</label><textarea id="tensorInput" class="environment-input" spellcheck="false">[[1, 2, 3], [4, 5, 6]]</textarea>
-<label for="tensorAxis">归约轴</label><select id="tensorAxis"><option value="0">axis 0 · 汇合样本</option><option value="1">axis 1 · 汇合特征</option></select>
-<div class="toolbar"><button type="button" class="btn primary" id="tensorRun">逐项计算</button><button type="button" class="btn" id="tensorPractice">换成 3 个样本 × 2 个特征</button><button type="button" class="btn" id="tensorReset">重置</button></div>
-<p id="tensorStatus" role="status" aria-live="polite"></p></div>
-<pre id="tensorResult" class="environment-result" tabindex="0" aria-label="按轴计算的完整过程"></pre></div></div>
-</section>
-<section class="article-section" id="autograd-check">
-<h2>4 · 用一个能手算的梯度，检查真实框架</h2>
-<div class="prose">
-<p>现在运行 <a href="labs/environment/check.py">环境检查脚本</a>。设三个输入为 x=[1,2,3]，标签 y=2x，模型 ŷ=wx，初始 w=0。目标是平均平方损失的一半：</p>
-<div class="formula">L(w) = (1/3) Σᵢ ½(wxᵢ−yᵢ)²<br>∂L/∂w = (1/3) Σᵢ(wxᵢ−yᵢ)xᵢ<br>w=0 时，梯度 = (−2−8−18)/3 = −28/3。</div>
-<p>脚本调用 <code>loss.backward()</code>，核对梯度与 −28/3 的差小于 10⁻¹²，再以学习率 0.1 更新。新权重是 14/15≈0.933333；损失从 28/3≈9.333333 降到 1792/675≈2.654815。这里的学习率对这个二次目标有效，并非其他网络的通用选择。</p>
-<p>输出 JSON 包括 Python/NumPy/PyTorch 版本、CPU 与 float64、输入形状、真实梯度、更新前后损失和能力探测。给出 <code>--output</code> 才写文件；目录不存在会创建。脚本既不下载数据，也不遍历你的私有文件。</p>
-<details><summary>为什么手算是独立检查？</summary><p>如果仅把同一个函数跑两次再比较，它可能两次都犯同样的错。这里解析值来自显式目标，代码另用自动微分。训练很复杂时还可以选小张量做有限差分核对，但须考虑不可导点与浮点误差，见 M.14。</p></details>
-</div></section>
-<section class="article-section" id="records">
-<h2>5 · 重跑实验，记住的不应只有一张图</h2>
-<div class="prose">
-<p>一次可复算实验至少保存：代码版本、依赖版本、数据及切分、模型配置、随机种子、训练预算、评价方式和输出文件。相同 seed 约束随机序列，不承诺跨平台、跨内核或跨版本位级相同。<a href="https://docs.pytorch.org/docs/2.9/notes/randomness.html">PyTorch 复现性说明</a>解释了这些限制。</p>
-<p>本章的报告放在 <code>lab-runs/environment.json</code>；该目录用于本地运行输出。保存结果前，检查报告中的 <code>device_used</code>，不要因为机器“支持 MPS”就把实际 CPU 结果称为 GPU 实验。后续训练还要保存模型、优化器、调度器和采样进度，才能验证新进程恢复。</p>
-<div class="table-scroll"><table><thead><tr><th>现象</th><th>先核对什么</th><th>不要怎样推断</th></tr></thead><tbody>
-<tr><td>ModuleNotFoundError</td><td>运行命令是否指向项目 .venv；同一解释器的 <code>-m pip show torch</code></td><td>不要立即修改课程算法</td></tr>
-<tr><td>shape 不符合预期</td><td>逐轴写出语义和长度，检查 transpose/reshape</td><td>能广播成功不代表目标正确</td></tr>
-<tr><td>没有 GPU</td><td>先完成 CPU 主路径，区分设备探测与真实运行</td><td>不必因此跳过基础训练</td></tr>
-<tr><td>结果有小差异</td><td>版本、dtype、运算次序、随机性和误差尺度</td><td>不要无限放大容差让错误通过</td></tr>
-</tbody></table></div>
-<h3>读一段脚本，先找输入、返回值和副作用</h3>
-<p>打开 <code>labs/environment/check.py</code>：<code>main()</code>读取命令行参数，把种子传给<code>check_environment(seed)</code>；后者返回包含版本与数值的字典。<code>return</code>把值交还调用者，<code>print</code>只把它显示在终端；二者都不等于已经保存文件。只有提供<code>--output</code>时才调用<code>save_report(report, path)</code>，把字典编码为JSON。路径按你运行命令的当前目录解释。</p>
-<p>函数让同一计算可以带不同输入重用；列表组织有顺序的数据，字典给结果起名字。<code>with</code>语句管理文件关闭；这里先写临时文件再替换目标，避免把写到一半的JSON当完整报告。<code>try/except ImportError</code>只处理缺依赖这一类异常；梯度不符触发的<code>RuntimeError</code>仍要显示出来，不能为了让脚本结束成功而捕获并忽略所有异常。</p>
-<details><summary>不运行，也能先预测脚本做什么</summary><p>去掉<code>--output</code>：仍然计算并打印JSON，但不新增结果文件。改变<code>--seed</code>：报告会记录新种子；本例输入和初始参数固定，没有随机抽样，所以梯度仍是−28/3。把某个训练标签改掉：解析参考也必须重新独立推导，不能直接放宽容差。先写下这些预测，再运行核对。</p></details>
-<p>主线继续到 <a href="training-loop.html">B.04 训练循环</a>；已熟悉训练的读者可以进入 <a href="optimizers-learning-rate.html">B.05 优化器</a>，再接真实框架实验。</p>
-</div></section>
-<section class="article-section" id="practice">
-<h2>6 · 自己完成一次核对</h2>
-<div class="quiz">
-<form id="env-shape" class="numeric-exercise" data-answer="3" data-explanation="两个样本被汇合，三个特征各留下一个均值。"><label for="env-shape-input">输入 shape=[2,3]，沿 dim=0 求均值，输出向量有几个元素？</label><input id="env-shape-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
-<form id="env-gradient" class="numeric-exercise" data-answer="-9.333333333333334" data-tolerance="0.00001" data-explanation="逐项为−2、−8、−18，再除以三个样本。"><label for="env-gradient-input">上述 w=0 的梯度是多少？填写小数，至少五位小数。</label><input id="env-gradient-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
-<form id="env-meaning" class="choice-exercise" data-answer="b" data-explanation="CPU 计算通过，只证明报告所列的 CPU 数值实验。"><fieldset><legend>报告中 mps_available=true、device_used=cpu，能得出什么？</legend><label><input type="radio" name="env-meaning" value="a">GPU 训练已通过</label><label><input type="radio" name="env-meaning" value="b">设备可用，但这次只验证了 CPU 计算</label><label><input type="radio" name="env-meaning" value="c">CPU 和 GPU 必定位级相同</label></fieldset><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
-<form id="env-pip" class="choice-exercise" data-answer="c" data-explanation="指定解释器的 -m pip 让安装和运行使用同一环境。"><fieldset><legend>运行时找不到 torch，第一步应该是什么？</legend><label><input type="radio" name="env-pip" value="a">在系统 Python 中随意重装</label><label><input type="radio" name="env-pip" value="b">把 import torch 删除</label><label><input type="radio" name="env-pip" value="c">检查实际使用的解释器和该解释器的包</label></fieldset><button class="btn" type="submit">检查</button><p class="feedback"></p></form>
+<figure class="course-figure" id="cf-003-reduction-axes">
+  <div class="course-figure-scroll" tabindex="0" role="region" aria-label="按轴平均怎样汇合，可横向滚动">
+    <img src="assets/course-figures/cf-003-reduction-axes.svg" alt="同一个两行三列的张量，左图沿 dim=0 把上下两格汇成三个列均值 2.5、3.5、4.5；右图沿 dim=1 把每行三格汇成两个行均值 2、5。" loading="lazy">
+  </div>
+  <figcaption><strong>图：按轴求平均时，哪些格子会合到一起。</strong>顺着箭头核对分组方式，再到下方计算器里切换 <code>axis</code> 试一试。图中默认 <code>keepdim = False</code>（合并后直接去掉该轴），输出形状分别是 <code>(3,)</code> 和 <code>(2,)</code>；如果设置 <code>keepdim = True</code>（保留长度为 1 的维度），算出的均值完全一样，但形状会保持为 <code>(1, 3)</code> 和 <code>(2, 1)</code>。 <a class="course-figure-open" href="assets/course-figures/cf-003-reduction-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+</figure>
+
+<div class="lab">
+  <div class="lab-head">
+    <h3>按轴求平均计算器</h3>
+    <p>输入任意二维数值数组，切换要合并的轴，亲眼核对结果里的每一个数字是怎么算出来的。</p>
+  </div>
+  <div class="lab-grid">
+    <div class="controls">
+      <label for="tensorInput">二维数组（每行代表一条样本）</label>
+      <textarea id="tensorInput" class="environment-input" spellcheck="false">[[1, 2, 3], [4, 5, 6]]</textarea>
+      <label for="tensorAxis">沿哪一条轴求平均</label>
+      <select id="tensorAxis">
+        <option value="0">axis 0 · 跨样本合并（每个特征留一个均值）</option>
+        <option value="1">axis 1 · 样本内合并（每条样本留一个均值）</option>
+      </select>
+      <div class="toolbar">
+        <button type="button" class="btn primary" id="tensorRun">逐项计算</button>
+        <button type="button" class="btn" id="tensorPractice">换成 3 个样本 × 2 个特征</button>
+        <button type="button" class="btn" id="tensorReset">重置</button>
+      </div>
+      <p id="tensorStatus" role="status" aria-live="polite"></p>
+    </div>
+    <pre id="tensorResult" class="environment-result" tabindex="0" aria-label="按轴计算的完整过程"></pre>
+  </div>
 </div>
-<div class="prose"><h3>独立交付题</h3><p>提交你自己的环境 JSON；把矩阵改成三个样本、两个特征，先手算两种归约再运行核对；解释 shape、dtype、device 的差别。最后把梯度检查的初始权重改成 1，独立推导预期梯度与新损失。运行 <code>.venv/bin/python labs/environment/check.py --initial-weight 1</code>，用报告里的 <code>initial_weight</code>、梯度和学习率复算新权重。</p><details><summary>交付自检</summary><p>初始 w=1 时梯度为 −14/3；学习率 0.1 后 w=22/15，损失为 448/675。记录你修改的代码与配置，说明这仍是同一合成关系，不是对新数据的泛化测试。理解这些结果后，再进入多参数网络。</p></details></div>
-<h3>进一步阅读与实操</h3>
-<ul class="source-list"><li><a href="https://docs.python.org/3.12/tutorial/">Python 官方教程</a>：回补函数、列表与文件路径。</li><li><a href="https://docs.pytorch.org/tutorials/beginner/basics/intro.html">PyTorch Learn the Basics</a>：张量、自动微分、训练循环；本课程的固定版本见依赖文件。</li><li><a href="https://docs.pytorch.org/docs/2.9/notes/numerical_accuracy.html">PyTorch 2.9 数值精度说明</a>：理解浮点和不同设备的边界。</li></ul>
+</section>
+
+<section class="article-section" id="autograd-check">
+<h2>4 · 用一个能手算的梯度，验收真实框架</h2>
+<div class="prose">
+<p>配好虚拟环境之后，我们来跑仓库里自带的 <a href="labs/environment/check.py">环境检查脚本 <code>labs/environment/check.py</code></a>。它故意选了一个能用纸笔算到底的极小问题：设三条输入样本为 <code>x = [1, 2, 3]</code>，真实标签 <code>y = 2x = [2, 4, 6]</code>，线性模型为 <code>ŷ = wx</code>，初始权重 <code>w = 0</code>。损失函数定义为平均平方误差的一半：</p>
+<div class="formula">L(w) = (1/3) Σᵢ ½(wxᵢ − yᵢ)²<br>∂L/∂w = (1/3) Σᵢ (wxᵢ − yᵢ)xᵢ<br>当 w = 0 时，梯度 = (−2 − 8 − 18) / 3 = −28 / 3 ≈ −9.333333</div>
+<p>脚本会调用 PyTorch 的自动微分（<code>loss.backward()</code>），检查框架算出的梯度与解析解 <code>−28 / 3</code> 的绝对误差是否小于 <code>10⁻¹²</code>，然后用学习率 <code>0.1</code> 做一步梯度下降。更新后，新权重是 <code>14/15 ≈ 0.933333</code>，损失从 <code>28/3 ≈ 9.333333</code> 下降到 <code>1792/675 ≈ 2.654815</code>。注意，<code>0.1</code> 只是恰好适合这个二次函数的步长，不能照搬到所有神经网络里。</p>
+<p>运行结束后，脚本会把 Python、NumPy、PyTorch 版本、实际使用的设备（<code>cpu</code>）与精度（<code>float64</code>）、输入形状、自动微分梯度、更新前后的损失以及硬件能力探测结果整理成 JSON（一种通用的结构化文本数据格式）打印在终端里。只有传入 <code>--output</code> 参数时才会把报告写入磁盘（目标目录不存在时会自动创建）。</p>
+<details>
+  <summary>为什么非要拿“纸笔手算”来核对框架？</summary>
+  <p>如果只把同一段代码跑两遍然后比较两次结果，哪怕公式写错了，两次也会错得一模一样。拿独立推导的解析公式去对照自动微分，才能真正发现写反符号、漏除样本数或广播出错等问题。等网络结构变得很复杂、难以手算解析梯度时，还可以挑一个小张量做有限差分（数值求导）来交叉核对，不过要留心不可导点与浮点截断误差，具体方法见 <a href="numerical-stability.html">M.14 数值稳定</a>。</p>
+</details>
+</div></section>
+
+<section class="article-section" id="records">
+<h2>5 · 重跑实验时，别只留下一张曲线图</h2>
+<div class="prose">
+<p>做实验最遗憾的事，莫过于两周前跑出过一次好结果，今天却怎么也复现不出来。一份真正能重跑的实验记录，至少要留住这些信息：代码版本、依赖包版本、数据集及切分方式、模型配置、随机种子（<code>seed</code>）、训练步数预算、评估标准以及原始输出文件。同时也要了解一个工程常识：固定相同的 <code>seed</code> 可以约束同一环境下的随机序列，但并不能保证跨操作系统、跨计算内核或跨 PyTorch 版本时连最后一位小数都完全一致，细节可参考 <a href="https://docs.pytorch.org/docs/2.9/notes/randomness.html" target="_blank" rel="noreferrer">PyTorch 复现性官方说明</a>。</p>
+<p>在本章里，脚本生成的报告默认保存在 <code>lab-runs/environment.json</code>（<code>lab-runs/</code> 专门用来存放你的本地运行产物）。看报告时记得盯紧 <code>device_used</code> 字段：就算电脑检测到支持 MPS，只要 <code>device_used</code> 写的是 <code>cpu</code>，这次实验就仍然是在 CPU 上跑的。到了后续正式训练章节，除了配置和日志，还要把模型权重、优化器状态、学习率调度器和数据采样位置一起存下来，才能验证“重启进程后断点续训”是否真正一致。</p>
+<div class="table-scroll"><table><thead><tr><th>常见现象</th><th>第一步先核对什么</th><th>容易踩的误区</th></tr></thead><tbody>
+<tr><td>报错 <code>ModuleNotFoundError</code></td><td>确认命令指向项目里的 <code>.venv</code>，并用同一个解释器执行 <code>-m pip show torch</code></td><td>先别怀疑算法代码写错了，大概率是解释器指错了</td></tr>
+<tr><td><code>shape</code> 不符合预期</td><td>逐一写清每条轴的业务含义与长度，检查 <code>transpose</code>（转置）或 <code>reshape</code>（改变形状）</td><td>两个张量能通过广播（broadcasting）强行相加，不代表数学含义是对的</td></tr>
+<tr><td>电脑没有独立 GPU</td><td>先顺着 CPU 主路径把原理和数值核对跑通，区分硬件探测和实际运行设备</td><td>完全不必因为没有显卡就跳过基础训练实验</td></tr>
+<tr><td>重跑结果有微小差异</td><td>核对依赖版本、<code>dtype</code>、浮点累加次序、随机种子与合理误差量级</td><td>不要为了图省事无限放宽容差，否则会掩盖真正的程序缺陷（Bug）</td></tr>
+</tbody></table></div>
+<h3>读懂本地脚本：先找输入、返回值和副作用</h3>
+<p>打开 <code>labs/environment/check.py</code> 浏览一遍，你会发现再长的脚本也能按“输入 → 纯计算 → 副作用”拆开看：<code>main()</code> 负责解析命令行传入的 <code>--seed</code> 和 <code>--initial-weight</code>，并把它们传给 <code>check_environment(args.seed, args.initial_weight)</code>；后者完成张量计算后，返回一个装满环境版本与数值结果的 Python 字典。记住，<code>return</code> 只是把结果交还给调用者，<code>print</code> 只是把内容打印在终端屏幕上，两者都没有写文件；只有当你提供了 <code>--output</code> 参数时，程序才会调用 <code>save_report(report, target)</code> 把字典写入 JSON 文件（相对路径按你执行命令时所在的当前目录解析）。</p>
+<p>这个小脚本里还藏着几个写工程代码的好习惯：用函数把计算封装起来，换不同参数就能反复复用；用 <code>with</code> 语句自动安全关闭文件，并且先写临时文件再原子替换目标文件，防止程序中途崩掉留下一半残缺的 JSON；<code>try / except ImportError</code> 只精准捕获“缺少依赖包”这一类错误，而梯度算错时抛出的 <code>RuntimeError</code> 会原样暴露出来——千万不要为了“不报错”而写一个吞掉所有异常的 <code>except</code>。</p>
+<details>
+  <summary>先别运行，试着预测下面三种改法会发生什么</summary>
+  <p>① 去掉 <code>--output</code> 参数：脚本依然会正常计算并在终端打印 JSON，但不会在磁盘上生成新文件。② 改动 <code>--seed</code>：报告里会记录新的种子值，但因为本例的输入 <code>x</code> 和初始权重 <code>w</code> 都是写死的、没有用到随机抽样，算出来的梯度依然是 <code>−28 / 3</code>。③ 改动脚本里的某条训练标签：你必须重新用纸笔推导新的解析梯度，绝不能为了过检查而直接调大误差容忍阈值。写下你的预测后，再去终端运行核对吧。</p>
+</details>
+<p>环境就绪之后，主线可以顺着进入 <a href="training-loop.html">B.04 完整训练循环与自动微分</a>；如果已经熟悉基础训练流程，也可以直接看 <a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>。要是想先把后续章节最常用的数学符号打通，可以直接翻到下一章 <a href="math-notation.html">M.01 读懂 AI 里的数学符号</a>。</p>
+</div></section>
+
+<section class="article-section" id="practice">
+<h2>6 · 随堂检查与动手挑战</h2>
+<div class="quiz">
+<form id="env-shape" class="numeric-exercise" data-answer="3" data-explanation="沿 dim = 0 会把 2 条样本合并，剩下的 3 个特征各自留下一个均值，所以输出向量有 3 个元素。">
+  <label for="env-shape-input">输入张量的形状 <code>shape = [2, 3]</code>，沿 <code>dim = 0</code> 求均值后，输出向量有几个元素？</label>
+  <input id="env-shape-input" inputmode="decimal" autocomplete="off">
+  <button class="btn" type="submit">检查</button>
+  <p class="feedback"></p>
+</form>
+<form id="env-gradient" class="numeric-exercise" data-answer="-9.333333333333334" data-tolerance="0.00001" data-explanation="三条样本的梯度项分别是 −2、−8、−18，相加得 −28，再除以样本数 3 得到 −28 / 3 ≈ −9.333333。">
+  <label for="env-gradient-input">上面第 4 节的例子在初始权重 <code>w = 0</code> 时的梯度是多少？（填写小数，至少保留五位小数）</label>
+  <input id="env-gradient-input" inputmode="decimal" autocomplete="off">
+  <button class="btn" type="submit">检查</button>
+  <p class="feedback"></p>
+</form>
+<form id="env-meaning" class="choice-exercise" data-answer="b" data-explanation="mps_available 只说明硬件支持 MPS，而 device_used 为 cpu 表明本次计算实际跑在 CPU 上，只能用来验证 CPU 数值结果。">
+  <fieldset>
+    <legend>如果报告里显示 <code>mps_available = true</code>，但 <code>device_used = cpu</code>，这说明什么？</legend>
+    <label><input type="radio" name="env-meaning" value="a"> GPU 训练已经测试通过</label>
+    <label><input type="radio" name="env-meaning" value="b"> 本机支持 MPS 设备，但这次运行只验证了 CPU 计算</label>
+    <label><input type="radio" name="env-meaning" value="c"> CPU 和 GPU 的浮点计算结果一定逐位完全相同</label>
+  </fieldset>
+  <button class="btn" type="submit">检查</button>
+  <p class="feedback"></p>
+</form>
+<form id="env-pip" class="choice-exercise" data-answer="c" data-explanation="用目标虚拟环境的解释器执行 -m pip，才能确保安装目录和运行环境一致。">
+  <fieldset>
+    <legend>运行本地脚本时提示找不到 <code>torch</code>，第一步最应该做什么？</legend>
+    <label><input type="radio" name="env-pip" value="a"> 直接在系统全局 Python 里重新装一遍</label>
+    <label><input type="radio" name="env-pip" value="b"> 把代码里的 <code>import torch</code> 删掉</label>
+    <label><input type="radio" name="env-pip" value="c"> 检查当前执行的 Python 解释器路径，以及该解释器下已安装的包</label>
+  </fieldset>
+  <button class="btn" type="submit">检查</button>
+  <p class="feedback"></p>
+</form>
+</div>
+
+<div class="prose">
+  <h3>动手挑战：改个初值再核对一次</h3>
+  <p>完成下面三步小练习，就算真正打通了本地环境：① 运行环境检查并保存你自己的 <code>lab-runs/environment.json</code>；② 把第 3 节的矩阵改成 3 个样本 × 2 个特征，先纸笔算出沿第 0 轴和第 1 轴的平均结果，再用网页计算器核对，并用一句话讲清 <code>shape</code>、<code>dtype</code> 和 <code>device</code> 的区别；③ 把第 4 节梯度检查的初始权重从 0 改成 1，先自己推导出预期梯度、新权重与新损失，再在终端运行 <code>.venv/bin/python labs/environment/check.py --initial-weight 1</code>，拿报告里的 <code>initial_weight</code>、梯度和学习率复算一遍。</p>
+  <details>
+    <summary>参考答案与自检</summary>
+    <p>当初始权重 <code>w = 1</code> 时，梯度为 <code>−14 / 3 ≈ −4.666667</code>；按学习率 <code>0.1</code> 更新一步后，新权重为 <code>22 / 15 ≈ 1.466667</code>，损失从 <code>7 / 3 ≈ 2.333333</code> 降到 <code>448 / 675 ≈ 0.663704</code>。注意，这依然是对三个合成样本做的一次梯度核对，并不是对新数据的泛化测试。亲手核对完这些数字，你就可以放心地进入后面的多参数神经网络与完整训练循环了。</p>
+  </details>
+</div>
+
+<h3>参考与延伸</h3>
+<ul class="source-list">
+  <li><a href="https://docs.python.org/3.12/tutorial/" target="_blank" rel="noreferrer">Python 3.12 官方教程</a>：系统复习函数、列表、字典与文件路径操作。</li>
+  <li><a href="https://docs.pytorch.org/tutorials/beginner/basics/intro.html" target="_blank" rel="noreferrer">PyTorch 官方入门 · Learn the Basics</a>：张量、自动微分与基础训练循环（本课程使用的固定版本号见 <code>requirements-labs.txt</code>）。</li>
+  <li><a href="https://docs.pytorch.org/docs/2.9/notes/numerical_accuracy.html" target="_blank" rel="noreferrer">PyTorch 2.9 数值精度说明</a>：了解浮点误差以及不同计算设备之间的精度边界。</li>
+</ul>
 </section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
-<script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/environment-setup.js"></script>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script><script src="assets/lesson.js?v=6410c7dc91fb"></script><script src="assets/environment-setup.js"></script>
 </body></html>

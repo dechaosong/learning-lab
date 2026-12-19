@@ -27,7 +27,7 @@
   function render(){
     const m=Number($('ropeM').value),n=Number($('ropeN').value),frequency=Number($('ropeFrequency').value),r=ropePair(q,k,m,n,frequency),shifted=ropePair(q,k,m+3,n+3,frequency);
     $('ropeMValue').textContent=m;$('ropeNValue').textContent=n;
-    $('ropeStepLabel').textContent=['0 / 3 · 先看未经旋转的 Q/K','1 / 3 · Q 按 mω 旋转','2 / 3 · K 按 nω 旋转','3 / 3 · 点积与共同平移对照'][step];
+    $('ropeStepLabel').textContent=['0 / 3 · 先观察未经旋转的 q / k','1 / 3 · 将 q 逆时针旋转 mω','2 / 3 · 将 k 逆时针旋转 nω','3 / 3 · 对比点积与共同平移结果'][step];
     $('ropeNext').disabled=step===3;$('ropeShift').disabled=m>=20||n>=20;
     const qShow=step>=1?r.q:q,kShow=step>=2?r.k:k;
     const qSame=closeVec(qShow,q),kSame=closeVec(kShow,k),qkSame=closeVec(qShow,kShow);
@@ -42,7 +42,7 @@
     $('ropeResult').hidden=step<3;
     $('ropeScore').textContent=f(r.score);$('ropeRelative').textContent=f(r.relative);$('ropeShiftScore').textContent=f(shifted.score);$('ropeDelta').textContent=(Math.abs(r.score-shifted.score)).toExponential(2);
     $('ropeAngles').textContent=`相对位移 n − m = ${n-m}；相对旋转 = ${f((n-m)*frequency)} rad。`;
-    const p=sinusoidal(m,4);$('positionCompare').textContent=`位置 m=${m} 的 4 维正弦编码 = ${vec(p)}；若 e=[1,0,1,0]，加法结果 e+p=${vec(p.map((v,i)=>v+(i%2===0?1:0)))}。这发生在输入端；上图旋转发生在投影后的 Q/K。`;
+    const p=sinusoidal(m,4);$('positionCompare').textContent=`对比加法编码：位置 m = ${m} 的 4 维正弦向量 p = ${vec(p)}；若词向量 e = [1, 0, 1, 0]，则相加输入 e + p = ${vec(p.map((v,i)=>v+(i%2===0?1:0)))}。这种加法发生在输入端，而上图的 RoPE 旋转发生在投影后的 Q / K 上。`;
   }
   ['ropeM','ropeN','ropeFrequency'].forEach(id=>$(id).addEventListener('input',()=>{step=3;render();}));
   $('ropeNext').addEventListener('click',()=>{step=Math.min(3,step+1);render();});

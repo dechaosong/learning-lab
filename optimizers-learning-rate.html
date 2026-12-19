@@ -1,38 +1,363 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="在固定二维平方损失、批序与样本梯度预算下真实比较SGD、Momentum、Adam及学习率计划，逐步核对动量、偏差修正与工作量。"><title>B.05 优化器与学习率 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/optimizers-learning-rate.css?v=07cd09e45b91"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="B.05"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习</a><span>B.05 · 优化器与学习率</span></div>
-<header class="lesson-hero"><p class="eyebrow">B.05 · 求出梯度之后，怎样走下一步？</p><h1>同一座损失山谷，<br>不同的走法。</h1><p class="lede">梯度告诉你当前位置的局部上坡方向，优化器决定如何利用当前与过去的梯度迈步。这里让SGD、Momentum和Adam真正更新同一个两参数模型，用可核对的数值解释轨迹、噪声和学习率，而不是把某条漂亮曲线当作通用冠军。</p><ul class="objectives"><li>区分单样本SGD、mini-batch与全批梯度，核对平均归约。</li><li>手算Momentum缓冲及Adam的一、二阶矩和偏差修正。</li><li>固定损失、起点、批序与预算后比较轨迹，分开更新数与样本读取数。</li><li>根据尺度、噪声和失败证据调整学习率计划，保留验证边界。</li></ul></header>
-<section class="article-section" id="gradient-and-batch"><h2>1 · 梯度是一条向量，批次决定这次听谁的意见</h2><div class="prose"><p>先回想 <a href="backpropagation.html">B.02计算图与反向传播</a>：反向传播求导，step更新参数。把优化器换掉，不会自动修复错误的梯度。本章直接给出解析梯度，专注研究“拿到梯度以后怎么走”。模型只含θ=[u,v]两个无量纲参数，样本特征a=[a₁,a₂]也是长度2向量，预测ŷ=a₁u+a₂v是标量；标签、残差、loss均为合成的无量纲量。</p><div class="formula">单样本 ℓᵢ(θ)=½(aᵢ·θ−yᵢ)²；批次 B 的 Lᴮ=(1/|B|)Σᵢ∈ᴮℓᵢ；gᴮ=(1/|B|)Σᵢ∈ᴮ(aᵢ·θ−yᵢ)aᵢ ∈ ℝ²。</div><p>“平均”很关键：batch翻倍不应仅因多加了几项，就把梯度机械翻倍。单样本（batch=1）通常叫随机梯度下降SGD；一次取若干样本叫mini-batch；读完全部训练集才更新叫全批。框架的SGD优化器也可以接收mini-batch或全批梯度，因此本页三条轨迹的“SGD”指无动量更新规则，批大小由共同控件决定。</p><p>本页4个训练样本按T1→T2→T3→T4循环，不打乱、不随机抽样；小批在不同样本间的摆动是真实的批梯度差异，但这条固定序列本身不是无偏随机抽样实验。4个验证样本固定，只前向记录；它们不参与g、动量、schedule或停止条件。</p><details><summary>公开数据与可手算的损失面</summary><p>尺度s只取1或4。训练行是T1: a=[1,0], y=0.8；T2: a=[0,s], y=−1.2s；T3: a=[1,0], y=1.2；T4: a=[0,s], y=−0.8s。固定验证V1: [1,0]→1；V2: [0,s]→−s；V3: [1,s]→1−s；V4: [1,−s]→1+s。两集合使用相同公开线性关系，但训练标签有对称扰动；不是独立真实任务的泛化证明。</p><div class="formula">训练 J(u,v)=¼[(u−1)²+s²(v+1)²]+0.01(1+s²)。∇J=[(u−1)/2, s²(v+1)/2]。最小点(1,−1)，最小J=0.01(1+s²)。</div><p>椭圆线表示J−Jmin=q：u=1+2√q cosφ，v=−1+(2√q/s)sinφ。s=4时v方向的曲率为8，u方向为0.5，相差16倍；不是绘图随意拉长。改变s就改变数据与目标，必须让三路一起重新开始。</p></details></div><h3 id="ol-estimator-depth">从批平均走到随机估计：哪些条件不能省？</h3><p>先修：<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>；代码实操先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。若从n个样本均匀独立有放回抽取b项，在当前θ固定且样本梯度二阶矩有限时，批平均梯度的条件期望等于全量梯度，协方差是单样本梯度协方差的1/b。无放回抽样有有限总体修正；固定顺序、依赖θ的采样或非均匀抽样不能直接套这个结论。</p><div class="formula">全量g=(1/n)Σgᵢ；批平均ĝ=(1/b)Σgᵢⱼ。两个微批大小n₁、n₂时：ĝ=(n₁ĝ₁+n₂ĝ₂)/(n₁+n₂)。</div><p>例：1个样本的梯度为4，另3个样本的平均梯度为0，完整4样本平均为1，而“两个微批均值再平均”得到2。这是归约错误，不是优化器选择问题。后续<a href="training-diagnostics.html">B.14</a>用真实自动微分查这个差异；Dropout等随机运算还需对齐掩码，才能把两次调用当成同一个函数。</p></section>
-<figure class="course-figure" id="cf-b05-batch-vector"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="批梯度是同一点的意见平均，不是两次更新，可横向滚动"><img src="assets/course-figures/cf-b05-batch-vector.svg" alt="两条样本梯度的向量平均，与先走一步再重算梯度不同。图使用声明的 g₁/g₂ 构造值；默认四样本的具体梯度仍由正文实验计算。每次求平均须使用相同参数状态。" loading="lazy"></div><figcaption><strong>图：批梯度是同一点的意见平均，不是两次更新。</strong>图使用声明的 g₁/g₂ 构造值；默认四样本的具体梯度仍由正文实验计算。每次求平均须使用相同参数状态。 <a class="course-figure-open" href="assets/course-figures/cf-b05-batch-vector.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="sgd-momentum"><h2>2 · SGD看眼前，Momentum保留过去的方向</h2><div class="prose"><div class="formula">SGD：θₜ=θₜ₋₁−ηₜgₜ。<br>本页Momentum：b₀=[0,0]；bₜ=μbₜ₋₁+gₜ；θₜ=θₜ₋₁−ηₜbₜ。</div><p>η是学习率，μ是0到1之间的保留比例。b与梯度同形状、同单位。本页采用无dampening、无Nesterov、学习率乘在缓冲外的Momentum；与PyTorch SGD在这些设置下的公式一致。另一常见写法bₜ=μbₜ₋₁+(1−μ)gₜ是指数平均，同一η时数值不会一样，不能混着手算。</p><p>默认起点θ₀=[−2,2]，s=4、batch=2，先读T1/T2。T1残差−2−0.8=−2.8，贡献[−2.8,0]；T2残差8−(−4.8)=12.8，贡献[0,51.2]。平均g₁=[−1.4,25.6]。η=0.08时SGD与首步Momentum都到[−1.888,−0.048]，训练J由38.42降至5.880352。</p><p>若紧接着读T3/T4，必须在新参数上重算g₂=[−1.544,6.016]。μ=0.8的b₂=0.8[−1.4,25.6]+[−1.544,6.016]=[−2.664,26.496]，Momentum到[−1.67488,−2.16768]。它在陡方向继续冲过最小点，说明“惯性”既能加速持续方向，也能造成过冲。</p><p>在本页全批s=4目标上，普通梯度下降的v误差乘以(1−8η)，所以0&lt;η&lt;0.25才在该方向收缩；η=0.25会等幅翻转。这个界只适用于这里的全批二次函数，不能照搬成任意神经网络、Momentum或mini-batch的学习率规则。</p></div><h3 id="ol-velocity-depth">历史缓冲不是参数位移</h3><p>缓冲b保留梯度单位，Δθ=−ηb才是参数单位。固定η时可令速度v=−ηb，把公式改成vₜ=μvₜ₋₁−ηgₜ；η变化后，速度中的旧学习率与缓冲外的新学习率不再自动一致。若改用eₜ=μeₜ₋₁+(1−μ)gₜ，零初始化时e=(1−μ)b；想得到相同位移，需要将e的学习率乘1/(1−μ)，不能只把符号换名。</p><figure class="note" style="overflow-x:auto"><svg viewBox="0 0 680 190" role="img" aria-label="梯度、缓冲和位移是三个不同对象；两条分支只展示接口，不承诺同η下谁更好。" style="width:100%;min-width:620px;height:auto"><path d="M340 45V70H155V95 M340 70H525V95 M155 135V160H525V135" fill="none" stroke="#3866d9" stroke-width="2"/><rect x="190" y="8" width="300" height="42" rx="8" fill="#edf2f8"/><rect x="20" y="95" width="270" height="40" rx="8" fill="#e5eefb"/><rect x="390" y="95" width="270" height="40" rx="8" fill="#e6f3ef"/><text x="340" y="34" text-anchor="middle" font-size="14">相同批次；在各自θ求g</text><text x="155" y="120" text-anchor="middle" font-size="13">SGD：直接使用g</text><text x="525" y="120" text-anchor="middle" font-size="13">Momentum：μb旧＋g</text><text x="340" y="183" text-anchor="middle" font-size="13">最后统一执行 θ新=θ旧−η×方向</text></svg><figcaption>梯度、缓冲和位移是三个不同对象；两条分支只展示接口，不承诺同η下谁更好。</figcaption></figure></section>
-<section class="article-section" id="adam"><h2>3 · Adam按坐标累计历史，先纠正“从零开始”的偏差</h2><div class="prose"><p>两个坐标的梯度尺度差很多，统一η容易出现一边太慢、一边震荡。Adam保存梯度的指数平均m，以及<strong>梯度平方的指数平均</strong>v；v是二阶原始矩，不能直接叫中心化方差。这里没有weight decay、AMSGrad或梯度裁剪。</p><div class="formula">m₀=v₀=[0,0]，t从1计数；<br>mₜ=β₁mₜ₋₁+(1−β₁)gₜ；vₜ=β₂vₜ₋₁+(1−β₂)gₜ²；<br>m̂ₜ=mₜ/(1−β₁ᵗ)；v̂ₜ=vₜ/(1−β₂ᵗ)；<br>dₜ=m̂ₜ/(√v̂ₜ+ε)；θₜ=θₜ₋₁−ηₜdₜ。</div><p>平方、开根、除法都逐坐标计算，向量形状一直为[2]。m的单位与g相同，v与g²相同，ε与√v̂相同；本实验各量无量纲。ε明确加在<strong>开根号外</strong>。默认β₁=0.9、β₂=0.999、ε=10⁻⁸，t是这一路已接受的新更新步数，不是epoch、样本数或浏览器帧数。</p><p>仍用g₁=[−1.4,25.6]：m₁=[−0.14,2.56]，v₁=[0.00196,0.65536]；除以0.1与0.001后，m̂₁=[−1.4,25.6]，v̂₁=[1.96,655.36]。方向约为[−1,1]，θ₁约为[−1.92,1.92]。首步位移约同样大，并不等于立刻到达最小点；本例SGD首步训练loss反而下降更多。</p><p>偏差修正补偿零初始化带来的缩小，不会消除批梯度噪声，也不能保证验证更好。改变目标尺度、批序、η、训练长度，排序都可能变化；Adam仍需要学习率选择。实验只比较一个公开凸目标与一套共同η，不是给所有方法各自调参后的胜负榜。</p></div></section>
-<section class="article-section" id="schedule-lab"><h2>4 · 学习率计划与公平预算：先约定“进度”是什么</h2>
-<p>阶梯计划取 R=96、每批 2 行、η₀=0.08。更新前已读 r=30，仍用 0.08，更新后的曲线点落在 32。下一批从 r=32 开始才用 0.04，落点是 34。比较批量 1、2、4 时，找相同的累计读取数。</p>
-<p>首批默认梯度 (−1.4,25.6)。SGD 直接用它，动量的旧缓冲为零，第一步也只剩它。Adam 修正系数的分母见 <a href="exponential-moving-average.html">M.13</a>。</p>
-<div class="prose"><p>固定η容易在最小点附近持续摇摆；衰减让后期迈小步，也可能太早变小而走不动。warmup先提高η，再衰减，可以缓和开始阶段的变化，但不能修复错误实现或保证稳定。本页schedule是明确的教学配方，不调用PyTorch scheduler。</p><p>用r表示<strong>本次更新之前</strong>已读的样本梯度数，R是每路总预算，b是批大小。固定：η(r)=η₀；阶梯：η(r)=η₀·0.5<sup>⌊3r/R⌋</sup>，即完成1/3、2/3预算后减半。warmup+cosine：W=R/12；r&lt;W时η=η₀(r+b)/(W+b)，否则η=η₀[0.1+0.9(1+cos(π(r−W)/(R−W)))/2]。warmup首步严格大于0，有限最后一批的起点r&lt;R，未必恰好达到0.1η₀。</p><p>三方法始终共享目标、起点、批序、η₀和schedule。同一batch下还共享每步样本；跨batch改为相同样本梯度预算，batch=1/2/4在R=96时分别更新96/48/24次。样本流相同，分组和更新频率不同，所以它们在同一条样本上求梯度时参数也不同。没有一种计数能同时固定更新数与样本读取数；这里选择后者，另报更新数。schedule按r推进是为了让衰减发生在相同比例的数据工作量上，和通常按epoch调用的StepLR约定需要区分。</p></div>
-<div class="lab"><div class="lab-head"><h3>真实计算台 · 三路并排读取同一批</h3><p>无在线模型、无随机源。先单步核对首批，再运行；暂停后保留参数、m/v、步数和批序。修改训练配置立即取消连续运行并隐藏旧图。</p></div><div class="ol-controls">
-<label for="olBatch">batch大小<select id="olBatch"><option value="1">1 · 单样本</option><option value="2" selected>2 · mini-batch</option><option value="4">4 · 全批</option></select></label><label for="olScale">坐标尺度 s<select id="olScale"><option value="1">1 · 等曲率</option><option value="4" selected>4 · 曲率比16</option></select></label><label for="olEta">初始学习率 η₀<input id="olEta" value="0.08" inputmode="decimal"></label>
-<label for="olBeta">Momentum μ<input id="olBeta" value="0.8" inputmode="decimal"></label><label for="olBeta1">Adam β₁<input id="olBeta1" value="0.9" inputmode="decimal"></label><label for="olBeta2">Adam β₂<input id="olBeta2" value="0.999" inputmode="decimal"></label>
-<label for="olEpsilon">Adam ε（根号外）<input id="olEpsilon" value="1e-8" inputmode="decimal"></label><label for="olSchedule">学习率计划<select id="olSchedule"><option value="constant">固定</option><option value="step">按预算三段减半</option><option value="warmcos">warmup + cosine</option></select></label><label for="olBudget">每路样本梯度预算 R<select id="olBudget"><option value="48">48</option><option value="96" selected>96</option><option value="192">192</option></select></label></div>
-<p class="small muted">允许η₀在0.0001–2，μ与β₁在0–0.99，β₂在0–0.9999，ε在10⁻¹²–0.1。三路使用共同η是控制变量实验，未对各方法单独寻优。非法或空值拒绝，不覆盖最后有效模型。</p><div class="toolbar"><button class="btn primary" id="olApply">应用配置，从起点比较</button><button class="btn" id="olStep">单步 · 各读一批</button><button class="btn" id="olMany">各执行最多8轮</button><button class="btn" id="olRun">连续运行 / 继续</button><button class="btn" id="olPause">暂停</button><button class="btn" id="olRestore">恢复有效配置与模型</button><button class="btn" id="olReset">恢复默认，重置三路</button><button class="btn" id="olFailure">失败变式 · 全批η=2</button></div><p id="olError" class="ol-error" role="alert"></p><p id="olStatus" class="ol-status" role="status" aria-live="polite"></p>
-<div id="olResults" hidden><label>两图同步回看已接受批次 <input type="range" id="olInspect" min="0" max="0" value="0"></label>
-<div class="table-scroll" id="olSelected" tabindex="0" aria-label="本批更新，可横向滚动"></div>
-<label>查看梯度箭头 <select id="olArrow"><option value="sgd">SGD</option><option value="momentum">Momentum</option><option value="adam">Adam</option></select></label>
-<div id="olVectors"></div><div class="ol-legend" aria-label="轨迹图例"><span>● 蓝：SGD</span><span>● 棕：Momentum</span><span>● 绿：Adam</span></div><div class="ol-charts"><figure><div id="olPath" class="ol-plot" tabindex="0" aria-label="参数轨迹图，可横向滚动"></div><figcaption>浅灰为训练J−Jmin=0.2、1、4、12、32的解析等高线；彩色线是已接受模型，圆点是当前参数。图轴随完整轨迹调整；失败候选不画作已接受模型。重合线可在数值表核对。</figcaption></figure><figure><div id="olLoss" class="ol-plot" tabindex="0" aria-label="损失曲线，可横向滚动"></div><figcaption>实线训练，虚线固定验证；纵轴采用log₁₀(1+loss)，便于同时看下降与发散，不是原始loss。精确口径在下表。</figcaption></figure></div>
-<h4>同状态汇总</h4><div id="olSummary" class="table-scroll" tabindex="0" aria-label="优化器汇总，可横向滚动"></div><h4>最近一次已接受更新的全部中间量</h4><p class="small">每个g都在表中“更新前θ”上求值；它不等于更新后全训练集的梯度。表中参数等为舍入显示，计算使用未舍入状态；非零小量用科学记数法。Momentum栏m表示本章缓冲b，Adam栏m/v表示未修正矩。失败时这里仍保留最后已接受步骤。</p><div id="olInternals" class="table-scroll" tabindex="0" aria-label="更新中间量，可横向滚动"></div><h4>最近每路6个记录</h4><div id="olHistory" class="table-scroll" tabindex="0" aria-label="训练记录，可横向滚动"></div><p id="olWork" class="note"></p><details><summary>查看全部固定训练与验证数据</summary><div id="olData" class="table-scroll" tabindex="0" aria-label="公开数据，可横向滚动"></div></details></div></div>
-<div class="note"><strong>先猜再验：</strong><ol><li>默认先点“单步”，核对三路g相同、SGD与Momentum参数相同，Adam的m̂/v̂不同于原始m/v。</li><li>完成固定η预算，再只把schedule改为阶梯并重新应用；比较训练和验证结尾、读取数和实际η，不从某个最小点宣布普遍优势。</li><li>把batch改为4，再改为1；每次都从起点运行，解释为什么样本预算不变而更新次数变化。</li><li>运行失败变式，核对SGD/Momentum拒绝不稳定候选且保留最后有限模型，Adam也不会因此获得通用保证。</li></ol></div><h3 id="ol-protocol-depth">从机制对照到配方选择，必须先写实验契约</h3><p>本页共同η、批序与数据适合解释机制。真实方法比较另给每个方法合适的候选范围，但固定候选数、配对种子和主预算。候选数相同不代表运算量或耗时相同；若同时改变正则、裁剪或调度，应称为完整配方比较。只有一个种子的最佳曲线不足以支持选择。</p><div class="table-scroll" tabindex="0"><table class="matrix-table"><thead><tr><th>口径</th><th>本页</th><th>CPU实操</th></tr></thead><tbody><tr><td>主预算</td><td>每路样本梯度读取数R</td><td>每候选/种子42次有效更新</td></tr><tr><td>另行报告</td><td>尝试、接受更新、额外前向</td><td>尝试/有效更新、样本读取、时间、状态字节</td></tr><tr><td>选择依据</td><td>不自动选择赢家</td><td>三个配对种子的最终验证BCE均值</td></tr><tr><td>最终测试</td><td>本页只有公开固定验证</td><td>全部搜索完成后只评选中配置</td></tr></tbody></table></div><p>CPU实操使用独立采样generator、保留尾批、显式无AMP。调度器跟随成功的optimizer更新；若以后启用AMP并跳过更新，不能继续把尝试数当成有效更新数，必须公开调度推进约定。失败候选仍进入结果文件和成本记录，不从比较分母删除。</p><figure class="note" style="overflow-x:auto"><svg viewBox="0 0 680 190" role="img" aria-label="验证集可以选择配置，测试集只给最后一次独立报告；箭头表示信息允许流向。" style="width:100%;min-width:620px;height:auto"><path d="M340 45V70H155V95 M340 70H525V95 M155 135V160H525V135" fill="none" stroke="#3866d9" stroke-width="2"/><rect x="190" y="8" width="300" height="42" rx="8" fill="#edf2f8"/><rect x="20" y="95" width="270" height="40" rx="8" fill="#e5eefb"/><rect x="390" y="95" width="270" height="40" rx="8" fill="#e6f3ef"/><text x="340" y="34" text-anchor="middle" font-size="14">训练：每方法2候选 × 3配对种子</text><text x="155" y="120" text-anchor="middle" font-size="13">验证均值：选择一个配置</text><text x="525" y="120" text-anchor="middle" font-size="13">冻结配置后：测试只报告</text><text x="340" y="183" text-anchor="middle" font-size="13">保存全部候选与失败，不只保留最漂亮的一条</text></svg><figcaption>验证集可以选择配置，测试集只给最后一次独立报告；箭头表示信息允许流向。</figcaption></figure></section>
-<section class="article-section" id="exercises"><h2>练习 · 十次独立核对</h2><p>手算题使用题目给定值，与实验当前配置无关。可以先暂停，再回看推导；展开答案不会自动判为通过。</p>
-<form class="numeric-exercise quiz" id="ol-mean-ex" data-answer="3" data-explanation="平均梯度(2+4)/2=3；不是把batch大小再乘一次。"><h3>1 · 批平均</h3><label for="ol-mean-answer">两个样本在u坐标的梯度为2和4，平均批梯度是多少？</label><input id="ol-mean-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>(2+4)/2=3。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-sgd-ex" data-answer="1.7" data-explanation="θ新=2−0.1×3=1.7。"><h3>2 · 一次SGD</h3><label for="ol-sgd-answer">单坐标θ=2、g=3、η=0.1，更新后θ是多少？</label><input id="ol-sgd-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>沿负梯度走0.3，到1.7。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-momentum-ex" data-answer="4" data-explanation="本页b=μb旧+g，0.5×2+3=4；没有乘(1−μ)。"><h3>3 · 核对Momentum约定</h3><label for="ol-momentum-answer">旧b=2，μ=0.5，本步g=3，本页新b是多少？</label><input id="ol-momentum-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>0.5×2+3=4；指数平均约定会得到2.5，不能混用。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-mhat-ex" data-answer="2" data-explanation="首步m=0.1×2=0.2，m̂=0.2/(1−0.9)=2。"><h3>4 · Adam一阶修正</h3><label for="ol-mhat-answer">m₀=0、g₁=2、β₁=0.9，首步m̂₁是多少？</label><input id="ol-mhat-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>原始m₁=0.2；除以0.1后是2。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-vhat-ex" data-answer="4" data-explanation="v₁=0.001×2²=0.004；除以1−0.999=0.001后为4。"><h3>5 · 二阶是平方，不是方差</h3><label for="ol-vhat-answer">v₀=0、g₁=2、β₂=0.999，首步v̂₁是多少？</label><input id="ol-vhat-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>0.004/0.001=4，随后√v̂=2。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-epsilon-ex" data-answer="0.96" data-explanation="方向2/(√4+0.5)=0.8，θ新=1−0.05×0.8=0.96；ε在根号外。"><h3>6 · ε的位置</h3><label for="ol-epsilon-answer">θ=1、m̂=2、v̂=4、ε=0.5、η=0.05，Adam更新后θ是多少？</label><input id="ol-epsilon-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>1−0.05×2/(2+0.5)=0.96。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-budget-ex" data-answer="24" data-explanation="96次样本梯度/batch4=24次更新。"><h3>7 · 固定的是什么预算？</h3><label for="ol-budget-answer">样本梯度预算96，batch=4且无失败，能接受多少次更新？</label><input id="ol-budget-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>每次读取4个样本，96/4=24；不是96次更新。</p></details></form>
-<form class="numeric-exercise quiz" id="ol-schedule-ex" data-answer="0.04" data-explanation="r=32处floor(3×32/96)=1，因此0.08×0.5=0.04。"><h3>8 · schedule边界</h3><label for="ol-schedule-answer">本页阶梯计划η₀=0.08、R=96，在更新前r=32时η是多少？</label><input id="ol-schedule-answer" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>推导</summary><p>达到第一段边界，此次更新开始用0.04。</p></details></form>
-<form class="choice-exercise quiz" id="ol-validation-ex" data-answer="record" data-explanation="验证只前向记录，不参与梯度、优化器矩、schedule或停止条件；反复看它调参仍是公开探索。"><h3>9 · 验证信息走到哪里？</h3><p>本页只改固定验证标签，保持训练数据与配置不变，会怎样？</p><label><input type="radio" name="ol-validation" value="update">梯度会改变，Adam的m/v也改变。</label><label><input type="radio" name="ol-validation" value="record">参数轨迹不变，验证loss记录改变。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="ol-diagnosis-ex" data-answer="controlled" data-explanation="固定目标、起点、数据流与预算才能归因；本例曲率、步长和噪声结构都很特殊。"><h3>10 · 一条曲线能证明多少？</h3><p>Adam在某次设置下结尾loss更低，可以得出什么？</p><label><input type="radio" name="ol-diagnosis" value="universal">Adam在所有任务、预算与学习率下都优于SGD。</label><label><input type="radio" name="ol-diagnosis" value="controlled">只支持这组条件下的结果；换尺度、批大小或各方法调参后需要重新比较。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="在固定二维平方损失、批序与样本梯度预算下比较 SGD、Momentum、Adam 与学习率调度，逐步核对动量、偏差修正与计算预算。">
+<title>B.05 优化器与学习率 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/optimizers-learning-rate.css?v=07cd09e45b91">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.05">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习</a><span>B.05 · 优化器与学习率</span></div>
+
+<header class="lesson-hero">
+<p class="eyebrow">B.05 · 求出梯度之后，怎样迈出下一步？</p>
+<h1>同一座损失山谷，<br>不同的走法。</h1>
+<p class="lede">梯度只告诉你“当前位置朝哪边上坡最陡”，至于下一步迈多大、要不要保留之前的惯性、不同坐标要不要分开缩放步长，全由优化器和学习率决定。本章让 SGD、Momentum 和 Adam 并排更新同一个二维模型，用能亲手核对的数字看懂轨迹、批噪声与学习率调度。</p>
+<ul class="objectives">
+<li>分清单样本 SGD、小批量（mini-batch）与全批梯度，核对批量平均的意义。</li>
+<li>手算 Momentum（动量法）的历史缓冲，以及 Adam（自适应矩估计）的一阶矩、二阶原始矩与偏差修正。</li>
+<li>在统一损失面、起点、批序与预算下对比三条轨迹，分清“参数更新次数”与“样本梯度读取次数”。</li>
+<li>学会结合曲率尺度、批噪声和失败现象设计学习率计划，同时守住验证集与测试集的边界。</li>
+</ul>
+</header>
+
+<section class="article-section" id="gradient-and-batch">
+<h2>1 · 梯度是一条向量，批次决定这一步听谁的意见</h2>
+<div class="prose">
+<p>先回想 <a href="backpropagation.html">B.02 计算图与反向传播</a> 与 <a href="training-loop.html">B.04 完整训练循环与自动微分</a>：反向传播负责求导，<code>step</code> 负责更新参数。换一个更高级的优化器，绝不会自动修好写错的梯度。本章直接给出精确的解析梯度，专心观察“拿到梯度之后怎么走”。</p>
+<p>为了方便画图和手算，模型只包含两个参数 θ = [u, v]，每个样本特征为二维向量 a = [a₁, a₂]，线性预测 ŷ = a₁ u + a₂ v，目标为标量 y：</p>
+<div class="formula">单样本损失 ℓᵢ(θ) = ½ (aᵢ · θ − yᵢ)²；<br>
+批次 B 的平均损失 Lᴮ = (1 / |B|) Σᵢ∈ᴮ ℓᵢ； 批平均梯度 gᴮ = (1 / |B|) Σᵢ∈ᴮ (aᵢ · θ − yᵢ) aᵢ ∈ ℝ²。</div>
+<p>这里的“取平均”至关重要：把批大小翻倍时，不应该仅仅因为求和项变多就把梯度放大一倍。习惯上，每次只用 1 个样本算梯度叫 <strong>SGD（Stochastic Gradient Descent，随机梯度下降）</strong>，一次取一小批叫 <strong>mini-batch</strong>，读完全部训练数据再更新叫<strong>全批（full batch）</strong>。而在深度学习框架里，<code>SGD</code> 优化器本身既能吃单样本梯度也能吃小批/全批梯度；因此本章工作台中的“SGD”泛指“不含动量的基础梯度下降规则”，批大小由统一控件决定。</p>
+<p>工作台里的 4 个训练样本按固定顺序 T1 → T2 → T3 → T4 循环读取，4 个验证样本则只做前向记录，绝不参与梯度、优化器状态或停止条件。</p>
+
+<details>
+<summary>展开查看本章的数据与可手算的解析损失面</summary>
+<p>参数 s（取 1 或 4）用来控制第二个坐标的尺度。4 个训练样本为 T1: a = [1, 0], y = 0.8；T2: a = [0, s], y = −1.2s；T3: a = [1, 0], y = 1.2；T4: a = [0, s], y = −0.8s。4 个固定验证样本为 V1: [1, 0] → 1；V2: [0, s] → −s；V3: [1, s] → 1 − s；V4: [1, −s] → 1 + s。训练集在真实线性关系上叠了对称扰动，从而产生真实的批间梯度波动。</p>
+<div class="formula">全批训练损失 J(u, v) = ¼ [(u − 1)² + s² (v + 1)²] + 0.01 (1 + s²)。<br>
+全批梯度 ∇J = [(u − 1) / 2, s² (v + 1) / 2]；唯一最小点为 (1, −1)，最小损失 J_min = 0.01 (1 + s²)。</div>
+<p>等高线 J − J_min = q 是一组精确椭圆：u = 1 + 2√q cos φ，v = −1 + (2√q / s) sin φ。当 s = 4 时，v 方向的曲率是 8、u 方向的曲率是 0.5，陡峭程度相差整整 16 倍——这是一个典型的狭长山谷（病态曲率），最容易暴露不同优化器的性格差异。</p>
+</details>
+</div>
+
+<h3 id="ol-estimator-depth">从批平均走到随机估计：哪些前提条件不能省？</h3>
+<p>如需补习数学前置，可参考 <a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a> 与 <a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>（文末本地复现可先配置 <a href="environment-setup.html">0.03 实验环境</a>）。当我们在固定参数 θ 下从 n 个样本中均匀独立、有放回地抽取 b 个样本求批平均梯度时，它的条件期望恰好等于全量梯度，方差缩小为单样本的 1 / b。若是无放回抽样则带有限总体修正；而固定顺序读取或非均匀采样并不满足这条无偏性质。</p>
+<div class="formula">全量梯度 g = (1 / n) Σ gᵢ； 批平均梯度 ĝ = (1 / b) Σ gᵢⱼ。<br>
+合并两个大小分别为 n₁、n₂ 的微批时：ĝ = (n₁ ĝ₁ + n₂ ĝ₂) / (n₁ + n₂)。</div>
+<p>举个具体例子：1 个样本的梯度是 4，另外 3 个样本的平均梯度是 0，完整 4 个样本的平均梯度是 1；如果直接把两个微批均值 (4 + 0) / 2 算成 2，就犯了分母错误，换什么优化器都救不回来。后续 <a href="training-diagnostics.html">B.14</a> 会用真实自动微分专门排查这类微批汇总问题（若含 Dropout 等随机层，两次调用间还需保持掩码一致）。</p>
 </section>
-<section class="article-section" id="recap"><h2>回顾 · 让曲线解释机制，也保留失败</h2><ul><li>g由目标、归约、批次与当前参数共同决定；优化器是在这个g之上加规则。</li><li>Momentum储存方向历史，Adam另储存梯度平方并按步数修正零初始化偏差；中间状态不能只重置一半。</li><li>学习率计划需要明确推进单位和生效时点。失败批已读取，拒绝的模型不应伪装成已接受更新。</li><li>同样本预算不等于同更新数，更不等于同实际耗时。绘图、验证和安全检查是额外计算。</li><li>全批大η发散、mini-batch尾部摆动、衰减过早停滞，都是可检查的失败模式；不能只凭优化器名字下结论。</li></ul><p>若参数不动，先查η、梯度与配置是否已应用；若剧烈震荡，先在相同目标和预算下试小η、全批对照与尺度检查。验证数据公开且可重复查看，本页不提供盲测成绩；结果也不代表神经网络或真实业务收益。可回看 <a href="generalization-regularization.html">A.07泛化与正则化</a>，区分优化目标下降和新数据表现。沿训练主干继续<a href="initialization-gradients.html">B.06初始化与梯度稳定性</a>，逐层检查梯度为什么变小或变大，再核对裁剪如何限制这一步；表示分支可进入<a href="embeddings-representation.html">B.09 Embedding与表示学习</a>，训练一张向量表。</p><h3 id="ol-transfer-depth">独立迁移：换预算后，原结论还成立吗？</h3><p>任务一：一次更新包含微批大小2和6，微批平均梯度分别3和−1。任务二：原来每步8样本、48次更新，改成每步16样本但仍做48步，判断是否保持相同样本预算。任务三：两个方法平均验证loss相近，但一个只报告成功种子，另一个保留失败种子，说明为什么不能直接排名。</p><details><summary>答案与量规</summary><p>一：(2×3+6×(−1))/8=0，不能平均成1。二：读取由384变768，更新预算相同、样本预算不同。三：成功条件改变了分母和可见失败，应列全部预注册种子、失败原因与成本再判断。归约、预算单位、失败分母各一分；能提出一个固定预算的复验方案再加一分。只写“Adam更快”而不说明任务和预算不通过。</p></details><p>按<a href="labs/optimizers/README.md">实操指南</a>产出配置、候选结果、配对种子和恢复记录；参考表与浏览器默认超参数不同，先对齐配置再逐数核对。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">相关公式与约定于2026-10-25实际阅读。数据、固定批序、预算schedule、计算台与练习为原创实现，不调用PyTorch、不复现论文实验。</p><ul class="source-list"><li><a href="https://arxiv.org/pdf/1412.6980" target="_blank" rel="noreferrer">Kingma &amp; Ba · Adam: A Method for Stochastic Optimization</a>：Algorithm 1和第3节的矩估计、偏差修正、根号外ε；论文实验不等于本页实验。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.SGD.html" target="_blank" rel="noreferrer">PyTorch · SGD</a>：无dampening、无Nesterov时的动量缓冲，以及学习率放在缓冲外的约定。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.Adam.html" target="_blank" rel="noreferrer">PyTorch · Adam</a>：逐坐标矩、步数修正和数值稳定项；本页不加weight decay或AMSGrad。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.lr_scheduler.StepLR.html" target="_blank" rel="noreferrer">PyTorch · StepLR</a>：按epoch推进的衰减与调用边界。本页另定义按样本读取数推进的计划，不能直接对应其step_size。</li></ul></section>
-<section class="article-section" id="optimizer-depth"><h2>继续深入与真实框架实操</h2><div class="prose"><p>保留本页三路实验作为入口。继续到 <a href="momentum-nesterov.html">B.10：SGD、Momentum与NAG</a> 核对前瞻位置，再到 <a href="adaptive-optimizers.html">B.11：AdaGrad、RMSProp、Adam与AdamW</a> 比较状态递推。真实训练按 <a href="labs/optimizers/README.md">CPU小MLP实操协议</a> 为每方法配置同样的候选数、更新预算和配对种子，验证集选参后才报告测试；本页同η比较不替代公平搜索。</p></div></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/optimizers-learning-rate.js?v=26c39fdfbee7"></script></body></html>
+
+<figure class="course-figure" id="cf-b05-batch-vector">
+<div class="course-figure-scroll" tabindex="0" role="region" aria-label="批梯度是同一点的意见平均，不是两次更新，可横向滚动">
+<img src="assets/course-figures/cf-b05-batch-vector.svg" alt="两条样本梯度的向量平均示意图：在同一个参数点 θ 分别算出 g₁ = (2, 0) 和 g₂ = (0, 2)，取批平均得到 (1, 1)。这与先沿 g₁ 更新一步、换到新参数后再算 g₂ 完全不同。" loading="lazy">
+</div>
+<figcaption><strong>图：批梯度是在同一个参数点上汇总多条样本的意见，而不是连续更新两次。</strong>在同一点 θ 算出 g₁ 与 g₂ 后取平均，复制同一批不会让平均梯度翻倍；一旦 θ 更新了，所有样本的梯度都必须重新计算。 <a class="course-figure-open" href="assets/course-figures/cf-b05-batch-vector.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+</figure>
+
+<section class="article-section" id="sgd-momentum">
+<h2>2 · SGD 只看眼前，Momentum 保留过去的方向</h2>
+<div class="prose">
+<div class="formula">SGD：θₜ = θₜ₋₁ − ηₜ gₜ。<br>
+Momentum（动量法）：b₀ = [0, 0]； bₜ = μ bₜ₋₁ + gₜ； θₜ = θₜ₋₁ − ηₜ bₜ。</div>
+<p>这里 η 是学习率，μ ∈ [0, 1) 是历史动量的保留比例，缓冲向量 b 与梯度同形状。本章采用与 PyTorch <code>torch.optim.SGD</code> 默认设置一致的写法：无阻尼（dampening = 0）、无 Nesterov 前瞻、学习率乘在动量缓冲之外。需要注意，有些教材会把动量写成指数移动平均 <code>eₜ = μ eₜ₋₁ + (1 − μ) gₜ</code>，在同一个 η 下两者的步长相差 <code>1 / (1 − μ)</code> 倍，手算时切勿混用。</p>
+<p>让我们亲手算前两步。取默认起点 θ₀ = [−2, 2]、尺度 s = 4、批大小 2，第一批读入 T1 和 T2：</p>
+<ul>
+<li><strong>第 1 步（读 T1、T2）：</strong>T1 残差为 −2 − 0.8 = −2.8，贡献 [−2.8, 0]；T2 预测为 4 × 2 = 8、残差为 8 − (−4.8) = 12.8，贡献 [0, 51.2]。两样本平均得 <strong>g₁ = [−1.4, 25.6]</strong>。取 η = 0.08，由于 Momentum 的初始缓冲 b₀ = [0, 0]，第一步 SGD 与 Momentum 完全重合，都更新到 [−1.888, −0.048]，训练损失从 38.42 骤降至 5.880352。</li>
+<li><strong>第 2 步（读 T3、T4）：</strong>必须在新参数 [−1.888, −0.048] 上重新求梯度，得到 g₂ = [−1.544, 6.016]。此时取 μ = 0.8，Momentum 把上一步的惯性叠进来：b₂ = 0.8 [−1.4, 25.6] + [−1.544, 6.016] = [−2.664, 26.496]，一步跨到 [−1.67488, −2.16768]。</li>
+</ul>
+<p>注意看第 2 步发生了什么：在平缓的 u 方向，连续同向的梯度叠加帮它走得更快；但在陡峭的 v 方向，上一步留下的巨大动量让它直接冲过了最小点 v = −1 跑到了 −2.17！这正是动量的双面性——<strong>惯性既能加速一致方向，也能在陡坡上造成过冲</strong>。</p>
+<p>顺便看一眼稳定性边界：在本章全批、s = 4 的二次目标上，普通梯度下降每步会把 v 方向的误差乘上 (1 − 8η)。因此只有当 <strong>0 &lt; η &lt; 0.25</strong> 时才会收敛；当 η = 0.25 时会在最小点两侧等幅来回跳动；一旦 η &gt; 0.25 就会迅速发散。当然，这个精确边界只属于当前二次函数，复杂神经网络需要结合实验来选步长。</p>
+</div>
+
+<h3 id="ol-velocity-depth">历史缓冲 ≠ 参数位移</h3>
+<p>细看单位可以避免很多公式混淆：缓冲 b 保留的是梯度的量纲，乘上学习率后的 Δθ = −η b 才是真正的参数位移。在学习率 η 恒定时，令速度 v = −η b 可以等价改写成 <code>vₜ = μ vₜ₋₁ − η gₜ</code>；但一旦学习率随训练步变化，把 η 放在缓冲里面还是外面就会产生不同轨迹。同理，如果改用指数平均版 <code>eₜ = μ eₜ₋₁ + (1 − μ) gₜ</code>，从零初始化出发始终有 e = (1 − μ) b，要产生同样大的步幅就必须把学习率放大到 1 / (1 − μ) 倍。</p>
+<figure class="note" style="overflow-x:auto">
+<svg viewBox="0 0 680 190" role="img" aria-label="梯度、动量缓冲与参数位移是三个不同对象" style="width:100%;min-width:620px;height:auto">
+<path d="M340 45V70H155V95 M340 70H525V95 M155 135V160H525V135" fill="none" stroke="#3866d9" stroke-width="2"/>
+<rect x="190" y="8" width="300" height="42" rx="8" fill="#edf2f8"/>
+<rect x="20" y="95" width="270" height="40" rx="8" fill="#e5eefb"/>
+<rect x="390" y="95" width="270" height="40" rx="8" fill="#e6f3ef"/>
+<text x="340" y="34" text-anchor="middle" font-size="14">同一批次：在各自当前 θ 处求梯度 g</text>
+<text x="155" y="120" text-anchor="middle" font-size="13">SGD：直接沿 g 迈步</text>
+<text x="525" y="120" text-anchor="middle" font-size="13">Momentum：先更新缓冲 μ bₜ₋₁ + gₜ</text>
+<text x="340" y="183" text-anchor="middle" font-size="13">最后统一执行 θₜ = θₜ₋₁ − η × 更新方向</text>
+</svg>
+<figcaption>梯度、动量缓冲与最终参数位移是三个不同量；两路只展示更新结构，不预设谁在同学习率下更优。</figcaption>
+</figure>
+</section>
+
+<section class="article-section" id="adam">
+<h2>3 · Adam 按坐标自适应缩放步长，并修正“从零起步”的偏差</h2>
+<div class="prose">
+<p>当两个坐标的曲率像上面那样相差 16 倍时，所有坐标共用同一个学习率 η 往往顾此失彼：调小了平缓方向爬得太慢，调大了陡峭方向来回震荡。<strong>Adam（Adaptive Moment Estimation，自适应矩估计）</strong>的思路是为每个坐标单独维护两条历史记录：梯度的指数移动平均 <strong>m</strong>（一阶矩），以及<strong>梯度平方的指数移动平均 v</strong>（二阶原始矩——注意它没有减去均值，严格来说不是方差）。本章演示标准基础版 Adam，不含权重衰减（weight decay）、AMSGrad（保留历史最大二阶矩的变体）或梯度裁剪。</p>
+<div class="formula">初始状态 m₀ = v₀ = [0, 0]，步数 t 从 1 开始递增：<br>
+mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 − β₂) gₜ²；<br>
+偏差修正：m̂ₜ = mₜ / (1 − β₁ᵗ)； v̂ₜ = vₜ / (1 − β₂ᵗ)；<br>
+更新方向 dₜ = m̂ₜ / (√v̂ₜ + ε)； 参数更新 θₜ = θₜ₋₁ − ηₜ dₜ。</div>
+<p>公式中的平方、开方和除法全部<strong>逐坐标</strong>独立执行，所有向量保持形状 [2]，数值稳定项 ε 加在<strong>根号之外</strong>。默认超参数为 β₁ = 0.9、β₂ = 0.999、ε = 10⁻⁸。由于 m₀ 和 v₀ 都是 0，训练刚起步时 mₜ 和 vₜ 会被严重拉向 0，因此必须分别除以 (1 − β₁ᵗ) 和 (1 − β₂ᵗ) 把尺度拉回来（偏差修正系数的完整推导见 <a href="exponential-moving-average.html">M.13 指数移动平均</a>）。这里的 t 指本路已接受的更新步数，而不是轮数或样本数。</p>
+<p>仍用上面的首批梯度 g₁ = [−1.4, 25.6] 算一遍 Adam 的第 1 步：</p>
+<ul>
+<li>未修正矩：m₁ = 0.1 × [−1.4, 25.6] = [−0.14, 2.56]，v₁ = 0.001 × [1.96, 655.36] = [0.00196, 0.65536]。</li>
+<li>偏差修正后（分别除以 0.1 和 0.001）：m̂₁ = [−1.4, 25.6]，v̂₁ = [1.96, 655.36]。</li>
+<li>逐坐标相除：√v̂₁ = [1.4, 25.6]，因此更新方向 d₁ ≈ [−1, 1]！不论原始梯度是 −1.4 还是 25.6，归一化后两维的步幅都被拉到了大约 ±η = ±0.08，于是 θ₁ ≈ [−1.92, 1.92]。</li>
+</ul>
+<p>注意，首步被压平到 ±0.08 并不意味着 Adam 这一步一定比 SGD 更好——在这个例子中，SGD 第一步在陡峭方向迈了一大步，训练损失反而下降得更多。此外，偏差修正只解决“从零初始化带来的缩放偏差”，并不会消除小批量噪声，也不能保证 Adam 免调学习率。</p>
+</div>
+</section>
+
+<section class="article-section" id="schedule-lab">
+<h2>4 · 学习率调度与公平预算：先说清拿什么衡量“进度”</h2>
+<div class="prose">
+<p>在整个训练过程中一直死守同一个学习率 η 往往不够理想：步子太大，后期容易在谷底附近来回抖动；步子太小，前期又走得太慢。常见的做法是引入<strong>学习率调度（learning rate schedule）</strong>：先用较小的步长做一小段 <strong>warmup（预热）</strong>稳住初期轨迹，再按阶梯或 <strong>cosine（余弦退火）</strong>逐步衰减学习率，让模型在后期精细收敛。</p>
+<p>为了在改变批大小时也能公平对比，本工作台用 <strong>r</strong> 表示“<strong>本次更新之前</strong>已经读过的样本梯度总数”，<strong>R</strong> 表示每路允许使用的总样本梯度预算，<strong>b</strong> 表示批大小。三种内置调度的精确定义如下：</p>
+<ul>
+<li><strong>固定（constant）</strong>：全程保持 η(r) = η₀。</li>
+<li><strong>三段阶梯减半（step）</strong>：η(r) = η₀ · 0.5<sup>⌊3r / R⌋</sup>，也就是读完 1/3 和 2/3 总预算时各减半一次。例如 R = 96、b = 2、η₀ = 0.08 时：更新前已读 r = 30 仍用 0.08（更新后累计读取变为 32）；下一批开始时 r = 32 恰好跨过 1/3 边界，改用 0.04（更新后落点为 34）。</li>
+<li><strong>warmup + cosine</strong>：设预热长度 W = R / 12；当 r &lt; W 时线性预热 η = η₀ (r + b) / (W + b)（保证首步严格大于 0），随后按余弦平滑降向 0.1 η₀：η = η₀ [0.1 + 0.9 (1 + cos(π (r − W) / (R − W))) / 2]。</li>
+</ul>
+<p>注意预算单位的区别：当总样本梯度预算 R = 96 固定时，批大小 b = 1、2、4 分别对应 <strong>96 次、48 次和 24 次参数更新</strong>。没有任何单一指标能同时把“更新次数”和“样本读取数”都固定下来——工作台选择固定样本读取预算并同步报告更新次数，因此跨批大小对比时，请沿着横轴相同的“累计梯度读取数”来读图。</p>
+</div>
+
+<div class="lab">
+<div class="lab-head">
+<h3>三路优化器同步对比工作台</h3>
+<p>SGD、Momentum 与 Adam 并排读取完全相同的样本流。推荐先点“单步”核对首批手算值，再尝试“各执行最多 8 轮”或“连续运行”。修改任意超参数会自动停止运行并隐藏旧图，点击“应用配置”即可从起点重新对比。</p>
+</div>
+<div class="ol-controls">
+<label for="olBatch">批大小 batch<select id="olBatch"><option value="1">1 · 单样本</option><option value="2" selected>2 · mini-batch</option><option value="4">4 · 全批</option></select></label>
+<label for="olScale">坐标尺度 s<select id="olScale"><option value="1">1 · 等曲率</option><option value="4" selected>4 · 曲率比 16</option></select></label>
+<label for="olEta">初始学习率 η₀<input id="olEta" value="0.08" inputmode="decimal"></label>
+<label for="olBeta">Momentum μ<input id="olBeta" value="0.8" inputmode="decimal"></label>
+<label for="olBeta1">Adam β₁<input id="olBeta1" value="0.9" inputmode="decimal"></label>
+<label for="olBeta2">Adam β₂<input id="olBeta2" value="0.999" inputmode="decimal"></label>
+<label for="olEpsilon">Adam ε（根号外）<input id="olEpsilon" value="1e-8" inputmode="decimal"></label>
+<label for="olSchedule">学习率计划<select id="olSchedule"><option value="constant">固定</option><option value="step">按预算三段减半</option><option value="warmcos">warmup + cosine</option></select></label>
+<label for="olBudget">每路样本梯度预算 R<select id="olBudget"><option value="48">48</option><option value="96" selected>96</option><option value="192">192</option></select></label>
+</div>
+<p class="small muted">有效范围：η₀ ∈ [0.0001, 2]，μ、β₁ ∈ [0, 0.99]，β₂ ∈ [0, 0.9999]，ε ∈ [10⁻¹², 0.1]。这里让三路共用同一 η₀ 是为了做控制变量机制观察，并非为各方法单独调优后的排名；非法输入会被拒绝且保留原有效模型。</p>
+<div class="toolbar">
+<button class="btn primary" id="olApply">应用配置，从起点比较</button>
+<button class="btn" id="olStep">单步 · 各读一批</button>
+<button class="btn" id="olMany">各执行最多 8 轮</button>
+<button class="btn" id="olRun">连续运行 / 继续</button>
+<button class="btn" id="olPause">暂停</button>
+<button class="btn" id="olRestore">恢复有效配置与模型</button>
+<button class="btn" id="olReset">恢复默认，重置三路</button>
+<button class="btn" id="olFailure">失败变式 · 全批 η = 2</button>
+</div>
+<p id="olError" class="ol-error" role="alert"></p>
+<p id="olStatus" class="ol-status" role="status" aria-live="polite"></p>
+
+<div id="olResults" hidden>
+<label>两图同步回看已接受批次 <input type="range" id="olInspect" min="0" max="0" value="0"></label>
+<div class="table-scroll" id="olSelected" tabindex="0" aria-label="本批更新，可横向滚动"></div>
+<label>查看逐样本梯度箭头 <select id="olArrow"><option value="sgd">SGD</option><option value="momentum">Momentum</option><option value="adam">Adam</option></select></label>
+<div id="olVectors"></div>
+<div class="ol-legend" aria-label="轨迹图例"><span>● 蓝：SGD</span><span>● 棕：Momentum</span><span>● 绿：Adam</span></div>
+<div class="ol-charts">
+<figure><div id="olPath" class="ol-plot" tabindex="0" aria-label="参数轨迹图，可横向滚动"></div><figcaption>浅灰椭圆为训练损失等高线（J − J_min = 0.2, 1, 4, 12, 32），彩色折线为已接受的参数轨迹，圆点标出当前位置；发散被拒的候选点不会画进轨迹。</figcaption></figure>
+<figure><div id="olLoss" class="ol-plot" tabindex="0" aria-label="损失曲线，可横向滚动"></div><figcaption>实线为训练损失，虚线为固定验证损失；纵轴用 log₁₀(1 + loss) 压缩显示以便同时看清下降与发散，精确数值见下表。</figcaption></figure>
+</div>
+<h4>当前状态汇总</h4>
+<div id="olSummary" class="table-scroll" tabindex="0" aria-label="优化器汇总，可横向滚动"></div>
+<h4>最近一次已接受更新的全部中间量</h4>
+<p class="small">表中每个梯度 g 均在“更新前 θ”处算得。表中参数等为舍入显示，计算使用未舍入状态；非零小量用科学记数法。Momentum 栏中的 m 对应正文缓冲 b，Adam 栏中的 m / v 为未修正矩；若某步因发散被拒绝，此处保留最后一次成功更新的状态。</p>
+<div id="olInternals" class="table-scroll" tabindex="0" aria-label="更新中间量，可横向滚动"></div>
+<h4>每路最近 6 条记录</h4>
+<div id="olHistory" class="table-scroll" tabindex="0" aria-label="训练记录，可横向滚动"></div>
+<p id="olWork" class="note"></p>
+<details><summary>查看全部固定训练与验证数据</summary><div id="olData" class="table-scroll" tabindex="0" aria-label="公开数据，可横向滚动"></div></details>
+</div>
+</div>
+
+<div class="note">
+<strong>先猜再验：</strong>
+<ol>
+<li>在默认配置下点一次“单步”，核对三路梯度相同、SGD 与 Momentum 新参数完全一致，而 Adam 的 m̂ / v̂ 与原始 m / v 明显不同。</li>
+<li>跑完固定学习率预算后，只把学习率计划改成“按预算三段减半”再从头运行，对比训练与验证的结尾表现和实际使用的 η。</li>
+<li>把批大小依次改成 4 和 1 并从起点跑完，体会为什么样本总预算不变，但总更新次数从 24 变到了 96。</li>
+<li>点击“失败变式 · 全批 η = 2”，观察 SGD 和 Momentum 在第 3 步因剧烈发散被安全拦截并保留最后有效模型，同时思考为何 Adam 在该设置下没有立即炸掉。</li>
+</ol>
+</div>
+
+<h3 id="ol-protocol-depth">从机制演示走向真实选型：先定好公平比较规则</h3>
+<p>工作台让三种方法共用同一个 η₀，非常适合看清算法机制；但在真实项目里比较优化器时，不同方法适合的学习率范围截然不同（例如 SGD 常用 10⁻¹ 量级，Adam 常用 10⁻³ 量级），应当给每种方法分配<strong>相同数量的超参数候选、配对的随机种子以及统一的主预算</strong>，并在选型结束后只在独立测试集上报告一次最终成绩。绝不能只挑某个随机种子里最漂亮的一条曲线宣布赢家。</p>
+<div class="table-scroll" tabindex="0">
+<table class="matrix-table">
+<thead><tr><th>比较维度</th><th>本章网页工作台</th><th>本地 PyTorch 实操</th></tr></thead>
+<tbody>
+<tr><td>主预算</td><td>每路样本梯度读取数 R</td><td>每候选 / 种子固定 42 次有效更新</td></tr>
+<tr><td>辅助记录</td><td>尝试步数、接受更新、额外评估前向</td><td>尝试 / 有效更新、样本读取数、耗时、状态字节</td></tr>
+<tr><td>选型依据</td><td>不自动判胜负，专注机制对照</td><td>3 个配对种子的验证集平均 BCE</td></tr>
+<tr><td>独立测试</td><td>仅设固定验证集用于观察</td><td>选定唯一配置后仅在测试集评估一次</td></tr>
+</tbody>
+</table>
+</div>
+<p>实际工程里还要留意 <strong>AMP（自动混合精度）</strong>与调度器的配合：如果某一步因梯度溢出被跳过，调度器必须跟随“实际生效的参数更新”而不是“尝试次数”推进。此外，所有发散失败的候选也应保留在实验记录里，绝不能事后删掉失败样本只报成功种子的平均值。</p>
+<figure class="note" style="overflow-x:auto">
+<svg viewBox="0 0 680 190" role="img" aria-label="验证集用于选出配置，测试集只在定案后做一次独立报告" style="width:100%;min-width:620px;height:auto">
+<path d="M340 45V70H155V95 M340 70H525V95 M155 135V160H525V135" fill="none" stroke="#3866d9" stroke-width="2"/>
+<rect x="190" y="8" width="300" height="42" rx="8" fill="#edf2f8"/>
+<rect x="20" y="95" width="270" height="40" rx="8" fill="#e5eefb"/>
+<rect x="390" y="95" width="270" height="40" rx="8" fill="#e6f3ef"/>
+<text x="340" y="34" text-anchor="middle" font-size="14">训练：每方法 2 组候选 × 3 个配对种子</text>
+<text x="155" y="120" text-anchor="middle" font-size="13">按验证均值选出唯一配置</text>
+<text x="525" y="120" text-anchor="middle" font-size="13">冻结配置后：测试集只评一次</text>
+<text x="340" y="183" text-anchor="middle" font-size="13">完整记录所有候选与失败，不挑最漂亮的一条</text>
+</svg>
+<figcaption>验证集负责选配置，测试集只在最终冻结后给出一次独立评估结果。</figcaption>
+</figure>
+</section>
+
+<section class="article-section" id="exercises">
+<h2>练习 · 10 道独立手算与判断</h2>
+<p>手算题全部基于题目自身给出的数值，与上方工作台当前状态无关。</p>
+
+<form class="numeric-exercise quiz" id="ol-mean-ex" data-answer="3" data-explanation="平均梯度为 (2 + 4) / 2 = 3，不要再乘以批大小。">
+<h3>1 · 批平均梯度</h3>
+<label for="ol-mean-answer">两个样本在 u 坐标上的梯度分别为 2 和 4，这一批的平均梯度是多少？</label>
+<input id="ol-mean-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>(2 + 4) / 2 = 3。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-sgd-ex" data-answer="1.7" data-explanation="θ_new = 2 − 0.1 × 3 = 1.7。">
+<h3>2 · 一次 SGD 更新</h3>
+<label for="ol-sgd-answer">单个坐标当前 θ = 2、梯度 g = 3、学习率 η = 0.1，更新后的 θ 是多少？</label>
+<input id="ol-sgd-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>沿负梯度方向走 0.1 × 3 = 0.3，得到 2 − 0.3 = 1.7。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-momentum-ex" data-answer="4" data-explanation="按本章公式 b = μ b_old + g，代入得 0.5 × 2 + 3 = 4。">
+<h3>3 · 核对 Momentum 缓冲递推</h3>
+<label for="ol-momentum-answer">旧动量缓冲 b = 2，保留比例 μ = 0.5，本步梯度 g = 3。按本章无阻尼公式，新缓冲 b 是多少？</label>
+<input id="ol-momentum-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>0.5 × 2 + 3 = 4（注意若改用指数平均版会得到 2.5，不可混用）。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-mhat-ex" data-answer="2" data-explanation="首步 m₁ = 0.1 × 2 = 0.2，偏差修正后 m̂₁ = 0.2 / (1 − 0.9) = 2。">
+<h3>4 · Adam 一阶矩偏差修正</h3>
+<label for="ol-mhat-answer">初始 m₀ = 0，第 1 步梯度 g₁ = 2，取 β₁ = 0.9，修正后的一阶矩 m̂₁ 是多少？</label>
+<input id="ol-mhat-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>未修正 m₁ = 0.2，除以 (1 − 0.9¹) = 0.1 得 2。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-vhat-ex" data-answer="4" data-explanation="v₁ = 0.001 × 2² = 0.004，修正后 v̂₁ = 0.004 / (1 − 0.999) = 4。">
+<h3>5 · 二阶原始矩累加的是梯度平方</h3>
+<label for="ol-vhat-answer">初始 v₀ = 0，第 1 步梯度 g₁ = 2，取 β₂ = 0.999，修正后的二阶原始矩 v̂₁ 是多少？</label>
+<input id="ol-vhat-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>v₁ = 0.001 × 4 = 0.004，除以 0.001 得 4（随后的 √v̂₁ = 2）。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-epsilon-ex" data-answer="0.96" data-explanation="更新方向 d = 2 / (√4 + 0.5) = 0.8，θ_new = 1 − 0.05 × 0.8 = 0.96（ε 在根号外）。">
+<h3>6 · 注意 ε 在根号外面</h3>
+<label for="ol-epsilon-answer">已知 θ = 1、m̂ = 2、v̂ = 4、ε = 0.5、η = 0.05，执行一步 Adam 更新后 θ 是多少？</label>
+<input id="ol-epsilon-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>1 − 0.05 × 2 / (2 + 0.5) = 1 − 0.04 = 0.96。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-budget-ex" data-answer="24" data-explanation="96 次样本梯度读取 ÷ 每批 4 个样本 = 24 次参数更新。">
+<h3>7 · 固定样本梯度预算对应的更新数</h3>
+<label for="ol-budget-answer">每路样本梯度预算为 96，批大小 batch = 4 且全程无失败，最多可执行多少次参数更新？</label>
+<input id="ol-budget-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>每次更新读取 4 个样本，96 / 4 = 24 次更新。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ol-schedule-ex" data-answer="0.04" data-explanation="在 r = 32 处 ⌊3 × 32 / 96⌋ = 1，学习率减半为 0.08 × 0.5 = 0.04。">
+<h3>8 · 阶梯学习率切换边界</h3>
+<label for="ol-schedule-answer">采用三段阶梯减半计划（η₀ = 0.08、R = 96），更新前累计已读样本数 r = 32 时，本步学习率 η 是多少？</label>
+<input id="ol-schedule-answer" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>推导</summary><p>r = 32 正好到达 1/3 预算边界，本步开始降为 0.04。</p></details>
+</form>
+
+<form class="choice-exercise quiz" id="ol-validation-ex" data-answer="record" data-explanation="验证集只做前向记录，不参与梯度、优化器状态或调度，因此参数轨迹完全不变。">
+<h3>9 · 验证集数据会影响优化器状态吗？</h3>
+<p>如果只修改固定验证集的标签，保持训练数据与超参数不变，重新运行会发生什么？</p>
+<label><input type="radio" name="ol-validation" value="update">梯度会改变，Adam 的 m 和 v 也会随之改变。</label>
+<label><input type="radio" name="ol-validation" value="record">参数轨迹完全不变，只有验证损失记录发生改变。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+
+<form class="choice-exercise quiz" id="ol-diagnosis-ex" data-answer="controlled" data-explanation="单组超参数和特定凸二次面上的胜负不能外推为通用结论。">
+<h3>10 · 一条漂亮的曲线能证明什么？</h3>
+<p>在工作台某一组配置下，Adam 结尾损失低于 SGD，由此能得出什么结论？</p>
+<label><input type="radio" name="ol-diagnosis" value="universal">Adam 在所有任务、预算和学习率下都比 SGD 更好。</label>
+<label><input type="radio" name="ol-diagnosis" value="controlled">只说明在这组特定条件下 Adam 结尾更低；换曲率尺度、批大小或各自独立调参后需要重新比较。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+</section>
+
+<section class="article-section" id="recap">
+<h2>回顾 · 看懂轨迹机制，也保留失败证据</h2>
+<ul>
+<li>梯度 g 由目标函数、归约方式、批划分和当前参数决定；优化器只是在拿到 g 之后决定怎么迈步。</li>
+<li>Momentum 保存方向历史，Adam 额外保存梯度平方并修正零初始化偏差；切换配置时必须把这些内部状态一起重置。</li>
+<li>学习率调度必须明确推进单位和生效边界；因发散被拒的候选步虽未提交参数，但已经消耗的样本读取不能抹掉。</li>
+<li>相同的样本梯度预算不等于相同的更新次数，也不等于相同的实际运行耗时。</li>
+<li>大步长发散、小批量尾部抖动和学习率衰减过早导致的停滞，都是可以逐项定位的机理现象，切忌只凭优化器名字下结论。</li>
+</ul>
+<p>排查优化异常时，如果参数一动不动，先查学习率、梯度和配置是否生效；如果剧烈震荡，先在同目标下尝试缩小 η、改用全批对照并检查各维尺度差异（如需区分“训练损失下降”与“新数据泛化”，可回顾 <a href="generalization-regularization.html">A.07 泛化与正则化</a>）。沿训练主干下一站是 <a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>，我们会深入多层网络内部看梯度为什么会消失或爆炸；如果想走表示学习分支，也可以前往 <a href="embeddings-representation.html">B.09 Embedding 与表示学习</a>。</p>
+
+<h3 id="ol-transfer-depth">动手思考：换了预算后，原结论还成立吗？</h3>
+<p>试着把刚才的规律迁移到真实训练中，回答下面三个常遇到的预算与比较问题：</p>
+<ol>
+<li>一次梯度累积包含两个微批，大小分别为 2 和 6，微批平均梯度分别为 3 和 −1。等价的全批平均梯度是多少？</li>
+<li>原本每步读 8 个样本、更新 48 次；改成每步读 16 个样本后依然跑 48 步，这保持了相同的样本预算吗？</li>
+<li>两种优化器报告的平均验证损失相近，但方法甲剔除了发散的随机种子、方法乙保留了全部种子，能否直接排名？</li>
+</ol>
+<details>
+<summary>参考解答</summary>
+<p>① 按样本数加权为 (2 × 3 + 6 × (−1)) / 8 = 0，不能直接把两个微批均值平均成 1。② 样本总读取数从 384 翻倍到了 768——它固定的是“更新步数预算”，而非“样本读取预算”。③ 不能直接排名：事后剔除失败种子篡改了评估分母，规范做法是保留预先约定的全部随机种子，将失败率与总成本一起对比。</p>
+</details>
+</section>
+
+<section class="article-section" id="optimizer-depth">
+<h2>继续深入与本地 PyTorch 实操</h2>
+<div class="prose">
+<p>想把每类优化器的数学细节吃透，可以沿着延伸专题继续读 <a href="momentum-nesterov.html">B.10 SGD、Momentum 与 NAG（Nesterov 加速梯度）</a>，核对动量前瞻位置；再进入 <a href="adaptive-optimizers.html">B.11 AdaGrad、RMSProp、Adam 与 AdamW</a> 对比各类自适应步长与解耦权重衰减。</p>
+<p>如果想在本地用 PyTorch 跑一套带配对种子、公平候选预算和断点恢复的完整小 MLP 对照实验，可按 <a href="labs/optimizers/README.md">本地优化器实操指南</a> 运行脚本并核对输出配置与记录表（注意本地脚本与本页教学小例的超参数不同，核对时请先确认配置一致）。</p>
+</div>
+</section>
+
+<section class="article-section" id="sources">
+<h2>参考与延伸阅读</h2>
+<ul class="source-list">
+<li><a href="https://arxiv.org/pdf/1412.6980" target="_blank" rel="noreferrer">Kingma &amp; Ba (2015) · Adam: A Method for Stochastic Optimization</a>：Algorithm 1 与第 3 节给出了一二阶矩估计、偏差修正与根号外 ε 的原始定义。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.SGD.html" target="_blank" rel="noreferrer">PyTorch · torch.optim.SGD</a>：无阻尼、无 Nesterov 时的动量递推与学习率外乘约定。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.Adam.html" target="_blank" rel="noreferrer">PyTorch · torch.optim.Adam</a>：逐坐标矩估计、步数偏差修正与数值稳定项。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.lr_scheduler.StepLR.html" target="_blank" rel="noreferrer">PyTorch · StepLR</a>：按轮次推进的阶梯衰减接口（注意与本章按样本读取数推进的区别）。</li>
+</ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/optimizers-learning-rate.js?v=69a47efa3ece"></script>
+</body>
+</html>

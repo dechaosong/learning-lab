@@ -1,32 +1,323 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用公开计数模型与有限验证预算完成错误分析，计算分组混淆、混合分布风险，审查错标签、未来信息与测试选择。"><title>A.08 错误分析与模型改进 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/error-analysis.css?v=5a4145cd881c"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="A.08"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-ml">学习实验室 / 机器学习</a><span>A.08 · 错误分析与模型改进</span></div>
-<header class="lesson-hero"><p class="eyebrow">A.08 · 不只问还能调哪个参数</p><h1>先找错在哪里，<br>再花下一次实验预算</h1><p class="lede">总体75%正确，是否已经够好？如果六条常设展台样本全对、两条临时展台样本全错，这个平均数隐藏了一种失败。若其中一条标签本来就错了，直接改模型又可能追错方向。本章让你核对证据、提出干预，并在三次额外验证预算内完成真正的比较。</p><ul class="objectives"><li>逐样本审查标签、时间和分组，区分模型错误、数据错误与评价口径变化。</li><li>计算总体、分组与目标混合比例下的错误率，理解选择性看样本的偏差。</li><li>实际修复训练标签、改变分箱特征或决策阈值，在同一验证集比较。</li><li>先锁定方案再展示固定测试，记录重看与后续选择，不能用重置恢复独立性。</li></ul><div class="lesson-meta"><span>建议70–85分钟</span><span>实际计数拟合 + 分组诊断 + 3次候选验证</span><span>qinghe-error-analysis-v1 · 公开合成快照</span></div><p class="small muted">承接 <a href="data-experiments.html">A.02 实验职责</a>、<a href="generalization-regularization.html">A.07 泛化与正则化</a>，比较协议也可参考 <a href="recommendation-comparison.html">F.02</a>。本页原生JavaScript实际计数、前向与判分，不调用LLM，不训练神经网络；标签与规则公开，隐藏测试面板不能创造真正盲测。</p><p id="mg-prerequisites">先修：<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>、<a href="classification-metrics.html">A.06 指标、阈值与概率可靠性</a>、<a href="generalization-regularization.html">A.07 泛化、偏差方差与正则化</a>。实操使用公开合成数据；原浏览器实验与独立CPU脚本各自计算，不共享状态。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="在有限验证预算内完成系统化错误分析：拆分分组错误率、计算目标分布投影、核查标签错误与未来信息泄漏，并练习先锁定模型再看测试集。">
+  <title>A.08 错误分析与模型改进 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/error-analysis.css?v=5a4145cd881c">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="A.08">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-ml">学习实验室 / 机器学习</a>
+        <span>A.08 · 错误分析与模型改进</span>
+      </div>
 
-<section class="article-section" id="evidence"><h2>01 · 错误不是一个数字，而是一条待核实的记录</h2><p>青禾书店要在请求发出前预测下一窗口是否点开一本书，y=1表示记录了点开，y=0表示本页假定完整观察窗口里没有点开。特征x只有0/1，表示一个事先可见的兴趣信号；组A是常设展台、组B是临时展台，也是请求前已知的上下文。它们都是作者构造的无单位变量，不代表真实用户属性或因果机制。</p><p>每条记录保存ID、分组、请求时刻、特征可见时刻、原始标签、独立审校标签与审校可见时间。<strong>模型错误</strong>是预测与选定评价标签不符；<strong>标签错误</strong>是记录与独立参考证据不符。不能因为模型不同意标签，就自动把标签改成预测结果。真实审校需要任务定义、原始证据、标注规范和必要的复核；本页把审校材料预先给定，专门让你追踪它如何影响计算。</p><div class="rc-contract ea-contract"><p>训练T1–T10请求时刻10–19，统计截止30；审校材料在29可见。验证V1–V8请求40–47、审校55可见，统一在60判分。固定测试请求70–77，审校85可见，展示时假定已观察至90。所有输入x与展台组别均比对应请求早1个时刻可见；事后结果位要晚5个时刻才能读取。</p></div><p>训练T9/T10均为B组、x=1，原始标签误记为1，审校标签为0；修复候选只改这两条训练标签，不删样本。验证V7的原始标签为0、审校标签为1。候选比较始终使用同一份审校验证标签；诊断面板另允许暂按原始标签重算，展示“模型看似变好，可能只是标准错了”。它不会偷偷改候选排行榜。</p><p>错误分析应先检查输入是否缺失、单位是否改变、标签是否成熟、ID是否重复、训练与服务特征是否同义，再看错误集中在哪里。发现一类错误后，要写能被推翻的假设，例如“临时展台里同一兴趣信号的含义不同”，而不是直接宣布“需要更大模型”。不确定记录应保留不确定状态和覆盖数量，不能悄悄删去难例后再报平均分。</p><h3 id="mg-a08-records">一份能迁移到真实错误样本的记录，至少保留什么？</h3><p>浏览器已给出审校时点与候选预算；新增CPU实操把这个协议展开成真实运行产生的逐行CSV。沿用原10条训练记录，另建40条验证与40条测试，A/B各20；基线在完整40条验证里实错20条，全部进入errors-20.csv，既不挑“最有代表性”的少数，也不把20条错误当成整体分母。它们仍是公开合成记录，不是真实用户事故或20个独立抽样事件。</p><p>记录字段包括ID、预测时点、输入/标签版本、原始材料定位、审校可见时点、原标签/审校标签、概率、预测、错误类型与干预前后变化。实操的audit-evidence.json来自预先声明的组别/x规则；真实任务应替换成可核查的原始材料和标注规范，不能用模型预测作审校答案。未解决标签要明确标为待定并报告覆盖数量，不能删掉后只算“已确认”难度较低的样本。</p><p>训练T9/T10有预置标签错误，审校29早于截止30；验证V03/V04也有原始/审校冲突，但所有候选始终对同一审校标准比较。修训练标签、增加可见上下文、修改评价标准是三种不同动作；最后一种不能冒充模型改进。</p></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">A.08 · 不只问还能调哪个参数</p>
+        <h1>先找错在哪里，<br>再花下一次实验预算</h1>
+        <p class="lede">模型总体准确率达到 75%，够好了吗？如果 6 条常设展台样本全对、2 条临时展台样本全错，总体平均数就藏住了一整类系统性失败。如果其中一条样本的标签本来就记错了，盲目调模型还可能越改越偏。本章带你逐条核查数据与分组证据、提出可检验的改动假设，并在三次额外验证预算内做出有据可依的改进。</p>
+        <ul class="objectives">
+          <li>逐样本核查标签、时间边界与分组表现，区分模型错误、标签错误与评价标准变化。</li>
+          <li>计算总体错误率、按组等权错误率与目标混合比例下的投影错误率，识破“选择性只看部分样本”的误导。</li>
+          <li>动手比较修复训练标签、补充上下文特征与调整决策阈值这三类干预，在同一验证集上量化差异。</li>
+          <li>养成先锁定候选方案再查看测试集的习惯，理解为什么反复看测试集后的改动只能算作探索。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 70–85 分钟</span>
+          <span>计数模型拟合 + 分组诊断 + 3 次验证预算</span>
+          <span>公开合成数据集</span>
+        </div>
+        <p class="small muted">本章承接 <a href="data-experiments.html">A.02 实验职责</a> 与 <a href="generalization-regularization.html">A.07 泛化与正则化</a>，实验比较规范也可配合 <a href="recommendation-comparison.html">F.02 推荐系统实验对比</a> 阅读。为了方便核对每个数字，本页用一组公开的合成交互日志做真实计数拟合，并通过“先锁定再展示”练习规范的评测流程。</p>
+        <p id="mg-prerequisites">先修：<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>、<a href="classification-metrics.html">A.06 指标、阈值与概率可靠性</a>、<a href="generalization-regularization.html">A.07 泛化、偏差方差与正则化</a>。本章同时提供浏览器交互实验和本地 Python 复现脚本。</p>
+      </header>
 
-<section class="article-section" id="slices"><h2>02 · 总体均值怎样藏住一个失败组</h2><p>固定验证集有8条：A组6条，三个x=0的标签为0、三个x=1的标签为1；B组2条，x=0的标签为1、x=1的标签为0。免费基线只看x，所以A组6条全对，B组2条全错。其混淆矩阵为TP=3、TN=3、FP=1、FN=1，总错误率2/8=0.25。</p><div class="formula">组错误率 R_g = 组内错误数 / 组内样本数<br>总体错误率 R = Σ_g (n_g/N)R_g<br>本例：R = (6/8)×0 + (2/8)×1 = 0.25<br>组等权错误率 = (R_A+R_B)/2 = 0.5<small>这里“总体”按样本频次加权，“组等权”让两个组同等权重，回答不同问题。指标必须同时给分子、分母和分组定义；空组没有可估计的组错误率，不补0。</small></div><p>只展示六条正确样本时，当前展示子集错误率是0/6=0，但完整验证仍有2个错误。这个子集不能代表整体；只看错误样本同样不能估计总体发生频率。诊断界面把完整8条、A、B与当前展示子集并列报告，避免滚动到一个好看的例子就换掉分母。把原始V7标签拿来判分，基线错误会从2条变成1条；模型并没有改善。</p><h3>分布变化：先分清比例变化还是组内关系变化</h3><p>如果未来B组从25%增到50%，并暂时假设每组内部的错误率保持不变，投影总体错误率为0.5×0+0.5×1=0.5。A/B模型都没变，平均数却变了。实验可调目标B占比ρ，并实际计算：</p><div class="formula">R_target = (1−ρ)R_A + ρR_B，0≤ρ≤1<small>这是条件假设下的混合比例投影，不是重新训练、统计显著性检验或真实未来预测。ρ来自本页人工对照，不从测试标签反推。</small></div><p>如果同一组内的标签含义、输入关系或服务流程也变了，旧R_A/R_B就不够用了。需要检查新时间窗口、收集成熟标签并重新评价，而不是仅调整一个占比滑块。固定测试在本页将A/B比例改成4/4，并保留相同的组内构造，便于检验这个特定投影；这不能证明现实分布也这样变化。</p></section>
+      <section class="article-section" id="evidence">
+        <h2>01 · 错误不是一个数字，而是一条待核实的记录</h2>
+        <p>青禾书店要在页面展示前预测读者在接下来的观察窗口内是否会点开某本书：y = 1 表示发生了点击，y = 0 表示整个观察窗口内未点击。为了把注意力集中在错误分析流程本身，我们把特征简化为两个在请求前就已知的离散信号：兴趣信号 x ∈ {0, 1}，以及书目所在的展台组别——A 组为常设展台，B 组为临时展台。</p>
+        <p>每条样本记录了编号、展台组别、请求时刻、特征可见时刻、原始标签、独立审校后的标签以及审校完成时刻。分析错例时，首先要区分两种截然不同的问题：<strong>模型错误</strong>是指预测结果与选定的正确标签不一致；<strong>标签错误</strong>则是原始记录与独立核查的事实不符。遇到模型预测和标签打架时，绝不能凭“模型很自信”就直接把标签改成模型预测——真正的标签审校必须依靠任务定义、原始日志证据与独立复核。本章提前给出审校结果，让你专注追踪它对训练与评估的具体影响。</p>
+        <div class="rc-contract ea-contract">
+          <p><strong>时间边界约定：</strong>训练集 T1–T10 的请求发生在时刻 10–19，统计截止于时刻 30，审校结果在时刻 29 已就绪。验证集 V1–V8 的请求发生在时刻 40–47，审校结果在时刻 55 就绪，统一于时刻 60 判分。测试集 Q1–Q8 的请求发生在时刻 70–77，审校结果在时刻 85 就绪。所有输入特征 x 与展台组别均在对应请求前 1 个时刻就已知；而“事后结果位”要晚于请求 5 个时刻才能读到。</p>
+        </div>
+        <p>具体来看标签问题：训练集中的 T9、T10 都属于 B 组且 x = 1，原始标签误记为 1，经独立审校应为 0；后续“修复训练标签”的候选方案只更正这两条记录，而不删掉任何样本。验证集中的 V7 原始标签为 0、审校标签为 1。为了保证公平，所有候选模型在排行榜上的对比都统一使用审校后的验证标签；诊断面板里另提供一个开关，允许临时切回原始标签重算，直观展示“模型本身没变，单靠有错的评价标签就能让分数看起来变好”。</p>
+        <p>一套扎实的错误分析流程通常按以下顺序展开：先排查输入缺失、单位变化、标签是否成熟、样本是否重复、线上线下特征定义是否一致，再看错误集中在哪些子群体。定位到一类典型错误后，应把判断写成可证伪的具体假设（例如“临时展台里同一兴趣信号 x 的含义与常设展台相反”），而不是笼统地感叹“需要换更大的模型”。对于暂时无法确认真值的样本，应明确标注待定并报告覆盖率，不能悄悄删去难例后再算平均分。</p>
 
-<figure class="course-figure" id="cf-a08-slices"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="总体 25% 错误，可能掩盖一个全错的组，可横向滚动"><img src="assets/course-figures/cf-a08-slices.svg" alt="把 8 条记录摆出来，看到样本数怎样决定总体权重。A 组 6 条全对、B 组 2 条全错；组等权与样本等权回答不同问题，不能择优更换口径。" loading="lazy"></div><figcaption><strong>图：总体 25% 错误，可能掩盖一个全错的组。</strong>A 组 6 条全对、B 组 2 条全错；组等权与样本等权回答不同问题，不能择优更换口径。 <a class="course-figure-open" href="assets/course-figures/cf-a08-slices.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="interventions"><h2>03 · 每次干预都要留下可复算的变化</h2><p>本页模型是<strong>带加一平滑的分箱频率分类器</strong>。基线把相同x的训练记录放进同一格；上下文候选使用“组别/x”作为键，最多四格。每格统计n条训练样本、其中s条正例，拟合概率p=(s+1)/(n+2)。加的一正一负是固定平滑伪计数，不是新增的真实训练或验证样本；没有训练记录的格回退p=0.5。</p><div class="formula">p_cell = (s_cell+1)/(n_cell+2)<br>ŷ = 1[p_cell≥τ]，默认τ=0.5<br>错误率 = Σ1[ŷᵢ≠yᵢ]/N<br>平均BCE = −(1/N)Σ[yᵢln pᵢ+(1−yᵢ)ln(1−pᵢ)]<small>所有候选都在固定8条审校验证记录上计算，N=8；只用训练格的计数拟合p，验证标签只用于判分。概率是平滑频率估计，不保证校准；这里只演示有限离散特征的实际学习，不冒充逻辑回归或LLM训练。</small></div><p>基线x=0格有n=5、s=2，p=3/7；x=1格有n=5、s=5，p=6/7。按τ=0.5，分别判0和1。修复T9/T10后，x=1格变成s=3，p=4/7，预测类别仍为1。验证错误率保持0.25，平均BCE却由约0.616813变为0.631536。这个小验证集的组比例与训练不同，错误标签原先偶然让某格频率更贴近部分验证样本；真实数据修复不应以“立刻涨分”为真实性证明。</p><p>改用“组别/x”，但不修标签时，B/1格仍误学成p=3/4，验证还有一错，错误率0.125。两项干预一起做时，四格概率为A/0=1/5、A/1=4/5、B/0=3/4、B/1=1/4；固定验证全部判对，平均BCE≈0.239278。所有数字由此时的训练标签与格键重新计算，不是预写的候选模型成绩表。</p><p>再把阈值改为0.9，四格全部判0，验证错误率变0.5，而每个p与BCE保持不变。这是决策参数变化，不是概率重新学过。诊断可以提示下一步，但不能替你证明原因：增加上下文、补采B组样本、审校训练标签和改阈值各自改变了什么，必须分别对照。真正补数据还需给出采样范围与标注成本，本页没有凭空生成额外数据。</p><aside class="warning">未来特征开关尝试使用“结果位”，它在每条请求之后5个时刻才可见。即便它与标签完全相关，也不是可部署输入；实验在拟合前拒绝，列明原因，不给它注册成绩或消耗一次候选验证预算。</aside></section>
+        <h3 id="mg-a08-records">一份规范的错例排查表应该记下哪些信息？</h3>
+        <p>当样本量扩大到几十条甚至成百上千条时，只靠肉眼扫屏幕很快会顾此失彼，需要把错误分析落成结构化的逐行表格。在文末的本地 Python 练习中，我们保留这 10 条训练记录，并把验证集与测试集扩展到各 40 条（A、B 两组各 20 条）：基线模型在 40 条验证样本里实际出错 20 条，这 20 条错例会全部写入 <code>errors-20.csv</code>，既不主观挑选“看起来典型”的几条，也不把 20 条错例本身当成总分母。</p>
+        <p>一份可追溯的错例记录表至少应保留：样本 ID、预测时刻、特征与标签版本、原始证据索引、审校就绪时刻、原始标签与审校标签、预测概率与类别、错误归类，以及改动前后的预测变化。归根结底，<strong>修复训练标签、补充请求前可见的上下文特征、修改评价标准</strong>是三种性质完全不同的操作；前两者是真正的建模改进，而改变评价标准绝不能冒充模型提升。</p>
+      </section>
 
-<section class="article-section" id="budget"><h2>04 · 三次验证预算，不等于三次机会挑测试</h2><p>免费基线B0在开始前固定，额外预算为<strong>三次不同候选的验证读取</strong>。可以先查看训练修复与计数表，只有第三步执行固定验证并登记候选时扣一次预算；重复配置直接复用已有记录，不再伪造新实验。更改草案会使未完成的模型/结果失效，但保留已经登记的对照与预算账本。</p><p>可先声明“优先降低完整验证错误率，同错率再看平均BCE和复杂度”，再决定下一次干预。不要在看到分数后悄悄改评价目标、删掉难组或修改验证标签。验证本来就参与选择；候选越多，在有限样本上偶然挑到高分的机会越多。三次不是统计保证，只是让有限资源下的取舍变得可见。Cawley与Talbot的原始研究讨论了模型选择本身也可能过拟合。</p><p>从已完成验证的B0/E1/E2/E3中明确锁定一个方案，测试按钮才会开放。第一次对这个方案实际执行测试前向；重复展示相同配置复用结果，不多跑一次前向，但测试已经看过的事实会保留。若看完测试再改变候选、重新锁定或再次查看，页面标成探索；换方案时会实际前向计算那个方案，仍不能称为新的独立测试。</p><p>“恢复界面默认”只恢复草案和隐藏面板，<strong>不清除验证预算、候选记录、测试查看次数或探索标记</strong>。本页会话内这些事实始终可见；刷新、重新打开或阅读源码也不能在人类意义上让已知标签重新未知。本页测试数据本来就是公开合成数据，锁定与隐藏仅用于练习职责，不是安全隔离或现实盲测。</p><p>下一次真实改进应带回可定位证据：哪组、哪个时间窗、多少有效样本、哪种错误、哪条输入或标注链值得修，以及在相同协议上验证到什么程度。若缺少某组标签，就报告缺口并收集数据；不能用空组的“0错误”代替结果。<a href="generalization-regularization.html">A.07</a> 的训练/验证差距也是线索，不能单独决定该加模型还是修数据。</p></section>
+      <section class="article-section" id="slices">
+        <h2>02 · 总体均值怎样藏住一个失败组</h2>
+        <p>来看固定的 8 条验证样本：A 组（常设展台）占 6 条，其中 3 条 x = 0 的标签均为 0，3 条 x = 1 的标签均为 1；B 组（临时展台）占 2 条，规律正好相反——x = 0 的标签是 1，x = 1 的标签是 0。初始免费基线 B0 只根据 x 分箱，结果 A 组 6 条全对，B 组 2 条全错。汇总成混淆矩阵，真正例 TP = 3、真负例 TN = 3、假正例 FP = 1、假负例 FN = 1，总体错误率为 2 / 8 = 0.25。</p>
+        <div class="formula">组错误率 R<sub>g</sub> = 组内错误数 / 组内样本数<br>总体错误率 R = Σ<sub>g</sub> (n<sub>g</sub> / N) R<sub>g</sub><br>本例：R = (6 / 8) × 0 + (2 / 8) × 1 = 0.25<br>按组等权错误率 = (R<sub>A</sub> + R<sub>B</sub>) / 2 = 0.50<small>总体错误率（微平均）按各组样本数加权，按组等权（宏平均）让每个分组权重相同，二者回答不同问题。汇报指标时必须同时给出分子、分母与分组定义；没有样本的空组错误率未定义，不能填 0。</small></div>
+        <p>只把预测正确的 6 条样本挑出来看，展示子集的错误率是 0 / 6 = 0，但完整验证集依然有 2 条错误；反过来，只盯着错例列表也无法判断总体出错频率。因此实验台把完整 8 条、A 组、B 组和当前筛选子集并列展示，避免一筛选就悄悄换掉了分母。如果临时拿含有 V7 错误的原始标签来判分，基线错误数会从 2 条降成 1 条——模型一动没动，指标却“变好”了，这正是忽视标签质量带来的错觉。</p>
 
-<section class="article-section" id="lab"><h2>实验 · 诊断、干预、验证、锁定</h2><div class="lab"><div class="lab-head"><h3>1 · 固定验证集的错误显微镜</h3><p>诊断视角不改变候选的固定判分标准或验证预算。每次图表与样本表使用同一方案与标签口径。</p></div><div class="ea-controls"><label for="eaInspect">诊断哪个已完成方案<select id="eaInspect"><option value="B0">B0 基线</option></select></label><label for="eaSlice">当前展示子集<select id="eaSlice"><option value="all">全部8条</option><option value="A">仅A常设组</option><option value="B">仅B临时组</option><option value="correct">仅当前正确样本：选择性展示</option><option value="empty">空组：无记录</option></select></label><label for="eaLabels">诊断标签口径<select id="eaLabels"><option value="reviewed">固定审校标签</option><option value="observed">原始标签：含V7错误</option></select></label><label for="eaShare">目标B占比ρ（0–1）<input id="eaShare" value="0.25" inputmode="decimal"></label></div><p class="ea-error" id="eaDiagError" role="alert"></p><div id="eaDiagResults"><p class="ea-contract" id="eaDiagSummary"></p><div id="eaFlips" class="token-strip"></div><h4>诊断柱 · 当前标签与目标占比</h4><div id="eaDiagBars" aria-label="同一状态的组错误率，共用0到1刻度"></div><div class="table-scroll" id="eaGroupTable"></div><div class="table-scroll" id="eaExamples"></div><p class="small muted" id="eaQuality"></p></div></div>
-<div class="lab"><div class="lab-head"><h3>2 · 每个候选都实际重新拟合和验证</h3><p>默认草案先尝试只修训练标签；基线免费，另有3次不同候选的验证预算。草案变化立即隐藏未完成结果，并解除先前锁定。</p></div><div class="ea-controls"><label for="eaRepair">训练标签版本<input id="eaRepair" type="checkbox" checked>按审校修复T9/T10</label><label for="eaFeatures">拟合用的特征键<select id="eaFeatures"><option value="basic">只按兴趣x分箱</option><option value="context">按展台组别/x分箱</option><option value="future">失败：请求后的结果位</option></select></label><label for="eaThreshold">决策阈值τ（0.1–0.9）<input id="eaThreshold" value="0.5" inputmode="decimal"></label></div><div class="toolbar"><button class="btn primary" type="button" id="eaNext">下一步</button><button class="btn" type="button" id="eaRun">完整候选验证</button><button class="btn" type="button" id="eaFuture">检查未来特征失败例</button><button class="btn" type="button" id="eaReset">恢复界面默认</button></div><p class="ea-stage" id="eaStage" aria-live="polite"></p><p class="ea-error" id="eaError" role="alert"></p><details><summary>另一条三次验证路线 · 固定 0.5，分别检查两种改动</summary><p>从免费基线开始，依次登记只修标签、只加组别、合用。每次都看固定审校的 8 行。若已用预算尝试其他方案，可用下方答案练习。重置保留预算记录。</p>
-<div id="eaFactorial" class="table-scroll" tabindex="0" aria-label="已登记方案的错误数"></div><details><summary>核对四格并解释为什么要独立审校</summary><p>基线、只修、只加、合用分别错 2、2、1、0 行。没有组别时修标签少错 0 行，有组别时少错 1 行。效果随另一项条件改变。若用同一份有误标签训练和判分，修对的预测也可能被判错。</p></details></details><p class="ea-contract" id="eaLedger" aria-live="polite"></p>
-<div class="ea-panel" id="eaPanel1" hidden><h3>① 训练输入与标签变更</h3><p id="eaChanges"></p><div class="table-scroll" id="eaTraining"></div></div><div class="ea-panel" id="eaPanel2" hidden><h3>② 实际计数拟合的概率表</h3><div class="table-scroll" id="eaCells"></div></div><div class="ea-panel" id="eaPanel3" hidden><h3>③ 固定8条验证前向与判分</h3><p id="eaCandidate" class="ea-contract"></p></div><h3>已完成比较记录</h3><div class="table-scroll" id="eaTrials"></div><div class="ea-controls"><label for="eaSelect">选择已评估方案准备锁定<select id="eaSelect"><option value="B0">B0</option></select></label></div><div class="toolbar"><button class="btn" type="button" id="eaSeal">锁定所选方案</button><button class="btn" type="button" id="eaReveal" disabled>展示已锁定方案测试</button></div><div id="eaTestPanel" hidden><h3>固定测试：另一个时间窗</h3><p id="eaTestScore" class="ea-contract"></p><div id="eaTestRows" class="table-scroll"></div></div></div>
-<details><summary>一条可完整复算的路线</summary><ol class="step-list"><li>先看基线：总体2/8错误、A组0/6、B组2/2；把B占比改0.5，核对投影错误率0.5。</li><li>切到仅正确样本、空组、原始标签，核对分母与错误数；这些诊断不改变固定排行榜。</li><li>默认草案分三步执行：修T9/T10后错误率不变、BCE略变差；观察修复证据与模型成绩是两个问题。</li><li>保留修复，特征改成组别/x，再完整验证；第三个候选可把阈值改0.9，比较类别与BCE。总共3次额外验证。</li><li>选择一个完成方案锁定，再看测试；重看或改方案后检查探索标记。恢复默认不补预算，也不让测试重新独立。</li><li>尝试未来特征和空阈值。未来输入在拟合前被拒绝；无效诊断占比只隐藏诊断，不清模型、候选或预算。</li></ol></details></section>
-<section class="article-section" id="practice"><h2>练习 · 每个数字带上分母与范围</h2>
-<form class="numeric-exercise quiz" id="ea-q-overall" data-answer="0.25" data-tolerance="0.001" data-explanation="2/8=0.25；不能换成只显示的6条。"><h3>1 · 独立手算</h3><label for="ea-a-overall">完整8条中有2个错误，总体错误率是多少？</label><input id="ea-a-overall" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>2/8=0.25；不能换成只显示的6条。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-group" data-answer="1" data-tolerance="0.001" data-explanation="2/2=1；总体0.25不能描述这个组。"><h3>2 · 独立手算</h3><label for="ea-a-group">B组2条都错，B组错误率是多少？</label><input id="ea-a-group" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>2/2=1；总体0.25不能描述这个组。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-macro" data-answer="0.5" data-tolerance="0.001" data-explanation="(0+1)/2=0.5，和按6/2频次加权的0.25不同。"><h3>3 · 独立手算</h3><label for="ea-a-macro">A组错误率0，B组错误率1，两个组等权平均是多少？</label><input id="ea-a-macro" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(0+1)/2=0.5，和按6/2频次加权的0.25不同。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-mixture" data-answer="0.1" data-tolerance="0.001" data-explanation="0.9×0+0.1×1=0.1；前提是组内错误率不变。"><h3>4 · 独立手算</h3><label for="ea-a-mixture">保持组内错误率A=0、B=1，目标B占比ρ=0.1，投影错误率是多少？</label><input id="ea-a-mixture" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>0.9×0+0.1×1=0.1；前提是组内错误率不变。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-smooth" data-answer="0.42857142857142855" data-tolerance="0.001" data-explanation="(2+1)/(5+2)=3/7≈0.428571；伪计数不进入验证分母。"><h3>5 · 独立手算</h3><label for="ea-a-smooth">基线x=0格n=5、s=2，加一平滑p=(s+1)/(n+2)是多少？</label><input id="ea-a-smooth" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(2+1)/(5+2)=3/7≈0.428571；伪计数不进入验证分母。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-repair" data-answer="0.5714285714285714" data-tolerance="0.001" data-explanation="(3+1)/(5+2)=4/7≈0.571429；在阈值0.5下仍判1。"><h3>6 · 独立手算</h3><label for="ea-a-repair">修复后x=1格n=5、s=3，平滑概率是多少？</label><input id="ea-a-repair" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(3+1)/(5+2)=4/7≈0.571429；在阈值0.5下仍判1。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-bce" data-answer="0.2392781815986025" data-tolerance="0.001" data-explanation="[−6ln0.8−2ln0.75]/8≈0.239278，使用自然对数。"><h3>7 · 独立手算</h3><label for="ea-a-bce">修复并加入上下文后，6条真实类概率为0.8、2条为0.75，平均BCE是多少？（三位小数）</label><input id="ea-a-bce" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>[−6ln0.8−2ln0.75]/8≈0.239278，使用自然对数。</p></details></form>
-<form class="numeric-exercise quiz" id="ea-q-threshold" data-answer="0.5" data-tolerance="0.001" data-explanation="4个正例均漏掉，4/8=0.5；概率未变，BCE也未变。"><h3>8 · 独立手算</h3><label for="ea-a-threshold">四格概率0.2/0.8/0.75/0.25，阈值0.9时全判0；验证4正4负，错误率是多少？</label><input id="ea-a-threshold" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>4个正例均漏掉，4/8=0.5；概率未变，BCE也未变。</p></details></form>
-<form class="choice-exercise quiz" id="ea-q-test" data-answer="exploration" data-explanation="看测试后继续选择会让测试参与开发；恢复界面和重复同一次前向都不能产生新独立证据。"><h3>9 · 测试职责</h3><p>看过测试后修改方案，再恢复默认，可以把原测试当新独立结果吗？</p><label><input type="radio" name="ea-test" value="fresh">可以，只要界面恢复了。</label><label><input type="radio" name="ea-test" value="exploration">不能；记录为探索，需要新的独立评价。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="ea-q-label" data-answer="evidence" data-explanation="修标签依赖独立审校证据，涨分不是标签真实性证明；固定小验证上的数值也可能暂时变差。"><h3>10 · 数据修复的依据</h3><p>修复T9/T10后验证BCE略变差，应该怎样判断？</p><label><input type="radio" name="ea-label" value="score">恢复错标签，只有涨分才算修复正确。</label><label><input type="radio" name="ea-label" value="evidence">核对独立审校证据，保留真实修复，再按固定协议分析模型与样本差异。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<h3 id="mg-A08-practice">CPU代码桥与独立迁移</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。普通电脑或Mac的CPU即可，不需要GPU；固定公开合成数据、单线程float64。配置、算法差异和输出字段见<a href="labs/ml_generalization/README.md">A.07–A.12实操指南</a>，读取报告<code>A08</code>。本次实际框架桥接使用PyTorch基础运算，没有运行scikit-learn估计器。</p><pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre><p>交付20条错误样本CSV、全部40行的整体/子群分母、审校证据和三候选预算。比较“只修标签”“只加上下文”“两者同时做”，保留未改善的成员。若20条B组全错、20条A组全对，整体和宏平均错误率分别是多少？</p><details><summary>独立迁移验收与反馈</summary><p>整体20/40=.5；两组错误率0与1，宏平均也是.5，这次相等来自组数相同，不能推广到不平衡数据。实际三候选验证错误分别20、10、0，均除40；只修标签后的类别仍未改善，不能因此撤销独立审校证据。最终方案先按验证错误数/NLL锁定，再读取测试；查看测试后继续选择属于探索，需要另立独立评价。</p></details></section><section class="article-section" id="recap"><h2>回顾 · 把下一步写成一个能失败的实验</h2><ul><li>先核对标签和输入来源，再定位错误组；不能把模型分歧直接改写成正确答案。</li><li>总体、分组、选择性展示与目标混合比例有不同分母；空组保留未定义。</li><li>干预要指出改了哪条数据、哪个特征键或哪个参数，再在相同验证记录上实际比较。</li><li>验证预算、已看测试与探索标记属于证据历史；重置界面不会消除它们。</li></ul><p>下一章 <a href="decision-trees.html">A.09 决策树</a>从训练记录实际搜索阈值，逐次生长并比较预剪枝与后剪枝。本页的固定分箱不是训练决策树。也可回到 <a href="data-experiments.html">A.02</a>和 <a href="recommendation-comparison.html">F.02</a>，把本章发现写进可复现的比较协议。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">2026-10-25实际阅读以下一手资料的相关部分。数据、审校材料、平滑公式、预算规则与数值为原创教学设计；不搬用资料中的性能或业务结论。</p><ul class="source-list"><li><a href="https://developers.google.com/machine-learning/crash-course/production-ml-systems/monitoring" target="_blank" rel="noreferrer">Google ML Crash Course · Monitoring pipelines</a>：数据/特征校验、重要切片、训练服务差异与标签泄漏；支持先检查信息链再看总体指标。</li><li><a href="https://scikit-learn.org/stable/common_pitfalls.html" target="_blank" rel="noreferrer">scikit-learn · Common pitfalls</a>：测试不参与模型选择，变换只从训练拟合，预测时不可用信息属于泄漏。</li><li><a href="https://jmlr.org/papers/v11/cawley10a.html" target="_blank" rel="noreferrer">Cawley、Talbot · On Over-fitting in Model Selection and Subsequent Selection Bias in Performance Evaluation</a>：有限样本上的模型选择本身可能过拟合；三次预算不是该论文的统计保证。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/error-analysis.js?v=3004a1248837"></script></body></html>
+        <h3>分布变化：先分清“占比变了”还是“组内规律变了”</h3>
+        <p>假设未来线上流量里，临时展台 B 组的占比从 25% 升到 50%。如果两组内部的规律与错误率暂时保持不变，那么无需改动模型，总体错误率就会立刻从 0.25 飙升到 0.5 × 0 + 0.5 × 1 = 0.50。实验台允许调节目标 B 组占比 ρ，按混合比例公式计算投影错误率：</p>
+        <div class="formula">R<sub>target</sub> = (1 − ρ) R<sub>A</sub> + ρ R<sub>B</sub>，0 ≤ ρ ≤ 1<small>这是一个“假设各组内部错误率不变”的混合比例估算，并不代替在新流量上重新采集标签和评估。</small></div>
+        <p>需要注意，如果某一组内部的点击规律、特征含义或服务链路本身发生了变化，仅靠旧的 R<sub>A</sub>、R<sub>B</sub> 做加权投影就会失准，必须采集新时间窗口的成熟标签重新评估。本页的固定测试集刻意把 A、B 两组比例调成 4 : 4 而保持组内规律不变，正好用来验证这个混合比例变化的影响。</p>
+      </section>
+
+      <figure class="course-figure" id="cf-a08-slices">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="总体 25% 错误，可能掩盖一个全错的组，可横向滚动">
+          <img src="assets/course-figures/cf-a08-slices.svg" alt="8 条验证样本拆解图：A 组 6 条全部预测正确，B 组 2 条全部预测错误；按样本加权总错误率为 0.25，按组等权错误率为 0.50。" loading="lazy">
+        </div>
+        <figcaption><strong>图：总体 25% 错误，可能掩盖一个全错的组。</strong>A 组 6 条全对、B 组 2 条全错；按样本加权与按组等权回答不同问题，不能为了数字好看随意切换统计方式。 <a class="course-figure-open" href="assets/course-figures/cf-a08-slices.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <section class="article-section" id="interventions">
+        <h2>03 · 每次干预都要留下可复算的变化</h2>
+        <p>为了让每一步改进都能手算复核，本章使用一个简洁的<strong>加一平滑（拉普拉斯平滑）分箱概率分类器</strong>：基线模型只按兴趣信号 x 把训练样本分成 2 格；加入上下文特征后，按“组别 / x”分成最多 4 格。对每个分箱，统计落入其中的训练样本数 n 和正例数 s，输出概率 p = (s + 1) / (n + 2)。分子加 1、分母加 2 相当于先验伪计数，用来避免出现 0 或 1 导致对数损失爆炸；若某格完全没有训练样本，则回退输出 p = 0.5。</p>
+        <p>除了错误率之外，我们还同时计算<strong>二元交叉熵（Binary Cross-Entropy，简称 BCE）</strong>来衡量预测概率的好坏：</p>
+        <div class="formula">p<sub>cell</sub> = (s<sub>cell</sub> + 1) / (n<sub>cell</sub> + 2)<br>ŷ = 1[p<sub>cell</sub> ≥ τ]，默认阈值 τ = 0.5<br>错误率 = (1 / N) Σ 1[ŷᵢ ≠ yᵢ]<br>平均 BCE = −(1 / N) Σ [yᵢ ln pᵢ + (1 − yᵢ) ln(1 − pᵢ)]<small>所有候选模型都只用训练集分箱计数拟合 p，并在同一份 8 条审校验证集（N = 8）上计算错误率与平均 BCE。</small></div>
+        <p>先算免费基线 B0（只按 x 分箱，不修标签）：x = 0 格共有 n = 5、正例 s = 2，得 p = 3 / 7 ≈ 0.428571；x = 1 格共有 n = 5、正例 s = 5，得 p = 6 / 7 ≈ 0.857143。在阈值 τ = 0.5 下分别判 0 和 1，验证错误率为 0.25，平均 BCE 约为 0.616813。</p>
+        <p>现在尝试<strong>第一次干预：只修复 T9、T10 的训练标签</strong>。x = 1 格的正例数从 5 降为 3，平滑概率变为 p = 4 / 7 ≈ 0.571429。有趣的事情发生了：在 τ = 0.5 下预测类别完全没变，验证错误率仍为 0.25，平均 BCE 反而从 0.616813 略微变差到 0.631536！原因在于，不区分 A/B 组时，错误的标签恰好让 x = 1 格的概率更靠近占比更大的 A 组。这个反直觉的现象提醒我们：<strong>判断一条标签修复对不对，要靠独立审校证据，不能因为小验证集上的分数暂时没涨就把正确修复撤回去</strong>。</p>
+        <p>接着看<strong>第二次干预：把特征改为“组别 / x”</strong>。如果不修训练标签，B/1 格仍会学到错误的 p = 3 / 4，验证集还剩 1 条错误（错误率 0.125）；把“修标签”和“加组别上下文”合在一起，四个分箱的概率分别变为 A/0 = 1/5、A/1 = 4/5、B/0 = 3/4、B/1 = 1/4，8 条验证样本全部预测正确，平均 BCE 降至约 0.239278。</p>
+        <p>再看<strong>第三类干预：只调整决策阈值</strong>。保持上面已经全对的模型不变，把阈值 τ 提高到 0.9，四格概率全部低于 0.9，于是所有样本都被判为 0，验证错误率升到 4 / 8 = 0.5，而每一条样本的概率 p 和平均 BCE 丝毫未变。调整阈值改变的是“如何从概率做决策”，并没有重新学习概率本身。一次清晰的改进流程，应当把修标签、加特征、补样本与调阈值的作用分别拆开对照。</p>
+        <aside class="warning"><strong>警惕未来信息泄漏：</strong>特征下拉菜单里有一个反面选项“请求后的结果位”，它在请求发出 5 个时刻之后才产生。即便它和目标标签高度相关，在线上预测那一刻也根本拿不到。实验台会在拟合前直接拦截这一选项，并拒绝给它记分或消耗验证预算。</aside>
+      </section>
+
+      <section class="article-section" id="budget">
+        <h2>04 · 三次验证预算，不等于三次机会挑测试</h2>
+        <p>为了让“调参成本”具象化，下方实验台预先固定免费基线 B0，并只给你<strong>三次额外候选验证预算</strong>。你可以先分步查看训练数据修复和分箱概率表，只有执行到第三步、真正对验证集前向判分并登记成绩时，才扣除 1 次预算；如果提交了与已有方案完全相同的配置，系统会提示复用旧记录而不会重复扣预算。修改草案参数会清空尚未跑完的中间步骤，但已登记的方案和预算记录都会如实保留。</p>
+        <p>规范的做法是在动手前就定好选型标准——例如“先看完整验证错误率，错率相同时再看平均 BCE 和模型复杂度”——然后围绕诊断假设有针对性地做尝试，而不是看完成绩再临时改指标、删难组。正如 Cawley 与 Talbot 的经典研究所指出的：验证集本身参与了模型选择，试的候选越多，在有限样本上靠运气撞出高分的风险就越大。</p>
+        <p>当你从已完成验证的方案（B0、E1、E2、E3）中选定并<strong>锁定</strong>一个最终方案后，才会开放查看固定测试集。第一次查看时执行前向计算；如果重复查看同一方案，直接展示缓存结果但会增加查看次数；一旦在看过测试集之后又去修改配置、换另一个方案重新锁定并查看，页面会明确标出<strong>探索</strong>状态——测试集已经参与了你的决策，不再构成独立评估。</p>
+        <p>因此，界面里的“恢复界面默认”按钮只会把表单重置回初始草案，<strong>不会清零已消耗的验证预算、历史记录、测试查看次数或探索标记</strong>。在实际研究和工程中也是如此：一旦你见过测试集的结果，刷新页面或重开终端都不能让大脑忘记那些信息，想获得新的无偏评估就只能重新收集未见过的新测试数据。</p>
+      </section>
+
+      <section class="article-section" id="lab">
+        <h2>实验 · 诊断、干预、验证、锁定</h2>
+        <div class="lab">
+          <div class="lab-head">
+            <h3>1 · 固定验证集的错误显微镜</h3>
+            <p>这里用于逐组、逐样本排查错误，不会消耗验证预算，也不会改变下方候选排行榜的统一审校标准。</p>
+          </div>
+          <div class="ea-controls">
+            <label for="eaInspect">要诊断的已完成方案<select id="eaInspect"><option value="B0">B0 基线</option></select></label>
+            <label for="eaSlice">当前展示子集<select id="eaSlice"><option value="all">全部 8 条</option><option value="A">仅 A 常设展台</option><option value="B">仅 B 临时展台</option><option value="correct">仅当前预测正确样本（选择性展示）</option><option value="empty">空组（0 条记录）</option></select></label>
+            <label for="eaLabels">诊断标签来源<select id="eaLabels"><option value="reviewed">审校标签（标准）</option><option value="observed">原始标签（含 V7 错标）</option></select></label>
+            <label for="eaShare">目标 B 组占比 ρ（0–1）<input id="eaShare" value="0.25" inputmode="decimal"></label>
+          </div>
+          <p class="ea-error" id="eaDiagError" role="alert"></p>
+          <div id="eaDiagResults">
+            <p class="ea-contract" id="eaDiagSummary"></p>
+            <div id="eaFlips" class="token-strip"></div>
+            <h4>分组错误率与目标占比投影</h4>
+            <div id="eaDiagBars" aria-label="同一方案的分组错误率，共用 0 到 1 刻度"></div>
+            <div class="table-scroll" id="eaGroupTable"></div>
+            <div class="table-scroll" id="eaExamples"></div>
+            <p class="small muted" id="eaQuality"></p>
+          </div>
+        </div>
+
+        <div class="lab">
+          <div class="lab-head">
+            <h3>2 · 提出干预、实际拟合与有限预算验证</h3>
+            <p>基线 B0 免费，另有 3 次不同候选的验证预算。编辑上方草案会清空未完成的中间步骤，并解除先前的锁定。</p>
+          </div>
+          <div class="ea-controls">
+            <label for="eaRepair">训练标签处理<input id="eaRepair" type="checkbox" checked>按审校修复 T9、T10</label>
+            <label for="eaFeatures">分箱特征键<select id="eaFeatures"><option value="basic">只按兴趣信号 x 分箱</option><option value="context">按展台组别 / x 分箱</option><option value="future">反例：请求后的结果位（未来特征）</option></select></label>
+            <label for="eaThreshold">决策阈值 τ（0.1–0.9）<input id="eaThreshold" value="0.5" inputmode="decimal"></label>
+          </div>
+          <div class="toolbar">
+            <button class="btn primary" type="button" id="eaNext">下一步</button>
+            <button class="btn" type="button" id="eaRun">完整候选验证</button>
+            <button class="btn" type="button" id="eaFuture">演示未来特征拦截</button>
+            <button class="btn" type="button" id="eaReset">恢复界面默认</button>
+          </div>
+          <p class="ea-stage" id="eaStage" aria-live="polite"></p>
+          <p class="ea-error" id="eaError" role="alert"></p>
+          <details>
+            <summary>2 × 2 消融对照 · 固定 τ = 0.5，拆开查看两项改动</summary>
+            <p>从免费基线出发，三次预算刚好可以依次验证“只修标签”“只加组别”“两者合用”。下表记录目前已经登记的组合在审校验证集上的错误数。</p>
+            <div id="eaFactorial" class="table-scroll" tabindex="0" aria-label="已登记方案的错误数"></div>
+            <details>
+              <summary>核对四格结果，并解释为什么要独立审校</summary>
+              <p>基线、只修标签、只加组别、两者合用的错误数依次为 2、2、1、0 条。没有展台组别时，修标签看似没减少错误数；加入组别后，修标签把最后 1 个错误消除——两项改动之间存在交互作用。如果拿有错的原始标签同时训练和判分，修对的预测反而可能被错判成失败。</p>
+            </details>
+          </details>
+          <p class="ea-contract" id="eaLedger" aria-live="polite"></p>
+          <div class="ea-panel" id="eaPanel1" hidden>
+            <h3>① 训练输入与标签变更</h3>
+            <p id="eaChanges"></p>
+            <div class="table-scroll" id="eaTraining"></div>
+          </div>
+          <div class="ea-panel" id="eaPanel2" hidden>
+            <h3>② 训练计数拟合的概率表</h3>
+            <p class="small muted">每格按加一平滑 p = (s + 1) / (n + 2) 计算。</p>
+            <div class="table-scroll" id="eaCells"></div>
+          </div>
+          <div class="ea-panel" id="eaPanel3" hidden>
+            <h3>③ 固定 8 条验证集前向与判分</h3>
+            <p id="eaCandidate" class="ea-contract"></p>
+          </div>
+          <h3>已完成方案记录</h3>
+          <div class="table-scroll" id="eaTrials"></div>
+          <div class="ea-controls">
+            <label for="eaSelect">选择已完成验证的方案准备锁定<select id="eaSelect"><option value="B0">B0</option></select></label>
+          </div>
+          <div class="toolbar">
+            <button class="btn" type="button" id="eaSeal">锁定所选方案</button>
+            <button class="btn" type="button" id="eaReveal" disabled>查看已锁定方案测试结果</button>
+          </div>
+          <div id="eaTestPanel" hidden>
+            <h3>固定测试集：另一时间窗口（A/B 比例 4 : 4）</h3>
+            <p id="eaTestScore" class="ea-contract"></p>
+            <div id="eaTestRows" class="table-scroll"></div>
+          </div>
+        </div>
+
+        <details>
+          <summary>推荐按这六步完整体验一次错误分析流程</summary>
+          <ol class="step-list">
+            <li>先在显微镜里查看基线 B0：总体错 2 / 8、A 组 0 / 6、B 组 2 / 2；把目标 B 组占比 ρ 调成 0.5，核对投影错误率升至 0.5。</li>
+            <li>依次切换“仅预测正确样本”“空组”与“原始标签”，观察不同分母与标签来源如何改变读数，同时确认预算并未消耗。</li>
+            <li>对默认草案（只修 T9、T10）分三步执行，观察验证错误率不变而 BCE 略微变差的现象。</li>
+            <li>保持修复勾选，将特征键改为“展台组别 / x”完成第二次验证；第三次预算可以把阈值调到 0.9，观察类别错误率上升但概率与 BCE 保持不变。</li>
+            <li>锁定表现最好的方案并查看测试结果；尝试再次查看或换方案重看，观察“探索”标记如何被永久保留。</li>
+            <li>点击“演示未来特征拦截”或把阈值留空，验证不合法输入会在拟合前被拦截，不会浪费预算。</li>
+          </ol>
+        </details>
+      </section>
+
+      <section class="article-section" id="practice">
+        <h2>练习 · 每个数字都要带上分母与范围</h2>
+
+        <form class="numeric-exercise quiz" id="ea-q-overall" data-answer="0.25" data-tolerance="0.001" data-explanation="2 / 8 = 0.25；不能换成只展示出的 6 条样本作分母。">
+          <h3>1 · 总体错误率</h3>
+          <label for="ea-a-overall">完整 8 条验证样本中有 2 个错误，总体错误率是多少？</label>
+          <input id="ea-a-overall" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>2 / 8 = 0.25；不能把分母换成筛选后展示的 6 条。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-group" data-answer="1" data-tolerance="0.001" data-explanation="2 / 2 = 1；总体错误率 0.25 掩盖了这个分组的全面失灵。">
+          <h3>2 · 分组错误率</h3>
+          <label for="ea-a-group">临时展台 B 组的 2 条样本全部预测错误，B 组错误率是多少？</label>
+          <input id="ea-a-group" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>2 / 2 = 1；总体均值 0.25 并不能反映这个分组的真实表现。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-macro" data-answer="0.5" data-tolerance="0.001" data-explanation="(0 + 1) / 2 = 0.5，与按 6 : 2 样本数加权得到的 0.25 不同。">
+          <h3>3 · 按组等权（宏平均）错误率</h3>
+          <label for="ea-a-macro">A 组错误率为 0，B 组错误率为 1，两个组等权平均的错误率是多少？</label>
+          <input id="ea-a-macro" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>(0 + 1) / 2 = 0.5，与按样本频次加权得到的 0.25 回答不同问题。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-mixture" data-answer="0.1" data-tolerance="0.001" data-explanation="0.9 × 0 + 0.1 × 1 = 0.1；前提是两组内部错误率保持不变。">
+          <h3>4 · 目标混合占比投影</h3>
+          <label for="ea-a-mixture">假设两组内部错误率维持 A = 0、B = 1，当目标流量中 B 组占比 ρ = 0.1 时，投影总体错误率是多少？</label>
+          <input id="ea-a-mixture" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>(1 − 0.1) × 0 + 0.1 × 1 = 0.1；该估算依赖组内规律不变的前提。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-smooth" data-answer="0.42857142857142855" data-tolerance="0.001" data-explanation="(2 + 1) / (5 + 2) = 3 / 7 ≈ 0.428571；加一平滑伪计数只用于拟合概率。">
+          <h3>5 · 加一平滑概率（基线）</h3>
+          <label for="ea-a-smooth">基线模型 x = 0 分箱共有 n = 5 条训练样本、s = 2 条正例，平滑概率 p = (s + 1) / (n + 2) 是多少？</label>
+          <input id="ea-a-smooth" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>(2 + 1) / (5 + 2) = 3 / 7 ≈ 0.428571。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-repair" data-answer="0.5714285714285714" data-tolerance="0.001" data-explanation="(3 + 1) / (5 + 2) = 4 / 7 ≈ 0.571429；在阈值 0.5 下仍预测为 1。">
+          <h3>6 · 修复标签后的概率</h3>
+          <label for="ea-a-repair">修复 T9、T10 后，x = 1 分箱变成 n = 5、s = 3，此时的平滑概率是多少？</label>
+          <input id="ea-a-repair" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>(3 + 1) / (5 + 2) = 4 / 7 ≈ 0.571429；依然大于 0.5，因此分类结果未变。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-bce" data-answer="0.2392781815986025" data-tolerance="0.001" data-explanation="[−6 ln(0.8) − 2 ln(0.75)] / 8 ≈ 0.239278，对数以自然对数 e 为底。">
+          <h3>7 · 平均二元交叉熵（BCE）</h3>
+          <label for="ea-a-bce">同时修复标签并加入展台组别后，8 条验证样本中有 6 条给真实类别赋予概率 0.8，2 条赋予 0.75，平均 BCE 是多少？（保留三位小数）</label>
+          <input id="ea-a-bce" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>[−6 ln(0.8) − 2 ln(0.75)] / 8 ≈ 0.239278（使用自然对数）。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="ea-q-threshold" data-answer="0.5" data-tolerance="0.001" data-explanation="4 个正例全部被漏判，错误率为 4 / 8 = 0.5；模型输出的概率与 BCE 未发生改变。">
+          <h3>8 · 调整阈值的效果</h3>
+          <label for="ea-a-threshold">四个分箱概率分别为 0.2、0.8、0.75、0.25，若把阈值调到 τ = 0.9（全部预测为 0），在 4 正 4 负的验证集上错误率是多少？</label>
+          <input id="ea-a-threshold" inputmode="decimal">
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示 / 答案</summary><p>4 条正例全部判错、4 条负例全对，错误率 4 / 8 = 0.5；各样本概率与 BCE 均不变。</p></details>
+        </form>
+
+        <form class="choice-exercise quiz" id="ea-q-test" data-answer="exploration" data-explanation="看过测试结果后再调方案，测试集就参与了开发；重置界面或重复查看都不能恢复测试集的独立性。">
+          <h3>9 · 测试集的职责</h3>
+          <p>看过测试集结果后又去修改方案，再点击“恢复默认”，可以把原来的测试集当成全新的独立评估吗？</p>
+          <label><input type="radio" name="ea-test" value="fresh">可以，只要把界面状态恢复到默认就行。</label>
+          <label><input type="radio" name="ea-test" value="exploration">不能，后续改动只能记作探索，想做独立评估需要新的未见测试数据。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="choice-exercise quiz" id="ea-q-label" data-answer="evidence" data-explanation="标签修复的依据是独立审校证据，而不是验证分数立刻上升；在小样本验证集上分数甚至可能暂时变差。">
+          <h3>10 · 数据修复的依据</h3>
+          <p>修复 T9、T10 的错误训练标签后，验证集平均 BCE 反而略微变差，应该如何判断？</p>
+          <label><input type="radio" name="ea-label" value="score">撤回修改、恢复错标签，只有让验证涨分才算修对了。</label>
+          <label><input type="radio" name="ea-label" value="evidence">以独立审校证据为准保留修复，再继续排查特征不足与分组差异。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <h3 id="mg-A08-practice">延伸练习：在本地运行 Python 代码</h3>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，体验 40 条验证样本规模下的错误记录导出（<code>errors-20.csv</code>）与三候选预算对照。脚本使用 PyTorch 基础张量运算（<code>float64</code>），字段说明见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A08</code> 小节）：</p>
+        <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
+        <p>运行后请核对导出的 20 条错误样本 CSV、40 条完整验证集的总体与分组分母，以及“只修标签”“只加上下文”“两者合用”三个候选方案的完整对比（包含未改善的方案）。顺手思考一题：在 A、B 两组各 20 条样本的验证集上，如果 A 组全对、B 组全错，总体错误率与按组等权（宏平均）错误率分别是多少？</p>
+        <details>
+          <summary>参考解析与自查要点</summary>
+          <p>总体错误率为 20 / 40 = 0.5；两组错误率分别是 0 和 1，宏平均错误率也是 (0 + 1) / 2 = 0.5。二者碰巧相等，完全是因为这里两组样本量恰好相同，不能推广到各组样本不均衡的场景。</p>
+          <p>本地脚本中三个候选方案在 40 条审校验证样本上的错误数依次为 20、10 和 0（分母均为 40）。同样地，“只修标签”并未直接降低分类错误数，但这不能成为撤回真实标签修复的理由；最终选定方案应依据验证集错误率与负对数似然（NLL，这里与二元交叉熵等价）锁定，再查看测试集。</p>
+        </details>
+      </section>
+
+      <section class="article-section" id="recap">
+        <h2>回顾 · 把下一步写成能被检验的实验</h2>
+        <ul>
+          <li>先核查输入特征、时间边界与标签质量，再按分组拆解错例；模型不同意标签时，不能直接按预测改标签。</li>
+          <li>总体错误率、分组错误率、筛选子集与目标混合投影的分母各不相同；空组必须保留未定义。</li>
+          <li>每次改进都要明确写清改了哪条数据、哪个特征或哪个阈值，再在同一验证集上量化比较。</li>
+          <li>验证预算、测试查看次数与探索标记属于实验历史，不能靠重置界面抹掉。</li>
+        </ul>
+        <p>这一章我们靠手工分箱完成了特征划分；下一章 <a href="decision-trees.html">A.09 决策树</a> 将让算法自己从训练样本中搜索切分阈值，一步步长出树结构，并比较预剪枝与后剪枝的差异。你也可以随时回看 <a href="data-experiments.html">A.02</a> 与 <a href="recommendation-comparison.html">F.02</a>，把错误分析流程写进完整的实验规范中。</p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>参考与延伸</h2>
+        <p class="small muted">以下参考资料可作延伸阅读；本章数据、审校算例、预算机制与交互实验均为配套教学实现。</p>
+        <ul class="source-list">
+          <li><a href="https://developers.google.com/machine-learning/crash-course/production-ml-systems/monitoring" target="_blank" rel="noreferrer">Google ML Crash Course · Monitoring pipelines</a>：介绍特征校验、重要切片监控、线上线下差异与标签泄漏排查思路。</li>
+          <li><a href="https://scikit-learn.org/stable/common_pitfalls.html" target="_blank" rel="noreferrer">scikit-learn · Common pitfalls</a>：总结数据预处理拟合范围、信息泄漏与测试集独立性等常见陷阱。</li>
+          <li><a href="https://jmlr.org/papers/v11/cawley10a.html" target="_blank" rel="noreferrer">Cawley &amp; Talbot (2010) · On Over-fitting in Model Selection and Subsequent Selection Bias in Performance Evaluation</a>：分析在有限样本上反复挑模型本身如何引入选择偏差。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/error-analysis.js?v=e0010604224b"></script>
+</body>
+</html>

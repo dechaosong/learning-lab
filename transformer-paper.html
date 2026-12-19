@@ -1,2 +1,394 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="从原始 Encoder–Decoder、Post-Norm 和 cross-attention 出发，核对训练对齐、掩码与后续 Decoder 的差别。"><title>D.P1 精读原始 Transformer：先分清两条序列，再接上每一条线。 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc"></head><body data-chapter="D.P1"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>D.P1 · Transformer 纵向实操</span></div><header class="lesson-hero"><p class="eyebrow">D.P1 · 机制、证据与可执行代码</p><h1>精读原始 Transformer：<br>先分清两条序列，再接上每一条线。</h1><p class="lede">从原始 Encoder–Decoder、Post-Norm 和 cross-attention 出发，核对训练对齐、掩码与后续 Decoder 的差别。</p></header><div class="note" id="transformer-learning-route"><strong>核心路线下一步：</strong>读完论文插页，接着去 <a href="transformer-decoder.html">D.09 Decoder</a> 追踪一次下一词预测。后续可用这一组<strong>实验索引</strong>比较参数由谁更新：<a href="language-model-training.html">D.12 训练输出头</a>、<a href="pretraining.html">E.02 训练整个小模型</a>、<a href="pytorch-decoder-lab.html">E.15 用 PyTorch 实现</a>。各实验的准备见对应课程。</div><section class="article-section" id="start"><h2>01 · 论文究竟解决什么问题？</h2><p>前面四课已经见过注意力、多头、掩码与位置。现在从翻译读两侧的角色：Encoder 把整句源文变成一行行可读取的向量；Decoder 用已经给出的目标前缀去读这些向量，逐位置预测下一个目标词。三个目标位置都读三个源位置，便有 3×3 个匹配分数。</p><p>翻译时，“猫坐在垫子上”的哪个词该影响下一个输出？RNN 按位置递推状态，远处信息要经过许多状态转换；卷积通过局部窗口和多层连接信息。Transformer 用注意力直接让位置间交互，减少这条信息传递路径，并使已知训练序列的位置计算更易并行。代价是标准全注意力的分数表随长度平方增长；论文没有证明任意长度、任意硬件都更快。</p><div class="transformer-contract"><strong>阅读边界：</strong>2017 原论文是 Encoder–Decoder、Post-Norm。本站 D.09 是 212 参数、单层单头、Pre-Norm Decoder-only；D.12 只训练其中 24 参数 LM head；E.02 才训练全部 212 参数。E.15 的 PyTorch 模型是另一份配置，不能把它的曲线贴成原论文复现。</div><p>原论文中的 D 表示模型宽度，S 是源长度，T 是目标输入长度，B 是 batch，H 是头数，dₖ=D/H 是每头 key/query 维度，V 是词表大小。下图以维度符号表达结构，不混入现代 RoPE 或 RMSNorm。</p></section><section class="article-section" id="architecture"><h2>02 · 沿原图的每一条支路走一次</h2><div class="prose" id="residual-reading"><h3>读图时先走一条 Add → LN 支路</h3><p>图中的 Add 把原输入加回子层算出的改变量，这条直接通道叫残差连接。只看一个 Token 的两个坐标，假设这一刻子层给出 [3,1]，关闭 Dropout。输入 x=[1,5] 时，分别相加得 [4,6]。LayerNorm（LN）在同一行内求均值 5，减去它得到 [−1,1]。两项平方的均值为 1，这就是方差。</p></div><div class="lab"><label for="paperResidualInput">固定子层输出 [3,1]，换原输入 x</label><select id="paperResidualInput"><option value="5">[1,5]</option><option value="1">[1,1]</option><option value="3">[1,3]</option></select><div class="paper-residual-flow" aria-live="polite"><div><strong>Add · 逐格相加</strong><output id="paperResidualSum"></output></div><div><strong>同一行的统计量</strong><output id="paperResidualStats"></output></div><div><strong>LN · 输出</strong><output id="paperResidualNorm"></output></div></div><p class="small">先预测 x=[1,1] 时哪个输出会变成负数，再试 x=[1,3]。此例把增益设为 1、偏移设为 0，每个中心化坐标除以 √(方差+0.00001)。</p></div><p>沿此行再到 FFN（前馈网络），同一套权重分别变换每个位置的向量。跨位置读取发生在注意力子层。想再练残差相加和归一化的轴，可回看<a href="normalization-residuals.html">B.07 残差与归一化</a>。</p><figure class="transformer-figure"><svg viewBox="0 0 820 500" role="img" aria-label="原论文 Encoder–Decoder：每次残差相加后做 LayerNorm"><title>原论文 Encoder–Decoder：每次残差相加后做 LayerNorm</title><defs><marker id="arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="15" width="310" height="72" rx="9"/><text x="175.0" y="39" text-anchor="middle">源 IDs [B,S]</text><text x="175.0" y="61" text-anchor="middle">Embedding × √D + 正弦位置</text><path class="line" d="M175 88 L175 110" marker-end="url(#arrow-1)"/><path class="line" d="M175 99 H8 V229 H20" stroke-dasharray="4 3" marker-end="url(#arrow-1)"/><rect class="box" x="20" y="110" width="310" height="72" rx="9"/><text x="175.0" y="134" text-anchor="middle">Encoder self-attention</text><text x="175.0" y="156" text-anchor="middle">Q/K/V 均来自源侧 [B,S,D]</text><path class="line" d="M175 183 L175 205" marker-end="url(#arrow-1)"/><rect class="box" x="20" y="205" width="310" height="72" rx="9"/><text x="175.0" y="229" text-anchor="middle">残差相加 → LayerNorm</text><text x="175.0" y="251" text-anchor="middle">FFN → 残差相加 → LayerNorm</text><path class="line" d="M175 278 L175 310" marker-end="url(#arrow-1)"/><rect class="alt" x="20" y="310" width="310" height="50" rx="9"/><text x="175.0" y="334" text-anchor="middle">Encoder memory [B,S,D]</text><rect class="box" x="450" y="15" width="350" height="72" rx="9"/><text x="625.0" y="39" text-anchor="middle">目标右移 IDs [B,T]</text><text x="625.0" y="61" text-anchor="middle">Embedding × √D + 正弦位置</text><path class="line" d="M625 88 L625 110" marker-end="url(#arrow-1)"/><path class="line" d="M625 99 H812 V229 H800" stroke-dasharray="4 3" marker-end="url(#arrow-1)"/><rect class="box" x="450" y="110" width="350" height="72" rx="9"/><text x="625.0" y="134" text-anchor="middle">Causal self-attention</text><text x="625.0" y="156" text-anchor="middle">Q/K/V 来自目标侧 [B,T,D]</text><path class="line" d="M625 183 L625 205" marker-end="url(#arrow-1)"/><rect class="box" x="450" y="205" width="350" height="72" rx="9"/><text x="625.0" y="229" text-anchor="middle">残差相加 → LayerNorm</text><text x="625.0" y="251" text-anchor="middle">目标状态产生 cross Q [B,T,D]</text><path class="line" d="M625 278 L625 310" marker-end="url(#arrow-1)"/><path class="line" d="M625 294 H812 V334 H800" stroke-dasharray="4 3" marker-end="url(#arrow-1)"/><rect class="alt" x="450" y="310" width="350" height="72" rx="9"/><text x="625.0" y="334" text-anchor="middle">Cross-attention → Add → LN</text><text x="625.0" y="356" text-anchor="middle">K/V 来自 Encoder [B,S,D]</text><path class="line" d="M330 345 L450 345" marker-end="url(#arrow-1)"/><text x="390" y="337" text-anchor="middle">K/V</text><path class="line" d="M625 383 L625 405" marker-end="url(#arrow-1)"/><rect class="box" x="450" y="405" width="350" height="72" rx="9"/><text x="625.0" y="429" text-anchor="middle">FFN → Add → LN [B,T,D]</text><text x="625.0" y="451" text-anchor="middle">输出投影 → logits [B,T,V]</text></svg><figcaption>这是原论文结构的原创简图：编码器/解码器块各重复 N 次；图内逐个子层都是 Post-Norm。源侧表示跨到 Decoder 的 cross-attention，残差主路来自目标侧，不把源序列直接相加。Dropout 省略于图，原论文在子层输出相加前使用它。</figcaption></figure><p><strong>Self-attention</strong>表示 Q/K/V 来自同一侧序列；<strong>cross-attention</strong>表示 Q 来自目标侧状态，而 K/V 来自 Encoder 输出。Query 像本次要提的问题，Key 像可检索线索，Value 是被加权汇总的内容；这些只是理解类比，实际都是可训练矩阵投影。</p><p>Encoder 的每个有效源 token 可以读全部有效源 token。Decoder 的第 t 个输入位置只能读目标前缀 0…t，然后用 cross-attention 查询整句源文。两次注意力都是输出 [B,T,D]，所以能加回目标残差；cross-attention 的权重表却是 [B,H,T,S]，不要求 S=T。</p><div class="formula">原论文子层：z = LayerNorm(x + Dropout(Sublayer(x)))<br>本站 D.09 子层：z = x + Sublayer(LayerNorm(x))<br>原论文 FFN：max(0, xW₁+b₁)W₂+b₂</div><p>运算顺序决定数据路径，不能只把图上的 LN 方框搬动却保留相同数值。Harvard Annotated Transformer 是有用的模块实现参考，但其 SublayerConnection 代码使用归一化前置；其自定义归一化使用 <code>x.std</code> 并在标准差外加 ε；本站则使用总体方差，计算 √(variance+ε)。默认方差校正与 ε 位置都不同，不能混用。原论文结构应以论文为准，它不是本文 Post-Norm 的数值金标准。</p><figure class="transformer-figure"><svg viewBox="0 0 820 285" role="img" aria-label="一个 query 读两个 key：缩放、归一化、加权和"><title>一个 query 读两个 key：缩放、归一化、加权和</title><defs><marker id="arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="235" height="72" rx="9"/><text x="137.5" y="44" text-anchor="middle">Q = [1,0]</text><text x="137.5" y="66" text-anchor="middle">query 轴：当前目标位置</text><rect class="box" x="290" y="20" width="240" height="72" rx="9"/><text x="410.0" y="44" text-anchor="middle">K₀ = [√2 ln2,0]</text><text x="410.0" y="66" text-anchor="middle">K₁ = [0,√2 ln2]</text><rect class="alt" x="560" y="20" width="240" height="72" rx="9"/><text x="680.0" y="44" text-anchor="middle">V₀ = [2,0]</text><text x="680.0" y="66" text-anchor="middle">V₁ = [0,3]</text><path class="line" d="M115 92 L115 130" marker-end="url(#arrow-2)"/><path class="line" d="M410 92 V111 H195 V130" marker-end="url(#arrow-2)"/><path class="line" d="M680 92 L680 130" marker-end="url(#arrow-2)"/><rect class="box" x="20" y="130" width="235" height="50" rx="9"/><text x="137.5" y="154" text-anchor="middle">QKᵀ / √2 = [ln2,0]</text><path class="line" d="M255 155 L290 155" marker-end="url(#arrow-2)"/><rect class="box" x="290" y="130" width="240" height="50" rx="9"/><text x="410.0" y="154" text-anchor="middle">softmax = [2/3,1/3]</text><path class="line" d="M530 155 L560 155" marker-end="url(#arrow-2)"/><rect class="alt" x="560" y="130" width="240" height="50" rx="9"/><text x="680.0" y="154" text-anchor="middle">AV = [4/3,1]</text><text x="25" y="230">Q [B,H,T,dₖ]　K [B,H,S,dₖ]　V [B,H,S,dᵥ]　A [B,H,T,S]</text><text x="25" y="260">每个 batch、每个 head、每个 query 各有一行；只沿 key 轴 S 求和为 1。</text></svg><figcaption>Q 与 K 的末维 dₖ 要相同才能点积。每个 V 的宽度 dᵥ 决定输出 AV 的形状 [B,H,T,dᵥ]。这里两种宽度恰好都取 2。缩放除以 √dₖ，不是除以序列长度。多头分别计算后拼接，再通过 Wᴼ 投影回 D；不同头的注意力矩阵不互相归一化。</figcaption></figure><p>手算上图：两项指数是 2 和 1，因此权重为 2/3、1/3。再计算 (2/3)[2,0]+(1/3)[0,3]=[4/3,1]。注意力权重只描述这次信息混合，不能仅凭它断言哪个词“因果解释”了最终答案。</p></section><section class="article-section" id="masks"><h2>03 · Mask 不只是把几个格子涂灰</h2><figure class="transformer-figure"><svg viewBox="0 0 820 280" role="img" aria-label="三类注意力的合法读取范围"><title>三类注意力的合法读取范围</title><defs><marker id="arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="245" height="94" rx="9"/><text x="142.5" y="44" text-anchor="middle">源 self-attention</text><text x="142.5" y="66" text-anchor="middle">源有效长度 2，含 1 个 PAD</text><text x="142.5" y="88" text-anchor="middle">所有 query 的 key：✓ ✓ ×</text><rect class="box" x="287" y="20" width="245" height="116" rx="9"/><text x="409.5" y="44" text-anchor="middle">目标 self-attention</text><text x="409.5" y="66" text-anchor="middle">目标有效长度 2，含 PAD</text><text x="409.5" y="88" text-anchor="middle">行0：✓ × ×</text><text x="409.5" y="110" text-anchor="middle">行1：✓ ✓ ×</text><rect class="alt" x="555" y="20" width="245" height="94" rx="9"/><text x="677.5" y="44" text-anchor="middle">Cross-attention</text><text x="677.5" y="66" text-anchor="middle">目标 query 读源 key</text><text x="677.5" y="88" text-anchor="middle">每行 key：✓ ✓ ×</text><text x="25" y="190">✓：additive mask 加 0；×：加 −∞。目标 padding 的 query 不计入 loss。</text><text x="25" y="220">布尔 True 在 PyTorch nn.Transformer 中表示屏蔽，在 SDPA 中表示可读。</text><text x="25" y="250">全部 key 被屏蔽：本页抛出错误，先修数据/掩码，不能静默把 NaN 改成分布。</text></svg><figcaption>三种 mask 分别约束源 self-attention、目标 causal+padding、cross-attention 的源 padding。cross-attention 不沿目标位置给源 token 套三角形：源句已全部可见。PAD query 是否清零是实现选择；无效目标必须从 loss 分母排除。</figcaption></figure><p>设源句有两个 token，batch 为对齐长度补了一个 PAD。若不屏蔽 PAD key，其 Value 会参与加权，分走概率质量。目标侧还要挡住未来位置：当前输入已知不意味着其后所有训练答案都允许读取。本页不为 all-masked 行补均匀分布；这应作为数据或掩码错误被发现。</p><div class="lab"><div class="lab-head"><h3>手算数值台：改变读取范围，再单步执行</h3><p>真实点积/softmax/加权和；人工向量，无训练模型。</p></div><div class="controls"><label for="paperType">注意力类型<select id="paperType"><option value="cross">Cross-attention</option><option value="encoder">Encoder self-attention</option><option value="self">Decoder causal self-attention</option></select></label><label for="paperRow">Query 位置<select id="paperRow"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label><label for="paperValid">有效 key 数<select id="paperValid"><option value="2">2（最后一项 PAD）</option><option value="3">3</option><option value="1">1</option><option value="0">0（故障）</option></select></label><label><input id="paperWide" type="checkbox">给每个 V 加上第 3 维</label><label><input id="paperBroken" type="checkbox">故障：去掉目标 causal mask</label></div><div class="toolbar"><button class="btn primary" id="paperNext" type="button">下一步</button><button class="btn" id="paperReset" type="button">恢复默认</button></div><p id="paperStatus" aria-live="polite"></p><pre id="paperResult" class="transformer-output"></pre><figure id="paperMix" class="paper-mix" hidden><figcaption>每个来源对输出坐标的贡献</figcaption><p class="small">每段长度等于该 key 的注意力权重乘以 V 的对应坐标。三种颜色按 key 0、1、2 的顺序叠加，各行共用从 0 到 4 的刻度。</p><div class="paper-mix-legend"><span><i class="paper-key-0"></i>key 0</span><span><i class="paper-key-1"></i>key 1</span><span><i class="paper-key-2"></i>key 2</span></div><div id="paperMixRows"></div></figure></div><ol><li>默认 cross、query 0、有效 key 2，先写出 [2/3,1/3,0]，再展开四步。</li><li>在最后一步给每个 V 加上第 3 维 [3,0,3]。先预测哪些权重会变，再看图。Q 和 K 保持原样，第三个输出坐标是 (2/3)×3+(1/3)×0+0×3=2。</li><li>改为目标 self-attention：位置 0 的权重应变成 [1,0,0]。打开故障开关，观察未来权重变正。</li><li>恢复默认，把有效 key 数变为 0。解释为什么无法归一化；错误提示也是验收结果。</li></ol><p>代码入口：<a href="assets/transformer-paper.js">浏览器纯函数</a>按 additive mask 计算；<a href="labs/transformer/decoder_lab.py">paper_forward()</a>调用 PyTorch 的 Transformer 层，布尔 True 会屏蔽对应的 key。向 <code>scaled_dot_product_attention</code> 传布尔 mask 时，True 表示允许读取。迁移同一张可见性图时需要翻转这些布尔值。<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html">PyTorch 2.9 SDPA 文档</a>。</p></section><section class="article-section" id="training"><h2>04 · Teacher forcing：训练目标与时间没有错位</h2><figure class="transformer-figure"><svg viewBox="0 0 820 300" role="img" aria-label="训练并行目标与推理逐 token 的时间差异"><title>训练并行目标与推理逐 token 的时间差异</title><defs><marker id="arrow-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="360" height="94" rx="9"/><text x="200.0" y="44" text-anchor="middle">训练（teacher forcing）</text><text x="200.0" y="66" text-anchor="middle">输入：BOS / 我 / 爱 / 猫</text><text x="200.0" y="88" text-anchor="middle">标签：我 / 爱 / 猫 / EOS</text><rect class="alt" x="440" y="20" width="360" height="94" rx="9"/><text x="620.0" y="44" text-anchor="middle">一次前向，四行 logits</text><text x="620.0" y="66" text-anchor="middle">每行只能读输入前缀</text><text x="620.0" y="88" text-anchor="middle">四个目标一起算平均 CE</text><path class="line" d="M380 65 L440 65" marker-end="url(#arrow-4)"/><rect class="box" x="20" y="155" width="235" height="72" rx="9"/><text x="137.5" y="179" text-anchor="middle">推理第1次</text><text x="137.5" y="201" text-anchor="middle">BOS → 我</text><path class="line" d="M255 190 L290 190" marker-end="url(#arrow-4)"/><rect class="box" x="290" y="155" width="240" height="72" rx="9"/><text x="410.0" y="179" text-anchor="middle">推理第2次</text><text x="410.0" y="201" text-anchor="middle">BOS 我 → 爱</text><path class="line" d="M530 190 L565 190" marker-end="url(#arrow-4)"/><rect class="alt" x="565" y="155" width="235" height="72" rx="9"/><text x="682.5" y="179" text-anchor="middle">推理第3次</text><text x="682.5" y="201" text-anchor="middle">BOS 我 爱 → …</text><text x="25" y="275">KV cache 只保存已有 token 的各层 K/V；新 token 的 query 读取逐渐增长的缓存。</text></svg><figcaption>训练可以并行处理各位置，是因为所有正确前缀已知且有因果 mask。生成时未来 token 未知，只能追加后再算下一步；缓存节省重复投影，并不解除自回归依赖。</figcaption></figure><p>给一整条目标序列 s=[BOS,我,爱,猫,EOS]，构造 X=s[:-1]、Y=s[1:]。第 0 行输入 BOS 预测“我”，最后一行输入“猫”预测 EOS。标签不是再向右移动一次；这里的 forward 和交叉熵都不替你做 shift。Encoder–Decoder 另有独立源输入，目标侧使用同样的右移原则。</p><p>原论文训练是在机器翻译数据与其 tokenization/batching 规则下进行；它用 Adam、warmup 学习率、dropout 和 label smoothing。读训练节时，应记录数据集与切分、参数规模、训练预算、评分协议和检查点平均等条件，不能只抄一个 BLEU 数字。这里的小前向为了看清张量关闭 dropout，没有复现那套训练协议。</p><figure><svg viewBox="0 0 400 150" role="img" aria-label="两个目标查询各读四个来源"><title>交叉注意力有两行四列</title><desc>目标端每个查询分别访问来源端四个键值对。</desc><path d="M90 50L300 25" stroke="#176f60" stroke-width="2" opacity=".65"/><path d="M90 50L300 58" stroke="#176f60" stroke-width="2" opacity=".65"/><path d="M90 50L300 91" stroke="#176f60" stroke-width="2" opacity=".65"/><path d="M90 50L300 124" stroke="#176f60" stroke-width="2" opacity=".65"/><path d="M90 110L300 25" stroke="#3866d9" stroke-width="2" opacity=".65"/><path d="M90 110L300 58" stroke="#3866d9" stroke-width="2" opacity=".65"/><path d="M90 110L300 91" stroke="#3866d9" stroke-width="2" opacity=".65"/><path d="M90 110L300 124" stroke="#3866d9" stroke-width="2" opacity=".65"/><text x="20" y="55">目标 Q0</text><text x="20" y="115">目标 Q1</text><text x="305" y="30">来源 KV0</text><text x="305" y="63">来源 KV1</text><text x="305" y="96">来源 KV2</text><text x="305" y="129">来源 KV3</text></svg><figcaption>结构示意 · T=2、S=4，两个查询各沿四个来源归一化。页内数值实验用 T=S=3，移位表另用六个符号、五个目标。</figcaption></figure><details><summary>抄下原论文 Table 3 的 base 和 (A) 32 头两行。头数增加，哪些量也变了？</summary><p>在英译德 newstest2013 上，8 头的每头键和值宽度都是 64，约 6500 万参数，子词困惑度 4.92、BLEU 25.8。32 头时每头宽 16，总参数约相同，困惑度 5.01、BLEU 25.4。总宽同为 512，这组对照同时改变了头数和每头宽度。</p></details>
-<p>读 Table 2 时先确认比较的是哪个翻译方向、单模型还是集成、base 还是 big，以及训练成本的口径；读 Table 3 的消融时再问“一次改了哪些条件”。去掉一个组件后成绩变化支持的是该实验条件中的证据，不是对所有后续语言模型的定律。本文不重述排行榜数值，避免让玩具实验与论文成绩混在一起。</p></section><section class="article-section" id="modern"><h2>05 · 从原结构走向后续 Decoder，哪些部件变了？</h2><div class="table-scroll"><table><thead><tr><th>部件</th><th>原论文</th><th>本站 D.09 / 后续阅读</th></tr></thead><tbody><tr><td>信息来源</td><td>Encoder + Decoder + cross-attention</td><td>D.09 只保留 causal Decoder；D.10 讨论架构分工</td></tr><tr><td>归一化</td><td>Post-Norm LayerNorm</td><td>D.09 Pre-Norm + final LN；D.11 再比较 RMSNorm</td></tr><tr><td>位置</td><td>加入正弦位置，另有学习位置对照</td><td>D.09 固定正弦；RoPE 是后续旋转 Q/K 的不同设计</td></tr><tr><td>FFN</td><td>两层 ReLU</td><td>D.09 同类小型 ReLU；门控 FFN 是后续变体</td></tr><tr><td>头</td><td>多头各自投影 Q/K/V</td><td>D.09 单头；D.15 GQA 共享 KV 头，参数和缓存都改变</td></tr></tbody></table></div><p>这些改动服务于训练稳定性、表达、位置处理或缓存成本等不同目标，没有一项能脱离配置自动保证更好。改变模型宽度、头数或共享权重后，应该重新画 shape、列参数账本、跑因果性与独立参考，而不是沿用旧模型的 212 计数。</p></section><section class="article-section" id="practice"><h2>独立练习 · 交付一张你自己能解释的图</h2><form class="quiz numeric-exercise" id="paper-cross-shape" data-answer="120"><label for="paper-cross-shape-answer">B=2，H=4，目标 T=3，源 S=5：cross-attention 权重一共有多少个数？</label><input id="paper-cross-shape-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>2×4×3×5=120。每个 batch、head、query 对 5 个源 key 形成一行概率。</p></details></form><form class="quiz numeric-exercise" id="paper-hand-value" data-answer="1.3333333333333333"><label for="paper-hand-value-answer">手算默认实验输出向量的第 0 项是多少？可填小数。</label><input id="paper-hand-value-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>(2/3)×2+(1/3)×0=4/3。value 维度和 key 数是不同概念。</p></details></form><form class="quiz choice-exercise" id="paper-qkv" data-answer="b" data-explanation="目标侧发起查询，编码器输出提供可读内容；源文无需沿目标因果三角屏蔽。"><h3>cross-attention 的 Q/K/V 来自哪里？</h3><label><input type="radio" name="paper-qkv" value="a">Q/K/V 全来自源文。</label><label><input type="radio" name="paper-qkv" value="b">Q 来自目标侧，K/V 来自 Encoder 输出。</label><label><input type="radio" name="paper-qkv" value="c">Q 来自源文，K/V 来自未来目标。</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>迁移作业与量规（先完成，再展开）</summary><p>画源长 S=4、目标长 T=2、H=2、D=8 的 Encoder–Decoder；标三处 mask、cross Q/K/V、每次 Add/LN 顺序。另写目标序列 [BOS,A,B,EOS] 的 X/Y，并说明 pad 不进入有效 token 分母。验收：cross scores 为 [B,2,2,4]；目标输入的因果表为下三角；输出目标最后含 EOS；原图不能出现 Pre-Norm 或 RoPE。再写一段与 D.09 的差别，不要求翻译质量。</p></details></section><section class="article-section" id="sources"><h2>回顾与原始材料</h2><p>能追踪 cross 的来源、mask 的轴和目标索引，比记住“Attention is all you need”这句话更重要。下一步进入 <a href="transformer-decoder.html">D.09 逐节点算 212 参数 Decoder</a>，再到 <a href="pytorch-decoder-lab.html">E.15 可恢复 PyTorch 实操</a>。</p><ul class="source-list"><li><a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>：§3 原结构、§5 训练设置、§6 实验与消融。</li><li><a href="https://nlp.seas.harvard.edu/annotated-transformer/">The Annotated Transformer</a>：模块实现参考；SublayerConnection 使用 Pre-Norm，不等于原论文 Post-Norm。</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.Transformer.html">PyTorch Transformer 文档</a>：mask、batch_first、norm_first 的 API 契约。</li><li><a href="https://arxiv.org/abs/2104.09864">RoFormer</a>、<a href="https://arxiv.org/abs/1910.07467">RMSNorm</a>、<a href="https://arxiv.org/abs/2305.13245">GQA</a>：后续独立改动，未拼入本页原图。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/transformer-paper.js?v=e7614db11fa7"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从原始 Transformer 的 Encoder–Decoder、Post-Norm 与交叉注意力出发，核对训练目标移位、掩码规则以及与现代 Decoder-only 架构的差异。">
+  <title>D.P1 精读原始 Transformer：先分清两条序列，再接上每一条线。 · Learning Lab</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
+</head>
+<body data-chapter="D.P1">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">Learning Lab</a>
+      <span>D.P1 · 经典论文精读</span>
+    </div>
+    <header class="lesson-hero">
+      <p class="eyebrow">D.P1 · 论文精读与交互核对</p>
+      <h1>精读原始 Transformer：<br>先分清两条序列，再接上每一条线。</h1>
+      <p class="lede">2017 年的《Attention Is All You Need》奠定了现代大语言模型的基础，但原论文面向的是机器翻译，采用编码器–解码器（Encoder–Decoder）和 Post-Norm 结构，与今天常见的纯解码器（Decoder-only）大模型有不少区别。本章沿着原论文的架构图，一步步走清数据流、掩码规则与训练移位，并理清后续演变。</p>
+    </header>
+
+    <div class="note" id="transformer-learning-route">
+      <strong>学习路线导览：</strong>读完本篇论文精读后，主线下一站是 <a href="transformer-decoder.html">D.09 拼起完整 Transformer</a>，在那里我们会逐节点追踪一次下一词预测。后续还可以顺着这组实验比较不同训练范围：<a href="language-model-training.html">D.12 仅训练输出头</a>、<a href="pretraining.html">E.02 训练整个 212 参数小模型</a>，以及 <a href="pytorch-decoder-lab.html">E.15 用 PyTorch 实现并训练 Decoder</a>。
+    </div>
+
+    <section class="article-section" id="start">
+      <h2>01 · 这篇论文究竟解决了什么问题？</h2>
+      <p>前面几章我们已经拆解了注意力机制、多头投影、掩码与位置编码。现在回到《Attention Is All You Need》原本要解决的任务——<strong>机器翻译</strong>。翻译同时涉及两条序列：<strong>编码器（Encoder）</strong>把整句源语言编码成一行行可供读取的上下文向量；<strong>解码器（Decoder）</strong>则拿着已经生成出来的目标语言前缀，一边回看目标侧前文，一边去读取编码器的输出，逐个位置预测下一个目标词。假如目标端有 3 个位置、源端有 3 个位置，交叉注意力就会算出 3 × 3 个匹配分数。</p>
+      <p>在 Transformer 之前，序列建模主要依赖循环神经网络（RNN）或卷积网络（CNN）。以翻译“猫坐在垫子上”为例：RNN 必须从左到右逐词递推隐藏状态，相隔很远的两个词要经过多步传递才能交互，而且训练时难以沿时间步并行；CNN 则需要堆叠多层局部窗口才能扩大感受野。Transformer 彻底抛弃了循环结构，改用自注意力直接建立任意两个位置之间的连接，不仅把最长信息传递路径缩短到一步，也让训练时已知整句的所有位置能够并行计算。当然，这种设计也有代价：标准全注意力的分数矩阵大小随序列长度呈平方增长（O(T²)），因此在超长序列上开销显著——论文解决的是路径长度与并行性瓶颈，并非在任意长度和硬件下都一定最快。</p>
+      <div class="transformer-contract">
+        <strong>版本对照说明：</strong>为了让你从简单到完整逐步上手，本课程几章使用的模型配置各有侧重：2017 年原论文是 <strong>Encoder–Decoder + Post-Norm</strong>；下一章 D.09 简化为 <strong>212 参数、单层单头、Pre-Norm 的 Decoder-only</strong> 模型；D.12 只训练其中 24 个参数的输出头（LM head）；E.02 才放开训练全部 212 个参数；而 E.15 的 PyTorch 实验则是独立的 2 层 4 头配置（69,248 参数）。阅读时分清配置，就不会把小模型的演示结果和原论文实验混为一谈。
+      </div>
+      <p>为了与论文保持一致，本页使用以下维度记号：D 表示模型隐藏宽度（d<sub>model</sub>），S 是源序列长度，T 是目标输入长度，B 是批次大小（batch size），H 是注意力头数，d<sub>k</sub> = D / H 是每个头的 Key / Query 维度，V 是词表大小。下面的结构图忠实还原原论文的组件组合，不混入现代大模型后来引入的 RoPE（旋转位置编码）或 RMSNorm（均方根归一化）。</p>
+    </section>
+
+    <section class="article-section" id="architecture">
+      <h2>02 · 沿着原论文架构图的每一条支路走一遍</h2>
+      <div class="prose" id="residual-reading">
+        <h3>读图之前，先走通一条 Add → LayerNorm 支路</h3>
+        <p>原论文每个子层外都套着一层“Add &amp; Norm”：<strong>Add（残差连接）</strong>把子层算出的改变量加回原输入，<strong>LayerNorm（LN，层归一化）</strong>则对相加后的单个词元向量沿特征维做标准化。来看一个具体手算例子（关闭 Dropout）：假设当前某个词元的 2 维输入是 x = [1, 5]，子层算出的改变量是 [3, 1]。先逐坐标相加得到 [4, 6]；再在同一行内求均值 μ = 5，减去均值得到 [−1, 1]；两项平方的均值是方差 σ² = 1，最后除以 √(σ² + ε) 完成归一化。</p>
+      </div>
+      <div class="lab">
+        <label for="paperResidualInput">固定子层改变量 [3, 1]，切换原输入 x</label>
+        <select id="paperResidualInput">
+          <option value="5">[1, 5]</option>
+          <option value="1">[1, 1]</option>
+          <option value="3">[1, 3]</option>
+        </select>
+        <div class="paper-residual-flow" aria-live="polite">
+          <div><strong>Add · 逐坐标相加</strong><output id="paperResidualSum"></output></div>
+          <div><strong>同一行的均值与方差</strong><output id="paperResidualStats"></output></div>
+          <div><strong>LN · 归一化输出</strong><output id="paperResidualNorm"></output></div>
+        </div>
+        <p class="small">先心算一下：当 x = [1, 1] 时哪一维会变成负数？再试试 x = [1, 3]（相加后两维相等，方差为 0）。这里取缩放增益 γ = 1、偏移 β = 0，每个中心化坐标除以 √(方差 + 0.00001)。</p>
+      </div>
+      <p>走出注意力子层并完成 Add → LN 后，向量会进入<strong>前馈神经网络（FFN，Feed-Forward Network）</strong>。FFN 用同一套权重对每个位置各自独立做非线性变换，而跨位置的信息交互只发生在注意力子层中。如果想再巩固残差相加与层归一化的计算细节，可以随时回看 <a href="normalization-residuals.html">B.07 残差与归一化</a>。</p>
+
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 500" role="img" aria-label="原论文 Encoder–Decoder 架构：每次残差相加后做 LayerNorm">
+          <title>原论文 Encoder–Decoder 架构：每次残差相加后做 LayerNorm</title>
+          <defs>
+            <marker id="arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="15" width="310" height="72" rx="9"/>
+          <text x="175.0" y="39" text-anchor="middle">源序列 IDs [B, S]</text>
+          <text x="175.0" y="61" text-anchor="middle">Embedding × √D + 正弦位置</text>
+          <path class="line" d="M175 88 L175 110" marker-end="url(#arrow-1)"/>
+          <path class="line" d="M175 99 H8 V229 H20" stroke-dasharray="4 3" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="20" y="110" width="310" height="72" rx="9"/>
+          <text x="175.0" y="134" text-anchor="middle">Encoder 自注意力</text>
+          <text x="175.0" y="156" text-anchor="middle">Q / K / V 均来自源侧 [B, S, D]</text>
+          <path class="line" d="M175 183 L175 205" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="20" y="205" width="310" height="72" rx="9"/>
+          <text x="175.0" y="229" text-anchor="middle">残差相加 → LayerNorm</text>
+          <text x="175.0" y="251" text-anchor="middle">FFN → 残差相加 → LayerNorm</text>
+          <path class="line" d="M175 278 L175 310" marker-end="url(#arrow-1)"/>
+          <rect class="alt" x="20" y="310" width="310" height="50" rx="9"/>
+          <text x="175.0" y="334" text-anchor="middle">Encoder 编码输出 [B, S, D]</text>
+
+          <rect class="box" x="450" y="15" width="350" height="72" rx="9"/>
+          <text x="625.0" y="39" text-anchor="middle">目标右移 IDs [B, T]</text>
+          <text x="625.0" y="61" text-anchor="middle">Embedding × √D + 正弦位置</text>
+          <path class="line" d="M625 88 L625 110" marker-end="url(#arrow-1)"/>
+          <path class="line" d="M625 99 H812 V229 H800" stroke-dasharray="4 3" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="450" y="110" width="350" height="72" rx="9"/>
+          <text x="625.0" y="134" text-anchor="middle">Decoder 因果自注意力</text>
+          <text x="625.0" y="156" text-anchor="middle">Q / K / V 来自目标侧 [B, T, D]</text>
+          <path class="line" d="M625 183 L625 205" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="450" y="205" width="350" height="72" rx="9"/>
+          <text x="625.0" y="229" text-anchor="middle">残差相加 → LayerNorm</text>
+          <text x="625.0" y="251" text-anchor="middle">目标状态产生 cross Q [B, T, D]</text>
+          <path class="line" d="M625 278 L625 310" marker-end="url(#arrow-1)"/>
+          <path class="line" d="M625 294 H812 V334 H800" stroke-dasharray="4 3" marker-end="url(#arrow-1)"/>
+          <rect class="alt" x="450" y="310" width="350" height="72" rx="9"/>
+          <text x="625.0" y="334" text-anchor="middle">Cross-attention → Add → LN</text>
+          <text x="625.0" y="356" text-anchor="middle">K / V 来自 Encoder [B, S, D]</text>
+          <path class="line" d="M330 345 L450 345" marker-end="url(#arrow-1)"/>
+          <text x="390" y="337" text-anchor="middle">K / V</text>
+          <path class="line" d="M625 383 L625 405" marker-end="url(#arrow-1)"/>
+          <rect class="box" x="450" y="405" width="350" height="72" rx="9"/>
+          <text x="625.0" y="429" text-anchor="middle">FFN → Add → LN [B, T, D]</text>
+          <text x="625.0" y="451" text-anchor="middle">输出投影 → logits [B, T, V]</text>
+        </svg>
+        <figcaption>原论文结构简图：编码器与解码器块各堆叠 N 层（原论文 base 模型为 N = 6），所有子层均采用 Post-Norm。源侧编码通过交叉注意力以 K / V 形式传入解码器，而解码器的残差主路始终沿着目标侧流动，不会与源序列直接相加。为简化画面图中略去了 Dropout（原论文在每次子层输出加回残差之前使用 Dropout）。</figcaption>
+      </figure>
+
+      <p>把左右两条线看清楚后，两类注意力的分工就一目了然：<strong>自注意力（self-attention）</strong>的 Q、K、V 全部来自同一侧序列；<strong>交叉注意力（cross-attention）</strong>的 Q 来自解码器的目标状态，而 K、V 来自编码器的最终输出。直观上可以把 Q 想成“当前想查什么信息”，K 想成“各位置的索引标签”，V 想成“实际要取出的内容”，它们在实现中都是可训练的线性投影。</p>
+      <p>在编码器中，每个有效源词元都可以互相读取；在解码器中，第 t 个目标位置先通过因果自注意力读取目标前缀 0…t，再通过交叉注意力读取整句源文。两次注意力子层的输出形状都是 <code>[B, T, D]</code>，因此都可以直接加回目标侧的残差主路；只不过交叉注意力的权重矩阵形状是 <code>[B, H, T, S]</code>，源长 S 和目标长 T 无需相等。</p>
+      <div class="formula">
+        原论文子层（Post-Norm）：z = LayerNorm(x + Dropout(Sublayer(x)))<br>
+        本站 D.09 子层（Pre-Norm）：z = x + Sublayer(LayerNorm(x))<br>
+        原论文 FFN：max(0, xW<sub>1</sub> + b<sub>1</sub>)W<sub>2</sub> + b<sub>2</sub>
+      </div>
+      <p>归一化放在残差相加之前（<strong>Pre-Norm</strong>）还是之后（<strong>Post-Norm</strong>），改变了数据流动顺序，前向输出和梯度特性都会不同。顺带提醒一点：广受欢迎的教程 <em>The Annotated Transformer</em>（Harvard NLP）非常适合学习模块化代码写法，但它代码里的 <code>SublayerConnection</code> 实际写成了 Pre-Norm，而且它的自定义 LayerNorm 用的是带贝塞尔校正（分母除以 d − 1）的 <code>x.std</code> 并在开根号外面加 ε；而本课程和 PyTorch 标准的 <code>nn.LayerNorm</code> 均使用总体方差并在根号内计算 √(variance + ε)。对照两份材料复现数字时，留意这两处细微差异就能省去很多疑惑。</p>
+
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 285" role="img" aria-label="一个 Query 读取两个 Key：缩放、Softmax 归一化与加权和">
+          <title>一个 Query 读取两个 Key：缩放、Softmax 归一化与加权和</title>
+          <defs>
+            <marker id="arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="235" height="72" rx="9"/>
+          <text x="137.5" y="44" text-anchor="middle">Q = [1, 0]</text>
+          <text x="137.5" y="66" text-anchor="middle">Query 轴：当前目标位置</text>
+          <rect class="box" x="290" y="20" width="240" height="72" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">K₀ = [√2 ln 2, 0]</text>
+          <text x="410.0" y="66" text-anchor="middle">K₁ = [0, √2 ln 2]</text>
+          <rect class="alt" x="560" y="20" width="240" height="72" rx="9"/>
+          <text x="680.0" y="44" text-anchor="middle">V₀ = [2, 0]</text>
+          <text x="680.0" y="66" text-anchor="middle">V₁ = [0, 3]</text>
+          <path class="line" d="M115 92 L115 130" marker-end="url(#arrow-2)"/>
+          <path class="line" d="M410 92 V111 H195 V130" marker-end="url(#arrow-2)"/>
+          <path class="line" d="M680 92 L680 130" marker-end="url(#arrow-2)"/>
+          <rect class="box" x="20" y="130" width="235" height="50" rx="9"/>
+          <text x="137.5" y="154" text-anchor="middle">QKᵀ / √2 = [ln 2, 0]</text>
+          <path class="line" d="M255 155 L290 155" marker-end="url(#arrow-2)"/>
+          <rect class="box" x="290" y="130" width="240" height="50" rx="9"/>
+          <text x="410.0" y="154" text-anchor="middle">softmax = [2/3, 1/3]</text>
+          <path class="line" d="M530 155 L560 155" marker-end="url(#arrow-2)"/>
+          <rect class="alt" x="560" y="130" width="240" height="50" rx="9"/>
+          <text x="680.0" y="154" text-anchor="middle">AV = [4/3, 1]</text>
+          <text x="25" y="230">Q [B, H, T, dₖ]　K [B, H, S, dₖ]　V [B, H, S, dᵥ]　A [B, H, T, S]</text>
+          <text x="25" y="260">每个 batch、每个头、每个 Query 各占一行；只沿 Key 轴 S 求和为 1。</text>
+        </svg>
+        <figcaption>Q 与 K 必须共享末维 d<sub>k</sub> 才能做点积，而 V 的末维 d<sub>v</sub> 决定输出 AV 的形状 [B, H, T, d<sub>v</sub>]（图中二者恰好同取 2）。缩放除以 √d<sub>k</sub>，而不是除以序列长度；多头先各自算完再拼接，经 W<sup>O</sup> 投影回宽度 D。</figcaption>
+      </figure>
+      <p>心算一下上图：两个缩放分数是 ln 2 和 0，取指数后分别得到 2 和 1，归一化权重就是 [2/3, 1/3]；再乘以 V 得到 (2/3)[2, 0] + (1/3)[0, 3] = [4/3, 1]。顺带一提，注意力权重只反映这一层如何加权混合向量，并不能单凭权重高低就断言“模型是因为某个词才得出最终答案”。</p>
+    </section>
+
+    <section class="article-section" id="masks">
+      <h2>03 · 原论文里的三处掩码，规则各不相同</h2>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 280" role="img" aria-label="Encoder 自注意力、Decoder 因果自注意力与 Cross-attention 的合法读取范围">
+          <title>三类注意力的合法读取范围</title>
+          <defs>
+            <marker id="arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="245" height="94" rx="9"/>
+          <text x="142.5" y="44" text-anchor="middle">源端自注意力</text>
+          <text x="142.5" y="66" text-anchor="middle">源有效长度 2，含 1 个 PAD</text>
+          <text x="142.5" y="88" text-anchor="middle">所有 Query 可读 Key：✓ ✓ ×</text>
+          <rect class="box" x="287" y="20" width="245" height="116" rx="9"/>
+          <text x="409.5" y="44" text-anchor="middle">目标端因果自注意力</text>
+          <text x="409.5" y="66" text-anchor="middle">目标有效长度 2，含 1 个 PAD</text>
+          <text x="409.5" y="88" text-anchor="middle">行 0 可读：✓ × ×</text>
+          <text x="409.5" y="110" text-anchor="middle">行 1 可读：✓ ✓ ×</text>
+          <rect class="alt" x="555" y="20" width="245" height="94" rx="9"/>
+          <text x="677.5" y="44" text-anchor="middle">Cross-attention</text>
+          <text x="677.5" y="66" text-anchor="middle">目标 Query 读取源 Key</text>
+          <text x="677.5" y="88" text-anchor="middle">每行可读 Key：✓ ✓ ×</text>
+          <text x="25" y="190">✓：加性掩码加 0；×：加 −∞。目标端 padding 位置不计入训练损失。</text>
+          <text x="25" y="220">注意 API 差异：布尔 True 在 nn.Transformer 中表示屏蔽，在 SDPA 中表示允许。</text>
+          <text x="25" y="250">若整行 Key 全被屏蔽：本实验直接报错提示，避免悄悄把 NaN 变成虚假分布。</text>
+        </svg>
+        <figcaption>原论文的三类注意力各自需要不同的掩码：编码器只需屏蔽源端 PAD；解码器自注意力需要同时施加因果下三角与目标 PAD 掩码；交叉注意力则只需屏蔽源端 PAD，无需套下三角（因为整句源文已经全部可见）。</figcaption>
+      </figure>
+      <p>假设一批样本里源句有效长度为 2，为了补齐长度末尾加了 1 个填充词元（PAD）。如果不屏蔽 PAD 对应的 Key，它的 Value 就会分走注意力权重、污染输出。而在解码器自注意力中，还要额外遮住所有未来位置，防止训练时偷看后面的答案。至于“一整行所有 Key 都被屏蔽”的极端情况，本页计算台会直接报错，帮助你在开发阶段立刻发现数据或掩码错误，而不是强行补一个均匀分布糊弄过去。</p>
+
+      <div class="lab">
+        <div class="lab-head">
+          <h3>注意力掩码数值台：切换场景并单步展开</h3>
+          <p>使用预设向量实时计算点积、Softmax 与加权和，直观核对三类注意力的掩码效果。</p>
+        </div>
+        <div class="controls">
+          <label for="paperType">注意力类型
+            <select id="paperType">
+              <option value="cross">Cross-attention（目标读源）</option>
+              <option value="encoder">Encoder 自注意力（双向）</option>
+              <option value="self">Decoder 因果自注意力</option>
+            </select>
+          </label>
+          <label for="paperRow">Query 位置
+            <select id="paperRow">
+              <option value="0">0</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+            </select>
+          </label>
+          <label for="paperValid">有效 Key 数
+            <select id="paperValid">
+              <option value="2">2（第 3 项为 PAD）</option>
+              <option value="3">3（全部有效）</option>
+              <option value="1">1</option>
+              <option value="0">0（触发全屏蔽错误）</option>
+            </select>
+          </label>
+          <label><input id="paperWide" type="checkbox">给每个 V 增加第 3 维特征</label>
+          <label><input id="paperBroken" type="checkbox">反例：移除目标端因果 Mask</label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="paperNext" type="button">下一步</button>
+          <button class="btn" id="paperReset" type="button">恢复默认</button>
+        </div>
+        <p id="paperStatus" aria-live="polite"></p>
+        <pre id="paperResult" class="transformer-output"></pre>
+        <figure id="paperMix" class="paper-mix" hidden>
+          <figcaption>每个 Key 对输出各维度的贡献分解</figcaption>
+          <p class="small">每段条形的长度等于该 Key 的注意力权重乘以对应 Value 坐标。三种颜色按 Key 0、1、2 依次叠加，各行共用 0 到 4 的刻度。</p>
+          <div class="paper-mix-legend">
+            <span><i class="paper-key-0"></i>Key 0</span>
+            <span><i class="paper-key-1"></i>Key 1</span>
+            <span><i class="paper-key-2"></i>Key 2</span>
+          </div>
+          <div id="paperMixRows"></div>
+        </figure>
+      </div>
+      <ol>
+        <li><strong>手算交叉注意力：</strong>保持默认设置（Cross-attention、Query 0、有效 Key 数为 2），先自己在纸上写出权重 [2/3, 1/3, 0] 和输出 [4/3, 1]，再分四步展开核对。</li>
+        <li><strong>改变 Value 宽度不影响权重：</strong>在最后一步勾选“给每个 V 增加第 3 维特征”（[3, 0, 3]）。先预测注意力权重会不会变，再核对结果：由于 Q 和 K 未变，权重依然是 [2/3, 1/3, 0]，新增的第 3 维输出为 (2/3) × 3 + (1/3) × 0 + 0 × 3 = 2。</li>
+        <li><strong>对比因果自注意力与泄漏反例：</strong>切换到 Decoder 因果自注意力，确认位置 0 的权重变成 [1, 0, 0]（只能看自己）。勾选“移除目标端因果 Mask”，观察原本为 0 的未来位置立刻分走了正权重。</li>
+        <li><strong>验证全屏蔽报错：</strong>恢复默认后把有效 Key 数设为 0，看看为什么无法构造合法的 Softmax 分布；明确的错误提示本身就是实现正确的一部分。</li>
+      </ol>
+      <p>想查看具体代码实现，可以对照两处源码：<a href="assets/transformer-paper.js">浏览器端的纯数值实现</a> 直接采用加性掩码（允许加 0、屏蔽加 −∞）；而本地 Python 实验中的 <a href="labs/transformer/decoder_lab.py"><code>paper_forward()</code></a> 调用了 PyTorch 的 <code>nn.Transformer</code>，其中布尔 <code>True</code> 表示屏蔽。如果把同一张可见性矩阵迁移到 <code>scaled_dot_product_attention</code>（SDPA），记得翻转布尔值（参见 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html">PyTorch 2.9 SDPA 文档</a>）。</p>
+    </section>
+
+    <section class="article-section" id="training">
+      <h2>04 · Teacher Forcing：训练并行与推理串行的时间差</h2>
+      <figure class="transformer-figure">
+        <svg viewBox="0 0 820 300" role="img" aria-label="训练时的并行目标预测与推理时的逐词自回归生成对比">
+          <title>训练并行与推理串行的时间差异</title>
+          <defs>
+            <marker id="arrow-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="360" height="94" rx="9"/>
+          <text x="200.0" y="44" text-anchor="middle">训练（Teacher Forcing）</text>
+          <text x="200.0" y="66" text-anchor="middle">输入：BOS / 我 / 爱 / 猫</text>
+          <text x="200.0" y="88" text-anchor="middle">标签：我 / 爱 / 猫 / EOS</text>
+          <rect class="alt" x="440" y="20" width="360" height="94" rx="9"/>
+          <text x="620.0" y="44" text-anchor="middle">一次前向，同时产出 4 行 logits</text>
+          <text x="620.0" y="66" text-anchor="middle">每行只读到当前输入前缀</text>
+          <text x="620.0" y="88" text-anchor="middle">4 个目标一起算平均交叉熵</text>
+          <path class="line" d="M380 65 L440 65" marker-end="url(#arrow-4)"/>
+          <rect class="box" x="20" y="155" width="235" height="72" rx="9"/>
+          <text x="137.5" y="179" text-anchor="middle">推理第 1 步</text>
+          <text x="137.5" y="201" text-anchor="middle">BOS → 预测“我”</text>
+          <path class="line" d="M255 190 L290 190" marker-end="url(#arrow-4)"/>
+          <rect class="box" x="290" y="155" width="240" height="72" rx="9"/>
+          <text x="410.0" y="179" text-anchor="middle">推理第 2 步</text>
+          <text x="410.0" y="201" text-anchor="middle">BOS 我 → 预测“爱”</text>
+          <path class="line" d="M530 190 L565 190" marker-end="url(#arrow-4)"/>
+          <rect class="alt" x="565" y="155" width="235" height="72" rx="9"/>
+          <text x="682.5" y="179" text-anchor="middle">推理第 3 步</text>
+          <text x="682.5" y="201" text-anchor="middle">BOS 我 爱 → …</text>
+          <text x="25" y="275">KV cache（键值缓存）保存已有词元的各层 K / V，新词元只需查询不断增长的缓存。</text>
+        </svg>
+        <figcaption>训练时能一次算完所有位置，是因为标准答案前缀已知且有因果 Mask 护航；推理生成时未来的词尚未产生，必须生成一词再追加到输入中继续下一步。KV cache 避免了对旧词元重复算 K 和 V，但不能打破逐词生成的串行依赖。</figcaption>
+      </figure>
+
+      <p>训练阶段采用的这种技巧叫 <strong>Teacher forcing（教师强制）</strong>：直接把标准目标序列右移一格当作解码器输入。给定一条完整目标序列 <code>s = [BOS, 我, 爱, 猫, EOS]</code>，只需切片一次得到输入 <code>X = s[:-1]</code> 和监督标签 <code>Y = s[1:]</code>。于是第 0 行输入 <code>BOS</code> 预测“我”，最后一行输入“猫”预测 <code>EOS</code>。注意这个切片已经完成了全部移位，模型前向与交叉熵损失函数里绝不要再多移一次（后续 E.15 会提供交互移位表专门排查“漏移位”和“重复移位”两类错误）。</p>
+      <p>在训练细节上，原论文面向 WMT 机器翻译数据集，综合使用了 Adam 优化器、学习率预热与逆平方根衰减（warmup）、Dropout、标签平滑（label smoothing）以及检查点平均等技巧。读论文实验章节（§5–§6）时，重点不是死记某一个 BLEU 翻译分数（BLEU 是衡量机器翻译与参考译文 n-gram 匹配度的指标），而是要看清每一次对比背后的实验条件——包括数据集切分、参数规模、训练步数、单模型还是集成，以及算力成本的计算方式。</p>
+
+      <figure>
+        <svg viewBox="0 0 400 150" role="img" aria-label="两个目标查询各自读取四个源端键值对的交叉注意力示意图">
+          <title>交叉注意力允许目标长度与源长度不等</title>
+          <desc>目标端两个查询位置分别与源端四个键值对相连。</desc>
+          <path d="M90 50L300 25" stroke="#176f60" stroke-width="2" opacity=".65"/>
+          <path d="M90 50L300 58" stroke="#176f60" stroke-width="2" opacity=".65"/>
+          <path d="M90 50L300 91" stroke="#176f60" stroke-width="2" opacity=".65"/>
+          <path d="M90 50L300 124" stroke="#176f60" stroke-width="2" opacity=".65"/>
+          <path d="M90 110L300 25" stroke="#3866d9" stroke-width="2" opacity=".65"/>
+          <path d="M90 110L300 58" stroke="#3866d9" stroke-width="2" opacity=".65"/>
+          <path d="M90 110L300 91" stroke="#3866d9" stroke-width="2" opacity=".65"/>
+          <path d="M90 110L300 124" stroke="#3866d9" stroke-width="2" opacity=".65"/>
+          <text x="20" y="55">目标 Q0</text>
+          <text x="20" y="115">目标 Q1</text>
+          <text x="305" y="30">源端 KV0</text>
+          <text x="305" y="63">源端 KV1</text>
+          <text x="305" y="96">源端 KV2</text>
+          <text x="305" y="129">源端 KV3</text>
+        </svg>
+        <figcaption>结构示意：T = 2、S = 4，两个目标查询各自沿 4 个源端位置归一化。本页上方的数值计算台为了方便一键切换自注意力与交叉注意力，统一取 T = S = 3。</figcaption>
+      </figure>
+
+      <details>
+        <summary>精读原论文 Table 3：对比 base（8 头）与 (A) 32 头两行，头数增加时还有什么跟着变了？</summary>
+        <p>在英译德 newstest2013 验证集上，base 模型使用 8 个头、每头 d<sub>k</sub> = d<sub>v</sub> = 64，总参数约 6500 万，困惑度（PPL）为 4.92、BLEU 为 25.8。换成 32 头时，因为总宽度保持 D = 512 不变，每头维度被迫缩减到 d<sub>k</sub> = d<sub>v</sub> = 16（总参数仍约 6500 万），结果困惑度略升至 5.01、BLEU 降至 25.4。这正是读消融实验最该注意的一点：这组对照同时改变了“头数”和“每头维度”，说明头数并非越多越好，单头维度太窄同样会伤害匹配表达能力。</p>
+      </details>
+      <p>读 Table 2 和 Table 3 的消融实验时，不妨养成先问一句“这一行同时改了哪几个变量”的习惯。某项改动在特定翻译任务和规模下的胜负，反映的是该实验条件下的经验证据，而不是放之四海而皆准的铁律。</p>
+    </section>
+
+    <section class="article-section" id="modern">
+      <h2>05 · 从 2017 年原论文到现代 Decoder，哪些部件演进了？</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>架构部件</th>
+              <th>2017 原论文</th>
+              <th>本站 D.09 及后续现代大语言模型</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>整体框架</td><td>Encoder + Decoder + Cross-attention</td><td>D.09 聚焦纯因果 Decoder-only；D.10 系统比较三大模型家族</td></tr>
+            <tr><td>归一化位置与形式</td><td>Post-Norm LayerNorm</td><td>D.09 采用 Pre-Norm + 最终 LN；D.11 进一步对比 RMSNorm</td></tr>
+            <tr><td>位置编码</td><td>输入端加固定正弦编码（并对照学习式位置）</td><td>D.09 沿用固定正弦；现代主流多采用旋转 Q / K 的 RoPE</td></tr>
+            <tr><td>前馈网络（FFN）</td><td>两层线性 + ReLU</td><td>D.09 保留小型 ReLU；现代主流多采用门控 FFN（如 SwiGLU，门控线性单元变体）</td></tr>
+            <tr><td>多头组织</td><td>标准 MHA，各头独立投影 Q / K / V</td><td>D.09 用单头便于追踪；D.15 介绍共享 KV 头的 GQA（分组查询注意力）以压缩显存</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>这些后续改进分别针对深层训练稳定性、长上下文外推、特征表达或推理缓存开销，各自权衡不同，没有哪一项能脱离具体规模与训练配置自动带来收益。每当你改动模型宽度、头数或权重共享策略时，都应该重新核对张量形状、重新核算参数量，并用因果性测试验证新实现，而不是直接沿用旧模型的数字。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 检验你是否真的看懂了每一条连线</h2>
+      <form class="quiz numeric-exercise" id="paper-cross-shape" data-answer="120">
+        <label for="paper-cross-shape-answer">1. 已知批次 B = 2、头数 H = 4、目标长度 T = 3、源长度 S = 5，交叉注意力权重矩阵里一共有多少个元素？</label>
+        <input id="paper-cross-shape-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>核对推导</summary>
+          <p>交叉注意力权重形状为 [B, H, T, S] = [2, 4, 3, 5]，元素总数为 2 × 4 × 3 × 5 = 120。每个样本、每个头、每个目标 Query 都在 5 个源 Key 上形成一行归一化权重。</p>
+        </details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="paper-hand-value" data-answer="1.3333333333333333">
+        <label for="paper-hand-value-answer">2. 在本页默认的交叉注意力数值实验（Query 0，有效 Key 数 2）中，输出向量的第 0 维是多少？（可填小数）</label>
+        <input id="paper-hand-value-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>核对推导</summary>
+          <p>权重为 [2/3, 1/3, 0]，三个 Value 的第 0 维分别是 2、0、4，因此输出第 0 维为 (2/3) × 2 + (1/3) × 0 + 0 × 4 = 4/3 ≈ 1.333333。</p>
+        </details>
+      </form>
+
+      <form class="quiz choice-exercise" id="paper-qkv" data-answer="b" data-explanation="交叉注意力由解码器的目标状态发起查询（Q），从编码器输出的源文表示中读取键与值（K、V）；由于整句源文已知，这里不需要对源端加因果下三角屏蔽。">
+        <h3>3. 在 Encoder–Decoder 架构的交叉注意力中，Q、K、V 分别来自哪里？</h3>
+        <label><input type="radio" name="paper-qkv" value="a">Q、K、V 全部来自源文编码结果。</label>
+        <label><input type="radio" name="paper-qkv" value="b">Q 来自解码器的目标侧状态，K 和 V 来自编码器的最终输出。</label>
+        <label><input type="radio" name="paper-qkv" value="c">Q 来自源文，K 和 V 来自未来的目标词。</label>
+        <button class="btn primary" type="submit">检查判断</button>
+        <output class="feedback" aria-live="polite"></output>
+      </form>
+
+      <details>
+        <summary>进阶画图练习：亲手画一张可自查的 Encoder–Decoder 结构图</summary>
+        <p>试着在纸上画出一个源长 S = 4、目标长 T = 2、头数 H = 2、模型宽度 D = 8 的原始 Transformer 结构图，标出三处掩码、交叉注意力的 Q / K / V 来源以及每次 Add 与 LayerNorm 的先后顺序；同时写出目标序列 <code>[BOS, A, B, EOS]</code> 对应的输入 X 与标签 Y，并注明 PAD 为何不能计入有效损失分母。画完后按以下要点自检：交叉注意力打分形状应为 <code>[B, 2, 2, 4]</code>；目标自注意力掩码为下三角；标签 Y 末尾包含 <code>EOS</code>；原论文结构中不应出现 Pre-Norm 或 RoPE。最后用三四句话总结它与下一章 D.09 的主要区别。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>回顾与原始参考资料</h2>
+      <p>精读原论文最大的收获，不是背下一句口号，而是能够随时画出数据流：分清自注意力与交叉注意力的来源、三处掩码的作用轴，以及训练移位如何让并行前向不泄露答案。接下来，我们进入 <a href="transformer-decoder.html">D.09 拼起完整 Transformer</a>，亲手逐节点算完一个 212 参数的纯解码器前向过程；学完训练基础后，还可以在 <a href="pytorch-decoder-lab.html">E.15 PyTorch 解码器实操</a> 里用真实框架跑通完整训练。</p>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/abs/1706.03762">Vaswani 等，Attention Is All You Need（2017）</a>：§3 原始架构、§5 训练配置、§6 翻译实验与消融分析。</li>
+        <li><a href="https://nlp.seas.harvard.edu/annotated-transformer/">Harvard NLP，The Annotated Transformer</a>：经典的模块化代码实现（注意其 <code>SublayerConnection</code> 采用了 Pre-Norm，与原论文的 Post-Norm 不同）。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.Transformer.html">PyTorch 2.9 nn.Transformer 文档</a>：掩码约定、<code>batch_first</code> 与 <code>norm_first</code> 等接口说明。</li>
+        <li>后续演进代表论文：<a href="https://arxiv.org/abs/2104.09864">RoFormer（RoPE）</a>、<a href="https://arxiv.org/abs/1910.07467">RMSNorm</a>、<a href="https://arxiv.org/abs/2305.13245">GQA</a>。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>Learning Lab · D.P1 · 精读原始 Transformer 论文</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/transformer-paper.js?v=e7614db11fa7"></script>
+</body>
+</html>

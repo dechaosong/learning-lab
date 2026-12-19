@@ -1,42 +1,435 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.05 上下文、状态与记忆 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/context-state-memory.css"><link rel="stylesheet" href="assets/agent-foundations.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="分清可见上下文、程序状态与持久存储三层边界，手算窗口预算与教学 Token 装配，并通过来源复核与 JSON 快照恢复检验信息完整性。">
+  <title>G.05 上下文、状态与记忆 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/context-state-memory.css">
+  <link rel="stylesheet" href="assets/agent-foundations.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="G.05"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a><span>G.05 · 保存了，不等于看见了</span></div>
-<header class="lesson-hero"><p class="eyebrow">G.05 · 一份事实，三种存放位置</p><h1>上下文、状态与记忆</h1><p class="lede">用户早已说过预算，系统记录里也还在，为什么下一次回答仍然不知道？因为保存、选择和送入模型是三个步骤。我们把这条路径拆开，再看看压缩摘要与任务恢复会丢失什么。</p><ul class="objectives"><li>区分本次可见上下文、程序状态和用于恢复的持久层。</li><li>手算窗口预算，追踪原始记录怎样被截断或检索。</li><li>用来源复核摘要，识别遗漏、失真与无法核实的记忆。</li><li>实际编码和恢复快照，解释恢复格式与恢复事实的不同边界。</li></ul><div class="lesson-meta"><span>建议 45–55 分钟</span><span>本地选择与 JSON 恢复 · 无 LLM</span><span>qinghe-memory-v1 · 2026-10-24</span></div><p class="small muted">青禾书店为虚构背景；各章数据独立。本章 M1 单价、预算及运费仅以本页公开记录为准，不继承前章数据。</p></header>
+<body data-chapter="G.05">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a>
+      <span>G.05 · 保存了，不等于看见了</span>
+    </div>
 
-<section class="article-section" id="prerequisites"><h2>开始前 · 回看一次请求怎样形成</h2><p>在 <a href="agent-workflows.html">G.04</a>，我们把动作、执行、观察和核验分开。本章继续追问：观察进入了程序状态，是否就一定会进入下一次请求？先记住 <a href="context-instructions.html">D.14</a> 的区别：当前输入会变化，模型权重并不会因此自动更新。</p><aside class="note"><strong>实验边界：</strong>本页实际执行记录选择、数值计算、来源检查以及 JSON 编码/解码。摘要由公开规则构造，候选判断是确定性算术，不调用模型。所谓“持久层”和“重启”是页面内的分层模拟：文本框临时保留快照，按钮清空另一份状态；没有写数据库、文件或 localStorage，也没有真正重启进程。刷新或关闭页面不保证保留快照。</aside></section>
+    <header class="lesson-hero">
+      <p class="eyebrow">G.05 · 一份事实，三种存放位置</p>
+      <h1>上下文、状态与记忆</h1>
+      <p class="lede">用户明明在前面说过预算，系统日志里也还留着这条记录，为什么下一轮回答却突然“忘了”？因为<strong>保存下来</strong>、<strong>挑选出来</strong>和<strong>送进模型</strong>其实是三件不同的事。本章把这条数据通路逐段拆开，看看窗口截断、摘要压缩和快照恢复分别可能丢掉什么。</p>
+      <ul class="objectives">
+        <li>分清本次可见上下文、程序运行状态与跨进程持久层三者的职责边界。</li>
+        <li>手算窗口容量与教学 Token 预算，追踪早期事实如何被尾部截断或字段检索选中。</li>
+        <li>通过原文来源核对摘要，识别字段遗漏、数值失真和无法查证的派生记忆。</li>
+        <li>动手编码与恢复 JSON（JavaScript 对象表示法）快照，分清“格式解析成功”与“原始事实完整”。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 45–55 分钟</span>
+        <span>上下文选择 + JSON 快照恢复实验</span>
+      </div>
+    </header>
 
-<section class="article-section" id="foundation-route"><h2>基础铺垫 · 下一轮只能使用实际送入的内容</h2><p>先修 <a href="agent-workflows.html">G.04 状态转移</a>、<a href="tokenizer.html">D.03 Tokenizer</a>；<a href="long-context.html">H.05 长上下文</a>按需回补容量与利用率的区别。首次用可复查规则学习装配上下文，G.10–G.14 后再观察真实模型响应，不把后面的模型运行器设为初学门槛。</p><div class="foundation-flow" role="img" aria-label="上下文与状态及持久层的边界"><span>持久层：保存的原文、版本和来源</span><span>程序状态：当前目标、调用回执、失效标记</span><span>选择器：按预算检索、截断或摘要</span><span>本次输入：序列化消息 → Token ID → 模型可见内容</span></div><p>程序里有 budget_fen=3500，不意味着模型输入里有它；在磁盘上保存了全部聊天，也不意味着下轮全部发送。需要同时查看 state 与实际组装后的消息。用户新预算可以替代旧预算，但不自动删除此前的数量、主题或运费约束。</p></section><section class="article-section" id="layers"><h2>01 · 三个位置，回答三个不同问题</h2><div class="cards"><div class="card"><h3>可见上下文 context</h3><p>本次请求实际提供的输入，包括指令、当前问题、选中的历史、工具结果等。候选生成只能利用已经放进去的内容；外部数据库里有资料，不意味着它已经看见。</p></div><div class="card"><h3>系统状态 state</h3><p>程序保留的任务、原始记录、调用账本、摘要和中间结果。状态可以比一个请求大，程序负责决定哪些内容会被选择与序列化。</p></div><div class="card"><h3>持久层 storage</h3><p>为了跨请求或进程恢复而保存的记录，如数据库或文件。是否持久取决于实际存储介质和保存成功，不取决于变量名字里是否有 memory。</p></div></div><p>把这三者混在一起，会出现两种相反误判：“上下文没出现，所以系统忘了”，以及“状态里保存了，所以模型肯定知道”。前者忽略了选择步骤，后者忽略了输入边界。持久化也不是第四种模型训练；它是应用保存和重新读取数据的能力。</p><div class="flow"><div class="card"><strong>原始记录 / 快照</strong><br>哪些信息被保留？</div><span class="flow-arrow" aria-hidden="true">→</span><div class="card"><strong>运行中状态</strong><br>恢复了哪些字段与来源？</div><span class="flow-arrow" aria-hidden="true">→</span><div class="card"><strong>选择与组装</strong><br>哪些记录装入窗口？</div><span class="flow-arrow" aria-hidden="true">→</span><div class="card"><strong>当前可见输入</strong><br>本次真的能用什么？</div></div><p>本章的“记忆”指可回用的外部记录或派生信息，必须有明确载体。一个用户偏好可能存在任务状态里；一份长期资料可能存在检索库里；摘要可能只是上一段对话的压缩文本。它们的来源、有效期、用途和信任程度并不相同。</p></section>
+    <section class="article-section" id="prerequisites">
+      <h2>开始前 · 回看一次请求是如何拼出来的</h2>
+      <p>在 <a href="agent-workflows.html">G.04 工作流与 Agent 循环</a>里，我们把决策、执行、观察和核验拆成了四个独立阶段。本章顺着这条主线继续追问：一条观察写进了程序状态之后，它就一定会自动出现在下一次请求里吗？回想 <a href="context-instructions.html">D.14 上下文与指令</a>的一个基本事实：大语言模型（LLM）每次推理时只会读取当次送入的上下文，权重并不会因为多聊了几句就自动更新。</p>
+      <aside class="note"><strong>实验说明：</strong>本页的记录选择、整数金额计算、来源核查与 JSON 编解码全部在本地真实运行；摘要和候选判断由公开规则完成，不调用在线模型。页面底部的“持久层”和“重启”用内存和文本框分层模拟——点击清空会抹掉运行状态，快照暂存在文本框里，并未写入数据库、本地文件或 <code>localStorage</code>，也没有真正重启进程。</aside>
+    </section>
 
-<section class="article-section" id="window"><h2>02 · 窗口满了，最近的不一定最重要</h2><p>当前请求是：“请按此前约束继续核对报价是否满足预算，仍只报价。”这次不重述书号和数量；必要事实出现在较早的 E1、E2，后来发生了三段闲聊。我们把每条历史当成不可拆开的块，便于观察选择结果。</p>
-<!-- cf-g05-context-budget-selection -->
-<figure class="course-figure" id="cf-g05-context-budget-selection"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="相同窗口预算可以看见完全不同的信息，可横向滚动"><img src="assets/course-figures/cf-g05-context-budget-selection.svg" alt="两条等长 24 槽窗口均先占固定 12 槽，尾部截断保留闲聊，字段检索用 11 槽取回预算与价格。" loading="lazy"></div><figcaption><strong>图：相同窗口预算可以看见完全不同的信息。</strong>两条等长 24 槽窗口均先占固定 12 槽，尾部截断保留闲聊，字段检索用 11 槽取回预算与价格。 <a class="course-figure-open" href="assets/course-figures/cf-g05-context-budget-selection.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-g05-context-budget-selection -->
-<div class="table-scroll"><table><thead><tr><th>记录</th><th>原始内容 / 作用</th><th>教学槽位</th></tr></thead><tbody><tr><td>E1 · 用户</td><td>M1 两本，含运费预算 75 元，只报价不下单</td><td>6</td></tr><tr><td>E2 · 工具</td><td>M1 每本 35 元，每单运费 8 元，库存 3 本</td><td>5</td></tr><tr><td>E3 · 助手</td><td>封面闲聊，无新增报价事实</td><td>4</td></tr><tr><td>E4 · 用户</td><td>询问阅读角，无新增报价事实</td><td>4</td></tr><tr><td>E5 · 助手</td><td>阅读角介绍，无新增报价事实</td><td>4</td></tr></tbody></table></div><div class="formula">历史容量 = 总窗口 − 固定指令 − 当前问题 − 输出预留<br>24 − 4 − 4 − 4 = 12 槽位<br>最近三条：E3 + E4 + E5 = 4 + 4 + 4 = 12<small>槽位是本章手工规定的成本单位，不是实际 Token、字符数或模型计费量。真实系统应使用所选模型的分词与请求计数，工具定义等额外开销也需纳入。输出预留在这里只做容量账本，不实际生成输出 Token。</small></div><p>最近历史策略从尾部向前拿完整记录，下一条装不下就停止；它不会为了塞入更多早期记录，跳过中间较大的块。默认只保留 E3–E5。此时 E1/E2 仍在系统状态，但当前上下文没有预算和价格，候选规则必须回答信息不足。总窗口增至 35，历史容量为 23，五条才全部装入。</p><p><a href="https://platform.claude.com/docs/en/build-with-claude/context-windows">Claude 官方上下文说明</a>把窗口与训练语料区分，并提醒请求输入和输出都占用窗口。本页不引用某个模型的具体容量，不假设所有 API 都自动删除最早消息；这里的尾部截断是我们主动选择的教学策略。窗口更大也不能替代正确的信息选择与证据使用。</p></section>
+    <section class="article-section" id="foundation-route">
+      <h2>核心思路 · 下一轮只能用到实际送入的内容</h2>
+      <p>本章建议在学习 <a href="agent-workflows.html">G.04 状态转移</a>与 <a href="tokenizer.html">D.03 分词器（Tokenizer）</a>后阅读；如果你想复习上下文窗口容量和长文实际利用率的区别，也可以随时回看 <a href="long-context.html">H.05 长上下文</a>。</p>
+      <div class="foundation-flow" role="img" aria-label="上下文与状态及持久层的边界">
+        <span>持久层：保存的原文、版本与来源</span>
+        <span>程序状态：当前目标、调用回执、失效标记</span>
+        <span>选择器：按预算截断、检索或压缩摘要</span>
+        <span>本次输入：序列化消息 → Token ID → 模型可见内容</span>
+      </div>
+      <p>工程中最容易混淆的一点在于：程序状态里存着预算字段（例如 <code>budget_fen = 3500</code>），不等于模型这次收到的输入里就有它；磁盘上保存了完整的历史聊天，也不意味着下一轮会把全部内容发给模型。排查“模型为什么漏了约束”时，必须同时检查程序状态和<strong>实际组装出来的输入消息</strong>。同样地，当用户后来更新预算时，新预算会覆盖旧预算，但不应顺手把之前定好的数量、主题或运费规则一起删掉。</p>
+    </section>
 
-<section class="article-section" id="foundation-token-budget"><h2>从槽位走到 Token · 真正数一次输入</h2><p>上方槽位模型便于手算，不等于模型 Token 数。新增实验提供一个真实执行的教学 byte-BPE：先把文本变成 UTF-8 字节 ID 0–255，按固定训练得到的 64 次合并顺序编码，再输出实际 ID 序列。每条消息的 role/content JSON 包装也参与计数，不只数正文。它不含供应商特殊 Token，也不是某型号的 tokenizer，不能用于计费或宣称模型窗口容量。</p><div class="formula">教学总额度 324 = 输入上限 260 ＋ 输出预留 64<br>实际输入 count = len(encode(JSON(messages)))</div><p>64 是事先留出的输出额度，本实验没有真实生成，不能当成已用 Token。英文合成对话包含八条消息：预算先 40 元后改 35 元、数量 1、本数主题 math、运费 8 元与两本报价资料，中间夹入冗长闲聊。全部输入实际为 547 个教学 Token，超过 260 上限。</p><div class="foundation-flow" role="img" aria-label="三种上下文装配策略"><span>最近窗口：从末尾保留连续完整消息，下一条超限就停止</span><span>规则检索：请求优先，接着最新预算、运费、数量与候选</span><span>来源摘要：仅压缩必要字段，保留逐条 claim 的来源 sidecar</span></div><p>检索记忆是选择已有记录，不等于重新学权重；这里的选择规则公开固定，不是语义模型检索。摘要的 sidecar 由宿主核查 source_id/hash/有效期，未发送给候选生成器，因此不计入模型输入 Token；若实际部署把它一并发送，必须重新计数。</p></section><section class="article-section" id="compression"><h2>03 · 摘要能节省空间，也会改变证据</h2><p>摘要是对原记录的派生表达。完整摘要保留六个报价字段：书号、数量、预算、单价、运费和库存；每个字段都带来源 ID。漏项摘要删除运费与库存。失真摘要把原来的 7500 分预算改成 9000 分，其余不变。这三种都是明确规则生成的反例，不是模型摘要质量统计。</p><div class="formula">原始报价：3500 × 2 + 800 = 7800 分<br>原始预算：7500 分 → 超出 300 分<br>失真摘要预算：9000 分 → 候选会误判“预算满足”<small>金额全部使用整数分；运费按每单一次。错误发生在预算事实，不在乘加算术，因此仅检查计算过程发现不了它。</small></div><p>漏掉运费时，不应悄悄以 0 补齐。即使这样得到 7000 分、看起来低于预算，也没有根据。缺库存同样不能假定有货。工作台会把缺字段列出并暂停计算，让信息损失可见。</p><p>带来源的检索记忆是另一种选择：根据本次需要的字段，回到原始记录中找匹配条目。本页用“字段名交集个数”排序，平分按原顺序，保留前 k 条；这是透明的精确字段检索，不是向量语义搜索。默认六字段检索返回 E1、E2，用 11 槽位即可保留报价证据。只检索用户约束、只取 top-1 或窗口太小，仍会漏掉必要事实。</p><aside class="warning"><strong>来源 ID 是线索，不是事实保证。</strong>摘要写着“预算 90 元，来源 E1”，不会让 E1 真的变成 90 元。程序需取回对应原文，核对内容及版本；若只有 ID、原文未恢复，结论就是无法核实。完整摘要能保持本题字段，但没有保留闲聊、措辞或所有未编码约束，不能代替完整历史。</aside></section>
+    <section class="article-section" id="layers">
+      <h2>01 · 三个位置，回答三个不同的问题</h2>
+      <p>谈到 Agent 的“记忆”时，大家常把几个完全不同的层次混为一谈。把它们拆成三个明确的位置，很多疑难问题会立刻清晰起来：</p>
+      <div class="cards">
+        <div class="card">
+          <h3>可见上下文（context）</h3>
+          <p>本次推理请求真正发送给模型的输入，包括系统指令、当前问题、选出来的历史对话和工具结果。模型生成只能利用已经放进来的内容；哪怕外部数据库里存着资料，只要没送进来，模型就看不见。</p>
+        </div>
+        <div class="card">
+          <h3>系统状态（state）</h3>
+          <p>宿主程序在运行期间维护的任务目标、原始对话记录、调用记录、派生摘要和中间结果。系统状态可以远大于单次请求的窗口上限，由程序决定把哪一部分挑出来、序列化后再送入上下文。</p>
+        </div>
+        <div class="card">
+          <h3>持久层（storage）</h3>
+          <p>为了跨越多次请求或应对进程重启而落盘保存的数据，例如数据库记录或磁盘文件。一份信息能不能持久存在，取决于是否真的成功写入了存储介质，而不是变量名里有没有“memory”这个词。</p>
+        </div>
+      </div>
+      <p>如果不把这三层分开，就很容易落入两种相反的误判：看到模型答不出预算，就以为“系统把数据弄丢了”（其实只是没选进上下文）；或者看到数据库里明明写着预算，就理所当然地以为“模型肯定知道”（忽略了选择与输入边界）。另外，持久化只是普通软件保存与读取数据的能力，并不是给模型做参数训练。</p>
+      <div class="flow">
+        <div class="card"><strong>原始记录 / 快照</strong><br>哪些信息真的存下来了？</div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="card"><strong>运行中状态</strong><br>恢复了哪些字段与来源？</div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="card"><strong>选择与组装</strong><br>哪些片段装进了窗口？</div>
+        <span class="flow-arrow" aria-hidden="true">→</span>
+        <div class="card"><strong>当前可见输入</strong><br>模型这次到底能用什么？</div>
+      </div>
+      <p>本章所说的“记忆”，指的就是可供后续轮次复用的外部记录或派生信息，它们必须依附于明确的载体：用户临时偏好可能存在任务状态里，长期文档存在检索库里，而摘要只是对前面几段对话的压缩文本。不同载体的来源、有效期和可信度并不一样。</p>
+    </section>
 
-<section class="article-section" id="foundation-context-panel"><h2>新实验 · 字段仍在状态里，却是否留在输入中</h2><p><strong>先预测：</strong>最近两条都是闲聊与“现在选一本”，应缺哪些字段？一条有出处的摘要如果漏掉运费，来源检查是否足够发现？先写出预算 3500、数量 1、运费 800、主题 math 四项独立要求，再运行。</p><p>上方 24 槽图为当前问题预留位置。这里按顺序整条装入，请求也可能被挤掉。选带来源摘要，先把额度改成 90，再试 125。约束齐了，模型知道现在要做什么吗？</p><details><summary>对照两次实际输入</summary><p>90 时摘要用掉 86 个教学 Token，四项约束齐全，但缺少 m8 的“现在选一本书”。125 时两者都能装入。再恢复只含摘要的快照，找出来源 ID。缺请求会丢掉本轮任务，缺原文则无法核对摘要。</p></details><label for="afMemoryStrategy">装配策略或故障</label><select id="afMemoryStrategy"><option value="recent">最近连续消息</option><option value="retrieval">规则检索重要记录</option><option value="summary">带来源摘要（正常）</option><option value="omit_shipping">摘要漏掉运费</option><option value="stale_budget">摘要沿用旧预算 4000</option></select><label for="afMemoryBudget">输入额度（教学 Token，1–600）<input type="text" inputmode="numeric" id="afMemoryBudget" value="260"></label><button type="button" class="btn" id="afMemoryReset">恢复默认</button><p id="afMemorySummary" aria-live="polite"></p><div class="table-scroll"><table class="foundation-table"><caption>本次输入是否保留当前要求</caption><thead><tr><th>约束</th><th>当前要求</th><th>输入中实际值</th><th>核验</th></tr></thead><tbody id="afMemoryConstraints"></tbody></table></div><details><summary>展开实际消息 wire 与完整 Token ID</summary><pre class="foundation-code" id="afMemoryResult" aria-live="polite"></pre></details><p>默认最近窗口仅保留 m7/m8，用 221 Token、关键约束不完整；规则检索用 238，正常摘要用 125，均保留四项约束。切“漏掉运费”或“旧预算”，constraints_retained 必须为 false。控件实时重新编码消息，并显示 wire 与 token_ids；它检查字段覆盖，不模拟模型注意力或供应商用量。来源 hash、失效和发布门槛在下方 Python 实操独立验证。</p></section><section class="article-section" id="lab-section"><h2>04 · 工作台：看状态、选上下文、核来源</h2><p>先用默认设置单步到第四阶段，确认“系统有六项事实，但上下文一项也没带入”。随后切到原文检索或摘要。把摘要改成失真版，观察可见输入里的预算怎样让算术正确的候选得出错误判断；最后用程序持有的原文进行独立复核。</p><div class="lab" id="amLab"><div class="lab-head"><div><h3>青禾书店 · 记忆选择与恢复实验</h3><p>当前问题固定：请按此前约束继续核对报价是否满足预算，仍只报价；不重述书号和数量，不下单。</p></div><span class="badge">本地逻辑 · 不是模型调用</span></div><div class="am-layout"><div class="controls"><label for="amStrategy">本次上下文选择<select id="amStrategy"><option value="recent">只保留最近历史</option><option value="summary">只放当前摘要</option><option value="retrieve">按字段检索原文</option></select></label><label for="amWindow">总窗口 / 教学槽位<input id="amWindow" type="text" inputmode="numeric" value="24"></label><label for="amSummaryKind">摘要规则（需 E1/E2 原文）<select id="amSummaryKind"><option value="faithful">完整字段摘要 · 8 槽位</option><option value="lossy">漏掉运费和库存 · 5 槽位</option><option value="distorted">预算误写成 90 元 · 8 槽位</option></select></label><label for="amQuery">检索哪些字段<select id="amQuery"><option value="all">全部六项报价字段</option><option value="request">只找书号、数量、预算</option><option value="quote">只找单价、运费、库存</option></select></label><label for="amTopK">检索最多几条<select id="amTopK"><option value="2">2 条</option><option value="1">1 条</option></select></label><p class="small">固定指令、当前问题、输出预留各 4 槽位。修改设置会清零揭示阶段，不删除系统原始记录。重置实验会恢复默认数据。</p></div><div><div class="readout"><span id="amStage" aria-live="polite">0/4 · 等待推进</span></div><p id="amCounts"></p><div class="toolbar"><button class="btn" id="amBack" type="button">上一步</button><button class="btn primary" id="amNext" type="button">单步揭示</button><button class="btn" id="amAll" type="button">查看全部</button><button class="btn" id="amReset" type="button">重置实验</button></div><p id="amError" class="am-error" role="status" aria-live="polite"></p><div class="am-panel" id="amStatePanel" hidden><h4>① 程序保留的状态</h4><pre id="amLedger" class="am-ledger"></pre><p class="small">此面板供读者检查系统，不会自动进入下一面板的请求。</p></div><div class="am-panel" id="amContextPanel" hidden><h4>② 实际选入本次请求的历史块</h4><p id="amSelection" class="small"></p><div id="amVisible"></div></div><div class="am-panel" id="amAnswerPanel" hidden><h4>③ 仅根据可见字段的候选判断</h4><p id="amAnswer" aria-live="polite"></p><p class="small">候选计算函数只接收所选历史块，不能偷读系统记录。候选不等于完成核验。</p></div><div class="am-panel" id="amSourcePanel" hidden><h4>④ 程序回到原始来源核查</h4><div id="amSources"></div><p id="amConclusion" aria-live="polite"></p><p class="small">这是系统侧的复核，不代表原始记录已被发给模型；若需要修正模型候选，应明确组织后续输入。本页只展示候选与证据结论，不自动进行额外调用。</p></div></div></div><div class="toolbar"><button class="btn primary" type="button" id="amCompare">显示 / 隐藏三种选择的对照</button></div><div id="amComparison" hidden aria-live="polite"></div>
-<div class="am-panel"><h4>独立的页面快照区 · 模拟持久层</h4><p>先保存快照，再模拟重启，最后从文本框恢复。完整快照保存原始记录与摘要；摘要快照只保存摘要及来源 ID。文本框可编辑，用来试验版本不匹配或摘要失真。恢复失败不会覆盖当前状态。</p><div class="toolbar"><button class="btn" type="button" id="amSaveFull">编码完整快照</button><button class="btn" type="button" id="amSaveSummary">只编码摘要</button><button class="btn" type="button" id="amRestart">模拟重启：清空运行状态</button><button class="btn primary" type="button" id="amRestore">校验并恢复快照</button></div><label for="amSnapshot">快照 JSON（仅保存在本页文本框，最多 50000 字符）</label><textarea class="am-snapshot" id="amSnapshot" spellcheck="false"></textarea><p id="amStorageStatus" class="small" role="status" aria-live="polite">未保存模拟快照。</p></div></div>
-<ol class="step-list"><li><strong>最近历史对照：</strong>窗口 24 时 E3–E5 用满 12 槽位，预算和报价仍留在系统中，但候选信息不足。</li><li><strong>原文检索对照：</strong>全部字段、top-2 时 E1+E2 用 11 槽位。完整计算为 7800 分，超过真实预算 7500 分；原始来源核对一致。</li><li><strong>摘要反例：</strong>失真摘要让候选认为 7800 ≤ 9000；来源复核在预算字段发现 E1 实际是 7500，不能把候选作为已确认结论。</li><li><strong>恢复反例：</strong>先编码摘要，清空状态并恢复，再选摘要策略。候选仍能读取这些字段，但所有引用的原文均未恢复；即使摘要碰巧正确，也不能声明已完成原文复核。</li></ol></section>
+    <section class="article-section" id="window">
+      <h2>02 · 窗口满了，最近的不一定最重要</h2>
+      <p>来看青禾书店里的一个具体场景。用户的当前请求是：<strong>“请按此前约束继续核对报价是否满足预算，仍只报价。”</strong>注意，这句话里没有重复书号 M1 和数量 2 本——这些关键事实早在开头的 E1 和 E2 里说过，但中间夹了三段闲聊（E3、E4、E5）。为了方便手算，我们先用“教学槽位”衡量每条消息占用的空间，并把每条记录当作不可拆开的整块。</p>
 
-<section class="article-section" id="recovery"><h2>05 · 恢复数据，不等于恢复所有事实与动作</h2><p>序列化把程序数据编码成可保存的表示；反序列化重新建立数据对象。本页真的用 JSON 完成这个往返。<a href="https://docs.python.org/3/library/json.html">Python 官方 JSON 文档</a>也展示了编码与解码的对应关系；具体语言的数字、对象和自定义类型规则仍需分别检查。本页使用 JavaScript 原生 JSON，额外限制了大小、任务 ID、数据版本、字段与数值范围。</p><p>恢复完整快照后，程序重新拥有原始 E1/E2，所以可以再次选择和核查它们。恢复摘要快照后，程序只有派生字段和来源编号，不能通过这些编号凭空还原被丢弃的原文。实验不会偷偷从页面内置目录补回缺失记录；只有“重置实验”会重新建立完整初始数据。</p><p>快照能成功解析，至多说明它满足所检查的结构契约。摘要把预算改成 9000 仍是合法的整数，却不符合原文。程序要在恢复后继续做来源复核。为了让本例可独立判题，原始记录还必须匹配本章固定语料；这是封闭教学数据校验，不是生产系统的签名、权限或完整性证明。</p><details><summary>最小控制结构：先恢复，再选择，最后核查</summary><pre><code>encoded = serialize(records, summary, task_id, data_version)
+      <!-- cf-g05-context-budget-selection -->
+      <figure class="course-figure" id="cf-g05-context-budget-selection">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="相同窗口预算可以看见完全不同的信息，可横向滚动">
+          <img src="assets/course-figures/cf-g05-context-budget-selection.svg" alt="两条等长 24 槽窗口均先占固定 12 槽，尾部截断保留闲聊，字段检索用 11 槽取回预算与价格。" loading="lazy">
+        </div>
+        <figcaption><strong>图：相同的窗口预算，放进去的信息可以截然不同。</strong>两条等长 24 槽窗口都先扣掉 12 槽固定开销；尾部截断把剩余空间全给了闲聊，而按字段检索用 11 槽就能精准取回预算与价格。 <a class="course-figure-open" href="assets/course-figures/cf-g05-context-budget-selection.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-g05-context-budget-selection -->
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>记录编号</th>
+              <th>原始内容与作用</th>
+              <th>占用槽位</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>E1 · 用户</td><td>M1 两本，含运费预算 75 元，只报价不下单</td><td>6</td></tr>
+            <tr><td>E2 · 工具</td><td>M1 每本 35 元，每单运费 8 元，库存 3 本</td><td>5</td></tr>
+            <tr><td>E3 · 助手</td><td>关于封面的闲聊，无新增报价事实</td><td>4</td></tr>
+            <tr><td>E4 · 用户</td><td>询问书店阅读角，无新增报价事实</td><td>4</td></tr>
+            <tr><td>E5 · 助手</td><td>介绍阅读角，无新增报价事实</td><td>4</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="formula">历史可用容量 = 总窗口 − 固定指令 − 当前问题 − 输出预留<br>24 − 4 − 4 − 4 = 12 槽位<br>最近三条之和：E3 + E4 + E5 = 4 + 4 + 4 = 12 槽位<small>“槽位”是本章为了方便手算设计的抽象单位，不是实际 Token 数或计费量。真实部署时必须按所选模型的分词器重新计数，并把工具定义、消息包装和输出预留一并算入窗口预算。</small></div>
+      <p>如果采用最常见的<strong>尾部截断（保留最近历史）</strong>策略，程序会从最新一条往回装入完整记录，遇到下一条装不下时立刻停手。因此在 24 槽窗口下，实际送入上下文的只有 E3–E5 这三段闲聊。此时 E1 和 E2 依然安安静静地躺在系统状态里，但因为没进入上下文，候选报价逻辑根本看不到预算和单价，只能报告信息不足。要把全部五条记录都塞进去，总窗口至少要扩大到 <code>12 + 23 = 35</code> 槽。</p>
+      <p><a href="https://platform.claude.com/docs/en/build-with-claude/context-windows">Claude 官方上下文窗口说明</a>也强调了同样的原则：上下文窗口与训练语料无关，且单次请求的输入和输出共同占用窗口额度。即使把窗口越做越大，也不能代替精准的信息筛选与来源核对。</p>
+    </section>
+
+    <section class="article-section" id="foundation-token-budget">
+      <h2>从抽象槽位走到真实分词 · 亲手数一次输入 Token</h2>
+      <p>槽位模型便于建立直觉，但在真实的 LLM 应用里，系统需要精确统计序列化的 Token 数量。为了让你看到这一步到底怎么算，下面内置了一个真实执行的教学版字节级 BPE（byte-BPE，字节对编码）分词器：它先将文本转为 UTF-8 字节（编号 0–255），再按预设的 64 条合并规则逐一合并，最终输出完整的 Token ID 序列。注意，每条消息外层的 <code>role</code>、<code>content</code> 等 JSON 包装字符也会一并计入（它仅用于教学演示，不对应任何特定商业模型的计费分词器）。</p>
+      <div class="formula">教学总额度 324 = 输入上限 260 + 输出预留 64<br>实际输入 Token 数 = len(encode(JSON(messages)))</div>
+      <p>其中 64 是提前为模型回答留出的输出额度。下面这段 8 条消息的英文模拟对话包含：用户先定预算 40 元（<code>m1</code>），后来改成 35 元（<code>m5</code>），需求为数量 1 本、主题 <code>math</code>，工具返回运费 8 元（<code>m2</code>）以及 A、B 两本书的报价资料（<code>m3</code>、<code>m6</code>），中间穿插了大段闲聊（<code>m4</code>、<code>m7</code>），最后以 <code>m8</code> 要求立即选书。整段对话如果不加筛选，总共占 <strong>547 个教学 Token</strong>，远远超出 260 的输入上限。</p>
+      <div class="foundation-flow" role="img" aria-label="三种上下文装配策略">
+        <span>最近窗口：从末尾连续装入完整消息，超限即停</span>
+        <span>规则检索：优先放入当前请求，再按重要性挑出预算、运费、数量与报价</span>
+        <span>带来源摘要：压缩关键字段入上下文，同时在外部附属记录中保留每条事实的出处</span>
+      </div>
+      <p>同样要记住：检索记忆是在已有记录中挑选片段，并不是更新模型权重；这里的规则检索也是透明的字段匹配，并非向量语义搜索。另外，摘要附带的出处映射（附属记录，sidecar）只在宿主核验哈希值与有效期时使用，没有发给候选生成器，因此不占本次输入 Token；如果实际工程中需要把来源说明一并送给模型，就必须重新计算输入长度。</p>
+    </section>
+
+    <section class="article-section" id="compression">
+      <h2>03 · 摘要能省空间，但也会带来遗漏与失真</h2>
+      <p>当对话太长时，常见的省空间做法是生成一份<strong>摘要（summary）</strong>。但摘要本质上是原记录的派生副本，一旦压缩，就会面临两类风险——<strong>遗漏</strong>和<strong>失真</strong>。为了把这两种风险看清楚，本章构造了三个透明对照版本：</p>
+      <ul>
+        <li><strong>完整字段摘要（8 槽）：</strong>保留全部 6 项报价字段（书号、数量、预算、单价、运费、库存），并为每项挂上来源编号。</li>
+        <li><strong>漏项摘要（5 槽）：</strong>省掉了运费和库存字段。</li>
+        <li><strong>失真摘要（8 槽）：</strong>其余不变，唯独把原来的 7500 分（75 元）预算错写成了 9000 分（90 元）。</li>
+      </ul>
+      <div class="formula">原始报价总额：3500 × 2 + 800 = 7800 分（78 元）<br>原始预算：7500 分 → 超出预算 300 分（3 元）<br>失真摘要预算：9000 分 → 候选逻辑会误判“满足预算”<small>程序内部金额统一以整数“分”计算，运费每单加一次。注意：失真错在“预算数值被写错了”，乘加算术本身完全无误，因此只复查算式根本抓不出这个错误。</small></div>
+      <p>遇到漏项摘要时，程序也绝不能把缺失的运费偷偷当成 0 元来补齐——那样算出来是 7000 分，表面上满足 7500 分预算，实则完全没有依据。缺少库存时同样不能默认“有货”。正确的做法是把缺失字段标出来并暂停计算，让信息缺口暴露在明面上。</p>
+      <p>另一种思路是<strong>按字段检索原文</strong>：根据当前任务所需的 6 个字段，回到系统状态里按“匹配字段数”给历史记录打分（平分时保持原顺序），取前 <em>k</em> 条装入窗口。在默认配置下，检索直接命中 E1 和 E2，只花 <code>6 + 5 = 11</code> 个槽位就拿齐了全部原始证据。不过检索也有边界——如果检索词漏掉了运费、<em>k</em> 值设为 1，或者窗口实在太小，必要事实依然会落选。</p>
+      <aside class="warning"><strong>附带来源编号只是线索，不等于事实一定正确。</strong>哪怕摘要里煞有介事地写着“预算 90 元，来源 E1”，也不能让 E1 原文真的变成 90 元。程序必须顺着编号调出原文逐项比对；如果只剩编号、原文却没保存下来，就只能诚实报告“无法核实”。</aside>
+    </section>
+
+    <section class="article-section" id="foundation-context-panel">
+      <h2>动手实测 · 字段还在状态里，但进入本次输入了吗？</h2>
+      <p><strong>先做预测：</strong>刚才提到的 8 条英文对话里，最后两条（<code>m7</code>、<code>m8</code>）分别是闲聊和“现在选一本书”。在 260 Token 额度下，最近窗口会漏掉哪几项约束？如果一份带出处的摘要偏偏漏掉了运费，光看“每条已写内容都有来源”够不够发现问题？请在心里先核对 4 项最新要求——预算 3500 分、数量 1、运费 800 分、主题 <code>math</code>——再动手切换下方策略。</p>
+      <p>还要留意一个意想不到的细节：前面 24 槽示意图为“当前问题”单独划了固定保留位，而这里按整条消息顺序装入，<strong>如果预算收得太紧，连当前请求 <code>m8</code> 本身都可能被挤掉</strong>。试着选中“带来源摘要（正常）”，先把额度改成 <code>90</code>，再改成 <code>125</code>，对比看看会发生什么。</p>
+      <details>
+        <summary>对比 90 与 125 两次输入结果</summary>
+        <p>额度设为 90 时，摘要本身占去 86 个教学 Token，4 项约束一个不缺，但最后的 <code>m8</code>（“现在选一本书”）装不下了——约束全在，模型却不知道当前要干什么。把额度提高到 125 后，摘要和 <code>m8</code> 才能同时装入。</p>
+      </details>
+      <label for="afMemoryStrategy">装配策略或故障</label>
+      <select id="afMemoryStrategy">
+        <option value="recent">最近连续消息</option>
+        <option value="retrieval">规则检索重要记录</option>
+        <option value="summary">带来源摘要（正常）</option>
+        <option value="omit_shipping">摘要漏掉运费</option>
+        <option value="stale_budget">摘要沿用旧预算 4000</option>
+      </select>
+      <label for="afMemoryBudget">输入额度（教学 Token，1–600）<input type="text" inputmode="numeric" id="afMemoryBudget" value="260"></label>
+      <button type="button" class="btn" id="afMemoryReset">恢复默认</button>
+      <p id="afMemorySummary" aria-live="polite"></p>
+      <div class="table-scroll">
+        <table class="foundation-table">
+          <caption>本次输入是否保留当前 4 项要求</caption>
+          <thead>
+            <tr>
+              <th>约束项</th>
+              <th>当前最新要求</th>
+              <th>输入中实际可见值</th>
+              <th>核验结果</th>
+            </tr>
+          </thead>
+          <tbody id="afMemoryConstraints"></tbody>
+        </table>
+      </div>
+      <details>
+        <summary>展开实际发往接口的原始消息文本与完整 Token ID</summary>
+        <pre class="foundation-code" id="afMemoryResult" aria-live="polite"></pre>
+      </details>
+      <p>可以看到：默认 260 额度下，最近窗口只留住 <code>m7</code> 和 <code>m8</code>（221 Token），四项关键约束全部落空；规则检索用 238 Token、正常摘要用 125 Token，都能完整保住四项约束。一旦切到“摘要漏掉运费”或“摘要沿用旧预算”，输出中的 <code>constraints_retained</code> 就会立即变为 <code>false</code>。</p>
+    </section>
+
+    <section class="article-section" id="lab-section">
+      <h2>04 · 综合工作台：看状态、选上下文、核来源、试恢复</h2>
+      <p>现在把前面讲的三层结构放进同一个工作台。建议先用默认设置单步推到第 4 步，亲眼确认“系统明明存着 6 项事实，但上下文里一项都没送进去”。接着切换到“按字段检索原文”和“只放当前摘要”，再把摘要改成“预算误写成 90 元”，观察为什么算术无误的候选依然会给出错误结论，以及系统侧怎样靠原文复核把错揪出来。</p>
+
+      <div class="lab" id="amLab">
+        <div class="lab-head">
+          <div>
+            <h3>青禾书店 · 记忆选择与恢复工作台</h3>
+            <p>当前请求固定为：“请按此前约束继续核对报价是否满足预算，仍只报价”（不重复书号和数量，不下单）。</p>
+          </div>
+          <span class="badge">本地规则 · 真实 JSON 编解码</span>
+        </div>
+        <div class="am-layout">
+          <div class="controls">
+            <label for="amStrategy">本次上下文选择
+              <select id="amStrategy">
+                <option value="recent">只保留最近历史</option>
+                <option value="summary">只放当前摘要</option>
+                <option value="retrieve">按字段检索原文</option>
+              </select>
+            </label>
+            <label for="amWindow">总窗口 / 教学槽位<input id="amWindow" type="text" inputmode="numeric" value="24"></label>
+            <label for="amSummaryKind">摘要规则（需 E1 / E2 原文）
+              <select id="amSummaryKind">
+                <option value="faithful">完整字段摘要 · 8 槽位</option>
+                <option value="lossy">漏掉运费和库存 · 5 槽位</option>
+                <option value="distorted">预算误写成 90 元 · 8 槽位</option>
+              </select>
+            </label>
+            <label for="amQuery">检索哪些字段
+              <select id="amQuery">
+                <option value="all">全部 6 项报价字段</option>
+                <option value="request">只找书号、数量、预算</option>
+                <option value="quote">只找单价、运费、库存</option>
+              </select>
+            </label>
+            <label for="amTopK">检索最多几条
+              <select id="amTopK">
+                <option value="2">2 条</option>
+                <option value="1">1 条</option>
+              </select>
+            </label>
+            <p class="small">固定指令、当前问题、输出预留各占 4 槽位。修改设置会重置揭示进度，但不会删除系统原始记录。</p>
+          </div>
+          <div>
+            <div class="readout"><span id="amStage" aria-live="polite">0/4 · 等待推进</span></div>
+            <p id="amCounts"></p>
+            <div class="toolbar">
+              <button class="btn" id="amBack" type="button">上一步</button>
+              <button class="btn primary" id="amNext" type="button">单步揭示</button>
+              <button class="btn" id="amAll" type="button">查看全部</button>
+              <button class="btn" id="amReset" type="button">重置实验</button>
+            </div>
+            <p id="amError" class="am-error" role="status" aria-live="polite"></p>
+            <div class="am-panel" id="amStatePanel" hidden>
+              <h4>① 程序保留的系统状态</h4>
+              <pre id="amLedger" class="am-ledger"></pre>
+              <p class="small">此处供读者检查程序内存里的全部数据，它们不会自动进入下一个面板的可见输入。</p>
+            </div>
+            <div class="am-panel" id="amContextPanel" hidden>
+              <h4>② 实际选入本次请求的历史块</h4>
+              <p id="amSelection" class="small"></p>
+              <div id="amVisible"></div>
+            </div>
+            <div class="am-panel" id="amAnswerPanel" hidden>
+              <h4>③ 仅根据可见字段得出的候选判断</h4>
+              <p id="amAnswer" aria-live="polite"></p>
+              <p class="small">候选函数严格隔离，只读取上面选出的历史块，无法偷看系统状态。</p>
+            </div>
+            <div class="am-panel" id="amSourcePanel" hidden>
+              <h4>④ 系统回到原始记录核查来源</h4>
+              <div id="amSources"></div>
+              <p id="amConclusion" aria-live="polite"></p>
+              <p class="small">这一步是系统侧的独立核验，并不代表原文已经自动发给模型；如果要让模型修正结论，必须显式组织下一轮输入。</p>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="amCompare">显示 / 隐藏三种策略对照</button>
+        </div>
+        <div id="amComparison" hidden aria-live="polite"></div>
+
+        <div class="am-panel">
+          <h4>独立的页面快照区 · 模拟持久层与重启</h4>
+          <p>按顺序点击「编码快照 → 模拟重启 → 校验并恢复快照」。“完整快照”同时保存原始记录和摘要，“只编码摘要”则只存摘要和来源编号。你也可以手动修改文本框里的 JSON，测试版本号不匹配或预算被改坏时的反应；恢复失败不会破坏当前运行状态。</p>
+          <div class="toolbar">
+            <button class="btn" type="button" id="amSaveFull">编码完整快照</button>
+            <button class="btn" type="button" id="amSaveSummary">只编码摘要</button>
+            <button class="btn" type="button" id="amRestart">模拟重启：清空运行状态</button>
+            <button class="btn primary" type="button" id="amRestore">校验并恢复快照</button>
+          </div>
+          <label for="amSnapshot">快照 JSON（暂存在页面文本框内，上限 50000 字符）</label>
+          <textarea class="am-snapshot" id="amSnapshot" spellcheck="false"></textarea>
+          <p id="amStorageStatus" class="small" role="status" aria-live="polite">未保存模拟快照。</p>
+        </div>
+      </div>
+
+      <ol class="step-list">
+        <li><strong>最近历史对照：</strong>24 槽窗口被 E3–E5 占满（12 槽），虽然系统里留着 E1 和 E2，但候选逻辑拿不到任何报价字段。</li>
+        <li><strong>原文检索对照：</strong>按全部 6 字段、top-2 检索，E1 + E2 只占 11 槽，算出总价 7800 分超过预算 7500 分，且原文复核完全通过。</li>
+        <li><strong>摘要失真反例：</strong>切换到“预算误写成 90 元”，候选逻辑按 <code>7800 ≤ 9000</code> 误判满足预算；第 ④ 步对照 E1 原文立刻抓出 7500 与 9000 的冲突。</li>
+        <li><strong>只恢复摘要反例：</strong>点击“只编码摘要 → 模拟重启 → 校验并恢复”，再选“只放当前摘要”。此时候选逻辑仍能算出 7800 分，但系统里已经没有 E1 / E2 原文，因此无法宣布来源核验通过。</li>
+      </ol>
+    </section>
+
+    <section class="article-section" id="recovery">
+      <h2>05 · 恢复了数据结构，不等于恢复了全部事实与动作</h2>
+      <p>把内存对象编码成可存储文本叫<strong>序列化</strong>，再把文本还原成对象叫<strong>反序列化</strong>。本页真正调用了 JavaScript 内置的 JSON 编解码，并在恢复时额外校验了大小、任务 ID、数据版本、字段集合与数值范围（Python 的同类接口可参考 <a href="https://docs.python.org/3/library/json.html">Python 官方 JSON 文档</a>）。</p>
+      <p>但切记，<strong>“快照解析通过”只说明它符合字段格式规范，绝不保证里面的摘要内容是真的</strong>。比如把快照里的摘要预算改成 9000，它依然是一个合法的 JSON 整数，只有回到原始记录逐项比对，才能发现它偏离了 E1 原文。如果你在保存时丢掉了原始记录、只存了摘要和来源编号，重启之后是无法凭编号凭空变回原文的。</p>
+      <details>
+        <summary>最小状态管理结构：先恢复，再选择，最后核查</summary>
+        <pre><code>encoded = serialize(records, summary, task_id, data_version)
 state = empty_runtime_state()          # 模拟重启
-state = validate_and_decode(encoded)   # 只恢复实际保存的内容
+state = validate_and_decode(encoded)   # 只恢复实际保存下来的数据
 context = select_with_budget(state, available_slots)
-candidate = calculate_from(context)    # 不读取隐藏状态
-report = check_sources(candidate, state.records)</code></pre><p>真实应用还可能需要恢复任务阶段、已执行动作、工具回执、幂等标识、权限和资料有效期。重启后盲目重做“上一步”可能重复下单；本页没有外部动作，也不演示跨进程恢复承诺。下一章 <a href="agent-verification.html">G.06 反思与外部验证</a>进一步比较候选修改与证据验证。</p></details></section>
+candidate = calculate_from(context)    # 严格只读上下文，不偷读状态
+report = check_sources(candidate, state.records)</code></pre>
+        <p>在真实生产系统里，跨进程恢复还需要保存任务阶段、已发出的外部调用回执、幂等键和资料有效期，避免重启后把已经下单的操作再做一遍。下一章 <a href="agent-verification.html">G.06 反思、批评与外部验证</a>会继续探讨如何验证候选修改到底有没有变好，而外部写入的崩溃恢复会在 <a href="agent-recovery.html">G.07</a> 与 <a href="durable-agent-execution.html">G.12</a> 深入展开。</p>
+      </details>
+    </section>
 
-<section class="article-section" id="foundation-local"><h2>本地实操 · 来源真实也可能摘要不完整</h2><pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g05 --output lab-runs/g05-first
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_memory.py' -v</pre><p><a href="labs/agent_foundations/memory.py">本地编码、装配与校验源码</a>从合成对话训练同一教学 tokenizer；保存合并表/hash、真实序列化输入与 Token ID。三策略使用同一输入额度 260，完整记录保存在程序状态，生成器只读取 selected。正常检索/摘要给出 B=2500+800=3300 分；最近窗口缺信息而不是猜零运费。</p><p>四个故障各自保留证据：遗漏运费的摘要每条现有 claim 都有出处，但不满足完整约束；旧预算来自真实 m1，却已被 m5 更新；policy 到逻辑时刻 3 过期，应重新查询；原文从 800 改为 900 后，旧 source hash 失配。独立 oracle 固定当前用户预算、数量、主题和来源事实，不从压缩后的摘要生成答案。四种情况下 release_allowed 都应为 false。逻辑时刻用于可重复测试，不代表真实时间戳刷新服务。</p><p>报告文件是实验工件，不是可以恢复未完成业务的 checkpoint；本地 G.05 不执行跨进程 Agent 恢复或业务写入。真正持久化、原账本身份与 unknown 重放在 <a href="durable-agent-execution.html">G.12</a>，长期任务交接在 <a href="long-running-agents.html">G.16</a>验证。JSON 能 round-trip 只证明数据可以序列化，不能证明工具已经执行或恢复安全。</p><details><summary>独立迁移与真实模型回访</summary><p>用户再次把预算改成 32 元，B 的含运费报价 33 元应不再合格。增加新来源事件 m9 后，先更新冻结任务预期及“最新预算”选择规则，再比较三策略是否保留新的 3200，而不是把 3500 硬编码成永恒正确。若只保留单价 2500 丢掉运费，裸书价在预算内也不能通过。真实模型回访必须使用对应模型的 tokenizer/模板或供应商实际 usage，记录压缩前后实际输入与回答；相同预算、相同任务下分别统计字段保留、事实失真和任务结果。当前 provider_usage=null，未测真实模型对长上下文的利用率。</p></details></section><section class="article-section" id="practice"><h2>练习 · 从存放位置追到事实依据</h2>
-<div class="quiz"><form class="numeric-exercise" id="am-q-slots" data-answer="12" data-tolerance="0"><p><strong>1 · 手算窗口。</strong>总窗口 24，指令、当前问题和输出预留各占 4，还剩多少历史槽位？</p><label for="am-q-slots-input">历史槽位<input type="text" id="am-q-slots-input" inputmode="numeric"></label><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示与答案</summary><p>从总容量减去三个固定部分：24−4−4−4=12。它们是教学槽位，不是实测 Token。</p></details></form></div>
-<div class="quiz"><form class="choice-exercise" id="am-q-visible" data-answer="selection" data-explanation="E1/E2 仍在系统状态中，只是没有被最近历史策略选进本次上下文。保存与提供给模型是两件事。"><p><strong>2 · 定位缺口。</strong>默认情况下，系统保留全部五条记录，候选却不知道预算。最直接原因是？</p><label><input type="radio" name="am-q-visible" value="weights">预算从模型参数里被删除了。</label><label><input type="radio" name="am-q-visible" value="selection">E1 没有进入本次可见上下文。</label><button class="btn primary">检查解释</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="am-q-retrieval" data-answer="11" data-tolerance="0"><p><strong>3 · 选择成本。</strong>带来源检索选入 E1 的 6 槽位和 E2 的 5 槽位，共占多少历史槽位？</p><label for="am-q-retrieval-input">已用槽位<input type="text" id="am-q-retrieval-input" inputmode="numeric"></label><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>提示与答案</summary><p>6+5=11。在默认的 12 个历史槽位中还剩 1 个；没有必要把闲聊也塞进去。</p></details></form></div>
-<div class="quiz"><form class="numeric-exercise" id="am-q-excess" data-answer="300" data-tolerance="0"><p><strong>4 · 单位与预算。</strong>每本 3500 分，2 本，每单运费 800 分，真实预算 7500 分。超出多少分？</p><label for="am-q-excess-input">超出金额 / 分<input type="text" id="am-q-excess-input" inputmode="numeric"></label><button class="btn primary">检查金额</button><p class="feedback" aria-live="polite"></p><details><summary>提示与答案</summary><p>总价为 3500×2+800=7800 分；7800−7500=300 分，即 3 元。不能把答案 3 填进单位为分的字段。</p></details></form></div>
-<div class="quiz"><form class="choice-exercise" id="am-q-summary" data-answer="source" data-explanation="预算失真会让正确算术给出错误决策。应定位到 E1，恢复原约束；摘要更短或附了来源 ID 都不能改变原文。"><p><strong>5 · 摘要失真。</strong>摘要把预算写成 9000 分，候选说 7800 分可买。该怎么判断？</p><label><input type="radio" name="am-q-summary" value="math">乘法正确，就可以确认完成任务。</label><label><input type="radio" name="am-q-summary" value="source">核对 E1 原文预算 7500 分，拒绝这个错误的预算结论。</label><button class="btn primary">检查诊断</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="am-q-unknown" data-answer="missing" data-explanation="遗漏运费不代表免运费。应补原始报价证据；无法补齐时保持未知，不能通过假定0来满足预算。"><p><strong>6 · 缺项处理。</strong>摘要没保存运费，怎样处理 total？</p><label><input type="radio" name="am-q-unknown" value="zero">把运费当 0，输出 7000 分。</label><label><input type="radio" name="am-q-unknown" value="missing">标记缺信息并暂停完整报价，尝试检索原记录。</label><button class="btn primary">检查边界</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="am-q-restore" data-answer="unverified" data-explanation="摘要快照没有保存原始记录，来源编号不能还原原文。可恢复派生字段，但不能声称来源已核实。"><p><strong>7 · 恢复范围。</strong>只保存摘要，模拟重启后再恢复。摘要中仍有 E1/E2 来源 ID，意味着什么？</p><label><input type="radio" name="am-q-restore" value="all">完整原始记录也自动恢复了。</label><label><input type="radio" name="am-q-restore" value="unverified">只有来源线索，原文仍缺失，来源复核未完成。</label><button class="btn primary">检查恢复</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="am-q-persist" data-answer="simulation" data-explanation="此页真实执行序列化和解析，但持久层及进程重启只是两份页面内数据的分离模拟。没有真实跨进程存储测试。"><p><strong>8 · 证据边界。</strong>本页点击重启再恢复成功，可以报告什么？</p><label><input type="radio" name="am-q-persist" value="production">生产数据库和进程崩溃恢复已验证。</label><label><input type="radio" name="am-q-persist" value="simulation">页面内快照编码、解析和所选字段恢复逻辑通过了这个示例。</label><button class="btn primary">检查结论</button><p class="feedback" aria-live="polite"></p></form></div>
-</section>
-<section class="article-section" id="recap"><h2>回顾 · 记忆需要可追踪的来源与路径</h2><p>系统保存了什么、本次提供了什么、重启后实际恢复了什么，要分别回答。窗口策略会遗漏重要原文；摘要会丢失或扭曲字段；带来源检索需要真的取回来源；合法快照仍可能携带错误的派生判断。</p><p>完成本章后，你应能指出一次错误最先发生在保存、选择、压缩、恢复还是事实核查，并解释缺失信息如何影响最终任务。沿课程进入 <a href="agent-verification.html">G.06</a>，继续比较“再想一次”与“取得独立验证证据”的区别。</p><ul class="source-list"><li><a href="https://platform.claude.com/docs/en/build-with-claude/context-windows">Claude 官方文档 · Context windows</a>：核对上下文与训练的区别、输入输出预算与上下文管理；不搬用动态型号容量或价格。访问日期：2026-10-24。</li><li><a href="https://docs.python.org/3/library/json.html">Python 官方文档 · JSON encoder and decoder</a>：核对序列化/反序列化及输入限制的基础概念；本页实际实现使用 JavaScript，未执行 Python 持久化系统。访问日期：2026-10-24。</li></ul><p class="small muted">全部记录、槽位、摘要规则和练习均为原创教学设计。没有模型生成、跨进程存储、真实库存操作或外部服务调用。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/context-state-memory.js"></script><script src="assets/agent-foundations-memory-data.js"></script><script src="assets/agent-foundations-memory.js"></script></body></html>
+    <section class="article-section" id="foundation-local">
+      <h2>动手在本地运行代码 · 检验来源哈希、过期与摘要缺项</h2>
+      <p>如果你想在本地终端检查更完整的来源核验（包括内容哈希校验与政策过期拦截），可以运行配套的 Python 实验脚本：</p>
+      <pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g05 --output lab-runs/g05-first
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_memory.py' -v</pre>
+      <p><a href="labs/agent_foundations/memory.py">本地源码（<code>memory.py</code>）</a>使用与网页相同的教学分词器和 260 Token 输入上限，同时构造了 4 种典型的记忆失效场景：</p>
+      <ul>
+        <li><strong>漏掉运费：</strong>摘要里留下的每条事实都有真实出处，但因为漏了运费字段，约束仍不完整；</li>
+        <li><strong>沿用旧预算：</strong>摘要里的 4000 分确实来自真实的 <code>m1</code>，但用户已在 <code>m5</code> 把预算改成了 3500 分；</li>
+        <li><strong>政策过期：</strong>运费规则设定在逻辑时刻 3 过期，超时后不能继续拿旧缓存顶数，必须重新查询；</li>
+        <li><strong>原文被修改（哈希失配）：</strong>当原始运费从 800 分改成 900 分后，摘要里附带的旧 SHA-256 来源哈希（<code>source_sha256</code>）与新原文对不上。</li>
+      </ul>
+      <p>在这四种情况下，独立的验收程序都会把发布放行标记（<code>release_allowed</code>）置为 <code>false</code>，拦截掉看似合理、实则存在隐患的报价结果。也要注意，脚本输出的 JSON 报告只是实验记录，不能当作跨进程业务恢复的检查点；真正的跨进程持久恢复与长任务交接将在 <a href="durable-agent-execution.html">G.12</a> 和 <a href="long-running-agents.html">G.16</a> 中实现。</p>
+      <details>
+        <summary>延伸思考：需求再次变动时怎么测？</summary>
+        <p>假设用户又发来一条新消息 <code>m9</code>，把预算进一步收紧到 32 元（3200 分），此时含运费 33 元的 B 书就不再合格。你可以尝试先更新任务预期和“提取最新预算”规则，再检查三种装配策略是否都能把 3200 分送进上下文，而不会因为写死了 3500 分或丢掉运费导致误放行。接入真实模型后，还应换用对应模型的实际分词器和接口用量统计，分别记录压缩前后的字段保留率、事实失真率与最终任务正确率。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 从存放位置一路追到事实依据</h2>
+      <div class="quiz">
+        <form class="numeric-exercise" id="am-q-slots" data-answer="12" data-tolerance="0">
+          <p><strong>1 · 手算窗口容量。</strong>总窗口为 24 槽位，固定指令、当前问题和输出预留各占 4 槽位，还剩多少槽位可以放历史记录？</p>
+          <label for="am-q-slots-input">历史槽位<input type="text" id="am-q-slots-input" inputmode="numeric"></label>
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示与答案</summary>
+            <p>从总窗口减去三部分固定开销：24 − 4 − 4 − 4 = 12 槽位。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="am-q-visible" data-answer="selection" data-explanation="E1 和 E2 依然保存在系统状态中，只是在尾部截断策略下没有被选入本次上下文。保存下来与送入模型是两件事。">
+          <p><strong>2 · 定位信息缺口。</strong>在默认配置下，系统状态里保存着全部 5 条记录，候选报价却不知道用户预算。最直接的原因是什么？</p>
+          <label><input type="radio" name="am-q-visible" value="weights">预算从模型参数里被删除了。</label>
+          <label><input type="radio" name="am-q-visible" value="selection">记录 E1 没有被选入本次请求的可见上下文。</label>
+          <button class="btn primary">检查解释</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="am-q-retrieval" data-answer="11" data-tolerance="0">
+          <p><strong>3 · 检索占用空间。</strong>按字段检索选入了占 6 槽位的 E1 和占 5 槽位的 E2，一共占用了多少个历史槽位？</p>
+          <label for="am-q-retrieval-input">已用槽位<input type="text" id="am-q-retrieval-input" inputmode="numeric"></label>
+          <button class="btn primary">检查计算</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示与答案</summary>
+            <p>6 + 5 = 11 槽位。在 12 个可用历史槽位中还富裕 1 槽，无需把无关闲聊硬塞进来。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="am-q-excess" data-answer="300" data-tolerance="0">
+          <p><strong>4 · 单位与预算核对。</strong>单价 3500 分，买 2 本，每单运费 800 分，真实预算为 7500 分。总报价超出预算多少分？</p>
+          <label for="am-q-excess-input">超出金额 / 分<input type="text" id="am-q-excess-input" inputmode="numeric"></label>
+          <button class="btn primary">检查金额</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示与答案</summary>
+            <p>总价为 3500 × 2 + 800 = 7800 分，超出 7800 − 7500 = 300 分（即 3 元）。注意题目要求的单位是“分”，不要填 3。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="am-q-summary" data-answer="source" data-explanation="预算事实本身失真，哪怕乘法和加法都算对了，结论依然是错的。必须回查 E1 原文恢复 7500 分约束。">
+          <p><strong>5 · 摘要失真。</strong>摘要把预算错写成了 9000 分，候选逻辑据此判断 7800 分可以购买。系统应该怎么处理？</p>
+          <label><input type="radio" name="am-q-summary" value="math">乘法和加法都没算错，可以确认完成任务。</label>
+          <label><input type="radio" name="am-q-summary" value="source">回查 E1 原文确认真实预算是 7500 分，拒绝这个错误的预算结论。</label>
+          <button class="btn primary">检查诊断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="am-q-unknown" data-answer="missing" data-explanation="摘要里没写运费不等于免运费。必须如实标记缺项并回查原始报价记录，不能假定为 0 来凑合通过预算。">
+          <p><strong>6 · 缺失字段处理。</strong>摘要里丢掉了运费信息，程序该如何处理总价（<code>total</code>）计算？</p>
+          <label><input type="radio" name="am-q-unknown" value="zero">把运费默认当成 0，输出 7000 分。</label>
+          <label><input type="radio" name="am-q-unknown" value="missing">标出信息缺失并暂停完整报价，尝试回到原始记录补查。</label>
+          <button class="btn primary">检查边界</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="am-q-restore" data-answer="unverified" data-explanation="摘要快照没有保存原始记录，光靠 E1 / E2 编号无法凭空还原原文。派生字段虽已恢复，但来源核验仍未完成。">
+          <p><strong>7 · 恢复范围。</strong>只保存摘要快照，清空运行状态后再恢复。恢复后的摘要里依然写着来源编号 E1 和 E2，这说明什么？</p>
+          <label><input type="radio" name="am-q-restore" value="all">完整的原始记录也已经自动恢复好了。</label>
+          <label><input type="radio" name="am-q-restore" value="unverified">只保留了来源线索，原文依然缺失，不能宣称已完成原文核验。</label>
+          <button class="btn primary">检查恢复</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="am-q-persist" data-answer="simulation" data-explanation="页面里真实执行了 JSON 编解码和字段校验，但重启和持久层是用页面内的状态与文本框模拟的，尚未测试真实的跨进程存储恢复。">
+          <p><strong>8 · 实验结论边界。</strong>在本页工作台点击“模拟重启”再“校验并恢复快照”成功后，你可以得出什么结论？</p>
+          <label><input type="radio" name="am-q-persist" value="production">生产环境的数据库与进程崩溃恢复已经验证通过。</label>
+          <label><input type="radio" name="am-q-persist" value="simulation">页面内的快照编码、格式校验和所选字段恢复逻辑在这个示例上运行正常。</label>
+          <button class="btn primary">检查结论</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 让每份记忆都有据可查</h2>
+      <p>面对一个多轮 Agent 系统，遇到“答非所问”或“漏掉要求”时，不妨依次追问三个问题：<strong>系统有没有存下来？本次有没有选进上下文？重启后原文有没有跟着恢复？</strong>尾部截断会挤掉早期约束，摘要压缩可能遗漏或扭曲关键数值，而合法的 JSON 结构本身并不保证摘要内容符合事实。</p>
+      <p>下一章 <a href="agent-verification.html">G.06 反思、批评与外部验证</a>将继续往下走：当助手给出了一份候选答案后，让它“自己再想一遍”和“拿到外部事实再改一遍”，究竟有什么本质区别？</p>
+      <h3>延伸阅读与参考来源</h3>
+      <ul class="source-list">
+        <li><a href="https://platform.claude.com/docs/en/build-with-claude/context-windows">Claude 官方文档 · Context windows</a>：说明上下文窗口与模型训练的区别，以及输入输出共同占用窗口预算的机制（参考查阅：2026-10-24）。</li>
+        <li><a href="https://docs.python.org/3/library/json.html">Python 官方文档 · JSON encoder and decoder</a>：了解标准库中 JSON 序列化、反序列化与输入安全校验的基本概念（参考查阅：2026-10-24）。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/context-state-memory.js"></script>
+<script src="assets/agent-foundations-memory-data.js"></script>
+<script src="assets/agent-foundations-memory.js"></script>
+</body>
+</html>

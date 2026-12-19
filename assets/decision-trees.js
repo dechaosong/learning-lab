@@ -17,13 +17,13 @@ function number(id,label,lo,hi,integer=false){
 function config(){return {maxDepth:number('dtDepth','最大深度',0,4,true),minLeaf:number('dtMinLeaf','每叶样本数',1,6,true)};}
 function showData(){
  const data=M.trainingRows($('dtNoise').value==='noisy');
- $('dtData').innerHTML=table(['集合','ID','x','y','标签说明'],data.concat(M.DATA.validation).map(r=>({cells:[r.id[0]==='T'?'训练':'固定验证',r.id,r.x,r.y,r.id==='T8'?($('dtNoise').value==='noisy'?'预置翻转对照':'反事实改为1'):'公开合成']})));
+ $('dtData').innerHTML=table(['集合','ID','x','y','说明'],data.concat(M.DATA.validation).map(r=>({cells:[r.id[0]==='T'?'训练':'验证',r.id,r.x,r.y,r.id==='T8'?($('dtNoise').value==='noisy'?'预置噪声样本（y = 0）':'反事实对照（改为 y = 1）'):'公开合成']})));
 }
 function invalidate(){
  state=null;rows=null;prunedTree=null;
  $('dtResults').hidden=true;$('dtPruned').hidden=true;
  $('dtError').textContent='';$('dtProbeError').textContent='';$('dtPruneError').textContent='';
- $('dtStatus').textContent='配置已编辑，旧树与剪枝结果已隐藏。下一次生长从当前训练配置重新开始。';
+ $('dtStatus').textContent='配置已修改，旧树与剪枝结果已隐藏。下一次生长将按当前配置重新开始。';
  $('dtNext').disabled=false;$('dtAll').disabled=false;showData();
 }
 function nodes(tree){return tree.isLeaf?[tree]:[tree].concat(nodes(tree.left),nodes(tree.right));}
@@ -65,31 +65,31 @@ function drawRegions(tree,probe){
 }
 function renderCandidates(){
  const cs=M.candidates(rows,state.options.minLeaf),target=Number($('dtThreshold').value),c=cs.find(v=>v.threshold===target)||cs[0];
- $('dtSplitReadout').textContent='手选t='+fmt(c.threshold)+'：左'+c.leftN+'条/正'+c.leftPositive+'，右'+c.rightN+'条/正'+c.rightPositive+'；G_split='+fmt(c.weightedImpurity)+'，ΔG='+fmt(c.gain)+'。'+(c.allowed?'满足minLeaf；只是评分对照，不替换自动树。':'不满足minLeaf，自动树不会采用。');
- $('dtCandidates').innerHTML=table(['阈值','左n / 正','右n / 正','G_L','G_R','加权Gini','下降ΔG','合法性'],cs.map(v=>({className:v.threshold===c.threshold?'dt-selected':!v.allowed?'dt-blocked':'',cells:[fmt(v.threshold),v.leftN+' / '+v.leftPositive,v.rightN+' / '+v.rightPositive,fmt(v.leftImpurity),fmt(v.rightImpurity),fmt(v.weightedImpurity),fmt(v.gain),v.allowed?'满足minLeaf':'子叶太少']})));
+ $('dtSplitReadout').textContent='手选阈值 t = '+fmt(c.threshold)+'：左侧 '+c.leftN+' 条（正例 '+c.leftPositive+'），右侧 '+c.rightN+' 条（正例 '+c.rightPositive+'）；加权 Gini = '+fmt(c.weightedImpurity)+'，下降 ΔG = '+fmt(c.gain)+'。'+(c.allowed?'满足最小叶样本约束（仅作评分对照，不改变下方自动生长的树）。':'不满足最小叶样本数约束，自动生长时会被排除。');
+ $('dtCandidates').innerHTML=table(['阈值 t','左 n / 正例','右 n / 正例','G_L','G_R','加权 Gini','下降 ΔG','合法性'],cs.map(v=>({className:v.threshold===c.threshold?'dt-selected':!v.allowed?'dt-blocked':'',cells:[fmt(v.threshold),v.leftN+' / '+v.leftPositive,v.rightN+' / '+v.rightPositive,fmt(v.leftImpurity),fmt(v.rightImpurity),fmt(v.weightedImpurity),fmt(v.gain),v.allowed?'满足约束':'子叶样本不足']})));
 }
 function clearProbe(){ if(state)$('dtRegions').innerHTML=drawRegions(state.tree); $('dtPath').innerHTML='';$('dtProbeError').textContent='';$('dtPrunedProbe').textContent=''; }
 function predict(){
  clearProbe();
  if(!state)return;
  try{
-  const x=number('dtProbe','新输入x',-100,100),p=M.predict(state.tree,x),leaf=M.leafList(state.tree).find(n=>n.path===p.leafPath);
+  const x=number('dtProbe','新输入 x',-100,100),p=M.predict(state.tree,x),leaf=M.leafList(state.tree).find(n=>n.path===p.leafPath);
   $('dtRegions').innerHTML=drawRegions(state.tree,x);
-  $('dtPath').innerHTML=p.path.map(v=>'<li>'+esc(v.path+'：'+fmt(x)+(v.go==='L'?' ≤ ':' > ')+fmt(v.threshold)+' → '+(v.go==='L'?'左':'右'))+'</li>').join('')+'<li>'+esc('到叶'+p.leafPath+'；训练ID '+leaf.ids.join('/')+'；p̂₁='+fmt(p.p1)+'，预测'+p.prediction+(x<1||x>12?'。此输入在训练范围之外，树仍输出边缘叶值，不能据此声称可靠外推。':''))+'</li>';
-  if(prunedTree){const q=M.predict(prunedTree,x);$('dtPrunedProbe').textContent='剪后同一x='+fmt(x)+' → '+q.path.map(v=>v.go==='L'?'≤'+fmt(v.threshold)+' 向左':'>'+fmt(v.threshold)+' 向右').join('，')+' 叶'+q.leafPath+'（'+M.leafList(prunedTree).find(n=>n.path===q.leafPath).ids.length+' 行）'+'，p̂₁='+fmt(q.p1)+'，预测'+q.prediction+'。';}
+  $('dtPath').innerHTML=p.path.map(v=>'<li>'+esc(v.path+'：'+fmt(x)+(v.go==='L'?' ≤ ':' > ')+fmt(v.threshold)+' → '+(v.go==='L'?'向左':'向右'))+'</li>').join('')+'<li>'+esc('落入叶'+p.leafPath+'；包含训练样本 '+leaf.ids.join('、')+'；叶正例频率 p̂₁ = '+fmt(p.p1)+'，预测类别 '+p.prediction+(x<1||x>12?'（该输入位于训练范围之外，决策树仍输出边缘叶的常数，不能视为可靠外推）。':'。'))+'</li>';
+  if(prunedTree){const q=M.predict(prunedTree,x);$('dtPrunedProbe').textContent='剪枝后同一输入 x = '+fmt(x)+' → '+(q.path.length?q.path.map(v=>v.go==='L'?'≤ '+fmt(v.threshold)+' 向左':'> '+fmt(v.threshold)+' 向右').join('，')+' → ':'')+'叶'+q.leafPath+'（'+M.leafList(prunedTree).find(n=>n.path===q.leafPath).ids.length+' 条训练样本），p̂₁ = '+fmt(q.p1)+'，预测类别 '+q.prediction+'。';}
  }catch(e){$('dtProbeError').textContent=e.message;}
 }
 function render(){
  const tree=state.tree,train=M.evaluate(tree,rows),val=M.evaluate(tree,M.DATA.validation),ls=M.leafList(tree),last=state.events[state.events.length-1];
  $('dtResults').hidden=false;$('dtNext').disabled=state.done;$('dtAll').disabled=state.done;
- $('dtStatus').textContent='已执行'+state.events.length+'次真实划分；当前'+ls.length+'叶，深度'+depth(tree)+'。'+(state.done?'已按当前停止条件完成。':'尚有'+state.queue.length+'个待划分节点。');
- $('dtGrowthNote').textContent=last?'最近一步 '+last.path+'：x≤'+fmt(last.threshold)+'，当前节点ΔG='+fmt(last.gain)+'；左 '+last.leftIds.join('/')+'，右 '+last.rightIds.join('/')+'。':'当前只有根叶；'+(reasons[tree.stopReason]||'尚未划分')+'。';
- $('dtLocalCandidates').innerHTML=last?table(['最近节点','阈值','左n / 正','右n / 正','当前节点加权Gini','ΔG','合法性'],last.candidates.map(c=>({className:c.threshold===last.threshold?'dt-selected':!c.allowed?'dt-blocked':'',cells:[last.path,fmt(c.threshold),c.leftN+' / '+c.leftPositive,c.rightN+' / '+c.rightPositive,fmt(c.weightedImpurity),fmt(c.gain),c.allowed?'满足minLeaf':'子叶太少']}))):'尚无实际划分。';
- $('dtTrace').innerHTML=table(['步','路径','深度','阈值','当前节点ΔG','左训练ID','右训练ID'],state.events.map(e=>({cells:[e.step,e.path,e.depth,fmt(e.threshold),fmt(e.gain),e.leftIds.join('/'),e.rightIds.join('/')]})));
+ $('dtStatus').textContent='已执行'+state.events.length+'次真实划分；当前'+ls.length+'叶，深度'+depth(tree)+'。'+(state.done?'已按当前停止条件完成。':'尚有 '+state.queue.length+' 个节点待检查划分。');
+ $('dtGrowthNote').textContent=last?'最近一步（节点 '+last.path+'）：按 x ≤ '+fmt(last.threshold)+' 切分，当前节点 ΔG = '+fmt(last.gain)+'；左侧 '+last.leftIds.join('、')+'，右侧 '+last.rightIds.join('、')+'。':'当前仅含根叶节点（'+(reasons[tree.stopReason]||'尚未划分')+'）。';
+ $('dtLocalCandidates').innerHTML=last?table(['节点','阈值 t','左 n / 正例','右 n / 正例','当前节点加权 Gini','ΔG','合法性'],last.candidates.map(c=>({className:c.threshold===last.threshold?'dt-selected':!c.allowed?'dt-blocked':'',cells:[last.path,fmt(c.threshold),c.leftN+' / '+c.leftPositive,c.rightN+' / '+c.rightPositive,fmt(c.weightedImpurity),fmt(c.gain),c.allowed?'满足约束':'子叶样本不足']}))):'尚无划分记录。';
+ $('dtTrace').innerHTML=table(['步数','节点路径','深度','阈值 t','节点 ΔG','左分支训练样本','右分支训练样本'],state.events.map(e=>({cells:[e.step,e.path,e.depth,fmt(e.threshold),fmt(e.gain),e.leftIds.join('、'),e.rightIds.join('、')]})));
  $('dtTree').innerHTML=drawTree(tree);$('dtRegions').innerHTML=drawRegions(tree);
- $('dtMetrics').innerHTML=[['训练错误',train.errors+'/'+train.n],['固定验证错误',val.errors+'/'+val.n],['叶数 / 深度',ls.length+' / '+depth(tree)]].map(([a,b])=>'<div><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
- $('dtValidation').innerHTML=table(['ID','x','真实y','预测ŷ','叶p̂₁','落叶','是否错误'],val.predictions.map(r=>({cells:[r.id,r.x,r.y,r.prediction,fmt(r.p1),r.leafPath,r.y!==r.prediction?'错误':'正确']})));
- $('dtLeaves').innerHTML=table(['叶','深度','训练ID','n / 正','p̂₁','预测','停止原因'],ls.map(n=>({cells:[n.path,n.depth,n.ids.join('/'),n.n+' / '+n.positive,fmt(n.p1),n.prediction,reasons[n.stopReason]||'等待继续生长']})));
+ $('dtMetrics').innerHTML=[['训练错误',train.errors+'/'+train.n],['验证错误',val.errors+'/'+val.n],['叶数 / 深度',ls.length+' / '+depth(tree)]].map(([a,b])=>'<div><span>'+a+'</span><strong>'+b+'</strong></div>').join('');
+ $('dtValidation').innerHTML=table(['样本 ID','x','真实 y','预测 ŷ','叶频率 p̂₁','所落叶节点','判定'],val.predictions.map(r=>({cells:[r.id,r.x,r.y,r.prediction,fmt(r.p1),r.leafPath,r.y!==r.prediction?'错误':'正确']})));
+ $('dtLeaves').innerHTML=table(['叶节点','深度','包含训练样本','n / 正例','p̂₁','预测类别','停止原因'],ls.map(n=>({cells:[n.path,n.depth,n.ids.join('、'),n.n+' / '+n.positive,fmt(n.p1),n.prediction,reasons[n.stopReason]||'等待继续生长']})));
  const previous=$('dtThreshold').value;
  $('dtThreshold').innerHTML=M.candidates(rows,state.options.minLeaf).map(c=>'<option value="'+c.threshold+'">'+fmt(c.threshold)+'</option>').join('');
  $('dtThreshold').value=previous||'4.5';renderCandidates();
@@ -112,8 +112,8 @@ function prune(){
   // Each weakest-link stage strictly reduces leaf count; match that count across immutable copies.
   const ls=M.leafList(tree),entry=path.find(p=>p.leaves===ls.length);
   prunedTree=tree;
-  $('dtPruneReadout').textContent='α='+fmt(alpha)+' → '+ls.length+'叶；训练加权Gini R='+fmt(entry.risk)+'，J=R+αL='+fmt(entry.risk+alpha*ls.length)+'。训练错误'+train.errors+'/'+train.n+'；固定验证错误'+val.errors+'/'+val.n+'。';
-  $('dtPruneTable').innerHTML=table(['临界α起点','叶数','训练Gini R','当前α下J','训练错误','验证错误','当前选择'],path.map(p=>{const t=M.evaluate(p.tree,rows),v=M.evaluate(p.tree,M.DATA.validation);return {className:p.leaves===ls.length?'dt-selected':'',cells:[fmt(p.alpha),p.leaves,fmt(p.risk),fmt(p.risk+alpha*p.leaves),t.errors+'/'+t.n,v.errors+'/'+v.n,p.leaves===ls.length?'按训练J选中':'候选，仅供验证比较']};}));
+  $('dtPruneReadout').textContent='α = '+fmt(alpha)+' → '+ls.length+'叶；训练加权 Gini 风险 R = '+fmt(entry.risk)+'，代价 J = R + αL = '+fmt(entry.risk+alpha*ls.length)+'。训练错误 '+train.errors+'/'+train.n+'，验证错误 '+val.errors+'/'+val.n+'。';
+  $('dtPruneTable').innerHTML=table(['临界 α 起点','叶数','训练风险 R','当前 α 下代价 J','训练错误','验证错误','当前选择'],path.map(p=>{const t=M.evaluate(p.tree,rows),v=M.evaluate(p.tree,M.DATA.validation);return {className:p.leaves===ls.length?'dt-selected':'',cells:[fmt(p.alpha),p.leaves,fmt(p.risk),fmt(p.risk+alpha*p.leaves),t.errors+'/'+t.n,v.errors+'/'+v.n,p.leaves===ls.length?'按训练代价 J 选中':'候选（可供验证比较）']};}));
   $('dtPrunedTree').innerHTML=drawTree(tree);$('dtPruned').hidden=false;predict();
  }catch(e){$('dtPruneError').textContent=e.message;}
 }

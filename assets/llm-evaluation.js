@@ -75,12 +75,12 @@
       const ids = chosenRows().filter(row => row.a === a && row.b === b).map(row => row.id);
       return `<div><strong>${label} · ${ids.length} 题</strong><br>题号 ${ids.join('、') || '无'}</div>`;
     }).join('');
-    $('metricResult').textContent=`n=${r.n}；A 正确率 ${pct(r.a)}；B 正确率 ${pct(r.b)}；差值 ${(100*r.delta).toFixed(1)} 个百分点。格式合规率 A ${pct(r.fa)} / B ${pct(r.fb)}。`;
-    $('metricGroups').textContent=['short','long'].map(g=>{const s=score(rows.filter(r=>r.group===g));return `${g==='short'?'短题':'长题'}：A ${pct(s.a)} → B ${pct(s.b)}`;}).join('；');$('bootstrapResult').textContent=`本次从 ${r.n} 题中配对重采样。点击运行查看差值区间。`;
+    $('metricResult').textContent=`共 ${r.n} 题；A 正确率 ${pct(r.a)}，B 正确率 ${pct(r.b)}，差值 ${(100*r.delta).toFixed(1)} 个百分点。格式合规率：A ${pct(r.fa)}，B ${pct(r.fb)}。`;
+    $('metricGroups').textContent=['short','long'].map(g=>{const s=score(rows.filter(r=>r.group===g));return `${g==='short'?'短题':'长题'}：A ${pct(s.a)} → B ${pct(s.b)}`;}).join('；');$('bootstrapResult').textContent=`本次从当前 ${r.n} 道题中进行配对重采样，点击按钮查看差值区间。`;
   }
   $('metricGroup').addEventListener('change',e=>{group=e.target.value;metrics();});$('metricReset').addEventListener('click',()=>{rows=cases.map(r=>({...r}));group='all';$('metricGroup').value=group;metrics();});
-  $('bootstrapRun').addEventListener('click',()=>{const r=pairedBootstrap(chosenRows());$('bootstrapResult').textContent=`配对 bootstrap（每轮抽 ${chosenRows().length} 题）：固定种子 42，2000 次；B−A 观察差值 ${(100*r.observed).toFixed(1)} 个百分点；95% 百分位区间 [${(r.low*100).toFixed(1)}, ${(r.high*100).toFixed(1)}] 个百分点。它只反映这组题的重采样，不修复题集偏差或样本依赖。`;});
-  function loss(){const p=Number($('probabilityOne').value);$('probabilityValue').textContent=p.toFixed(2);const r=sequenceLoss([[p],[.5,.5,.5]]);$('lossResult').textContent=`样本 1：1 个目标，p=${p.toFixed(2)}；样本 2：3 个目标，各 p=0.5。有效 Token 平均 NLL=${r.tokenMean.toFixed(6)}；PPL=${r.ppl.toFixed(6)}。先逐样本平均再平均=${r.sampleMean.toFixed(6)}（另一种权重）。`;}
+  $('bootstrapRun').addEventListener('click',()=>{const r=pairedBootstrap(chosenRows());$('bootstrapResult').textContent=`配对自助重采样（每轮抽取 ${chosenRows().length} 题，重复 2000 次，固定种子 42）：观察到的 B − A 差值为 ${(100*r.observed).toFixed(1)} 个百分点，95% 百分位区间为 [${(r.low*100).toFixed(1)}, ${(r.high*100).toFixed(1)}] 个百分点。区间仅反映这组题内的抽样波动，不能替代更大样本或纠偏。`;});
+  function loss(){const p=Number($('probabilityOne').value);$('probabilityValue').textContent=p.toFixed(2);const r=sequenceLoss([[p],[.5,.5,.5]]);$('lossResult').textContent=`样本 1（1 个目标，p = ${p.toFixed(2)}）与样本 2（3 个目标，各 p = 0.50）：按有效 Token 平均的 NLL = ${r.tokenMean.toFixed(6)}，困惑度 PPL = ${r.ppl.toFixed(6)}；先逐样本求平均再取均值 = ${r.sampleMean.toFixed(6)}。`;}
   $('probabilityOne').addEventListener('input',loss);
   function selection(){
     $('selectionRows').innerHTML=candidates.map(c=>`<tr><td>${c.id}${c.id===selected?' ← 当前选择':''}</td><td>${c.dev}/8</td><td>${seenTest?c.test+'/8':'最终选择前隐藏'}</td></tr>`).join('');
@@ -89,7 +89,7 @@
   }
   $('candidateChoice').addEventListener('change',e=>{if(seenTest&&selected!==e.target.value)contaminated=true;selected=e.target.value;selection();});
   $('revealTest').addEventListener('click',()=>{seenTest=true;selection();});$('selectionReset').addEventListener('click',()=>{seenTest=false;contaminated=false;selected='v2';$('candidateChoice').value=selected;selection();});
-  function judging(){const mode=$('judgeMode').value,win=judge(order,mode);$('judgeAnswers').innerHTML=order.map((a,i)=>`<div class="card"><h4>${i===0?'左':'右'}侧 · 回答 ${a.id}</h4><p>${a.text}</p></div>`).join('');$('judgeResult').textContent=`规则选中回答 ${win}。${mode==='left'?'调换顺序后它会改选另一份内容，说明评分依赖展示位置。':mode==='long'?'内容更长的 B 含错误时间；字数不能替代事实支持。':'本题事实与时间格式已人工核对，选择 A；这是预设规则，未调用 LLM，也不是通用语义判卷器。'}`;}
+  function judging(){const mode=$('judgeMode').value,win=judge(order,mode);$('judgeAnswers').innerHTML=order.map((a,i)=>`<div class="card"><h4>${i===0?'左':'右'}侧 · 回答 ${a.id}</h4><p>${a.text}</p></div>`).join('');$('judgeResult').textContent=`当前规则选中了回答 ${win}。${mode==='left'?'交换顺序后它会改选另一份答案，说明打分只取决于展示位置。':mode==='long'?'较长的回答 B 写错了时间，说明篇幅更长并不代表事实正确。':'回答 A 的时间与格式均与参考材料一致（此处为预设核对规则，用于对照偏差）。'}`;}
   $('judgeMode').addEventListener('change',judging);$('judgeSwap').addEventListener('click',()=>{order.reverse();judging();});
   drawSplit();metrics();loss();selection();judging();
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -1,28 +1,380 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M.07 随机变量、期望、方差与协方差 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/random-variables-moments.css?v=1b7aaf384adc"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="M.07"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a><span>M.07 · 随机变量与矩</span></div>
-<header class="lesson-hero"><p class="eyebrow">M.07 · 平均是多少，波动又有多大？</p><h1>同一个平均数，<br>可以藏着不同的世界</h1><p class="lede">一次订单可能带来0分，也可能带来3分。把所有可能结果压成一个平均数很方便，却会丢掉波动；再把两项指标各算一个平均数，又会丢掉它们如何一起变化。本页从“抽到了什么”开始，逐项计算期望、方差、协方差，再亲手执行重复采样与组内优势计算。</p><ul class="objectives"><li>把样本空间中的结果映射到数值，合并同值概率，算出期望与二阶矩。</li><li>用中心化平方解释方差，核对矩公式、线性变换及数值限制。</li><li>从联合分布计算协方差和相关系数，识别零方差与非线性反例。</li><li>实际执行可重现采样，区分已知分布、单次样本、跨次波动和组内标准化。</li></ul><div class="lesson-meta"><span>建议70–90分钟</span><span>三个实验 · 10道练习</span><span>原创有限分布 · 本地原生JavaScript</span></div><p id="ms-prerequisites">先修：<a href="probability-bayes.html">M.06 概率、条件概率、独立性与 Bayes</a>。</p><p>本页数据和奖励均为原创教学设定；采样实际执行公开伪随机算法，不读取真实订单、不训练模型。返回<a href="generalization-regularization.html">A.07 泛化、偏差与方差</a>；<a href="pca.html">A.12 PCA</a>与<a href="rl-foundations.html">E.11强化学习基础</a>已开放；E.12/E.13后训练和组内优势的开放状态以<a href="index.html#module-training">E篇目录</a>为准。</p></header>
-<section class="article-section" id="mapping"><h2>01 · 随机变量先是映射，分布才是概率表</h2><p>设想书店一次抽取一种订单情形。样本空间Ω={ω1,ω2,ω3,ω4}列出四个互斥且穷尽的原子结果；ω本身是情形标识。<strong>随机变量</strong>X:Ω→ℝ则把情形映射成积分，另一个随机变量Y把同一情形映射成额外件数。随机的是抽到哪个ω；一旦ω确定，X(ω)、Y(ω)也确定。随机变量不是“任意变化的数字”，X与一次看到的数值x也不能混用。</p><p>本页用整数权重w=[1,2,1,4]指定抽取规则，总权重W=8。四种情形的(X,Y)依次为(0,0)、(1,2)、(2,1)、(3,3)。每个原子的概率p(ωi)=wi/W，即[1/8,2/8,1/8,4/8]。权重不是新观测次数；它直接定义本实验的已知有限总体分布。所有权重同时乘同一正整数，概率不变。</p><div class="formula">P(X=x)=Σ<sub>i:X(ωi)=x</sub> wi/W。<br>Σx P(X=x)=1，P(X=x)≥0；同一个数值可由多个ω映射而来。</div><p>例如把ω2的X也改成0，X=0的边缘概率就是(1+2)/8，而不是只取ω1的1/8。把某个权重改成0只是该原子不被抽到；总权重为0则没有可归一化的分布。X、Y同一次抽取所形成的<strong>联合分布</strong>p(x,y)要合并相同(X,Y)，边缘分布再把另一轴求和；只保留两个边缘通常无法还原它们是否共同出现。</p><p class="note">实验限制是明确的：X、Y为−100至100的整数，四个权重为0至1000的整数且总和&gt;0；a、b为−10至10的整数。有限范围避免极大平方溢出、极小权重下溢和“接近常量却被舍入成常量”。不支持的输入直接拒绝，空值不补0。</p></section>
-<section class="article-section" id="moments"><h2>02 · 期望是一阶矩，方差是中心化后的二阶矩</h2><p><strong>期望</strong>E[X]（均值μX）是按概率加权的数值中心，单位仍是积分。默认分布逐项计算：E[X]=(1×0+2×1+1×2+4×3)/8=16/8=2积分。它不承诺下一次会得到2，也不一定是可取值：只在0和3之间等概率抽取时，期望1.5却永远抽不到1.5。有限分布的期望求和与概率完全确定，不需要先采样。</p><div class="formula">E[g(X)]=Σi p(ωi)g(X(ωi))。<br>E[X²]=(1×0²+2×1²+1×2²+4×3²)/8=42/8=5.25 积分²。<br>E[X]²=2²=4 积分²；先平方再平均，与先平均再平方不同。</div><p>偏差X−μX有正有负，直接平均得到0，不能刻画散开程度。把偏差平方再平均，得到<strong>方差</strong>Var(X)=E[(X−μX)²]。默认中心化的四项贡献为(1/8)×4、(2/8)×1、(1/8)×0、(4/8)×1，总和1.25积分²。<strong>标准差</strong>σX=√1.25≈1.118034积分，单位回到原尺度；方差、标准差均非负，已知分布在其正概率支持上恒定时方差为0。</p><ol class="step-list"><li>展开平方：(X−μX)²=X²−2μXX+μX²。</li><li>应用期望线性性；μX是常数，所以E[X²]−2μXE[X]+μX²。</li><li>代入E[X]=μX，得到Var(X)=E[X²]−E[X]²。默认5.25−4=1.25，与中心化一致。</li></ol><p>期望的线性性不要求独立：E[aX+b]=aE[X]+b。若Z=aX+b，则Z−E[Z]=a(X−E[X])，平方后常数b消失，故Var(Z)=a²Var(X)，SD(Z)=|a|SD(X)。默认a=2、b=3时，E[Z]=7、Var(Z)=5、SD(Z)=√5；a=0时Z恒为b，方差0。不能把Var当作线性算子。</p><p class="warning">矩公式是精确实数恒等式，但在浮点计算中，大数相减可能丢精度，例如几乎相同的巨大数。实验主要显示中心化累加结果，另列矩公式供核对；它们在支持范围内可比较。页面没有用“负方差强行裁成0”掩盖失败，也不宣称这段有限范围算法适合任意规模数据。</p>
-<div class="lab" id="rvDistributionLab"><div class="lab-head"><h3>实验一 · 从原子结果到联合矩，逐步计算</h3><p>先猜E[X²]和Var(X)谁更大，再用四步核对。编辑任一输入使旧分布与旧采样失效；全算与单步使用同一份输入。</p></div><div class="controls"><div class="rv-scroll" tabindex="0" aria-label="四个原子结果输入表，可横向滚动"><table class="rv-input-table"><caption>每行一个ω；概率由整数权重统一归一化</caption><thead><tr><th>原子</th><th>X积分</th><th>Y额外件</th><th>权重w</th></tr></thead><tbody>
-<tr><th>ω1</th><td><label class="small" for="rvX0">ω1的X</label><input id="rvX0" value="0" inputmode="numeric"></td><td><label class="small" for="rvY0">ω1的Y</label><input id="rvY0" value="0" inputmode="numeric"></td><td><label class="small" for="rvW0">ω1的权重</label><input id="rvW0" value="1" inputmode="numeric"></td></tr><tr><th>ω2</th><td><label class="small" for="rvX1">ω2的X</label><input id="rvX1" value="1" inputmode="numeric"></td><td><label class="small" for="rvY1">ω2的Y</label><input id="rvY1" value="2" inputmode="numeric"></td><td><label class="small" for="rvW1">ω2的权重</label><input id="rvW1" value="2" inputmode="numeric"></td></tr><tr><th>ω3</th><td><label class="small" for="rvX2">ω3的X</label><input id="rvX2" value="2" inputmode="numeric"></td><td><label class="small" for="rvY2">ω3的Y</label><input id="rvY2" value="1" inputmode="numeric"></td><td><label class="small" for="rvW2">ω3的权重</label><input id="rvW2" value="1" inputmode="numeric"></td></tr><tr><th>ω4</th><td><label class="small" for="rvX3">ω4的X</label><input id="rvX3" value="3" inputmode="numeric"></td><td><label class="small" for="rvY3">ω4的Y</label><input id="rvY3" value="3" inputmode="numeric"></td><td><label class="small" for="rvW3">ω4的权重</label><input id="rvW3" value="4" inputmode="numeric"></td></tr>
-</tbody></table></div><div class="rv-controls"><label for="rvA">线性倍数a（−10至10）<input id="rvA" value="2" inputmode="numeric"></label><label for="rvB">平移b（−10至10）<input id="rvB" value="3" inputmode="numeric"></label></div><div class="rv-toolbar"><button class="btn primary" id="rvNext">下一步</button><button class="btn" id="rvAll">完整计算</button><button class="btn" id="rvReset">恢复默认分布</button><button class="btn" id="rvNonlinear">非线性但协方差0</button><button class="btn" id="rvConstant">X恒为2</button></div><p class="rv-error" id="rvError" role="alert"></p><p class="rv-status" id="rvStatus" aria-live="polite"></p><div id="rvResults" hidden><div class="rv-stage" id="rvStage1"><h3>① 原子映射与归一化</h3><div class="rv-scroll" id="rvAtoms" tabindex="0" aria-label="原子概率贡献表"></div><p id="rvMarginal"></p></div><div class="rv-stage" id="rvStage2"><h3>② 一阶矩与二阶矩</h3><p id="rvMoments"></p></div><div class="rv-stage" id="rvStage3"><h3>③ 中心化方差与线性变换</h3><div class="rv-scroll" id="rvCentered" tabindex="0" aria-label="中心化贡献表"></div><p id="rvVariance"></p></div><div class="rv-stage" id="rvStage4"><h3>④ 联合分布、协方差与相关</h3><div class="rv-scroll" id="rvJoint" tabindex="0" aria-label="联合分布表"></div><p id="rvCovariance"></p></div></div></div></div></section>
-<figure class="course-figure" id="cf-m07-moments"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="先平方再平均，与先平均再平方，可横向滚动"><img src="assets/course-figures/cf-m07-moments.svg" alt="从概率质量柱看到均值，再比较两个二阶量。这里分布本来已知，没有估计误差；Var(X)=E[X²]−E[X]²=1.25。抽样后除 n−1 的问题另见后文。" loading="lazy"></div><figcaption><strong>图：先平方再平均，与先平均再平方。</strong>这里分布本来已知，没有估计误差；Var(X)=E[X²]−E[X]²=1.25。抽样后除 n−1 的问题另见后文。 <a class="course-figure-open" href="assets/course-figures/cf-m07-moments.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="covariance"><h2>03 · 协方差看共同偏离，相关系数去掉单位</h2><p>默认E[Y]=(0+4+1+12)/8=17/8=2.125件；E[XY]=(0+4+2+36)/8=42/8=5.25积分·件。对每一个联合结果，把两个中心化偏差相乘：同向偏离贡献正数、反向贡献负数，再按联合概率加权。<strong>协方差</strong>Cov(X,Y)=E[(X−μX)(Y−μY)]，默认等于5.25−2×2.125=1积分·件。注意这不是两个方差的乘积。</p><div class="formula">Cov(X,Y)=E[XY]−E[X]E[Y]（展开乘积并用期望线性性）。<br>本例 X 是积分，Y 是件数。若每件折合 k 积分，令 Z=X+kY，展开偏差平方得到<br>Var(Z)=Var(X)+k²Var(Y)+2kCov(X,Y)。<br>依次检查单位，积分²、(积分/件)²×件²、(积分/件)×积分×件 都是积分²。两项原本同单位、k=1 时才直接写 Var(X+Y)=Var(X)+Var(Y)+2Cov(X,Y)。<br>ρ(X,Y)=Cov(X,Y)/(σXσY)，仅当σX&gt;0且σY&gt;0时定义。</div><p>Cov(X,X)=Var(X)。若两个变量独立且二阶矩有限，p(x,y)=pX(x)pY(y)，求和可分开，E[XY]=E[X]E[Y]，故协方差0。反向推论不成立；协方差0只表示这个线性共变指标为0。相关系数ρ无单位、介于−1和1，仍不能给出非线性依赖的完整描述，更不证明因果。</p><p>点击“非线性但协方差0”：X在−1、0、1上各占1/3，Y=X²。E[X]=0、E[Y]=2/3、E[XY]=0，所以Cov=0，ρ=0；但P(Y=0|X=0)=1，而P(Y=0)=1/3，明显不独立。联合表中P(X=0,Y=1)=0，却有P(X=0)P(Y=1)=2/9，也能直接反驳独立。这里第四个原子权重0，不是第四种等概率结果。</p><p>点击“X恒为2”时，Var(X)=0、Cov(X,Y)=0，但ρ的分母为0，本页显示“未定义”。不存在可解释为线性变化强弱的X方向，不能把未定义填0。返回<a href="pca.html">A.12 PCA</a>时，可把多维变量的Cov组成协方差矩阵：对角线是各维方差，非对角线记录共同偏离；中心化、单位与所用分母都会影响矩阵和主方向。</p></section>
-<section class="article-section" id="sampling"><h2>04 · 从已知分布到有限样本，再到组内优势</h2>
-<details><summary>按图中分布取 n=8，样本量增到 32，均值方差有什么变化？</summary><p>单次方差为 5.25−4=1.25。独立同分布抽样时，均值的理论方差依次为 1.25/8=0.15625 和 1.25/32=0.0390625。线段两端用到相同的前八项，两次均值彼此相关。</p></details>
-<p>分布参数μ=E[X]和σ²=Var(X)在实验一已知。实际抽到n个数x1,…,xn后，<strong>样本均值</strong>x̄=Σxi/n、<strong>描述方差</strong>vn=Σ(xi−x̄)²/n只描述这一组数据。若这些观察来自相同分布、相互独立且方差有限，用来估计σ²的无偏样本方差是s²=Σ(xi−x̄)²/(n−1)，n&gt;1；n=1时没有这个估计，不能填0。已知分布的Σp(x)(x−μ)²没有把n换成n−1的步骤。</p><p>为什么要减1？有恒等式Σ(Xi−X̄)²=Σ(Xi−μ)²−n(X̄−μ)²。取期望后，第一项为nσ²；独立同分布时Var(X̄)=σ²/n，第二项的期望为σ²，所以剩(n−1)σ²。这个解释依赖抽样假设；任意相关数据直接除n−1并不保证无偏。</p><div class="formula">E[X̄]=μ；Var(X̄)=n⁻²[Σi Var(Xi)+2Σi&lt;j Cov(Xi,Xj)]。<br>独立同分布时Cov=0，故Var(X̄)=σ²/n，SD(X̄)=σ/√n。<br>复制同一观察：X1=…=Xn=X，X̄=X，Var(X̄)=σ²，信息并未变成n份独立样本。</div><p>下面每个重复实际抽4n次，前n次形成小样本、全部4n次形成大样本；它们的配对用于公平比较，同一行两组均值彼此不独立。跨重复使用连续伪随机流。真实理论方差按独立模型计算；20组均值的经验方差用组数20作分母，仅作这次运行的描述，不是置信区间。n增大使理论波动缩小，但一次结果可能离μ更远，有限20组也不保证经验波动必然下降。这里的可重现模拟不是大数定律的证明。</p>
-<div class="lab" id="rvSamplingLab"><div class="lab-head"><h3>实验二 · 真正执行20组伪随机采样</h3><p>分布读取实验一当前表，采样不会偷偷恢复默认。建议先默认跑20组，记下均值散布；再设n=32并用同种子运行，观察但不要求每条误差单调改善。</p></div><div class="controls"><div class="rv-controls"><label for="rvN">小样本量n（1至200）<input id="rvN" value="8" inputmode="numeric"></label><label for="rvSeed">uint32种子（0至4294967295）<input id="rvSeed" value="20261025" inputmode="numeric"></label></div><div class="rv-toolbar"><button class="btn primary" id="rvSNext">执行下一组</button><button class="btn" id="rvSAll">完成20组</button><button class="btn" id="rvSReset">重置采样配置</button></div><p class="rv-error" id="rvSError" role="alert"></p><p class="rv-status" id="rvSStatus" aria-live="polite"></p><div id="rvSResults" hidden><p id="rvSSummary"></p><div class="rv-scroll" id="rvSChart" tabindex="0" aria-label="各次样本均值与期望对照图，可横向滚动"></div><div class="rv-scroll" id="rvSRunTable" tabindex="0" aria-label="实际重复采样结果表"></div><details><summary>最后一组实际序列、随机数状态与调用数</summary><p id="rvSSequence" class="rv-sequence"></p></details></div><details><summary>可复现算法与归一化细节</summary><p>LCG公开递推s←(1664525s+1013904223) mod 2³²；JavaScript用Math.imul保留低32位，每抽签先更新状态。令B=⌊2³²/W⌋、L=BW，拒绝s≥L，再令ticket=⌊s/B⌋。把0至W−1的整数票据按输入行序分入累计权重区间，零权重区间为空。W个连续区间各恰有B个uint32值，拒绝剩余尾部，避免额外的区间概率偏差；使用高位区间而非LCG短周期低位的取模。</p><p>固定输入、n、种子及行序得到完全相同的结果；每个重复继续上一状态，不重置成相同一组。LCG是确定的教学伪随机发生器，不能证明数列独立，也不适合安全用途。页面执行真实抽签与统计，理论独立模型和有限伪随机序列分别报告；无Math.random、网络或隐藏数据。</p></details></div></div>
-<p>在<a href="generalization-regularization.html">A.07的偏差与方差</a>中，随机性常来自“重新抽训练集并重新拟合”，X可换成同一输入处的模型预测。预测均值、预测跨训练集的方差、观测噪声与预测偏差是不同量；一次模型的训练误差不能直接代替这些期望。</p><h3>把均值和标准差用到同题奖励</h3><p>假设同一道题的四个回答获得人为奖励r=[1,2,3,4]。把组内四条当作等权经验分布，μg=2.5，中心化奖励=[−1.5,−0.5,0.5,1.5]；σg²=(2.25+.25+.25+2.25)/4=1.25，σg=√1.25。定义本页教学优势Ai=(ri−μg)/σg，约[−1.341641,−.447214,.447214,1.341641]。它是相对同组均值的位置，不是对总体期望回报的无偏估计。</p><p>若改成[101,102,103,104]，中心化结果相同；若改成[10,20,30,40]，均值与标准差均乘10，标准化优势仍相同。于是“整组都更好”或“奖励差距大10倍”的绝对量级都被去掉。不同题组被强行同尺度比较，可能扭曲真实价值权重；标准化不自动改善训练，更不能修复错误奖励或复制回答造成的依赖。去<a href="rl-foundations.html">E.11</a>实际采样/估计/更新时，还需声明策略、baseline、归一化规则与目标；E.12/E.13后续章节的开放状态见<a href="index.html#module-training">目录</a>。</p>
-<div class="lab" id="rvGroupLab"><div class="lab-head"><h3>实验三 · 手算组内优势，再改变绝对奖励</h3><p>固定4条奖励，分母明确用4；这里只计算组内统计，不做策略更新。先逐步算默认，再比较平移/缩放；全相同奖励时处理除0。</p></div><div class="controls"><div class="rv-controls"><label for="rvR0">回答1奖励（−1000至1000整数）<input id="rvR0" value="1" inputmode="numeric"></label><label for="rvR1">回答2奖励（−1000至1000整数）<input id="rvR1" value="2" inputmode="numeric"></label><label for="rvR2">回答3奖励（−1000至1000整数）<input id="rvR2" value="3" inputmode="numeric"></label><label for="rvR3">回答4奖励（−1000至1000整数）<input id="rvR3" value="4" inputmode="numeric"></label></div><div class="rv-toolbar"><button class="btn primary" id="rvGNext">下一步</button><button class="btn" id="rvGAll">完整计算</button><button class="btn" id="rvGReset">恢复默认奖励</button><button class="btn" id="rvGShift">整体加100</button><button class="btn" id="rvGScale">整体乘10</button><button class="btn" id="rvGZero">全部为3</button></div><p class="rv-error" id="rvGError" role="alert"></p><p class="rv-status" id="rvGStatus" aria-live="polite"></p><div id="rvGResults" hidden><div class="rv-stage" id="rvGStage1"><h3>① 均值与中心化</h3><p id="rvGMean"></p></div><div class="rv-stage" id="rvGStage2"><h3>② 描述方差与标准差</h3><p id="rvGStd"></p></div><div class="rv-stage" id="rvGStage3"><h3>③ 组内优势</h3><p id="rvGAdv"></p></div></div></div></div><p class="warning">全对或全错不一定同奖，但只要奖励全相同，σg=0，本页这个无ε公式就未定义。工程中可选择跳过该组、给零信号或声明ε配方；那是额外规则，不应把除0结果伪装成“相关系数0”或“数学上优势为0”。</p><h3 id="ms-m07-gradient">把随机变量换成“在固定参数处抽到的梯度”</h3><p>固定θ之后，若从有限训练集均匀独立有放回抽样，每个样本给出向量gᵢ，批平均G=(1/b)Σgᵢ的期望等于全量梯度，协方差为单样本梯度协方差的1/b。这里必须把θ固定；训练过程中θ依赖历史样本，不能把不同时间的梯度简单当作同分布观测。非均匀采样、无放回抽样与相关样本也需另写权重或有限总体修正。</p><p>标量手算：g以相同概率取1或3，则E[g]=2、E[g²]=5、Var(g)=1。独立抽4次后平均，方差1/4；只抽一次再复制4份，平均仍是原来的g，方差仍1。实操完整枚举16种独立组合，再实际采样2000组作有限模拟；模拟值无需刚好等于理论值。</p><p>Adam中的二阶矩历史是梯度平方的EMA，不是自动算出的中心方差。β=.5、梯度依次1、3，原始EMA为.5、1.75；原始平方EMA为.5、4.75。除以1−βᵗ只纠正零初始化权重和，不能消除分布漂移或保证得到无偏中心方差。回到<a href="exponential-moving-average.html">M.13 指数移动平均、矩估计与偏差修正</a>与<a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>时，应分别追踪均值、原始二阶矩和中心化方差。</p><h3 id="ms-M07-practice">框架复算与独立迁移</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/math_statistics/run.py --output lab-runs/math_statistics</code>，按<a href="labs/math_statistics/README.md">统计与数值实操指南</a>检查report.json的M07字段；固定合成数据、CPU float64，不下载数据或调用模型API。</p><p>核对torch.var(correction=0/1)对奖励[1,2,3,4]的不同分母；提交梯度独立抽样和复制抽样的理论/实际方差，以及EMA前两步。迁移：同一用户产生四条高度相关梯度，能直接把方差除4吗？</p><details><summary>独立答案与验收边界</summary><p>不能，需保留协方差项；独立单位可能是用户。奖励描述方差1.25，无偏样本方差5/3，二者用途不同。n=1时样本方差分母0；同奖时标准化分母0，都须报告未定义或另声明工程处理，不能伪造数学上的0。</p></details></section>
-<section class="article-section" id="practice"><h2>练习 · 10次核对量、分母与假设</h2>
-<form class="quiz numeric-exercise" id="rv-q-expect" data-answer="2" data-tolerance="0.00001"><h3>01 默认分布E[X]是多少积分？</h3><label for="rv-answer-expect">你的数值答案（可填小数）</label><input id="rv-answer-expect" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>(0+2+2+12)/8=2，不能把四个取值等权平均。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-second" data-answer="5.25" data-tolerance="0.00001"><h3>02 默认分布E[X²]是多少积分²？</h3><label for="rv-answer-second">你的数值答案（可填小数）</label><input id="rv-answer-second" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>先平方再加权：(0+2+4+36)/8=5.25；E[X]²则为4。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-variance" data-answer="1.25" data-tolerance="0.00001"><h3>03 默认分布Var(X)是多少积分²？</h3><label for="rv-answer-variance">你的数值答案（可填小数）</label><input id="rv-answer-variance" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>5.25−2²=1.25，也可加总四项中心化平方贡献。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-affine" data-answer="5" data-tolerance="0.00001"><h3>04 默认Z=2X+3时，Var(Z)是多少？</h3><label for="rv-answer-affine">你的数值答案（可填小数）</label><input id="rv-answer-affine" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>平移不影响方差，2²×1.25=5。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-cov" data-answer="1" data-tolerance="0.00001"><h3>05 默认Cov(X,Y)是多少积分·件？</h3><label for="rv-answer-cov">你的数值答案（可填小数）</label><input id="rv-answer-cov" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>E[XY]=5.25，E[Y]=2.125，5.25−2×2.125=1。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-meanvar" data-answer="0.15625" data-tolerance="0.00001"><h3>06 默认独立抽取n=8时，样本均值的理论方差是多少？</h3><label for="rv-answer-meanvar">你的数值答案（可填小数）</label><input id="rv-answer-meanvar" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>1.25/8=.15625；这不是一次样本描述方差的必然值。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-unbiased" data-answer="1.6666666666666667" data-tolerance="0.001"><h3>07 样本[1,2,3,4]的无偏样本方差s²是多少？</h3><label for="rv-answer-unbiased">你的数值答案（小数至少保留 3 位）</label><input id="rv-answer-unbiased" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>平方离差和=5；估计总体方差用n−1=3，得到5/3≈1.666666667。</p></details></form>
-<form class="quiz numeric-exercise" id="rv-q-adv" data-answer="1.3416407864998738" data-tolerance="0.001"><h3>08 奖励[1,2,3,4]的第4条标准化优势是多少？</h3><label for="rv-answer-adv">你的数值答案（小数至少保留 3 位）</label><input id="rv-answer-adv" type="text" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示与答案</summary><p>(4−2.5)/√1.25≈1.341640786；组内描述标准差用分母4。</p></details></form>
-<form class="quiz choice-exercise" id="rv-q-zero" data-answer="undefined" data-explanation="X为常量则σX=0，相关系数的分母为0；协方差0仍不能令相关系数有定义。"><h3>09 X恒为2、Y有波动，ρ(X,Y)是多少？</h3><label><input type="radio" name="rv-zero" value="zero"> 等于0</label><label><input type="radio" name="rv-zero" value="undefined"> 按本页定义未定义</label><label><input type="radio" name="rv-zero" value="one"> 等于1</label><button class="btn" type="submit">核对理解</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>Var(X)=0，因此σXσY=0；不能用0代替未定义。</p></details></form>
-<form class="quiz choice-exercise" id="rv-q-copy" data-answer="same" data-explanation="同一次观察复制8遍，平均仍为这个X；两两协方差均为Var(X)，方差没有除以8。"><h3>10 默认分布只抽一次，再复制成8条，平均值的方差怎样变化？</h3><label><input type="radio" name="rv-copy" value="divide"> 自动降为1.25/8</label><label><input type="radio" name="rv-copy" value="same"> 仍为1.25，因为8条完全相关</label><label><input type="radio" name="rv-copy" value="zero"> 变为0</label><button class="btn" type="submit">核对理解</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>复制后的平均恒等于原观察X，因此方差仍是Var(X)=1.25。记录数增加没有增加独立信息。</p></details></form>
-</section><section class="article-section" id="recap"><h2>回顾 · 平均之外还要问什么</h2><ul><li>先给Ω及抽取规则，再给X:Ω→ℝ；多个ω映射到同值时合并概率。</li><li>E[X²]是二阶原点矩，E[X]²是均值平方；Var(X)是二阶中心矩，两种计算在精确算术下相同。</li><li>平移改均值不改方差；缩放a把方差乘a²，标准差乘|a|。</li><li>协方差来自联合分布，零协方差不推出独立；零方差时相关系数未定义。</li><li>已知分布参数、有限样本描述方差/n与总体方差估计/n−1分别写清；复制观察不增加独立信息。</li><li>组内标准化保留相对位置却可能丢掉重要的绝对量级；有限模拟支持直觉，不能替代理论证明或实际模型效果。</li></ul><p>继续可回到<a href="generalization-regularization.html">A.07检查重复拟合的波动</a>；在<a href="pca.html">A.12 PCA</a>继续协方差矩阵，在<a href="rl-foundations.html">E.11强化学习基础</a>继续期望奖励/价值/样本优势；E.12/E.13组内标准化和后训练仍以<a href="index.html#module-training">目录开放状态</a>为准。</p><h3>实际阅读的一手资料</h3><p>2026-10-25实际阅读以下作者教材定义与推导，核对期望线性性、中心化矩、缩放、独立与相关的条件。订单、奖励、表格、抽样代码和练习均为原创。</p><ul class="source-list"><li><a href="https://www.probabilitycourse.com/chapter3/3_2_2_expectation.php" target="_blank" rel="noopener noreferrer">ProbabilityCourse作者教材 · 3.2.2 Expectation</a>：有限离散加权求和与线性性。</li><li><a href="https://www.probabilitycourse.com/chapter3/3_2_4_variance.php" target="_blank" rel="noopener noreferrer">ProbabilityCourse作者教材 · 3.2.4 Variance</a>：中心化、原点矩、单位和线性变换。</li><li><a href="https://www.probabilitycourse.com/chapter5/5_3_1_covariance_correlation.php" target="_blank" rel="noopener noreferrer">ProbabilityCourse作者教材 · 5.3.1 Covariance and Correlation</a>：联合矩、和的方差、独立的单向蕴含及相关系数。</li></ul><p>进一步到<a href="statistical-evidence.html">M.12统计估计、置信区间与实验检验</a>，用完整bootstrap和符号翻转实验区分观测波动、区间覆盖与检验假设；复制一条记录不会增加独立信息。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/random-variables-moments.js?v=78b78f474b2f"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从有限分布手算随机变量、期望、方差、协方差与相关系数，并用 20 组可复现采样和组内奖励标准化打通直觉。">
+  <title>M.07 随机变量、期望、方差与协方差 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/random-variables-moments.css?v=1b7aaf384adc">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="M.07">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a>
+      <span>M.07 · 随机变量与矩</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">M.07 · 平均是多少，波动又有多大？</p>
+      <h1>同一个平均数，<br>可以藏着不同的世界</h1>
+      <p class="lede">一笔订单可能带来 0 积分，也可能带来 3 积分。把所有可能结果压成一个平均数固然省事，却丢掉了上下波动的幅度；把两项指标各自求平均，又丢掉了它们是不是一起涨落。这一章从“抽到了什么”出发，逐项手算期望、方差与协方差，再通过 20 组可复现采样和组内奖励标准化，把概率论里的“矩”接到真实训练场景里。</p>
+      <ul class="objectives">
+        <li>把样本空间中的结果映射到数值，合并同值概率，手算期望与二阶原点矩。</li>
+        <li>用中心化平方理解方差，核对矩公式、线性变换性质以及浮点相减的数值隐患。</li>
+        <li>从联合分布计算协方差与相关系数，识破零方差边界和非线性反例。</li>
+        <li>亲手执行可复现抽样，分清已知总体分布、单次样本统计量、跨次波动以及组内标准化。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 70–90 分钟</span>
+        <span>三个实验 · 10 道练习</span>
+        <span>离线可运行</span>
+      </div>
+      <p id="ms-prerequisites">先修：<a href="probability-bayes.html">M.06 概率、条件概率、独立性与贝叶斯定理</a>。</p>
+      <p class="small muted">本章内容会直接用在 <a href="generalization-regularization.html">A.07 泛化、偏差与方差</a>、<a href="pca.html">A.12 降维与 PCA</a>，以及强化学习与大模型后训练系列（<a href="rl-foundations.html">E.11 强化学习基础</a>、<a href="ppo-rlhf.html">E.12 PPO 与 RLHF</a>、<a href="group-relative-policy.html">E.13 组内相对策略优化 GRPO</a>）中。</p>
+    </header>
+
+    <section class="article-section" id="mapping">
+      <h2>01 · 随机变量先是映射，分布才是概率表</h2>
+      <p>设想青禾书店随机抽取一种订单情形。样本空间 Ω = {ω₁, ω₂, ω₃, ω₄} 列出了四个互斥且穷尽的基础结果（原子结果），每个 ω 代表一种具体情形。<strong>随机变量</strong>本质上是一个确定的函数 X: Ω → ℝ：它把订单情形映射成“订单积分”，另一个随机变量 Y 把同一种情形映射成“额外件数”。随机性出在“抽到了哪个 ω”；一旦 ω 抽定，X(ω) 和 Y(ω) 的数值也就随之确定。因此，随机变量不是“胡乱变化的数字”，大写的随机变量 X 和某一次抽出来的具体数值 x 也不能混为一谈。</p>
+      <p>为了方便手算，本章用整数权重 w = [1, 2, 1, 4]（总权重 W = 8）来规定四种情形的抽取概率，它们对应的 (X, Y) 依次是 (0, 0)、(1, 2)、(2, 1)、(3, 3)。于是每个原子的概率为 p(ωᵢ) = wᵢ / W，即 [1/8, 2/8, 1/8, 4/8]。这里的权重直接定义了已知的有限总体分布；把所有权重同时乘以同一个正整数，每个原子的概率保持不变。</p>
+      <div class="formula">
+        P(X = x) = Σ<sub>i : X(ωᵢ) = x</sub> wᵢ / W<br>
+        Σ<sub>x</sub> P(X = x) = 1，且 P(X = x) ≥ 0（多个不同的 ω 可以映射到同一个数值 x）
+      </div>
+      <p>举个例子：如果把 ω₂ 对应的 X 也改成 0，那么 P(X = 0) 就要把 ω₁ 和 ω₂ 的权重合在一起，变成 (1 + 2) / 8，而不是只看 ω₁ 的 1 / 8。把某个权重设为 0 意味着该原子不会被抽到；而如果全部权重之和为 0，就不存在可归一化的概率分布。同一次抽取同时产出的 (X, Y) 构成<strong>联合分布</strong> p(x, y)，需要把相同数值对的概率合并；把另一维求和才得到各自的边缘分布——反过来，只看两个边缘分布通常无法还原 X 和 Y 是否同步出现。</p>
+      <p class="note">下方实验支持输入：X、Y 为 −100 至 100 的整数，四个权重为 0 至 1000 的整数且总和大于 0，线性系数 a、b 为 −10 至 10 的整数。留空或超出范围会直接提示修改，不会悄悄补 0。</p>
+    </section>
+
+    <section class="article-section" id="moments">
+      <h2>02 · 期望是一阶矩，方差是中心化后的二阶矩</h2>
+      <p><strong>期望</strong> E[X]（常记作均值 μ<sub>X</sub>）是用概率做权重的重心，单位与 X 相同（本例为“积分”）。逐项加权计算默认分布：E[X] = (1×0 + 2×1 + 1×2 + 4×3) / 8 = 16 / 8 = 2 积分。注意，期望既不承诺下一次抽样就会抽到 2，也不一定是可能取到的值——例如只在 0 和 3 之间等概率抽取时，期望是 1.5，但你永远不会抽到 1.5。只要分布已知，期望就是精确的加权和，不需要靠抽样去估。</p>
+      <div class="formula">
+        E[g(X)] = Σᵢ p(ωᵢ) g(X(ωᵢ))<br>
+        二阶原点矩：E[X²] = (1×0² + 2×1² + 1×2² + 4×3²) / 8 = 42 / 8 = 5.25 积分²<br>
+        均值的平方：E[X]² = 2² = 4 积分²（先平方再平均 ≠ 先平均再平方）
+      </div>
+      <p>如果只看偏离平均值的差 X − μ<sub>X</sub>，正负偏差在平均时会恰好抵消成 0，看不出分布散得有多开。把偏差先平方再取期望，就得到<strong>方差</strong> Var(X) = E[(X − μ<sub>X</sub>)²]。在默认分布里，四项中心化贡献依次是 (1/8)×4、(2/8)×1、(1/8)×0、(4/8)×1，加总得到 1.25 积分²。再开平方得到<strong>标准差</strong> σ<sub>X</sub>（也常记作 SD(X)）= √1.25 ≈ 1.118034 积分，单位重新回到原尺度“积分”。方差与标准差恒为非负数；当且仅当所有概率大于 0 的取值都完全相同时，方差为 0。</p>
+      <ol class="step-list">
+        <li>展开偏差平方：(X − μ<sub>X</sub>)² = X² − 2μ<sub>X</sub>X + μ<sub>X</sub>²。</li>
+        <li>利用期望的线性性质（μ<sub>X</sub> 是常数，可以提到期望外面）：E[X²] − 2μ<sub>X</sub> E[X] + μ<sub>X</sub>²。</li>
+        <li>代入 E[X] = μ<sub>X</sub>，化简得到常用的矩公式 <strong>Var(X) = E[X²] − E[X]²</strong>。核对默认分布：5.25 − 4 = 1.25，与按定义中心化算出的结果完全一致。</li>
+      </ol>
+      <p>期望具有简洁的线性性质（且不要求变量独立）：对任意常数 a、b，都有 E[aX + b] = a E[X] + b。而对于方差，令 Z = aX + b，偏差 Z − E[Z] = a(X − E[X]) 中平移常数 b 直接消掉了，平方后倍数 a 变成 a²，因此 <strong>Var(aX + b) = a² Var(X)</strong>，标准差 <strong>SD(aX + b) = |a| SD(X)</strong>。取默认 a = 2、b = 3 时，E[Z] = 7、Var(Z) = 4 × 1.25 = 5、SD(Z) = √5；当 a = 0 时 Z 恒等于常数 b，方差为 0。千万不要把方差误当成线性算子！</p>
+      <p class="warning">虽然 Var(X) = E[X²] − E[X]² 在精确数学上恒成立，但在计算机浮点数里，如果 X 的取值都非常大且彼此接近（例如 10⁸ + 1 和 10⁸ + 2），先算平方再相减会发生严重的精度丢失，甚至算出负数。因此，下方实验优先按定义逐项累加中心化平方来计算方差，并同时列出矩公式结果供核对。</p>
+
+      <div class="lab" id="rvDistributionLab">
+        <div class="lab-head">
+          <h3>实验一 · 从原子结果到联合矩，逐步计算</h3>
+          <p>先在心里猜一猜 E[X²] 和 Var(X) 哪个更大，再分四步展开核对。修改任意输入都会清空旧分布与旧采样结果，确保两处实验始终同步。</p>
+        </div>
+        <div class="controls">
+          <div class="rv-scroll" tabindex="0" aria-label="四个原子结果输入表，可横向滚动">
+            <table class="rv-input-table">
+              <caption>每行代表一个原子结果 ω；概率由整数权重统一归一化</caption>
+              <thead>
+                <tr>
+                  <th>原子</th>
+                  <th>X（积分）</th>
+                  <th>Y（额外件）</th>
+                  <th>权重 w</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>ω₁</th>
+                  <td><label class="small" for="rvX0">ω1 的 X</label><input id="rvX0" value="0" inputmode="numeric"></td>
+                  <td><label class="small" for="rvY0">ω1 的 Y</label><input id="rvY0" value="0" inputmode="numeric"></td>
+                  <td><label class="small" for="rvW0">ω1 的权重</label><input id="rvW0" value="1" inputmode="numeric"></td>
+                </tr>
+                <tr>
+                  <th>ω₂</th>
+                  <td><label class="small" for="rvX1">ω2 的 X</label><input id="rvX1" value="1" inputmode="numeric"></td>
+                  <td><label class="small" for="rvY1">ω2 的 Y</label><input id="rvY1" value="2" inputmode="numeric"></td>
+                  <td><label class="small" for="rvW1">ω2 的权重</label><input id="rvW1" value="2" inputmode="numeric"></td>
+                </tr>
+                <tr>
+                  <th>ω₃</th>
+                  <td><label class="small" for="rvX2">ω3 的 X</label><input id="rvX2" value="2" inputmode="numeric"></td>
+                  <td><label class="small" for="rvY2">ω3 的 Y</label><input id="rvY2" value="1" inputmode="numeric"></td>
+                  <td><label class="small" for="rvW2">ω3 的权重</label><input id="rvW2" value="1" inputmode="numeric"></td>
+                </tr>
+                <tr>
+                  <th>ω₄</th>
+                  <td><label class="small" for="rvX3">ω4 的 X</label><input id="rvX3" value="3" inputmode="numeric"></td>
+                  <td><label class="small" for="rvY3">ω4 的 Y</label><input id="rvY3" value="3" inputmode="numeric"></td>
+                  <td><label class="small" for="rvW3">ω4 的权重</label><input id="rvW3" value="4" inputmode="numeric"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="rv-controls">
+            <label for="rvA">线性倍数 a（−10 至 10）<input id="rvA" value="2" inputmode="numeric"></label>
+            <label for="rvB">平移常数 b（−10 至 10）<input id="rvB" value="3" inputmode="numeric"></label>
+          </div>
+          <div class="rv-toolbar">
+            <button class="btn primary" id="rvNext">下一步</button>
+            <button class="btn" id="rvAll">完整计算</button>
+            <button class="btn" id="rvReset">恢复默认分布</button>
+            <button class="btn" id="rvNonlinear">非线性但协方差 0</button>
+            <button class="btn" id="rvConstant">X 恒为 2</button>
+          </div>
+          <p class="rv-error" id="rvError" role="alert"></p>
+          <p class="rv-status" id="rvStatus" aria-live="polite"></p>
+          <div id="rvResults" hidden>
+            <div class="rv-stage" id="rvStage1"><h3>① 原子映射与归一化</h3><div class="rv-scroll" id="rvAtoms" tabindex="0" aria-label="原子概率贡献表"></div><p id="rvMarginal"></p></div>
+            <div class="rv-stage" id="rvStage2"><h3>② 一阶矩与二阶矩</h3><p id="rvMoments"></p></div>
+            <div class="rv-stage" id="rvStage3"><h3>③ 中心化方差与线性变换</h3><div class="rv-scroll" id="rvCentered" tabindex="0" aria-label="中心化贡献表"></div><p id="rvVariance"></p></div>
+            <div class="rv-stage" id="rvStage4"><h3>④ 联合分布、协方差与相关系数</h3><div class="rv-scroll" id="rvJoint" tabindex="0" aria-label="联合分布表"></div><p id="rvCovariance"></p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <figure class="course-figure" id="cf-m07-moments">
+      <div class="course-figure-scroll" tabindex="0" role="region" aria-label="先平方再平均，与先平均再平方，可横向滚动">
+        <img src="assets/course-figures/cf-m07-moments.svg" alt="从概率质量柱看到均值，再比较两个二阶量。这里分布本来已知，没有估计误差；Var(X)=E[X²]−E[X]²=1.25。抽样后除 n−1 的问题另见后文。" loading="lazy">
+      </div>
+      <figcaption><strong>图：先平方再平均，与先平均再平方。</strong>在已知分布下，二阶原点矩 E[X²] = 5.25 与均值平方 E[X]² = 4 之差正好是方差 Var(X) = 1.25；有限样本估计中为何要除以 n − 1 将在后文展开。 <a class="course-figure-open" href="assets/course-figures/cf-m07-moments.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+    </figure>
+
+    <section class="article-section" id="covariance">
+      <h2>03 · 协方差看共同偏离，相关系数去掉单位</h2>
+      <p>想衡量两个随机变量 X 和 Y 是“同升同降”还是“此消彼长”，就需要把两者的中心化偏差乘在一起再取期望。在默认分布里，E[Y] = (0 + 4 + 1 + 12) / 8 = 17 / 8 = 2.125 件，E[XY] = (0 + 4 + 2 + 36) / 8 = 42 / 8 = 5.25 积分·件。如果某个结果中 X 和 Y 同时高于（或同时低于）各自均值，乘积 (X − μ<sub>X</sub>)(Y − μ<sub>Y</sub>) 就是正的；反向偏离则是负的。按联合概率加权平均，就得到<strong>协方差</strong> Cov(X, Y) = E[(X − μ<sub>X</sub>)(Y − μ<sub>Y</sub>)]，本例等于 5.25 − 2 × 2.125 = 1 积分·件。注意，它不是两个方差的乘积。</p>
+      <div class="formula">
+        Cov(X, Y) = E[XY] − E[X]E[Y]（展开偏差乘积并利用期望线性性即可推出）<br>
+        若每件折合 k 积分，令 Z = X + kY，则 Var(Z) = Var(X) + k² Var(Y) + 2k Cov(X, Y)<br>
+        <small>逐项核对单位：积分²、(积分 / 件)² × 件²、(积分 / 件) × 积分 × 件，三项统一为积分²。当 X、Y 单位原本相同（k = 1）时，才直接写作 Var(X + Y) = Var(X) + Var(Y) + 2 Cov(X, Y)。</small><br>
+        相关系数：ρ(X, Y) = Cov(X, Y) / (σ<sub>X</sub> σ<sub>Y</sub>)（仅当 σ<sub>X</sub> &gt; 0 且 σ<sub>Y</sub> &gt; 0 时有定义）
+      </div>
+      <p>容易看出，一个变量与自身的协方差就是方差：Cov(X, X) = Var(X)。如果 X 与 Y 相互独立（且二阶矩有限），联合概率可拆成 p(x, y) = p<sub>X</sub>(x) p<sub>Y</sub>(y)，于是 E[XY] = E[X]E[Y]，协方差必为 0。但<strong>反过来绝不成立</strong>：协方差和相关系数 ρ（无单位，恒落在 [−1, 1] 内）只刻画<strong>线性</strong>同向变化的强弱，为 0 并不意味着两个变量独立，更不能推出或否定因果关系。</p>
+      <p>在实验一里点击“非线性但协方差 0”就能亲眼验证这个反例：X 在 −1、0、1 上各占 1 / 3（第 4 个原子权重设为 0），而 Y = X² 完全由 X 决定！此时 E[X] = 0、E[Y] = 2 / 3、E[XY] = E[X³] = 0，因此 Cov(X, Y) = 0、ρ = 0。但显然 Y 高度依赖 X：一旦知道 X = 0，P(Y = 0 | X = 0) = 1，远大于边缘概率 P(Y = 0) = 1 / 3；在联合表里也能看到 P(X = 0, Y = 1) = 0 ≠ P(X = 0)P(Y = 1) = 2 / 9。</p>
+      <p>再点一下“X 恒为 2”：此时 Var(X) = 0、Cov(X, Y) = 0，相关系数的分母 σ<sub>X</sub>σ<sub>Y</sub> = 0，因此 ρ 在数学上<strong>未定义</strong>，绝不能用 0 去填补。推广到多维向量时，把各维两两之间的协方差排成方阵，就是 <a href="pca.html">A.12 降维与 PCA</a> 里的<strong>协方差矩阵</strong>——对角线上是各维的方差，非对角线上记录着两两之间的线性共变关系。</p>
+    </section>
+
+    <section class="article-section" id="sampling">
+      <h2>04 · 从已知分布到有限样本，再到组内优势</h2>
+      <p>前面三节都在讨论<strong>已知分布</strong>的理论参数 μ = E[X] 和 σ² = Var(X)。但在真实世界里，我们往往拿不到完整分布，只能抽到 n 个具体观测值 x₁, …, x<sub>n</sub>。直接算出来的<strong>样本均值</strong> x̄ = Σxᵢ / n 与<strong>描述方差</strong> v<sub>n</sub> = Σ(xᵢ − x̄)² / n 只描述手里这组数据；如果想用这组样本去<strong>无偏估计</strong>未知总体的真实方差 σ²，在独立同分布（i.i.d.，每次抽样互不影响且服从同一分布）且 n &gt; 1 的前提下，必须把分母换成 <strong>n − 1</strong>，即无偏样本方差 s² = Σ(xᵢ − x̄)² / (n − 1)（当 n = 1 时分母为 0，无偏方差未定义，不能填 0）。反过来，对已知分布按概率算方差 Σ p(x)(x − μ)² 时，绝没有把分母改成 n − 1 的说法。</p>
+      <p>为什么估计总体方差时分母要减 1？因为我们不知道真正的 μ，只能用样本自己的均值 x̄ 去替代它，而 x̄ 天生更贴近这批样本，导致偏差平方和整体偏小了一块。代数恒等式把这块系统性偏差写得明明白白：Σ(Xᵢ − X̄)² = Σ(Xᵢ − μ)² − n(X̄ − μ)²。两边取期望，第一项是 nσ²；在独立同分布抽样下 Var(X̄) = σ² / n，第二项期望恰好是 σ²，相减正好剩下 (n − 1)σ²——因此除以 n − 1 才能把期望拉回真正的 σ²。要注意，这个推导依赖独立同分布假设；样本之间存在相关性时，光除以 n − 1 并不能保证无偏。</p>
+      <div class="formula">
+        E[X̄] = μ；Var(X̄) = (1 / n²) [Σᵢ Var(Xᵢ) + 2 Σ<sub>i &lt; j</sub> Cov(Xᵢ, Xⱼ)]<br>
+        独立同分布时两两协方差为 0，所以 Var(X̄) = σ² / n，标准误差 SD(X̄) = σ / √n<br>
+        复制同一观察：若 X₁ = … = X<sub>n</sub> = X，则 X̄ = X，Var(X̄) = σ²（信息量并未增加成 n 份！）
+      </div>
+      <p>下方实验二会真实执行 20 组可复现的伪随机抽样：每一组共抽取 4n 次，取前 n 次作为小样本，取全部 4n 次作为大样本（共享前缀方便配对对照，因此同一行的小样本均值与大样本均值彼此相关；跨组则连续推进随机数状态）。样本量变成 4 倍时，独立样本均值的理论方差会缩小到原来的 1 / 4——但要记住，单次随机抽样依然可能偶然偏离 μ 更远，有限 20 组实验的经验方差也不保证每一次都严格按理论比例下降。</p>
+      <details>
+        <summary>算算看：按默认分布取 n = 8，样本量增大到 4n = 32 时，均值的理论方差怎么变？</summary>
+        <p>默认分布的单次方差是 Var(X) = 5.25 − 4 = 1.25。独立同分布抽样下，n = 8 时样本均值的理论方差是 1.25 / 8 = 0.15625；样本量扩大 4 倍到 32 时，理论方差缩小到 1.25 / 32 = 0.0390625（正好是 1 / 4）。在下图的每条连线里，蓝点（n）和绿点（4n）共享前 8 次抽样，所以同一组的两个均值彼此相关。</p>
+      </details>
+
+      <div class="lab" id="rvSamplingLab">
+        <div class="lab-head">
+          <h3>实验二 · 真实执行 20 组伪随机采样</h3>
+          <p>这里直接按实验一当前的分布表抽签。建议先用默认 n = 8 跑完 20 组记下均值的分散程度，再把 n 改成 32 用同一种子重跑一遍，观察波动如何收窄。</p>
+        </div>
+        <div class="controls">
+          <div class="rv-controls">
+            <label for="rvN">小样本量 n（1 至 200）<input id="rvN" value="8" inputmode="numeric"></label>
+            <label for="rvSeed">32 位无符号整数（uint32）种子（0 至 4294967295）<input id="rvSeed" value="20261025" inputmode="numeric"></label>
+          </div>
+          <div class="rv-toolbar">
+            <button class="btn primary" id="rvSNext">执行下一组</button>
+            <button class="btn" id="rvSAll">完成 20 组</button>
+            <button class="btn" id="rvSReset">重置采样配置</button>
+          </div>
+          <p class="rv-error" id="rvSError" role="alert"></p>
+          <p class="rv-status" id="rvSStatus" aria-live="polite"></p>
+          <div id="rvSResults" hidden>
+            <p id="rvSSummary"></p>
+            <div class="rv-scroll" id="rvSChart" tabindex="0" aria-label="各次样本均值与期望对照图，可横向滚动"></div>
+            <div class="rv-scroll" id="rvSRunTable" tabindex="0" aria-label="实际重复采样结果表"></div>
+            <details><summary>展开最后一组实际抽样序列与随机数状态</summary><p id="rvSSequence" class="rv-sequence"></p></details>
+          </div>
+          <details>
+            <summary>可复现抽样算法（LCG）与无偏区间映射细节</summary>
+            <p>为了保证每次输入同一种子都得到完全一致的序列，本实验使用经典的线性同余发生器（LCG）公开递推：s ← (1664525 s + 1013904223) mod 2³²（代码中用 <code>Math.imul</code> 精确保留低 32 位）。为避免直接取模引入高位/低位偏差，令 B = ⌊2³² / W⌋、L = BW，丢弃 s ≥ L 的尾数，再取高位区间票据 ticket = ⌊s / B⌋，按输入行序落入对应累计权重区间（权重为 0 的区间为空）。</p>
+            <p>只要分布、样本量 n 和种子相同，结果就完全可复现；每跑一组都会接着上一次的状态继续推进，不会重复抽同一组。注意，LCG 适合教学复现，既不能替代理论独立证明，也不适用于密码学安全用途。</p>
+          </details>
+        </div>
+      </div>
+
+      <p>顺着这个视角，就能把后面很多机器学习概念串起来：在 <a href="generalization-regularization.html">A.07 泛化、偏差与方差</a> 里，随机性来自“重新抽取训练集再重新拟合模型”，随机变量变成了模型在同一个测试点上的预测值——预测期望、跨训练集的方差、数据本身的噪声和系统性偏差是四件不同的事，不能用单次训练误差一概代替。</p>
+
+      <h3>把均值和标准差用到同一道题的多个回答上（组内优势）</h3>
+      <p>在现代大模型强化学习（例如 <a href="group-relative-policy.html">E.13 GRPO 组内相对策略优化</a>）里，模型会对同一道题生成一组回答并各自打分。假设 4 条回答的奖励为 r = [1, 2, 3, 4]。把这 4 条当作等权经验分布，组内均值 μ<sub>g</sub> = 2.5，中心化后是 [−1.5, −0.5, 0.5, 1.5]，描述方差 σ<sub>g</sub>² = (2.25 + 0.25 + 0.25 + 2.25) / 4 = 1.25，标准差 σ<sub>g</sub> = √1.25。于是每条回答的<strong>组内标准化优势</strong> Aᵢ = (rᵢ − μ<sub>g</sub>) / σ<sub>g</sub> 约为 [−1.341641, −0.447214, 0.447214, 1.341641]，衡量它在同组回答里相对好多少。</p>
+      <p>但仔细看看标准化的代数性质：如果奖励整体平移成 [101, 102, 103, 104]，中心化结果丝毫不变；如果整体放大 10 倍成 [10, 20, 30, 40]，均值和标准差同时乘以 10，相除之后优势 Aᵢ 竟然也完全不变！换句话说，组内标准化把“整组答得好不好”以及“组内奖励差距到底有多大”的绝对量级全都抹掉了。不同难度的题组被强行拉到同一尺度比较，<strong>可能扭曲真实价值权重</strong>；标准化本身并不能修复错误的奖励设计，也不能消除重复回答带来的相关性。回到 <a href="rl-foundations.html">E.11 强化学习基础</a>、<a href="ppo-rlhf.html">E.12 PPO 与 RLHF</a> 与 <a href="group-relative-policy.html">E.13 GRPO</a> 时，还需要明确策略、基线（baseline，用来降低策略梯度方差的参考基准）与目标函数的设计。</p>
+
+      <div class="lab" id="rvGroupLab">
+        <div class="lab-head">
+          <h3>实验三 · 手算组内优势，再改变绝对奖励</h3>
+          <p>固定 4 条回答的奖励（经验方差分母为 4），分三步演示组内标准化。先算出默认结果，再点击平移、缩放和全相等预设，体会优势不变性与除零边界。</p>
+        </div>
+        <div class="controls">
+          <div class="rv-controls">
+            <label for="rvR0">回答 1 奖励（−1000 至 1000 整数）<input id="rvR0" value="1" inputmode="numeric"></label>
+            <label for="rvR1">回答 2 奖励（−1000 至 1000 整数）<input id="rvR1" value="2" inputmode="numeric"></label>
+            <label for="rvR2">回答 3 奖励（−1000 至 1000 整数）<input id="rvR2" value="3" inputmode="numeric"></label>
+            <label for="rvR3">回答 4 奖励（−1000 至 1000 整数）<input id="rvR3" value="4" inputmode="numeric"></label>
+          </div>
+          <div class="rv-toolbar">
+            <button class="btn primary" id="rvGNext">下一步</button>
+            <button class="btn" id="rvGAll">完整计算</button>
+            <button class="btn" id="rvGReset">恢复默认奖励</button>
+            <button class="btn" id="rvGShift">整体加 100</button>
+            <button class="btn" id="rvGScale">整体乘 10</button>
+            <button class="btn" id="rvGZero">全部为 3</button>
+          </div>
+          <p class="rv-error" id="rvGError" role="alert"></p>
+          <p class="rv-status" id="rvGStatus" aria-live="polite"></p>
+          <div id="rvGResults" hidden>
+            <div class="rv-stage" id="rvGStage1"><h3>① 均值与中心化</h3><p id="rvGMean"></p></div>
+            <div class="rv-stage" id="rvGStage2"><h3>② 描述方差与标准差</h3><p id="rvGStd"></p></div>
+            <div class="rv-stage" id="rvGStage3"><h3>③ 组内标准化优势</h3><p id="rvGAdv"></p></div>
+          </div>
+        </div>
+      </div>
+      <p class="warning">如果一组 4 条回答得分完全一样（例如全对或全错都拿 3 分），那么 σ<sub>g</sub> = 0，上面的标准化公式会出现 0 / 0 而<strong>未定义</strong>。实际训练框架会额外约定工程规则（例如跳过该组、直接赋 0 梯度，或在分母加上极小常数 ε），但千万不要把这种工程规则误当成数学上算出来的 0。</p>
+
+      <h3 id="ms-m07-gradient">再换一个随机变量：固定参数处抽到的小批量梯度</h3>
+      <p>在随机梯度下降（SGD）中，如果我们先<strong>把模型参数 θ 固定住</strong>，从有限训练集里独立、均匀、有放回地抽一个大小为 b 的小批量，每条样本贡献梯度向量 gᵢ，那么批量平均梯度 G = (1 / b) Σgᵢ 的期望正好等于全量梯度，协方差矩阵缩小为单样本梯度协方差的 1 / b。注意“固定 θ”这个前提：一旦训练开始走起来，每一步的新参数 θ 都依赖历史样本，不同时刻的梯度就不再是同分布观测了；如果采用非均匀采样、无放回采样或相关样本，还需要额外做加权或修正。</p>
+      <p>用一个小标量例子感受独立与复制的差别：设单样本梯度 g 以相等概率取 1 或 3，那么 E[g] = 2、E[g²] = 5、Var(g) = 1。独立抽取 4 次再求平均，方差降到 1 / 4 = 0.25；而如果只抽 1 次再复制 4 份凑成一批，平均值始终等于原来那个 g，方差依然是 1！</p>
+      <p>同样地，不要把 Adam 优化器里维护的二阶矩历史误当成“自动算出的中心方差”：它其实是梯度平方的<strong>指数移动平均（EMA, Exponential Moving Average）</strong>，跟踪的是未中心化的二阶原点矩 E[g²]。举个手算例：取衰减系数 β = 0.5，依次来了两个梯度 1 和 3，从 0 起步的原始梯度 EMA 依次是 0.5 和 1.75，原始平方 EMA 依次是 0.5 和 4.75。Adam 里的偏差修正项 1 / (1 − βᵗ) 只负责修正从 0 初始化导致的权重缩放，并不能消除分布漂移，也不会把二阶原点矩变成中心方差。想深入拆解，可以继续阅读 <a href="exponential-moving-average.html">M.13 指数移动平均、矩估计与偏差修正</a> 和 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>。</p>
+
+      <h3 id="ms-M07-practice">延伸练习：用 Python 在本地复算</h3>
+      <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，把 PyTorch 的两种方差分母、16 种独立批量梯度枚举、2000 次蒙特卡洛模拟（用大量随机抽样近似统计量）和 EMA 前两步全部跑一遍：</p>
+      <p><code>.venv/bin/python labs/math_statistics/run.py --output lab-runs/math_statistics</code></p>
+      <p>运行后按 <a href="labs/math_statistics/README.md">统计与数值实操指南</a> 检查 <code>report.json</code> 中的 <code>M07</code> 字段。动手时重点核对两件事：一是 <code>torch.var(correction=0)</code> 与 <code>torch.var(correction=1)</code> 对奖励 [1, 2, 3, 4] 给出的不同分母，二是独立抽样与复制抽样的方差对比。最后思考一个迁移问题：如果同一个用户连续产生了 4 条高度相关的梯度，能直接把方差除以 4 吗？</p>
+      <details>
+        <summary>参考答案与解析</summary>
+        <p>不能。同一用户的多条梯度往往高度正相关，计算平均梯度的方差时必须保留两两协方差项；在统计评估中，真正的独立抽样单位常常是“用户”而不是“单条记录”。对奖励 [1, 2, 3, 4]，分母为 4 的描述方差是 1.25，分母为 3 的无偏样本方差是 5 / 3 ≈ 1.666667，二者用途不同。当 n = 1 时无偏样本方差分母为 0，全相同奖励时标准化分母为 0，都应明确标为未定义或显式声明工程处理规则。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 10 次核对量、分母与假设</h2>
+
+      <form class="quiz numeric-exercise" id="rv-q-expect" data-answer="2" data-tolerance="0.00001" data-explanation="(1×0 + 2×1 + 1×2 + 4×3) / 8 = 16 / 8 = 2，必须按权重加权，不能把四个取值等权平均。">
+        <h3>01 · 默认分布的期望 E[X] 是多少积分？</h3>
+        <label for="rv-answer-expect">你的数值答案（可填小数）</label>
+        <input id="rv-answer-expect" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>(0 + 2 + 2 + 12) / 8 = 2，不能把四个取值等权平均。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-second" data-answer="5.25" data-tolerance="0.00001" data-explanation="先平方再加权：(1×0 + 2×1 + 1×4 + 4×9) / 8 = 42 / 8 = 5.25；而 E[X]² 等于 4。">
+        <h3>02 · 默认分布的二阶原点矩 E[X²] 是多少积分²？</h3>
+        <label for="rv-answer-second">你的数值答案（可填小数）</label>
+        <input id="rv-answer-second" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>先平方再加权：(0 + 2 + 4 + 36) / 8 = 5.25；E[X]² 则为 4。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-variance" data-answer="1.25" data-tolerance="0.00001" data-explanation="5.25 − 2² = 1.25，与把四项中心化平方按权重加总的结果相同。">
+        <h3>03 · 默认分布的方差 Var(X) 是多少积分²？</h3>
+        <label for="rv-answer-variance">你的数值答案（可填小数）</label>
+        <input id="rv-answer-variance" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>5.25 − 2² = 1.25，也可加总四项中心化平方贡献。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-affine" data-answer="5" data-tolerance="0.00001" data-explanation="平移常数 3 不影响方差，乘数 2 使方差乘以 2² = 4，即 4 × 1.25 = 5。">
+        <h3>04 · 令 Z = 2X + 3，默认分布下 Var(Z) 是多少？</h3>
+        <label for="rv-answer-affine">你的数值答案（可填小数）</label>
+        <input id="rv-answer-affine" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>平移不影响方差，2² × 1.25 = 5。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-cov" data-answer="1" data-tolerance="0.00001" data-explanation="E[XY] = 5.25，E[X] = 2，E[Y] = 2.125，因此 Cov(X, Y) = 5.25 − 2 × 2.125 = 1。">
+        <h3>05 · 默认分布的协方差 Cov(X, Y) 是多少积分·件？</h3>
+        <label for="rv-answer-cov">你的数值答案（可填小数）</label>
+        <input id="rv-answer-cov" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>E[XY] = 5.25，E[Y] = 2.125，5.25 − 2 × 2.125 = 1。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-meanvar" data-answer="0.15625" data-tolerance="0.00001" data-explanation="独立同分布抽取 8 次时，样本均值的理论方差为 Var(X) / n = 1.25 / 8 = 0.15625。">
+        <h3>06 · 从默认分布独立抽取 n = 8 次，样本均值的理论方差是多少？</h3>
+        <label for="rv-answer-meanvar">你的数值答案（可填小数）</label>
+        <input id="rv-answer-meanvar" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>1.25 / 8 = 0.15625；这是多次独立抽样下均值的理论方差。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-unbiased" data-answer="1.6666666666666667" data-tolerance="0.001" data-explanation="均值为 2.5，离差平方和为 5；无偏样本方差除以 n − 1 = 3，得 5 / 3 ≈ 1.666667。">
+        <h3>07 · 样本 [1, 2, 3, 4] 的无偏样本方差 s² 是多少？</h3>
+        <label for="rv-answer-unbiased">你的数值答案（小数至少保留 3 位）</label>
+        <input id="rv-answer-unbiased" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>离差平方和 = 5；估计总体方差时除以 n − 1 = 3，得 5 / 3 ≈ 1.666667。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="rv-q-adv" data-answer="1.3416407864998738" data-tolerance="0.001" data-explanation="(4 − 2.5) / √1.25 ≈ 1.341641；组内描述标准差按分母 4 计算。">
+        <h3>08 · 奖励 [1, 2, 3, 4] 中第 4 条的组内标准化优势是多少？</h3>
+        <label for="rv-answer-adv">你的数值答案（小数至少保留 3 位）</label>
+        <input id="rv-answer-adv" type="text" inputmode="decimal" autocomplete="off">
+        <button class="btn" type="submit">核对答案</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>(4 − 2.5) / √1.25 ≈ 1.341641；组内描述标准差用分母 4。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="rv-q-zero" data-answer="undefined" data-explanation="X 恒为常数时 σ_X = 0，相关系数的分母为 0；即便协方差为 0，相关系数也未定义。">
+        <h3>09 · 若 X 恒为 2、Y 存在波动，相关系数 ρ(X, Y) 是多少？</h3>
+        <label><input type="radio" name="rv-zero" value="zero"> 等于 0</label>
+        <label><input type="radio" name="rv-zero" value="undefined"> 按本章定义未定义</label>
+        <label><input type="radio" name="rv-zero" value="one"> 等于 1</label>
+        <button class="btn" type="submit">核对理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>解释</summary><p>Var(X) = 0，导致分母 σ<sub>X</sub> σ<sub>Y</sub> = 0；不能把未定义写成 0。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="rv-q-copy" data-answer="same" data-explanation="把同一次观察复制 8 遍，平均值仍等于这个 X，两两协方差都是 Var(X)，方差不会除以 8。">
+        <h3>10 · 从默认分布只抽 1 次，再复制成 8 条完全相同的记录，平均值的方差会怎样变化？</h3>
+        <label><input type="radio" name="rv-copy" value="divide"> 自动降为 1.25 / 8</label>
+        <label><input type="radio" name="rv-copy" value="same"> 仍为 1.25，因为这 8 条完全相关</label>
+        <label><input type="radio" name="rv-copy" value="zero"> 变为 0</label>
+        <button class="btn" type="submit">核对理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>解释</summary><p>复制 8 遍后的平均值恒等于原来的 X，方差仍是 Var(X) = 1.25。简单复制记录不会增加独立信息量。</p></details>
+      </form>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 平均之外还要问什么</h2>
+      <ul>
+        <li>先明确样本空间 Ω 与抽样规则，再定义映射 X: Ω → ℝ；多个原子映射到同一个数值时，概率要合并相加。</li>
+        <li>E[X²] 是二阶原点矩，E[X]² 是均值平方，两者之差等于中心化方差 Var(X)；在浮点大数场景下优先按定义中心化累加。</li>
+        <li>平移改变均值但不改变方差；乘以常数 a 会让方差乘以 a²、标准差乘以 |a|。</li>
+        <li>协方差刻画线性共变，零协方差推不出独立；任一变量方差为 0 时相关系数未定义。</li>
+        <li>已知分布方差、样本描述方差（除以 n）和无偏样本方差（除以 n − 1）各自用途不同；复制同一条观测不会增加独立信息。</li>
+        <li>组内标准化保留了相对排名，却抹掉了整组的绝对好坏和奖励跨度，使用时需结合任务目标谨慎判断。</li>
+      </ul>
+      <p>接下来可以继续学习 <a href="likelihood-map.html">M.08 常见分布、似然、MLE 与 MAP</a>，或者前往 <a href="statistical-evidence.html">M.12 统计估计、置信区间与实验检验</a> 用自助法重采样（bootstrap）和符号翻转检验深入理解观测波动。也可以回到 <a href="generalization-regularization.html">A.07 偏差与方差</a>、<a href="pca.html">A.12 降维与 PCA</a>，或进入 <a href="rl-foundations.html">E.11 强化学习基础</a>、<a href="ppo-rlhf.html">E.12 PPO 与 RLHF</a> 与 <a href="group-relative-policy.html">E.13 组内相对策略优化 GRPO</a>（完整列表见 <a href="index.html#module-training">E 篇训练与后训练目录</a>）。</p>
+
+      <h3>参考与延伸</h3>
+      <ul class="source-list">
+        <li><a href="https://www.probabilitycourse.com/chapter3/3_2_2_expectation.php" target="_blank" rel="noopener noreferrer">ProbabilityCourse · 3.2.2 Expectation</a>：有限离散加权求和与期望线性性质。</li>
+        <li><a href="https://www.probabilitycourse.com/chapter3/3_2_4_variance.php" target="_blank" rel="noopener noreferrer">ProbabilityCourse · 3.2.4 Variance</a>：中心化方差、矩公式、单位与线性变换。</li>
+        <li><a href="https://www.probabilitycourse.com/chapter5/5_3_1_covariance_correlation.php" target="_blank" rel="noopener noreferrer">ProbabilityCourse · 5.3.1 Covariance and Correlation</a>：联合矩、和的方差、独立与零协方差的关系及相关系数。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/random-variables-moments.js?v=cced03545fea"></script>
+</body>
+</html>

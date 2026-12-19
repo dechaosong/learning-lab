@@ -4,7 +4,7 @@ const Core=typeof module!=='undefined'&&module.exports?require('./decoder-core.j
 const IGNORE=-100;
 function targets(sequence,mode='manual'){
  if(!Array.isArray(sequence)||sequence.some(x=>!Number.isInteger(x)||x<0||x>=Core.vocabulary.length))throw Error('Token ID 不合法');
- if(!['manual','internal','double'].includes(mode))throw Error('未知 shift 契约');
+ if(!['manual','internal','double'].includes(mode))throw Error('未知 shift 移位模式');
  // Internal path explicitly shifts raw labels exactly once; the faulty path shifts pre-shifted labels again.
  const input=mode==='manual'?sequence.slice(0,-1):mode==='double'?sequence.slice(0,-1):sequence.slice();
  const labels=mode==='manual'?sequence.slice(1):mode==='double'?sequence.slice(1):sequence.slice();
@@ -63,7 +63,7 @@ $('headStepRate').addEventListener('input',renderTwoWords);
 renderTwoWords();
 function table(headers,rows){return `<table class="matrix-table"><thead><tr>${headers.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>'<tr>'+r.map(x=>`<td>${esc(x)}</td>`).join('')+'</tr>').join('')}</tbody></table>`;}
 function renderPath(result,version){
- const pieces=['<title>实际训练批次的输入标签对齐与本步计算通路</title><defs><marker id="training-forward-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#4c7f9f"/></marker><marker id="training-backward-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#a25c35"/></marker></defs>'];
+ const pieces=['<title>当前训练批次的输入标签配对与计算通路</title><defs><marker id="training-forward-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#4c7f9f"/></marker><marker id="training-backward-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#a25c35"/></marker></defs>'];
  [0,1].forEach(batch=>{
   const left=20+batch*435,rows=result.rows.filter(r=>r.batch===batch);
   pieces.push(`<text x="${left}" y="25">样本 ${batch+1}：输入与监督分开画</text>`);
@@ -89,7 +89,7 @@ function renderPath(result,version){
    pieces.push(`<rect class="training-prob-track" x="${x}" y="455" width="62" height="105" rx="3"/><rect class="${target?'training-prob-target':'training-prob-other'}" x="${x}" y="${560-height}" width="62" height="${height}"/><text x="${x+31}" y="582" text-anchor="middle">${esc(word(i))}${target?' ★':''}</text><text class="training-path-small" x="${x+31}" y="605" text-anchor="middle">${fmt(probability)}</text>`);
   });
  }else pieces.push(`<text x="20" y="491">${tracked?'等待前向；这里不提前展示计算结果。':'没有有效监督位置可追踪。'}</text>`);
- pieces.push(`<text class="training-path-small" x="20" y="645">${stage===4?'本图保留更新前账本；下方“修改参数后，重新前向”比较真实更新后的数值。':'星号标记标签；图中参数冻结范围仅对应本页 head-only 训练。'}</text>`);
+ pieces.push(`<text class="training-path-small" x="20" y="645">${stage===4?'本图保留更新前的统计；下方“修改参数后，重新前向”展示了更新后的新损失。':'星号标记当前位置的监督标签；本页仅更新 24 个输出头参数。'}</text>`);
  $('trainingPath').innerHTML=pieces.join('');
 }
 function render(){
@@ -101,8 +101,8 @@ function render(){
  const manual=evaluate(seqs,scoringModel,{...options,mode:'manual'}),internal=evaluate(seqs,scoringModel,{...options,mode:'internal'}),double=evaluate(seqs,scoringModel,{...options,mode:'double'});
  $('shiftCompare').innerHTML=`<p>用同一份 W${version} 评分，逐项检查手动与内部移位。两种方式的有效目标数与每项损失应相同。</p>`+table(['路径','有效目标数','Token mean loss','样本 1 的第一个预测对'],[['手动 X/Y',manual.count,fmt(manual.loss),`${word(seqs[0][0])} → ${word(seqs[0][1])}`],['内部 shift',internal.count,fmt(internal.loss),`${word(seqs[0][0])} → ${word(seqs[0][1])}`],['重复 shift（故障）',double.count,fmt(double.loss),`${word(seqs[0][0])} → ${word(seqs[0][2])}`]]);
  const raw=targets(seqs[0],options.mode);$('trainingContract').textContent=`样本 1 传入 input_ids = [${raw.input.join(', ')}]；labels = [${raw.labels.join(', ')}]。${options.mode==='manual'?'本页直接逐行比较 logits 与 labels，不再移动。':options.mode==='internal'?'损失内部比较 logits[:-1] 与 labels[1:]。':'错误：外部已切 X/Y，内部又比较 logits[:-1] 与 labels[1:]。'}`;
- $('trainingGrid').innerHTML=table(['样本','位置','输入','对齐后 label','状态','目标概率','−ln p'],result.rows.map(r=>[r.batch+1,r.position,word(r.input),word(r.target),r.padding?'右侧 padding':r.ignored?'忽略监督':'有效',stage>=1&&!r.ignored?fmt(r.probability):'—',stage>=2&&!r.ignored?fmt(r.loss):'—']));
- $('trainingStage').textContent=`第 ${stage}/4 步 · ${['准备 X / labels','前向：得到真实 logits 和概率','计算有效 Token 的损失','反向：计算输出层梯度','已执行一次 SGD 更新'][stage]}。已更新 ${history.length} 次。`;
+ $('trainingGrid').innerHTML=table(['样本','位置','输入','配对后的 label','状态','目标概率','−ln p'],result.rows.map(r=>[r.batch+1,r.position,word(r.input),word(r.target),r.padding?'右侧 padding':r.ignored?'忽略监督':'有效',stage>=1&&!r.ignored?fmt(r.probability):'—',stage>=2&&!r.ignored?fmt(r.loss):'—']));
+ $('trainingStage').textContent=`第 ${stage} / 4 步 · ${['准备输入 X 与 labels','前向计算：得到 logits 和概率','按有效 Token 汇总损失','反向传播：计算输出头梯度','已执行一次 SGD 更新'][stage]}。累计已更新 ${history.length} 次。`;
  document.querySelectorAll('[data-training-stage]').forEach(el=>el.hidden=stage<Number(el.dataset.trainingStage));
  $('trainingLoss').textContent=`W${version} · sum = ${fmt(result.sum)}；有效 Token 数 = ${result.count}；Token mean = ${fmt(result.loss)}；先逐样本平均再平均 = ${fmt(result.sampleMean)}。`;
  $('trainingGradient').innerHTML=`<strong>对 W${version} 求梯度</strong>`+table(['d \\ 词表',...Core.vocabulary],result.gradient.map((r,i)=>[i,...r.map(fmt)]));

@@ -1,47 +1,420 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用固定候选和完整标签计算推荐基线与语义增强的Recall/NDCG，核对未来文本、切分与合成成本口径。"><title>F.02 先固定比较方法 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/recommendation-comparison.css?v=676a5404c77a"><style>.lrf-extension{min-width:0;overflow-wrap:anywhere}.lrf-extension pre{max-width:100%;overflow:auto}.lrf-extension svg{display:block;width:100%;height:auto}.lrf-extension code{overflow-wrap:anywhere}.lrf-extension .table-scroll{display:block;max-width:100%;overflow:auto}.lrf-extension input{max-width:100%}</style>  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="固定候选集、时间可见边界与完整正例分母，手算行为基线与语义增强的 Recall 与 NDCG，并分清在线尾延迟与离线摊销成本。">
+  <title>F.02 先固定比较方法 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/recommendation-comparison.css?v=676a5404c77a">
+  <style>.lrf-extension{min-width:0;overflow-wrap:anywhere}.lrf-extension pre{max-width:100%;overflow:auto}.lrf-extension svg{display:block;width:100%;height:auto}.lrf-extension code{overflow-wrap:anywhere}.lrf-extension .table-scroll{display:block;max-width:100%;overflow:auto}.lrf-extension input{max-width:100%}</style>
+  <link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="F.02"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-llmrec">学习实验室 / LLM4Rec</a><span>F.02 · 先固定比较方法</span></div>
-<header class="lesson-hero"><p class="eyebrow">F.02 · 比较算法之前，先比较考题</p><h1>更高的分数，<br>来自更好的方法吗？</h1><p class="lede">同样的推荐器，少排几个竞争物品，Recall 就可能变高。增强方法读到了后来才公开的书评，分数也可能提高。现在把任务、候选、标签、信息时点和成本逐项固定，让“语义增强有效”变成一个能被复算、也可能被推翻的判断。</p><ul class="objectives"><li>为传统行为基线与语义增强方法写出同一比较协议。</li><li>独立手算完整正例分母下的 Recall/NDCG，区分候选变化与方法变化。</li><li>沿内容时间与可见时间追踪文本泄漏，并从公开合成日志计算分位数和摊销。</li></ul><div class="lesson-meta"><span>建议 65–80 分钟</span><span>双方法评分 + 协议故障 + 合成成本</span><span>qinghe-comparison-v1 · 2026-10-25</span></div><p class="small muted">先读 <a href="data-experiments.html">A.02 数据与实验基础</a>、<a href="recommendation-evaluation.html">C.02 推荐实验协议</a>与 <a href="llm-recommendation-map.html">F.01 路线地图</a>。本页使用独立原创合成快照，人工语义值不来自语言模型；没有在线 LLM、模型训练、真实业务反馈或实测延迟。</p><p class="small"><a href="llm-recommendation-map.html#snapshot-map">F篇数据与快照沿用关系</a>：先核对本章目录、标签与沿用范围；本页不接续其他章节的实验状态。</p></header>
+<body data-chapter="F.02">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-llmrec">学习实验室 / LLM4Rec</a>
+      <span>F.02 · 先固定比较方法</span>
+    </div>
 
-<section class="article-section lrf-extension" id="lrf-prerequisites"><h2>先修与实验身份</h2><p><a href="recommendation-evaluation.html">C.02 推荐实验协议：切分、候选和完整分母</a>；<a href="feedback-exploration.html">C.11 反馈偏差、探索与线上评估</a>；<a href="llm-recommendation-map.html">F.01 LLM4Rec路线地图：语言能力放在哪一段</a>；<a href="llm-evaluation.html">H.06 如何评估模型，识别进步与退化</a>。</p><p>正式主题：F.02 LLM4Rec比较协议：信息、候选与成本对齐。原离线互动保留；新CPU实操只运行规则、TF-IDF和行为统计，未运行预训练语言模型。环境见<a href="environment-setup.html">0.03 环境准备</a>；真实编码器与批量模型运行分别接F.09/F.10项目。</p></section><section class="article-section" id="protocol"><h2>01 · 先写比较合同，再选增强方式</h2><p>青禾书店要在一次请求中选出三本书。<strong>任务</strong>是对请求时可用的目录排序；<strong>评价单位</strong>是一次请求；<strong>标签</strong>是该请求之后一个固定窗口内记录的阅读反馈。它不是评分预测、下一句生成或解释质量任务。<a href="llm-recommendation-map.html">F.01</a> 的五路线可以接入不同接口，但不能用一种任务的成绩代替另一种。</p><p>一份比较协议至少要绑定：数据版本、训练/验证/测试范围、请求时点、候选与过滤、标签窗口、K、指标公式、并列规则和成本环境。两个方法都在同一合同上作答，差异才有清楚的含义。原浏览器工作台只固定一条公开请求，比较的是这条样例；新增代码桥另列四个验证、四个测试情境，但这些小样本仍不足以支持总体结论。</p><div class="rc-contract"><p><strong>公开任务 Q1 / U1：</strong>请求时刻 t=40，读取截至 t=30 已到达的行为统计；标签窗口为 (40,50]，观察到 t=50 才评分。A–F 六本书均在 t=0 上架，允许重复推荐历史物品。完整正例是 C、E，标签各为1，其余为0。</p><p><strong>共同默认条件：</strong>K=3；两法都对 A–F 排序；相同分数按字母 ID 升序。α=0.6 是事先给定的教学参数，没有在这个公开测试样例上寻优。标签0仅指窗口中没有记录正反馈，不能推出“不喜欢”。</p></div><h3>基线要足够具体，才能被公平击败</h3><p>本页的传统基线是训练期行为计数：A=9、B=8、C=4、D=3、E=1、F=2。令 cᵢ 为计数，bᵢ=cᵢ/maxⱼcⱼ。这只是无个性化的热门基线，不是训练过的协同过滤。增强法读取同一 bᵢ，再融合人工语义值 mᵢ。两法没有可调训练轮数，比较的是公开公式而非模型容量。真正研究还应选与任务相称的热门、内容、协同或序列基线，给双方合理验证预算，并记录搜索范围和资源。</p><div class="formula">bᵢ = cᵢ / maxⱼ cⱼ<br>sᵢ = αmᵢ + (1−α)bᵢ，α=0.6<small>c 是行为次数；b、m、s 无物理单位。本页人为固定尺度在[0,1]，不表示真实文本分数与行为分天然可直接相加。模型排序函数不读取之后的标签。</small></div><p>训练集决定参数或统计量，验证集选择超参数，测试集评估已选方案。反复查看测试集再选 α，会让测试参与选择。这里有意公开全部答案供学习，不能再称作盲测。按用户留出回答新用户问题，按时间留出回答后续请求问题；双方必须使用相同目标和相容切分。没有一种切分可以脱离任务一律称为最好。</p><aside class="note">Rendle 等关于基线评估的一手研究指出，基线实现与调参不足会改变“新方法优于旧方法”的结论。本页不借用其数值，只落实一个动作：先写清行为基线究竟计算了什么，再检查增强法获得的额外信息。</aside></section>
+    <header class="lesson-hero">
+      <p class="eyebrow">F.02 · 比较算法之前，先统一考题</p>
+      <h1>更高的分数，<br>一定来自更好的方法吗？</h1>
+      <p class="lede">完全相同的推荐模型，只要从候选池里少排几个竞争物品，召回率就可能暴涨；语义增强模型如果不小心读到了事后才公开的书评，分数也会虚高。在评价任何大模型推荐方案之前，必须把任务目标、候选范围、标签窗口、信息可见时刻与推理成本逐项固定下来，让“新方法确实更好”变成一个可复算、也可被证伪的结论。</p>
+      <ul class="objectives">
+        <li>为传统行为基线和语义增强方法制定同一套公平的离线比较规则。</li>
+        <li>在完整正例分母下独立手算 Recall@K 与 NDCG@K，分清“算法进步”与“考题变简单”。</li>
+        <li>沿着事件发生时刻与系统可见时刻排查文本信息泄漏，并正确计算延迟分位数与离线摊销工作量。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 65–80 分钟</span>
+        <span>双方法对照 · 信息泄漏排查 · 延迟与摊销计算</span>
+      </div>
+      <p class="small muted">建议先读 <a href="data-experiments.html">A.02 数据与实验基础</a>、<a href="recommendation-evaluation.html">C.02 推荐实验协议</a>与 <a href="llm-recommendation-map.html">F.01 LLM4Rec 路线地图</a>（各章示例书单对照见 <a href="llm-recommendation-map.html#snapshot-map">F.01 案例一览</a>）。本章用 6 本书的可手算模拟记录把评测陷阱逐一拆解。</p>
+    </header>
 
-<section class="article-section" id="information"><h2>02 · “早已写下”不等于“当时可读”</h2><p>一条输入通常有两个时刻：<strong>内容/事件时刻</strong>表示它描述何时发生的事；<strong>可见时刻</strong>表示系统何时真正能读取它。冻结在 t=30 的行为统计要求两者都不晚于30；请求时获取的目录文本要求两者都不晚于40。离线冻结模型和在线读取文本可以有不同截止，但必须明确，并对双方保持一致的可用信息规则。</p>
-<!-- cf-f02-visibility-timeline -->
-<figure class="course-figure" id="cf-f02-visibility-timeline"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="事件时间与可见时间共同决定信息边界，可横向滚动"><img src="assets/course-figures/cf-f02-visibility-timeline.svg" alt="上轨展示训练截止 30 和请求 40 的信息边界，下轨隔离 (40,50] 标签；可见于 55 的 E2 不能进入请求。" loading="lazy"></div><figcaption><strong>图：事件时间与可见时间共同决定信息边界。</strong>上轨展示训练截止 30 和请求 40 的信息边界，下轨隔离 (40,50] 标签；可见于 55 的 E2 不能进入请求。 <a class="course-figure-open" href="assets/course-figures/cf-f02-visibility-timeline.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-f02-visibility-timeline -->
-<div class="table-scroll"><table class="matrix-table"><thead><tr><th>行为聚合记录</th><th>事件时刻</th><th>可见时刻</th><th>增加计数</th></tr></thead><tbody><tr><td>H1 / A</td><td>10</td><td>11</td><td>9</td></tr><tr><td>H2 / B</td><td>12</td><td>13</td><td>8</td></tr><tr><td>H3 / C</td><td>15</td><td>16</td><td>4</td></tr><tr><td>H4 / D</td><td>18</td><td>19</td><td>3</td></tr><tr><td>H5 / E</td><td>20</td><td>21</td><td>1</td></tr><tr><td>H6 / F</td><td>22</td><td>23</td><td>2</td></tr><tr><td>L1 / C（故障用）</td><td>44</td><td>45</td><td>3</td></tr><tr><td>L2 / E（故障用）</td><td>48</td><td>49</td><td>9</td></tr></tbody></table></div><p>每行是按物品聚合的一批合成行为，不是一个用户点击了九次的明细日志。默认双方只读 H1–H6；“双方切分不一致”开关让增强法额外读取 L1/L2，变成 C=7、E=10，并按新最大值10归一化，基线保持原样。这实际改变了增强分数，同时违反请求时点与双方训练范围。诊断可以显示数字，但不能据此认定方法改进。真实全局时间切分还要防止其他用户的未来交互流入本次模型。</p><h3>文本版本也是输入数据</h3><p>E 的旧描述 E1 在 t=10 可见，人工语义值是0.3。新描述 E2 描述 t=38 的内容，却直到 t=55 才可见，语义值为1。对 t=40 的请求只能用 E1。打开“未来文本”后会真实改用 E2：默认 α 下 E 的融合分从 0.6×0.3+0.4×1/9≈0.224444 升到 0.6×1+0.4×1/9≈0.644444，进入 Top-3。这是读到额外信息的结果，并非语言表示突然变好。</p><p>文本可能直接含未来反馈，也可能在事后整理时吸收反馈；单看文档上的日期不够，需要版本、来源、采集与可用时间。预训练模型的知识截止和训练语料污染也需要单独审计；本页只检查这些公开字段，不能证明一个真实预训练模型从未见过测试内容。Ji 等对推荐离线评估的研究支持沿全局时间线检查输入；E1/E2 是本页原创反例。</p><aside class="warning">观察至49时，窗口(40,50]尚未成熟。本页暂缓判分，不能把尚未到达的反馈补为0。“离线采样候选”依赖完整标签，此时也暂缓冻结。成熟并不自动保证真实日志完整，本快照另假定没有漏报和迟到。</aside></section>
+    <section class="article-section lrf-extension" id="lrf-prerequisites">
+      <h2>阅读准备与先修知识</h2>
+      <p>本章讨论如何公平比较“传统推荐”与“语言增强推荐”，涉及实验切分、信息时间边界与评测指标。建议按需回顾：<a href="recommendation-evaluation.html">C.02 推荐实验协议</a>、<a href="feedback-exploration.html">C.11 反馈偏差与线上评估</a>、<a href="llm-recommendation-map.html">F.01 LLM4Rec 路线地图</a>与 <a href="llm-evaluation.html">H.06 如何评估模型</a>。</p>
+      <p>网页中的交互实验聚焦于把单次请求的分数、泄漏与成本全部算透；如果想在本地 Python 环境中跑通带时间切分与验证集选型的完整评测脚本，可先参考 <a href="environment-setup.html">0.03 环境准备</a>，后续 <a href="text-recommendation-lab.html">F.09</a> 和 <a href="llm-reranking-lab.html">F.10</a> 将进一步在真实文本编码器与语言模型上应用这套评测规范。</p>
+    </section>
 
-<section class="article-section" id="metrics"><h2>03 · 固定完整标签，候选变化也不能偷换分母</h2><p>本章以<strong>完整任务的已记录正例</strong>作分母，正例集合 R={C,E}。候选过滤可以让物品无法返回，却不能让原任务中的正例从评价标准消失。这样，“移除 E”能显示召回遗漏的损失。若另做“给定候选内的排序质量”，可以采用候选内标签，但必须另起指标名称、同时报告候选覆盖，不能与这里的端到端口径混用。</p><div class="formula">Recall@K = |Top-K ∩ R| / |R|<br>DCG@K = Σ<sub>j=1…min(K,n)</sub> yⱼ / log₂(j+1)<br>IDCG@K = Σ<sub>j=1…min(K,|R|)</sub> 1 / log₂(j+1)<br>NDCG@K = DCG@K / IDCG@K<small>n 为实际返回数，j 从1开始；本页为二元标签 y∈{0,1}，所以 2ʸ−1=y。IDCG使用完整任务的 |R|，不受返回列表长度或候选遗漏影响。没有正例时两项未定义；正例存在但空返回时两项为0。</small></div><h3>默认 K=3 的完整推导</h3><p>基线排序 A→B→C→D→F→E，前三位仅 C 命中，Recall=1/2。C 在第三位，DCG=1/log₂4=0.5。理想次序把 C/E 放前两位，IDCG=1+1/log₂3≈1.630930，所以 NDCG≈0.306574。增强排序 C→D→B→A→E→F，同样只命中 C，Recall 仍为0.5；C移到第一位，NDCG=1/1.630930≈0.613147。指标讲述不同方面：找全程度未变，命中项位置改变。</p><p>α=0 时，增强法退化成同一行为排序；这是一项消融检查。α=1 时只按人工语义值排序，不能据此断言语义足够。当前仅一个请求，无法估计总体波动、用户分组差异或统计显著性。多请求时先逐请求计分再汇总，明确零正例、未成熟、失败与超时如何进入分母，不能悄悄只保留成功样本。</p><h3>失败对照：更容易的候选集</h3><p>离线小池固定为 C/E/F：保留所有正例，并把 F 作为一次公开的非正反馈项抽样结果。它不是随机在线召回，不会随浏览器重抽，也没有全目录估计校正。基线此时排 C→F→E，K=3 命中全部正例，Recall=1，NDCG=(1+0.5)/1.630930≈0.919721；算法和分数完全没变。与原来全目录的0.306574相比，改变的是考题。</p><p>在这个小池内，增强法排 C→E→F，NDCG=1。两个方法仍可在同一小池内描述性比较，但结论只适用于该候选协议。Krichene 与 Rendle 证明，采样指标一般不保持完整候选指标的相对结论；本页没有实现论文校正，也不能把这里的1当作全目录 Recall。移除 E 的模式仍保留 |R|=2；即便剩余候选全返回，Recall最多0.5。空池也不补造物品。</p></section>
+    <section class="article-section" id="protocol">
+      <h2>01 · 先写清比较规则，再谈增强方式</h2>
+      <p>假设青禾书店要在一次请求中为读者挑出 3 本书。首先必须把<strong>任务定义</strong>写死：这里的任务是对请求时刻在架的目录进行排序；<strong>评价单位</strong>是单次请求；<strong>评价标签</strong>是这次请求之后一个固定时间窗口内实际记录到的阅读正反馈。这既不是评分预测，也不是下一句文本生成或推荐理由打分。<a href="llm-recommendation-map.html">F.01</a> 介绍的五条技术路线各有适用环节，但拿一个任务的指标去替代另一个任务，结果毫无意义。</p>
+      <p>一份经得起复核的比较规则，至少要固定这几项：数据版本、训练/验证/测试划分、请求时刻、候选集与过滤条件、标签观察窗口、截断长度 K、指标公式、同分排序规则以及成本核算方式。只有当对照双方在同一份“考卷”上作答，分数差异才有明确含义。</p>
+      <div class="rc-contract">
+        <p><strong>本章公共案例（请求 Q1 / 读者 U1）：</strong>请求发生在时刻 t = 40，模型只允许读取截至 t = 30 的历史行为统计；标签观察窗口为 (40, 50]，必须等到 t = 50 窗口结束才能评分。A–F 共 6 本书均在 t = 0 上架，允许重复推荐历史看过的书。窗口内记录到的完整正例是 <strong>C 和 E</strong>（标签为 1），其余 4 本书标签为 0。</p>
+        <p><strong>双方共同条件：</strong>评测截断 K = 3；两种方法都对 A–F 全目录排序；分数完全相同时按书目字母 ID 升序排列。增强权重 α = 0.6 是事先给定的教学参数，并未在当前测试样例上调参。同时请记住，标签 0 只表示在该窗口内没有观察到正反馈，并不等同于读者“明确讨厌”这本书。</p>
+      </div>
 
-<section class="article-section" id="cost"><h2>04 · 效果旁边，写清成本的分子和分母</h2><p>“调用一次大模型”不是完整成本口径。离线编码可能每个目录版本一次，在线重排可能每个请求一次；模型大小、输入输出长度、缓存命中、批量、并发、硬件、超时重试与冷启动都会影响结果。真实报告应固定服务范围和测量环境，同时报告质量、尾延迟、调用量与资源；不能只把一次API耗时当整条链路。</p><p>本页公开十条<strong>合成在线时长</strong>，单位记作 ms，但都由作者指定，没有计时器或真实服务。基线为 [8,9,10,10,11,11,12,12,13,30]；缓存增强排序为 [9,10,11,11,12,12,13,13,14,35]；若选择逐请求语言阶段，再对应加上 [50,55,60,65,70,75,80,85,90,200]。这是串行阶段的玩具加法，不预测并发系统。</p><div class="formula">p 分位数 = 排序后第 ceil(p×n) 项（nearest-rank）<br>每请求摊销 = 本目录版本离线工作量 / 本版本服务请求数 N<br>每请求总工作量 = 合成在线平均时长 + 每请求摊销<small>ceil 表示向上取整；n=10条日志，p50取第5项、p95取第10项。本页工作量按串行服务毫秒累计；摊销是资源平均，不是用户实际等待的额外时间。</small></div><p>缓存方案假设六个物品各调用一次离线编码，总工作量6000服务毫秒，保存六个合成标量。若本版本服务 N=1000 次，摊销=6；增强合成在线均值14，总工作量=20/请求；在线 p50=12、p95=35，<strong>不能给 p95 加6</strong>。逐请求方案不预处理，每次在线调用，十条合成总时长均值97、p50=82、p95=235；外推 N 次调用只是账本，不实际发请求。</p><p>只改 N 会改变摊销与调用账本，不会改变固定日志的分位数。切换缓存/逐请求阶段也不改变本页评分，是为了只比较两个明确的成本假设；真实系统中两种架构可能输出不同结果，需要重新评估。这里不估算真实人民币费用、显存、能耗或吞吐；六个标量也不是一个真实模型的内存需求。日志均假定请求完成；真实报告必须另纳入失败、超时和重试成本，不能删去慢请求。</p></section>
+      <h3>基线必须透明且具体，击败它才有说服力</h3>
+      <p>本章的传统行为基线非常透明：直接统计训练期内各本书的交互次数——A = 9、B = 8、C = 4、D = 3、E = 1、F = 2，再除以最大计数 9 做线性归一化，得到行为分 bᵢ = cᵢ / maxⱼ cⱼ。注意，这是一个无个性化的热门度基线，而不是完整的协同过滤模型。语义增强方法读取完全相同的 bᵢ，再结合请求时刻可见的书目语义分（A = 0.1、B = 0.2、C = 0.9、D = 0.6、E = 0.3、F = 0）算出融合分 sᵢ：</p>
+      <div class="formula">bᵢ = cᵢ / maxⱼ cⱼ<br>sᵢ = α mᵢ + (1 − α) bᵢ，默认 α = 0.6<small>这里人为将 bᵢ 与 mᵢ 都规范在 [0, 1] 之间以便手算；真实系统中文本相似度与行为打分的尺度通常不同，直接线性相加前需要归一化或通过验证集学习权重。排序打分过程严格隔离未来标签。</small></div>
+      <p>在实际实验里，三个数据集分工明确：<strong>训练集</strong>用于拟合参数或统计量，<strong>验证集</strong>用于挑选超参数（例如 α），<strong>测试集</strong>只负责最终评估已经定型的方案。如果反复看着测试集分数微调 α，测试集就悄悄参与了模型选择，结果自然偏乐观。另外，按用户划分测试集检验的是“面对新用户的泛化能力”，按时间划分检验的是“预测未来请求的准确性”，对照双方必须采用同一划分方式。</p>
+      <aside class="note">Rendle 等人在推荐基线评估研究中指出，许多论文宣称“新模型大幅领先”，事后复现却发现只是传统基线实现得不够扎实或缺少合理调参。因此动手改进之前，先写清基线到底算了什么、增强方法又多拿到了哪些额外信息，是比堆复杂网络更重要的一步。</aside>
+    </section>
 
-<section class="article-section" id="lab"><h2>实验 · 同一条请求，四步核对</h2><div class="lab"><div class="lab-head"><div><h3>比较协议台</h3><p>每次只改一个条件，观察输入、排序、指标和成本分别怎样变化。改变任何输入都会隐藏旧结果；诊断开关造成的高分仍带无效协议标记。</p></div><span class="small muted">纯本地真实算术 · 公开合成数据</span></div><div class="rc-controls"><label for="rcK">Top-K（整数1–6）<input id="rcK" value="3" inputmode="numeric"></label><label for="rcAlpha">人工语义权重 α（0–1）<input id="rcAlpha" value="0.6" inputmode="decimal"></label><label for="rcPool">共同候选协议<select id="rcPool"><option value="full">全目录 A–F</option><option value="sampled">离线小池 C/E/F</option><option value="missing">移除正例 E</option><option value="empty">空候选池</option></select></label><label for="rcSplit">双方训练范围<select id="rcSplit"><option value="fair">共同截止30</option><option value="mismatch">故障：增强截止60，基线30</option></select></label><label for="rcText">增强读取的文本<select id="rcText"><option value="asof">请求40时已经可见</option><option value="future">故障：读取55才可见的E2</option></select></label><label for="rcMaturity">标签观察时点<select id="rcMaturity"><option value="closed">到50：窗口成熟</option><option value="open">到49：窗口未成熟</option></select></label><label for="rcCostMode">合成成本架构<select id="rcCostMode"><option value="cached">每版本离线编码 + 缓存排序</option><option value="online">逐请求增加语言阶段</option></select></label><label for="rcRequests">本版本服务请求 N（1–100000）<input id="rcRequests" value="1000" inputmode="numeric"></label></div><div class="toolbar"><button class="btn primary" type="button" id="rcNext">下一步</button><button class="btn" type="button" id="rcRun">完整运行</button><button class="btn" type="button" id="rcFutureDemo">演示未来文本</button><button class="btn" type="button" id="rcSampleDemo">演示候选缩小</button><button class="btn" type="button" id="rcReset">恢复默认</button></div><p id="rcStage" class="rc-stage" aria-live="polite"></p><p id="rcError" class="rc-error" role="alert"></p><p id="rcSummary" class="rc-contract"></p>
-<div id="rcPanel1" class="rc-panel" hidden><h3>① 核对双方行为统计与文本版本</h3><div id="rcTraining" class="table-scroll"></div><div id="rcFeatures" class="table-scroll"></div></div>
-<div id="rcPanel2" class="rc-panel" hidden><h3>② 同候选独立算分，先不给标签</h3><p id="rcCandidate"></p><div id="rcScores" class="table-scroll"></div><div id="rcOrders" class="rc-orders"></div></div>
-<div id="rcPanel3" class="rc-panel" hidden><h3>③ 完整正例独立判分</h3><details><summary>候选缩小后，只将 K 从 3 改为 2。两路 Recall 还相同吗？</summary>
-点击“演示候选缩小”。行为计数排 C/F/E，增强排 C/E/F。K=3 覆盖全池，两路 Recall 都是 1，NDCG 仍区分 E 的位置。只改 K=2 再运行，分别为 1/2 和 2/2。E 由成熟标签带入，线上召回能否找到它需要独立验证。改到观察时点 49，再检查采样池能否冻结。</details>
-<div id="rcBars" aria-label="同一状态下的指标，刻度0到1"></div><div id="rcMetrics" class="table-scroll"></div><div id="rcTerms" class="table-scroll"></div><p id="rcMetricNote" class="rc-contract"></p></div>
-<div id="rcPanel4" class="rc-panel" hidden><h3>④ 合成成本与调用账本</h3><div id="rcCostSummary" class="table-scroll"></div><details><summary>展开全部十条合成日志，复核分位数</summary><div id="rcLogs" class="table-scroll"></div></details><p id="rcCostNote" class="rc-contract"></p></div></div>
-<details><summary>六个可复算对照</summary><ol class="step-list"><li>默认走完四步：两法 Recall 相同，增强 NDCG 约为基线两倍。解释这与“找回更多正例”的区别。</li><li>α改0，重新运行，两法应完全同序；这是最小消融，不是调参寻找最高分。</li><li>点击“演示候选缩小”：基线不改分数，Recall从0.5到1；恢复默认后比较考题。</li><li>点击“演示未来文本”：查E2可见时间55，找到增强分数和指标变化；检查无效协议提示。</li><li>恢复默认，再选移除E和K=6：完整正例分母仍为2；空池返回空列表。选未成熟窗口，指标应暂缓；小池同时暂缓冻结。</li><li>恢复默认，N改100再到1000：摊销从60到6，在线p95仍为35；再切逐请求架构，核对在线调用量N和合成p95=235。</li></ol></details></section>
+    <section class="article-section" id="information">
+      <h2>02 · “早已发生”不等于“当时可读”</h2>
+      <p>在推荐和文本数据里，很容易漏掉一个时间陷阱：每条记录其实有两个截然不同的时间戳。一个是<strong>事件发生时刻</strong>，指这件事（或书评描述的内容）实际发生在何时；另一个是<strong>系统可见时刻</strong>，指这条数据真正落库、进入特征存储、能被线上或离线系统读到的时间。日志同步延迟、审核发布、定期离线汇总，都会让可见时刻明显晚于事件时刻。</p>
+      <p>因此，冻结在 t = 30 的训练行为统计，要求每条记录的<strong>事件时刻与可见时刻都不超过 30</strong>；在 t = 40 发起请求时读取的书目文本，也要求两者都不超过 40。离线特征与在线文本可以采用不同的截止时刻，但规则必须写清，并对参与比较的所有方法一视同仁。</p>
+      <!-- cf-f02-visibility-timeline -->
+      <figure class="course-figure" id="cf-f02-visibility-timeline">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="事件时间与可见时间共同决定信息边界，可横向滚动">
+          <img src="assets/course-figures/cf-f02-visibility-timeline.svg" alt="上轨展示训练截止 30 和请求 40 的信息边界，下轨隔离 (40,50] 标签；可见于 55 的 E2 不能进入请求。" loading="lazy">
+        </div>
+        <figcaption><strong>图：事件时间与可见时间共同决定信息边界。</strong>上轨标出训练截止（30）与请求时刻（40）的合法信息区，下轨将标签窗口 (40, 50] 完全隔离；文本版本 E2 虽然描述时刻 38 的内容，但直到时刻 55 才可见，绝不能被时刻 40 的请求读取。 <a class="course-figure-open" href="assets/course-figures/cf-f02-visibility-timeline.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-f02-visibility-timeline -->
+      <div class="table-scroll">
+        <table class="matrix-table">
+          <thead>
+            <tr>
+              <th>行为统计记录</th>
+              <th>事件时刻</th>
+              <th>可见时刻</th>
+              <th>新增交互次数</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>H1 / 书目 A</td><td>10</td><td>11</td><td>9</td></tr>
+            <tr><td>H2 / 书目 B</td><td>12</td><td>13</td><td>8</td></tr>
+            <tr><td>H3 / 书目 C</td><td>15</td><td>16</td><td>4</td></tr>
+            <tr><td>H4 / 书目 D</td><td>18</td><td>19</td><td>3</td></tr>
+            <tr><td>H5 / 书目 E</td><td>20</td><td>21</td><td>1</td></tr>
+            <tr><td>H6 / 书目 F</td><td>22</td><td>23</td><td>2</td></tr>
+            <tr><td>L1 / 书目 C（故障演示用）</td><td>44</td><td>45</td><td>3</td></tr>
+            <tr><td>L2 / 书目 E（故障演示用）</td><td>48</td><td>49</td><td>9</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>默认公平设置下，行为基线和语义增强方法都只读取 H1–H6 六条记录。如果我们在交互实验里打开“双方训练范围不一致”的故障开关，让增强方法偷偷把截止时间放宽到 60，它就会把发生在请求之后的 L1、L2 也算进来——于是 C 的计数涨到 7、E 的计数涨到 10，归一化分母也跟着变成 10，而基线仍停留在 t = 30。这样算出来的“高分”纯粹是偷看了未来数据，在实验报告里必须标记为无效。</p>
 
-<section class="article-section lrf-extension" id="lrf-cpu-practice"><h2>实践桥 · 将公平比较写成冻结文件与完整分母</h2><svg viewBox="0 0 620 86" role="img" aria-label="t≤30拟合统计 → t35前验证选型 → t40起测试冻结"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">t≤30拟合统计</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">t35前验证选型</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">t40起测试冻结</text></svg><p>原网页保留事件/可见时点、候选与合成成本工作台。新增Python是实际执行的TF-IDF/行为/热门比较协议；没有预训练模型，预训练污染记“不适用”，真实模型版本未知时应记“未知”，不能从没发现问题推断干净。八条新增请求是明确的合成例子，部分验证/测试情境重复，目标是验收流程而非证明独立用户泛化。</p><h3>时间轴中，选型也必须来得及</h3><p>词表、IDF和行为统计只使用event≤30且known≤30的记录。验证请求t31–34，标签在请求后1时点可见，所以最晚t35冻结融合权重；测试从t40开始。测试数据不参与fit或权重选择。H在31上架，查询可用旧词表编码它，但不能把其文本提前加进30时点的IDF。event38/known55的描述在请求40时仍不可见。</p><p>验证alpha∈{0,.5,1}，按宏NDCG@2最大选、平局取更小alpha；4个验证请求中3个有正例，零正例保留null与总分母。选型记录alpha、fit、protocol、validation哈希，再报告4个测试请求。换测试标签不改变选择，独立检查已覆盖这条边界。</p><div class="formula">候选(q) = 请求时可见目录 − 该请求给定历史<br>Recall@K = hits / 完整任务正例数<br>NDCG@K = 当前排序DCG / 完整任务IDCG</div><h3>切片、缺失与失败都要留在报告中</h3><p>热启动/冷启动以是否有历史划分；长尾定义为至少一个目标训练行为用户数≤1，可与冷启动重叠，切片不能相加。每条结果保留候选列表、完整正例、各分数、回退和指标。删除D后，即使C排第一，完整正例仍为C/D：Recall=.5、NDCG约.613147。不能以“排序只看收到的候选”为由缩小任务分母。</p><p>本次合法融合在验证选择alpha=.5，测试宏NDCG=.75；词面与行为各.5，热门约.0967。另一个故意错误分支给本次未来目标加100热度，分数达到1，但标为INVALID，完全不参与选型。这说明协议可制造虚假提升；它不是语言模型性能对照。</p><h3>成本有单位，失败有归宿</h3><p>真实本地测量分别记录离线fit/encode毫秒、每请求打分毫秒，模型调用数为0。原工作台仍显示合成成本，两者不得混称。离线摊销可计每请求工作量，但不能直接加入在线p95；货币、token和毫秒也不能相加。真实模型需记录加载、预热、缓存、tokenizer、生成长度及失败/重试分母，不能只报告成功调用延迟。</p><pre><code>reps = representations(data, cutoff=30)
-# 只在validation请求上比较alpha，随后冻结
+      <h3>书目文本的版本，同样会造成时间泄漏</h3>
+      <p>不仅行为日志会泄漏未来，文本描述也一样。来看书目 E 的两个文本版本：旧版简介 <strong>E1</strong> 在 t = 10 就已上线，人工语义分为 0.3；新版简介 <strong>E2</strong> 虽然记录的是 t = 38 发生的一场活动，但经过编辑整理，直到 t = 55 才发布可见，语义分跃升到 1.0。</p>
+      <p>对于发生在 t = 40 的请求 Q1，系统在当时根本不可能看到 E2，只能使用 E1。如果评估脚本粗心大意，直接抓了数据库里的“最新书目描述”（E2），那么在默认 α = 0.6 下，E 的融合分就会从 0.6 × 0.3 + 0.4 × (1/9) ≈ <strong>0.224444</strong> 暴涨到 0.6 × 1.0 + 0.4 × (1/9) ≈ <strong>0.644444</strong>，一举冲进前 3 名！这看起来像是语言理解立了大功，其实只是用未来的文本作了弊。</p>
+      <p>在真实大模型推荐里，文本泄漏还更隐蔽：商品页可能事后加入了销量榜单、获奖标签或用户热评；如果使用了开源预训练大模型，还需要核查模型的知识截止日期是否晚于测试集时间，防止测试期信息已经混入预训练语料。</p>
+      <aside class="warning"><strong>标签窗口还没走完，就不能提前算分。</strong>如果观察时刻停在 t = 49，标签窗口 (40, 50] 尚未结束，第 50 时刻可能还有转化正在路上。此时应当暂缓计算指标，切忌把尚未到达的反馈强行填成 0。同样，依赖完整正例才能构造的离线小候选池，在标签成熟前也不能提前冻结。</aside>
+    </section>
+
+    <section class="article-section" id="metrics">
+      <h2>03 · 固定完整正例，候选变了也不能偷换分母</h2>
+      <p>计算排序指标时，最常见也最致命的偏差来自<strong>分母缩水</strong>。本章始终以<strong>完整任务中记录到的全部正例</strong> R = {C, E} 作为分母（|R| = 2）。哪怕上游召回漏掉了正例 E，导致排序器根本没机会给 E 打分，E 依然是这次请求里读者真正想买的书，不能从分母里悄悄删掉。</p>
+      <p>如果工程团队想单独衡量“精排阶段在已有候选内的排序能力”，当然可以另算一个“候选内指标”，但必须明确起不同的名字，并与候选召回覆盖率并排汇报，绝不能混充端到端效果。</p>
+      <div class="formula">Recall@K = |Top-K ∩ R| / |R|<br>DCG@K = Σ<sub>j=1…min(K, n)</sub> yⱼ / log₂(j + 1)<br>IDCG@K = Σ<sub>j=1…min(K, |R|)</sub> 1 / log₂(j + 1)<br>NDCG@K = DCG@K / IDCG@K<small>其中 Recall@K 表示前 K 名找回的正例比例，DCG@K 表示按排名折损累加的收益，n 是实际返回的物品数，排序位置 j 从 1 开始。本章使用二元相关性标签 y ∈ {0, 1}（故 2ʸ − 1 = y）。理想折损累计增益 IDCG@K 始终基于完整正例数 |R| 计算，不因候选漏召回或列表变短而缩小。当 |R| = 0 时指标未定义；当 |R| &gt; 0 但返回为空列表时，Recall 与 NDCG 均为 0。</small></div>
+
+      <h3>手算一遍：默认 K = 3 时两套方法差在哪？</h3>
+      <p>让我们把默认设置（全目录 A–F、t = 40、α = 0.6、K = 3）的指标完整算一遍：</p>
+      <ul>
+        <li><strong>理想排序（IDCG@3）：</strong>把 C 和 E 两本正例直接放在第 1、2 位，理想折损累计增益为 IDCG@3 = 1 / log₂(2) + 1 / log₂(3) = 1 + 0.630930 ≈ <strong>1.630930</strong>。</li>
+        <li><strong>传统行为基线：</strong>排序为 A → B → C → D → F → E。前 3 位里只有 C 命中，所以 Recall@3 = 1 / 2 = <strong>0.5</strong>；C 排在第 3 位，折扣为 1 / log₂(4) = 0.5，故 DCG@3 = 0.5，NDCG@3 = 0.5 / 1.630930 ≈ <strong>0.306574</strong>。</li>
+        <li><strong>语义增强方法：</strong>排序为 C → D → B → A → E → F。前 3 位里同样只命中了 C，因此 Recall@3 仍是 <strong>0.5</strong>；但 C 从第 3 位提到了第 1 位，DCG@3 = 1 / log₂(2) = 1，于是 NDCG@3 = 1 / 1.630930 ≈ <strong>0.613147</strong>。</li>
+      </ul>
+      <p>两个指标合在一起才讲清了完整事实：语义增强并没有帮前 3 名多找回一本书（Recall 相同），但把命中的正例推到了更靠前的位置（NDCG 翻倍）。你还可以顺手做一次<strong>消融验证</strong>：把 α 调成 0 时，增强公式必须严丝合缝地退回基线排序；如果退不回去，说明除了语义项之外，两套代码还悄悄夹带了其他差异。当然，单条请求只能用来核对算术机制，实际评估需要跨大量请求先逐条算分再汇总，并写明零正例、未成熟和超时请求如何处理。</p>
+
+      <h3>反面教材：换一个更简单的候选池，分数为什么飙升？</h3>
+      <p>再来看另一种常见误区——<strong>采样候选评测</strong>。早年不少论文在评估时，会把正例（C、E）加上少量随机抽出的负例（这里假定只抽了 F）拼成一个小候选池 {C, E, F}，只在这 3 本书里排序。此时基线的打分逻辑一个字都没改，但由于挡路的 A、B、D 都被移走了，基线排出的顺序变成了 C → F → E。在 K = 3 下，基线竟然命中了全部正例：Recall@3 从 0.5 飙到 <strong>1.0</strong>，NDCG@3 从 0.306574 暴涨到 (1 + 0.5) / 1.630930 ≈ <strong>0.919721</strong>！</p>
+      <p>在这个小池里，增强方法排 C → E → F，拿到 NDCG@3 = 1.0。Krichene 与 Rendle 已经在理论上证明：<strong>在采样小候选池上算出来的排名优劣，往往无法保持全目录评测的相对结论</strong>。因此，小池分数绝不能当作全目录效果来汇报。相反，如果我们启用“移除正例 E”模式，尽管候选池里只剩 5 本书、哪怕 K = 6 全部返回，因为完整任务分母 |R| 仍固定为 2，Recall 最高也只能拿到 0.5，这就如实暴露了上游漏召回的代价。</p>
+    </section>
+
+    <section class="article-section" id="cost">
+      <h2>04 · 汇报效果的同时，写清成本的分子与分母</h2>
+      <p>在 LLM4Rec 方案评审里，只说“我们多调了一次大模型”远远不够。离线给商品库跑一遍文本编码，每个目录版本只需要算一次；而在线让大模型逐请求重排，每一条用户请求都要付出实时等待时间。除此之外，模型尺寸、输入输出长度、缓存命中率、批处理大小、并发压力与超时重试，都会彻底改变真实开销。</p>
+      <p>为了把<strong>在线延迟</strong>和<strong>离线摊销</strong>彻底区分开，本章给出了三组模拟的在线处理耗时（单位为 ms，即毫秒；每组各含 10 条请求记录）以便手算：</p>
+      <ul>
+        <li>传统行为基线：<code>[8, 9, 10, 10, 11, 11, 12, 12, 13, 30]</code></li>
+        <li>缓存增强排序（离线算好语义特征，在线读缓存）：<code>[9, 10, 11, 11, 12, 12, 13, 13, 14, 35]</code></li>
+        <li>逐请求在线调用语言阶段（在缓存排序耗时上叠加串行语言推理耗时 <code>[50, 55, 60, 65, 70, 75, 80, 85, 90, 200]</code>）：<code>[59, 65, 71, 76, 82, 87, 93, 98, 104, 235]</code></li>
+      </ul>
+      <div class="formula">p 分位数 = 升序排列后的第 ceil(p × n) 项（最近秩法，nearest-rank）<br>每请求离线摊销 = 本目录版本离线总工作量 / 本版本服务请求数 N<br>每请求总工作量 = 在线平均耗时 + 每请求离线摊销<small>ceil 表示向上取整。对 n = 10 条记录，中位数 p50 取第 5 项，尾延迟 p95 取第 10 项。请特别留意：离线摊销反映的是分摊到单次请求的算力资源，不是用户在线等待时额外增加的延迟。</small></div>
+      <p>我们来算清两种架构的账：在<strong>缓存架构</strong>下，假设离线编码 6 本书一共消耗 6000 服务毫秒，产出 6 个可复用的语义标量。如果这个版本总共服务了 N = 1000 次请求，那么每请求分摊的离线工作量是 6000 / 1000 = <strong>6 ms</strong>；加上在线平均耗时 14 ms，每请求总工作量是 <strong>20 ms</strong>。此时用户感受到的在线中位数 p50 = 12 ms、尾延迟 p95 = <strong>35 ms</strong>——切记，<strong>绝不能把离线摊销的 6 ms 加到在线 p95 上变成 41 ms</strong>！</p>
+      <p>反观<strong>逐请求在线调用架构</strong>：它不需要离线预处理（离线摊销为 0），但每次在线请求都要现场等待语言模型返回，10 条记录的在线平均耗时飙升至 97 ms，p50 升至 82 ms，尾延迟 p95 达到 <strong>235 ms</strong>，总调用量也随请求数 N 线性增长。调整服务请求数 N 会改变离线摊销和总调用量，却不会改变固定日志里的在线分位数。在真实上线评估中，除了延迟和调用次数，还应把超时、失败重试以及显存和费用单独列明，决不能为了报表好看而剔除慢请求。</p>
+    </section>
+
+    <section class="article-section" id="lab">
+      <h2>实验 · 同一条请求，四步核对比较规则</h2>
+      <div class="lab">
+        <div class="lab-head">
+          <div>
+            <h3>公平比较工作台</h3>
+            <p>每次只改动一个开关，观察输入数据、候选排序、离线指标与成本统计分别发生什么变化。修改任意设置都会先隐藏旧结果，避免混淆前后状态。</p>
+          </div>
+          <span class="small muted">4 步演练 · 故障诊断 · 延迟与摊销</span>
+        </div>
+        <div class="rc-controls">
+          <label for="rcK">截断长度 Top-K（整数 1–6）
+            <input id="rcK" value="3" inputmode="numeric">
+          </label>
+          <label for="rcAlpha">语义权重 α（0–1）
+            <input id="rcAlpha" value="0.6" inputmode="decimal">
+          </label>
+          <label for="rcPool">共同候选范围
+            <select id="rcPool">
+              <option value="full">全目录 A–F</option>
+              <option value="sampled">离线采样小池 C/E/F</option>
+              <option value="missing">移除正例 E（模拟漏召回）</option>
+              <option value="empty">空候选池</option>
+            </select>
+          </label>
+          <label for="rcSplit">双方训练截止范围
+            <select id="rcSplit">
+              <option value="fair">共同截止于 t = 30</option>
+              <option value="mismatch">故障：增强截止 60，基线截止 30</option>
+            </select>
+          </label>
+          <label for="rcText">增强读取的文本版本
+            <select id="rcText">
+              <option value="asof">请求 t = 40 时已可见</option>
+              <option value="future">故障：读取 t = 55 才可见的 E2</option>
+            </select>
+          </label>
+          <label for="rcMaturity">标签观察时刻
+            <select id="rcMaturity">
+              <option value="closed">观察至 50：窗口已成熟</option>
+              <option value="open">观察至 49：窗口未成熟</option>
+            </select>
+          </label>
+          <label for="rcCostMode">推理与缓存架构
+            <select id="rcCostMode">
+              <option value="cached">离线编码 + 在线读缓存</option>
+              <option value="online">逐请求在线调用语言阶段</option>
+            </select>
+          </label>
+          <label for="rcRequests">本版本服务请求数 N（1–100000）
+            <input id="rcRequests" value="1000" inputmode="numeric">
+          </label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="rcNext">下一步</button>
+          <button class="btn" type="button" id="rcRun">完整运行</button>
+          <button class="btn" type="button" id="rcFutureDemo">演示未来文本泄漏</button>
+          <button class="btn" type="button" id="rcSampleDemo">演示候选池缩小</button>
+          <button class="btn" type="button" id="rcReset">恢复默认</button>
+        </div>
+        <p id="rcStage" class="rc-stage" aria-live="polite"></p>
+        <p id="rcError" class="rc-error" role="alert"></p>
+        <p id="rcSummary" class="rc-contract"></p>
+
+        <div id="rcPanel1" class="rc-panel" hidden>
+          <h3>① 核对双方行为统计与文本版本</h3>
+          <div id="rcTraining" class="table-scroll"></div>
+          <div id="rcFeatures" class="table-scroll"></div>
+        </div>
+        <div id="rcPanel2" class="rc-panel" hidden>
+          <h3>② 同候选独立打分（暂不引入标签）</h3>
+          <p id="rcCandidate"></p>
+          <div id="rcScores" class="table-scroll"></div>
+          <div id="rcOrders" class="rc-orders"></div>
+        </div>
+        <div id="rcPanel3" class="rc-panel" hidden>
+          <h3>③ 按完整正例分母独立判分</h3>
+          <details>
+            <summary>思考题：把候选缩小到 C/E/F 后，若再把 K 从 3 改成 2，两路 Recall 还一样吗？</summary>
+            点击“演示候选池缩小”后，行为基线排 C → F → E，语义增强排 C → E → F。K = 3 恰好覆盖全部 3 本书，所以两路 Recall 都是 1.0，只有 NDCG 区分出 E 的先后位置。如果只把 K 改成 2 再运行，基线 Recall@2 会降到 1/2，而增强仍为 2/2。另外别忘了，小池里的 E 是靠成熟标签挑进来的；把观察时刻改到 49，就能看到采样池会被自动暂停冻结。
+          </details>
+          <div id="rcBars" aria-label="当前设置下的指标对比，刻度 0 到 1"></div>
+          <div id="rcMetrics" class="table-scroll"></div>
+          <div id="rcTerms" class="table-scroll"></div>
+          <p id="rcMetricNote" class="rc-contract"></p>
+        </div>
+        <div id="rcPanel4" class="rc-panel" hidden>
+          <h3>④ 延迟分位数、离线摊销与调用统计</h3>
+          <div id="rcCostSummary" class="table-scroll"></div>
+          <details>
+            <summary>展开全部 10 条请求日志，复核 p50 与 p95</summary>
+            <div id="rcLogs" class="table-scroll"></div>
+          </details>
+          <p id="rcCostNote" class="rc-contract"></p>
+        </div>
+      </div>
+
+      <details>
+        <summary>六个推荐对照实验</summary>
+        <ol class="step-list">
+          <li>按默认设置走完 4 步：两套方法的 Recall 相同（0.5），增强方法的 NDCG 约为基线的两倍，想一想这和“召回更多正例”有什么区别。</li>
+          <li>把 α 改成 0 后重新运行，确认两路排序完全重合——这是每次上线前必做的最小消融检查。</li>
+          <li>点击“演示候选池缩小”：基线的分数丝毫没变，Recall 却从 0.5 跳到了 1.0，再点“恢复默认”对比考题难度的变化。</li>
+          <li>点击“演示未来文本泄漏”：查看 E2 的可见时刻 55，观察增强分数与指标如何虚高，以及顶部为何给出无效诊断警告。</li>
+          <li>恢复默认后，依次测试“移除正例 E + K = 6”（分母仍保持 2）、“空候选池”以及“观察至 49（窗口未成熟）”，核对边界处理。</li>
+          <li>恢复默认，把服务请求数 N 从 100 调到 1000：观察离线摊销从 60 降到 6，而在线 p95 始终是 35 ms；再切到“逐请求在线调用”，观察调用量与 p95 跳到 235 ms 的变化。</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="article-section lrf-extension" id="lrf-cpu-practice">
+      <h2>延伸实践 · 在本地用 Python 落实现实时间切分与评测脚本</h2>
+      <svg viewBox="0 0 620 86" role="img" aria-label="t ≤ 30 拟合统计 → t = 35 前验证选型 → t ≥ 40 冻结测试">
+        <rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
+        <text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">t ≤ 30 拟合统计</text>
+        <text x="199" y="40" fill="#24314d">→</text>
+        <rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
+        <text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">t = 35 前验证选型</text>
+        <text x="409" y="40" fill="#24314d">→</text>
+        <rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
+        <text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">t ≥ 40 冻结测试</text>
+      </svg>
+      <p>想把本章的比较规则搬进真实项目，最好的办法是亲手跑一遍端到端的本地评测脚本。配套的 Python 实验完全运行在普通 CPU 上，用词频-逆文档频率（TF-IDF）、行为统计与热门度基线来演练时间边界、验证集选型与完整分母报告（不含预训练大模型，因此报告中“预训练语料污染”一项标记为不适用；实际使用外部大模型时，若训练截止时间未知，则应如实标记为“未知”）。</p>
+
+      <h3>在时间轴上，连“选超参数”也必须赶在测试之前</h3>
+      <p>脚本严格执行三段式时间隔离：首先，词表、逆文档频率（IDF）和历史行为计数只从“事件时刻 ≤ 30 且可见时刻 ≤ 30”的记录中拟合；接着，验证请求落在时刻 31–34，标签在请求后 1 个时间单位可见，因此最晚在时刻 35 就必须敲定融合权重 α 并冻结配置；最后，测试请求从时刻 40 开始，测试数据绝不参与拟合或挑参。</p>
+      <p>书目 H 在时刻 31 才新上架：查询时可以用已冻结的旧词表为它计算词向量，但不能事后把 H 的文本提前塞进时刻 30 的 IDF 统计里；同样，那条发生于时刻 38、直到时刻 55 才可见的书评，在时刻 40 的测试请求里依然会被过滤掉。</p>
+      <p>选型阶段在 α ∈ {0, 0.5, 1} 之间搜索，按验证集各条请求 NDCG@2 的算术平均（即宏平均）最大选取（平局取更小的 α）。4 条验证请求中有 3 条存在正例，剩下 1 条零正例请求在报告中如实保留为空值与总分母。选好后锁定配置并记录摘要校验值，再评估 4 条测试请求——即便替换测试标签，验证阶段选出的 α 也丝毫不会受影响。</p>
+      <div class="formula">候选集(q) = 请求时刻可见的目录 − 该请求已有的历史记录<br>Recall@K = Top-K 命中数 / 完整任务正例数<br>NDCG@K = 当前排序 DCG@K / 完整任务 IDCG@K</div>
+
+      <h3>分群评估、漏召回与作弊分支都要透明留档</h3>
+      <p>报告按用户是否有历史记录拆分“热启动 / 冷启动”子群（切片），并把至少含有一个低频目标（训练用户数 ≤ 1）的请求标为“长尾”子群——由于子群之间允许重叠，各子群的计数不能简单相加。每条请求都会记录候选列表、完整正例、各路打分与指标：哪怕把正例 D 从候选里删去、C 排在第 1 位，因为完整正例仍是 C 和 D，Recall@2 仍为 0.5、NDCG@2 仍约为 0.613147。</p>
+      <p>在这组教学样本上，合法融合流程在验证集选出 α = 0.5，测试集宏平均 NDCG 达到 0.75（纯文本词频匹配与纯行为各为 0.5，热门基线约为 0.0967）。脚本里还故意保留了一个“偷看未来标签”的错误分支：给未来目标直接加 100 热度后分数直奔 1.0，但系统会自动将其标为 <code>INVALID</code> 并禁止参与选型，直观提醒你高分本身并不能自证清白。</p>
+
+      <h3>实测耗时与模拟数据分开记录</h3>
+      <p>本地脚本会实测离线拟合/编码耗时和每请求打分耗时（毫秒），而网页实验用的是固定模拟延迟数组，两者不能混为一谈。在真实大模型部署里，还应单独记录模型加载、预热、缓存命中、分词长度以及超时和重试开销，不能只挑成功且最快的请求报平均延迟。</p>
+      <pre><code>reps = representations(data, cutoff=30)
+# 只在 validation 请求上比较 alpha，随后冻结配置
 frozen = {"selection_time": 35, "alpha": chosen,
           "fit_sha": digest(fit), "protocol_sha": digest(protocol)}
-# test读取frozen；未来标签分支独立标INVALID</code></pre><p>从仓库根运行：<code>.venv/bin/python labs/llm_rec_foundations/run.py</code>。<a href="labs/llm_rec_foundations/README.md">中文指南与模型接口</a> · <a href="labs/llm_rec_foundations/VERIFICATION.md">实际验收记录</a>。</p><details><summary>固定输入、协议及完整原始证据</summary><p><a href="labs/llm_rec_foundations/fixtures.json">公开数据</a> · <a href="labs/llm_rec_foundations/method-cards.json">方法卡</a> · <a href="labs/llm_rec_foundations/protocol.json">协议</a> · <a href="labs/llm_rec_foundations/evidence/report.json">完整报告</a> · <a href="labs/llm_rec_foundations/evidence/requests.jsonl">720条冻结请求</a> · <a href="labs/llm_rec_foundations/evidence/permutations.jsonl">2160条规则原始输出</a></p></details><form class="numeric-exercise quiz" id="lrf-F02-transfer" data-answer="0.5" data-tolerance="0.000001"><h3>独立迁移 · 分清实验分母</h3><label for="lrf-F.02-answer">完整任务有C/D两个正例，候选遗漏D且Top2只有C命中，Recall@2是多少？</label><input id="lrf-F.02-answer" inputmode="decimal"><button type="submit" class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>推导与反馈</summary><p>1/2=.5。候选里只剩一个正例不会改变原任务分母；候选内指标若另报，必须明确命名。</p></details></form></section><section class="article-section" id="practice"><h2>练习 · 先报协议，再报答案</h2>
-<form class="numeric-exercise quiz" id="rc-q-recall" data-answer="0.5" data-tolerance="0.000001" data-explanation="一个命中除以两个完整正例：1/2=0.5。"><h3>1 · 独立手算</h3><label for="rc-a-recall">默认基线Top-3为A/B/C，完整正例C/E。Recall@3是多少？</label><input id="rc-a-recall" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>一个命中除以两个完整正例：1/2=0.5。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-ndcg" data-answer="0.3065735963827292" data-tolerance="0.001" data-explanation="0.5/1.630929754≈0.306574。第三位C的折扣为1/log₂4=0.5。"><h3>2 · 独立手算</h3><label for="rc-a-ndcg">同一默认基线，DCG=0.5，IDCG=1+1/log₂3。NDCG@3是多少？（三位小数）</label><input id="rc-a-ndcg" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>0.5/1.630929754≈0.306574。第三位C的折扣为1/log₂4=0.5。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-fusion" data-answer="0.7177777777777778" data-tolerance="0.001" data-explanation="先b=4/9，再0.6×0.9+0.4×4/9≈0.717778。"><h3>3 · 独立手算</h3><label for="rc-a-fusion">C的m=0.9、c=4、最大计数9，α=0.6。增强分s是多少？（三位小数）</label><input id="rc-a-fusion" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>先b=4/9，再0.6×0.9+0.4×4/9≈0.717778。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-future" data-answer="0.6444444444444444" data-tolerance="0.001" data-explanation="0.6×1+0.4×1/9≈0.644444。能算出高分不代表文本在请求时可用。"><h3>4 · 独立手算</h3><label for="rc-a-future">故障模式把E语义值改为1，行为分仍1/9、α=0.6。s是多少？（三位小数）</label><input id="rc-a-future" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>0.6×1+0.4×1/9≈0.644444。能算出高分不代表文本在请求时可用。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-missing" data-answer="0.5" data-tolerance="0.000001" data-explanation="只能命中C，完整分母仍为2：1/2。不能因为过滤E把分母缩为1。"><h3>5 · 独立手算</h3><label for="rc-a-missing">移除E，但完整任务正例仍C/E；返回其余五项，Recall@6是多少？</label><input id="rc-a-missing" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>只能命中C，完整分母仍为2：1/2。不能因为过滤E把分母缩为1。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-p95" data-answer="35" data-tolerance="0" data-explanation="ceil(0.95×10)=10，取第十项35。不是剔除最大值后再统计。"><h3>6 · 独立手算</h3><label for="rc-a-p95">缓存增强十条合成在线时长为9/10/11/11/12/12/13/13/14/35 ms。按nearest-rank，p95是多少ms？</label><input id="rc-a-p95" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>ceil(0.95×10)=10，取第十项35。不是剔除最大值后再统计。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-amortized" data-answer="6" data-tolerance="0.000001" data-explanation="6000/1000=6；是资源分摊，不能加到每条在线延迟。"><h3>7 · 独立手算</h3><label for="rc-a-amortized">一个目录版本离线工作量6000服务毫秒，服务1000次请求。每请求摊销多少工作毫秒？</label><input id="rc-a-amortized" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>6000/1000=6；是资源分摊，不能加到每条在线延迟。</p></details></form>
-<form class="numeric-exercise quiz" id="rc-q-work" data-answer="20" data-tolerance="0.000001" data-explanation="14+6=20工作毫秒/请求；在线p95仍35 ms，不改成41。"><h3>8 · 独立手算</h3><label for="rc-a-work">缓存增强合成在线均值14 ms，离线摊销6工作毫秒/请求。总工作量/请求是多少？</label><input id="rc-a-work" inputmode="decimal"><button class="btn primary">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>14+6=20工作毫秒/请求；在线p95仍35 ms，不改成41。</p></details></form>
-<form class="choice-exercise quiz" id="rc-q-time" data-answer="visible" data-explanation="输入内容早于请求，但可见时间55晚于请求40，当时不能读到E2。"><h3>9 · 时间边界</h3><p>E2描述t=38的事情，t=55才可见。评估t=40的请求能使用E2吗？</p><label><input type="radio" name="rc-time" value="event">能，只看内容发生时间就够了。</label><label><input type="radio" name="rc-time" value="visible">不能；还必须满足输入在请求时已经可见。</label><button class="btn primary">检查边界</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="rc-q-claim" data-answer="scope" data-explanation="这是固定公开合成任务的描述性对照；完整候选、成熟标签和独立评价仍不可省，也没有真实成本证据。"><h3>10 · 能说明什么</h3><p>小候选池上增强法NDCG=1，且合成日志p95=35ms，可以宣布真实LLM上线效果和性能吗？</p><label><input type="radio" name="rc-claim" value="win">可以，两项数字已经足够。</label><label><input type="radio" name="rc-claim" value="scope">不可以；要在固定真实协议和测量环境中独立验证。</label><button class="btn primary">检查结论</button><p class="feedback" aria-live="polite"></p></form>
-</section>
-<section class="article-section" id="recap"><h2>回顾 · 把比较写成可重跑的记录</h2><p>先用 <a href="data-experiments.html">A.02</a> 的数据版本和隔离原则写实验卡，再把 <a href="llm-recommendation-map.html">F.01</a> 的接入位置补成输入链。比较时至少回答：双方是否做同一任务、使用同样训练范围、在同一时点能读到这些信息、面对同一候选与标签、共享同一指标分母？效果旁边分别报告在线尾延迟、离线摊销、调用和资源范围。</p><ul><li>先建立可说明的传统基线，再固定增强信号；α=0消融应恢复共同基线。</li><li>内容时间、可见时间、训练截止、请求时间和标签成熟时间各有含义，不能互相替代。</li><li>候选减少可以改变指标；本章完整正例分母不因过滤而缩小，空返回也要报告。</li><li>平均资源摊销不等于在线等待，合成成本不是实测；公开单请求不能证明真实业务改进。</li></ul><p>下一章 <a href="semantic-behavior.html">F.03 语义与行为表示</a> 将沿同一比较思路讨论：内容相近为什么不一定符合行为偏好，以及如何做语义/行为消融。也可回到 <a href="ranking-feature-interactions.html">C.08 排序与特征交互</a> 复核固定分数与评价边界。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">以下一手资料于2026-10-25实际阅读相关内容。正文、数据、公式例子和故障为原创教学设计；不复现论文系统，不引用其提升数值作为本页效果。成本数组与nearest-rank约定由本页公开指定。</p><ul class="source-list"><li><a href="https://arxiv.org/pdf/1905.01395" target="_blank" rel="noreferrer">Rendle 等 · On the Difficulty of Evaluating Baselines: A Study on Recommender Systems</a>：摘要与引言，基线实现、调参和可复现比较的影响。</li><li><a href="https://www.ijcai.org/proceedings/2021/0651.pdf" target="_blank" rel="noreferrer">Krichene、Rendle · On Sampled Metrics for Item Recommendation</a>：采样候选指标不保证保持完整候选指标的相对结论；本页不实现其校正。</li><li><a href="https://arxiv.org/pdf/2010.11060" target="_blank" rel="noreferrer">Ji 等 · A Critical Study on Data Leakage in Recommender System Offline Evaluation</a>：摘要与引言的全局时间线、未来交互与物品可用性问题；E1/E2为本页扩展反例。</li><li><a href="https://trec.nist.gov/pubs/trec15/appendices/CE.MEASURES06.pdf" target="_blank" rel="noreferrer">NIST TREC · Common Evaluation Measures</a>：Recall 的完整相关项分母及逐查询评价背景。本页另明确二元NDCG公式与空分母处理。</li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/recommendation-comparison.js?v=ae1f4e03f406"></script></body></html>
+# test 阶段读取 frozen；泄露未来标签的分支独立标为 INVALID</code></pre>
+      <p>在仓库根目录运行：<code>.venv/bin/python labs/llm_rec_foundations/run.py</code>。配套文档：<a href="labs/llm_rec_foundations/README.md">中文指南与接口说明</a> · <a href="labs/llm_rec_foundations/VERIFICATION.md">运行核对记录</a>。</p>
+      <details>
+        <summary>查看本地脚本使用的示例数据与输出文件</summary>
+        <p><a href="labs/llm_rec_foundations/fixtures.json">示例数据</a> · <a href="labs/llm_rec_foundations/method-cards.json">方法接口卡</a> · <a href="labs/llm_rec_foundations/protocol.json">评测规则</a> · <a href="labs/llm_rec_foundations/evidence/report.json">汇总报告</a> · <a href="labs/llm_rec_foundations/evidence/requests.jsonl">720 条测试请求</a> · <a href="labs/llm_rec_foundations/evidence/permutations.jsonl">2160 条规则输出</a></p>
+      </details>
+      <form class="numeric-exercise quiz" id="lrf-F02-transfer" data-answer="0.5" data-tolerance="0.000001">
+        <h3>延伸检查 · 守住完整正例分母</h3>
+        <label for="lrf-F.02-answer">某次完整任务有 C、D 两个正例，但上游召回漏掉了 D，最终 Top-2 只命中了 C。请问端到端 Recall@2 是多少？</label>
+        <input id="lrf-F.02-answer" inputmode="decimal">
+        <button type="submit" class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details>
+          <summary>提示与解析</summary>
+          <p>1 / 2 = 0.5。上游漏掉正例不会让完整任务的正例数缩小；如果另算“候选内召回率”，必须单独命名并与候选覆盖率一起汇报。</p>
+        </details>
+      </form>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 先确认规则，再手算结果</h2>
+      <form class="numeric-exercise quiz" id="rc-q-recall" data-answer="0.5" data-tolerance="0.000001" data-explanation="命中 1 个正例除以 2 个完整正例：1 / 2 = 0.5。">
+        <h3>1 · 计算 Recall@3</h3>
+        <label for="rc-a-recall">默认行为基线给出的 Top-3 是 A、B、C，完整正例为 C 和 E。Recall@3 是多少？</label>
+        <input id="rc-a-recall" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>Top-3 命中了 C，未命中 E，完整正例数为 2，因此 Recall@3 = 1 / 2 = 0.5。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-ndcg" data-answer="0.3065735963827292" data-tolerance="0.001" data-explanation="0.5 / 1.630930 ≈ 0.306574。排在第 3 位的 C 折扣为 1 / log₂(4) = 0.5。">
+        <h3>2 · 计算 NDCG@3</h3>
+        <label for="rc-a-ndcg">同一默认基线，已知 DCG@3 = 0.5，IDCG@3 = 1 + 1 / log₂(3)。NDCG@3 是多少？（保留三位小数即可）</label>
+        <input id="rc-a-ndcg" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>IDCG@3 ≈ 1.630930，因此 NDCG@3 = 0.5 / 1.630930 ≈ 0.306574。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-fusion" data-answer="0.7177777777777778" data-tolerance="0.001" data-explanation="先算行为分 b = 4 / 9，再算融合分 0.6 × 0.9 + 0.4 × (4 / 9) ≈ 0.717778。">
+        <h3>3 · 计算增强融合分</h3>
+        <label for="rc-a-fusion">书目 C 的语义分 m = 0.9，交互次数 c = 4（全目录最大计数为 9），权重 α = 0.6。它的融合分 s 是多少？（保留三位小数即可）</label>
+        <input id="rc-a-fusion" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>行为分 b = 4 / 9 ≈ 0.444444，融合分 s = 0.6 × 0.9 + 0.4 × (4 / 9) = 0.54 + 0.177778 ≈ 0.717778。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-future" data-answer="0.6444444444444444" data-tolerance="0.001" data-explanation="0.6 × 1 + 0.4 × (1 / 9) ≈ 0.644444。算出高分不代表该文本在请求时刻已经可见。">
+        <h3>4 · 量化文本泄漏的影响</h3>
+        <label for="rc-a-future">在未来文本故障模式下，书目 E 读到了新版描述 E2（语义分变为 1），行为分仍为 1/9，α = 0.6。此时融合分 s 变成多少？（保留三位小数即可）</label>
+        <input id="rc-a-future" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>0.6 × 1 + 0.4 × (1 / 9) ≈ 0.644444，比合法使用 E1 时的 0.224444 高出 0.42。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-missing" data-answer="0.5" data-tolerance="0.000001" data-explanation="只能命中 C，完整正例分母仍为 2，故 Recall@6 = 1 / 2 = 0.5。">
+        <h3>5 · 漏召回时的完整分母</h3>
+        <label for="rc-a-missing">假设上游召回漏掉了 E，完整任务正例仍为 C 和 E；排序器返回剩余全部 5 本书，端到端 Recall@6 是多少？</label>
+        <input id="rc-a-missing" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>列表中只能命中 C，但完整任务正例数仍然是 2，所以 Recall@6 = 1 / 2 = 0.5，不能把分母偷偷改成 1。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-p95" data-answer="35" data-tolerance="0" data-explanation="ceil(0.95 × 10) = 10，取升序第 10 项 35 ms，不能剔除最慢的请求。">
+        <h3>6 · 计算尾延迟 p95</h3>
+        <label for="rc-a-p95">缓存增强方案的 10 条在线耗时（ms）依次为 9、10、11、11、12、12、13、13、14、35。按最近秩法（nearest-rank），p95 是多少 ms？</label>
+        <input id="rc-a-p95" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>ceil(0.95 × 10) = 10，对应升序第 10 项，即 35 ms。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-amortized" data-answer="6" data-tolerance="0.000001" data-explanation="6000 / 1000 = 6 工作毫秒/请求，属于资源分摊而非在线等待耗时。">
+        <h3>7 · 计算离线摊销</h3>
+        <label for="rc-a-amortized">一个目录版本的离线文本编码总工作量为 6000 服务毫秒，该版本一共服务了 1000 次在线请求。平均每次请求摊销多少工作毫秒？</label>
+        <input id="rc-a-amortized" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>6000 / 1000 = 6 工作毫秒/请求。</p></details>
+      </form>
+
+      <form class="numeric-exercise quiz" id="rc-q-work" data-answer="20" data-tolerance="0.000001" data-explanation="14 + 6 = 20 工作毫秒/请求；注意在线 p95 仍然是 35 ms，不是 41 ms。">
+        <h3>8 · 核算单请求总工作量</h3>
+        <label for="rc-a-work">缓存增强方案的在线平均耗时为 14 ms，离线摊销为 6 工作毫秒/请求。平均每请求的总工作量是多少？</label>
+        <input id="rc-a-work" inputmode="decimal">
+        <button class="btn primary">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示与答案</summary><p>总工作量 = 在线均值 + 离线摊销 = 14 + 6 = 20 工作毫秒/请求；同时在线尾延迟 p95 保持 35 ms 不变。</p></details>
+      </form>
+
+      <form class="choice-exercise quiz" id="rc-q-time" data-answer="visible" data-explanation="虽然事件发生在 t = 38，但系统直到 t = 55 才能读到 E2，因此在 t = 40 时不可用。">
+        <h3>9 · 判断时间边界</h3>
+        <p>书目描述 E2 写的是 t = 38 发生的事情，但直到 t = 55 才发布到系统里。评估发生在 t = 40 的请求时，可以使用 E2 吗？</p>
+        <label><input type="radio" name="rc-time" value="event">可以，只要内容发生时间早于 40 就行。</label>
+        <label><input type="radio" name="rc-time" value="visible">不可以；还必须满足它在请求时刻 40 之前已经对系统可见。</label>
+        <button class="btn primary">检查边界</button>
+        <p class="feedback" aria-live="polite"></p>
+      </form>
+
+      <form class="choice-exercise quiz" id="rc-q-claim" data-answer="scope" data-explanation="采样小池与模拟日志不能直接外推为真实线上收益与性能，必须在完整真实的评测环境下独立验证。">
+        <h3>10 · 结论能推多远</h3>
+        <p>如果在 3 本书的采样小池里测得增强方法 NDCG = 1，且模拟日志 p95 = 35 ms，可以直接宣布大模型推荐方案上线效果和性能都达标了吗？</p>
+        <label><input type="radio" name="rc-claim" value="win">可以，这两项数字已经足够说明问题。</label>
+        <label><input type="radio" name="rc-claim" value="scope">不可以；必须在完整候选、成熟标签和真实线上测量环境中独立验证。</label>
+        <button class="btn primary">检查结论</button>
+        <p class="feedback" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 把比较规则写成可复现的实验记录</h2>
+      <p>结合 <a href="data-experiments.html">A.02</a> 的数据隔离原则与 <a href="llm-recommendation-map.html">F.01</a> 的接口拆解，每次汇报对比结论前，先对照核对五个问题：双方是否做同一任务？是否使用同一训练截止范围？输入信息在请求时刻是否已经可见？是否面对相同的候选池和完整正例分母？是否把在线尾延迟与离线摊销分清楚汇报？</p>
+      <ul>
+        <li>先立起清晰、可复现的传统基线，再用 α = 0 消融确认增强代码能准确退回基线。</li>
+        <li>事件发生时刻、系统可见时刻、训练截止时刻、请求时刻和标签成熟时刻含义各不相同，不能互相替代。</li>
+        <li>缩小候选池会让老算法凭空涨分；端到端评测必须守住完整正例分母，空返回与未成熟窗口也要如实处理。</li>
+        <li>离线摊销属于资源平均，不能加到在线尾延迟上；性能报告要把失败、超时与重试开销一起纳入。</li>
+      </ul>
+      <p>下一章 <a href="semantic-behavior.html">F.03 语义表示与行为表示</a> 将在这套公平比较框架下深入一个核心问题：文字很像的两本书，为什么用户行为偏好却可能截然相反？如果你想巩固传统排序打分与特征交互，也可以回看 <a href="ranking-feature-interactions.html">C.08 排序与特征交互</a>。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考与延伸</h2>
+      <p class="small muted">以下经典文献系统讨论了推荐基线调参、采样指标偏差、时间泄漏与完整分母定义，值得进一步精读。</p>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/pdf/1905.01395" target="_blank" rel="noreferrer">Rendle 等 · On the Difficulty of Evaluating Baselines: A Study on Recommender Systems</a>：讨论基线实现、超参数搜索预算与可复现比较的重要性。</li>
+        <li><a href="https://www.ijcai.org/proceedings/2021/0651.pdf" target="_blank" rel="noreferrer">Krichene &amp; Rendle · On Sampled Metrics for Item Recommendation</a>：从理论上分析采样候选指标为什么无法保证与全目录指标排名一致。</li>
+        <li><a href="https://arxiv.org/pdf/2010.11060" target="_blank" rel="noreferrer">Ji 等 · A Critical Study on Data Leakage in Recommender System Offline Evaluation</a>：沿着全局时间线剖析未来交互与物品上架可见性导致的离线泄漏。</li>
+        <li><a href="https://trec.nist.gov/pubs/trec15/appendices/CE.MEASURES06.pdf" target="_blank" rel="noreferrer">NIST TREC · Common Evaluation Measures</a>：信息检索领域关于完整相关集合分母与逐查询评测的标准定义。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/recommendation-comparison.js?v=035fde03f9ff"></script>
+</body>
+</html>

@@ -1,11 +1,360 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D.10 BERT、T5、GPT：三类架构怎样选 · Learning Lab</title><meta name="description" content="用同一句话对照 BERT、T5、GPT 的输入、可见范围和监督目标，操作 Mask 与连续片段。"><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/model-families.css?v=ffc2bf02a978"><link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403"><link rel="stylesheet" href="assets/nlp-history-bridges.css"></head><body data-chapter="D.10"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>D · 语言模型与 Transformer</span></div><header class="lesson-hero"><p class="eyebrow">D.10 · 核心 · 约 35 分钟</p><h1>同一句话，<br>三种信息流。</h1><p class="lede">“我喜欢学习语言模型”可以被挖空、拆成输入与输出，也可以逐词续写。先看模型能读到什么，再看它为哪个目标受训练；名字放到最后记。</p><ul class="objectives"><li>对照 Encoder-only、Encoder–Decoder、Decoder-only 的输入和可见范围。</li><li>区分隐藏输入、因果屏蔽与损失监督三个动作。</li><li>为任务选一个合理方案，并说明另一方案的代价。</li></ul><p class="small">先修：<a href="attention-masks.html">D.07 Mask</a>、<a href="transformer-decoder.html">D.09 Decoder</a>。核心只需读三种结构和实验；NSP 与 T5 历史配方放在选读框中。</p></header>
-<section class="article-section" id="starting"><h2>01 · 先用三个问题描述一个模型</h2><div class="prose"><p>本章需要三件小知识：Token 是分词后的单位；Attention 的一行表示某个 Query 对来源的读取；监督标签是训练时用来打分的标准答案。你可以先回答：在“我 / 喜欢 / 猫”中，用“喜欢”所在位置预测“猫”，这个位置应提前看到“猫”吗？</p><details><summary>短自测的解释与局部回补</summary><p>做下一 Token 预测时不应看到。“喜欢”这一行能读“我”和“喜欢”，其标签是“猫”。标签参与损失计算，不应作为这一行的可见输入。若做填空，则可以把原句改成“我 / 喜欢 / [MASK]”，让最后一个位置读取左右上下文。任务不同，合法信息也不同。</p></details><p><strong>架构</strong>规定计算模块怎样连接；<strong>训练目标</strong>规定哪些输出接受何种监督；<strong>下游任务</strong>规定用户最后需要什么。三者常有搭配，却不是同一个概念。Encoder 指把可用输入变成上下文表示的一组层；Decoder 指按输出前缀预测后续内容的一组层。在原始 Transformer 中，Decoder 还读取 Encoder 的结果。</p><p>下面固定教学切分“我 / 喜欢 / 学习 / 语言 / 模型”，不模拟真实 BERT、T5、GPT 的分词器。三张卡都从同一句原文生成，只改变输入组织和监督。表格中的标准答案来自原文；本章不加载预训练权重，也不展示虚构的模型回答。</p></div><div class="cards"><div class="card"><h3>输入是什么？</h3><p>完整句、被破坏的句子，还是目标的前缀？不要把原始语料等同于送进网络的张量。</p></div><div class="card"><h3>每行能看什么？</h3><p>双向、因果，以及跨序列读取。可见性只规定允许访问，不规定实际注意力权重。</p></div><div class="card"><h3>哪里计算损失？</h3><p>只有被选中的填空位置，还是输出序列的每个有效位置？输入可见不代表直接受监督。</p></div></div></section>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>D.10 BERT、T5、GPT：三类架构怎样选 · Learning Lab</title>
+  <meta name="description" content="用同一句话对照 BERT、T5、GPT 的输入、注意力可见范围与训练目标，亲手体验掩码填空、片段去噪与因果续写。">
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/model-families.css?v=ffc2bf02a978">
+  <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403">
+  <link rel="stylesheet" href="assets/nlp-history-bridges.css">
+</head>
+<body data-chapter="D.10">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar"><a href="index.html">Learning Lab</a><span>D · 语言模型与 Transformer</span></div>
 
-<section class="article-section" id="nh-transfer"><h2>历史桥 · 从复用表示到迁移整个预训练模型</h2><div class="prose"><p>先把两件事分开：<strong>预训练目标</strong>决定模型先学什么；<strong>下游适配</strong>决定接入任务时更新哪些参数。ELMo、ULMFiT、GPT 与 BERT 在 2018 年展示了不同路线，不能把这段历史简化成“静态词向量之后直接出现 BERT”。</p></div><figure class="nh-figure"><div class="nh-scroll" tabindex="0" role="region" aria-label="ELMo、ULMFiT、GPT、BERT、T5 的结构、预训练目标和下游更新范围对照，窄屏可横向滚动"><svg class="nh-diagram" viewBox="0 0 900 600" role="img" aria-labelledby="nh-transfer-map-title"><title id="nh-transfer-map-title">ELMo、ULMFiT、GPT、BERT、T5 的结构、预训练目标和下游更新范围对照</title><defs><marker id="nh-transfer-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#3866d9"/></marker></defs><text class="nh-label" x="18" y="25">迁移的对象与下游更新范围（原论文的典型路线）</text><text class="nh-label" x="18" y="83">ELMo · 2018</text><rect class="nh-frozen" x="168" y="55" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="82">前向 LM → / ← 后向 LM</text><text class="nh-small" text-anchor="middle" x="303.0" y="105">各向预测相邻词</text><path class="nh-line" d="M438 90H468" marker-end="url(#nh-transfer-map-arrow)"/><rect class="nh-teal" x="478" y="55" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="82">层混合 + 任务网络</text><text class="nh-small" text-anchor="middle" x="573.0" y="105">下游目标提供监督</text><text class="nh-small" x="688" y="85">冻结 biLM</text><text class="nh-small" x="688" y="108">虚线框：保持冻结</text><text class="nh-label" x="18" y="183">ULMFiT · 2018</text><rect class="nh-box" x="168" y="155" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="182">单向 AWD-LSTM →</text><text class="nh-small" text-anchor="middle" x="303.0" y="205">通用 LM → 领域 LM</text><path class="nh-line" d="M438 190H468" marker-end="url(#nh-transfer-map-arrow)"/><rect class="nh-teal" x="478" y="155" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="182">池化 + 分类头</text><text class="nh-small" text-anchor="middle" x="573.0" y="205">下游目标提供监督</text><text class="nh-small" x="688" y="185">逐步解冻主干</text><text class="nh-small" x="688" y="208">实线框：可更新</text><text class="nh-label" x="18" y="283">GPT · 2018</text><rect class="nh-box" x="168" y="255" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="282">因果 Transformer →</text><text class="nh-small" text-anchor="middle" x="303.0" y="305">预测下一个 Token</text><path class="nh-line" d="M438 290H468" marker-end="url(#nh-transfer-map-arrow)"/><rect class="nh-teal" x="478" y="255" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="282">任务输出层</text><text class="nh-small" text-anchor="middle" x="573.0" y="305">下游目标提供监督</text><text class="nh-small" x="688" y="285">微调主干</text><text class="nh-small" x="688" y="308">实线框：可更新</text><text class="nh-label" x="18" y="383">BERT · 2018</text><rect class="nh-box" x="168" y="355" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="382">双向 Encoder ↔</text><text class="nh-small" text-anchor="middle" x="303.0" y="405">MLM + NSP</text><path class="nh-line" d="M438 390H468" marker-end="url(#nh-transfer-map-arrow)"/><rect class="nh-teal" x="478" y="355" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="382">任务输出层</text><text class="nh-small" text-anchor="middle" x="573.0" y="405">下游目标提供监督</text><text class="nh-small" x="688" y="385">微调主干</text><text class="nh-small" x="688" y="408">实线框：可更新</text><text class="nh-label" x="18" y="483">T5 · 2019 / 2020</text><rect class="nh-box" x="168" y="455" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="482">Encoder ↔ → Decoder →</text><text class="nh-small" text-anchor="middle" x="303.0" y="505">片段去噪 → 文本目标</text><path class="nh-line" d="M438 490H468" marker-end="url(#nh-transfer-map-arrow)"/><rect class="nh-teal" x="478" y="455" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="482">文本生成输出</text><text class="nh-small" text-anchor="middle" x="573.0" y="505">下游目标提供监督</text><text class="nh-small" x="688" y="485">微调编 / 解码器</text><text class="nh-small" x="688" y="508">实线框：可更新</text><text class="nh-small" x="20" y="574">箭头 → 表示单向前缀；↔ 表示双向可见。路线并不按年份互相完全替代。</text></svg></div><figcaption>方框展示主干和任务接口；框样式与右侧文字共同标明冻结或可更新。图中 GPT 指 2018 年生成式预训练论文的监督微调路线，不概括后来所有 GPT 用法。</figcaption></figure><div class="prose"><p><strong>ELMo：</strong>主要把冻结 biLM 的层表示作为特征送进任务网络；任务学习层混合、尺度及自己的参数。<strong>ULMFiT：</strong>先预训练通用语言模型，再在任务领域文本上继续语言建模，最后接分类头并逐步解冻，更新预训练主干。其主干是 AWD-LSTM，不是 Transformer；论文还训练独立的反向模型做预测集成，并非 BERT 那样每层双向混合。</p><p><strong>GPT（2018）：</strong>因果 Transformer 先预测下一个 Token，再用监督任务更新主干和输出层。<strong>BERT：</strong>双向 Encoder 用 MLM 与原论文的 NSP 预训练，适配时可微调主干和任务头。<strong>T5：</strong>双向 Encoder 读来源，因果 Decoder 生成目标，用统一文本到文本接口适配任务；本页的片段去噪是其关键训练目标。冻结还是更新是训练方案选择，不由“Encoder / Decoder”名称单独决定。</p><p>下面保留的 BERT / T5 / GPT 小模型 CPU 记录只检验目标对齐、mask 与框架接口。上图新增的是结构解释，没有新增 ELMo、ULMFiT 或 GPT-1 的训练实验，也不能据随机权重 loss 排名这些历史方法。</p><p>原始来源：<a href="https://aclanthology.org/N18-1202/">ELMo，NAACL 2018</a>；<a href="https://aclanthology.org/P18-1031/">ULMFiT，ACL 2018，§3</a>；<a href="https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf">GPT，作者版 2018，§3</a>；<a href="https://arxiv.org/abs/1810.04805v2">BERT v2，§3</a>；<a href="https://jmlr.org/papers/v21/20-074.html">T5，JMLR 2020，§3</a>。按这些版本核对目标与迁移方式。</p></div></section>
-<section class="article-section" id="bert"><h2>02 · BERT：把上下文留在空格两边</h2><div class="prose"><p><strong>Encoder-only</strong>只保留编码器栈。以原始 BERT 的 masked language modeling（MLM，掩码语言建模）为例：选中“学习、语言”，将输入变成“我 / 喜欢 / [MASK] / [MASK] / 模型”，要求两个选中位置分别预测“学习”和“语言”。每个位置都可读取这条被修改后的完整输入。右边“模型”是合法线索，原本被替换的“学习、语言”却没有留在输入里。</p><p>这里的“掩码”有两个不同含义：<strong>[MASK] 是词表中的占位 Token</strong>；Attention Mask 是阻止某些位置互相读取的规则。本例插入 [MASK]，没有把双向注意力改成三角形。选中位置仍可读取自己的 [MASK] 表示，它读到的不是原词。</p><p>如果把五个位置的输出都拿去和原句比较，就改变了这项 MLM 目标。本例只对两个选中位置求交叉熵。设它们对正确词的概率分别为 0.8、0.5，目标损失为 (−ln 0.8 − ln 0.5) / 2 ≈ 0.458145。未选位置不直接贡献这项损失，但其表示能影响选中位置，因此相关参数仍可能收到梯度。</p></div><div class="formula">输入第 i 行 = Token embedding + Segment embedding + Position embedding<br>MLM loss = − (1 / |S|) Σ<sub>i∈S</sub> ln p(xᵢ | 被破坏的整条输入)<small>S 是被选来监督的位置集合。|S| = 0 时平均损失未定义，不能称为零损失。</small></div><aside class="note"><strong>位置表示校正：</strong>原始 BERT 在输入端把 Token、句段和位置向量相加；不是在 Attention 分数之后加入相对位置。这里的句段表示用于区分句子 A/B；位置表示用于区分先后位置。见 <a href="https://arxiv.org/html/1810.04805v2#S3">BERT 原论文 §3 与图 2</a>。</aside><details><summary>选读 · 原始 BERT 的 15%、80/10/10 与 NSP</summary><p>原始 BERT 选约 15% 的 Token 作为 MLM 目标；这些选中位置中，80% 替换为 [MASK]，10% 换成随机词，10% 保留原词。因此“受监督的位置”不总等于“肉眼看见 [MASK] 的位置”。本实验为了突出结构，统一替换为 [MASK]，并允许手动选择任意比例。</p><p>原始训练还包含 Next Sentence Prediction：判断两段是否在语料中相邻，正负样本各占一半。它不是预测下一个 Token，也不是所有 Encoder-only 模型都必须使用的任务。教学表为清楚起见省略 BERT 的 [CLS]/[SEP]；真实接口需保留相应特殊 Token。</p></details><p>如果把回答的所有位置都遮住，双向模型怎样从零开始生成？LLaDA 让训练覆盖不同噪声程度，再逐轮把选中的候选词写回输入。可到 <a href="diffusion-language-models.html#decoding">D.17 掩码扩散语言模型</a> 比较一次填两格和分两轮填的结果。</p></section>
-<section class="article-section" id="t5"><h2>03 · T5：一边读材料，一边写目标</h2><div class="prose"><p><strong>Encoder–Decoder</strong>把输入和输出分成两条序列。Encoder 双向读取来源；Decoder 用因果自注意力读取已经给出的目标前缀，再用 <strong>cross-attention（交叉注意力）</strong>读取 Encoder 的表示。后者的 Query 来自 Decoder，Key/Value 来自 Encoder，因而矩阵可以是“输出长度 × 输入长度”的长方形。</p><p>以 T5 风格的连续片段去噪为例：相邻的“学习、语言”合成一段，用一个专用哨兵 Token <code>&lt;extra_id_0&gt;</code> 替代。来源为“我 / 喜欢 / &lt;extra_id_0&gt; / 模型 / &lt;/s&gt;”。目标为“&lt;extra_id_0&gt; / 学习 / 语言 / &lt;extra_id_1&gt; / &lt;/s&gt;”。哨兵标明缺口和目标片段的对应关系，末尾哨兵结束最后一段，EOS 结束序列。</p><p>训练时 Decoder 输入是目标右移一格：“&lt;start&gt; / &lt;extra_id_0&gt; / 学习 / 语言 / &lt;extra_id_1&gt;”。在预测“语言”的那一行，它已读到真实的“学习”，能读取整个 Encoder 来源，却不能通过 Decoder 自注意力偷看未来目标。训练时给解码器提供真实目标前缀叫 teacher forcing。</p></div><div class="formula">p(目标 y | 来源 x) = ∏<sub>t</sub> p(yₜ | y&lt;t, Encoder(x))<small>y&lt;t 表示 y 的 t 之前全部目标 Token。每步均以已知来源 x 为条件。</small></div><div class="prose"><p>把“不相邻的两个词”选中会产生两段。来源中的哨兵数随片段数增长，目标要按顺序包含每段内容。这解释了为何去噪的输出不必与输入等长，也不必重写全部原文。文本到文本还可组织翻译、摘要或输出类别名称；具体成功与否仍依赖数据和训练。</p></div><details><summary>选读 · 配方、特殊 Token 与历史</summary><p>T5 的研究比较了多种架构和预训练目标，最终方案使用连续片段破坏；原论文讨论 15% 破坏率和平均约 3 Token 的片段长度。本实验由你直接选位置，不模拟抽样配方。论文图 2 中各连续片段由不同哨兵代替；本页依此生成真实数组。</p><p>本页用 &lt;start&gt; 表示 Decoder 起始语义；实际 T5 通常用 pad Token ID 作为 decoder_start_token_id。这不意味着把它当普通填充忽略掉。&lt;/s&gt; 是结束符。特殊 Token 的名称和 ID 应以实际模型配置为准。</p><p>选中零个位置时，本页定义目标仅为 EOS，供观察边界，并非推荐的 T5 训练样本；全部选中则来源只剩哨兵与 EOS。两种极端都可以检查代码，但不代表合理预训练配方。</p></details></section>
-<section class="article-section" id="gpt"><h2>04 · GPT：一个前缀，接一个分布</h2><div class="prose"><p><strong>Decoder-only</strong>不另设 Encoder 来源分支。这里使用因果自注意力：第 i 行只能读第 0 到 i 行。为教学补一个 BOS 起始符，输入为“BOS / 我 / 喜欢 / 学习 / 语言 / 模型”，标签为“我 / 喜欢 / 学习 / 语言 / 模型 / EOS”。每个位置预测紧随其后的一个 Token。各型号是否使用 BOS、如何分词，并不由本例规定。</p><p>一眼可见的区别是：BERT 的“学习”空格能借助右侧“模型”；这里预测“学习”的位置只见 BOS、我、喜欢。虽然训练一次可以同时算所有位置，因果屏蔽仍使每行只用自己的前缀。到了生成，下一步输入尚未知，就要先选择一个 Token，再追加到序列。</p></div><div class="formula">p(x₁,…,xₙ,EOS | BOS) = ∏<sub>t=1…n+1</sub> p(xₜ | BOS,x₁,…,xₜ₋₁)<small>一条序列有许多个预测位置；每个位置输出的是整个词表上的分布，不是已经确定的词。</small></div><div class="prose"><p>架构并不是任务的唯一限制。邮件分类可以给 Encoder 的汇总表示接分类头；也可以让 Decoder-only 在邮件之后输出类别词，或让 Encoder–Decoder 生成类别。后两种方式要约束标签格式、处理生成长度；第一种方式通常需要适配分类头与标签数据。要选择，先问现有权重和训练数据、输出格式、推理成本、自己的评测结果。</p><p>“BERT 只能理解、GPT 只能生成”会遮住这些选择。Decoder 的隐藏状态也可以用于表示；Encoder 模型也可参与填空、迭代生成或生成系统，不过原始 MLM 并不直接给出标准从左到右的序列概率。结构给出信息通道，目标塑造参数，任务评测判断是否有用。</p></div></section>
-<section class="article-section" id="workbench"><h2>实验 · 三张卡，逐步展开同一份语料</h2><p>机制模拟：本地实际生成 Token、标签和布尔可见性矩阵。● 只代表允许读取，不是训练后的 Attention 权重。选择位置同时改变 BERT 空格与 T5 连续片段；GPT 保持完整的下一 Token 训练目标，方便对照。</p><div class="lab"><div class="lab-head"><h3>架构对照台 · case v1</h3><span class="small">结构真实计算 · 无模型推理</span></div><label for="familySentence">共同原句</label> <select id="familySentence"><option value="learn">我 / 喜欢 / 学习 / 语言 / 模型</option><option value="sky">今天 / 我们 / 一起 / 观察 / 星空</option></select><p class="small">勾选要隐藏的原始位置：</p><div class="mask-choices" id="familyTokens"></div><div class="toolbar"><button class="btn primary" id="familyNext">下一步</button><button class="btn" id="familyAll">展开全部</button><button class="btn" id="familyPin">保存结构对照</button><button class="btn" id="familyReset">重置</button></div><p class="readout" id="familyStage" aria-live="polite"></p><div class="family-grid"><article class="family-panel"><h3>BERT · Encoder-only</h3><p class="small">双向读被破坏的输入；选中位置做 MLM。</p><div id="bertInput"></div><label for="bertQuery">追踪 Query 位置</label><select id="bertQuery"></select><div id="bertVisibility" hidden></div><div id="bertTargets" hidden></div></article><article class="family-panel"><h3>T5 · Encoder–Decoder</h3><p class="small">Encoder 双向；Decoder 因果；交叉读取来源。</p><div id="t5Input"></div><label for="t5Query">追踪 Decoder Query</label><select id="t5Query"></select><div id="t5Visibility" hidden></div><div id="t5Targets" hidden></div></article><article class="family-panel"><h3>GPT · Decoder-only</h3><p class="small">只读当前前缀；预测后继 Token。</p><div id="gptInput"></div><label for="gptQuery">追踪 Query 位置</label><select id="gptQuery"></select><div id="gptVisibility" hidden></div><div id="gptTargets" hidden></div></article></div><details><summary>选位置 1 和 3，T5 有几个目标？再取消全部选择。</summary><p>两个起始哨兵、两个被隐藏的原词、一个结束哨兵和 EOS，共 6 个。全部取消后，BERT 没有监督，T5 只余 EOS，GPT 仍预测 6 项。</p></details>
-<p class="readout" id="familyComparison" aria-live="polite"></p></div><ol><li>默认隐藏位置 2、3，单步展开。数一数 BERT 的监督位置，与 T5 的来源哨兵是否相同。</li><li>保存结构，取消位置 2、选中位置 1。隐藏词数仍为 2，但现在有两段；看 T5 的来源与目标如何一起改变。</li><li>选择 GPT Query 2。它读取三个输入位置，却只有一个“下一个词”的监督目标。对比 T5 同一行如何额外访问来源。</li></ol></section>
-<section class="article-section" id="practice"><h2>练习 · 从信息条件判断，而非背型号</h2><div class="quiz"><form class="choice-exercise" id="family-concept" data-answer="mask" data-explanation="[MASK] 替换输入内容，双向 Attention 仍可读整条被破坏后的输入；两者是不同操作。"><p><strong>概念：</strong>BERT 把“语言”替换为 [MASK]，这意味着什么？</p><label><input type="radio" name="family-concept" value="causal" data-feedback="因果 Mask 限制读取方向；这里仅替换输入 Token，没有改成三角可见性。">该行只能看左边。</label><label><input type="radio" name="family-concept" value="mask">该行看到占位符，仍能读取左右上下文。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form></div><div class="quiz"><form class="numeric-exercise" id="family-count" data-answer="10" data-explanation="四行分别可见 1、2、3、4 个位置，总计 10。标签虽然有四个，却不等于四个可见格子。"><label for="family-count-answer">结构计算：4 个 Decoder 输入 Token、无 padding，因果自注意力矩阵共有几个可见格子（含对角线）？</label><input id="family-count-answer" type="text" inputmode="numeric"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>按 Query 行数：1 + 2 + 3 + 4 = 10，不是 16，也不是只数对角线的 4。</p></details></form></div><div class="quiz"><form class="numeric-exercise" id="family-span" data-answer="2" data-explanation="位置 1 和 3 不连续，各自形成一段。来源有两个哨兵；目标另有一个结束片段用的哨兵。"><label for="family-span-answer">变式：五个词中隐藏位置 1、3（从 0 开始），T5 来源中有几个哨兵 Token？不计 EOS。</label><input id="family-span-answer" type="text" inputmode="numeric"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>按连续段数，不按原句长度。两个独立缺口，来源两个哨兵；目标中的第三个哨兵表示结束最后一段，不能混入来源计数。</p></details></form></div><div class="quiz"><form class="choice-exercise" id="family-task" data-answer="compare" data-explanation="这两种都是可行建模方式。应比较适配数据、标签约束、推理成本和固定评测集结果。"><p><strong>选择任务：</strong>邮件分三类，应该如何判断方案？</p><label><input type="radio" name="family-task" value="only" data-feedback="Encoder 接分类头很自然，但不是架构唯一允许的方案。生成类别名称也可完成分类。">只能选择 BERT，因为 GPT 不能分类。</label><label><input type="radio" name="family-task" value="compare">比较 Encoder 分类头与 Decoder 输出类别词的效果及成本。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form></div></section>
-<section class="article-section tf-bridge" id="tf-foundation"><h2>深化 · 同原文三目标，实际配置与框架前向核对</h2><p>先修：D.07 mask、D.09完整Decoder，标签不熟悉时回补D.12。原网页结构交互保留；新增实验通过Transformers 4.57.1的BertForMaskedLM、T5ForConditionalGeneration、GPT2LMHeadModel实际构建小模型，保存并重新读取配置再前向。词表32、宽度12、1层、3头；T5编码/解码各1层。配置是本实验主动构造的本地配置，不是下载的预训练checkpoint，也没有训练语言能力。</p><figure class="tf-figure" tabindex="0"><svg viewBox="0 0 820 290" role="img" aria-label="相同原文，三种目标对齐方式"><title>相同原文，三种目标对齐方式</title><defs><marker id="tf-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="250" height="94" rx="9"/><text x="145.0" y="44" text-anchor="middle">BERT MLM</text><text x="145.0" y="66" text-anchor="middle">输入：我 喜欢 MASK MASK 模型</text><text x="145.0" y="88" text-anchor="middle">标签：忽略 忽略 学习 语言 忽略</text><rect class="alt" x="285" y="20" width="250" height="94" rx="9"/><text x="410.0" y="44" text-anchor="middle">T5 span corruption</text><text x="410.0" y="66" text-anchor="middle">源：我 喜欢 s0 模型 EOS</text><text x="410.0" y="88" text-anchor="middle">目标：s0 学习 语言 s1 EOS</text><rect class="box" x="550" y="20" width="250" height="94" rx="9"/><text x="675.0" y="44" text-anchor="middle">GPT causal LM</text><text x="675.0" y="66" text-anchor="middle">输入：BOS 我 喜欢 … EOS</text><text x="675.0" y="88" text-anchor="middle">当前位置logit预测下一位置</text><rect class="box" x="20" y="180" width="780" height="72" rx="9"/><text x="410.0" y="204" text-anchor="middle">原文ID：[5,6,7,8,9]；s0=30，s1=31，EOS=1</text><text x="410.0" y="226" text-anchor="middle">共同使用教学ID只为比较目标；三个真实模型家族通常不共享tokenizer。</text></svg><figcaption>每个小官方模型读取保存的config后随机初始化。框架loss与独立CE重算均为0误差；不是预训练能力比较。</figcaption></figure><div class="lab" id="tfBridge" data-page="families"><h3>保存的真实CPU结果</h3><div class="tf-controls"><label for="tfSelect">选择对照</label><select id="tfSelect"><option value="bert">BERT：选中2个MLM目标</option><option value="t5">T5 隐去 1 段，预测 5 个 Token</option><option value="gpt">GPT：6个causal目标</option></select><button class="btn" id="tfReset">恢复默认</button></div><div id="tfSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="tf-raw" id="tfRaw"></pre></details></div><h3>三条接口不能混用shift规则</h3><p>BERT在同位置预测被选中的原词，未选位置labels=-100，不做因果shift。这里为了清楚演示只构造“被MASK替换”分支；不是按比例重现原BERT的15%采样与80/10/10。MLM中的原词不变分支本来就是目标设计的一部分，不可把它误称为因果LM允许看未来。</p><p>T5源为[5,6,30,9,1]，目标为[30,7,8,31,1]；丢失片段不再直接出现在Encoder源输入。框架从目标构造Decoder输入[0,30,7,8,31]，使用因果self-attention、同时cross-attend整个可见源。这个shift服务于生成目标前缀；不能再把labels手动右移第二次。</p><p>GPT类传入同一份input_ids和labels，框架内部把logits[:-1]与labels[1:]配对，本例有效目标6。与E.15的自写Decoder不同：E.15在batch函数外部得到X=s[:-1]、Y=s[1:]，模型和CE不再shift。两条路径都只shift一次，不能按接口名字复制切片。</p><p>保存记录同时含真实attention矩阵及逐层shape：BERT每行允许读取全部输入；GPT上三角权重为0；T5 Encoder双向、Decoder因果、cross张量[1,3,5,5]连接目标和源。shape相等本身不能证明mask或标签正确，独立测试还检查被禁止边和手算目标数。</p><h3>交付选型卡，别只写一个型号</h3><div class="tf-scroll"><table><thead><tr><th>任务</th><th>候选与理由</th><th>必须补测</th></tr></thead><tbody><tr><td>分类</td><td>Encoder可整段编码后接分类头；生成模型也能输出标签</td><td>类别不平衡、校准、延迟和成本</td></tr><tr><td>翻译</td><td>Encoder–Decoder显式区分源与目标，cross读取源</td><td>忠实度、漏译、语言与长度分布</td></tr><tr><td>续写</td><td>因果Decoder与前缀生成直接匹配</td><td>长程一致性、停止、内容质量与预算</td></tr></tbody></table></div><p>架构只规定可计算路径；预训练目标、数据和下游适配共同影响效果。本例loss值来自随机权重，各架构归一化与目标分母不同，不能按loss绝对值选出“最聪明”的架构。</p><form class="quiz numeric-exercise" id="tf-gpt-target" data-answer="6"><label for="tf-gpt-target-answer">本例BOS+5原文token+EOS共7个ID，因果shift后有效目标数是多少？</label><input id="tf-gpt-target-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>每个相邻位置组成一对，共7−1=6。BOS只作条件，EOS是目标。</p></details></form><p>实操入口：<a href="environment-setup.html">0.03 本地环境</a>；<a href="labs/text_foundations/README.md">运行指南、证据与独立验证</a>。CPU是主线，GPU不需要；浏览器只读保存记录，不在网页执行Python。</p><p>固定版本文档：<a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/bert">BERT</a>、<a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/t5">T5</a>、<a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/gpt2">GPT-2</a>。运行不访问网络、不下载权重；原论文动机仍以上文来源为准。</p></section><section class="article-section" id="recap"><h2>回顾 · 先画信息流，再谈能力</h2><p>接着用 <a href="context-instructions.html">D.14 上下文与指令</a> 检验同一个模型换了输入之后，能否按照要求完成任务。</p><p>训练目标规定了模型预测什么。到了生成时，即使词表概率已经固定，选择规则仍会改变实际输出。到 <a href="generation-sampling.html">D.13 解码</a> 用同一份分布对照贪心与采样。</p><p>遇到新模型，先写下输入、可见性和监督目标。Encoder-only 常用双向表示；Encoder–Decoder 明确分开来源与目标；Decoder-only 用因果前缀接续。这些组织方式提供不同归纳偏置和成本，并不代替实际任务评估。可在 <a href="language-model-training.html">D.12 语言模型的一次训练</a>中亲手把右移的监督目标与 logits 对齐，再用这份损失更新输出层。</p><ul class="source-list"><li><a href="https://arxiv.org/html/1810.04805v2">BERT 原论文 v2</a>：§3 输入向量相加、MLM 与 NSP。本页原句和实验由课程自行设计。</li><li><a href="https://www.jmlr.org/papers/volume21/20-074/20-074.pdf">T5 原论文，JMLR 2020</a>：§3.1.4、图 2 与 §3.3 连续片段去噪。</li><li><a href="https://arxiv.org/html/1706.03762v7">Attention Is All You Need</a>：§3.1–3.2 编码器、解码器与交叉注意力。</li><li><a href="https://huggingface.co/learn/llm-course/chapter1/4">Hugging Face LLM Course</a>：架构与任务的入门对照。公式符号和特殊 Token 均以本页约定为准。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/model-families.js?v=8049469c20d7"></script><script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script><script src="assets/text-foundations.js?v=5754e1a77908"></script></body></html>
+    <header class="lesson-hero">
+      <p class="eyebrow">D.10 · 核心 · 约 35 分钟</p>
+      <h1>同一句话，<br>三种信息流。</h1>
+      <p class="lede">同样一句话“我喜欢学习语言模型”，既可以挖空做完形填空，也可以拆成来源和目标做改写，还可以按从左到右的顺序逐词续写。与其死记模型家族的名字，不如先看清三件事：网络收到什么输入、每个位置能看到谁、哪些位置要参与计算损失。</p>
+      <ul class="objectives">
+        <li>对照 Encoder-only（仅编码器）、Encoder–Decoder（编码器—解码器）与 Decoder-only（仅解码器）的输入组织和注意力可见范围。</li>
+        <li>分清“替换输入占位符”“施加因果注意力掩码”与“计算监督损失”这三个不同动作。</li>
+        <li>根据具体任务特征选择合适架构，并说明替代方案需要付出的代价。</li>
+      </ul>
+      <p class="small">建议先修：<a href="attention-masks.html">D.07 注意力掩码</a>、<a href="transformer-decoder.html">D.09 完整的 Transformer Decoder</a>。核心学习聚焦三类架构与交互实验；历史训练细节放在选读折页中。</p>
+    </header>
+
+    <section class="article-section" id="starting">
+      <h2>01 · 先用三个问题看清一个模型</h2>
+      <div class="prose">
+        <p>进入三类架构之前，先明确三个基础概念：<strong>Token</strong> 是分词后的基本计算单元；<strong>Attention（注意力）</strong>矩阵的每一行，决定当前位置的查询向量（Query）可以读取哪些位置的键与值；<strong>监督标签</strong>则是训练时用来核对模型预测并计算损失的标准答案。不妨先想一个问题：在句子“我 / 喜欢 / 猫”中，如果要用“喜欢”所在位置预测下一个词“猫”，这个位置能提前看到“猫”吗？</p>
+        <details>
+          <summary>先想一想，再看解析</summary>
+          <p>做“预测下一个 Token”任务时绝不能提前看到“猫”。在“喜欢”这一行，模型只能读取“我”和“喜欢”，而“猫”仅作为计算交叉熵损失的监督标签，不能进入当前行的可见输入。反过来，如果任务改成完形填空，我们可以把原句替换成“我 / 喜欢 / [MASK]”，让最后一个位置同时读取左右上下文——可见信息由任务规则决定，不同任务允许读到的范围并不相同。</p>
+        </details>
+        <p>讨论大模型时，初学者最容易把三个层次混为一谈：<strong>架构</strong>规定神经网络模块如何连接；<strong>训练目标</strong>规定在哪些位置输出词表概率分布，并用交叉熵损失衡量它与标准答案的差距；<strong>下游任务</strong>则决定用户最终希望模型完成什么工作。三者常有固定搭配，却并非一回事。</p>
+        <p>如果你刚学完 D.09、尚未接触 <a href="language-model-training.html">D.12 语言模型训练</a>，只需先把握三种核心训练目标的直观差别：在每个受监督的位置上，模型都会输出整个词表的概率分布，训练的目标就是让正确词的概率尽量高。<strong>掩码语言建模（MLM，Masked Language Modeling）</strong>像完形填空，只对被遮住的几个位置算损失；<strong>连续片段去噪（Span Corruption）</strong>把原文里挖掉的连续词段压缩成占位符，让解码器按顺序把缺失片段重新写出来，并对写出的目标序列算损失；<strong>因果语言建模（Causal LM）</strong>则像逐词续写，让序列中的每个位置只看前文、预测紧随其后的下一个词，并对每个有效位置算损失。</p>
+        <p>接下来，为了便于手算核对，我们统一把中文例句切分成五个词——“我 / 喜欢 / 学习 / 语言 / 模型”（不模拟真实子词分词器），从同一句话出发，对比三类架构怎样组织输入、限制注意力可见范围和指定监督标签。</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>输入是什么？</h3>
+          <p>送进网络的究竟是完整句子、被挖空改写后的句子，还是目标序列的前缀？原始语料并不等于直接输入模型的张量。</p>
+        </div>
+        <div class="card">
+          <h3>每行能看什么？</h3>
+          <p>每个位置是双向读取全部输入、单向只看历史前缀，还是跨序列读取编码器输出？掩码只决定是否“允许访问”，并不规定具体注意力权重。</p>
+        </div>
+        <div class="card">
+          <h3>哪里计算损失？</h3>
+          <p>只对被挖空的少数位置算损失，还是对输出序列的每个有效位置都算损失？某个位置在输入端可见，并不代表它直接接受监督。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="article-section" id="nh-transfer">
+      <h2>背景脉络 · 从复用词表示到迁移整个预训练模型</h2>
+      <div class="prose">
+        <p>在把 BERT、T5 和 GPT 摆在同一张表上比较之前，不妨先回头看一眼 2018—2020 年预训练范式的演进。这里同样需要区分两件事：<strong>预训练目标</strong>决定模型先从无标注文本中学什么，而<strong>下游适配</strong>决定接到具体任务时哪些参数需要更新。从 ELMo、ULMFiT 到 GPT、BERT 与 T5，这条路线并不是“静态词向量之后一夜之间出现 BERT”，而是逐步探索“冻结特征提取”与“微调整个主干网络”的结果。</p>
+      </div>
+      <figure class="nh-figure">
+        <div class="nh-scroll" tabindex="0" role="region" aria-label="ELMo、ULMFiT、GPT、BERT、T5 的结构、预训练目标和下游更新范围对照，窄屏可横向滚动">
+          <svg class="nh-diagram" viewBox="0 0 900 600" role="img" aria-labelledby="nh-transfer-map-title">
+            <title id="nh-transfer-map-title">ELMo、ULMFiT、GPT、BERT、T5 的结构、预训练目标和下游更新范围对照</title>
+            <defs><marker id="nh-transfer-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#3866d9"/></marker></defs>
+            <text class="nh-label" x="18" y="25">迁移的对象与下游更新范围（原论文的典型路线）</text>
+            <text class="nh-label" x="18" y="83">ELMo · 2018</text>
+            <rect class="nh-frozen" x="168" y="55" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="82">前向 LM → / ← 后向 LM</text><text class="nh-small" text-anchor="middle" x="303.0" y="105">各向预测相邻词</text>
+            <path class="nh-line" d="M438 90H468" marker-end="url(#nh-transfer-map-arrow)"/>
+            <rect class="nh-teal" x="478" y="55" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="82">层混合 + 任务网络</text><text class="nh-small" text-anchor="middle" x="573.0" y="105">下游目标提供监督</text>
+            <text class="nh-small" x="688" y="85">冻结 biLM</text><text class="nh-small" x="688" y="108">虚线框：保持冻结</text>
+            <text class="nh-label" x="18" y="183">ULMFiT · 2018</text>
+            <rect class="nh-box" x="168" y="155" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="182">单向 AWD-LSTM →</text><text class="nh-small" text-anchor="middle" x="303.0" y="205">通用 LM → 领域 LM</text>
+            <path class="nh-line" d="M438 190H468" marker-end="url(#nh-transfer-map-arrow)"/>
+            <rect class="nh-teal" x="478" y="155" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="182">池化 + 分类头</text><text class="nh-small" text-anchor="middle" x="573.0" y="205">下游目标提供监督</text>
+            <text class="nh-small" x="688" y="185">逐步解冻主干</text><text class="nh-small" x="688" y="208">实线框：可更新</text>
+            <text class="nh-label" x="18" y="283">GPT · 2018</text>
+            <rect class="nh-box" x="168" y="255" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="282">因果 Transformer →</text><text class="nh-small" text-anchor="middle" x="303.0" y="305">预测下一个 Token</text>
+            <path class="nh-line" d="M438 290H468" marker-end="url(#nh-transfer-map-arrow)"/>
+            <rect class="nh-teal" x="478" y="255" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="282">任务输出层</text><text class="nh-small" text-anchor="middle" x="573.0" y="305">下游目标提供监督</text>
+            <text class="nh-small" x="688" y="285">微调主干</text><text class="nh-small" x="688" y="308">实线框：可更新</text>
+            <text class="nh-label" x="18" y="383">BERT · 2018</text>
+            <rect class="nh-box" x="168" y="355" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="382">双向 Encoder ↔</text><text class="nh-small" text-anchor="middle" x="303.0" y="405">MLM + NSP</text>
+            <path class="nh-line" d="M438 390H468" marker-end="url(#nh-transfer-map-arrow)"/>
+            <rect class="nh-teal" x="478" y="355" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="382">任务输出层</text><text class="nh-small" text-anchor="middle" x="573.0" y="405">下游目标提供监督</text>
+            <text class="nh-small" x="688" y="385">微调主干</text><text class="nh-small" x="688" y="408">实线框：可更新</text>
+            <text class="nh-label" x="18" y="483">T5 · 2019 / 2020</text>
+            <rect class="nh-box" x="168" y="455" width="270" height="70" rx="10"/><text text-anchor="middle" x="303.0" y="482">Encoder ↔ → Decoder →</text><text class="nh-small" text-anchor="middle" x="303.0" y="505">片段去噪 → 文本目标</text>
+            <path class="nh-line" d="M438 490H468" marker-end="url(#nh-transfer-map-arrow)"/>
+            <rect class="nh-teal" x="478" y="455" width="190" height="70" rx="10"/><text text-anchor="middle" x="573.0" y="482">文本生成输出</text><text class="nh-small" text-anchor="middle" x="573.0" y="505">下游目标提供监督</text>
+            <text class="nh-small" x="688" y="485">微调编 / 解码器</text><text class="nh-small" x="688" y="508">实线框：可更新</text>
+            <text class="nh-small" x="20" y="574">箭头 → 表示单向前缀；↔ 表示双向可见。不同路线各有适用场景，并非按年份互相替代。</text>
+          </svg>
+        </div>
+        <figcaption>方框标明了各模型的主干结构与下游接口，框线样式与右侧文字共同标明主干是否冻结。图中 GPT 指 2018 年第一代生成式预训练论文的监督微调用法，不涵盖后来所有的提示与对话范式。</figcaption>
+      </figure>
+      <div class="prose">
+        <p><strong>ELMo（2018）：</strong>训练由独立前向与后向语言模型组成的 <strong>biLM（双向语言模型，Bidirectional Language Model）</strong>，下游通常冻结主干，只把各层隐藏表示加权混合后作为上下文特征送入任务网络。<strong>ULMFiT（2018）：</strong>采用单向的 <strong>AWD-LSTM（带多种正则化的长短期记忆网络）</strong>作为主干，先做通用语言建模，再在目标领域文本上继续预训练，最后接分类头并逐层解冻主干参数。即便论文中训练反向模型做集成，也只是把两个单向预测合在一起，而非像 BERT 那样在每一层内部深度融合左右上下文。</p>
+        <p><strong>GPT（2018）：</strong>用因果 Transformer 做下一个 Token 预测，下游直接微调主干与任务输出层。<strong>BERT（2018）：</strong>用双向编码器配合 <strong>MLM（掩码语言建模）</strong>与 <strong>NSP（Next Sentence Prediction，下一句预测）</strong>进行预训练，适配时通常整体微调。<strong>T5（2019 / 2020）：</strong>让双向编码器读取输入、因果解码器生成输出，并把翻译、摘要、分类都统一成“文本到文本”的生成格式。需要记住的是，下游究竟冻结还是微调主干，属于训练策略选择，并非由架构名称硬性规定。</p>
+        <p>理清这段演进之后，接下来三节我们就把焦点收回到 Transformer 的三种基本架构——BERT、T5 和 GPT，用同一句话逐一拆解它们的信息流。</p>
+        <p class="small">原始论文：<a href="https://aclanthology.org/N18-1202/">ELMo（NAACL 2018）</a>；<a href="https://aclanthology.org/P18-1031/">ULMFiT（ACL 2018，§3）</a>；<a href="https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf">GPT（2018，§3）</a>；<a href="https://arxiv.org/abs/1810.04805v2">BERT v2（§3）</a>；<a href="https://jmlr.org/papers/v21/20-074.html">T5（JMLR 2020，§3）</a>。</p>
+      </div>
+    </section>
+
+    <section class="article-section" id="bert">
+      <h2>02 · BERT：把上下文留在空格两边</h2>
+      <div class="prose">
+        <p><strong>Encoder-only（仅编码器）</strong>只保留 Transformer 的编码器堆叠。以原始 BERT 的掩码语言建模（MLM）为例：从“我 / 喜欢 / 学习 / 语言 / 模型”中选中“学习”和“语言”，把输入改写成“我 / 喜欢 / [MASK] / [MASK] / 模型”，要求这两个位置分别猜回原词。由于编码器采用<strong>双向自注意力</strong>，每个位置都能读取这条被改写后的完整输入——右侧的“模型”是合法的上下文线索，而被替换掉的原词已经从输入里移除了。</p>
+        <p>这里要特别区分两种名字里都带“掩码”的概念：<strong><code>[MASK]</code> 是词表里的一个特殊占位 Token</strong>，作用是遮住输入内容；而 <strong>Attention Mask（注意力掩码）</strong>是控制注意力矩阵中哪些位置禁止读取的规则。BERT 往句子里填入 <code>[MASK]</code>，并没有把双向注意力变成三角形的因果掩码。被遮住的位置依然能读取自己当前的 <code>[MASK]</code> 表示，只是它读不到原本被替换掉的词。</p>
+        <p>损失函数同样只作用在被选中的位置上。如果拿全部五个位置去和原句比对，那三个本来就原封不动留在输入里的词会被模型轻松“抄答案”，目标就变味了。因此本例只对两个选中位置求交叉熵：假设模型对“学习”和“语言”给出的预测概率分别是 0.8 和 0.5，那么平均损失就是 (−ln 0.8 − ln 0.5) / 2 ≈ 0.458145。未选中的位置虽然不直接贡献损失项，但它们的隐藏表示会通过双向注意力影响选中位置，因此在反向传播时相关参数仍会收到梯度。</p>
+      </div>
+      <div class="formula">输入第 i 行 = Token embedding + Segment embedding + Position embedding<br>MLM loss = − (1 / |S|) Σ<sub>i∈S</sub> ln p(xᵢ | 被改写的整条输入)<small>S 是被选中用于监督的位置集合。若 |S| = 0，平均损失为 0 / 0（未定义），不能记作 0。</small></div>
+      <aside class="note"><strong>关于位置编码的细节：</strong>原始 BERT 在输入端直接把词嵌入（Token embedding）、句段嵌入（Segment embedding，用来区分句子 A 和句子 B）与绝对位置嵌入（Position embedding）相加，而不是在注意力分数里加入相对位置偏置。具体结构见 <a href="https://arxiv.org/html/1810.04805v2#S3">BERT 原论文 §3 与图 2</a>。</aside>
+      <details>
+        <summary>选读 · 原始 BERT 的 15% 掩码比例、80 / 10 / 10 规则与 NSP</summary>
+        <p>原始 BERT 每次大约随机抽取 15% 的 Token 作为 MLM 监督位置。为了缩小“训练时有 <code>[MASK]</code>、推理时没有 <code>[MASK]</code>”的差异，选中位置里只有 80% 真正替换成 <code>[MASK]</code>，另有 10% 换成词表中的随机词，剩下 10% 保持原词不变。因此，在原始配方中，“受监督的位置”并不完全等同于“表面上看见 <code>[MASK]</code> 的位置”。本章实验为了突出架构对比，统一替换为 <code>[MASK]</code>，并允许自由勾选位置。</p>
+        <p>此外，原始 BERT 预训练还包含 NSP（下一句预测）：判断两段文本在原文中是否相邻，正负样本各占一半。它既不是预测下一个 Token，也不是所有仅编码器模型必选的任务（例如后来的 RoBERTa 就去掉了 NSP）。为保持表格清爽，本节省略了 BERT 实际输入中的 <code>[CLS]</code>（句首分类符）和 <code>[SEP]</code>（句间分隔符），但在调用真实模型接口时必须按规范保留。</p>
+      </details>
+      <p>顺着双向掩码的思路再往前想一步：如果把待生成回答的所有位置全都遮成 <code>[MASK]</code>，双向模型能不能从零开始生成文本？这正是掩码扩散语言模型（如 LLaDA）的做法——让训练覆盖从轻微到完全遮蔽的不同噪声比例，再分多轮把高置信度的候选词写回输入。你可以延伸阅读 <a href="diffusion-language-models.html#decoding">D.17 掩码扩散语言模型</a>，比较一次填两格与分两轮填写的差异。</p>
+    </section>
+
+    <section class="article-section" id="t5">
+      <h2>03 · T5：一边读材料，一边写目标</h2>
+      <div class="prose">
+        <p><strong>Encoder–Decoder（编码器—解码器）</strong>把“理解来源”和“生成目标”拆成两条独立的序列。编码器用双向自注意力通读整个来源序列；解码器先用因果自注意力读取已经写出的目标前缀，再通过 <strong>Cross-Attention（交叉注意力）</strong>去查询编码器的输出表示。在交叉注意力中，Query 来自解码器、Key 和 Value 来自编码器，因此注意力矩阵通常是“输出长度 × 输入长度”的长方形。</p>
+        <p>以 T5 风格的<strong>连续片段去噪（Span Corruption）</strong>为例：如果隐藏的“学习、语言”彼此相邻，T5 不会放两个 <code>[MASK]</code>，而是把整段连续缺失替换成一个专用哨兵占位符 <code>&lt;extra_id_0&gt;</code>。于是编码器收到的来源序列是“我 / 喜欢 / &lt;extra_id_0&gt; / 模型 / &lt;/s&gt;”，而解码器需要预测的目标序列是“&lt;extra_id_0&gt; / 学习 / 语言 / &lt;extra_id_1&gt; / &lt;/s&gt;”。这里的哨兵 Token 用来标明每个缺口和对应答案片段的起止边界，末尾的 <code>&lt;/s&gt;</code> 则是 <strong>EOS（End of Sequence，序列结束符）</strong>。</p>
+        <p>训练时，解码器的输入是把目标序列整体右移一格，并在最前面补上起始符：“&lt;start&gt; / &lt;extra_id_0&gt; / 学习 / 语言 / &lt;extra_id_1&gt;”。因此，当解码器在对应位置预测“语言”时，它已经看到了真实的前缀“学习”，也能借助交叉注意力通览整个编码器来源，却不能通过解码器自注意力偷看排在后面的目标词。这种在训练阶段直接向解码器喂入真实目标前缀的做法，叫作 <strong>teacher forcing（教师强制）</strong>。</p>
+      </div>
+      <div class="formula">p(目标 y | 来源 x) = ∏<sub>t</sub> p(yₜ | y<sub>&lt;t</sub>, Encoder(x))<small>y<sub>&lt;t</sub> 表示目标序列中排在位置 t 之前的所有 Token；每一步生成都以编码器对来源 x 的表示为条件。</small></div>
+      <div class="prose">
+        <p>如果选中的两个词并不相邻（例如“喜欢”和“语言”），它们就会拆成两段独立的缺口：来源序列中会出现两个哨兵，目标序列则按顺序依次吐出两段缺失内容。正因为如此，片段去噪的输出长度不必与输入相同，也不必把未改动的部分重抄一遍。同一套“文本到文本”的编码器—解码器框架，也能自然承接翻译、摘要乃至生成分类标签，当然最终效果仍取决于训练数据与微调质量。</p>
+      </div>
+      <details>
+        <summary>选读 · T5 的掩码策略、特殊 Token 与边界情形</summary>
+        <p>T5 原论文系统比较了多种架构与预训练目标，最终采用的默认设置是 15% 破坏比例、平均片段长度约 3 个 Token 的连续片段去噪（见论文图 2 与 §3.3）。本章交互实验改为让你手动勾选位置，便于直观观察连续片段合并成哨兵的规则。</p>
+        <p>另外，为了语义直观，本页用 <code>&lt;start&gt;</code> 表示解码器起始符；在真实 T5 配置里，<code>decoder_start_token_id</code> 通常复用了填充符 <code>pad_token_id</code>（但它在第 0 位承担起始信号的作用，不能当作普通填充丢弃），<code>&lt;/s&gt;</code> 则是结束符。工程落地时应以具体模型的配置文件为准。</p>
+        <p>从边界情形看：如果一个词都不隐藏，本页将目标序列定义为仅含结束符 EOS；如果全部隐藏，来源就只剩哨兵与 EOS。这两种极端便于测试边界代码，实际预训练不会这样构造样本。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="gpt">
+      <h2>04 · GPT：一个前缀，接一个分布</h2>
+      <div class="prose">
+        <p><strong>Decoder-only（仅解码器）</strong>不再单独设置编码器分支，所有文本都放进同一条序列里，使用因果自注意力：第 i 行只能读取第 0 到第 i 个位置，绝不能偷看未来。为了演示方便，我们在句首加上一个 <strong>BOS（Beginning of Sequence，序列起始符）</strong>，让输入成为“BOS / 我 / 喜欢 / 学习 / 语言 / 模型”，对应的监督标签则是“我 / 喜欢 / 学习 / 语言 / 模型 / EOS”。也就是说，每个位置都负责预测紧跟在它后面的那个 Token。（不同型号是否显式添加 BOS、怎样分词，由各自模型约定决定。）</p>
+        <p>把 GPT 和 BERT 放在一起对比，差异一目了然：BERT 在预测“学习”时，可以借助右侧的“模型”来推断；而 GPT 在预测“学习”的那一行，眼里只有“BOS / 我 / 喜欢”。尽管训练时可以把整条序列打包进矩阵一次并行算完所有位置，因果掩码依然保证每一行只依赖各自的前缀。到了实际生成阶段，后面的词尚未出现，就只能每步先从分布中选出一个 Token，再拼回序列末尾继续下一步预测。</p>
+      </div>
+      <div class="formula">p(x₁, …, xₙ, EOS | BOS) = ∏<sub>t=1…n+1</sub> p(xₜ | BOS, x₁, …, xₜ₋₁)<small>一条序列包含多个预测位置；模型在每个位置输出的都是整个词表上的概率分布，而不是已经敲定的单个词。</small></div>
+      <div class="prose">
+        <p>看到这里，你也许会问：既然三类架构的信息流各不相同，实际做任务时是不是“分类就一定用 BERT，生成就一定用 GPT”？其实并非如此。以邮件三分类为例，你既可以在仅编码器的汇总表示上接一个分类头，也可以让仅解码器在邮件末尾直接生成类别词，或者让编码器—解码器输出类别名称。后两种生成式方案需要约束输出格式、承担生成解码开销，而分类头方案则通常需要准备带标签的微调数据。真正决定选型的，是手里可用的预训练权重、数据规模、延迟与成本预算，以及固定评测集上的实测表现。</p>
+        <p>把架构简单贴上“BERT 只能理解、GPT 只能生成”的标签，往往会遮住这些真实的工程权衡。解码器的隐藏状态同样可以抽取出来做文本表示，编码器也可以用于完形填空或迭代式掩码生成（只是原始 MLM 并不直接给出标准的从左到右联合概率）。归根结底，<strong>架构决定了信息流通的路径，训练目标塑造了参数的行为，而任务评测才决定哪套方案更合适。</strong></p>
+      </div>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>实验 · 三张卡，逐步展开同一句话</h2>
+      <p>下面的交互实验会根据你的勾选实时生成输入序列、可见性矩阵和监督标签。矩阵里的 ● 只代表架构规则允许读取，不代表训练后的注意力权重。勾选位置会同步改变 BERT 的空格和 T5 的连续片段；GPT 始终保持完整的下一 Token 预测目标，方便你并排对照。</p>
+      <div class="lab">
+        <div class="lab-head">
+          <h3>三类架构结构对照台</h3>
+          <span class="small">实时生成输入、掩码与标签</span>
+        </div>
+        <label for="familySentence">共同原句</label>
+        <select id="familySentence">
+          <option value="learn">我 / 喜欢 / 学习 / 语言 / 模型</option>
+          <option value="sky">今天 / 我们 / 一起 / 观察 / 星空</option>
+        </select>
+        <p class="small">勾选要隐藏的原始位置：</p>
+        <div class="mask-choices" id="familyTokens"></div>
+        <div class="toolbar">
+          <button class="btn primary" id="familyNext">下一步</button>
+          <button class="btn" id="familyAll">展开全部</button>
+          <button class="btn" id="familyPin">保存结构对照</button>
+          <button class="btn" id="familyReset">重置</button>
+        </div>
+        <p class="readout" id="familyStage" aria-live="polite"></p>
+        <div class="family-grid">
+          <article class="family-panel">
+            <h3>BERT · Encoder-only</h3>
+            <p class="small">双向读取改写后的输入；仅选中位置参与 MLM 损失。</p>
+            <div id="bertInput"></div>
+            <label for="bertQuery">追踪 Query 位置</label>
+            <select id="bertQuery"></select>
+            <div id="bertVisibility" hidden></div>
+            <div id="bertTargets" hidden></div>
+          </article>
+          <article class="family-panel">
+            <h3>T5 · Encoder–Decoder</h3>
+            <p class="small">Encoder 双向读取来源；Decoder 因果自注意并交叉读取来源。</p>
+            <div id="t5Input"></div>
+            <label for="t5Query">追踪 Decoder Query</label>
+            <select id="t5Query"></select>
+            <div id="t5Visibility" hidden></div>
+            <div id="t5Targets" hidden></div>
+          </article>
+          <article class="family-panel">
+            <h3>GPT · Decoder-only</h3>
+            <p class="small">单向只读当前前缀；每个位置预测下一个 Token。</p>
+            <div id="gptInput"></div>
+            <label for="gptQuery">追踪 Query 位置</label>
+            <select id="gptQuery"></select>
+            <div id="gptVisibility" hidden></div>
+            <div id="gptTargets" hidden></div>
+          </article>
+        </div>
+        <details>
+          <summary>思考题：改选位置 1 和 3，T5 有几个目标？全部取消勾选又会怎样？</summary>
+          <p>选中不相邻的位置 1 和 3 时，T5 目标依次包含两个起始哨兵、两个被隐藏的原词、一个结束哨兵和 EOS，共 6 个 Token。若全部取消勾选，BERT 没有受监督的位置，T5 只剩结束符 EOS，而 GPT 依然对全部 6 个位置做下一词预测。</p>
+        </details>
+        <p class="readout" id="familyComparison" aria-live="polite"></p>
+      </div>
+      <ol>
+        <li>保持默认隐藏位置 2、3，单步点击“下一步”展开。数一数 BERT 的监督位置数量，再看看它和 T5 来源里的哨兵数量是否相同。</li>
+        <li>点击“保存结构对照”，然后取消位置 2、改选位置 1。被隐藏的词依然是 2 个，但已经拆成两段；观察 T5 的来源序列和目标序列怎样随之变化。</li>
+        <li>将 GPT 的追踪位置切到 Query 2。它能读取 3 个输入位置，却只对应 1 个“下一个词”的监督标签；对比 T5 同一位置如何额外通过交叉注意力读取编码器来源。</li>
+      </ol>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 从信息流判断，而非死背型号</h2>
+      <div class="quiz">
+        <form class="choice-exercise" id="family-concept" data-answer="mask" data-explanation="[MASK] 只是替换了该位置的输入 Token，双向自注意力依然允许它读取整条改写后的输入；两者是不同的操作。">
+          <p><strong>概念辨析：</strong>BERT 把句中的“语言”替换成了 <code>[MASK]</code>，这意味着什么？</p>
+          <label><input type="radio" name="family-concept" value="causal" data-feedback="限制只能看左边的是因果注意力掩码；这里只是替换了输入词，并没有改成下三角可见性。">该行只能读取左边的内容。</label>
+          <label><input type="radio" name="family-concept" value="mask">该位置输入变成了占位符，但仍能双向读取左右上下文。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="family-count" data-answer="10" data-explanation="四行分别可以看到 1、2、3、4 个位置，总计 10 个可见格子。注意区分可见格子数与监督标签数（4 个）。">
+          <label for="family-count-answer">结构计算：4 个 Decoder 输入 Token、无填充（padding），因果自注意力矩阵共有几个可见格子（含对角线）？</label>
+          <input id="family-count-answer" type="text" inputmode="numeric">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示 / 解析</summary>
+            <p>逐行统计每个 Query 能读到的位置数：1 + 2 + 3 + 4 = 10，既不是全连接矩阵的 16，也不是仅对角线的 4。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="family-span" data-answer="2" data-explanation="位置 1 和位置 3 不相邻，各自形成一段独立缺口。因此来源序列中有 2 个哨兵；目标序列末尾多出的第 3 个哨兵用来标明最后一段结束。">
+          <label for="family-span-answer">片段计数：五个词中隐藏位置 1 和 3（从 0 开始编号），T5 的编码器来源序列中有几个哨兵 Token（不计 EOS）？</label>
+          <input id="family-span-answer" type="text" inputmode="numeric">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示 / 解析</summary>
+            <p>来源中的哨兵数取决于连续缺口的段数，而不是被隐藏的词数。位置 1 和 3 形成 2 段独立缺口，因此来源里有 2 个哨兵；目标序列中的第 3 个哨兵只用于结束最后一段，不计入来源。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="family-task" data-answer="compare" data-explanation="两种方案在结构上都可行，实际选择应综合比较标注数据、输出格式约束、推理延迟和固定评测集上的效果。">
+          <p><strong>方案选择：</strong>要做一个邮件三分类系统，更合理的评估思路是什么？</p>
+          <label><input type="radio" name="family-task" value="only" data-feedback="仅编码器接分类头确实常见，但这并非唯一可行方案，仅解码器同样可以通过生成类别词完成分类。">只能选用 BERT，因为 GPT 不能做分类。</label>
+          <label><input type="radio" name="family-task" value="compare">把“编码器接分类头”与“解码器输出类别词”纳入对比，综合评测效果与成本。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section tf-bridge" id="tf-foundation">
+      <h2>延伸实践 · 在 Transformers 框架中核对三类训练接口</h2>
+      <p>看懂纸面结构之后，真正写代码时最容易踩坑的地方在于<strong>框架接口的移位（shift）与掩码约定</strong>。下面这份本地运行记录用 Hugging Face Transformers 4.57.1 中的 <code>BertForMaskedLM</code>、<code>T5ForConditionalGeneration</code> 和 <code>GPT2LMHeadModel</code> 各自搭建了一个极小的本地配置模型（词表大小 32、隐藏维度 12、1 层、3 个注意力头；T5 编码器与解码器各 1 层），在随机初始化下跑通一次前向计算，把三类模型的输入组织、标签约定和真实注意力矩阵并排核对清楚。</p>
+      <figure class="tf-figure" tabindex="0">
+        <svg viewBox="0 0 820 290" role="img" aria-label="相同原文，三种训练目标的输入与标签配对方式">
+          <title>相同原文，三种训练目标的输入与标签配对方式</title>
+          <defs><marker id="tf-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs>
+          <rect class="box" x="20" y="20" width="250" height="94" rx="9"/>
+          <text x="145.0" y="44" text-anchor="middle">BERT · 掩码语言建模</text>
+          <text x="145.0" y="66" text-anchor="middle">输入：我 喜欢 MASK MASK 模型</text>
+          <text x="145.0" y="88" text-anchor="middle">标签：忽略 忽略 学习 语言 忽略</text>
+          <rect class="alt" x="285" y="20" width="250" height="94" rx="9"/>
+          <text x="410.0" y="44" text-anchor="middle">T5 · 连续片段去噪</text>
+          <text x="410.0" y="66" text-anchor="middle">源：我 喜欢 s0 模型 EOS</text>
+          <text x="410.0" y="88" text-anchor="middle">目标：s0 学习 语言 s1 EOS</text>
+          <rect class="box" x="550" y="20" width="250" height="94" rx="9"/>
+          <text x="675.0" y="44" text-anchor="middle">GPT · 因果语言建模</text>
+          <text x="675.0" y="66" text-anchor="middle">输入：BOS 我 喜欢 … EOS</text>
+          <text x="675.0" y="88" text-anchor="middle">当前位置 logit 预测下一位置</text>
+          <rect class="box" x="20" y="180" width="780" height="72" rx="9"/>
+          <text x="410.0" y="204" text-anchor="middle">教学原文 ID：[5, 6, 7, 8, 9]；哨兵 s0 = 30，s1 = 31，EOS = 1</text>
+          <text x="410.0" y="226" text-anchor="middle">此处共用同一套 ID 以便对照；真实场景中三类模型各自使用独立的分词器。</text>
+        </svg>
+        <figcaption>三个微型模型均由本地配置随机初始化，用于核对框架内部的标签配对与掩码行为，而非比较预训练语言能力。</figcaption>
+      </figure>
+      <div class="lab" id="tfBridge" data-page="families">
+        <h3>本地框架运行结果对照</h3>
+        <div class="tf-controls">
+          <label for="tfSelect">选择架构</label>
+          <select id="tfSelect">
+            <option value="bert">BERT：选中 2 个 MLM 目标</option>
+            <option value="t5">T5：隐去 1 段，预测 5 个 Token</option>
+            <option value="gpt">GPT：6 个因果语言建模目标</option>
+          </select>
+          <button class="btn" id="tfReset">恢复默认</button>
+        </div>
+        <div id="tfSummary" aria-live="polite"></div>
+        <details><summary>查看原始记录</summary><pre class="tf-raw" id="tfRaw"></pre></details>
+      </div>
+      <h3>三条接口的移位规则绝不能混用</h3>
+      <p><strong>BERT</strong> 在同一位置上预测被遮住的原词，未选中的位置把 <code>labels</code> 设为 <code>-100</code>（交叉熵损失中的忽略标记），不做任何因果移位。这里只构造了替换为 <code>[MASK]</code> 的分支，方便直观核对（实际预训练中的 10% 原词保留分支也是 MLM 目标的一部分，不可误解为因果模型允许偷看未来）。</p>
+      <p><strong>T5</strong> 的编码器源输入是 <code>[5, 6, 30, 9, 1]</code>，目标标签是 <code>[30, 7, 8, 31, 1]</code>。调用 <code>T5ForConditionalGeneration</code> 时，框架会自动从 <code>labels</code> 右移构造出解码器输入 <code>[0, 30, 7, 8, 31]</code>，让解码器在因果自注意的同时交叉关注整个编码器源序列。因为框架已经完成了一次移位，调用方切忌再手动把 <code>labels</code> 右移第二次。</p>
+      <p><strong>GPT 类模型</strong>接收完全相同的 <code>input_ids</code> 和 <code>labels</code>，由框架内部将 <code>logits[:-1]</code> 与 <code>labels[1:]</code> 一一配对，本例产生 6 个有效监督目标。对比 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a> 可以看到另一套常见写法：如果在构造批次（batch）时就已经在外部手动切出 <code>X = s[:-1]</code> 和 <code>Y = s[1:]</code>，那么模型前向和交叉熵损失就不再移位。无论采用哪种接口约定，整条链路只能移位恰好一次，绝不能盲目照搬切片代码。</p>
+      <p>在上方展开的原始记录中，还可以看到逐层张量形状与真实注意力权重：BERT 每行都允许读取全部位置；GPT 的上三角注意力权重严格为 0；T5 编码器双向、解码器因果，而交叉注意力张量形状 <code>[1, 3, 5, 5]</code> 正好把 5 个解码位置连接到 5 个编码来源。仅仅检查张量形状一致并不足以证明掩码和标签正确，还必须核对被禁止位置的权重是否为 0 以及有效目标数是否吻合。</p>
+      <h3>做架构选型时，多问一层评测维度</h3>
+      <div class="tf-scroll">
+        <table>
+          <thead>
+            <tr><th>典型任务</th><th>候选方案与考量</th><th>上线前必须补测</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>文本分类</td><td>Encoder 整段编码后接分类头；生成模型也可直接输出类别词</td><td>类别不平衡、概率校准、推理延迟与单次成本</td></tr>
+            <tr><td>机器翻译</td><td>Encoder–Decoder 显式区分源句与目标句，交叉注意力稳定读取来源</td><td>翻译忠实度、漏译率、语种覆盖与长句表现</td></tr>
+            <tr><td>文本续写</td><td>因果 Decoder 天然贴合从左到右的前缀生成与增量缓存</td><td>长程一致性、停止控制、内容质量与算力预算</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>架构只划定了可计算的路径，最终表现由预训练目标、训练数据和下游微调共同决定。另外，上方记录里的损失值全部来自随机初始化权重，而且三个模型的损失分母与归一化细节各不相同，千万不要拿着这组损失数值去排“谁更聪明”。</p>
+      <form class="quiz numeric-exercise" id="tf-gpt-target" data-answer="6">
+        <label for="tf-gpt-target-answer">本例中 <code>BOS</code> + 5 个原文 Token + <code>EOS</code> 共 7 个 ID，经过一次因果移位后，有效监督目标数是多少？</label>
+        <input id="tf-gpt-target-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details>
+          <summary>核对推导</summary>
+          <p>序列中每对相邻位置组成一次“输入 → 下一词标签”配对，共 7 − 1 = 6 个有效目标。其中 <code>BOS</code> 只作输入条件，<code>EOS</code> 只作最后一个位置的监督目标。</p>
+        </details>
+      </form>
+      <p>想在自己电脑的 CPU 上复现这份代码，可以先按 <a href="environment-setup.html">0.03 本地环境搭建</a> 准备好 Python，再查阅 <a href="labs/text_foundations/README.md">本地实验运行说明</a>（无需 GPU 或下载大模型权重）。框架接口细节可参考 Transformers v4.57.1 文档：<a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/bert">BERT</a>、<a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/t5">T5</a>、<a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/gpt2">GPT-2</a>。</p>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 先画信息流，再谈能力</h2>
+      <p>遇到一个新模型，先不要急着背它的品牌名，试着写下三件事：输入长什么样、每个位置能看到哪些位置、损失算在哪些标签上。Encoder-only 借助双向自注意力综合整句上下文；Encoder–Decoder 把来源理解和目标生成分在两条序列里；Decoder-only 则用单一因果序列逐词向后延伸。这些结构各自预设了不同的信息流动偏好（归纳偏置）与推理成本，而真正回答“哪个好用”的，永远是固定评测集上的实验结果。</p>
+      <p>接下来可以按你的学习路线继续推进：在 <a href="context-instructions.html">D.14 上下文学习、指令与推理能力</a> 中，看看同一个冻结权重的模型在更换提示和示例之后行为如何变化；在 <a href="language-model-training.html">D.12 语言模型的一次训练</a> 中，亲手把右移后的监督标签与 logits 一一配对，完成一次真实的参数更新；在 <a href="generation-sampling.html">D.13 生成与采样</a> 中，则可以看到当词表概率分布固定下来之后，贪心与不同采样策略如何改变最终说出的句子。</p>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/html/1810.04805v2">BERT 原论文 v2</a>：§3 输入嵌入相加、掩码语言建模（MLM）与下一句预测（NSP）。</li>
+        <li><a href="https://www.jmlr.org/papers/volume21/20-074/20-074.pdf">T5 原论文（JMLR 2020）</a>：§3.1.4、图 2 与 §3.3 连续片段去噪设计。</li>
+        <li><a href="https://arxiv.org/html/1706.03762v7">Attention Is All You Need</a>：§3.1–3.2 编码器、解码器与交叉注意力结构。</li>
+        <li><a href="https://huggingface.co/learn/llm-course/chapter1/4">Hugging Face LLM Course</a>：三类 Transformer 架构与适用场景对照。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/model-families.js?v=624c302795d7"></script>
+<script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>
+<script src="assets/text-foundations.js?v=5754e1a77908"></script>
+</body>
+</html>

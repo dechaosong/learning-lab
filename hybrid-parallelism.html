@@ -1,8 +1,362 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用官方CPU TP核对输出与梯度，再构造有明确假设的PP日程和进程组。"><title>I.09 混合并行：矩阵、层和专家各切哪里？ · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4"><link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4"><link rel="stylesheet" href="assets/course-figures.css"><style>#parallelOutputSummary td.micro-zero{background:#c6e9dc;color:#144638;font-weight:700}</style></head><body data-chapter="I.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.09 · LLM架构与系统</span></div><header class="lesson-hero"><p class="eyebrow">I.09 · 机制、证据与可执行代码</p><h1>混合并行：<br>矩阵、层和专家各切哪里？</h1><p class="lede">用官方CPU TP核对输出与梯度，再构造有明确假设的PP日程和进程组。</p></header><section class="article-section" id="start"><h2>01 · 矩阵、层和专家，分别切在哪里？</h2><p>先修：<a href="distributed-data-parallel.html">I.07 DDP</a>、<a href="sharded-training.html">I.08分片状态</a>、<a href="moe-systems.html">I.04专家放置</a>、<a href="matrix-shapes.html">M.03矩阵形状</a>。本章把切分对象与必要通信连接起来，不重新定义MoE路由或数据并行loss。</p><p>TP（张量并行）切同一层矩阵，让多个rank合作处理同一个输入；PP（流水线并行）把连续层放在不同stage；EP（专家并行）分布专家并派发token；DP（数据并行）让模型副本处理不同数据。FSDP/ZeRO分片的是数据并行副本中的训练状态，也要说明它作用在哪个组。</p><div class="architecture-contract">本章官方CPU TP实测：torch2.9.1的parallelize_module、ColwiseParallel和RowwiseParallel，双进程Gloo仅loopback；4→4→2两层Linear、Tanh、bias、float64、SGD lr0.03。TP两rank读取同一3样本batch；不使用GPU。PP日程和8rank拓扑仅算术构造，未运行PP/EP/混合多设备训练。</div><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 335" role="img" aria-label="列切第一层，行切第二层：中间激活保持分片"><title>列切第一层，行切第二层：中间激活保持分片</title><defs><marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="220" height="72" rx="9"/><text x="130.0" y="44" text-anchor="middle">同一输入X [B,4]</text><text x="130.0" y="66" text-anchor="middle">复制给两个TP rank</text><path class="line" d="M240 65 L290 65" marker-end="url(#arch-arrow-0)"/><rect class="box" x="290" y="20" width="230" height="94" rx="9"/><text x="405.0" y="44" text-anchor="middle">W₁按输出列切</text><text x="405.0" y="66" text-anchor="middle">本地Hᵣ [B,2]</text><text x="405.0" y="88" text-anchor="middle">逐元素Tanh，无需聚集</text><path class="line" d="M520 65 L570 65" marker-end="url(#arch-arrow-0)"/><rect class="alt" x="570" y="20" width="230" height="94" rx="9"/><text x="685.0" y="44" text-anchor="middle">W₂按输入行切</text><text x="685.0" y="66" text-anchor="middle">本地部分输出Zᵣ [B,2]</text><text x="685.0" y="88" text-anchor="middle">尚不是完整输出</text><path class="line" d="M685 114 V150 H410 V183" marker-end="url(#arch-arrow-0)"/><rect class="alt" x="250" y="185" width="320" height="94" rx="9"/><text x="410.0" y="209" text-anchor="middle">sum all-reduce：Z=Z₀+Z₁</text><text x="410.0" y="231" text-anchor="middle">再加一次第二层bias</text><text x="410.0" y="253" text-anchor="middle">每rank得到同一完整输出</text><text x="25" y="305">反向：每rank得到自己的W梯度；对复制输入X的梯度贡献还要求和。</text></svg><figcaption>图用逻辑W=[in,out]记法；PyTorch Linear.weight存为[out,in]，因此第一层实际沿storage第0维分片，第二层沿第1维。</figcaption></figure></section><section class="article-section" id="tensor"><h2>02 · 从两层矩阵推导通信</h2><p>按逻辑行向量记法，Y=φ(XW₁+b₁)W₂+b₂。把W₁按输出特征切成列块[W₁⁰,W₁¹]，每rank得到Hᵣ=φ(XW₁ᵣ+b₁ᵣ)。逐元素Tanh在本地即可；W₂按同一隐藏特征切成行块，则完整输出为H₀W₂⁰+H₁W₂¹+b₂，需要求和。</p><p>bias不能每rank都加后再求和，否则b₂会翻倍。本次RowwiseParallel在归约后加复制的bias。反向时，W₁/W₂的梯度按其owner保留；复制输入X的梯度要合并两条贡献。因此当前配对结构中，实际step记录到2次gloo all_reduce：前向输出一次、反向输入梯度一次。诊断用full_tensor聚集在profiler之外，不计入必要通信次数。</p><p>独立手算用ReLU与x=[1,2]：W₁两列块都为I₂，W₂两行块也为I₂、bias全0，两rank各算[1,2]，求和得[2,4]。这是易算结构例，实际随机Tanh实验另有固定seed51，不能把两组数混为一谈。若第一次矩阵切分形成的是待求和的部分结果，则必须先合并再做非线性：ReLU(1−2)=0，但ReLU(1)+ReLU(−2)=1。</p><p>模型库有不同布局。PyTorch Linear.weight=[out,in]，所以名字“列并行”不能机械理解为存储张量的第1维；应先写逻辑算式和输出布局。本例第一层本地weight[2,4]，第二层[2,2]；第二层bias[2]在两rank复制。</p></section><section class="article-section" id="pipeline"><h2>03 · microbatch让不同stage有活可做</h2><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 300" role="img" aria-label="GPipe flush：4个microbatch、2阶段的理想时间表"><title>GPipe flush：4个microbatch、2阶段的理想时间表</title><defs><marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><text x="20" y="85">stage0</text><rect x="110" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="141" y="85" text-anchor="middle">F0</text><rect x="176" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="207" y="85" text-anchor="middle">F1</text><rect x="242" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="273" y="85" text-anchor="middle">F2</text><rect x="308" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="339" y="85" text-anchor="middle">F3</text><rect x="374" y="50" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="405" y="85" text-anchor="middle">空闲</text><rect x="440" y="50" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="471" y="85" text-anchor="middle">空闲</text><rect x="506" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="537" y="85" text-anchor="middle">B3</text><rect x="572" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="603" y="85" text-anchor="middle">B2</text><rect x="638" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="669" y="85" text-anchor="middle">B1</text><rect x="704" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="735" y="85" text-anchor="middle">B0</text><text x="20" y="170">stage1</text><rect x="110" y="135" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="141" y="170" text-anchor="middle">空闲</text><rect x="176" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="207" y="170" text-anchor="middle">F0</text><rect x="242" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="273" y="170" text-anchor="middle">F1</text><rect x="308" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="339" y="170" text-anchor="middle">F2</text><rect x="374" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="405" y="170" text-anchor="middle">F3</text><rect x="440" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="471" y="170" text-anchor="middle">B3</text><rect x="506" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="537" y="170" text-anchor="middle">B2</text><rect x="572" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="603" y="170" text-anchor="middle">B1</text><rect x="638" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="669" y="170" text-anchor="middle">B0</text><rect x="704" y="135" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="735" y="170" text-anchor="middle">空闲</text><text x="110" y="225" text-anchor="middle">0</text><text x="176" y="225" text-anchor="middle">1</text><text x="242" y="225" text-anchor="middle">2</text><text x="308" y="225" text-anchor="middle">3</text><text x="374" y="225" text-anchor="middle">4</text><text x="440" y="225" text-anchor="middle">5</text><text x="506" y="225" text-anchor="middle">6</text><text x="572" y="225" text-anchor="middle">7</text><text x="638" y="225" text-anchor="middle">8</text><text x="704" y="225" text-anchor="middle">9</text><text x="770" y="225" text-anchor="middle">10</text><text x="25" y="270">F=前向，B=反向；每格1u。两阶段×10u=20 device·u，忙16，空闲4。</text></svg><figcaption>均衡阶段、前/反向各1u、通信0、先全部前向再全部反向。没有执行真正流水线设备调度；不是GPU毫秒或吞吐。</figcaption></figure><p>PP按层切时，第一stage算出的激活要传到下一stage；反向梯度沿反方向回来。microbatch是同一全局batch的较小部分，用它们填充流水线。若固定全局批量，拆得越多，每个微批越小。下方实验固定微批大小，所以微批数从 1 增至 4 时，全局样本数也从 4 增至 16。</p><p>本日程是GPipe式flush：全部前向完成后开始反向，4个microbatch、2stage、每次F/B均1u、零通信、均衡计算，总历时2(m+p−1)=10u；忙碌device·u为2mp=16，设备总容量p×10=20，因此理想利用率80%。m=1只有50%；m=8提高到8/9，但需要更多激活保存，microbatch变小也可能使矩阵效率下降。</p><p>这条公式只适合当前假设。1F1B、交错stage、重算、前反向时长不等、通信重叠和慢stage都会改变日程。CPU程序检查事件先后依赖与同stage不重叠，不能据此声称真实硬件达到80%利用率。所有microbatch累积后才更新，目标按有效样本/token加权；不能每microbatch偷偷更新一次还称同一训练配方。</p></section><section class="article-section" id="topology"><h2>04 · DP/TP/PP/EP分组，不是把四个数字盲乘</h2><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 420" role="img" aria-label="8rank的三个独立坐标与EP重用关系"><title>8rank的三个独立坐标与EP重用关系</title><defs><marker id="arch-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="18" width="335" height="205" rx="10"/><text x="187.5" y="44" text-anchor="middle" font-weight="600">节点A（dp=0）：rank 0, 1, 2, 3</text><path d="M146 88 H229" stroke="#3866d9" stroke-width="3" fill="none"/><path d="M146 178 H229" stroke="#3866d9" stroke-width="3" fill="none"/><text x="187.5" y="80" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text><text x="187.5" y="170" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text><path d="M98 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/><path d="M277 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/><text x="86" y="138" text-anchor="end" fill="#188778" style="font-size:13px">PP</text><text x="289" y="138" text-anchor="start" fill="#188778" style="font-size:13px">PP</text><rect x="50" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="98" y="93" text-anchor="middle">rank 0</text><rect x="229" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="277" y="93" text-anchor="middle">rank 1</text><rect x="50" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="98" y="183" text-anchor="middle">rank 2</text><rect x="229" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="277" y="183" text-anchor="middle">rank 3</text><rect class="alt" x="465" y="18" width="335" height="205" rx="10"/><text x="632.5" y="44" text-anchor="middle" font-weight="600">节点B（dp=1）：rank 4, 5, 6, 7</text><path d="M591 88 H674" stroke="#3866d9" stroke-width="3" fill="none"/><path d="M591 178 H674" stroke="#3866d9" stroke-width="3" fill="none"/><text x="632.5" y="80" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text><text x="632.5" y="170" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text><path d="M543 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/><path d="M722 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/><text x="531" y="138" text-anchor="end" fill="#188778" style="font-size:13px">PP</text><text x="734" y="138" text-anchor="start" fill="#188778" style="font-size:13px">PP</text><rect x="495" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="543" y="93" text-anchor="middle">rank 4</text><rect x="674" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="722" y="93" text-anchor="middle">rank 5</text><rect x="495" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="543" y="183" text-anchor="middle">rank 6</text><rect x="674" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="722" y="183" text-anchor="middle">rank 7</text><path d="M355 88 H465" stroke="#b76b2c" stroke-width="3" stroke-dasharray="3 5" fill="none"/><path d="M355 178 H465" stroke="#b76b2c" stroke-width="3" stroke-dasharray="3 5" fill="none"/><text x="410" y="79" text-anchor="middle" fill="#b76b2c" style="font-size:13px">(0,4) (1,5)</text><text x="410" y="138" text-anchor="middle" fill="#b76b2c" style="font-size:14px;font-weight:600">DP / EP跨节点</text><text x="410" y="169" text-anchor="middle" fill="#b76b2c" style="font-size:13px">(2,6) (3,7)</text><rect class="box" x="90" y="248" width="640" height="94" rx="9"/><text x="410.0" y="274" text-anchor="middle">rank = 4×dp + 2×pp + tp；DP2×PP2×TP2=8</text><text x="410.0" y="298" text-anchor="middle">MoE层示例：EP重用现有DP轴，不额外乘2</text><text x="410.0" y="322" text-anchor="middle">EP下token重新分派，expert owner与数据语义需要另行约定</text><path d="M40 385 H95" stroke="#3866d9" stroke-width="3" fill="none"/><text x="104" y="390" style="font-size:14px">TP实线：(0,1)(2,3)(4,5)(6,7)</text><path d="M325 385 H380" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/><text x="389" y="390" style="font-size:14px">PP虚线：(0,2)(1,3)(4,6)(5,7)</text><path d="M615 385 H670" stroke="#b76b2c" stroke-width="3" stroke-dasharray="3 5" fill="none"/><text x="679" y="390" style="font-size:14px">DP / EP重用组</text></svg><figcaption>图的线型与组列表共同说明关系。TP/PP安排在节点内只是本拓扑假设；真实互联和专家热点可能改变选择，本轮未执行8rank混合系统。</figcaption></figure><p>若三个坐标独立且每个物理rank对应唯一(dp,pp,tp)，可以用world=DP×PP×TP。本例DP2、PP2、TP2共8rank。TP组固定dp/pp，PP组固定dp/tp，DP组固定pp/tp。它们各自划分同一组rank，通信成员不同。</p><p>EP可以重新使用已有DP维度，在MoE层跨这个组派发token并分片专家；此时EP=2不再增加设备总数，不能写2×2×2×2=16。也可以设计独立EP轴，但必须写清它与稠密层的数据复制、专家复制和其他轴的关系；不是看到四个缩写就有四个独立维度。本图只是一个明确重用方案，实际MoE训练还需专家梯度归约规则。</p><p>同理，global batch=独立数据副本数×每副本每microbatch样本数×累积microbatch数。这里DP2×每micro2×m4=16；TP/PP在合作处理这些样本，不能再乘进去。EP的路由副本是专家分支，也不能当新增样本。</p><p>高频TP通信通常希望走带宽更高的互联；PP跨层发送激活，大小受序列与microbatch影响；DP同步梯度；EP流量受路由与热点影响。图将TP/PP放节点内、DP与示例EP跨节点，但这不是普遍最优映射，必须读实际拓扑并测瓶颈。</p></section><section class="article-section" id="moe-groups"><h2>MoE衔接 · 专家组与同一专家的副本组</h2>
-<p>EP组内，token按路由发送到持有对应专家的rank，之后把专家输出送回并合并；它与TP对同一矩阵的部分结果求和不同。如果另一个DP组复制了同一专家，则该专家的参数梯度应在这些副本之间同步。E0与E1不是同一份权重，不能因为它们都叫专家就互相all-reduce。</p>
-<p>四rank手算：rank0/rank1组成EP组A，分别放E0/E1；rank2/rank3组成EP组B，也分别放E0/E1。派发组为{0,1}与{2,3}；E0副本同步组为{0,2}，E1为{1,3}。如果一个专家内部再做TP，或router采用另一复制布局，就必须重新画组，不能把这四个集合套用到所有框架。</p>
-<p>专家微批很小、请求倾斜或跨节点很多时，稀疏参数计算的节省可能被通信与等待抵消。<a href="moe-paper.html#systems">D.P2</a>解释这个论文动机，<a href="moe-systems.html#training-bridge">I.04</a>追踪梯度返回。本节四rank拓扑是声明的逻辑例子；原CPU TP测试仍只证明其两层矩阵的输出与梯度，不证明EP集群性能。</p>
-<figure class="course-figure" id="cf-i09-expert-groups"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="两种组不能混用，可横向滚动"><img src="assets/course-figures/cf-i09-expert-groups.svg" alt="横向的 rank 0、1 与 rank 2、3 分别组成专家派发组。纵向的 0、2 同步 E0，1、3 同步 E1。" loading="lazy"></div><figcaption><strong>图：两种组不能混用。</strong>先沿横线找某token的可达专家，再沿竖虚线找该专家参数的另一副本。箭头概括组内关系，不表示一次单向传输协议；router的复制组还要另列。 <a class="course-figure-open" href="assets/course-figures/cf-i09-expert-groups.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-</section>
-<details><summary>固定全局 16 条、两个数据副本，拆成 1、4、8 个微批时每份有几条？</summary><p>每副本 8 条，除以微批数得到 8、2、1 条。每格处理的样本数变了，需重新测每格耗时才能比较速度。</p></details><section class="article-section" id="practice"><h2>05 · 数值对齐先于吞吐结论</h2><div class="lab"><div class="lab-head"><h3>沿微批读流水线，再检查 TP 输出</h3><p>把微批数从 1 改为 4。沿着 F0 和 B0 找到同一微批经过两个阶段的时间。多出来的微批填进了哪些空格？再单独切换 TP 归约，检查丢掉一份局部输出后，变化落在哪个结果上。</p></div><div class="controls"><label for="parallelReduction">TP输出归约<select id="parallelReduction"><option value="sum">两部分求和</option><option value="missing">故障：只保留rank0部分</option></select></label><label for="parallelMicro">微批数（每副本每微批固定 2 条）<select id="parallelMicro"><option>1</option><option selected>4</option><option>8</option></select></label></div><div id="tpParts"></div><div id="parallelOutputSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="architecture-output" id="parallelOutput"></pre></details><button class="btn" id="parallelReset">重置</button></div><pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.parallel_systems.tensor_pipeline
-.venv/bin/python -m unittest labs.parallel_systems.test_parallel -v</pre><p><a href="labs/parallel_systems/evidence/tp.json">实际CPU TP报告</a>：两rank输出与独立完整矩阵参考差0，输入梯度最大差6.94×10⁻¹⁸、参数梯度1.39×10⁻¹⁷、更新后参数差0，预设绝对容差10⁻¹²。报告包括本地shape、完整输出、通信事件与独立PP日程。<a href="labs/parallel_systems/tensor_pipeline.py">源码</a>将同一全局目标与参考对齐，没有用随机输出替代实算。</p><p>比较至少分四栏：输出/梯度误差、每rank驻留与峰值、通信逻辑张量与实际流量、重复测量耗时。当前真实TP输出all-reduce张量[3,2]为48B、输入梯度[3,4]为96B（float64）；这不是网络线上发送字节，通信算法与元数据另计。我们没有测GPU速度或多节点网络，也不以2rank存在声称训练加速。</p><form class="quiz numeric-exercise" id="parallel-q1" data-answer="10"><label for="parallel-q1-answer">4 microbatch、2 stage，当前理想flush日程总历时多少u？</label><input id="parallel-q1-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>2×(4+2−1)=10，仅在当前均衡零通信假设下。</p></details></form><form class="quiz numeric-exercise" id="parallel-q2" data-answer="16"><label for="parallel-q2-answer">DP2、每microbatch2样本、累积4次，全局样本数？</label><input id="parallel-q2-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>2×2×4=16，TP/PP/EP不额外乘。</p></details></form><form class="quiz choice-exercise" id="parallel-q3" data-answer="b" data-explanation="先列成员与独立坐标，再决定world size公式。"><h3>已有8rank，EP重用DP组后应变成16rank吗？</h3><label><input type="radio" name="parallel-q3" value="a">是，所有并行度都相乘</label><label><input type="radio" name="parallel-q3" value="b">否，重用的组不是新的独立坐标轴</label><button class="btn primary" type="submit">检查判断</button><output class="feedback" aria-live="polite"></output></form><details><summary>独立练习</summary><p>①在两rank都加b₂再归约，手算多出的bias并设计输入抓错。②把第二stage前向耗时改成2u，重画日程，不能沿用80%。③把DP组误写成TP组，解释为什么不同样本与分片矩阵不能随意混用。④为I.04热门专家同机例子加入跨节点带宽限制，只给有声明的估算；另列要实际测什么。</p></details><p>完成标准：从切分位置推导通信，从依赖画日程，从坐标列进程组；每个数字标明CPU实测、算术计划或尚未验收的硬件结果。</p></section><section class="article-section" id="sources"><h2>论文与官方实现</h2><ul><li><a href="https://arxiv.org/abs/1909.08053v4">Megatron-LM v4</a>：层内并行与通信；<a href="https://arxiv.org/abs/1811.06965v5">GPipe v5</a>：流水线与microbatch。</li><li><a href="https://docs.pytorch.org/docs/2.9/distributed.tensor.parallel.html">PyTorch 2.9 Tensor Parallel API</a>：本次实际接口；<a href="https://docs.pytorch.org/tutorials/intermediate/TP_tutorial.html">官方TP教程</a>为延伸，在线版本可能更新。</li><li><a href="moe-systems.html">I.04专家通信</a>与<a href="sharded-training.html">I.08状态分片</a>：组合时保留各自目标与所有权约定。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/hybrid-parallelism.js?v=03740d592c67"></script><script src="assets/architecture-results.js?v=790f57856b42"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="系统梳理张量并行（TP）、流水线并行（PP）、上下文并行（CP / Ring Attention）、专家并行（EP）与数据并行（DP）的切分维度、通信路径与进程组组合。">
+  <title>I.09 混合并行：矩阵、层、序列和专家各切哪里？ · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4">
+  <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
+  <link rel="stylesheet" href="assets/course-figures.css">
+  <style>#parallelOutputSummary td.micro-zero{background:#c6e9dc;color:#144638;font-weight:700}</style>
+</head>
+<body data-chapter="I.09">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html">学习实验室</a>
+        <span>I.09 · LLM 架构与系统</span>
+      </div>
+
+      <header class="lesson-hero">
+        <p class="eyebrow">I.09 · 机制、实测与可执行代码</p>
+        <h1>混合并行：<br>矩阵、层、序列和专家各切哪里？</h1>
+        <p class="lede">用 PyTorch CPU 张量并行实测核对输出与梯度，再把流水线调度、上下文并行（CP）和专家并行进程组连成完整的多维并行视角。</p>
+      </header>
+
+      <section class="article-section" id="start">
+        <h2>01 · 矩阵、层、序列和专家，分别切在哪里？</h2>
+        <p>先修建议：<a href="distributed-data-parallel.html">I.07 分布式数据并行（DDP）</a>、<a href="sharded-training.html">I.08 分片训练（ZeRO / FSDP2）</a>、<a href="moe-systems.html">I.04 MoE 系统与专家放置</a> 与 <a href="matrix-shapes.html">M.03 矩阵形状</a>。训练超大参数或超长上下文模型时，单一并行方式往往顾此失彼，工程上需要把多种切分维度组合在一起：</p>
+        <ul>
+          <li><strong>DP（Data Parallelism，数据并行）</strong>：多份模型副本并行处理不同的训练样本，并在反向时同步梯度；<a href="sharded-training.html">FSDP / ZeRO</a> 是在 DP 组内进一步切分参数、梯度和优化器状态。</li>
+          <li><strong>TP（Tensor Parallelism，张量并行）</strong>：把同一层里的权重矩阵切块，让多个进程合力完成同一批样本的矩阵乘法。</li>
+          <li><strong>PP（Pipeline Parallelism，流水线并行）</strong>：按网络深度把连续的若干层放到不同阶段（stage）的设备上，靠微批（microbatch）填充流水线。</li>
+          <li><strong>CP（Context Parallelism，上下文并行）</strong>：沿序列长度 <code>T</code> 切分超长输入，解决单条长文本的注意力激活撑爆显存的问题。</li>
+          <li><strong>EP（Expert Parallelism，专家并行）</strong>：在混合专家（MoE）层把不同专家放到不同设备上，按路由动态派发 token。</li>
+        </ul>
+        <div class="architecture-contract"><strong>本章实验范围：</strong>张量并行（TP）部分由本机 PyTorch 2.9.1 的官方接口 <code>parallelize_module</code>、<code>ColwiseParallel</code> 与 <code>RowwiseParallel</code> 在双 CPU 进程（Gloo 回环）上实际运行得到：模型为 <code>4 → 4 → 2</code> 两层全连接网络（Tanh 激活、带偏置、<code>float64</code>、SGD 学习率 0.03），两个 TP 进程共同读取同一份 3 样本批次。流水线日程、上下文并行机制与 8 进程混合拓扑则以清晰的算术推导和结构图示呈现。</div>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 335" role="img" aria-label="列切第一层，行切第二层：中间激活保持分片">
+            <title>列切第一层，行切第二层：中间激活保持分片</title>
+            <defs>
+              <marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="220" height="72" rx="9"/>
+            <text x="130.0" y="44" text-anchor="middle">同一输入 X [B, 4]</text>
+            <text x="130.0" y="66" text-anchor="middle">复制给两个 TP rank</text>
+            <path class="line" d="M240 65 L290 65" marker-end="url(#arch-arrow-0)"/>
+            <rect class="box" x="290" y="20" width="230" height="94" rx="9"/>
+            <text x="405.0" y="44" text-anchor="middle">W₁ 按输出列切分</text>
+            <text x="405.0" y="66" text-anchor="middle">本地激活 Hᵣ [B, 2]</text>
+            <text x="405.0" y="88" text-anchor="middle">逐元素 Tanh，无需通信</text>
+            <path class="line" d="M520 65 L570 65" marker-end="url(#arch-arrow-0)"/>
+            <rect class="alt" x="570" y="20" width="230" height="94" rx="9"/>
+            <text x="685.0" y="44" text-anchor="middle">W₂ 按输入行切分</text>
+            <text x="685.0" y="66" text-anchor="middle">局部求和项 Zᵣ [B, 2]</text>
+            <text x="685.0" y="88" text-anchor="middle">尚未得到完整输出</text>
+            <path class="line" d="M685 114 V150 H410 V183" marker-end="url(#arch-arrow-0)"/>
+            <rect class="alt" x="250" y="185" width="320" height="94" rx="9"/>
+            <text x="410.0" y="209" text-anchor="middle">求和 All-Reduce：Z = Z₀ + Z₁</text>
+            <text x="410.0" y="231" text-anchor="middle">汇总后再加一次第 2 层偏置 b₂</text>
+            <text x="410.0" y="253" text-anchor="middle">每个 rank 得到相同的完整输出</text>
+            <text x="25" y="305">反向传播：各 rank 保留各自权重分片的梯度；对复制输入 X 的梯度贡献再做一次求和 All-Reduce。</text>
+          </svg>
+          <figcaption>图中采用逻辑权重形状 <code>W = [in, out]</code>；PyTorch 的 <code>Linear.weight</code> 按 <code>[out, in]</code> 存储，因此第 1 层列并行实际沿张量第 0 维切分，第 2 层行并行沿第 1 维切分。</figcaption>
+        </figure>
+      </section>
+
+      <section class="article-section" id="tensor">
+        <h2>02 · 张量并行（TP）：从两层矩阵乘法推导通信</h2>
+        <p>为什么 Transformer 里的 MLP 块在 Megatron-LM 方案中总是配成“先列切、后行切”的一对？把两层前向写成行向量乘法：<code>Y = φ(X W₁ + b₁) W₂ + b₂</code>。如果把第 1 层权重按输出特征切成列块 <code>W₁ = [W₁⁰, W₁¹]</code>（偏置同步切为 <code>[b₁⁰, b₁¹]</code>），两个进程各自就能算出隐藏层的一部分 <code>Hᵣ = φ(X W₁ᵣ + b₁ᵣ)</code>。因为激活函数 <code>φ</code>（如 Tanh、ReLU、GeLU、SiLU）是逐元素运算，这一步<strong>完全不需要跨进程通信</strong>。</p>
+        <p>紧接着，把第 2 层权重按对应的隐藏特征维切成行块 <code>W₂ = [W₂⁰; W₂¹]</code>。根据分块矩阵乘法，完整输出等于两个局部乘积之和再加上偏置：<code>Y = H₀ W₂⁰ + H₁ W₂¹ + b₂</code>。这里有两处容易出错的细节：</p>
+        <ul>
+          <li><strong>偏置只能加一次</strong>：如果每个进程都在求和之前加上 <code>b₂</code>，经过求和 <strong>All-Reduce（全归约：把多卡局部张量相加并同步给所有卡）</strong> 后，<code>b₂</code> 就会被加两遍。PyTorch 的 <code>RowwiseParallel</code> 在求和之后才把复制保存的 <code>b₂</code> 加到结果上。</li>
+          <li><strong>前向和反向各需 1 次 All-Reduce</strong>：反向传播时，<code>W₁</code> 和 <code>W₂</code> 的分片梯度留在各自进程里；但输入 <code>X</code> 被复制到了两个进程，链式法则要求把两路回传到 <code>X</code> 的梯度相加。因此一对“列切 + 行切”层在一次训练步里共触发 <strong>2 次 All-Reduce</strong>（前向输出 1 次、反向输入梯度 1 次）。</li>
+        </ul>
+        <p>我们可以用一个极简手算例子加深直觉：设激活函数为 ReLU，输入 <code>x = [1, 2]</code>，<code>W₁</code> 的两列块和 <code>W₂</code> 的两行块都是单位矩阵 <code>I₂</code>，偏置全为 0。两个进程各自算出局部输出 <code>[1, 2]</code>，经 All-Reduce 相加得到 <code>[2, 4]</code>；一旦漏掉归约，结果就只剩一半 <code>[1, 2]</code>。反过来，如果第 1 层就做了行切、把未汇总的部分和直接送进非线性激活，数学上就会立刻出错——例如 <code>ReLU(1 − 2) = 0</code>，而分开算 <code>ReLU(1) + ReLU(−2) = 1</code>。最后要注意存储布局：PyTorch 的 <code>Linear.weight</code> 形状为 <code>[out, in]</code>，本例实测中第 1 层每卡本地权重为 <code>[2, 4]</code>，第 2 层为 <code>[2, 2]</code>，第 2 层偏置 <code>[2]</code> 在两卡复制保存。</p>
+      </section>
+
+      <section class="article-section" id="pipeline">
+        <h2>03 · 流水线并行（PP）：用微批填满不同阶段</h2>
+        <p>如果模型层数很深、单张卡放不下全部网络层，又不想让高频的 TP All-Reduce 跨出高速机内互联，就可以沿深度把连续的若干层切分到不同设备（称为 <strong>stage</strong>），形成流水线并行。前向时，上一阶段把边界激活传给下一阶段；反向时，梯度沿反方向传回。</p>
+        <p>如果把整批数据当成一个大块送进去，同一时刻就只有 1 个阶段在干活，其余阶段全部闲着。解决办法是把一个全局批次拆成 <code>m</code> 个更小的<strong>微批（microbatch）</strong>，像工厂流水线一样连续送入。</p>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 300" role="img" aria-label="GPipe 流水线：4 个微批、2 个阶段的理想时间表">
+            <title>GPipe 流水线：4 个微批、2 个阶段的理想时间表</title>
+            <defs>
+              <marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <text x="20" y="85">stage 0</text>
+            <rect x="110" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="141" y="85" text-anchor="middle">F0</text>
+            <rect x="176" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="207" y="85" text-anchor="middle">F1</text>
+            <rect x="242" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="273" y="85" text-anchor="middle">F2</text>
+            <rect x="308" y="50" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="339" y="85" text-anchor="middle">F3</text>
+            <rect x="374" y="50" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="405" y="85" text-anchor="middle">空闲</text>
+            <rect x="440" y="50" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="471" y="85" text-anchor="middle">空闲</text>
+            <rect x="506" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="537" y="85" text-anchor="middle">B3</text>
+            <rect x="572" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="603" y="85" text-anchor="middle">B2</text>
+            <rect x="638" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="669" y="85" text-anchor="middle">B1</text>
+            <rect x="704" y="50" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="735" y="85" text-anchor="middle">B0</text>
+            <text x="20" y="170">stage 1</text>
+            <rect x="110" y="135" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="141" y="170" text-anchor="middle">空闲</text>
+            <rect x="176" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="207" y="170" text-anchor="middle">F0</text>
+            <rect x="242" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="273" y="170" text-anchor="middle">F1</text>
+            <rect x="308" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="339" y="170" text-anchor="middle">F2</text>
+            <rect x="374" y="135" width="63" height="60" rx="5" fill="#dceafa" stroke="#8797a6"/><text x="405" y="170" text-anchor="middle">F3</text>
+            <rect x="440" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="471" y="170" text-anchor="middle">B3</text>
+            <rect x="506" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="537" y="170" text-anchor="middle">B2</text>
+            <rect x="572" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="603" y="170" text-anchor="middle">B1</text>
+            <rect x="638" y="135" width="63" height="60" rx="5" fill="#d8f0df" stroke="#8797a6"/><text x="669" y="170" text-anchor="middle">B0</text>
+            <rect x="704" y="135" width="63" height="60" rx="5" fill="#e9eef3" stroke="#8797a6"/><text x="735" y="170" text-anchor="middle">空闲</text>
+            <text x="110" y="225" text-anchor="middle">0</text><text x="176" y="225" text-anchor="middle">1</text><text x="242" y="225" text-anchor="middle">2</text><text x="308" y="225" text-anchor="middle">3</text><text x="374" y="225" text-anchor="middle">4</text><text x="440" y="225" text-anchor="middle">5</text><text x="506" y="225" text-anchor="middle">6</text><text x="572" y="225" text-anchor="middle">7</text><text x="638" y="225" text-anchor="middle">8</text><text x="704" y="225" text-anchor="middle">9</text><text x="770" y="225" text-anchor="middle">10</text>
+            <text x="25" y="270">F = 前向，B = 反向；每格 1 u。2 个阶段 × 10 u = 20 device·u，其中有效计算 16，气泡空闲 4。</text>
+          </svg>
+          <figcaption>GPipe 排空（flush）理想时间表：假设各阶段均衡、前向与反向各占 1 u 且忽略传输时间，先完成全部微批的前向再依次反向。</figcaption>
+        </figure>
+
+        <p>按上图假设（<code>p</code> 个阶段、<code>m</code> 个微批，每次前向和反向均占 <code>1 u</code>、忽略通信时间），全部微批前向结束需 <code>m + p − 1</code>，反向同样需 <code>m + p − 1</code>，总历时为 <code>2(m + p − 1)</code>。全部设备有效计算占 <code>2mp</code>，总容量为 <code>2p(m + p − 1)</code>，由此直接得到流水线利用率与<strong>气泡比例（Bubble Fraction）</strong>：</p>
+        <div class="formula">
+          理想利用率 = m / (m + p − 1)　　　流水线气泡比例 = (p − 1) / (m + p − 1)
+          <small>当 p = 2, m = 4 时，总历时 10 u，利用率 4 / 5 = 80%，气泡占 20%。若 m = 1，利用率降到 50%；增大到 m = 8 时，利用率升至 8 / 9 ≈ 88.9%。</small>
+        </div>
+        <p>但增大 <code>m</code> 并非没有代价：在 GPipe 中，第 0 阶段必须把全部 <code>m</code> 个微批的前向激活都留到反向开始后才能释放，激活显存随 <code>m</code> 线性增长。工程上常用的 <strong>1F1B（One Forward, One Backward）</strong> 调度在稳态阶段交替执行一次前向和一次反向，虽然气泡比例公式仍为 <code>(p − 1) / (m + p − 1)</code>，却把同时驻留的激活数量上限从 <code>O(m)</code> 压低到了 <code>O(p)</code>（只与阶段数有关，不再随微批数无限膨胀）。若进一步结合交错虚拟阶段（Interleaved 1F1B）或零气泡流水线，还能把气泡继续缩小。另外，所有微批必须累积完梯度后再统一更新一次权重，这样数学上才等价于完整的全局大批量训练。</p>
+      </section>
+
+      <section class="article-section" id="context-parallelism">
+        <h2>04 · 上下文并行（CP）与 Ring Attention：超长序列切哪里？</h2>
+        <p>前面的 DP/FSDP、TP 和 PP 已经能把参数和层切到成百上千张卡上，但当训练上下文拉长到 <strong>128K 甚至 1M token</strong> 时，显存仍然会溢出（OOM，Out of Memory）。为什么？</p>
+        <ul>
+          <li><strong>FSDP / ZeRO</strong> 切分的是模型参数、梯度和优化器状态，并不切分每个 token 产生的前向激活值；</li>
+          <li><strong>PP</strong> 切分的是层数，但每个阶段仍然要存下完整长度 <code>T</code> 在本阶段各层里的激活；</li>
+          <li><strong>TP</strong> 切分的是隐藏维度 <code>d</code>（配合序列并行可切分 LayerNorm 与 Dropout），但受限于高速机内互联，TP 通常不超过单机 8 卡。一旦序列长度 <code>T</code> 极大，即便把微批压到 <code>1</code>、打开激活重计算，单条超长序列的注意力激活和 <code>Q / K / V</code> 仍然超出单组 TP 的显存上限。</li>
+        </ul>
+        <p><strong>上下文并行（Context Parallelism，简称 CP）</strong> 直接沿序列长度维度 <code>T</code> 做切分：把一条长度为 <code>T</code> 的长序列均分给 <code>cp</code> 个进程，每个进程只负责 <code>T / cp</code> 个 token 的激活与查询向量 <code>Qᵣ</code>、键向量 <code>Kᵣ</code> 和值向量 <code>Vᵣ</code>。对 MLP、RMSNorm 以及按局部位置编号计算的旋转位置编码（RoPE）而言，各个位置之间完全独立，因此这些层在每个 CP 进程上<strong>无需任何通信</strong>即可直接算完。</p>
+        <p>真正的难点在于<strong>自注意力（Self-Attention）</strong>：每个本地查询块 <code>Qᵣ</code> 都需要和前面所有分段里的键 <code>K</code>、值 <code>V</code> 做交互。如果简单把所有进程的 <code>K, V</code> 全收集到单卡，激活显存又会重新爆掉。<strong>Ring Attention（环形注意力）</strong> 利用了 <a href="flash-attention-paper.html">FlashAttention 的在线 Softmax（Online Softmax）</a> 分块累加性质，把显存和通信都拆散到一圈接力中：</p>
+        <ol>
+          <li><strong>固定本地 <code>Qᵣ</code>，环形传递 <code>(K, V)</code></strong>：<code>cp</code> 个进程连成一个逻辑环（<code>0 → 1 → … → cp − 1 → 0</code>）。每个进程始终把自己的查询块 <code>Qᵣ</code> 留在本地显存中，维护当前累计的最大值、分母和输出 <code>(m, l, O)</code>。</li>
+          <li><strong>计算与通信异步重叠</strong>：共进行 <code>cp</code> 轮。每一轮中，进程 <code>r</code> 一边用本地 <code>Qᵣ</code> 和手里当前的 <code>(K, V)</code> 块运行 FlashAttention 更新 <code>(m, l, O)</code>，一边通过点对点通信（P2P Send / Recv）把这份 <code>(K, V)</code> 异步发给下一个邻居，同时接收上一邻居传来的下一块 <code>(K, V)</code>。</li>
+          <li><strong>为什么通信能被隐藏？</strong>每一轮本地 FlashAttention 的计算量是 <code>O((T / cp)² · d)</code>（随块长的平方增长），而环形传输的 <code>(K, V)</code> 字节数只是 <code>O((T / cp) · d)</code>（随块长线性增长）。只要单卡分到的块长 <code>T / cp</code> 足够大，计算时间就会完全盖住传输时间。</li>
+        </ol>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 320" role="img" aria-label="上下文并行与 Ring Attention：固定本地 Q，环形接力 K 与 V 并做因果负载均衡">
+            <title>上下文并行（CP）与 Ring Attention 环形接力示意</title>
+            <defs>
+              <marker id="arch-arrow-cp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#3866d9"/>
+              </marker>
+            </defs>
+            <rect class="box" x="24" y="26" width="172" height="106" rx="9"/>
+            <text x="110" y="50" text-anchor="middle" font-weight="600">Rank 0（CP 0）</text>
+            <text x="110" y="74" text-anchor="middle" style="font-size:13px">常驻 Q₀（T / 4）</text>
+            <text x="110" y="96" text-anchor="middle" style="font-size:13px">算 FlashAttention</text>
+            <text x="110" y="118" text-anchor="middle" style="font-size:12.5px" fill="#188778">在线累加 (m, l, O)</text>
+
+            <rect class="box" x="224" y="26" width="172" height="106" rx="9"/>
+            <text x="310" y="50" text-anchor="middle" font-weight="600">Rank 1（CP 1）</text>
+            <text x="310" y="74" text-anchor="middle" style="font-size:13px">常驻 Q₁（T / 4）</text>
+            <text x="310" y="96" text-anchor="middle" style="font-size:13px">算 FlashAttention</text>
+            <text x="310" y="118" text-anchor="middle" style="font-size:12.5px" fill="#188778">在线累加 (m, l, O)</text>
+
+            <rect class="box" x="424" y="26" width="172" height="106" rx="9"/>
+            <text x="510" y="50" text-anchor="middle" font-weight="600">Rank 2（CP 2）</text>
+            <text x="510" y="74" text-anchor="middle" style="font-size:13px">常驻 Q₂（T / 4）</text>
+            <text x="510" y="96" text-anchor="middle" style="font-size:13px">算 FlashAttention</text>
+            <text x="510" y="118" text-anchor="middle" style="font-size:12.5px" fill="#188778">在线累加 (m, l, O)</text>
+
+            <rect class="box" x="624" y="26" width="172" height="106" rx="9"/>
+            <text x="710" y="50" text-anchor="middle" font-weight="600">Rank 3（CP 3）</text>
+            <text x="710" y="74" text-anchor="middle" style="font-size:13px">常驻 Q₃（T / 4）</text>
+            <text x="710" y="96" text-anchor="middle" style="font-size:13px">算 FlashAttention</text>
+            <text x="710" y="118" text-anchor="middle" style="font-size:12.5px" fill="#188778">在线累加 (m, l, O)</text>
+
+            <path d="M196 79 H222" stroke="#3866d9" stroke-width="2.5" fill="none" marker-end="url(#arch-arrow-cp)"/>
+            <path d="M396 79 H422" stroke="#3866d9" stroke-width="2.5" fill="none" marker-end="url(#arch-arrow-cp)"/>
+            <path d="M596 79 H622" stroke="#3866d9" stroke-width="2.5" fill="none" marker-end="url(#arch-arrow-cp)"/>
+            <path d="M710 132 V166 H110 V136" stroke="#3866d9" stroke-width="2.5" stroke-dasharray="6 4" fill="none" marker-end="url(#arch-arrow-cp)"/>
+            <text x="410" y="158" text-anchor="middle" fill="#3866d9" style="font-size:13px;font-weight:600">异步 P2P 环形传递 (K, V) 块，与当前轮 FlashAttention 计算重叠</text>
+
+            <rect class="alt" x="24" y="192" width="772" height="104" rx="9"/>
+            <text x="410" y="218" text-anchor="middle" font-weight="600">因果掩码下的负载均衡：首尾配对（Zig-Zag / Striped 切分）</text>
+            <text x="410" y="246" text-anchor="middle" style="font-size:13.5px">若按顺序直切，前段 token 看到的过去很少、后段很多，导致各卡计算严重不均。</text>
+            <text x="410" y="274" text-anchor="middle" style="font-size:13.5px">以 cp = 2 为例，把序列切 4 段并首尾配对：Rank 0 拿 {段 0, 段 3}，Rank 1 拿 {段 1, 段 2}，算量完全均衡。</text>
+          </svg>
+          <figcaption>Ring Attention 把长序列拆到多卡并行算精确注意力（无近似），在 <code>T / cp</code> 足够长时可有效隐藏环上通信，并靠首尾配对切分解决因果掩码带来的负载倾斜。</figcaption>
+        </figure>
+
+        <p><strong>CP 什么时候与其他维度组合？</strong>在实际的大模型集群部署里，经验顺序通常是：先在单机高速互联（如 NVLink）内开 <strong>TP</strong>（一般不超过 8 卡）；模型权重仍放不下时沿层开 <strong>PP</strong> 或在数据并行组里开 <strong>FSDP</strong>；只有当超长上下文导致“即使微批降到 1，激活显存仍装不下”时，再引入 <strong>CP</strong> 沿序列长度切分（并可与 DP、TP、PP、EP 叠加构成 5D 并行）。记住一条核心规则：<strong>CP 把同一条长样本拆给多张卡合作处理，因此和 TP、PP 一样，CP 不增加全局批大小（global batch size）</strong>；并且同一组 CP 进程持有相同的模型权重，反向传播时需要和 DP 维度一起汇总梯度（总梯度同步组覆盖 <code>DP × CP</code>）。</p>
+      </section>
+
+      <section class="article-section" id="topology">
+        <h2>05 · DP / CP / TP / PP / EP 分组：不要把并行度盲目相乘</h2>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 420" role="img" aria-label="8 个 rank 的三个独立坐标与 EP 重用关系">
+            <title>8 个 rank 的三个独立坐标与 EP 重用关系</title>
+            <defs>
+              <marker id="arch-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="18" width="335" height="205" rx="10"/>
+            <text x="187.5" y="44" text-anchor="middle" font-weight="600">节点 A（dp = 0）：rank 0, 1, 2, 3</text>
+            <path d="M146 88 H229" stroke="#3866d9" stroke-width="3" fill="none"/>
+            <path d="M146 178 H229" stroke="#3866d9" stroke-width="3" fill="none"/>
+            <text x="187.5" y="80" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text>
+            <text x="187.5" y="170" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text>
+            <path d="M98 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/>
+            <path d="M277 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/>
+            <text x="86" y="138" text-anchor="end" fill="#188778" style="font-size:13px">PP</text>
+            <text x="289" y="138" text-anchor="start" fill="#188778" style="font-size:13px">PP</text>
+            <rect x="50" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="98" y="93" text-anchor="middle">rank 0</text>
+            <rect x="229" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="277" y="93" text-anchor="middle">rank 1</text>
+            <rect x="50" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="98" y="183" text-anchor="middle">rank 2</text>
+            <rect x="229" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#3866d9" stroke-width="1.5"/><text x="277" y="183" text-anchor="middle">rank 3</text>
+            <rect class="alt" x="465" y="18" width="335" height="205" rx="10"/>
+            <text x="632.5" y="44" text-anchor="middle" font-weight="600">节点 B（dp = 1）：rank 4, 5, 6, 7</text>
+            <path d="M591 88 H674" stroke="#3866d9" stroke-width="3" fill="none"/>
+            <path d="M591 178 H674" stroke="#3866d9" stroke-width="3" fill="none"/>
+            <text x="632.5" y="80" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text>
+            <text x="632.5" y="170" text-anchor="middle" fill="#3866d9" style="font-size:13px">TP</text>
+            <path d="M543 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/>
+            <path d="M722 110 V156" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/>
+            <text x="531" y="138" text-anchor="end" fill="#188778" style="font-size:13px">PP</text>
+            <text x="734" y="138" text-anchor="start" fill="#188778" style="font-size:13px">PP</text>
+            <rect x="495" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="543" y="93" text-anchor="middle">rank 4</text>
+            <rect x="674" y="66" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="722" y="93" text-anchor="middle">rank 5</text>
+            <rect x="495" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="543" y="183" text-anchor="middle">rank 6</text>
+            <rect x="674" y="156" width="96" height="44" rx="8" fill="#fff" stroke="#188778" stroke-width="1.5"/><text x="722" y="183" text-anchor="middle">rank 7</text>
+            <path d="M355 88 H465" stroke="#b76b2c" stroke-width="3" stroke-dasharray="3 5" fill="none"/>
+            <path d="M355 178 H465" stroke="#b76b2c" stroke-width="3" stroke-dasharray="3 5" fill="none"/>
+            <text x="410" y="79" text-anchor="middle" fill="#b76b2c" style="font-size:13px">(0, 4)  (1, 5)</text>
+            <text x="410" y="138" text-anchor="middle" fill="#b76b2c" style="font-size:14px;font-weight:600">DP / EP 跨节点</text>
+            <text x="410" y="169" text-anchor="middle" fill="#b76b2c" style="font-size:13px">(2, 6)  (3, 7)</text>
+            <rect class="box" x="90" y="248" width="640" height="94" rx="9"/>
+            <text x="410.0" y="274" text-anchor="middle">rank = 4 × dp + 2 × pp + tp；DP 2 × PP 2 × TP 2 = 8 进程</text>
+            <text x="410.0" y="298" text-anchor="middle">MoE 层示例：EP 重用已有 DP 轴，总卡数仍为 8，不再额外乘 2</text>
+            <text x="410.0" y="322" text-anchor="middle">若再加入独立 CP 轴，总进程数为 DP × CP × PP × TP</text>
+            <path d="M40 385 H95" stroke="#3866d9" stroke-width="3" fill="none"/><text x="104" y="390" style="font-size:14px">TP 实线：(0,1)(2,3)(4,5)(6,7)</text>
+            <path d="M325 385 H380" stroke="#188778" stroke-width="3" stroke-dasharray="8 5" fill="none"/><text x="389" y="390" style="font-size:14px">PP 虚线：(0,2)(1,3)(4,6)(5,7)</text>
+            <path d="M615 385 H670" stroke="#b76b2c" stroke-width="3" stroke-dasharray="3 5" fill="none"/><text x="679" y="390" style="font-size:14px">DP / EP 重用组</text>
+          </svg>
+          <figcaption>8 进程 3D 拓扑示例：把高频通信的 TP 与 PP 放在节点内部，DP 与示例中重用的 EP 跨节点通信。实际集群还需结合网卡拓扑和专家负载热度做实测调整。</figcaption>
+        </figure>
+
+        <p>当各个并行轴相互正交、每个物理进程对应唯一坐标时，总进程数等于各独立维度之积。例如上图包含 <code>DP = 2, PP = 2, TP = 2</code> 三个独立坐标（<code>CP = 1</code>），总进程数 <code>world = 2 × 2 × 2 = 8</code>。不同通信各自在对应的子进程组内完成：TP 组固定 <code>(dp, pp)</code>，PP 组固定 <code>(dp, tp)</code>，DP 组固定 <code>(pp, tp)</code>。若未来加入独立的上下文并行维度 <code>CP</code>，则总进程数扩展为 <code>DP × CP × PP × TP</code>。</p>
+        <p>为什么不能把看到的所有缩写直接连乘？关键就在 <strong>EP（专家并行）经常复用了已有的 DP 维度</strong>。在 MoE 层，我们可以直接沿着现有的 DP 进程组切分专家并派发 token：此时 <code>EP = 2</code> 并没有增加新卡，总卡数仍是 <code>8</code> 而不是 <code>2 × 2 × 2 × 2 = 16</code>。只有在显式为专家分配额外正交轴时，才需要把它乘进总卡数，同时写明稠密层参数在这些卡上如何复用。</p>
+        <p>同理，计算<strong>全局批大小（global batch size）</strong>时也只能乘以独立的数据副本数，绝不能把 TP、PP、CP 或 EP 乘进去：</p>
+        <div class="formula">
+          全局批大小 = DP × 每微批样本数 × 梯度累积微批数 m
+          <small>以本例 DP = 2、每微批 2 条样本、m = 4 个微批为例，全局批大小 = 2 × 2 × 4 = 16。TP、PP、CP、EP 都在合作处理同一批样本，不会增加有效样本数。</small>
+        </div>
+        <p>映射物理拓扑时的一般原则也很直观：通信最频繁、对延迟最敏感的 <strong>TP</strong> 优先留在单机高速互联（如 NVLink）内部；<strong>CP</strong> 的环形 K/V 传递对带宽敏感，常与 TP 协同安排在相邻节点；<strong>PP</strong> 只在阶段边界传递激活，适合跨机；<strong>DP</strong> 的梯度同步可以在反向计算时重叠隐藏；<strong>EP</strong> 的 All-to-All 通信量取决于路由均衡程度，出现热点专家时容易成为跨机瓶颈。</p>
+      </section>
+
+      <section class="article-section" id="moe-groups">
+        <h2>MoE 衔接 · 专家派发组与同一专家的副本组</h2>
+        <p>在 MoE 训练中，最容易混淆的是两种完全不同的通信组。在 <strong>EP 派发组</strong>内，各进程通过 <strong>All-to-All（全对全通信）</strong> 把 token 发往持有目标专家的进程，算完后再传回合并；这与 TP 对同一矩阵的局部输出做求和完全不同。而如果另一组数据并行进程上也复制了同一个专家，反向结束后就必须在这些<strong>同一专家的副本</strong>之间做梯度同步。<code>E0</code> 和 <code>E1</code> 是两份不同的权重，绝不能因为它们都叫“专家”就互相做 All-Reduce。</p>
+        <p>看一个 4 进程的小例子：<code>rank 0 / rank 1</code> 组成 EP 组 A，分别放 <code>E0 / E1</code>；<code>rank 2 / rank 3</code> 组成 EP 组 B，同样分别放 <code>E0 / E1</code>。那么：</p>
+        <ul>
+          <li><strong>横向 token 派发组（EP）</strong>：<code>{0, 1}</code> 与 <code>{2, 3}</code>；</li>
+          <li><strong>纵向同专家梯度同步组</strong>：<code>E0</code> 为 <code>{0, 2}</code>，<code>E1</code> 为 <code>{1, 3}</code>。</li>
+        </ul>
+        <p>如果单个专家内部再叠加密集矩阵的 TP，或者路由器（router）采用单独的复制策略，就需要重新列出所有通信组。当专家微批过小、路由高度倾斜或跨节点跳数过多时，稀疏激活省下的计算时间很可能被通信和木桶等待抵消——关于 MoE 路由原理与梯度回传的详细推导，可回看 <a href="moe-paper.html#systems">D.P2 MoE 论文精读</a> 与 <a href="moe-systems.html#training-bridge">I.04 MoE 系统</a>。</p>
+
+        <figure class="course-figure" id="cf-i09-expert-groups">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="两种组不能混用，可横向滚动">
+            <img src="assets/course-figures/cf-i09-expert-groups.svg" alt="横向的 rank 0、1 与 rank 2、3 分别组成专家派发组。纵向的 0、2 同步 E0，1、3 同步 E1。" loading="lazy">
+          </div>
+          <figcaption><strong>图：两种进程组不能混用。</strong>先沿横向实线看某个 token 能路由到哪些专家，再沿纵向虚线找该专家参数在另一数据副本上的梯度同步伙伴；路由器的同步组需另行列出。 <a class="course-figure-open" href="assets/course-figures/cf-i09-expert-groups.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+      </section>
+
+      <details>
+        <summary>思考题：固定全局 16 条样本、2 个数据副本，拆成 1、4、8 个微批时每份有几条？</summary>
+        <p>每个数据副本分到 8 条样本，分别除以微批数 1、4、8，得到每个微批包含 8、2、1 条样本。由于单个微批里的样本数变了，矩阵乘法的计算效率也会变化，比较实际吞吐时必须重新测量每格耗时，而不能直接沿用单位时间假设。</p>
+      </details>
+
+      <section class="article-section" id="practice">
+        <h2>06 · 先验证数值一致，再谈吞吐结论</h2>
+        <div class="lab">
+          <div class="lab-head">
+            <h3>沿微批读流水线时间表，并验证 TP 输出归约</h3>
+            <p>先把微批数从 1 调到 4 或 8，沿着高亮的 F0 和 B0 追踪第 0 个微批经过两个阶段的路径，看看新增的微批填掉了哪些空闲格；再把 TP 归约切换到“故障：只保留 rank 0 部分”，观察输出如何立刻偏离正确值。</p>
+          </div>
+          <div class="controls">
+            <label for="parallelReduction">TP 输出归约<select id="parallelReduction"><option value="sum">两部分求和</option><option value="missing">故障：只保留 rank 0 部分</option></select></label>
+            <label for="parallelMicro">微批数（每副本每微批固定 2 条）<select id="parallelMicro"><option>1</option><option selected>4</option><option>8</option></select></label>
+          </div>
+          <div id="tpParts"></div>
+          <div id="parallelOutputSummary" aria-live="polite"></div>
+          <details><summary>查看原始记录</summary><pre class="architecture-output" id="parallelOutput"></pre></details>
+          <button class="btn" id="parallelReset">重置</button>
+        </div>
+
+        <p>你可以在仓库根目录运行双进程 CPU 张量并行脚本与单元测试，复现完整数值核对：</p>
+        <pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.parallel_systems.tensor_pipeline
+.venv/bin/python -m unittest labs.parallel_systems.test_parallel -v</pre>
+        <p>在归档的 <a href="labs/parallel_systems/evidence/tp.json">CPU TP 实测报告</a> 中，双进程 TP 与单进程完整矩阵参考（源码见 <a href="labs/parallel_systems/tensor_pipeline.py">tensor_pipeline.py</a>）在预设容差 <code>10⁻¹²</code> 下完全一致：前向输出最大误差为 <code>0</code>，输入梯度最大差 <code>6.94 × 10⁻¹⁸</code>，参数梯度最大差 <code>1.39 × 10⁻¹⁷</code>，更新后的参数误差为 <code>0</code>。</p>
+        <p>评估任意并行方案时，建议至少分四项记录：<strong>输出与梯度误差</strong>、<strong>每进程持久与峰值显存</strong>、<strong>通信逻辑载荷与实际网络流量</strong>，以及<strong>端到端重复耗时</strong>。例如本次 TP 实测中，前向输出 All-Reduce 张量形状为 <code>[3, 2]</code>（<code>float64</code> 共 48 B），反向输入梯度形状为 <code>[3, 4]</code>（共 96 B）；这只是张量逻辑载荷，实际跨卡传输还会加上集合通信算法系数与协议开销。</p>
+
+        <form class="quiz numeric-exercise" id="parallel-q1" data-answer="10">
+          <label for="parallel-q1-answer">1 · 在 4 个微批、2 个阶段的理想 GPipe 排空日程中（每次前/反向均 1 u、零通信），总历时是多少 u？</label>
+          <input id="parallel-q1-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p>套用总历时公式 <code>2 × (m + p − 1) = 2 × (4 + 2 − 1) = 10 u</code>。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="parallel-q2" data-answer="16">
+          <label for="parallel-q2-answer">2 · 若 DP = 2、每个微批 2 条样本、梯度累积 4 个微批（另配 TP = 2, PP = 2），全局有效批大小是多少？</label>
+          <input id="parallel-q2-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p>全局批大小 = <code>2 × 2 × 4 = 16</code>。TP、PP、CP、EP 都在合作切分同一批样本，不额外相乘。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="parallel-q3" data-answer="b" data-explanation="EP 重用了已有的 DP 维度而不是新增独立坐标轴，因此总进程数仍保持 8，而不是乘以 2 变成 16。">
+          <h3>3 · 已有 8 个进程（DP = 2, PP = 2, TP = 2），如果 MoE 层的 EP = 2 直接重用 DP 组，总进程数会变成 16 吗？</h3>
+          <label><input type="radio" name="parallel-q3" value="a">会，所有并行度缩写都要相乘</label>
+          <label><input type="radio" name="parallel-q3" value="b">不会，重用已有进程组并没有新增独立的坐标轴</label>
+          <button class="btn primary" type="submit">检查判断</button>
+          <output class="feedback" aria-live="polite"></output>
+        </form>
+
+        <details>
+          <summary>延伸练习：自己推一遍故障与拓扑改造</summary>
+          <p>① 如果在第 2 层行并行中每个 rank 都加上 <code>b₂</code> 再做 All-Reduce，结果会多出多少偏置？试设计一个最简输入抓出这个错误。② 把第 2 阶段的前向耗时改为 <code>2 u</code>，重新画出 4 微批时间表，算一算利用率还是不是 80%。③ 试说明：把 <code>T = 128K</code> 的序列做 <code>CP = 4</code> 上下文并行时，如果不用首尾配对（Zig-Zag）而直接按顺序切 4 段，第 1 张卡与第 4 张卡的因果注意力计算量之比大约是多少？④ 若误把 DP 组当成 TP 组通信，解释为什么不同样本与分片矩阵不能混用。</p>
+        </details>
+
+        <p><strong>本章回顾：</strong>能从矩阵、层、序列和专家四个切分位置推导出对应的通信操作；能用 <code>(p − 1) / (m + p − 1)</code> 估算流水线气泡，理解 Ring Attention 如何用在线 Softmax 与环形接力隐藏长序列通信；并能正确写出多维并行下的进程组与全局批大小。至此，训练侧的单卡剖析与多维并行（I.06–I.09）已完整收束；模型上线后面对的是并发请求排队、首字延迟与动态 KV 缓存管理，下一章 <a href="inference-service-architecture.html">I.10 LLM 推理服务架构</a> 将正式切入推理系统。</p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>论文与官方实现</h2>
+        <ul>
+          <li><a href="https://arxiv.org/abs/1909.08053v4">Megatron-LM (v4)</a>：提出 Transformer 列切 + 行切层内张量并行与通信最小化方案。</li>
+          <li><a href="https://arxiv.org/abs/1811.06965v5">GPipe (v5)</a>：流水线并行与微批排空分析；1F1B 调度见 PipeDream / Megatron-LM 后续工作。</li>
+          <li><a href="https://arxiv.org/abs/2310.01889">Ring Attention with Blockwise Transformers for Near-Infinite Context</a>：提出固定本地 Q、环形接力 K/V 块并重叠通信的上下文并行方法。</li>
+          <li><a href="https://docs.pytorch.org/docs/2.9/distributed.tensor.parallel.html">PyTorch 2.9 Tensor Parallel API</a> 与 <a href="https://docs.pytorch.org/tutorials/intermediate/TP_tutorial.html">PyTorch 官方 TP 教程</a>：本章 CPU 实测使用的张量并行接口与延伸指南。</li>
+          <li>延伸回看：<a href="moe-systems.html">I.04 MoE 专家通信</a> 与 <a href="sharded-training.html">I.08 状态分片</a>。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · I.09 混合并行（TP / PP / CP / EP / DP）</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/hybrid-parallelism.js?v=2840abb21bd3"></script>
+  <script src="assets/architecture-results.js?v=55d573baf41b"></script>
+</body>
+</html>

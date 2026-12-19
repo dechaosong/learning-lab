@@ -1,32 +1,380 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="在原创多层小网络中真实追踪逐层激活、反传与参数梯度，比较Xavier、He、全零及尺度失败，核对全局梯度裁剪与同步更新。"><title>B.06 初始化与梯度稳定性 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/initialization-gradients.css?v=172dc7cb219c"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="B.06"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习</a><span>B.06 · 初始化与梯度稳定性</span></div><header class="lesson-hero"><p class="eyebrow">B.06 · 误差信号能穿过多少层？</p><h1>先让信号走得通，<br>再讨论走多快。</h1><p class="lede">同一个输入与目标，多乘几次“小数”可能让梯度越来越小；多乘几次“大数”也可能放大它。但实际网络还夹着激活导数、分支求和和数据。本章把每一层拆开，用真实数值定位问题。</p><ul class="objectives"><li>从激活、反传信号和参数梯度三条证据辨认尺度问题。</li><li>解释fan、Xavier与He的条件，识别全零初始化的对称边界。</li><li>核对全局norm裁剪前后和同步更新，区分梯度处理与改变目标。</li></ul><p id="fd-prerequisites">先修：<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="chain-rule-jacobian.html">M.05 链式法则、Jacobian 与反向累加</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>。先把下列概念与本页变量对齐，再操作实验。</p><p>本章使用mean半平方损失，不增加正则项。</p></header>
-<section class="article-section" id="signals"><h2>01 · 同一个链条，三种不同的数</h2><p>想象误差信号逐层通过阀门：权重做混合，激活的局部导数控制每条通路能通过多少。这个类比只描述反向计算；它不是信息量、因果贡献或泛化能力的度量。</p><p>本页原创快照 <code>stability-2d-v1</code> 有6个二维训练点、4个固定验证点，数值单位均设为无量纲。标签由公开函数 y=0.3+0.5x₁−0.2x₂+0.3x₁x₂ 生成。验证点不同但来自同一小规则，只前向，不参与梯度。网络是2维输入→d个宽6隐藏层→1维线性输出，d可选1–8；没有归一化、残差、Dropout、动量或权重衰减。</p><div class="formula">A⁽⁰⁾=X ∈ ℝᴮˣ²；Z⁽ˡ⁾=A⁽ˡ⁻¹⁾(W⁽ˡ⁾)ᵀ+b⁽ˡ⁾；A⁽ˡ⁾=φ(Z⁽ˡ⁾)。<br>隐藏层 W⁽ˡ⁾∈ℝ⁶ˣfan_in，b⁽ˡ⁾∈ℝ⁶；输出W∈ℝ¹ˣ⁶、b∈ℝ¹，A输出=Z输出=ŷ∈ℝᴮˣ¹。<br>L=(1/B)Σᵢ½(ŷᵢ−yᵢ)²；输出δᵢ=(ŷᵢ−yᵢ)/B。没有额外除以宽度或参数数目。</div><p><strong>激活A</strong>是前向输出；<strong>反传∂L/∂A</strong>是上游传来的局部变化率；<strong>参数梯度∂L/∂W、∂L/∂b</strong>决定参数如何更新。三者的元素数也不同，不能凭一个总范数就认定哪层“坏了”。</p><div class="formula">δ⁽ˡ⁾=(δ⁽ˡ⁺¹⁾W⁽ˡ⁺¹⁾)⊙φ′(Z⁽ˡ⁾) ∈ ℝᴮˣ⁶；<br>∂L/∂W⁽ˡ⁾=(δ⁽ˡ⁾)ᵀA⁽ˡ⁻¹⁾，∂L/∂b⁽ˡ⁾=Σᵢδᵢ⁽ˡ⁾。<br>δ已含1/B，参数梯度只沿批累加；不能再除一次B。</div><p>tanh导数为1−A²；sigmoid导数为A(1−A)，每层最多1/4；ReLU在z&gt;0时导数1，在z≤0时本页约定0。饱和比例只对tanh/sigmoid隐藏层按φ′&lt;0.01计数；ReLU报告精确零激活比例，零激活本身不证明一个神经元会永久休眠。</p><details><summary>两层手算：小梯度怎样出现？</summary><p>独立标量链 h=tanh(wx)，ŷ=vh+b，x=1、y=1、w=0、v=0.1、b=0。h=0、ŷ=0、L=0.5。∂L/∂ŷ=−1，∂L/∂h=−0.1，tanh′(0)=1，所以∂L/∂w=−0.1，∂L/∂v=−1×0=0，∂L/∂b=−1。即使输出误差很大，某些参数梯度仍可为0；需要检查乘积中的具体因子。</p></details></section>
-<section class="article-section" id="initialization"><h2>02 · 初始化先选尺度，再用数据检查</h2><p><code>fan_in</code>是一项输出加权求和的输入个数，<code>fan_out</code>是本层输出宽度。本页W按[输出行,输入列]存储；第一隐藏层fan_in=2、fan_out=6，中间隐藏层均为6，线性输出为6和1。所有偏置初始化为0；随机打破对称性主要靠权重。</p><div class="table-scroll" tabindex="0" aria-label="初始化规则表"><table class="matrix-table"><thead><tr><th>本页规则</th><th>隐藏权重标准差σ</th><th>线性输出标准差</th><th>条件和边界</th></tr></thead><tbody><tr><td>Xavier normal，gain=1</td><td>s√[2/(fan_in+fan_out)]</td><td>s√(2/7)</td><td>以前向/反向尺度折中作起点；本页不自动套tanh gain=5/3</td></tr><tr><td>He normal，fan_in</td><td>s√(2/fan_in)</td><td>s√(2/7)，单独用Xavier gain=1</td><td>隐藏层按ReLU近似设计；切tanh/sigmoid是失配对照</td></tr><tr><td>全零</td><td>0</td><td>0</td><td>对称/停滞反例，s不改变0</td></tr></tbody></table></div><p>s是额外权重尺度乘数。Xavier在本页统一使用gain=1，方便控制变量；gain是补偿激活非线性的尺度因子，不是一个训练出来的参数。He按ReLU近似补偿二阶矩损失；不能把ReLU非零均值下的二阶矩与中心方差混为一谈。理论使用独立、近零均值、宽度等近似，有限6宽、几个样本与某个种子不保证每层实测方差相同，也不保证泛化。</p><p class="ig-policy">随机流完全公开：32位LCG，uₜ₊₁=(1664525uₜ+1013904223) mod 2³²；U=(u+0.5)/2³²，避开log(0)。每个权重用两个U做Box–Muller：N=√(−2lnU₁)cos(2πU₂)，按层→输出行→输入列取数，不缓存另一正态样本。零初始化不消耗随机数。它是有限网格上正态近似，非密码随机、非严格独立；JS Number浮点与不同数学库可能产生末位差异。相同层数、激活、种子下切Xavier/He/尺度保持相同基础随机样本；改层数后输出层消耗位置会改变。</p><p>先预测：保持默认tanh和4层，把s从1改成0.001，早层梯度会怎样？再试s=10，观察小梯度究竟来自小权重，还是来自大|z|让tanh饱和。两者可能产生相似loss、不同内部证据。</p><h3 id="fd-b06-moments">推导里保持的量，到底是方差还是二阶矩？</h3><p>令zⱼ=Σᵢwⱼᵢaᵢ。近似假设权重零均值、相互独立、与输入独立，输入项的交叉贡献期望为0，fan_in=n且同尺度，则E[zⱼ²]≈n Var(w) E[a²]。当z近似对称，ReLU保留半边，因此E[ReLU(z)²]≈E[z²]/2。由于ReLU输出均值通常非零，E[a²]与Var(a)并不相等；He的2/n正是补偿这个二阶矩约减半，不能直接说每层实测激活方差必定相等。</p><p>近线性、输入近零均值的传播近似要求前向n Var(w)≈1；反向若以fan_out=m计则要求m Var(w)≈1。n≠m时两者不能同时严格成立，Xavier取Var(w)=2/(n+m)作折中，gain另行反映激活选择。He fan_in侧重前向，fan_out侧重反向；PyTorch权重轴按[输出,输入]计算fan。有限宽度、训练后权重与激活相关、饱和、偏置或相关输入都会削弱这些近似。</p><figure style="overflow-x:auto"><svg viewBox="0 0 720 175" style="width:100%;min-width:650px;height:auto" role="img" aria-label="方差传播推导的条件与观测"><rect x="2" y="2" width="716" height="171" rx="12" fill="#eef4fc"/><text x="24" y="38" fill="#183451" font-size="17">零均值独立权重 → E[z²] ≈ fan_in × Var(w) × E[a²]</text><text x="24" y="78" fill="#183451" font-size="17">对称 z + ReLU → E[a²] ≈ E[z²] / 2</text><text x="24" y="118" fill="#183451" font-size="17">观测同时记录 mean、variance、second moment；不把三者混用</text></svg><figcaption>方差传播推导的条件与观测。公式中的乘法次序与维度均为本章约定。</figcaption></figure></section>
-<section class="article-section" id="lab"><h2>03 · 实验：让每一条曲线对应实际状态</h2><div class="lab"><div class="lab-head"><h3>逐层计算台 · 原创小网络，真实前向 / 反传 / SGD</h3><p>应用会重建起点；配置编辑立即隐藏旧图表。默认全批6；batch2按T1/T2→T3/T4→T5/T6循环，无随机洗牌。图表统计属于<strong>当前模型、下一求导批</strong>；全训练/验证loss另列，避免把不同批的数值当同一曲线。</p></div><div class="ig-controls"><label for="igDepth">隐藏层数d（1–8）<input id="igDepth" value="4" inputmode="numeric"></label><label for="igActivation">隐藏激活<select id="igActivation"><option value="tanh">tanh</option><option value="relu">ReLU（0处导数0）</option><option value="sigmoid">sigmoid</option></select></label><label for="igInit">初始化<select id="igInit"><option value="xavier">Xavier normal（gain1）</option><option value="he">He隐藏 / Xavier输出</option><option value="zero">全部权重为0</option></select></label><label for="igScale">权重尺度s（1e−6–20）<input id="igScale" value="1" inputmode="decimal"></label><label for="igSeed">种子（0–4294967295）<input id="igSeed" value="42" inputmode="numeric"></label><label for="igRate">学习率η（1e−6–1）<input id="igRate" value=".03" inputmode="decimal"></label><label for="igClip">全局L2阈值τ（0=关闭）<input id="igClip" value="1" inputmode="decimal"></label><label for="igBatch">求导批B<select id="igBatch"><option value="6">全批6</option><option value="2">小批2（固定循环）</option></select></label></div><div class="toolbar"><button type="button" class="btn primary" id="igApply">应用配置 / 新起点</button><button type="button" class="btn" id="igStep">训练一步</button><button type="button" class="btn" id="igMany">最多训练10步</button><button type="button" class="btn" id="igCompare">同起点单步裁剪对照</button><button type="button" class="btn" id="igReset">重置默认</button></div><div class="toolbar"><button type="button" class="btn" id="igTiny">微小尺度s=0.001</button><button type="button" class="btn" id="igHuge">极大尺度s=10</button><button type="button" class="btn" id="igZero">全零反例</button></div><p class="small muted">三个反例按钮均从默认配置重新开始。单步或有限小批同步执行，执行完即暂停，无后台连续任务；100步硬上限不表示收敛。非法配置或非有限前向/反向/候选安全检查均拒绝；失败步整体保留旧模型，已接受的前面几步保留。浮点下极小乘积可能下溢为0，表保留实际数值。</p><p class="ig-status" id="igStatus" aria-live="polite"></p><p class="ig-error" id="igError" role="alert"></p><div id="igResults"><p id="igMetrics" class="readout"></p><h4>实际数据与当前预测</h4><div class="table-scroll" tabindex="0" id="igData" aria-label="训练及固定验证数据"></div><h4>逐层证据 · 全部来自当前下一批</h4><div class="table-scroll" tabindex="0" id="igLayers" aria-label="逐层激活和反向范数"></div><p class="small muted">std按这些B×宽度元素作总体描述，分母为元素数；L2为所有元素平方和开根号。∂L/∂A和δ都已含mean损失的1/B；跨batch大小的绝对范数不能直接归因为稳定性改变。参数梯度每层合并W和b。数值均无量纲。</p><div class="ig-plots"><div class="ig-plot" id="igNormPlot" tabindex="0" aria-label="逐层范数图，可横向滚动"></div><div class="ig-plot" id="igHistoryPlot" tabindex="0" aria-label="实际训练历史图，可横向滚动"></div></div><p class="ig-legend"><span style="--ig-color:#158c94">激活A</span><span style="--ig-color:#215e9b">反传∂L/∂A</span><span style="--ig-color:#bc7a2e">δ=∂L/∂Z</span><span style="--ig-color:#8e5c9d">参数梯度</span></p><p class="small muted">左图纵轴为log₁₀范数，自动按当前全部正范数缩放；精确0在底部以空心点表示，不把它取log。右图独立自动缩放log₁₀(1+loss)，只连接实际接受步，训练实线/验证虚线。不同图、不同配置的像素长度不能直接比较数值。窄屏请聚焦图框后左右键横滚，完整值见表。</p><label><input type="checkbox" id="igLock">三幅直方图共用横轴范围</label><label class="ig-layer-select" for="igLayer">查看同一层三种分布<select id="igLayer"><option value="0">第1层</option></select></label><div class="ig-distributions"><div class="ig-plot" id="igActivationPlot" tabindex="0" aria-label="激活分布图，可横向滚动"></div><div class="ig-plot" id="igAdjointPlot" tabindex="0" aria-label="反传分布图，可横向滚动"></div><div class="ig-plot" id="igGradientPlot" tabindex="0" aria-label="参数梯度分布图，可横向滚动"></div></div><p class="small muted">10个等宽桶，区间按各图当前max|值|独立对称缩放；左闭右开、最后桶含右端点。全零时显示[−1,1]占位范围。横轴是元素值，纵轴是元素数；不同图柱高和宽度不能直接表示同一尺度，也不意味着正态分布成立。</p><h4>最近一次真正接受的更新</h4><p id="igLast" class="ig-policy"></p><div id="igComparison" class="ig-comparison" hidden></div><details><summary>展开全部参数与梯度（最近更新前 vs 当前下一批）</summary><p>原始g和使用g在同一旧模型上先算完再同步更新；当前下一批g来自新模型，通常不同。索引从0开始，所有实际参数均可查。</p><div class="table-scroll" tabindex="0" id="igParameters" aria-label="全部参数及梯度"></div></details><h4>局部输入探针 · 只前向</h4><div class="ig-controls ig-probe"><label for="igX1">x₁（±10）<input id="igX1" value=".5" inputmode="decimal"></label><label for="igX2">x₂（±10）<input id="igX2" value="-.5" inputmode="decimal"></label></div><div class="toolbar"><button type="button" class="btn" id="igProbe">探针前向</button></div><p id="igProbeStatus" aria-live="polite"></p><p id="igProbeError" class="ig-error" role="alert"></p><div class="table-scroll" tabindex="0" id="igProbeTable" aria-label="探针逐层仿射及激活"></div><details><summary>展开完整实际更新历史</summary><div class="table-scroll" tabindex="0" id="igHistory" aria-label="全部接受更新历史"></div></details></div></div></section>
-<section class="article-section" id="clipping"><h2>04 · 裁剪限制这一步，损失定义保持原样</h2>
-<details><summary>梯度 [3,4]、阈值 2、学习率 0.1，求实际位移，再切到批量 2 查看损失。</summary><p>范数 5，系数 2/5=0.4，位移为 [−0.12,−0.16]，长度 0.2。对照表中沿同一列比较起点与候选。本批两行下降时，全训练六行或固定验证也可能上升。</p></details>
-<p>把所有W、b的原始梯度拼成一个向量g，再计算全局L2范数。阈值τ&gt;0时，只用一个公共系数缩放整条向量。它保留非零梯度方向，限制纯SGD更新长度；逐坐标截断或每层各自norm裁剪是不同规则。</p><div class="formula">r=‖g‖₂；c=1（r=0或r≤τ），否则c=τ/r；g使用=cg；θ新=θ旧−ηg使用。<br>本页τ=0是“关闭裁剪”的UI约定，c=1；不是把梯度压为0。τ允许0–10⁶，τ&gt;0时无额外ε。<br>纯SGD：‖Δθ‖₂=η‖g使用‖₂≤ητ（τ&gt;0，忽略浮点舍入）。</div><p>例如g=[3,4]、τ=2，r=5、c=0.4、g使用=[1.2,1.6]；η=0.1时Δθ=[−0.12,−0.16]，长度0.2。原始g仍是当前L的导数；裁剪后的向量是更新规则使用的方向，不能声称它是重新求出的“同一个loss的真梯度”。极小非零norm低于τ时保持原样，不强行放大为τ；零norm不做0/0。</p><p>点击“同起点单步裁剪对照”会从当前模型、当前下一批的<strong>同一份原始梯度</strong>创建两份候选，分别用g与cg更新，再做全训练/固定验证前向。它不改变主模型、步数或历史，也不重新定义当前loss。真正训练一步使用当前阈值；训练后展示的新g属于新模型，不能拿它倒推旧更新。</p><div class="warning"><p>大梯度可能来自合理的大残差、尺度或mean/sum归约，并不自动意味着实现错误。裁剪可以限制一次跳跃，却不能让饱和层恢复导数，也不能修复错标签、泄漏、目标设计或错误归约。小loss与稳定范数都不证明学到了可泛化的规律。</p></div><p>试验顺序：①s=10、τ=0，先做同起点对照并记录norm与候选loss；②只改τ=0.1后重新应用相同种子，复现相同起点；③比较原始g应相同，使用g和更新长度改变；④换ReLU+He，保留同层数/数据/批/η，再用证据解释差异，不能只用名字宣布胜出。</p></section>
-<figure class="course-figure" id="cf-b06-clipping"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="全局裁剪缩短箭头，不旋转箭头，可横向滚动"><img src="assets/course-figures/cf-b06-clipping.svg" alt="把原始梯度与同方向缩放后的更新梯度画在同一坐标中。采用正文 g=[3,4]、τ=2。小于阈值的梯度保持原样；图说明更新规则，不把裁剪向量叫作原损失重新求出的真梯度。" loading="lazy"></div><figcaption><strong>图：全局裁剪缩短箭头，不旋转箭头。</strong>采用正文 g=[3,4]、τ=2。小于阈值的梯度保持原样；图说明更新规则，不把裁剪向量叫作原损失重新求出的真梯度。 <a class="course-figure-open" href="assets/course-figures/cf-b06-clipping.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="diagnosis"><h2>05 · 诊断先找断点，再选择改动</h2><div class="table-scroll" tabindex="0" aria-label="梯度问题诊断表"><table class="matrix-table"><thead><tr><th>看到什么</th><th>需要进一步核对</th><th>本页可做的对照</th></tr></thead><tbody><tr><td>越靠输入反传越小</td><td>权重尺度、激活导数、输入是否很小；单层参数g是否因A=0而小</td><td>固定种子与d，比较s=.001/1/10；看饱和率</td></tr><tr><td>早层/全局norm很大</td><td>残差、归约、尺度与深度；不是先断言bug</td><td>保持mean，缩小η；同梯度有/无裁剪</td></tr><tr><td>全零ReLU网络</td><td>A=0，ReLU′(0)=0，输出权重为0</td><td>只有输出偏置能先更新，隐藏层和输出W保持0；非零均值目标允许偏置移动</td></tr><tr><td>全零tanh网络</td><td>tanh′(0)=1却被输出W=0阻断</td><td>隐藏层/输出W保持0，输出偏置移动；不能说“所有参数都绝不动”</td></tr><tr><td>全零sigmoid网络</td><td>隐藏A=0.5；相同神经元梯度相同</td><td>输出W可先动，后续隐藏可动，但同层神经元对称不能自行分化</td></tr><tr><td>训练降、验证升</td><td>公开四验证点、有限样本与调参次数</td><td>按实际历史比较；不是新ID、盲测或大模型成绩</td></tr></tbody></table></div><p>全零是严格对称起点；极小随机权重仍打破对称，却可能让深链信号太弱。ReLU的零比例也不能单独等于“坏单元比例”：应检查每个样本、偏置、上游权重以及后续是否能进入正半轴。本页用小宽度展示机制，有限样本不能验证初始化理论的所有统计假设。</p><details><summary>对应实验的最小更新代码</summary><pre class="ig-code" tabindex="0" aria-label="最小梯度裁剪代码"><code>// a.gradient 来自同一旧模型、同一mean损失和同一批
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="在多层小网络中逐层追踪激活、反传信号与参数梯度，比较 Xavier、He、全零与尺度失配初始化，并核对全局梯度裁剪与同步更新。">
+<title>B.06 初始化与梯度稳定性 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/initialization-gradients.css?v=172dc7cb219c">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.06">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习</a><span>B.06 · 初始化与梯度稳定性</span></div>
+
+<header class="lesson-hero">
+<p class="eyebrow">B.06 · 误差信号能穿过多少层？</p>
+<h1>先让信号走得通，<br>再讨论走多快。</h1>
+<p class="lede">层数一加深，前向激活和反向梯度都要连续乘上很多个权重矩阵与激活导数：每层稍微缩一点，信号传到底层就微弱到几乎归零（梯度消失）；每层稍微放大一点，又可能迅速飙升到溢出（梯度爆炸）。本章把每一层拆开，让你亲眼看到初始化尺度如何控制信号，以及全局梯度裁剪究竟改变了什么。</p>
+<ul class="objectives">
+<li>从逐层激活、反传信号和参数梯度三条线索定位尺度异常，不再只盯着总损失盲猜。</li>
+<li>理解扇入 / 扇出（<code>fan_in</code> / <code>fan_out</code>）以及 Xavier 与 He 初始化的推导条件，并看懂全零初始化为何陷入对称停滞。</li>
+<li>核对全局 L2 范数裁剪前后的梯度与位移长度，分清“限制更新步幅”与“修改损失函数”的区别。</li>
+</ul>
+<p id="fd-prerequisites">先修建议：<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="chain-rule-jacobian.html">M.05 链式法则、Jacobian 与反向累加</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>。本章统一采用平均半平方损失，不加额外正则项。</p>
+</header>
+
+<section class="article-section" id="signals">
+<h2>01 · 同一条传播链上，有三种不同的量</h2>
+<p>可以把反向传播想象成误差信号穿过一连串阀门：每层的权重矩阵负责把信号混在一起，而激活函数的局部导数决定每一路能放过多少比例。在多层网络里诊断训练问题时，最容易混淆的就是把下面三个不同的对象混成一团：</p>
+<ul>
+<li><strong>激活值 A</strong>：前向传播经过激活函数后的输出，决定下一层的输入尺度。</li>
+<li><strong>反传信号 ∂L/∂A</strong>（及经过激活导数后的 <strong>δ = ∂L/∂Z</strong>）：从损失一路传回本层的误差灵敏度。</li>
+<li><strong>参数梯度 ∂L/∂W、∂L/∂b</strong>：真正用来更新权重的导数，它等于本层 δ 与上一层激活 A 的乘积。</li>
+</ul>
+<p>为了既方便观察深度效应又保持可手算核对，本章构造了 6 个二维训练点和 4 个固定验证点，均按简单规则 <code>y = 0.3 + 0.5 x₁ − 0.2 x₂ + 0.3 x₁ x₂</code> 生成（验证点只做前向评估）。网络结构为 <strong>2 维输入 → d 个宽为 6 的隐藏层 → 1 维线性输出</strong>（隐藏层数 d 可选 1–8，不含归一化、残差或动量）：</p>
+<div class="formula">A⁽⁰⁾ = X ∈ ℝ^(B×2)； Z⁽ˡ⁾ = A⁽ˡ⁻¹⁾ (W⁽ˡ⁾)ᵀ + b⁽ˡ⁾； A⁽ˡ⁾ = φ(Z⁽ˡ⁾)。<br>
+隐藏层 W⁽ˡ⁾ ∈ ℝ^(6 × fan_in)，b⁽ˡ⁾ ∈ ℝ⁶；输出层 W ∈ ℝ^(1×6)、b ∈ ℝ¹，ŷ = Z_out ∈ ℝ^(B×1)。<br>
+平均损失 L = (1 / B) Σᵢ ½ (ŷᵢ − yᵢ)²；输出端残差 δᵢ = (ŷᵢ − yᵢ) / B。</div>
+<div class="formula">逐层反传：δ⁽ˡ⁾ = (δ⁽ˡ⁺¹⁾ W⁽ˡ⁺¹⁾) ⊙ φ′(Z⁽ˡ⁾) ∈ ℝ^(B×6)；<br>
+参数梯度：∂L/∂W⁽ˡ⁾ = (δ⁽ˡ⁾)ᵀ A⁽ˡ⁻¹⁾，∂L/∂b⁽ˡ⁾ = Σᵢ δᵢ⁽ˡ⁾（δ 已含 1 / B，累加后不再除 B）。</div>
+<p>注意三种隐藏激活导数的特性：<code>tanh</code> 的导数为 <code>1 − A²</code>（最大值为 1），<code>sigmoid</code> 的导数为 <code>A (1 − A)</code>（最大值只有 <strong>1/4</strong>，连续乘几层就衰减得极快），<code>ReLU</code> 在正半轴导数为 1、在 <code>z ≤ 0</code> 处约定为 0。工作台会为 <code>tanh</code> / <code>sigmoid</code> 统计饱和比例（导数 <code>φ′ &lt; 0.01</code> 的占比），为 <code>ReLU</code> 统计精确零激活比例。</p>
+<details>
+<summary>两层标量手算：小梯度甚至零梯度是怎么冒出来的？</summary>
+<p>看一条极简的两层链：<code>h = tanh(wx)</code>、<code>ŷ = vh + b</code>，取 x = 1、y = 1、w = 0、v = 0.1、b = 0。前向得到 h = 0、ŷ = 0、L = 0.5。反传时输出误差为 ∂L/∂ŷ = −1，传过小权重 v 后变成 ∂L/∂h = −0.1，因为 tanh′(0) = 1，所以 ∂L/∂w = −0.1；而对 v 求导要乘上一层激活 h = 0，所以 ∂L/∂v = −1 × 0 = 0；偏置梯度 ∂L/∂b = −1。哪怕输出误差很大，不同参数的梯度也可能因乘积里的某个因子（权重太小、激活导数饱和、或上层激活为 0）而大幅缩小。</p>
+</details>
+</section>
+
+<section class="article-section" id="initialization">
+<h2>02 · 初始化如何选尺度：Xavier、He 与全零反例</h2>
+<p>每一层线性变换里，<strong><code>fan_in</code>（扇入）</strong>指单个输出神经元接收的输入个数，<strong><code>fan_out</code>（扇出）</strong>指本层输出的神经元个数。在本章 2 → 6 → … → 6 → 1 网络中，第一隐藏层的 <code>(fan_in, fan_out) = (2, 6)</code>，中间隐藏层为 <code>(6, 6)</code>，线性输出层为 <code>(6, 1)</code>。所有偏置初始化为 0，靠随机权重打破神经元之间的对称性。</p>
+
+<div class="table-scroll" tabindex="0" aria-label="初始化规则表">
+<table class="matrix-table">
+<thead><tr><th>初始化方式</th><th>隐藏层权重标准差 σ</th><th>线性输出层标准差</th><th>适用场景与说明</th></tr></thead>
+<tbody>
+<tr><td><strong>Xavier normal</strong>（gain = 1）</td><td>s · √[2 / (fan_in + fan_out)]</td><td>s · √(2 / 7)</td><td>兼顾前向与反向传播尺度的经典折中方案，适合对称近线性激活</td></tr>
+<tr><td><strong>He normal</strong>（fan_in）</td><td>s · √(2 / fan_in)</td><td>s · √(2 / 7)（仍用 Xavier）</td><td>专为 ReLU 截掉负半轴设计；配 tanh / sigmoid 时可作为失配对照</td></tr>
+<tr><td><strong>全零初始化</strong></td><td>0</td><td>0</td><td>严格对称与停滞反例（缩放因子 s 无法改变 0）</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>表中的 <code>s</code> 是工作台额外提供的全局尺度乘数，用来直观制造“太小（如 s = 0.001）”或“太大（如 s = 10）”的失配场景。Xavier 规则里的增益系数（gain）用来补偿不同激活函数的斜率缩放，这里固定取 1 方便控制变量。动手前可以先猜一猜：保持默认 4 层 <code>tanh</code>，把 s 改成 0.001 时底层梯度为什么会变小？把 s 改成 10 时底层梯度竟然也可能变小，这两次“变小”背后的原因一样吗？</p>
+
+<h3 id="fd-b06-moments">推导深挖：初始化公式里守恒的是“方差”还是“二阶矩”？</h3>
+<p>设某个神经元激活前值为 <code>zⱼ = Σᵢ wⱼᵢ aᵢ</code>（共 <code>fan_in = n</code> 项）。假设权重零均值、相互独立且与输入独立，那么前向的二阶矩满足 <strong>E[zⱼ²] ≈ n · Var(w) · E[a²]</strong>。</p>
+<ul>
+<li>若激活函数在 0 附近近似线性且输入近零均值（如 tanh），前向保尺度需要 <code>n · Var(w) ≈ 1</code>，反向保尺度（按 <code>fan_out = m</code> 计）需要 <code>m · Var(w) ≈ 1</code>。当 <code>n ≠ m</code> 时无法两全，<strong>Xavier（Glorot）初始化</strong>取调和平均 <code>Var(w) = 2 / (n + m)</code> 作为折中。</li>
+<li>若激活函数是 <strong>ReLU</strong>，且 <code>z</code> 分布近似关于 0 对称，ReLU 会直接抹掉负半轴，使输出二阶矩减半：<code>E[ReLU(z)²] ≈ ½ E[z²]</code>。因此 <strong>He（Kaiming）初始化</strong>在分子乘以 2，取 <code>Var(w) = 2 / n</code> 来补偿这部分损失。细心的话你会发现，ReLU 输出非负、均值大于 0，所以它的<strong>二阶矩 E[a²] 并不等于中心方差 Var(a)</strong>；He 推导真正保持的是二阶矩，并非每层实测标准差严格相等。</li>
+</ul>
+<p>当然，这些推导建立在“足够宽、权重独立、未进入饱和区”的理想假设上。在宽度只有 6 的小网络里，不同随机种子之间会有明显波动，因此初始化给出的是<strong>好起点</strong>，最终仍要看逐层实测统计。</p>
+
+<figure style="overflow-x:auto">
+<svg viewBox="0 0 720 155" style="width:100%;min-width:650px;height:auto" role="img" aria-label="初始化方差与二阶矩传播条件">
+<rect x="2" y="2" width="716" height="151" rx="12" fill="#eef4fc"/>
+<text x="24" y="42" fill="#183451" font-size="17">零均值独立权重：E[z²] ≈ fan_in × Var(w) × E[a²]</text>
+<text x="24" y="84" fill="#183451" font-size="17">对称分布过 ReLU：负半轴归零 ⇒ E[a²] ≈ E[z²] / 2（故取 Var(w) = 2 / fan_in）</text>
+<text x="24" y="126" fill="#183451" font-size="17">观测时区分均值（mean）、方差（variance）与二阶矩（second moment）</text>
+</svg>
+<figcaption>Xavier 与 He 初始化背后的二阶矩传播关系。</figcaption>
+</figure>
+
+<details>
+<summary>可复现随机权重生成细节（LCG + Box–Muller）</summary>
+<p class="ig-policy">为了让同一组种子在任何浏览器里产生完全一致的初始权重，工作台内置了一个确定性 32 位线性同余生成器（LCG）：<code>uₜ₊₁ = (1664525 uₜ + 1013904223) mod 2³²</code>，映射到 <code>U = (u + 0.5) / 2³²</code> 避开 <code>log(0)</code>，再用两个均匀数通过 Box–Muller 变换得到正态样本 <code>N = √(−2 ln U₁) cos(2π U₂)</code>，按“层 → 输出行 → 输入列”依次填充（全零初始化不消耗随机数）。在层数、激活和种子相同时，切换 Xavier / He / 尺度 s 共用同一组基础标准正态样本，便于严格控制变量对比。</p>
+</details>
+</section>
+
+<section class="article-section" id="lab">
+<h2>03 · 动手实验：逐层观测激活、反传与梯度分布</h2>
+<div class="lab">
+<div class="lab-head">
+<h3>多层信号诊断工作台</h3>
+<p>调节层数、激活函数、初始化方式与全局裁剪阈值后，点击“应用配置 / 新起点”即可重建网络。图表和逐层统计表实时反映<strong>当前模型在下一求导批</strong>上的状态；默认使用全批 6 样本，也可切到批大小 2（按 T1/T2 → T3/T4 → T5/T6 循环）观察小批波动。</p>
+</div>
+<div class="ig-controls">
+<label for="igDepth">隐藏层数 d（1–8）<input id="igDepth" value="4" inputmode="numeric"></label>
+<label for="igActivation">隐藏激活<select id="igActivation"><option value="tanh">tanh</option><option value="relu">ReLU（0 处导数取 0）</option><option value="sigmoid">sigmoid</option></select></label>
+<label for="igInit">初始化<select id="igInit"><option value="xavier">Xavier normal（gain = 1）</option><option value="he">He 隐藏 / Xavier 输出</option><option value="zero">全部权重为 0</option></select></label>
+<label for="igScale">权重尺度 s（1e−6–20）<input id="igScale" value="1" inputmode="decimal"></label>
+<label for="igSeed">随机种子（0–4294967295）<input id="igSeed" value="42" inputmode="numeric"></label>
+<label for="igRate">学习率 η（1e−6–1）<input id="igRate" value=".03" inputmode="decimal"></label>
+<label for="igClip">全局 L2 阈值 τ（0 = 关闭）<input id="igClip" value="1" inputmode="decimal"></label>
+<label for="igBatch">求导批大小 B<select id="igBatch"><option value="6">全批 6</option><option value="2">小批 2（固定循环）</option></select></label>
+</div>
+<div class="toolbar">
+<button type="button" class="btn primary" id="igApply">应用配置 / 新起点</button>
+<button type="button" class="btn" id="igStep">训练一步</button>
+<button type="button" class="btn" id="igMany">最多训练 10 步</button>
+<button type="button" class="btn" id="igCompare">同起点单步裁剪对照</button>
+<button type="button" class="btn" id="igReset">重置默认</button>
+</div>
+<div class="toolbar">
+<button type="button" class="btn" id="igTiny">反例：微小尺度 s = 0.001</button>
+<button type="button" class="btn" id="igHuge">反例：极大尺度 s = 10</button>
+<button type="button" class="btn" id="igZero">反例：全零初始化</button>
+</div>
+<p class="small muted">三个反例按钮都会先重置其余参数为默认值再应用。累计更新上限为 100 步；若某步前向、反向或更新后出现数值溢出，该步会被安全拒绝并保留上一步完整模型。</p>
+<p class="ig-status" id="igStatus" aria-live="polite"></p>
+<p class="ig-error" id="igError" role="alert"></p>
+
+<div id="igResults">
+<p id="igMetrics" class="readout"></p>
+<h4>数据集与当前预测</h4>
+<div class="table-scroll" tabindex="0" id="igData" aria-label="训练及固定验证数据"></div>
+
+<h4>逐层信号诊断表（基于当前下一批）</h4>
+<div class="table-scroll" tabindex="0" id="igLayers" aria-label="逐层激活和反向范数"></div>
+<p class="small muted">表中 std（标准差）为该层所有元素（共 B × 宽度 个）的总体标准差，L2 为所有元素平方和开根号。注意 ∂L/∂A 与 δ 都已包含平均损失的 1 / B，参数梯度按每层合并 W 和 b 计算。</p>
+
+<div class="ig-plots">
+<div class="ig-plot" id="igNormPlot" tabindex="0" aria-label="逐层范数图，可横向滚动"></div>
+<div class="ig-plot" id="igHistoryPlot" tabindex="0" aria-label="实际训练历史图，可横向滚动"></div>
+</div>
+<p class="ig-legend"><span style="--ig-color:#158c94">激活 A</span><span style="--ig-color:#215e9b">反传 ∂L/∂A</span><span style="--ig-color:#bc7a2e">δ = ∂L/∂Z</span><span style="--ig-color:#8e5c9d">参数梯度</span></p>
+<p class="small muted">左图纵轴为 log₁₀ 范数，精确为 0 的点画在底部空心圆处；右图绘制 log₁₀(1 + loss) 曲线（实线训练，虚线验证）。两图各自按当前范围自适应缩放，精确数值请看表格。</p>
+
+<label><input type="checkbox" id="igLock">三幅直方图共用同一横轴范围</label>
+<label class="ig-layer-select" for="igLayer">选择要查看分布的层<select id="igLayer"><option value="0">第 1 层</option></select></label>
+<div class="ig-distributions">
+<div class="ig-plot" id="igActivationPlot" tabindex="0" aria-label="激活分布图，可横向滚动"></div>
+<div class="ig-plot" id="igAdjointPlot" tabindex="0" aria-label="反传分布图，可横向滚动"></div>
+<div class="ig-plot" id="igGradientPlot" tabindex="0" aria-label="参数梯度分布图，可横向滚动"></div>
+</div>
+<p class="small muted">每幅直方图分为 10 个等宽区间，默认各自按当前最大绝对值对称缩放（勾选上方复选框可锁定共同横轴对比量级）。</p>
+
+<h4>最近一次参数更新记录</h4>
+<p id="igLast" class="ig-policy"></p>
+<div id="igComparison" class="ig-comparison" hidden></div>
+
+<details>
+<summary>展开全部参数与梯度（上次更新前 vs 当前下一批）</summary>
+<p>原始梯度与裁剪后使用梯度均基于上次更新前的旧模型算出；“下一批原始 g”则来自更新后的新模型。</p>
+<div class="table-scroll" tabindex="0" id="igParameters" aria-label="全部参数及梯度"></div>
+</details>
+
+<h4>局部输入探针（仅前向，不参与训练）</h4>
+<div class="ig-controls ig-probe">
+<label for="igX1">x₁（±10）<input id="igX1" value=".5" inputmode="decimal"></label>
+<label for="igX2">x₂（±10）<input id="igX2" value="-.5" inputmode="decimal"></label>
+</div>
+<div class="toolbar"><button type="button" class="btn" id="igProbe">探针前向</button></div>
+<p id="igProbeStatus" aria-live="polite"></p>
+<p id="igProbeError" class="ig-error" role="alert"></p>
+<div class="table-scroll" tabindex="0" id="igProbeTable" aria-label="探针逐层仿射及激活"></div>
+
+<details>
+<summary>展开完整更新历史</summary>
+<div class="table-scroll" tabindex="0" id="igHistory" aria-label="全部接受更新历史"></div>
+</details>
+</div>
+</div>
+</section>
+
+<section class="article-section" id="clipping">
+<h2>04 · 全局梯度裁剪：限制这一步的幅度，不改变损失定义</h2>
+<p>当某些批次偶然出现极大梯度（梯度尖峰）时，直接迈出一步可能把辛苦训好的权重彻底打飞。<strong>全局 L2 范数裁剪（global norm clipping）</strong>的做法非常干净：把网络中所有权重和偏置的原始梯度拼接成一条大向量 g，算出它的总体 L2 范数 <code>r = ‖g‖₂</code>。只要 r 超过阈值 τ &gt; 0，就用同一个缩放系数 <code>c = τ / r</code> 把整条向量等比例缩短；若 r ≤ τ 或 r = 0，则保持 c = 1 原封不动。</p>
+<div class="formula">r = ‖g‖₂； 若 τ = 0、r = 0 或 r ≤ τ，则 c = 1，否则 c = τ / r；<br>
+实际使用梯度 g_used = c · g； 参数更新 θ_new = θ_old − η · g_used。<br>
+对纯 SGD 而言，只要开启裁剪（τ &gt; 0），单步位移长度严格满足 ‖Δθ‖₂ = η ‖g_used‖₂ ≤ η τ。</div>
+<p>注意这里一个关键的几何性质：因为所有分量乘的是<strong>同一个正系数 c</strong>，全局裁剪<strong>只缩短梯度长度，绝不改变梯度的方向</strong>（这与逐坐标把每个分量硬截断到 [−τ, τ] 是完全不同的规则）。同时，裁剪只是优化更新步里的一道安全阀——它并没有修改当前损失函数，也不能声称裁剪后的 <code>g_used</code> 是原损失的真实导数。工作台中设 <code>τ = 0</code> 表示关闭裁剪（c = 1），并非把梯度清零。</p>
+<p>举个手算例子：当 <code>g = [3, 4]</code>、阈值 <code>τ = 2</code> 时，范数 <code>r = 5</code>，缩放系数 <code>c = 2 / 5 = 0.4</code>，裁剪后向量 <code>g_used = [1.2, 1.6]</code>；若学习率 <code>η = 0.1</code>，最终位移 <code>Δθ = [−0.12, −0.16]</code>，长度恰好等于 <code>η τ = 0.2</code>。在工作台点击“同起点单步裁剪对照”，就会用同一份原始梯度同时试算“不裁剪”与“裁剪”两种候选更新，方便你直接对比。</p>
+
+<details>
+<summary>速查练习：为什么小批下降时，全训练损失反而可能上升？</summary>
+<p>沿用 <code>g = [3, 4]</code>、<code>τ = 2</code>、<code>η = 0.1</code>：范数为 5、系数 0.4、位移 [−0.12, −0.16]、步长 0.2。当你把工作台切到 <code>batch = 2</code> 点击“同起点单步裁剪对照”时，会看到有时“本批损失”下降了，但“全训练损失”或“固定验证损失”却上升了——因为只用 2 个样本算出的梯度方向并不总与全部 6 个样本的下降方向一致，观察对照表时要沿着同一列比较起点与候选。</p>
+</details>
+
+<div class="warning">
+<p><strong>梯度裁剪不是万能药：</strong>大梯度有时来自合理的初始化残差或求和归约，并不自动代表代码有 Bug；反过来，裁剪只能防止单步迈得太猛，既救不回已经进入饱和区的 <code>tanh</code> / <code>sigmoid</code>，也修不好标签错位或归约分母写错的问题。</p>
+</div>
+<p>建议在工作台按下面四步做一组对照：</p>
+<ol class="step-list">
+<li>设 <code>s = 10</code>、<code>τ = 0</code>，点“同起点单步裁剪对照”记下全局范数和候选损失。</li>
+<li>只改 <code>τ = 0.1</code>，保持同一种子重新应用。</li>
+<li>核对两者的“原始梯度 g”完全相同，而“使用梯度”与步长缩小了。</li>
+<li>再把激活和初始化换成 <code>ReLU + He</code>（保持同层数、数据和步长），对比逐层统计表里的激活与反传范数变化。</li>
+</ol>
+</section>
+
+<figure class="course-figure" id="cf-b06-clipping">
+<div class="course-figure-scroll" tabindex="0" role="region" aria-label="全局裁剪缩短箭头，不旋转箭头，可横向滚动">
+<img src="assets/course-figures/cf-b06-clipping.svg" alt="原始梯度 g = (3, 4) 与阈值 τ = 2 下的全局范数裁剪对比图：弧线为半径 2 的 L2 范数边界，缩放系数 c = 0.4 把箭头沿原方向缩短到 (1.2, 1.6)，方向完全不变。" loading="lazy">
+</div>
+<figcaption><strong>图：全局 L2 裁剪只缩短梯度箭头，不改变它的方向。</strong>以 g = (3, 4)、τ = 2 为例，向量按同一系数 0.4 缩到半径为 2 的圆弧上；若是逐坐标截断，箭头方向就会发生偏转。 <a class="course-figure-open" href="assets/course-figures/cf-b06-clipping.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+</figure>
+
+<section class="article-section" id="diagnosis">
+<h2>05 · 梯度诊断清单：先找断点，再对症下药</h2>
+<div class="table-scroll" tabindex="0" aria-label="梯度问题诊断表">
+<table class="matrix-table">
+<thead><tr><th>观察到的现象</th><th>需要重点排查的因子</th><th>工作台中的验证对照</th></tr></thead>
+<tbody>
+<tr><td>越靠近输入层，反传范数越小</td><td>权重尺度过小、激活导数饱和、或上层激活为 0</td><td>固定种子与层数，对比 s = 0.001 / 1 / 10 并查看饱和率</td></tr>
+<tr><td>底层或全局梯度范数极大</td><td>初始残差大、权重过大、层数深或误用了 sum 归约</td><td>先确认平均归约、缩小 η，并用“同起点裁剪对照”试算</td></tr>
+<tr><td>全零 ReLU 网络</td><td>隐藏激活 A = 0、ReLU′(0) = 0 且输出权重 W = 0</td><td>只有输出偏置 b 能更新（因目标均值非零），其余权重保持 0</td></tr>
+<tr><td>全零 tanh 网络</td><td>虽然 tanh′(0) = 1，但输出权重 W = 0 挡住了反传</td><td>同样只有输出偏置移动，隐藏层与输出权重仍为 0</td></tr>
+<tr><td>全零 sigmoid 网络</td><td>隐藏激活 A = 0.5 非零，同层神经元完全相同</td><td>输出权重和隐藏层都能动，但同层神经元永久对称、无法分化</td></tr>
+<tr><td>训练损失降、验证损失升</td><td>样本量小导致过拟合，或步长 / 模型容量不匹配</td><td>查看训练与固定验证双曲线，切勿把训练下降等同于泛化</td></tr>
+</tbody>
+</table>
+</div>
+<p>对比一下“全零初始化”和“极小随机权重（s = 0.001）”的本质区别：全零陷入了严格对称，同层神经元永远学不出不同特征；极小随机权重虽然打破了对称，但多层连乘会让底层的反传信号微弱到难以推动权重。看到 ReLU 某层零激活比例偏高时，也不要立刻判定为“神经元死亡”——要结合具体输入样本和偏置看它之后是否还能回到正半轴。</p>
+
+<details>
+<summary>核心更新与全局裁剪的精简代码逻辑</summary>
+<pre class="ig-code" tabindex="0" aria-label="最小梯度裁剪代码"><code>// 1. 基于当前旧模型和当前批算出原始梯度
 const a = analyze(model, batch);
-const r = norm(flatten(a.gradient)); // 合并所有W和b
+// 2. 将所有层的 W 与 b 梯度拼成一条向量，求全局 L2 范数
+const r = norm(flatten(a.gradient));
 const c = tau === 0 || r === 0 || r &lt;= tau ? 1 : tau / r;
 const used = mapGradient(a.gradient, g =&gt; c * g);
+// 3. 所有参数同步更新为候选模型
 const next = mapParameter(model, (p, i) =&gt; p - eta * used[i]);
-// 完整前向/反向安全检查通过后，才一次性替换整个模型
+// 4. 确认新模型前向与反向均为有限数后，再一次性提交
 validateFinite(next);
-model = next;</code></pre><p>上面省略数组映射细节；本页核心脚本保留全部标量乘加、梯度累加、稳定L2范数与原子候选检查。训练每步读取B个样本梯度，候选安全前向/反向、验证前向和教学重绘另有计算；没有测量耗时或把这些计数称作框架加速。IEEE浮点也会舍入、饱和或下溢。非有限候选被拒绝，不能把它算作成功一步。</p></details><h3 id="fd-b06-hooks">hook只观测，不替你修复梯度</h3><p>实操用真实2→8→8→1 ReLU MLP，从同一种子对照zero、Xavier gain1、隐藏He/输出Xavier；每种再配关闭裁剪与全局阈值.1。全部使用相同16个合成样本、mean半平方损失、SGD η=.05，只进行一次受控更新。forward hook保存各层激活并retain_grad；反传后记录激活均值、总体方差、二阶矩、零值比例和激活梯度范数。hook句柄在结束时移除，避免重复收集。</p><p>把每个参数的‖Δθ‖与更新前‖θ‖分开记录。参数norm为0时比值无定义，报告null而不是除以一个任意小数得到夸张结论。对于本实操纯SGD，裁剪开启时总位移≤.05×.1=.005；若换Adam或带动量，这个简单上界不能照搬。零权重ReLU隐藏层的零导数也不会被裁剪恢复；先分清输出bias更新与隐藏层仍停滞。</p><h3 id="fd-B06-practice">把网页计算迁移到真实Tensor</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code>；完整配置、逐章输出字段与独立检查见<a href="labs/foundations/README.md">基础实操指南</a>。本地CPU、float64、公开合成数据，无下载；查看<code>report.json</code>的<code>B06</code>字段。</p><p>提交各层激活/梯度表和诊断SVG；同初始化两种裁剪配置的原始梯度应相同，实际位移应不同。迁移：把隐藏宽度由8改成32，He标准差怎样改变？仅凭某一层梯度小能否判初始化错误？</p><details><summary>独立迁移验收与反馈</summary><p>固定输入fan时第一层标准差不因输出宽度改变；后续32→32层为√(2/32)=.25，而8→8为.5。小梯度还可能来自目标、残差、饱和与归约；需沿层定位首次异常，做控制变量对照。不能把一次随机网络的观测当成所有模型结论。</p></details></section>
-<section class="article-section" id="exercises"><h2>练习 · 先算，再解释证据</h2><p>10题分别判定空答、错误和正确；展开提示不等于通过。计算题容差按题配置，不用舍入后的图轴值连算。</p>
-<form class="numeric-exercise quiz" id="ig-q1" data-answer="0.5" data-tolerance="0.000001"><h3>1 · Xavier的fan</h3><label for="ig-a1">第一隐藏层fan_in=2、fan_out=6，s=gain=1，Xavier σ是多少？</label><input id="ig-a1" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>√[2/(2+6)]=0.5。</p></details></form>
-<form class="numeric-exercise quiz" id="ig-q2" data-answer="1" data-tolerance="0.000001"><h3>2 · He第一层</h3><label for="ig-a2">第一隐藏层ReLU、fan_in=2、s=1，He σ是多少？</label><input id="ig-a2" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>√(2/2)=1；输出层另用Xavier，不照搬此数。</p></details></form>
-<form class="numeric-exercise quiz" id="ig-q3" data-answer="-0.1" data-tolerance="0.000001"><h3>3 · 反向手算</h3><label for="ig-a3">第01节标量链x=y=1、w=0、v=0.1、b=0，∂L/∂w是多少？</label><input id="ig-a3" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>分步答案</summary><p>输出误差−1；乘v=0.1，再乘tanh′(0)=1，再乘x=1，得到−0.1。</p></details></form>
-<form class="numeric-exercise quiz" id="ig-q4" data-answer="0.4" data-tolerance="0.000001"><h3>4 · 全局裁剪系数</h3><label for="ig-a4">g=[3,4]、τ=2，公共缩放系数c是多少？</label><input id="ig-a4" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>r=5，c=2/5=0.4；不是分别把3和4截到2。</p></details></form>
-<form class="numeric-exercise quiz" id="ig-q5" data-answer="0.2" data-tolerance="0.000001"><h3>5 · 更新长度</h3><label for="ig-a5">承上题，η=0.1，纯SGD的‖Δθ‖₂是多少？</label><input id="ig-a5" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>裁剪后norm=2，更新长度η×2=0.2。</p></details></form>
-<form class="choice-exercise quiz" id="ig-q6" data-answer="keep" data-explanation="r=0时系数1避免0/0；极小r≤τ时也不放大。本页τ=0单独表示关闭。"><h3>6 · 零与极小norm</h3><p>τ&gt;0，r=0或0&lt;r&lt;τ时怎样处理？</p><label><input type="radio" name="ig-q6" value="normalize">都把norm强制归一到τ。</label><label><input type="radio" name="ig-q6" value="keep">保留原梯度，公共系数为1。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="ig-q7" data-answer="bias" data-explanation="输出偏置g=mean(ŷ−y)，初始不为0；隐藏A和输出W保持0，ReLU零点导数取0。"><h3>7 · 全零反例的边界</h3><p>本页全零ReLU网络初始ŷ=0，训练y均值不为0，第一步哪部分能动？</p><label><input type="radio" name="ig-q7" value="none">所有参数永远不动。</label><label><input type="radio" name="ig-q7" value="bias">输出偏置先动；隐藏参数和输出W梯度为0。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="ig-q8" data-answer="rule" data-explanation="先求同一L的原始g，再缩放给更新器；它不改变当前loss定义，也不保证候选loss下降。"><h3>8 · 裁剪改变什么？</h3><p>保持旧模型、数据与mean损失相同，只开关裁剪。</p><label><input type="radio" name="ig-q8" value="objective">当前loss与原始真梯度都变成更小的值。</label><label><input type="radio" name="ig-q8" value="rule">当前loss与原始g相同，更新使用向量可变。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="ig-q9" data-answer="saturation" data-explanation="tanh在大|z|处导数接近0；大权重也可能带来消失，先看饱和和逐层证据。"><h3>9 · 大尺度却小梯度</h3><p>tanh、s=10，某层饱和率很高、反传很小，最有根据的解释是什么？</p><label><input type="radio" name="ig-q9" value="saturation">大|z|使激活导数很小；应核对δ和权重链。</label><label><input type="radio" name="ig-q9" value="guarantee">大权重绝不可能出现小梯度，必定是图画错。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="ig-q10" data-answer="limited" data-explanation="理论近似、有限种子与公开小验证集的适用范围不同；改探针只做前向，不改变训练统计。"><h3>10 · 结果能支持多远？</h3><p>某个种子的He+ReLU在100步内验证loss更低，说明什么？</p><label><input type="radio" name="ig-q10" value="universal">He保证每层实测方差恒定，并保证所有任务泛化更好。</label><label><input type="radio" name="ig-q10" value="limited">只支持当前数据、初始化、激活、预算和步长下的结果。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form></section>
-<section class="article-section" id="recap"><h2>回顾 · 把“梯度不对劲”变成可核对的问题</h2><p>先固定目标、归约、输入、层数、种子与预算；再分开看A、∂L/∂A、δ和参数g。初始化选择一个合理起点，逐层检查决定它在当前有限网络里是否合适。全局裁剪只约束当前纯SGD更新长度，不能代替数据核查或修复饱和。下一步看<a href="normalization-residuals.html">B.07归一化与残差</a>；步长的局部几何解释可回补<a href="curvature-hessian.html">M.11曲率与Hessian</a>。B.07继续沿同一条反向链检查归一化的轴与残差的直接路径。</p></section>
-<section class="article-section" id="sources"><h2>原始来源与延伸</h2><p class="small muted">2026-10-25实际阅读以下论文/官方资料；原浏览器数据、网络、计算台和练习为原创，不调用框架；新增本地CPU桥另用PyTorch执行对照，两者均不复现论文成绩。</p><ul class="source-list"><li><a href="https://proceedings.mlr.press/v9/glorot10a.html" target="_blank" rel="noreferrer">Glorot &amp; Bengio (2010) · Understanding the difficulty of training deep feedforward neural networks</a>：逐层激活/梯度与饱和、初始化尺度的研究。</li><li><a href="https://arxiv.org/html/1502.01852" target="_blank" rel="noreferrer">He et al. (2015) · Delving Deep into Rectifiers，第2.2节</a>：ReLU二阶矩与前向/反向fan条件的近似推导。</li><li><a href="https://docs.pytorch.org/docs/2.14/nn.init.html" target="_blank" rel="noreferrer">PyTorch官方 · nn.init</a>：Xavier normal的gain与fan公式，He normal的fan_in/fan_out与矩阵转置约定。本页实现不依赖PyTorch。</li><li><a href="https://proceedings.mlr.press/v28/pascanu13.html" target="_blank" rel="noreferrer">Pascanu, Mikolov &amp; Bengio (2013) · On the difficulty of training recurrent neural networks</a>：消失/爆炸分析及norm clipping策略；原文研究RNN，本页只演示小型前馈网络。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.utils.clip_grad_norm_.html" target="_blank" rel="noreferrer">PyTorch官方 · clip_grad_norm_</a>：把全部参数梯度视为拼接向量的全局norm语义。本页明确用分段系数，不逐位复刻框架内部ε。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/initialization-gradients-core.js?v=2b8acee62197"></script><script src="assets/initialization-gradients.js?v=4e82422d9916"></script></body></html>
+model = next;</code></pre>
+<p>工作台内核正是严格按照这一原子提交逻辑执行的：任何溢出候选都会被整步回滚，绝不会出现“更新了一半层权重”的中间坏状态。</p>
+</details>
+
+<h3 id="fd-b06-hooks">在 PyTorch 里用 hook 做无侵入的逐层诊断</h3>
+<p>在真实的 PyTorch 模型中，我们通常借助 <strong>hook（前向 / 反向钩子）</strong>来观测每一层的激活分布与梯度范数，而不需要把 <code>forward()</code> 改得面目全非。注册 <code>register_forward_hook</code> 记录每层激活，并在需要时调用 <code>retain_grad()</code> 保留中间张量梯度，就能一次跑完收齐所有层的均值、方差、二阶矩、零值比例和激活梯度范数；诊断结束后记得调用 <code>handle.remove()</code> 移除钩子，防止内存泄漏或重复记录。</p>
+<p>同时，把每层参数的更新量 <code>‖Δθ‖</code> 与更新前参数范数 <code>‖θ‖</code> 分开记录是个好习惯（当参数范数为 0 时比值无定义，直接记为空值而非除以极小数）。注意对纯 SGD 而言，学习率 η = 0.05、全局裁剪阈值 τ = 0.1 时总位移严格不超过 0.005；如果换成带动量或自适应步长的优化器（如 Adam），就不再适用这个简单的 <code>η τ</code> 上界。</p>
+
+<h3 id="fd-B06-practice">延伸练习：用 PyTorch 在本地复现</h3>
+<p>想用 PyTorch 在 2 → 8 → 8 → 1 的 ReLU 网络上亲手用 hook 对比全零、Xavier 和 He 初始化以及梯度裁剪，请先按 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地环境，再从仓库根目录运行：</p>
+<pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
+<p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B06</code> 字段（详细说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。你可以核对：在同一种初始化下开关全局裁剪，两者的原始梯度完全一致，只有实际位移发生变化。</p>
+<p><strong>动手思考题：</strong>如果把这个网络的隐藏层宽度从 8 扩大到 32（变成 2 → 32 → 32 → 1），采用 He normal（fan_in）初始化时，第一层和第二层权重的标准差分别怎么变？另外，如果训练中看到某一层梯度很小，能不能直接断定“初始化写错了”？</p>
+<details>
+<summary>参考结果与思路</summary>
+<p>第一层的输入维度仍为 <code>fan_in = 2</code>，因此 He 标准差 <code>√(2 / 2) = 1</code> 保持不变；第二层（32 → 32）的 <code>fan_in</code> 从 8 增至 32，标准差从 <code>√(2 / 8) = 0.5</code> 缩小为 <code>√(2 / 32) = 0.25</code>。看到单层梯度小不能草率怪初始化——它还可能源于残差本身已经很小、激活函数饱和、ReLU 负半轴截断或损失归约分母过大，应当沿层定位首次出现异常的节点并做控制变量对照。</p>
+</details>
+</section>
+
+<section class="article-section" id="exercises">
+<h2>练习 · 先亲手算，再解释证据</h2>
+<p>以下 10 道题覆盖 Xavier / He 公式、反向链手算、全局裁剪与诊断逻辑，数值题容差为 10⁻⁶。</p>
+
+<form class="numeric-exercise quiz" id="ig-q1" data-answer="0.5" data-tolerance="0.000001">
+<h3>1 · Xavier 初始化的标准差</h3>
+<label for="ig-a1">第一隐藏层满足 <code>fan_in = 2</code>、<code>fan_out = 6</code>，取 s = 1、gain = 1，Xavier normal 的标准差 σ 是多少？</label>
+<input id="ig-a1" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>提示 / 答案</summary><p>√[2 / (2 + 6)] = √(2 / 8) = 0.5。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ig-q2" data-answer="1" data-tolerance="0.000001">
+<h3>2 · He 初始化的第一层标准差</h3>
+<label for="ig-a2">第一隐藏层使用 ReLU、<code>fan_in = 2</code>、s = 1，He normal（fan_in）的标准差 σ 是多少？</label>
+<input id="ig-a2" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>提示 / 答案</summary><p>√(2 / 2) = 1（线性输出层仍单独用 Xavier，不照搬此数）。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ig-q3" data-answer="-0.1" data-tolerance="0.000001">
+<h3>3 · 两层标量链反向手算</h3>
+<label for="ig-a3">回顾第 01 节的标量链 <code>h = tanh(wx)</code>、<code>ŷ = vh + b</code>：当 x = y = 1、w = 0、v = 0.1、b = 0 时，∂L/∂w 是多少？</label>
+<input id="ig-a3" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>分步答案</summary><p>输出误差 e = −1，乘 v = 0.1，再乘 tanh′(0) = 1 和 x = 1，得到 −0.1。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ig-q4" data-answer="0.4" data-tolerance="0.000001">
+<h3>4 · 全局裁剪的公共缩放系数</h3>
+<label for="ig-a4">原始梯度向量 g = [3, 4]，全局 L2 范数阈值 τ = 2，公共缩放系数 c 是多少？</label>
+<input id="ig-a4" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>提示 / 答案</summary><p>r = √(3² + 4²) = 5，c = 2 / 5 = 0.4（不是把 3 和 4 各自截成 2）。</p></details>
+</form>
+
+<form class="numeric-exercise quiz" id="ig-q5" data-answer="0.2" data-tolerance="0.000001">
+<h3>5 · 裁剪后的纯 SGD 更新步长</h3>
+<label for="ig-a5">接上一题，若学习率 η = 0.1，纯 SGD 更新位移的 L2 长度 ‖Δθ‖₂ 是多少？</label>
+<input id="ig-a5" inputmode="decimal">
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>提示 / 答案</summary><p>裁剪后梯度范数为 2，更新步长 η × 2 = 0.2。</p></details>
+</form>
+
+<form class="choice-exercise quiz" id="ig-q6" data-answer="keep" data-explanation="当 r = 0 时保持 c = 1 可避免 0/0，当 0 < r ≤ τ 时也保持原梯度不变，绝不强行放大。">
+<h3>6 · 梯度为零或小于阈值怎么处理？</h3>
+<p>开启全局裁剪（τ &gt; 0）后，如果当前批次算出的范数满足 r = 0 或 0 &lt; r &lt; τ，应该怎样处理？</p>
+<label><input type="radio" name="ig-q6" value="normalize">一律强制放大到范数恰好等于 τ。</label>
+<label><input type="radio" name="ig-q6" value="keep">保留原始梯度不变，公共缩放系数取 1。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+
+<form class="choice-exercise quiz" id="ig-q7" data-answer="bias" data-explanation="输出偏置的梯度等于平均残差 mean(ŷ − y)，初始非零；而隐藏激活与输出权重均为 0，使其他参数梯度为 0。">
+<h3>7 · 全零初始化 ReLU 网络的第一步</h3>
+<p>在本章的全零 ReLU 网络中，初始预测 ŷ = 0，训练标签均值不为 0。执行第一步训练时，哪部分参数会先动起来？</p>
+<label><input type="radio" name="ig-q7" value="none">所有参数永远一动不动。</label>
+<label><input type="radio" name="ig-q7" value="bias">输出层偏置会先移动；隐藏层参数和输出层权重的梯度均为 0。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+
+<form class="choice-exercise quiz" id="ig-q8" data-answer="rule" data-explanation="裁剪只作用于更新器消费的向量，不改变当前损失函数和原始真实梯度。">
+<h3>8 · 全局裁剪究竟改变了什么？</h3>
+<p>在相同旧模型、相同数据和相同平均损失下，仅把裁剪从关闭改为开启，下面哪项正确？</p>
+<label><input type="radio" name="ig-q8" value="objective">当前损失值变小了，原始真实梯度也变成了另一个导数。</label>
+<label><input type="radio" name="ig-q8" value="rule">当前损失与原始梯度完全相同，只有交给更新步的实际使用向量会被等比缩短。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+
+<form class="choice-exercise quiz" id="ig-q9" data-answer="saturation" data-explanation="大权重会把 |z| 推入 tanh 的平缓饱和区，局部导数 1 − tanh²(z) 趋近于 0，同样会造成梯度消失。">
+<h3>9 · 权重很大，为什么梯度反而很小？</h3>
+<p>在 <code>tanh</code> 网络里把权重尺度调到 s = 10 后，发现某层饱和率很高、反传范数反而极小，最合理的解释是什么？</p>
+<label><input type="radio" name="ig-q9" value="saturation">过大的 |z| 把 tanh 推进了饱和区，局部导数趋近 0，截断了反传信号。</label>
+<label><input type="radio" name="ig-q9" value="guarantee">大权重绝不可能产生小梯度，一定是图表画错了。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+
+<form class="choice-exercise quiz" id="ig-q10" data-answer="limited" data-explanation="特定小数据集和单个种子上的结果只支持该具体设置，不能夸大成“任何任务都必胜”。">
+<h3>10 · 单组实验结果能推出多大结论？</h3>
+<p>在某个随机种子下，He + ReLU 跑 100 步后的验证损失低于 Xavier + tanh，这能说明什么？</p>
+<label><input type="radio" name="ig-q10" value="universal">He 初始化保证了每层方差严格恒定，并在所有任务上泛化最优。</label>
+<label><input type="radio" name="ig-q10" value="limited">仅说明在这份数据、这组层数、步长和种子下表现更好，更换条件后需重新核对逐层证据。</label>
+<button class="btn primary">检查</button>
+<p class="feedback" aria-live="polite"></p>
+</form>
+</section>
+
+<section class="article-section" id="recap">
+<h2>回顾 · 把“梯度不对劲”拆成可检查的证据</h2>
+<p>面对深层网络训练困难，先固定目标函数、归约方式、层数、种子和预算，再把逐层的激活 A、反传 ∂L/∂A、激活前误差 δ 和参数梯度 g 摆在同一张表里对照。Xavier 和 He 帮我们挑出一个合理的随机起点，全局裁剪帮我们挡住偶尔出现的梯度尖峰，但它们都无法替代逐层诊断与数据核查。</p>
+<p>如果网络叠到几十甚至上百层，单靠好的初始化依然很难在漫长训练中全程保住信号尺度——这正是下一章 <a href="normalization-residuals.html">B.07 归一化与残差</a> 登场的理由：我们将在结构上直接引入归一化和快捷通路，把信号稳定性写进网络架构里（如果想补习步长与局部曲率的几何关系，也可以选读 <a href="curvature-hessian.html">M.11 曲率与 Hessian</a>）。</p>
+</section>
+
+<section class="article-section" id="sources">
+<h2>参考与延伸阅读</h2>
+<ul class="source-list">
+<li><a href="https://proceedings.mlr.press/v9/glorot10a.html" target="_blank" rel="noreferrer">Glorot &amp; Bengio (2010) · Understanding the difficulty of training deep feedforward neural networks</a>：分析深层网络饱和与梯度消失，提出 Xavier 初始化。</li>
+<li><a href="https://arxiv.org/html/1502.01852" target="_blank" rel="noreferrer">He et al. (2015) · Delving Deep into Rectifiers（§2.2）</a>：针对 ReLU 推导二阶矩传播条件，提出 He（Kaiming）初始化。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/nn.init.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.nn.init</a>：Xavier 与 He 初始化的 gain、<code>fan_in</code> / <code>fan_out</code> 及权重轴约定。</li>
+<li><a href="https://proceedings.mlr.press/v28/pascanu13.html" target="_blank" rel="noreferrer">Pascanu, Mikolov &amp; Bengio (2013) · On the difficulty of training recurrent neural networks</a>：系统分析梯度消失 / 爆炸机制并引入全局范数裁剪。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.utils.clip_grad_norm_.html" target="_blank" rel="noreferrer">PyTorch 文档 · clip_grad_norm_</a>：将全部参数梯度视为拼接向量的全局 L2 范数裁剪接口。</li>
+</ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/initialization-gradients-core.js?v=8cc993120f65"></script>
+<script src="assets/initialization-gradients.js?v=7cbfcc3848e6"></script>
+</body>
+</html>

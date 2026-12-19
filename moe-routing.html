@@ -1,23 +1,265 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用公开Router和四个原创小FFN真实计算MoE top-k、专家输出、容量队列与丢弃，逐项核对总参数、激活计算与通信载荷。"><title>D.16 MoE：总参数与激活参数 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/moe-routing.css?v=fe953c3e4a48"><link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="D.16"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-llm">学习实验室 / 大语言模型</a><span>D.16 · MoE〔进阶〕</span></div>
-<header class="lesson-hero"><p class="eyebrow">D.16 · 每个Token只去几位专家，其他权重仍然存在</p><h1>少算几条支路，<br>不等于少存整座模型。</h1><p class="lede">四位专家都在模型里，一个Token却可能只访问其中一位或两位。问题随之改变：谁来选、门值怎么用、热门专家满了怎么办？本章从四行二维数字出发，算路由、看队列，再把参数、计算和通信逐项对账。</p><ul class="objectives"><li>区分共享Dense FFN、稀疏专家与全专家混合对照。</li><li>手算Router概率、top-k选择及加权专家输出。</li><li>用请求守恒解释容量、排队、丢弃和负载均衡的边界。</li><li>计算总参数与每Token使用量，说明载荷和设备假设。</li></ul><p>先修：<a href="transformer-decoder.html">D.09完整Transformer</a>、<a href="softmax-classification.html">A.05多分类与Softmax</a>；FFN结构可按需回补<a href="modern-decoder-details.html">D.11</a>。本章原创快照 <code>moe-routing-lab / lab-v1</code>，不继承前章权重或训练状态。</p><div class="lesson-meta"><span>建议70–90分钟</span><span>4个小专家 · 有界路由计算台</span><span>11道自动题 + 1道开放诊断</span></div></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="通过公开的 Router 与四个小前馈网络，亲手计算 MoE 的 top-k 选路、专家输出、容量队列与溢出丢弃，逐项核对总参数量、激活计算量与跨设备通信数据量。">
+  <title>D.16 MoE：总参数与激活参数 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/moe-routing.css?v=fe953c3e4a48">
+  <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="D.16">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-llm">学习实验室 / 大语言模型</a>
+        <span>D.16 · MoE〔进阶〕</span>
+      </div>
 
-<section class="article-section" id="dense-sparse"><h2>01 · Dense与稀疏：换的是FFN的使用方式</h2><p>D.09的FFN对每个位置应用同一套参数。Dense在这里指每个Token都经过同一个完整FFN；它不是说矩阵里没有数值为0。<strong>MoE（Mixture of Experts，混合专家）</strong>保存多套FFN，由<strong>Router（路由器）</strong>针对当前Token表示选择其中几套，最后合并结果。不同位置可以选择不同专家，但不要求如此。</p><figure class="course-figure" id="cf-d16-dispatch-combine"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="输入x同时供Router打分和专家计算；索引选择专家0与2，门值0.7与0.3用于输出合并，另两位专家不执行。，可横向滚动"><img src="assets/course-figures/cf-d16-dispatch-combine.svg" alt="输入x同时供Router打分和专家计算；索引选择专家0与2，门值0.7与0.3用于输出合并，另两位专家不执行。" loading="lazy"></div><figcaption><strong>图：稀疏 MoE：分派输入 x，按门值合并专家输出。</strong>这是无容量溢出的单token原创示意，门值已在选中集合归一化；本页完整实验继续检查容量、丢弃与排队。<a class="course-figure-open" href="assets/course-figures/cf-d16-dispatch-combine.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>专家是独立参数子网络，不等同于“数学专家”“写作专家”等人类命名的部门。路由和参数可能在训练中形成某些分工，也可能重叠或失衡；看到E0被选中，不能给它自动贴上语义领域标签。原浏览器路由工作台没有训练，也没有自然语言输入，只使用E0–E3编号；新增CPU桥另列小Router的真实训练，不把专家编号称作语义分工。</p><div class="formula">普通共享FFN：F(x)=ReLU(xWup)Wdown，所有Token使用同一套W。<br>稀疏专家：M(x)=Σ<sub>e∈S(x)</sub> gₑ(x)Fₑ(x)，|S(x)|=k。<br>本页的教学残差：y=x+M(x)，输入/输出各2维。<br>仅研究FFN路由子块，不运行Attention、Norm、Embedding、词表头、loss或训练。</div><p>再区分一个容易混淆的对照：<strong>全专家混合</strong>可以让每个Token都计算四个Fₑ，再按四类概率加权。本页提供这一独立对照，用相同专家库比较使用次数。它与“只有一个共享FFN”的普通Dense层不是同一个架构，也没有预设谁的模型质量更好。</p><div class="table-scroll" tabindex="0" aria-label="本页固定的四个小专家权重"><table class="matrix-table"><thead><tr><th>专家</th><th>Wup：2×2</th><th>Wdown：2×2</th><th>bias</th><th>参数槽数</th></tr></thead><tbody><tr><td>E0</td><td>[[1,0],[0,−1]]</td><td>[[1,0],[0,1]]</td><td>无</td><td>8</td></tr><tr><td>E1</td><td>[[1,−1],[1,1]]</td><td>[[0.5,0.25],[0,1]]</td><td>无</td><td>8</td></tr><tr><td>E2</td><td>[[−1,0],[0,−1]]</td><td>[[1,0.5],[0,1]]</td><td>无</td><td>8</td></tr><tr><td>E3</td><td>[[1,−1],[−1,1]]</td><td>[[0.5,0],[0,0.5]]</td><td>无</td><td>8</td></tr></tbody></table></div><p>矩阵按“输入行×输出列”存储，行向量右乘，ReLU逐格取max(0,z)。每个专家都是2→2→2，输出仍为2维；相同数值不表示参数共享。参数账本数的是存储槽，包括当前为0的权重。本页公开固定值，不把它们称作已经学会的专家。</p></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">D.16 · 每个 token 只去几位专家，但所有权重仍需常驻内存</p>
+        <h1>少算几条支路，<br>不等于少存整座模型。</h1>
+        <p class="lede">四位专家的参数都放在模型里，但每个 token 每次只激活其中一两位。这种稀疏计算立刻带来一连串新问题：谁来决定选哪几位？门值权重怎么归一化？热门专家挤满了怎么办？本章从四行二维向量出发，手算路由、观察排队与丢弃，再把参数、计算和通信逐项算清。</p>
+        <ul class="objectives">
+          <li>分清共享稠密前馈层（Dense FFN）、稀疏混合专家（MoE）与全专家混合三者的区别。</li>
+          <li>手算 Router（路由器）的 Softmax 概率、top-k 选择规则与加权专家输出。</li>
+          <li>用请求守恒理解专家容量、排队与丢弃，以及负载均衡辅助项的局限。</li>
+          <li>分别计算总参数量、每 token 激活参数量、矩阵乘加次数与跨设备通信字节数。</li>
+        </ul>
+        <p>建议先修：<a href="transformer-decoder.html">D.09 完整 Transformer</a>、<a href="softmax-classification.html">A.05 多分类与 Softmax</a>；前馈网络（FFN，Feed-Forward Network）细节可复习 <a href="modern-decoder-details.html">D.11 现代 Decoder 细节</a>。</p>
+        <div class="lesson-meta">
+          <span>建议 70–90 分钟</span>
+          <span>4 位小专家 · 可逐步推进的路由计算台</span>
+          <span>11 道自动核对题 + 1 道开放诊断</span>
+        </div>
+      </header>
 
-<section class="article-section" id="router"><h2>02 · Router先打分，top-k再决定执行谁</h2><p>固定Router权重为2×4矩阵，第一行[1,0,−1,0]、第二行[0,1,0,−1]。输入x=[a,b]先得到[a,b,−a,−b]，再加四个bias并除以温度τ。温度调整概率尖锐程度；固定正温度下，数学上的分数排序不变。bias是本模型的4个参数槽，τ是超参数。</p><div class="formula">zₑ=(xWr[:,e]+bₑ)/τ；pₑ=exp(zₑ−max(z))/Σⱼexp(zⱼ−max(z))。<br>S=按logit降序取前k个；数值完全相等时专家编号小者优先，k只选1或2。<br>本页gₑ=pₑ/Σ<sub>j∈S</sub>pⱼ（e∈S），其余不执行。选中gate之和为1。<br>容量丢弃发生之后不再重归一化，未处理支路贡献为0。</div><p>实现按未舍入logit排序，辅助项f也沿用这一实际选择。极小分差可能让浮点Softmax概率相同，显示值也会舍入；这些并列不覆盖原logit的顺序。</p><div class="note"><strong>本页门函数与Switch原式有明确差别。</strong><p><a href="https://arxiv.org/html/2101.03961v3">Switch Transformer v3，§2.1，式1–2</a>用选中专家的原始pₑ加权，top‑1时仍保留该概率。本页为便于统一手算，在选中集合内归一化，所以top‑1的g恒为1。这里只比较机制，不复现Switch的训练门函数，也没有展示Router梯度。</p></div><details open><summary>完整手算 · 默认T0=[1,0]选择哪两位？</summary><ol><li>默认bias全0、τ=1，logits=[1,0,−1,0]。减最大值后[0,−1,−2,−1]，四个指数之和≈1.871094166。</li><li>p≈[0.534446645,0.196611933,0.072329488,0.196611933]。E0最高，E1/E3并列第二，按编号选择E1。</li><li>选中概率质量≈0.731058579；归一化后g₀≈0.731058579、g₁≈0.268941421。这里两处数值碰巧相同，含义分别是概率质量和某个gate。</li><li>E0：[1,0]Wup=[1,0]，ReLU后[1,0]，输出F₀=[1,0]。E1：[1,0]Wup=[1,−1]，ReLU后[1,0]，输出F₁=[0.5,0.25]。</li><li>M(T0)=g₀[1,0]+g₁[0.5,0.25]≈[0.865529289,0.067235355]；加回x得y≈[1.865529289,0.067235355]。</li></ol></details><p>默认另外三行是T1=[0,1]、T2=[−1,0]、T3=[0,−1]。先预测它们各自的第二专家：对称输入不代表top‑2请求一定均衡；相同分数的编号规则也会影响负载。选中概率质量不是“准确率”，加权输出更大也不是“专家更懂”。</p></section>
+      <section class="article-section" id="dense-sparse">
+        <h2>01 · 稠密与稀疏：改变的是 FFN 的使用方式</h2>
+        <p>在 <a href="transformer-decoder.html">D.09</a> 的标准 Transformer 层里，每个 token 都会经过完全相同的那一套前馈网络（FFN）参数。大家把这种结构叫作 <strong>Dense（稠密）层</strong>——“稠密”指所有 token 共用并执行全部 FFN 参数，而不是说权重矩阵里没有 0。相比之下，<strong>MoE（Mixture of Experts，混合专家）</strong>在同一层并列存放多套独立的 FFN（称为“专家”），并在前面放一个轻量的 <strong>Router（路由器）</strong>：路由器根据当前 token 的隐藏向量打分，为它挑出得分最高的 k 位专家来计算，最后按门值权重合并各专家的输出。</p>
 
-<section class="article-section" id="capacity"><h2>03 · 容量先限制请求，均衡不能只看一个数</h2><p>一个Token选择两个专家，会产生两条独立的<strong>Token→专家请求</strong>。本页T个Token、E=4、top‑k总共有Tk条请求。每位专家每个逻辑服务轮最多处理C条，专家内部按原Token顺序FIFO，不按置信度抢占，也不改投其他专家。</p><div class="formula">本页容量：C=ceil(c·T·k/E)，c为容量因子，c∈[0.25,2]，故C≥1。<br>top‑1时对照Switch式3的T/E·c；向上取整是本页整数约定，top‑2乘k是本页扩展。<br>drop：每专家只处理前C条，剩余支路贡献为0，不重归一化、不重路由。<br>queue：本轮未处理请求保留原gate，后续每轮再服务前C条，直到清空。<br>守恒：Tk = 已处理请求 + 丢弃请求 + 待处理请求；每条ID只出现一次。</div><p>这里的<strong>drop是丢弃专家支路，不是删除Token</strong>。所有选中支路都丢弃时，M(x)=0，残差仍输出x。queue是本页的有限调度对照，不是Switch原论文默认调度器。最多8个Token、每专家同一Token至多一条请求、C≥1，因此最多8轮可以处理完；完整按钮在这个上限内同步执行，没有无限循环或后台任务。</p><details open><summary>默认容量与两轮日志 · 为什么还有空闲专家？</summary><p>T=4、k=2、c=1，C=ceil(8/4)=2。E0收到T0/T1/T3，E1收到T0/T1/T2，E2只收到T2，E3只收到T3，请求数为[3,3,1,1]。</p><p>第1轮E0处理T0/T1，E1处理T0/T1，E2处理T2，E3处理T3，共6条；还剩E0上的T3和E1上的T2。第2轮处理这2条，其他专家空闲。queue共执行8条，drop只执行首轮6条并明确记录另外2条。</p><p>若drop，T2和T3各缺失gate≈0.268941421。不能把剩余gate自动放大到1；那会换成另一种函数。queue的累计已处理数可超过C，因为C是每轮上限，不是整个实验只能处理C条。</p></details><p><strong>负载均衡</strong>关心请求在专家间如何分布。要同时看容量截断前的请求数、已处理数和待处理/丢弃数；只看容量截断后的执行次数，会把被拒绝的热点藏起来。负载CV²在本页用四个请求计数的总体方差除均值平方，默认为0.25；它是当前分配的描述，不是任务质量。</p><div class="formula">Switch top‑1辅助项（原论文式4–6）：Laux=αEΣₑfₑPₑ；<br>fₑ=(1/T)Σₜ1[argmax pₜ=e]，Pₑ=(1/T)Σₜpₜₑ，α=0.01。<br>原浏览器计算台按容量截断前的top‑1选择计算这一诊断；不求梯度、不训练。新增CPU桥另列可训练Router。<br>top‑2另列教学扩展：f⁽²⁾ₑ=countₑ/(T·2)，用同一P构造αEΣf⁽²⁾P；不称Switch原公式。</div><p>原式中f是硬选择比例，P是Softmax平均概率，二者不同。当两者均为1/4时Laux=0.01。但<strong>单个标量相同不能证明均衡</strong>：让所有输入为0、bias为0，四个p都是1/4，按编号top‑1却全部去E0；仍可算出Laux=0.01，而请求计数[4,0,0,0]。页面没有通过这个数“训练出均衡”，你必须查看真实负载。</p></section>
+        <figure class="course-figure" id="cf-d16-dispatch-combine">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="输入 x 同时送入 Router 打分和待分派路径；索引选中专家 0 与 2，门值 0.7 与 0.3 用于合并输出，其余两位专家不执行，可横向滚动">
+            <img src="assets/course-figures/cf-d16-dispatch-combine.svg" alt="输入 x 同时送入 Router 打分和待分派路径；索引选中专家 0 与 2，门值 0.7 与 0.3 用于合并输出，其余两位专家不执行。" loading="lazy">
+          </div>
+          <figcaption><strong>图：稀疏 MoE 的分派与合并。</strong>单 token 在无容量溢出时的示意，门值已在选中集合内归一化；后续实验将进一步考察容量上限、丢弃与排队。<a class="course-figure-open" href="assets/course-figures/cf-d16-dispatch-combine.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
 
-<section class="article-section" id="budget"><h2>04 · 三本账：存多少，实际算多少，送到哪里</h2><p><strong>总参数</strong>指整个模型持有的权重槽；<strong>每Token拟激活参数</strong>指一次选择预计触及哪些槽；<strong>实际专家调用数</strong>还会受容量策略影响。这三者必须分开。这里Router有8个W和4个bias，每个专家8个参数；没有共享专家、Norm或Attention参数。</p><div class="formula">总参数 = Router(2×4+4) + 4专家×(2×2+2×2) = 12+32=44。<br>top‑2每Token拟激活专家参数=2×8=16；加Router后为28，并非总共只需存16。<br>假设FP32参数载荷44×4=176 B；JS实际用Number和对象，不是176 B实际内存。<br>每Token Router矩阵8 MAC，单专家8 MAC；全执行top‑2为24 MAC/Token。<br>默认4Token queue：4×8 + 8请求×8 = 96 MAC≈192 FLOP；每MAC按2 FLOP计。<br>Softmax、ReLU、排序、门控、残差和队列操作另外说明，不把矩阵估算叫总耗时。</div><div class="table-scroll" tabindex="0" aria-label="三种结构的参数和计算口径"><table class="matrix-table"><thead><tr><th>结构</th><th>总参数</th><th>每Token拟触及</th><th>矩阵MAC/Token，无drop</th></tr></thead><tbody><tr><td>普通单共享FFN，本例尺寸</td><td>8</td><td>8</td><td>8，无Router</td></tr><tr><td>本页top‑1 MoE</td><td>44</td><td>20，含Router</td><td>16</td></tr><tr><td>本页top‑2 MoE</td><td>44</td><td>28，含Router</td><td>24</td></tr><tr><td>同专家库全4专家混合</td><td>44</td><td>44</td><td>40，含Router</td></tr></tbody></table></div><p>top‑2只访问四位专家的一半，不表示整个块延迟减半，也不表示总显存减半。Router照常执行，全部专家仍要存放；真实模型还要存共享层、激活、KV缓存及可能的梯度/优化器状态。不同专家的硬件成本、批量、padding与同步也会影响实际速度。</p><p><strong>通信假设单列。</strong>本页所有Token都从设备D0出发，专家e放在D(e mod 设备数)，设备数可为1/2/4。每个远程请求发送2个FP32输入、返回2个输出，共16 B，逐条计数，不做打包/复用；本地专家不算网络载荷。容量分配在源端完成，丢弃或仍排队的请求还没有发送。</p><p>默认4设备，E0本地，另外三专家共有5条实际请求，因此输入40 B、返回40 B，共80 B。数值前向仍用JS Number，未模拟传输的FP32舍入；字节数仅按假设的数据格式估算。它不含ID/gate元数据、协议、padding和权重初次加载，也不模拟真实all‑to‑all。设备数只改变本页的存放与载荷账，不增加每设备计算争用模型；逻辑轮次没有毫秒单位，不能用来给真实系统做性能承诺。</p></section>
+        <p>初学者常有一个误解，以为“专家 0 负责数学、专家 1 负责写诗”。实际上，每个专家只是结构相同的独立参数子网络；训练过程中不同专家可能会分化出某些统计偏好，也可能高度重叠甚至负载严重失衡，绝不能望文生义地给编号贴上“数学专家”“写作专家”等人类标签。为了让你聚焦路由和调度机制，本章先用一组公开的 2 维固定小权重 E0–E3 完整走通前向计算，后文再结合一个真实可训练的小 Router 观察梯度如何传回路由器。</p>
 
-<section class="article-section" id="lab"><h2>实验 · 路由数值真实计算，调度是公开机制模拟</h2><p>原创小FFN和加权输出在本地真实计算；队列采用本页的固定容量/FIFO规则，属于<strong>机制模拟</strong>。没有训练专家、线上LLM、API、随机流或虚构训练曲线。应用配置会开启新实验，编辑后旧结果立即失效。</p><div class="lab"><div class="lab-head"><h3>MoE路由计算台 · moe-routing-lab / lab-v1</h3><p>四类阶段：①Router → ②选择/入队 → ③逐轮专家计算 → ④守恒/最终输出。第③阶段可重复，最多8轮；完整运行最多11次有界推进。</p></div><div class="mo-flow"><span>X [T,2]</span><b>→</b><span>Router [T,4]</span><b>→</b><span>top-k与容量</span><b>→</b><span>专家FFN</span><b>→</b><span>加权合并 + X</span></div><div class="mo-controls"><label for="mrK">每Token选几位专家<select id="mrK"><option value="2">top‑2</option><option value="1">top‑1</option></select></label><label for="mrTemperature">温度τ（0.5–4）<input id="mrTemperature" value="1" inputmode="decimal"></label><label for="mrFactor">容量因子c（0.25–2）<input id="mrFactor" value="1" inputmode="decimal"></label><label for="mrOverflow">超出容量<select id="mrOverflow"><option value="queue">FIFO排到后续轮</option><option value="drop">丢弃超出支路</option></select></label><label for="mrDevices">逻辑设备数<select id="mrDevices"><option value="4">4（E0本地）</option><option value="2">2（E0/E2本地）</option><option value="1">1（全部本地）</option></select></label><label for="mrBias">Router bias（4项，各−8到8）<input id="mrBias" value="0, 0, 0, 0" spellcheck="false"></label></div><div class="mo-inputs"><label for="mrInput">Token特征X（1–8行，各2项，范围−4到4）<textarea id="mrInput" rows="7" spellcheck="false">1, 0
+        <div class="formula">共享稠密 FFN：F(x) = ReLU(x W<sub>up</sub>) W<sub>down</sub>，所有 token 使用同一套权重。<br>稀疏混合专家：M(x) = Σ<sub>e ∈ S(x)</sub> g<sub>e</sub>(x) F<sub>e</sub>(x)，其中选中集合大小 |S(x)| = k。<br>本章教学残差块：y = x + M(x)，输入与输出均为 2 维向量。<small>为聚焦 FFN 路由子块本身，这里暂不叠加 Attention、归一化与词表投影。</small></div>
+
+        <p>此外，还有一个常与 Dense 混淆的参照物：<strong>全专家混合</strong>。它同样持有 4 套专家参数，但每个 token 不做 top-k 截断，而是把 4 位专家全都算一遍，再按 4 个 Softmax 概率加权求和。下面的实验提供了这个对照，专门用来对比“拥有相同专家库时，稀疏选择究竟省了多少计算”；要注意它与“只有 1 套共享 FFN”的普通 Dense 层并不是同一架构。</p>
+
+        <div class="table-scroll" tabindex="0" aria-label="本章固定的四个小专家权重">
+          <table class="matrix-table">
+            <thead>
+              <tr><th>专家编号</th><th>W<sub>up</sub>（2 × 2）</th><th>W<sub>down</sub>（2 × 2）</th><th>偏置 bias</th><th>参数数量</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>E0</td><td>[[1, 0], [0, −1]]</td><td>[[1, 0], [0, 1]]</td><td>无</td><td>8</td></tr>
+              <tr><td>E1</td><td>[[1, −1], [1, 1]]</td><td>[[0.5, 0.25], [0, 1]]</td><td>无</td><td>8</td></tr>
+              <tr><td>E2</td><td>[[−1, 0], [0, −1]]</td><td>[[1, 0.5], [0, 1]]</td><td>无</td><td>8</td></tr>
+              <tr><td>E3</td><td>[[1, −1], [−1, 1]]</td><td>[[0.5, 0], [0, 0.5]]</td><td>无</td><td>8</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>表中权重按“输入行 × 输出列”排列，行向量 x 从左侧右乘矩阵，ReLU 逐元素取 max(0, z)。每位专家都是 2 → 2 → 2 的小前馈网络，输出仍为 2 维。统计参数量时数的是需要存储的权重槽位总数，数值碰巧为 0 的元素同样要占用参数槽。</p>
+      </section>
+
+      <section class="article-section" id="router">
+        <h2>02 · Router 先打分，top-k 再决定执行谁</h2>
+        <p>我们给 Router 设定一个固定的 2 × 4 权重矩阵 W<sub>r</sub>，两行分别是 [1, 0, −1, 0] 和 [0, 1, 0, −1]，外加 4 个可调偏置项 bias。输入向量 x = [a, b] 乘以 W<sub>r</sub> 得到 [a, b, −a, −b]，加上 bias 后再除以温度 τ，就得到 4 位专家的打分（logits）。其中 bias 属于路由器的 4 个参数槽，温度 τ 则是控制分布尖锐程度的超参数——只要 τ &gt; 0，它不会改变各专家分数的先后名次。</p>
+
+        <div class="formula">z<sub>e</sub> = (x W<sub>r</sub>[:, e] + b<sub>e</sub>) / τ；p<sub>e</sub> = exp(z<sub>e</sub> − max(z)) / Σ<sub>j</sub> exp(z<sub>j</sub> − max(z))<br>S = 按 z<sub>e</sub> 降序选取前 k 位专家（分数完全相等时，编号小者优先，k ∈ {1, 2}）<br>本章门值（选中集合内归一化）：g<sub>e</sub> = p<sub>e</sub> / Σ<sub>j ∈ S</sub> p<sub>j</sub>（e ∈ S），未选中专家不执行。<small>这样所有选中专家的门值之和为 1。若后续因容量不足发生丢弃，不再对剩余门值重新归一化，被丢弃支路贡献记为 0。</small></div>
+
+        <p>排序时始终依据未舍入的原始 logit 比较大小，即使极小分差在浮点 Softmax 或页面四舍五入后看起来相等，也不会打乱原始排序。</p>
+
+        <div class="note">
+          <strong>注意区分门值归一化方式与 Switch 原论文的差别：</strong>
+          <p>在 <a href="https://arxiv.org/html/2101.03961v3">Switch Transformer（v3，§2.1，式 1–2）</a> 中，top-1 路由直接把选中专家的<strong>原始 Softmax 概率 p<sub>e</sub></strong> 乘到输出上，不会把它重归一化成 1。本章工作台为了统一 top-1 和 top-2 的手算步骤，采用选中集合内归一化，因此在 top-1 下门值恒等于 1。这种差异会直接影响主任务梯度能否传回路由器——我们在文末实验与下一章 <a href="moe-paper.html#gradient">D.P2 论文精读</a> 中会专门对比这两种门值。</p>
+        </div>
+
+        <details open>
+          <summary>完整手算 · 默认输入 T0 = [1, 0] 会选中哪两位专家？</summary>
+          <ol>
+            <li>默认 bias = [0, 0, 0, 0]、τ = 1，算得 logits = [1, 0, −1, 0]。减去最大值 1 得 [0, −1, −2, −1]，四个指数之和为 1 + e<sup>−1</sup> + e<sup>−2</sup> + e<sup>−1</sup> ≈ 1.871094166。</li>
+            <li>除以总和得到 Softmax 概率 p ≈ [0.534446645, 0.196611933, 0.072329488, 0.196611933]。E0 分数最高，E1 与 E3 并列第二，按编号较小优先选中 E1，因此 S = {E0, E1}。</li>
+            <li>选中集合的总概率质量为 p₀ + p₁ ≈ 0.731058579；在集合内归一化得到 g₀ = p₀ / (p₀ + p₁) ≈ 0.731058579、g₁ ≈ 0.268941421。（这里的 p₀ + p₁ 与 g₀ 数值巧合相等，是因为 (1 + e<sup>−1</sup>) / (1 + e<sup>−1</sup>)² 恰好等于 1 / (1 + e<sup>−1</sup>)，两者物理含义并不相同。）</li>
+            <li>分别计算两位选中专家：E0 算得 [1, 0] W<sub>up</sub> = [1, 0] → ReLU 得 [1, 0] → F₀ = [1, 0]；E1 算得 [1, 0] W<sub>up</sub> = [1, −1] → ReLU 得 [1, 0] → F₁ = [0.5, 0.25]。</li>
+            <li>加权合并 M(T0) = g₀[1, 0] + g₁[0.5, 0.25] ≈ [0.865529289, 0.067235355]；加上残差输入 T0 = [1, 0]，最终输出 y₀ ≈ [1.865529289, 0.067235355]。</li>
+          </ol>
+        </details>
+
+        <p>默认批次里的另外三个 token 是 T1 = [0, 1]、T2 = [−1, 0] 和 T3 = [0, −1]。你可以先在脑中推演它们各自的次选专家：虽然四个输入向量在平面上完全对称，但由于并列时“编号小者优先”，最终各专家收到的请求数并不会完全均分。</p>
+      </section>
+
+      <section class="article-section" id="capacity">
+        <h2>03 · 容量限制会如何改变执行，均衡为什么不能只看一个数</h2>
+        <p>在多卡并行训练或推理中，每位专家单轮能承接的计算槽位是有限的。当一个 token 选择 k 位专家时，就会产生 k 条独立的<strong>“token → 专家”请求</strong>；一整批 T 个 token 在 E = 4 位专家、top-k 路由下，总共产生 T · k 条请求。我们设定每位专家每个逻辑服务轮最多处理 C 条请求，按原 token 出现顺序采取 <strong>FIFO（First-In First-Out，先入先出）</strong>规则排队，既不按概率插队，也不改派给其他专家。</p>
+
+        <div class="formula">每专家每轮容量：C = ceil(c · T · k / E)，其中容量因子 c ∈ [0.25, 2]，故总有 C ≥ 1。<br>丢弃策略（drop）：每专家仅处理前 C 条请求，超出的支路贡献置 0，不重归一化、不改派。<br>排队策略（queue）：本轮处理前 C 条，剩余请求保留原门值进入下一轮，直至队列清空。<br>请求守恒：T · k = 已处理请求 + 丢弃请求 + 待处理请求（每条请求 ID 恰好出现一次）。<small>top-1 时对应 Switch 原论文式 3 的 (T / E) · c；向上取整与 top-2 乘以 k 是本章的整数化教学扩展。</small></div>
+
+        <p>这里有一个非常关键的细节：<strong>drop 丢弃的是“专家计算支路”，而不是把 token 从序列里删掉</strong>。即便某个 token 选中的所有专家支路全都被丢弃，它的专家分支输出 M(x) = 0，但外层的残差连接仍然会把原向量 x 完整传向下一层。另外，这里的 <code>queue</code> 模式只是为了方便你对比“不丢弃但多花轮次等待”的机制模拟，不是 Switch 原论文默认调度器。由于本章输入最多 8 个 token、C ≥ 1，队列最多 8 轮就一定能全部清空。</p>
+
+        <details open>
+          <summary>默认 4 个 token、top-2、c = 1：为什么总容量够用，却还要分两轮？</summary>
+          <p>代入公式得 C = ceil(1 × 4 × 2 / 4) = 2，四位专家每轮合计有 4 × 2 = 8 个槽位，看似刚好装下 8 条请求。但按实际路由，E0 收到 T0、T1、T3（3 条），E1 收到 T0、T1、T2（3 条），E2 只收到 T2（1 条），E3 只收到 T3（1 条），请求分布为 [3, 3, 1, 1]。</p>
+          <p>因此第 1 轮只能处理 6 条（E0 处理 T0、T1；E1 处理 T0、T1；E2 处理 T2；E3 处理 T3），剩下的 2 条（E0 上的 T3 和 E1 上的 T2）被迫溢出。在 <code>queue</code> 下，它们拖到第 2 轮才执行，期间 E2 和 E3 处于空闲；在 <code>drop</code> 下，这 2 条直接被放弃，导致 T2 和 T3 各自永久丢失了约 0.268941421 的门值权重（不能把剩余门值偷偷放大成 1，否则等于改写了原函数）。</p>
+        </details>
+
+        <p>由此可见，<strong>负载均衡</strong>直接决定了硬件槽位利用率和信息是否被丢弃。评估均衡时，必须同时观察容量截断前的原始请求数、实际处理数与丢弃/等待数；如果只看截断后的执行次数，被拒之门外的热点就会被掩盖。我们还可以用请求计数的 <strong>CV²（Squared Coefficient of Variation，变异系数平方，即总体方差除以均值平方）</strong>来度量离散程度，默认分布 [3, 3, 1, 1] 的 CV² = 0.25。</p>
+
+        <div class="formula">Switch top-1 负载均衡辅助项（原论文式 4–6）：L<sub>aux</sub> = α · E · Σ<sub>e</sub> f<sub>e</sub> P<sub>e</sub><br>其中 f<sub>e</sub> = (1 / T) Σ<sub>t</sub> 1[argmax p<sub>t</sub> = e]（硬选择比例），P<sub>e</sub> = (1 / T) Σ<sub>t</sub> p<sub>t,e</sub>（平均 Softmax 概率），α = 0.01。<small>下方计算台在 top-2 时会另列教学扩展 f⁽²⁾<sub>e</sub> = count<sub>e</sub> / (2T) 并算出 α · E · Σ f⁽²⁾<sub>e</sub> P<sub>e</sub>，但不称 Switch 原公式。</small></div>
+
+        <p>当所有专家的硬比例 f<sub>e</sub> 和平均概率 P<sub>e</sub> 都等于 1/4 时，L<sub>aux</sub> = 0.01。但千万不要以为“辅助损失等于 0.01 就说明负载已经均衡”！</p>
+        <p>举一个极端的反例：如果 4 个输入全为 [0, 0] 且 bias 全为 0，那么每个 token 对 4 位专家的概率都是均匀的 1/4，于是 P = [0.25, 0.25, 0.25, 0.25]；可按并列时“编号小者优先”，top-1 硬选择会把全部 4 个 token 都送进 E0，得到 f = [1, 0, 0, 0]。代入公式，L<sub>aux</sub> 依然等于 0.01，实际请求却严重倾斜成了 [4, 0, 0, 0]！所以诊断路由时，绝对不能只盯一个辅助标量，必须核对真实的硬分配计数。</p>
+      </section>
+
+      <section class="article-section" id="budget">
+        <h2>04 · 分清三笔账：存多少参数，算多少乘加，传多少字节</h2>
+        <p>聊 MoE 的效率，最容易踩的坑就是把三个完全不同的概念混为一谈：<strong>总参数量</strong>决定模型需要占用多少显存来存放权重；<strong>每 token 预计激活参数量</strong>决定单个 token 在无丢弃时触及多少权重；<strong>实际专家执行次数</strong>还会受容量策略（drop 或 queue）影响。</p>
+
+        <div class="formula">总参数量 = Router (2 × 4 + 4) + 4 位专家 × (2 × 2 + 2 × 2) = 12 + 32 = 44<br>top-2 每 token 激活参数 = 2 位专家 (16) + Router (12) = 28（总存储仍须保留全部 44 个）<br>矩阵乘加（MAC，Multiply-Accumulate）：单 token 的 Router 占 8 MAC，单专家占 8 MAC；无丢弃 top-2 为 24 MAC / token。<br>默认 4 token（queue）：4 × 8 + 8 条请求 × 8 = 96 MAC ≈ 192 FLOP（每 MAC 计 2 次浮点运算）。<small>按 FP32（每数 4 字节）折算，44 个参数共 176 B。Softmax、ReLU、排序与排队开销未计入矩阵 MAC。</small></div>
+
+        <div class="table-scroll" tabindex="0" aria-label="四种结构的参数量与矩阵计算量对比">
+          <table class="matrix-table">
+            <thead>
+              <tr><th>结构</th><th>总参数量</th><th>每 token 预计激活参数</th><th>每 token 矩阵 MAC（无 drop）</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>普通单共享 FFN（同等单专家尺寸）</td><td>8</td><td>8</td><td>8（无 Router）</td></tr>
+              <tr><td>本例 top-1 MoE</td><td>44</td><td>20（含 Router）</td><td>16</td></tr>
+              <tr><td>本例 top-2 MoE</td><td>44</td><td>28（含 Router）</td><td>24</td></tr>
+              <tr><td>同专家库全 4 专家混合</td><td>44</td><td>44</td><td>40（含 Router）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>由此可见，“top-2 只调用一半专家”既不等于显存减半（全部 44 个参数仍需常驻内存，真实模型还要存放注意力权重、KV Cache 与激活值），也不等于延迟减半（Router 仍要计算，且热点专家、跨卡通信与同步都可能成为瓶颈）。</p>
+        <p>为了把<strong>跨设备通信数据量</strong>也算清楚，我们在实验里约定一个简化的逻辑拓扑：所有 token 初始都在设备 D0 上，专家 e 放在设备 D(e mod 设备数) 上（设备数可选 1、2、4）。凡是发往非本地设备的请求，每条需要发出 2 个 FP32 输入（8 B）并收回 2 个 FP32 输出（8 B），往返合计 16 B；本地专家不计通信，未执行或被丢弃的请求也不发送。</p>
+        <p>在默认 4 设备配置下，E0 在本地（3 条请求），E1、E2、E3 在远端（共 3 + 1 + 1 = 5 条请求），因此纯数据往返为 5 × 16 = 80 B。真实分布式集群的 all-to-all（全对全）通信还会叠加路由元数据、填充（padding）与网络同步延迟，后续 <a href="moe-systems.html">I.04 MoE 系统与通信</a> 会展开细讲。</p>
+      </section>
+
+      <section class="article-section" id="lab">
+        <h2>实验 · 亲手推演 MoE 路由、队列与参数统计</h2>
+        <p>下方计算台在本地真实执行四个小专家的前向计算，并用确定的容量与 FIFO 规则对调度过程做<strong>机制模拟</strong>。修改任何参数或输入后，点击“应用 / 新实验”即可重新开始，再一步步推进或一次运行到交付。</p>
+        <div class="lab">
+          <div class="lab-head">
+            <h3>MoE 路由与容量计算台</h3>
+            <p>四个阶段：① Router 打分 → ② top-k 选路与入队 → ③ 按轮执行专家计算（最多 8 轮）→ ④ 请求守恒核对并交付输出 Y。</p>
+          </div>
+          <div class="mo-flow">
+            <span>输入 X [T, 2]</span><b>→</b><span>Router [T, 4]</span><b>→</b><span>top-k 与容量</span><b>→</b><span>专家 FFN</span><b>→</b><span>加权合并 + X</span>
+          </div>
+          <div class="mo-controls">
+            <label for="mrK">每 token 选几位专家
+              <select id="mrK">
+                <option value="2">top-2</option>
+                <option value="1">top-1</option>
+              </select>
+            </label>
+            <label for="mrTemperature">温度 τ（0.5–4）<input id="mrTemperature" value="1" inputmode="decimal"></label>
+            <label for="mrFactor">容量因子 c（0.25–2）<input id="mrFactor" value="1" inputmode="decimal"></label>
+            <label for="mrOverflow">超出容量策略
+              <select id="mrOverflow">
+                <option value="queue">queue：FIFO 排到后续轮</option>
+                <option value="drop">drop：丢弃超出支路</option>
+              </select>
+            </label>
+            <label for="mrDevices">逻辑设备数
+              <select id="mrDevices">
+                <option value="4">4（仅 E0 本地）</option>
+                <option value="2">2（E0、E2 本地）</option>
+                <option value="1">1（全部本地）</option>
+              </select>
+            </label>
+            <label for="mrBias">Router bias（4 项，每项 −8 到 8）<input id="mrBias" value="0, 0, 0, 0" spellcheck="false"></label>
+          </div>
+          <div class="mo-inputs">
+            <label for="mrInput">输入特征 X（1–8 行，每行 2 个数，范围 −4 到 4）
+              <textarea id="mrInput" rows="7" spellcheck="false">1, 0
 0, 1
 -1, 0
-0, -1</textarea></label><div><p class="small">逗号分列、换行分行，Token按行编号T0…；这些是给定隐藏特征，不是分词器Token ID。科学计数可用，空值、错维、非有限值、越界及非零文本下溢都拒绝。</p><p class="small">试把c填成0：queue将无法服务，本页会直接拒绝，而不是进入无限运行。三个预设均从公开默认模型重新开始；它们是人工干预，不是学到的路由。</p></div></div><div class="toolbar"><button class="btn primary" id="mrApply" type="button">应用 / 新实验</button><button class="btn" id="mrNext" type="button">推进一阶段</button><button class="btn" id="mrRun" type="button">完整运行到交付</button><button class="btn" id="mrReset" type="button">重置默认</button></div><div class="toolbar"><button class="btn" id="mrBalanced" type="button">预设：top‑1均衡输入</button><button class="btn" id="mrHot" type="button">预设：top‑1热点E0</button><button class="btn" id="mrTie" type="button">预设：均匀概率但硬选择失衡</button></div><p class="mo-status" id="mrStatus" aria-live="polite"></p><p class="mo-error" id="mrError" role="alert"></p><div id="mrResults"><p id="mrStageText" class="readout"></p><div class="mo-metrics"><div><small>每专家每轮容量C</small><strong id="mrCapacity"></strong></div><div><small>已处理 / 计划请求</small><strong id="mrVisits"></strong></div><div><small>当前待处理请求</small><strong id="mrPending"></strong></div></div><p id="mrConservation" class="mo-status"></p><div id="mrRouter"></div><div id="mrSelections"></div><div class="mo-legend"><span style="--mo-color:#16888e">已处理</span><span style="--mo-color:#3866d9">待处理</span><span style="--mo-color:#b76b32">容量丢弃</span></div><div id="mrLoad"></div><div id="mrRounds"></div><div id="mrContributions"></div><div id="mrOutput"></div><h4>同一状态的参数与工作量</h4><div id="mrBudget"></div><h4>设备参数与逻辑通信载荷</h4><div id="mrPayload"></div><details><summary>展开版本、全部权重、输入与完整数值状态</summary><pre id="mrModelJSON" class="mo-code" tabindex="0" aria-label="模型与状态JSON，可左右滚动"></pre></details></div><div class="toolbar"><button class="btn" id="mrPolicies" type="button">独立对照：queue / drop</button><button class="btn" id="mrHotCompare" type="button">独立对照：当前 / E0热点</button><button class="btn" id="mrDenseCompare" type="button">独立对照：同库全专家</button></div><div class="mo-compare" id="mrComparison" hidden aria-live="polite"></div><div class="mo-probe"><label for="mrProbe">独立单Token批次（2项，−4到4）<input id="mrProbe" value="1, 1" spellcheck="false"></label><button class="btn" id="mrProbeRun" type="button">只读计算</button></div><p id="mrProbeStatus" class="mo-status" aria-live="polite"></p><div id="mrProbeResult" class="mo-compare" hidden><p id="mrProbeText" aria-live="polite"></p></div></div>
-<ol class="step-list"><li>先预测默认top‑2选择。推进到第②阶段，核对计数[3,3,1,1]与C=2。P接近全1/4，但请求仍不均衡。</li><li>只推进一轮：已处理6、待处理2。第③阶段尚未交付Y；看每条请求的ReLU与实际加权贡献。</li><li>再处理一轮，再点击核对/交付，比较所有Token的gate质量与残差。完整按钮只是执行同样的有界步骤。</li><li>点击独立queue/drop对照，注意相同路由下T2/T3的丢弃gate没有重新分配。再用top‑1热点预设，看请求集中于E0时需要4轮，而不是把4个专家视为都在忙。</li><li>试均匀概率预设：top‑1全部选E0，辅助标量却仍为0.01。最后只改设备数1，检查载荷归0，但总参数仍44；本页不会据此声称实际延迟归0。</li></ol></section>
+0, -1</textarea>
+            </label>
+            <div>
+              <p class="small">逗号分隔列、换行分隔行，依次编号为 T0、T1…（这里是 2 维隐藏特征向量，不是词表 ID）。输入为空、维度不符或越界时会自动拒绝。</p>
+              <p class="small">试着把容量因子 c 改成 0：若允许 C = 0，队列将永远无法清空，因此计算台会直接报错拦截。下方的三个快捷预设用于一键观察“均衡”“热点”与“概率均匀但硬选择失衡”三种典型情形。</p>
+            </div>
+          </div>
+          <div class="toolbar">
+            <button class="btn primary" id="mrApply" type="button">应用 / 新实验</button>
+            <button class="btn" id="mrNext" type="button">推进一阶段</button>
+            <button class="btn" id="mrRun" type="button">完整运行到交付</button>
+            <button class="btn" id="mrReset" type="button">重置默认</button>
+          </div>
+          <div class="toolbar">
+            <button class="btn" id="mrBalanced" type="button">预设：top-1 均衡输入</button>
+            <button class="btn" id="mrHot" type="button">预设：top-1 热点 E0</button>
+            <button class="btn" id="mrTie" type="button">预设：均匀概率但硬选择失衡</button>
+          </div>
+          <p class="mo-status" id="mrStatus" aria-live="polite"></p>
+          <p class="mo-error" id="mrError" role="alert"></p>
+          <div id="mrResults">
+            <p id="mrStageText" class="readout"></p>
+            <div class="mo-metrics">
+              <div><small>每专家每轮容量 C</small><strong id="mrCapacity"></strong></div>
+              <div><small>已处理 / 计划请求</small><strong id="mrVisits"></strong></div>
+              <div><small>当前待处理请求</small><strong id="mrPending"></strong></div>
+            </div>
+            <p id="mrConservation" class="mo-status"></p>
+            <div id="mrRouter"></div>
+            <div id="mrSelections"></div>
+            <div class="mo-legend">
+              <span style="--mo-color:#16888e">已处理</span>
+              <span style="--mo-color:#3866d9">待处理</span>
+              <span style="--mo-color:#b76b32">容量丢弃</span>
+            </div>
+            <div id="mrLoad"></div>
+            <div id="mrRounds"></div>
+            <div id="mrContributions"></div>
+            <div id="mrOutput"></div>
+            <h4>当前状态的参数与计算量统计</h4>
+            <div id="mrBudget"></div>
+            <h4>设备分布与逻辑通信数据量</h4>
+            <div id="mrPayload"></div>
+            <details>
+              <summary>展开全部权重、输入与完整状态 JSON</summary>
+              <pre id="mrModelJSON" class="mo-code" tabindex="0" aria-label="模型与状态 JSON，可左右滚动"></pre>
+            </details>
+          </div>
+          <div class="toolbar">
+            <button class="btn" id="mrPolicies" type="button">独立对照：queue vs drop</button>
+            <button class="btn" id="mrHotCompare" type="button">独立对照：当前 vs E0 热点</button>
+            <button class="btn" id="mrDenseCompare" type="button">独立对照：稀疏 vs 全专家混合</button>
+          </div>
+          <div class="mo-compare" id="mrComparison" hidden aria-live="polite"></div>
+          <div class="mo-probe">
+            <label for="mrProbe">独立单 token 试算（2 个数，−4 到 4）<input id="mrProbe" value="1, 1" spellcheck="false"></label>
+            <button class="btn" id="mrProbeRun" type="button">只读试算</button>
+          </div>
+          <p id="mrProbeStatus" class="mo-status" aria-live="polite"></p>
+          <div id="mrProbeResult" class="mo-compare" hidden><p id="mrProbeText" aria-live="polite"></p></div>
+        </div>
 
-<section class="article-section" id="code"><h2>最小代码 · 默认四Token完整排队与输出</h2><p>下面独立代码公开同一组权重，从Router到FIFO服务和最终y计算默认例子。它固定top‑2、queue、c=1，只覆盖默认小输入；完整输入校验、drop与观察账本见<a href="assets/moe-routing-core.js?v=074e1f893955">纯计算核</a>。运行不需要框架、网络或训练。</p><pre class="mo-code" tabindex="0" aria-label="可运行的默认MoE教学子块JavaScript"><code id="moe-minimal-code">const X = [[1,0],[0,1],[-1,0],[0,-1]];
+        <ol class="step-list">
+          <li><strong>观察默认排队：</strong>推进到第 2 阶段，核对四位专家收到的请求计数 [3, 3, 1, 1] 与容量 C = 2。虽然四个专家的平均概率 P 都是 0.25，实际请求仍然不均衡。</li>
+          <li><strong>跟踪逐轮执行：</strong>再推进一轮（第 1 轮），已处理 6 条、待处理 2 条，此时输出 Y 尚未交付；继续处理第 2 轮并点击“核对并交付输出”，核对残差相加后的结果。</li>
+          <li><strong>对比 queue 与 drop：</strong>点击“独立对照：queue vs drop”，观察在完全相同的路由下，drop 为什么改变了 T2 与 T3 的最终输出。</li>
+          <li><strong>体验热点与辅助项盲区：</strong>依次点击“预设：top-1 热点 E0”与“预设：均匀概率但硬选择失衡”并完整运行——前者需要 4 轮才能清空队列，后者虽然全部请求都挤向 E0，Switch 辅助标量却依然显示 0.01。</li>
+          <li><strong>改变设备拓扑：</strong>把逻辑设备数改为 1 并应用运行，可以看到远程通信字节降为 0，但模型总参数量依然是 44。</li>
+        </ol>
+      </section>
+
+      <section class="article-section" id="code">
+        <h2>最小代码 · 默认 4 token 的完整排队与输出</h2>
+        <p>下面这段零依赖 JavaScript 代码包含了同一组权重与 FIFO 队列调度，可直接用 Node.js 运行以复现默认 top-2（c = 1、queue）示例。更完整的输入校验、drop 路径与统计函数见 <a href="assets/moe-routing-core.js?v=074e1f893955">本页核心模块</a>。</p>
+<pre class="mo-code" tabindex="0" aria-label="可运行的默认 MoE 教学代码"><code id="moe-minimal-code">const X = [[1,0],[0,1],[-1,0],[0,-1]];
 const Wr = [[1,0,-1,0],[0,1,0,-1]], bias = [0,0,0,0];
 const experts = [
   {up:[[1,0],[0,-1]], down:[[1,0],[0,1]]},
@@ -57,24 +299,214 @@ for (let round=1; round&lt;=8 &amp;&amp; queues.some(q =&gt; q.length); round++)
 if (queues.some(q =&gt; q.length)) throw Error('not complete within 8 rounds');
 const Y = X.map((r,t) =&gt; r.map((v,j) =&gt; v+branch[t][j]));
 const example = {rows,selected,rounds,branch,Y};
-console.log(JSON.stringify(example,null,2));</code></pre><p>默认最终第0行为[1.865529289,0.067235355]，第2行为[−0.268941421,0.634470711]。若drop，第2行第二项约0.365529289，因为E1的0.268941421贡献没有执行。注意输入Token仍有4行；“8条请求”不是“8个Token”。</p></section>
+console.log(JSON.stringify(example,null,2));</code></pre>
+        <p>运行后可以核对：最终输出第 0 行为 [1.865529289, 0.067235355]，第 2 行为 [−0.268941421, 0.634470711]。如果改用 drop 策略，第 2 行的第二个坐标会下降到约 0.365529289，因为 E1 本应贡献的 0.268941421 被容量截断了。记住：这里始终只有 4 个输入 token，8 条是“token → 专家”请求数，不是 8 个 token。</p>
+      </section>
 
-<section class="article-section" id="practice"><h2>练习 · 参数、请求和字节使用各自的分母</h2>
-<form class="numeric-exercise quiz" id="mo-q1" data-answer="8" data-tolerance="0"><h3>1 · Router矩阵</h3><label for="mo-a1">2维输入、4个专家，Wr有几个参数？不含bias。</label><input id="mo-a1" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>Wr为2×4，共8。bias另有4项，不能把整个Router误算成8。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q2" data-answer="8" data-tolerance="0"><h3>2 · 单专家</h3><label for="mo-a2">一个无bias 2→2→2 FFN有几个参数槽？</label><input id="mo-a2" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>Wup与Wdown各2×2，所以4+4=8；ReLU没有参数。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q3" data-answer="44" data-tolerance="0"><h3>3 · 总参数</h3><label for="mo-a3">4专家加Router（含bias）总共几个参数槽？</label><input id="mo-a3" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>4×8+(8+4)=44。当前某个Token没选中的专家仍需要存放。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q4" data-answer="28" data-tolerance="0"><h3>4 · 拟激活参数</h3><label for="mo-a4">top‑2且无drop时，每Token拟使用参数含Router是多少？</label><input id="mo-a4" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>两专家2×8=16，Router12，总计28。16/32是专家部分比例，不是整个块或系统延迟比例。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q5" data-answer="0.7310585786300049" data-tolerance="0.000001"><h3>5 · 选中集合内归一化</h3><label for="mo-a5">默认T0选E0/E1；归一化后的E0 gate约是多少？</label><input id="mo-a5" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>0.534446645/(0.534446645+0.196611933)≈0.731058579。填0.534446645说明还在用原始四类概率。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q6" data-answer="2" data-tolerance="0"><h3>6 · 容量分母</h3><label for="mo-a6">T4、k2、E4、c1，本页每专家每轮容量C是多少？</label><input id="mo-a6" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>ceil(1×4×2/4)=2。top‑2产生8条请求，不能遗漏k。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q7" data-answer="6" data-tolerance="0"><h3>7 · 第一轮实际使用</h3><label for="mo-a7">请求数[3,3,1,1]，每专家C=2，第1轮实际执行几条？</label><input id="mo-a7" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>min(3,2)+min(3,2)+min(1,2)+min(1,2)=6。8是可用服务槽，不是已执行请求。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q8" data-answer="2" data-tolerance="0"><h3>8 · 排队轮数</h3><label for="mo-a8">同一请求分布、queue策略，全部清空需几轮？</label><input id="mo-a8" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>最大专家队列长3，每轮2，ceil(3/2)=2。不是用总请求8/总容量8算成1轮。</p></details></form>
-<form class="numeric-exercise quiz" id="mo-q9" data-answer="80" data-tolerance="0"><h3>9 · 逻辑载荷</h3><label for="mo-a9">默认queue/4设备，5条远程请求，每条发送/返回各2个FP32标量，共几B？</label><input id="mo-a9" type="text" inputmode="numeric"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>5×(2+2)×4=80 B。这里只算数据往返，不含本地请求、元数据或通信耗时。</p></details></form>
-<form class="choice-exercise quiz" id="mo-q10" data-answer="tie" data-explanation="四个概率相同，top‑1按编号全部选E0；Softmax平均概率不等于硬选择次数。"><h3>10 · 均衡反例</h3><p>四个Token都为0、bias全0、top‑1，哪句准确？</p><label><input type="radio" name="mo-q10" value="uniform" data-feedback="每个Token的概率均匀，但没有在专家间随机抽取；编号规则会打破并列。">每个专家必定收到一个Token。</label><label><input type="radio" name="mo-q10" value="tie">按本页tie规则全部选择E0；单个辅助标量不能证明均衡。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
-<div class="quiz" id="mo-open"><h3>开放诊断 · “top‑2占一半专家，所以延迟与内存都减半”错在哪里？</h3><label for="mo-open-answer">写下至少三个不同口径，并解释热点、drop与queue的影响。</label><textarea id="mo-open-answer" rows="4"></textarea><details><summary>自检标准，不自动判掌握</summary><p>总参数仍44、专家参数拟激活16而含Router为28；容量drop减少实际执行但改变输出，queue保留支路却可能多轮等待；全部专家仍需存储，通信还受设备放置、元数据、padding、同步与实际实现影响。只有实测设备、请求形状和正确输出下才能报告延迟/吞吐。专家编号不是人类语义领域，固定路由也不是学会专家。</p></details></div></section>
+      <section class="article-section" id="practice">
+        <h2>练习 · 把参数、请求与字节各自算清</h2>
+        <form class="numeric-exercise quiz" id="mo-q1" data-answer="8" data-tolerance="0">
+          <h3>1 · Router 权重矩阵</h3>
+          <label for="mo-a1">输入为 2 维、共有 4 位专家，Router 的权重矩阵 W<sub>r</sub>（不含偏置 bias）有多少个参数？</label>
+          <input id="mo-a1" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>W<sub>r</sub> 形状为 2 × 4，共 8 个权重参数；若加上 4 个 bias 才是整个 Router 的 12 个参数。</p></details>
+        </form>
 
-<section class="article-section tf-bridge" id="if-foundation"><h2>训练回访 · 任务梯度、辅助项和硬负载分开看</h2><p>先修D.09、D.11和A.05。原浏览器FFN专家与容量模拟继续保留；新增小实验专门隔离“Router究竟收到什么梯度”。输入8个二维点，标签为左侧−1、右侧1；Router是无bias的2×3矩阵，专家分别输出固定−1、0、1。没有把专家常数偷偷计入可训练FFN预算。</p><figure class="tf-figure" tabindex="0"><svg viewBox="0 0 820 290" role="img" aria-label="Router梯度：离散选专家与连续gate不是同一条路"><title>Router梯度：离散选专家与连续gate不是同一条路</title><defs><marker id="if-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="245" height="94" rx="9"/><text x="142.5" y="44" text-anchor="middle">可训练Router：2→3</text><text x="142.5" y="66" text-anchor="middle">6个参数 / 输入8token</text><text x="142.5" y="88" text-anchor="middle">softmax产生完整概率</text><path class="line" d="M265 70 L300 70" marker-end="url(#if-arrow-0)"/><rect class="box" x="300" y="20" width="220" height="94" rx="9"/><text x="410.0" y="44" text-anchor="middle">top-2索引不可微</text><text x="410.0" y="66" text-anchor="middle">选中gate重归一化</text><text x="410.0" y="88" text-anchor="middle">连续gate仍可反向</text><path class="line" d="M520 70 L560 70" marker-end="url(#if-arrow-0)"/><rect class="alt" x="560" y="20" width="240" height="94" rx="9"/><text x="680.0" y="44" text-anchor="middle">固定专家输出−1/0/1</text><text x="680.0" y="66" text-anchor="middle">任务MSE + λ辅助项</text><text x="680.0" y="88" text-anchor="middle">训练队列服务全部支路</text><rect class="box" x="20" y="180" width="780" height="72" rx="9"/><text x="410.0" y="204" text-anchor="middle">反例：top-1选中集合内归一化 → 唯一gate恒为1 → 任务Router梯度0</text><text x="410.0" y="226" text-anchor="middle">不能把这个结论套到使用未归一化原概率门值的Switch实现。</text></svg><figcaption>本新增实验只训练Router；三专家是固定常数函数，0个可训练参数，不替代原页面四个真实FFN专家。</figcaption></figure><div class="formula">p=softmax(Rx)，选中top-2后gᵢ=pᵢ/Σselected p<br>ŷ=Σselected gᵢ eᵢ；任务loss=mean(ŷ−y)²<br>辅助项=3Σexpert fᵢ Pᵢ；f为容量前16支路的专家占比并停梯度，P为8token平均概率。</div><p>本top-2辅助约定不是Switch原始top-1公式，也不保证最小值为1。两个条件只改辅助权重λ=0/0.2，初值相同，SGD lr0.3运行100步。记录每步任务loss、辅助loss、梯度范数、容量前负载及若丢弃会损失的支路。训练按queue最终服务所有支路；capacity3的drop作为同权重评价反事实，丢后不重归一化。</p><details><summary>四专家首选均匀，为何仍要排队？换成三专家，先核对哪些数？</summary><p>首选各 1/4，全部支路为 [3,3,1,1]/8。每位一轮容量 2，首轮只处理 6 条，另两条按配置等待或丢弃。训练回访换成三专家，8 个 Token 每个选 2 位，分母 16。要再确认辅助项系数，主实验的 0.01 与回访的 λ 分别计算。单选归一化后门值恒为 1，固定选路内部任务损失对路由分数的梯度为 0。</p></details>
-<div class="lab" id="ifBridge" data-page="router"><h3>已保存真实CPU结果：保留全部成功与失败</h3><div class="tf-controls"><label for="ifSelect">对照条件</label><select id="ifSelect"><option value="0">不加辅助项 λ=0</option><option value="1">增加辅助项 λ=0.2</option></select><button class="btn" id="ifReset">恢复默认</button></div><div id="ifSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details></div><p>两条训练路任务MSE都下降，但最终硬负载均为[4,8,4]，仍不均衡。容量3时16支路只能接受9，丢7；排队需要3轮。辅助标量下降不能单独证明硬选择均衡，更不能证明吞吐或质量。新增实验没有留出点，拟合8个样本不能当泛化评价。</p><p>独立反例将top-k改为1且继续“选中集合内归一化”：gate恒为1，实际任务Router梯度最大值0。不能因此说Router天然不可训练；正确问题是门值怎样进入损失。专家并行的dispatch/compute/combine及通信口径回访<a href="moe-systems.html">I.04</a>，本实验没有网络通信实测。</p><form class="quiz numeric-exercise" id="if-router-requests" data-answer="16"><label for="if-router-requests-answer">8token每个选择2专家，共产生多少请求支路？</label><input id="if-router-requests-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>8×2=16。它不同于token数8、专家数3，也不是通信包数量。</p></details></form><p>普通电脑CPU路径见<a href="labs/inference_foundations/README.md">运行指南与完整证据</a>；环境回补<a href="environment-setup.html">0.03</a>。保存记录不要求在浏览器安装Python。GPU和大型部署为选修，不是本章核心验收前置条件。</p></section><section class="article-section" id="paper-bridge"><h2>论文回访 · 从“能路由”到“怎样训练路由”</h2>
-<p>前面的固定FFN演示回答“本批请求怎样分配”，CPU桥回答“选定小任务下参数怎样变化”。接着读<a href="moe-paper.html">D.P2 · 2017稀疏MoE论文精读</a>，把两种均衡目标补齐：importance累计稀疏门值，load估计专家接到的输入数，二者不能互相替代。</p>
-<p>沿梯度链看router：主任务损失→带权专家输出→gate→logits→路由权重。若支持集内归一化且top-1，gate恒为1，这条门控路径在选择不变时为零；本章CPU桥保留了这个反例。Switch保留选中专家的全softmax概率，路径就不同。<a href="moe-paper.html#gradient">新精读的同输入对照</a>让你直接看到两种输出与解析梯度；它不替换原训练结果。</p>
-<details><summary>迁移检查：辅助loss更小，为什么还不能宣布路由更好？</summary><p>先报告硬请求数、平均门值、容量掉支路与任务误差。四个token全部给两个专家[.5,.5]，并列都选E0时，Switch标量与均匀硬分配同为α；更小的标量也可能伴随失衡。精读页给出无并列反例和2017双CV²目标。最后还需在独立数据上检验任务效果；本页有限小训练不证明自然语言专家分工。</p></details></section>
-<section class="article-section" id="review"><h2>回顾 · 先守恒，再谈规模与效果</h2><p>MoE把“存有哪些参数”与“这个Token使用哪些参数”分开。Router概率、top‑k、容量与合并规则共同决定实际输出；负载、请求数、Token数和参数数不能混为一个分母。只看到更少专家调用，尚未得到质量、显存或速度结论。</p><p>迁移到真实模型时，先查每层专家数、top‑k、共享专家、门值归一化与容量策略，再查专家并行、数据类型、设备拓扑和实测指标。课程中的训练工程与推理专题会接着使用这些账本；具体开放状态以<a href="index.html#module-llm">课程目录</a>为准。</p><ul class="source-list"><li><a href="https://arxiv.org/html/2101.03961v3">Switch Transformers，arXiv:2101.03961v3，2022-06-16</a>：§2.1–2.2、式1–6、图3，Router、top‑1、容量、残差与辅助项。本页归一化gate、top‑2容量及queue是明确教学约定，不复现论文训练或性能数字。</li><li><a href="https://jmlr.org/papers/volume23/21-0998/21-0998.pdf">Switch Transformers，JMLR 23(120)，2022</a>：正式论文与附录伪代码。原图不复制，固定权重与图表为本页原创。</li><li><a href="https://github.com/tensorflow/mesh/blob/master/mesh_tensorflow/transformer/moe.py">论文链接的官方Mesh TensorFlow MoE实现</a>：用于核对分配、容量和门值在实现中的位置；master可变，核对日2026-10-25。页面不依赖该库或联网执行。</li><li><a href="assets/moe-routing-core.js?v=074e1f893955">本页纯计算核</a>：原创模型、每轮事件、守恒与预算；全部数值在浏览器本地求得。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · D.16 · 真实小FFN计算与明确的调度机制模拟，非已训练MoE或线上性能。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/moe-routing-core.js?v=074e1f893955"></script><script src="assets/moe-routing.js?v=c8e2a23232da"></script><script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script><script src="assets/inference-foundations.js?v=2699aac069c3"></script></body></html>
+        <form class="numeric-exercise quiz" id="mo-q2" data-answer="8" data-tolerance="0">
+          <h3>2 · 单个专家的参数量</h3>
+          <label for="mo-a2">一个无偏置的 2 → 2 → 2 前馈网络专家有多少个参数？</label>
+          <input id="mo-a2" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>W<sub>up</sub> 与 W<sub>down</sub> 各为 2 × 2 = 4，共 8 个参数；ReLU 激活函数不含参数。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q3" data-answer="44" data-tolerance="0">
+          <h3>3 · 整层总参数量</h3>
+          <label for="mo-a3">4 位专家加上 Router（含 4 个偏置项）总共包含多少个参数？</label>
+          <input id="mo-a3" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>4 × 8 + (8 + 4) = 44。即使某步有专家未被选中，它们的权重也仍需保存在内存里。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q4" data-answer="28" data-tolerance="0">
+          <h3>4 · 单 token 激活参数量</h3>
+          <label for="mo-a4">在 top-2 且无丢弃的情况下，单个 token 预计会用到多少个参数（包含 Router）？</label>
+          <input id="mo-a4" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>2 位选中专家共 2 × 8 = 16，加上 Router 的 12 个参数，合计 28。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q5" data-answer="0.7310585786300049" data-tolerance="0.000001">
+          <h3>5 · 选中集合内归一化</h3>
+          <label for="mo-a5">默认输入下，T0 选中了 E0 和 E1；在选中集合内归一化后，E0 的门值 g₀ 约是多少？（保留 6 位小数即可）</label>
+          <input id="mo-a5" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>0.534446645 / (0.534446645 + 0.196611933) ≈ 0.731058579。如果填 0.534446645，说明忘掉了在选中集合内重新归一化。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q6" data-answer="2" data-tolerance="0">
+          <h3>6 · 每专家每轮容量</h3>
+          <label for="mo-a6">当序列长度 T = 4、top-k 的 k = 2、专家数 E = 4、容量因子 c = 1 时，每位专家每轮的容量 C 是多少？</label>
+          <input id="mo-a6" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>ceil(1 × 4 × 2 / 4) = 2。top-2 会产生 8 条请求，别忘了分子上的 k。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q7" data-answer="6" data-tolerance="0">
+          <h3>7 · 首轮实际处理数</h3>
+          <label for="mo-a7">四位专家收到的请求数为 [3, 3, 1, 1]，每专家每轮容量 C = 2，第 1 轮实际能执行多少条请求？</label>
+          <input id="mo-a7" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>min(3, 2) + min(3, 2) + min(1, 2) + min(1, 2) = 6。8 是四位专家的总槽位数，其中 E2、E3 各空闲 1 个槽位。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q8" data-answer="2" data-tolerance="0">
+          <h3>8 · 排队所需轮数</h3>
+          <label for="mo-a8">在同样的请求分布 [3, 3, 1, 1] 与容量 C = 2 下，采用 queue 策略需要几轮才能全部处理完？</label>
+          <input id="mo-a8" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>最长队列长度是 3，每轮最多处理 2 条，需要 ceil(3 / 2) = 2 轮。轮数由最忙的那位专家决定，不能拿总请求 8 除以总槽位 8 算成 1 轮。</p></details>
+        </form>
+
+        <form class="numeric-exercise quiz" id="mo-q9" data-answer="80" data-tolerance="0">
+          <h3>9 · 远程通信字节数</h3>
+          <label for="mo-a9">在默认 queue 与 4 设备配置下，共有 5 条远程请求，每条发送和返回各 2 个 FP32 标量（每标量 4 字节），往返数据共占多少字节？</label>
+          <input id="mo-a9" type="text" inputmode="numeric">
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 答案</summary><p>5 × (2 + 2) × 4 = 80 B（仅计远程往返的纯向量数据，不含本地请求与通信协议头）。</p></details>
+        </form>
+
+        <form class="choice-exercise quiz" id="mo-q10" data-answer="tie" data-explanation="四个专家的概率完全相等，按编号规则 top-1 全部落入 E0；Softmax 平均概率均匀并不等于硬分配均衡。">
+          <h3>10 · 辅助损失反例</h3>
+          <p>当 4 个输入全为 [0, 0]、Router bias 全为 0 且采用 top-1 路由时，下列哪句描述准确？</p>
+          <label><input type="radio" name="mo-q10" value="uniform" data-feedback="虽然每个 token 的 Softmax 概率都是均匀的 1/4，但路由器是按规则确定性选路而非随机抽签，并列时会全部落入编号最小的专家。">四位专家必定各收到 1 个 token。</label>
+          <label><input type="radio" name="mo-q10" value="tie">按并列规则全部选 E0；此时 Switch 辅助标量虽等于 0.01，却不能证明负载均衡。</label>
+          <button class="btn primary" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <div class="quiz" id="mo-open">
+          <h3>开放诊断 · 为什么不能说“top-2 只用一半专家，所以显存和延迟都能减半”？</h3>
+          <label for="mo-open-answer">试从参数存储、容量调度与系统通信三个角度写下你的分析。</label>
+          <textarea id="mo-open-answer" rows="4"></textarea>
+          <details>
+            <summary>参考自检要点</summary>
+            <p>① <strong>存储维度：</strong>全部 4 位专家与 Router（共 44 个参数）都必须常驻显存，并非只存被激活的那 28 个；② <strong>计算与调度维度：</strong>Router 仍对每个 token 运行，且一旦出现热点专家，drop 会损失信息并改变输出，queue 则会拖长服务轮次导致其他专家空等；③ <strong>通信维度：</strong>跨卡分派与回传会引入额外的网络开销、padding 与同步等待，真实速度必须在具体硬件与负载下实测。</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="article-section tf-bridge" id="if-foundation">
+        <h2>延伸实践 · 真正训练一个 Router：任务梯度、辅助项与硬负载</h2>
+        <p>前面我们用固定权重看清了 MoE 的前向计算与容量调度；接下来更进一步，看看<strong>真正反向传播训练 Router 时会发生什么</strong>。这里是一组在本地 CPU（PyTorch）上完成的极简训练实验：输入为 8 个二维点，标签分别为左侧 −1、右侧 +1；可训练参数只有一个无偏置的 2 × 3 Router 矩阵（共 6 个参数），三位专家简化为固定输出 −1、0、+1 的常数函数，从而把“Router 究竟能收到什么梯度”彻底剥离出来。</p>
+
+        <figure class="tf-figure" tabindex="0">
+          <svg viewBox="0 0 820 290" role="img" aria-label="Router 梯度通路：离散选路不可微，但连续门值仍可传回梯度">
+            <title>Router 梯度通路：离散选路与连续门值</title>
+            <defs>
+              <marker id="if-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="245" height="94" rx="9"/>
+            <text x="142.5" y="44" text-anchor="middle">可训练 Router：2 → 3</text>
+            <text x="142.5" y="66" text-anchor="middle">6 个参数 · 输入 8 个 token</text>
+            <text x="142.5" y="88" text-anchor="middle">Softmax 生成完整概率</text>
+            <path class="line" d="M265 70 L300 70" marker-end="url(#if-arrow-0)"/>
+            <rect class="box" x="300" y="20" width="220" height="94" rx="9"/>
+            <text x="410.0" y="44" text-anchor="middle">top-2 索引本身不可微</text>
+            <text x="410.0" y="66" text-anchor="middle">选中门值集合内归一化</text>
+            <text x="410.0" y="88" text-anchor="middle">连续门值仍可传回梯度</text>
+            <path class="line" d="M520 70 L560 70" marker-end="url(#if-arrow-0)"/>
+            <rect class="alt" x="560" y="20" width="240" height="94" rx="9"/>
+            <text x="680.0" y="44" text-anchor="middle">固定专家输出 −1 / 0 / +1</text>
+            <text x="680.0" y="66" text-anchor="middle">任务 MSE + λ 辅助项</text>
+            <text x="680.0" y="88" text-anchor="middle">训练时执行全部 16 条支路</text>
+            <rect class="box" x="20" y="180" width="780" height="72" rx="9"/>
+            <text x="410.0" y="204" text-anchor="middle">关键反例：top-1 若在选中集合内归一化 → 门值恒为 1 → 主任务传给 Router 的梯度为 0</text>
+            <text x="410.0" y="226" text-anchor="middle">（因此 Switch 在 top-1 下故意保留未归一化的原 Softmax 概率作为门值）</text>
+          </svg>
+          <figcaption>本实验固定三位常数专家，专门观察任务损失与均衡辅助项怎样分别驱动 Router 参数更新。</figcaption>
+        </figure>
+
+        <div class="formula">p = softmax(Rx)，选中 top-2 后令 g<sub>i</sub> = p<sub>i</sub> / Σ<sub>selected</sub> p<br>ŷ = Σ<sub>selected</sub> g<sub>i</sub> e<sub>i</sub>；任务损失 L<sub>task</sub> = mean((ŷ − y)²)<br>辅助项 = 3 Σ<sub>expert</sub> f<sub>i</sub> P<sub>i</sub>（f 为 16 条请求中各专家占比并截断梯度，P 为 8 个 token 的平均概率）</div>
+
+        <p>我们用完全相同的初始化权重，以随机梯度下降（SGD，学习率 0.3）训练 100 步，仅对比不加辅助项（λ = 0）与加入辅助项（λ = 0.2）两组条件。训练过程中执行全部 16 条支路；同时在每一步额外按“每专家容量 3 的 drop 规则”做对照评估，看看如果线上有容量截断会丢掉多少支路。</p>
+
+        <details>
+          <summary>核对一下：主实验的四位专家与这里的三位专家，请求分母有什么不同？</summary>
+          <p>前面的四专家示例有 4 个 token、top-2，共 8 条请求，每轮容量 C = 2，首轮只能处理 6 条。这里的训练实验换成了 8 个 token、top-2、3 位专家，因此总请求数是 8 × 2 = 16 条；每专家容量设为 3 时，一轮最多容纳 9 条。另外，若把这里的 top-2 改成 top-1 且继续在选中集合内归一化，唯一选中专家的门值会恒等于 1，导致在选路不变的局部区域内任务损失对 Router 的梯度恰好为 0。</p>
+        </details>
+
+        <div class="lab" id="ifBridge" data-page="router">
+          <h3>本地 Router 训练记录对照</h3>
+          <div class="tf-controls">
+            <label for="ifSelect">选择辅助项权重</label>
+            <select id="ifSelect">
+              <option value="0">不加辅助项（λ = 0）</option>
+              <option value="1">加入辅助项（λ = 0.2）</option>
+            </select>
+            <button class="btn" id="ifReset">恢复默认</button>
+          </div>
+          <div id="ifSummary" aria-live="polite"></div>
+          <details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details>
+        </div>
+
+        <p>观察两组训练记录，你会发现一个很有启发性的现象：无论 λ = 0 还是 λ = 0.2，任务均方误差（MSE）都在稳步下降，但训练结束时三位专家收到的硬请求数依然都是 <strong>[4, 8, 4]</strong>——并不均衡。一旦套上容量为 3 的截断，16 条请求里只能接收 9 条、被迫丢弃 7 条，排队则需要整整 3 轮。这再次提醒我们：辅助损失下降不代表硬分配已经均匀。</p>
+        <p>同时，在另一组对照实验中把 top-2 改为 top-1 且保留“选中集合内归一化”，实测主任务对 Router 的最大梯度确实严格为 0。但这并不意味着 top-1 路由器无法训练——关键在于门值如何构造。想了解多卡并行下的派发、计算与回传通信细节，可以继续阅读 <a href="moe-systems.html">I.04 MoE 系统与通信</a>。</p>
+
+        <form class="quiz numeric-exercise" id="if-router-requests" data-answer="16">
+          <label for="if-router-requests-answer">在这组训练实验里，8 个 token 每个选择 2 位专家，一整批共产生多少条“token → 专家”请求？</label>
+          <input id="if-router-requests-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p>8 × 2 = 16 条请求。注意不要把它与 token 数（8）或专家数（3）混淆。</p></details>
+        </form>
+
+        <p>想在本地亲手跑一遍这份 PyTorch 训练脚本，请查看 <a href="labs/inference_foundations/README.md">本地运行指南</a>（Python 环境配置见 <a href="environment-setup.html">0.03 开发环境准备</a>）。</p>
+      </section>
+
+      <section class="article-section" id="paper-bridge">
+        <h2>延伸阅读 · 从“能路由”到“读懂 MoE 经典论文”</h2>
+        <p>掌握了路由选路、容量队列与梯度通路后，正好可以衔接下一章 <a href="moe-paper.html">D.P2 · 2017 稀疏 MoE 论文精读</a>。在那里，你会看到 Shazeer 等人为什么把负载均衡拆成 <code>importance</code>（门值总量）和 <code>load</code>（估计请求数）两项分别约束，也会看到 Switch、Mixtral 到 DeepSeek-V3 一路上的演进脉络。</p>
+        <p>特别是关于前面留下的梯度悬念——为什么 top-1 在集合内归一化时主任务门控梯度为 0，而 Switch 保留原 Softmax 概率后梯度立刻恢复非零——<a href="moe-paper.html#gradient">D.P2 第 3 节的同输入解析对照</a>会用三行公式和交互图把它讲得一清二楚。</p>
+        <details>
+          <summary>思考：为什么不能单凭“辅助损失变小”就宣布路由策略更好？</summary>
+          <p>评估路由健康度需要同时看四项指标：各专家的硬请求计数、平均门值分布、容量溢出丢弃比例，以及最终的任务损失。正如本章反例所示，4 个 token 概率全为 [0.5, 0.5] 且并列全选 E0 时，Switch 辅助标量与完全均衡时同为 α；而在 D.P2 中你还会看到一个无并列、硬负载 3:1 但辅助标量反而小于 α 的反例。</p>
+        </details>
+      </section>
+
+      <section class="article-section" id="review">
+        <h2>回顾与参考来源</h2>
+        <p>MoE 的核心思想，是把“模型存储多少参数”与“每个 token 实际动用多少参数”拆分开来。Router 概率、top-k 选择、门值归一化、容量策略与硬件放置共同决定了最终输出和运行成本；总参数、激活参数、token 数与请求数绝不能混用同一个分母。</p>
+        <p>阅读任何现代 MoE 模型的技术报告时，可以顺着这份清单快速抓重点：每层有多少位专家、每次激活几位（top-k）、有没有始终激活的共享专家、门值怎么归一化、溢出是丢弃还是动态偏置调均衡，以及跨卡并行如何组织。更多课程衔接可查看 <a href="index.html#module-llm">LLM 课程目录</a>。</p>
+        <ul class="source-list">
+          <li><a href="https://arxiv.org/html/2101.03961v3">Fedus 等，Switch Transformers（arXiv:2101.03961v3，2022-06-16）</a>：§2.1–2.2、式 1–6 与图 3，介绍 top-1 路由、容量因子、残差保留与负载均衡辅助损失。</li>
+          <li><a href="https://jmlr.org/papers/volume23/21-0998/21-0998.pdf">Switch Transformers，JMLR 23(120)，2022</a>：期刊正式版论文与附录伪代码。</li>
+          <li><a href="https://github.com/tensorflow/mesh/blob/master/mesh_tensorflow/transformer/moe.py">Mesh TensorFlow 官方 MoE 参考实现</a>：对照查看 dispatch、容量截断与门值加权在代码中的具体位置。</li>
+          <li><a href="assets/moe-routing-core.js?v=074e1f893955">本页核心计算代码</a>：包含完整的前向计算、FIFO 调度、请求守恒检查与参数统计实现。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · D.16 · MoE 路由与容量机制</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/moe-routing-core.js?v=074e1f893955"></script>
+  <script src="assets/moe-routing.js?v=b3464a03a04c"></script>
+  <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
+  <script src="assets/inference-foundations.js?v=786788698106"></script>
+</body>
+</html>

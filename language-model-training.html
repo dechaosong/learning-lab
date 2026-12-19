@@ -1,10 +1,284 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D.12 语言模型的一次训练 · Learning Lab</title><meta name="description" content="对齐标签、核对 shift 和 padding，计算有效 Token 损失，并真实更新微型 Decoder 的输出层。"><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/language-model-training.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="D.12"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>D · 语言模型与 Transformer</span></div><header class="lesson-hero"><p class="eyebrow">D.12 · 核心 · 约 45 分钟</p><h1>让一个错误，<br>变成一次参数更新。</h1><p class="lede">训练不是播放“越来越好”的动画。先摆正输入与标签，算出每个有效位置的损失，再求梯度、真正改动参数，最后用同一输入重新计算。</p><ul class="objectives"><li>让下一 Token 标签只移动一次，识别 teacher forcing。</li><li>按有效 Token 归约变长 batch 的损失，排除 padding。</li><li>追踪输出层一个参数的梯度和更新，说明实验能证明什么。</li></ul><p class="small">先修：<a href="language-model-probability.html">D.02 概率与 NLL</a>、<a href="attention-masks.html">D.07 Mask</a>、<a href="transformer-decoder.html">D.09 Decoder</a>。本页补齐反向传播的两词表例子，深入可读 <a href="backpropagation.html">B.02 反向传播</a>。</p></header><div class="note" id="transformer-learning-route"><strong>从预测到监督。</strong><a href="transformer-decoder.html">D.09</a> 给出了“我 / 喜欢”后面各词的概率。训练文本若接“猫”，“猫”就是这次用来核对预测的标签。<a href="#gradient">先用两个候选试一次更新</a>，再回到六项词表。沿核心路线，下一站 <a href="generation-sampling.html">D.13</a> 用一张固定概率表生成两个词。</div><section class="article-section" id="training-scope-bridge"><h2>纵向路径 · 本页只训练24参数输出头</h2><div class="note">底座共有212个参数，本页冻结其中188个，只更新4×6=24参数LM head。这个限制使你看清一次梯度更新，不等于完整Transformer预训练。<a href="pretraining.html">E.02</a>执行同结构全部212参数训练；<a href="pytorch-decoder-lab.html">E.15</a>另提供真实PyTorch全参数/head-only对照、新进程checkpoint和独立验证。</div><p>训练索引始终核对为 <code>X=s[:-1], Y=s[1:]</code>：输入位置t预测s[t+1]，只做一次shift。原论文目标侧同样右移，但还读取独立Encoder源表示；其Post-Norm结构见<a href="transformer-paper.html">D.P1</a>，不能与本页Pre-Norm Decoder-only混称。</p></section>
-<section class="article-section" id="alignment"><h2>01 · 第一步不是训练，而是对齐</h2><div class="prose"><p>本章需要三件小知识：logits 是词表上还未归一化的分数；Softmax 把它们变成概率；梯度说明参数增加一点时损失如何变化。短自测：“猫”的预测概率为 0.5，它的负对数损失是多少？</p><details><summary>短自测 / 局部回补</summary><p>−ln 0.5 ≈ 0.693147，使用自然对数，单位可记为 nat。若概率升至 0.8，损失变成 0.223144；正确词概率越高，这项损失越小。Softmax 用 exp(zᵥ) / Σᵤexp(zᵤ)，实际计算先减去最大值以保持稳定。</p></details><p>原始序列为 <code>[BOS, 我, 喜欢, 猫, EOS]</code>。EOS 是需要预测的结束标记，BOS 是起始上下文。本页固定六项词表：BOS、我、喜欢、猫、狗、EOS；这是教学模型，不是生产 Tokenizer。下一 Token 训练让每个前缀预测紧接着的一个词。</p></div><div class="table-scroll"><table><thead><tr><th>位置</th><th>本行输入</th><th>允许读取的前缀</th><th>本行标签</th></tr></thead><tbody><tr><td>0</td><td>BOS</td><td>BOS</td><td>我</td></tr><tr><td>1</td><td>我</td><td>BOS / 我</td><td>喜欢</td></tr><tr><td>2</td><td>喜欢</td><td>BOS / 我 / 喜欢</td><td>猫</td></tr><tr><td>3</td><td>猫</td><td>BOS / 我 / 喜欢 / 猫</td><td>EOS</td></tr></tbody></table></div><div class="prose"><p><strong>shift</strong>就是错开一格，让第 t 行输出与第 t+1 个 Token 比较。手动方法把原始序列 s 切成 X = s[:-1]、Y = s[1:]，再把模型每行 logits 与同一行 Y 直接比较。另一方法把完整 s 同时传为 input_ids 与 labels，由模型损失函数比较 logits[:-1] 和 labels[1:]。</p><p>两种方法的有效预测对相同。内部 shift 的前向多算末尾一个位置，但它没有后继标签，损失会舍去。因果性保证前面几行不受末尾额外 Token 影响。工作台真正计算这两条路径，核对相同的目标数和 loss。</p></div><div class="formula">手动：forward(s[:-1]) 的 logits ↔ s[1:]<br>内部：forward(s) 的 logits[:-1] ↔ s[1:]<br>故障：forward(s[:-1]) 的 logits[:-1] ↔ s[2:]<small>Python 切片：[:-1] 去掉末项；[1:] 去掉首项；[2:] 去掉前两项。故障路径跳过了本应预测的下一个词。</small></div><aside class="warning"><strong>不要重复 shift。</strong>若先传 X=s[:-1]、labels=s[1:]，又交给内部自动 shift 的损失，BOS 会被要求预测“喜欢”，而非“我”。形状可能合法、训练也能运行、loss 甚至下降，但学的是错位目标。</aside><p>框架对照固定为 <a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/gpt2#transformers.GPT2LMHeadModel.forward">Transformers v4.57.1 GPT2LMHeadModel</a>：它内部 shift labels，允许 labels=input_ids，−100 表示忽略。并非所有模型类都使用同一契约；本网页自行实现两条路径，无需安装框架。</p></section>
-<section class="article-section" id="teacher-forcing"><h2>02 · Teacher forcing：训练时前缀已经知道</h2><div class="prose"><p><strong>Teacher forcing</strong>指训练当前目标时，把数据中的真实历史 Token 作为前缀。预测“猫”的那行读 BOS / 我 / 喜欢，不先采样一个模型预测的“喜欢”再决定输入。所有真实 Token 已知，一次前向就能算出多行 logits，再同时计算各位置损失。</p><p>“同时算”不等于“互相可见”。因果 Attention 阻止前行读后行。模型在“我”所在行预测“喜欢”，只能读 BOS 和我；虽然“喜欢”也在大张量里，却处于被屏蔽的未来。标签在损失函数中出现，不意味着进入相应行的可见上下文。</p><p>生成时没有标准答案可提供，必须先根据分布选一个 Token，再把它加入前缀。训练遇到的大多是真实前缀，生成可能遇到自身错误造成的前缀，所以 teacher forcing loss 不足以评价长文本生成。后续还要固定生成策略和评测条件。</p></div><div class="cards"><div class="card"><h3>训练的一次前向</h3><p>输入真实前缀，输出每行词表分布。各行并行计算，各自保留因果限制。已有标签用于打分和更新。</p></div><div class="card"><h3>生成的一次选择</h3><p>读取最后位置分布，按贪心或采样选择下一 Token。没有标签，也没有自动参数更新。</p></div></div></section>
-<section class="article-section" id="loss"><h2>03 · 数清真正参与学习的 Token</h2><div class="prose"><p><strong>Batch</strong> 是同一次更新使用的一组样本。两条序列分别产生 4 个和 2 个目标，排成表格时短的一行需要右侧 padding。Padding 只是对齐形状的占位，不能冒充真实 EOS 训练目标。</p><p>分清两张表：Attention Mask 决定读取哪些输入；labels 的 ignore index 决定哪些输出计入损失。<code>pad_token_id</code> 属于输入词表，<code>−100</code> 在这里是标签层的忽略标记，不能拿它查 Embedding。EOS 是真实结束，默认参与损失；若系统复用 EOS 的 ID 存 padding，也必须通过长度或 mask 区分真实 EOS 和填充，不能按 ID 一概删除。</p><p>本地引擎按每条真实序列分别前向，表格再补右侧占位呈现变长 batch；没有把 [PAD] 送入模型词表。这可检查有效 Token 归约，但不是向量化 batch 训练。真实框架的 padded batch 还需要正确的 Attention Mask 与位置约定。</p></div><div class="formula">ℓ<sub>b,t</sub> = −ln p<sub>b,t</sub>(y<sub>b,t</sub>)<br>N = Σ<sub>b,t</sub> 1[y<sub>b,t</sub> ≠ −100]<br>L<sub>token</sub> = (Σ<sub>有效位置</sub> ℓ<sub>b,t</sub>) / N<small>b 为样本，t 为位置，y 为正确 Token ID。每个有效 Token 权重为 1，无类别权重或 label smoothing。</small></div><div class="prose"><p>完整手算：两个有效目标概率为 0.8、0.5，损失为 0.223144、0.693147，sum ≈ 0.916291，除以 2 得 mean ≈ 0.458145，exp(mean) ≈ 1.581139 是同口径困惑度。如果还有三个 padding 格子，分母仍是 2，而非 5。</p><p>变长 batch 中，“先每条样本取平均，再平均样本”通常不同。A 有 1 个有效目标、概率 0.5；B 有 3 个有效目标、各为 0.8。Token 平均是 (0.693147 + 3×0.223144)/4 ≈ 0.340644；样本平均是 (0.693147 + 0.223144)/2 ≈ 0.458145。后者让每条样本总权重相同，前者让每个 Token 权重相同，是不同目标。</p></div><aside class="warning"><strong>零个有效 Token：</strong>sum 按空和定义为 0，但 mean 是 0/0，未定义。本页显示“未定义”并禁止更新，不能称为达到零损失。实际代码应处理这种 batch，避免 NaN 进入优化器。</aside></section>
-<section class="article-section" id="gradient"><h2>04 · 从损失走到输出层的一个数</h2><div class="prose"><p>LM head 把每行隐藏状态 h ∈ R⁴ 映射为六个 logits：z=hW，W 的形状是 4×6。本页用 <a href="transformer-decoder.html">D.09 的微型 Decoder</a> 真实计算 h，冻结 Embedding、Attention、FFN 和归一化参数，只训练独立 W；它没有 bias，也不与 Embedding 共享权重。这 24 个参数可以逐项核对。</p><figure class="course-figure" id="cf-d12-head-gradient"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="固定底座产生N乘4隐藏表示，4乘6输出头生成logits，交叉熵梯度经H转置回到24参数输出头。，可横向滚动"><img src="assets/course-figures/cf-d12-head-gradient.svg" alt="固定底座产生N乘4隐藏表示，4乘6输出头生成logits，交叉熵梯度经H转置回到24参数输出头。" loading="lazy"></div><figcaption><strong>图：本章的一次更新，落在哪一块参数上？</strong>图把有效目标行集中成 N 行，配合本页标签对齐阅读；这里是仅训练head的特例，不是全参数Transformer预训练。<a class="course-figure-open" href="assets/course-figures/cf-d12-head-gradient.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p><strong>反向传播</strong>沿计算依赖把损失变化传回参数。Softmax 加交叉熵的单位置 logit 梯度为 p−one_hot(y)。one_hot(y) 是词表长度数组，正确词位置为 1，其余为 0。若正确词概率是 0.2，对应梯度为 −0.8；梯度下降倾向于提高这项 logit。但共享参数同时受所有位置影响，不能保证每个目标概率都单调增加。</p></div><div class="formula">∂L/∂z<sub>b,t,v</sub> = (p<sub>b,t,v</sub> − 1[v=y<sub>b,t</sub>]) / N<br>∂L/∂W<sub>d,v</sub> = Σ<sub>有效 b,t</sub> h<sub>b,t,d</sub> · (p<sub>b,t,v</sub> − 1[v=y<sub>b,t</sub>]) / N<br>W<sub>new</sub> = W<sub>old</sub> − η · ∂L/∂W<small>d 为隐藏坐标，v 为词表坐标，η 为正学习率。h 的各坐标乘 logit 梯度形成外积，全部有效位置累加，再除以 N。</small></div><div class="prose"><p>单独看一个例子：词表只有“猫”和“狗”，假设正文中的下一个词是“猫”。隐藏向量 h=[2,−1]，输出权重 W 全为 0。于是 z=[0,0]、p=[0.5,0.5]，loss=0.693147。logit 梯度为 [−0.5,0.5]；第一行参数梯度是 2×[−0.5,0.5]=[−1,1]，第二行是 −1×[−0.5,0.5]=[0.5,−0.5]。</p><p>梯度给出损失对参数的局部斜率。例如 W[0,0] 的梯度为 −1，稍微调大这个权重会让当前损失变小。随机梯度下降（SGD）使用一批样本估出的梯度，按“新权重 = 旧权重 − 学习率 × 梯度”更新。本例这一批只有一个样本。</p><figure class="note" id="two-word-step"><figcaption><strong>亲手更新让“猫”得分的权重</strong></figcaption><p>每次从 W=0 开始，只走一步。先把学习率拨到 0 观察两词平分概率，再拨到 0.10，看同一个输入怎样产生新的预测。</p><label for="headStepRate">学习率 η</label> <input id="headStepRate" type="range" min="0" max="0.20" step="0.05" value="0.10"> <output id="headStepValue" for="headStepRate">0.10</output><p id="headStepWeights"></p><label for="headStepProbability">分给“猫”的概率</label> <meter id="headStepProbability" min="0" max="1" value="0.622459" style="width:min(14rem,55%);height:1.2rem"></meter><p id="headStepReadout" aria-live="polite"></p></figure></div><aside class="note"><strong>实验边界：</strong>仅更新输出层能研究标签、归约、梯度和一步优化，不等于从头训练完整 Transformer。完整训练还要通过 h 对底座参数反向传播，留到 E.02。独立测试用有限差分 (L(W+ε)−L(W−ε))/(2ε) 核对全部 24 项解析梯度。更多链式法则可读 <a href="backpropagation.html">B.02</a>。</aside></section>
-<section class="article-section" id="workbench"><h2>实验 · 四次点击，完成一次真实训练</h2><p>先准备输入和标签，再依次算前向、损失、梯度，最后一次点击才修改参数。默认学习率 0.2；修改数据、契约或监督范围会重置参数和记录，使比较从同一初值开始。可重复训练，但不承诺每步损失下降或样本外能力提升。</p><div class="lab"><div class="lab-head"><h3>Decoder → loss → LM head 更新 · case v1</h3><span class="small">本地实际计算 · 仅训练输出层</span></div><p class="small" id="trainingVocabulary"></p><div class="training-options"><label for="trainingMode">标签契约<select id="trainingMode"><option value="manual">手动 X/Y，直接算 CE</option><option value="internal">完整序列，内部 shift</option><option value="double">故障：重复 shift</option></select></label><label for="trainingBatch">Batch 长度<select id="trainingBatch"><option value="variable">变长：4 + 2 个目标</option><option value="equal">等长：4 + 4 个目标</option></select></label><label for="trainingRate">学习率 η（0 &lt; η ≤ 1）<input id="trainingRate" type="number" min="0.001" max="1" step="0.001" value="0.2"></label><label class="inline"><input id="trainingIgnoreEOS" type="checkbox">变式：不监督真实 EOS</label><label class="inline"><input id="trainingIgnoreAll" type="checkbox">边界：忽略全部目标</label></div><div class="training-sources" id="trainingSource"></div><p class="training-contract" id="trainingContract"></p><div class="toolbar"><button class="btn primary" id="trainingNext">下一步</button><button class="btn" id="trainingReset">重置</button></div><p class="readout" id="trainingStage" aria-live="polite"></p><p class="training-error" id="trainingError" role="status"></p><p class="training-error" id="trainingEmpty" role="status"></p><figure class="training-path-figure" tabindex="0" aria-label="训练计算路径，可横向滚动"><svg id="trainingPath" viewBox="0 0 850 665" role="img" aria-label="输入标签对齐、前向、反向与可训练参数"></svg><figcaption>顶部箭头表示输入位置与目标的对应，不把标签送进该位置的前向。切换标签契约、batch、忽略范围，图会按真实计算重画；推进步骤时显示概率和反向路径。</figcaption></figure><details><summary>核对每个位置的标签与损失</summary><div class="table-scroll" id="trainingGrid"></div></details><div class="training-stage" data-training-stage="1" hidden><h4>追踪第一项有效预测：完整六词表分布</h4><div class="table-scroll" id="trainingForward"></div></div><div class="training-stage" data-training-stage="2" hidden><h4>损失账本</h4><p class="readout" id="trainingLoss"></p></div><div class="training-stage" data-training-stage="3" hidden><h4>24 个参数的真实平均梯度</h4><p class="readout" id="trainingTrace"></p><div class="table-scroll" id="trainingGradient"></div></div><div class="training-stage" data-training-stage="4" hidden><h4>修改参数后，重新前向</h4><p class="readout" id="trainingUpdate" aria-live="polite"></p></div><h4>同一组当前参数，三种契约对照</h4><p class="small">这里计算真实 loss。“故障 loss 更低”不代表更正确，因为预测对和目标数已变。更新完成后本表用新参数，上方账本保留本步更新前的计算。</p><details><summary>先选手动移位，完成四步。为什么会看到两个平均损失？</summary><p>默认 6 项用 W0 求梯度时均值约 2.116132，更新到 W1 再测约 2.005541。开始下一轮，移位表也会切到 W1。忽略两个 EOS 后分母从 6 变 4，全部忽略时分母为零，无法更新。</p></details>
-<div class="table-scroll" id="shiftCompare"></div><h4>真实更新记录</h4><div class="table-scroll training-history" id="trainingHistory"></div></div><ol><li>默认点四次：6 个有效目标的 mean loss 应约 2.116132 → 2.005541；W[0,0] 应从 0.296807 变为 0.283990。所有数值来自实时计算。</li><li>重置，切到内部 shift，应与手动路径一致。再切到重复 shift，检查第一行标签和目标数。运行成功仍不能接受错位契约。</li><li>重置，切等长 batch，比较 Token mean 和样本 mean。再忽略全部目标，走到梯度步：sum=0、mean 未定义、更新禁用。</li></ol><p class="small">[PAD] 仅为表格占位。无 dropout、动量和权重衰减，使用 SGD。无网络请求或后台训练，刷新恢复初始参数。浏览器双精度计算，显示六位小数。</p></section>
-<section class="article-section" id="practice"><h2>练习 · 标签、分母与参数各检查一次</h2><div class="quiz"><form class="choice-exercise" id="training-teacher" data-answer="truth" data-explanation="Teacher forcing 使用真实前缀；因果 Mask 阻止读未来。同时计算各位置不等于标签泄漏。"><p><strong>概念：</strong>训练预测“猫”的前缀“我 / 喜欢”从哪里来？</p><label><input type="radio" name="training-teacher" value="sample" data-feedback="普通 teacher forcing 直接用真实前缀；逐步采样是生成的常见行为。">先由模型采样出来，采错再继续。</label><label><input type="radio" name="training-teacher" value="truth">从训练数据取真实前缀，保持因果可见性。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form></div><div class="quiz"><form class="numeric-exercise" id="training-nll" data-answer="0.4581453659370775" data-tolerance="0.001" data-explanation="只除以两个有效目标；−ln0.8≈0.223144，−ln0.5≈0.693147。"><label for="training-nll-answer">计算：有效目标概率为 0.8、0.5，另有 3 个 padding。Token mean NLL 是多少？</label><input id="training-nll-answer" type="text" inputmode="decimal"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>分别取负自然对数，求和后除以 2。答案 0.458145。除以 5 会把 padding 当成三个零损失样本。</p></details></form></div><div class="quiz"><form class="numeric-exercise" id="training-reduction" data-answer="0.34064445862564363" data-tolerance="0.001" data-explanation="四个目标合计 −ln0.5−3ln0.8，再除以4；0.458145是按样本平均的另一口径。"><label for="training-reduction-answer">变式：A 有 1 个目标、概率 0.5；B 有 3 个目标、概率均为 0.8。Token mean loss 是多少？</label><input id="training-reduction-answer" type="text" inputmode="decimal"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>不是先计算 A、B 的 mean 再平均。四项总损失约 1.362578，除以 4 得 0.340644。</p></details></form></div><div class="quiz"><form class="choice-exercise" id="training-double" data-answer="remove" data-explanation="接口内部移动一次，所以传原序列作为 input_ids 与 labels；无需监督的位置另改为 ignore index。"><p><strong>故障诊断：</strong>模型内部 shift，你又准备 X=s[:-1]、Y=s[1:]，怎样修复？</p><label><input type="radio" name="training-double" value="lr" data-feedback="学习率不能修复标签对齐，错位目标也可能被很好地优化。">调小学习率，直到 loss 下降。</label><label><input type="radio" name="training-double" value="remove">按接口传完整序列，移除外部 shift。</label><button class="btn primary">检查诊断</button><p class="feedback" aria-live="polite"></p></form></div><div class="quiz"><form class="numeric-exercise" id="training-update-exercise" data-answer="0.1" data-explanation="W_new=0−0.1×(−1)=0.1。梯度为负时，减去它会增加参数。"><label for="training-update-answer">更新：W[0,0]=0，梯度 −1，学习率 0.1，一步后该参数是多少？</label><input id="training-update-answer" type="text" inputmode="decimal"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><p>旧值减学习率乘梯度，注意两个负号。结果 0.1，不能直接把梯度写回参数。</p></details></form></div></section>
-<section class="article-section" id="recap"><h2>回顾 · loss 下降之前，先问它在学什么</h2><p>完整链条是：原始序列 → 输入/标签契约 → 因果前向 → 有效位置 NLL → 归约 → 梯度 → 更新 → 同输入复算。loss 下降不能证明标签正确，更不能证明泛化、生成质量或事实可靠性。本页证明给定小数据和冻结底座下的输出层更新；样本外判断需要 <a href="llm-evaluation.html">H.06 独立评测</a>。</p><p>学完这次更新，去 <a href="generation-sampling.html">D.13 生成与采样</a>，观察选出的词怎样改变下一步的输入。生成实验使用独立概率表。</p><p>如果回答错是因为题目缺了一份资料，还值得更新这些权重吗？在 <a href="method-selection.html">E.04 方法选择</a>，先把正确资料放进输入，再决定怎样修正系统。</p><ul class="source-list"><li><a href="https://huggingface.co/learn/llm-course/chapter7/6">Hugging Face LLM Course：训练因果语言模型</a>：下一 Token 标签对齐，核对日期 2026-10-23。</li><li><a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/gpt2">Transformers v4.57.1 GPT-2</a>：固定版本的内部 shift 与 −100 契约，本页无需该包。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.CrossEntropyLoss.html">PyTorch CrossEntropyLoss</a>：ignore_index 与 mean；本页限定整数标签、无类别权重。</li><li><a href="https://arxiv.org/html/1706.03762v7#S3.SS1">Transformer 原论文 §3.1</a>：输出右移与因果自注意力。工作台和梯度算例由课程自行设计。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/decoder-core.js"></script><script src="assets/language-model-training.js?v=60fbdb66b3ac"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>D.12 语言模型的一次训练 · Learning Lab</title>
+  <meta name="description" content="把输入与监督标签一一配对，核对 shift 与 padding，按有效 Token 计算平均交叉熵损失，并对微型 Decoder 的输出头完成一次真实的参数更新。">
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/language-model-training.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="D.12">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar"><a href="index.html">Learning Lab</a><span>D · 语言模型与 Transformer</span></div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">D.12 · 核心 · 约 45 分钟</p>
+      <h1>让一个错误，<br>变成一次参数更新。</h1>
+      <p class="lede">语言模型是怎么通过“预测下一个词”学会调整参数的？核心过程非常清晰：先把输入序列和监督标签一一配对，算出每个有效位置的交叉熵损失，再求梯度、真正改写权重，最后用同一批输入重新前向，亲眼确认预测概率的变化。</p>
+      <ul class="objectives">
+        <li>掌握下一 Token 预测的移位（shift）规则，理解 teacher forcing（教师强制）的工作方式。</li>
+        <li>在变长批次（batch）中排除填充占位（padding），按有效 Token 正确计算平均损失。</li>
+        <li>追踪输出头中一个具体参数的梯度与更新过程，分清“损失下降”能说明什么、不能说明什么。</li>
+      </ul>
+      <p class="small">建议先修：<a href="language-model-probability.html">D.02 概率与负对数似然</a>、<a href="attention-masks.html">D.07 注意力掩码</a>、<a href="transformer-decoder.html">D.09 完整的 Transformer Decoder</a>。本章会通过二词表示例补齐输出层反向传播，想深入推导链式法则可看 <a href="backpropagation.html">B.02 反向传播</a>。</p>
+    </header>
+
+    <div class="note" id="transformer-learning-route">
+      <strong>从预测概率到训练监督。</strong>在 <a href="transformer-decoder.html">D.09</a> 里，我们看到模型已经能根据“我 / 喜欢”给出各个候选词的概率。如果训练语料里紧接着出现的词是“猫”，那么“猫”就是这一步用来打分的标准答案。<a href="#gradient">可以先从二词表小例体验一次权重更新</a>，再回到六词表工作台；沿核心路线继续前进时，<a href="generation-sampling.html">D.13 生成与采样</a> 会进一步展示如何从概率表里逐词选出整句话。
+    </div>
+
+    <section class="article-section" id="training-scope-bridge">
+      <h2>本页实验范围 · 为什么先只训练 24 个输出头参数？</h2>
+      <div class="note">本章使用的微型 Decoder 共有 212 个参数，这里冻结底部的 188 个参数，只更新 4 × 6 = 24 个 <strong>LM head（Language Modeling Head，语言模型输出头）</strong>参数。缩小更新范围能让你亲手算清每一个梯度项；完整的 212 参数全量训练见 <a href="pretraining.html">E.02 预训练基础</a>，基于真实 PyTorch 的全参数与仅输出头对比见 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a>。</div>
+      <p>不论训练哪些层，因果语言模型的索引配对始终遵循同一原则——<code>X = s[:-1]</code>、<code>Y = s[1:]</code>：输入位置 t 预测 <code>s[t + 1]</code>，整条链路只能移位恰好一次。原始 Transformer（见 <a href="transformer-paper.html">D.P1 Transformer 原论文精读</a>）的解码器目标侧同样右移一格，但它还通过交叉注意力读取编码器输出且采用 Post-Norm，与本页的 Pre-Norm 仅解码器结构有所区别。</p>
+    </section>
+
+    <section class="article-section" id="alignment">
+      <h2>01 · 第一步不是求梯度，而是把输入和标签配对</h2>
+      <div class="prose">
+        <p>开始前先确认三个常见名词：<strong>logits</strong> 是模型在词表上输出的原始未归一化打分；<strong>Softmax</strong> 把这组分数转成和为 1 的概率分布；<strong>梯度</strong>则告诉我们，把某个参数稍微调大一点时，损失是上升还是下降。不妨先随手算一下：如果模型给正确词“猫”分配的概率是 0.5，它的负对数似然损失（NLL，Negative Log-Likelihood）是多少？</p>
+        <details>
+          <summary>先算一算，再看解答</summary>
+          <p>采用自然对数计算，−ln 0.5 ≈ 0.693147。如果模型把“猫”的概率提升到 0.8，损失就会降到 −ln 0.8 ≈ 0.223144——正确词的概率越高，损失越小。Softmax 的定义为 exp(zᵥ) / Σᵤ exp(zᵤ)，实际写代码时会先减去所有 logits 中的最大值以防数值上溢。</p>
+        </details>
+        <p>下面以一条完整序列 <code>[BOS, 我, 喜欢, 猫, EOS]</code> 为例，其中 <code>BOS</code>（Beginning of Sequence）表示句子开头，<code>EOS</code>（End of Sequence）表示需要模型学会预测的结束标记。为方便手算，本章采用一个六词微型词表：<code>BOS、我、喜欢、猫、狗、EOS</code>。因果语言模型训练的目标，就是让每个前缀都去预测紧随其后的下一个词。</p>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>位置 t</th><th>当前输入</th><th>因果掩码允许读取的前缀</th><th>本行监督标签</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>0</td><td>BOS</td><td>BOS</td><td>我</td></tr>
+            <tr><td>1</td><td>我</td><td>BOS / 我</td><td>喜欢</td></tr>
+            <tr><td>2</td><td>喜欢</td><td>BOS / 我 / 喜欢</td><td>猫</td></tr>
+            <tr><td>3</td><td>猫</td><td>BOS / 我 / 喜欢 / 猫</td><td>EOS</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <p>把输入与标签错开一格、让第 t 行的输出去和第 t + 1 个 Token 比较，这一步叫作 <strong>shift（移位）</strong>。实际写代码时有两种完全等价的做法：一种是<strong>手动移位</strong>，先在数据准备阶段把原序列 <code>s</code> 切成输入 <code>X = s[:-1]</code> 与标签 <code>Y = s[1:]</code>，再把模型每一行的 logits 与同一行的 <code>Y</code> 直接算交叉熵（CE，Cross-Entropy）；另一种是<strong>模型内部移位</strong>，把完整序列 <code>s</code> 同时传给 <code>input_ids</code> 和 <code>labels</code>，由模型内部的损失函数把 <code>logits[:-1]</code> 和 <code>labels[1:]</code> 一一配对。</p>
+        <p>仔细看会发现，这两种做法构造出的有效预测对一模一样。虽然内部移位在前向时会顺带多算最末尾那个位置（<code>EOS</code>）的 logits，但因为末尾没有下一个词，损失函数会直接把它截掉；又因为因果注意力屏蔽了未来位置，末尾这个多算的 Token 绝不会干扰前面各行的计算。后面的工作台会并排运行这两条路径，你可以亲眼验证它们的有效目标数和损失值完全相同。</p>
+      </div>
+      <div class="formula">手动移位：forward(s[:-1]) 的 logits ↔ s[1:]<br>内部移位：forward(s) 的 logits[:-1] ↔ s[1:]<br>错误（重复移位）：forward(s[:-1]) 的 logits[:-1] ↔ s[2:]<small>Python 切片含义：[:-1] 去掉末项，[1:] 去掉首项，[2:] 去掉前两项。重复移位跳过了真正紧邻的下一个词。</small></div>
+      <aside class="warning"><strong>切忌重复移位！</strong>如果你已经手动切好了 <code>X = s[:-1]</code> 和 <code>Y = s[1:]</code>，又把它们传给内部会自动移位的框架接口，就会把 <code>BOS</code> 配对给“喜欢”而不是“我”。更危险的是，此时张量形状照样合法、代码照常运行、损失甚至还会下降——但模型学到的却是错位两格的目标。</aside>
+      <p>例如在 <a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/gpt2#transformers.GPT2LMHeadModel.forward">Transformers v4.57.1 的 <code>GPT2LMHeadModel</code></a> 中，框架默认在内部执行移位（支持直接传入 <code>labels = input_ids</code>，并用 <code>-100</code> 标记忽略位置）。不同模型类的接口约定未必相同，调用前一定要先查文档或源码确认移位发生在哪一层。</p>
+    </section>
+
+    <section class="article-section" id="teacher-forcing">
+      <h2>02 · Teacher forcing：为什么训练可以并行，生成却要一步步来？</h2>
+      <div class="prose">
+        <p>在上一节的表格里，预测“猫”的那一行直接拿到了真实的“BOS / 我 / 喜欢”作为前缀，而不需要先让模型自己猜出前面的“喜欢”再拼进去。这种在训练阶段始终把语料中的真实历史 Token 喂给模型的做法，叫作 <strong>teacher forcing（教师强制）</strong>。正因为整句真实文本已经提前摆在手里，模型只需做一次矩阵前向，就能同时算出所有位置的 logits 并一并计算损失。</p>
+        <p>初学者常在这里产生一个疑问：“既然所有位置都在一次前向里同时计算，模型会不会偷看到后面的答案？”不会。因果注意力掩码把注意力矩阵的上三角全部屏蔽掉了：当模型在“我”这一行预测“喜欢”时，尽管“喜欢”也在同一个输入张量里，但它对当前行是完全不可见的。标准答案只出现在损失函数里，从未混入当前行的可见上下文。</p>
+        <p>到了真正的文本生成阶段，情况就不一样了：手里没有标准答案，模型必须先依据概率选出一个词，再把它拼回前缀，才能计算下一个词的分布。这就带来了一个经典差距——训练时模型看到的永远是干净的真实前缀，而生成时一旦某一步选偏了，后续就得基于自己犯下的错误继续续写。因此，单看 teacher forcing 下的训练损失，还不足以判断长文本生成的好坏。</p>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h3>训练的一次前向</h3>
+          <p>输入完整真实前缀，并行算出每一行的词表分布（因果掩码阻断未来信息），再用对应标签打分并更新参数。</p>
+        </div>
+        <div class="card">
+          <h3>生成的一次选择</h3>
+          <p>只读取末尾位置的分布，按贪心或采样挑出下一个词拼回前缀；此时没有标准答案，也不更新参数。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="article-section" id="loss">
+      <h2>03 · 数清真正参与学习的 Token：别让 padding 稀释分母</h2>
+      <div class="prose">
+        <p>实际训练会把多条样本打包成一个 <strong>batch（批次）</strong>同时计算。但不同句子的长度往往不一样：比如样本 1 有 4 个有效目标，样本 2 只有 2 个。为了把它们排成整齐的二维张量，较短的那一行末尾需要补上 <strong>padding（填充占位）</strong>。填充只是为了凑齐矩阵形状，绝不能让模型把占位符当成真实文本去学。</p>
+        <p>处理填充时要分清两套机制：在输入侧，<strong>Attention Mask</strong> 阻止有效位置去关注填充位置；在损失侧，标签里的 <strong><code>ignore_index</code>（通常设为 <code>-100</code>）</strong>告诉交叉熵函数跳过这些位置。需要区分的是，<code>pad_token_id</code> 是词表里的合法索引，而 <code>-100</code> 只存在于标签张量中，绝不能拿去查词嵌入表。此外，真实的 <code>EOS</code> 代表“句子该在这里结束”，默认必须参与损失计算；即使某些分词器把 <code>EOS</code> 的 ID 复用作填充，也必须通过序列长度或掩码把“第一个真实结束符”和“后续填充占位”严格分开，不能按 ID 一刀切全部忽略。</p>
+        <p>为保持过程清晰，本页实验会先对两条真实序列各自独立前向，再在表格右侧补上 <code>[PAD]</code> 展示变长批次的平均损失计算（实际框架中的批量前向还需配合正确的注意力掩码与位置编码）。</p>
+      </div>
+      <div class="formula">单位置损失：ℓ<sub>b,t</sub> = −ln p<sub>b,t</sub>(y<sub>b,t</sub>)<br>有效目标总数：N = Σ<sub>b,t</sub> 1[y<sub>b,t</sub> ≠ −100]<br>按有效 Token 求平均：L<sub>token</sub> = (Σ<sub>有效位置</sub> ℓ<sub>b,t</sub>) / N<small>b 表示样本编号，t 表示位置编号，y 表示正确词 ID。每个有效 Token 权重均为 1（不加类别权重或标签平滑）。</small></div>
+      <div class="prose">
+        <p><strong>算一组具体数字：</strong>假设一个批次里有 2 个有效目标，模型给正确词的概率分别是 0.8 和 0.5，另外还有 3 个填充位置。两个有效位置的损失分别是 −ln 0.8 ≈ 0.223144 与 −ln 0.5 ≈ 0.693147，总和约 0.916291。计算平均损失时，分母必须是有效目标数 2（绝不能除以含填充的总格数 5），得到平均损失约 0.458145，对应的困惑度为 exp(0.458145) ≈ 1.581139。</p>
+        <p>在变长批次中，还要警惕另一种容易混淆的计算方式——<strong>“按有效 Token 取平均”与“先逐条样本平均，再对样本平均”并不等价</strong>。举个例子：样本 A 有 1 个有效目标、概率 0.5；样本 B 有 3 个有效目标、概率都是 0.8。如果按 Token 平均，4 个目标平权，结果为 (0.693147 + 3 × 0.223144) / 4 ≈ 0.340644；如果先算每条样本的均值（A 为 0.693147，B 为 0.223144）再平均，结果就变成了 (0.693147 + 0.223144) / 2 ≈ 0.458145。前者让每个有效 Token 拥有相同话语权，后者则让短句里的单个词拥有比长句里更高的权重。</p>
+      </div>
+      <aside class="warning"><strong>当批次里没有任何有效目标（N = 0）时：</strong>总损失按空和记为 0，但平均损失是 0 / 0（未定义），绝不能当成“损失降到 0 了”。工作台在 N = 0 时会显示“未定义”并禁用参数更新；写实际训练脚本时也应显式拦截这类空标签批次，避免 <code>NaN</code> 污染优化器状态。</aside>
+    </section>
+
+    <section class="article-section" id="gradient">
+      <h2>04 · 从交叉熵损失走到输出头里的一个参数</h2>
+      <div class="prose">
+        <p>算完平均损失之后，怎样反推出每个参数该往哪边调？在微型 Decoder 的末端，<strong>LM head（输出头）</strong>把每个位置的 4 维隐藏状态 <code>h ∈ ℝ⁴</code> 乘以权重矩阵 <code>W</code>（形状 4 × 6，无偏置，也不与词嵌入共享权重），映射到 6 个词表项的 logits：<code>z = h W</code>。本章冻结前面 188 个底座参数，只更新这 24 个输出头参数，好让你把每一格梯度都算明白。</p>
+        <figure class="course-figure" id="cf-d12-head-gradient">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="固定底座产生 N 乘 4 的隐藏表示，4 乘 6 的输出头生成 logits，交叉熵梯度经 H 转置回到 24 参数的输出头，可横向滚动">
+            <img src="assets/course-figures/cf-d12-head-gradient.svg" alt="固定底座产生 N 乘 4 的隐藏表示，4 乘 6 的输出头生成 logits，交叉熵梯度经 H 转置回到 24 参数的输出头。" loading="lazy">
+          </div>
+          <figcaption><strong>图：本章的一次更新，精准落在哪 24 个参数上？</strong>图中将本批次的 N 个有效目标位置收集为矩阵 H [N, 4]；这里冻结底座只更新输出头，方便逐项核对梯度，而非完整 Transformer 预训练。<a class="course-figure-open" href="assets/course-figures/cf-d12-head-gradient.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+        <p><strong>反向传播</strong>沿着前向计算图把损失的变化率传回权重。Softmax 与交叉熵组合在一起有一个非常漂亮的性质：对单个有效位置来说，损失对 logits 的梯度恰好等于 <code>p − one_hot(y)</code>，其中 <code>one_hot(y)</code> 是仅在正确词位置取 1、其余位置全为 0 的独热向量。比如正确词概率只有 0.2，对应梯度就是 0.2 − 1 = −0.8，梯度下降减去负梯度时就会推高正确词的打分；而其他错误词的梯度为正，对应打分就会被压低。不过因为所有位置共享同一份权重矩阵 W，一次更新未必让每个单独目标的概率都严格上升。</p>
+      </div>
+      <div class="formula">∂L / ∂z<sub>b,t,v</sub> = (p<sub>b,t,v</sub> − 1[v = y<sub>b,t</sub>]) / N<br>∂L / ∂W<sub>d,v</sub> = Σ<sub>有效 b,t</sub> h<sub>b,t,d</sub> · (p<sub>b,t,v</sub> − 1[v = y<sub>b,t</sub>]) / N<br>W<sub>new</sub> = W<sub>old</sub> − η · ∂L / ∂W<small>d 为隐藏维度索引，v 为词表索引，η 为正学习率。每个有效位置的 h 与 logit 梯度做外积，汇总后再除以有效目标总数 N。</small></div>
+      <div class="prose">
+        <p><strong>先拿二词表手算一遍：</strong>假设词表只有“猫”和“狗”两个词，当前标准答案是“猫”，隐藏向量为 <code>h = [2, −1]</code>，初始权重 <code>W</code> 全为 0。前向得到 <code>z = [0, 0]</code>、<code>p = [0.5, 0.5]</code>，损失为 0.693147。于是 logit 梯度为 <code>[0.5 − 1, 0.5 − 0] = [−0.5, 0.5]</code>。再把 <code>h</code> 与 logit 梯度相乘：第 0 行参数梯度为 <code>2 × [−0.5, 0.5] = [−1, 1]</code>，第 1 行参数梯度为 <code>−1 × [−0.5, 0.5] = [0.5, −0.5]</code>。</p>
+        <p>梯度指明了损失随参数变化的局部斜率。以 <code>W[0, 0]</code> 为例，它的梯度是 −1，说明稍微增大这个权重会让当前损失下降。<strong>SGD（Stochastic Gradient Descent，随机梯度下降）</strong>直接按“新权重 = 旧权重 − 学习率 × 梯度”执行更新。拖动下方滑块，亲自试一试不同学习率带来的变化：</p>
+        <figure class="note" id="two-word-step">
+          <figcaption><strong>亲手更新让“猫”得分的权重</strong></figcaption>
+          <p>每次从 <code>W = 0</code> 开始只走一步。先把学习率拨到 0 观察两词平分概率，再调到 0.10，看看同一个输入 <code>h = [2, −1]</code> 如何产出更高的“猫”概率。</p>
+          <label for="headStepRate">学习率 η</label>
+          <input id="headStepRate" type="range" min="0" max="0.20" step="0.05" value="0.10">
+          <output id="headStepValue" for="headStepRate">0.10</output>
+          <p id="headStepWeights"></p>
+          <label for="headStepProbability">分给“猫”的概率</label>
+          <meter id="headStepProbability" min="0" max="1" value="0.622459" style="width:min(14rem,55%);height:1.2rem"></meter>
+          <p id="headStepReadout" aria-live="polite"></p>
+        </figure>
+      </div>
+      <aside class="note"><strong>关于完整训练：</strong>仅更新输出头已经足以看清标签配对、损失平均、解析梯度和一步 SGD 更新；完整的语言模型训练还要沿着 <code>h</code> 继续向前传播梯度，一并更新注意力层、FFN 和词嵌入（这将在 <a href="pretraining.html">E.02 预训练基础</a> 中完整展开）。本页的 24 项解析梯度均已通过数值有限差分 <code>(L(W + ε) − L(W − ε)) / (2ε)</code> 逐项核验。</aside>
+    </section>
+
+    <section class="article-section" id="workbench">
+      <h2>实验 · 四次点击，走完一次真实参数更新</h2>
+      <p>下面把全部步骤串起来：先确认输入与标签的配对方式，再依次完成前向计算、有效 Token 损失统计、24 参数梯度求解，最后一步才真正执行 SGD 更新并用同一批输入复测损失。更改数据、移位方式或忽略选项时会重置参数，方便你从同一起点公平比较。</p>
+      <div class="lab">
+        <div class="lab-head">
+          <h3>Decoder → 损失 → 输出头更新工作台</h3>
+          <span class="small">本地实时计算 · 仅更新 24 个输出头参数</span>
+        </div>
+        <p class="small" id="trainingVocabulary"></p>
+        <div class="training-options">
+          <label for="trainingMode">移位方式<select id="trainingMode"><option value="manual">手动切分 X / Y，直接算交叉熵</option><option value="internal">传入完整序列，内部自动 shift</option><option value="double">错误演示：内外重复 shift</option></select></label>
+          <label for="trainingBatch">批次长度<select id="trainingBatch"><option value="variable">变长批次：4 + 2 个目标</option><option value="equal">等长批次：4 + 4 个目标</option></select></label>
+          <label for="trainingRate">学习率 η（0 &lt; η ≤ 1）<input id="trainingRate" type="number" min="0.001" max="1" step="0.001" value="0.2"></label>
+          <label class="inline"><input id="trainingIgnoreEOS" type="checkbox">对照实验：不监督真实 EOS</label>
+          <label class="inline"><input id="trainingIgnoreAll" type="checkbox">边界测试：忽略全部目标</label>
+        </div>
+        <div class="training-sources" id="trainingSource"></div>
+        <p class="training-contract" id="trainingContract"></p>
+        <div class="toolbar">
+          <button class="btn primary" id="trainingNext">下一步</button>
+          <button class="btn" id="trainingReset">重置</button>
+        </div>
+        <p class="readout" id="trainingStage" aria-live="polite"></p>
+        <p class="training-error" id="trainingError" role="status"></p>
+        <p class="training-error" id="trainingEmpty" role="status"></p>
+        <figure class="training-path-figure" tabindex="0" aria-label="训练计算路径，可横向滚动">
+          <svg id="trainingPath" viewBox="0 0 850 665" role="img" aria-label="输入标签配对、前向、反向与可训练输出头参数"></svg>
+          <figcaption>顶部箭头标出输入位置与监督标签的配对关系（标签不进入前向输入）。切换移位方式、批次长度或忽略选项时，整张通路图都会按实时计算重画。</figcaption>
+        </figure>
+        <details>
+          <summary>展开核对每个位置的标签、目标概率与损失</summary>
+          <div class="table-scroll" id="trainingGrid"></div>
+        </details>
+        <div class="training-stage" data-training-stage="1" hidden>
+          <h4>追踪第 1 项有效预测：完整六词表分布</h4>
+          <div class="table-scroll" id="trainingForward"></div>
+        </div>
+        <div class="training-stage" data-training-stage="2" hidden>
+          <h4>损失统计</h4>
+          <p class="readout" id="trainingLoss"></p>
+        </div>
+        <div class="training-stage" data-training-stage="3" hidden>
+          <h4>24 个输出头参数的平均梯度</h4>
+          <p class="readout" id="trainingTrace"></p>
+          <div class="table-scroll" id="trainingGradient"></div>
+        </div>
+        <div class="training-stage" data-training-stage="4" hidden>
+          <h4>修改参数后，用同一批输入重新前向</h4>
+          <p class="readout" id="trainingUpdate" aria-live="polite"></p>
+        </div>
+        <h4>同一组权重下，三种移位方式对照</h4>
+        <p class="small">注意：即便“重复 shift”的损失看起来更低，也不代表它更正确——因为配对目标和有效目标数都已经错位。本步更新前，下表展示同一份 <code>W0</code> 的评分结果；开始下一轮后切到更新后的权重。</p>
+        <details>
+          <summary>思考：默认手动移位点完四步后，为什么会看到两个不同的平均损失？</summary>
+          <p>用初始权重 <code>W0</code> 计算梯度时，6 个有效目标的平均损失约为 2.116132；执行一次更新得到 <code>W1</code> 后，再用同一批输入复测，平均损失降到约 2.005541。点击“开始下一轮”后，移位对照表也会同步切到 <code>W1</code>。若勾选“不监督真实 EOS”，分母会从 6 降为 4；若全部忽略，分母为 0，更新按钮将被禁用。</p>
+        </details>
+        <div class="table-scroll" id="shiftCompare"></div>
+        <h4>历次更新记录</h4>
+        <div class="table-scroll training-history" id="trainingHistory"></div>
+      </div>
+      <ol>
+        <li>保持默认配置点击四次“下一步”：6 个有效目标的平均损失应从约 2.116132 降到 2.005541，<code>W[0, 0]</code> 从 0.296807 变为 0.283990。</li>
+        <li>重置后切换到“内部自动 shift”，验证它与手动移位的有效目标数和损失完全一致；再切换到“重复 shift”，观察样本 1 的第一对目标变成了“BOS → 喜欢”。</li>
+        <li>重置后切到“等长批次”，比较按 Token 平均与按样本平均为何在此时恰好一致；最后勾选“忽略全部目标”推进到梯度步，确认平均损失显示为“未定义”且更新被拦截。</li>
+      </ol>
+      <p class="small">注：本实验使用纯 SGD（无 Dropout、动量与权重衰减），页面采用双精度计算并保留六位小数展示。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 标签、分母与参数更新各检验一次</h2>
+      <div class="quiz">
+        <form class="choice-exercise" id="training-teacher" data-answer="truth" data-explanation="Teacher forcing 直接把语料中的真实前缀作为输入，同时依靠因果掩码阻止偷看未来，不会造成标签泄漏。">
+          <p><strong>概念辨析：</strong>训练阶段在预测“猫”的那一行，前缀“我 / 喜欢”是从哪里来的？</p>
+          <label><input type="radio" name="training-teacher" value="sample" data-feedback="一步步由模型自己采样续写是推理生成阶段的行为，标准训练使用真实前缀。">先由模型自己逐步采样生成，即使采错也继续往后喂。</label>
+          <label><input type="radio" name="training-teacher" value="truth">直接取训练数据里的真实前缀，并由因果掩码限制可见范围。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="training-nll" data-answer="0.4581453659370775" data-tolerance="0.001" data-explanation="只除以 2 个有效目标；−ln 0.8 ≈ 0.223144，−ln 0.5 ≈ 0.693147，均值为 0.458145。">
+          <label for="training-nll-answer">有效损失计算：一个批次中有 2 个有效目标（预测概率分别为 0.8 和 0.5），另有 3 个填充占位（padding）。按有效 Token 计算的平均 NLL 损失是多少？</label>
+          <input id="training-nll-answer" type="text" inputmode="decimal">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示 / 答案</summary>
+            <p>分别取负自然对数后求和（约 0.916291），再除以有效目标数 2，得 0.458145。如果误除以 5，就相当于把 3 个 padding 塞成了零损失样本，人为压低了损失。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="training-reduction" data-answer="0.34064445862564363" data-tolerance="0.001" data-explanation="四个有效目标的总损失为 −ln 0.5 − 3 ln 0.8 ≈ 1.362578，除以 4 得 0.340644；0.458145 是按样本平均的结果。">
+          <label for="training-reduction-answer">变长批次平均：样本 A 有 1 个有效目标、概率 0.5；样本 B 有 3 个有效目标、概率均为 0.8。按有效 Token 平均的损失是多少？</label>
+          <input id="training-reduction-answer" type="text" inputmode="decimal">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示 / 答案</summary>
+            <p>不要先分别算 A 和 B 的均值再平均。把全部 4 个有效目标的损失相加（约 1.362578）后除以 4，得到 0.340644。</p>
+          </details>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="choice-exercise" id="training-double" data-answer="remove" data-explanation="框架内部已经会自动移位一次，因此应直接传入完整序列作为 input_ids 与 labels，只对无需监督的位置填入 ignore_index。">
+          <p><strong>排错诊断：</strong>你调用的模型类会在内部自动 shift，结果你又在数据加载器里手动切了 <code>X = s[:-1]</code>、<code>Y = s[1:]</code>，应该如何修复？</p>
+          <label><input type="radio" name="training-double" value="lr" data-feedback="调小学习率无法修正错位的标签，模型只会更慢地学一个错误目标。">调小学习率，直到损失平稳下降。</label>
+          <label><input type="radio" name="training-double" value="remove">按框架接口约定传入完整序列，移除外部多余的 shift。</label>
+          <button class="btn primary">检查诊断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </div>
+      <div class="quiz">
+        <form class="numeric-exercise" id="training-update-exercise" data-answer="0.1" data-explanation="W_new = 0 − 0.1 × (−1) = 0.1。梯度为负时，减去负值会使参数增大。">
+          <label for="training-update-answer">一步 SGD 更新：若 <code>W[0, 0] = 0</code>，该参数的梯度为 −1，学习率 η = 0.1，一步更新后的新权重是多少？</label>
+          <input id="training-update-answer" type="text" inputmode="decimal">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>提示 / 答案</summary>
+            <p>代入公式 W<sub>new</sub> = W<sub>old</sub> − η · grad = 0 − 0.1 × (−1) = 0.1，注意负负得正。</p>
+          </details>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 看到 loss 下降之前，先问清它在学什么</h2>
+      <p>把本章的完整链条串成一句话：<strong>原始序列 → 输入与标签移位配对 → 因果前向计算 logits → 按有效 Token 计算平均 NLL → 反向求梯度 → SGD 更新参数 → 同一输入复算验证</strong>。牢记一条工程底线：训练损失下降只能说明模型在当前这批标签上拟合得更好了，既不能证明标签没有错位，也不能代替留出集与真实任务评测（样本外评估详见 <a href="llm-evaluation.html">H.06 独立评测</a>）。</p>
+      <p>理解了模型怎样学出概率分布之后，下一站进入 <a href="generation-sampling.html">D.13 生成与采样</a>，看看当参数固定、概率表给定后，每一步选出的词怎样改变下一步的输入前缀。如果你在实践中发现模型答错是因为缺少外部事实资料，而不是权重没训好，也可以先看 <a href="method-selection.html">E.04 方法选择</a>，比较补充上下文与改动参数的适用边界。</p>
+      <ul class="source-list">
+        <li><a href="https://huggingface.co/learn/llm-course/chapter7/6">Hugging Face LLM Course：训练因果语言模型</a>：下一 Token 标签移位与批处理实践。</li>
+        <li><a href="https://huggingface.co/docs/transformers/v4.57.1/en/model_doc/gpt2">Transformers v4.57.1 GPT-2 文档</a>：<code>GPT2LMHeadModel</code> 内部移位与 <code>-100</code> 忽略标记说明。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.CrossEntropyLoss.html">PyTorch CrossEntropyLoss 文档</a>：<code>ignore_index</code> 与 <code>reduction="mean"</code> 行为规范。</li>
+        <li><a href="https://arxiv.org/html/1706.03762v7#S3.SS1">Attention Is All You Need（§3.1）</a>：解码器右移目标与因果自注意力。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/decoder-core.js"></script>
+<script src="assets/language-model-training.js?v=b845dfc2da8c"></script>
+</body>
+</html>

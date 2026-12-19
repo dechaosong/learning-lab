@@ -1,6 +1,183 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="逐坐标核对平方累积、指数遗忘、偏差修正与解耦衰减，把状态正确性和任务效果分开验证。"><title>B.11 自适应优化：AdaGrad、RMSProp 与 Adam · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/adaptive-optimizers.css?v=d98b2e234dbc"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="B.11"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">学习实验室</a><span>B.11 · 自适应优化：AdaGrad、RMSProp 与 Adam</span></div><header class="lesson-hero"><p class="eyebrow">B.11 · 深度学习</p><h1>自适应优化：AdaGrad、RMSProp 与 Adam</h1><p class="lede">逐坐标核对平方累积、指数遗忘、偏差修正与解耦衰减，把状态正确性和任务效果分开验证。</p><ul class="objectives"><li>手算三步全部状态并解释ε位置。</li><li>区分二阶矩、方差与曲率。</li><li>用非零历史和None反例核对AdamW。</li></ul></header><section class="article-section" id="before"><h2>1 · 从一个学习率到逐坐标缩放</h2><div class="prose"><p>先修：<a href="momentum-nesterov.html">B.10 SGD、Momentum 与 Nesterov 动量</a>、<a href="exponential-moving-average.html">M.13 指数移动平均、矩估计与偏差修正</a>、<a href="numerical-stability.html">M.14 数值稳定、浮点精度与可靠归约</a>。所有平方、除法和根号逐坐标，θ、g、m、v均为长度2向量。v表示梯度平方历史，不是完整Hessian，也不等于中心化方差。以下先用外部给定梯度核递推，再到真实目标重算梯度。</p><p>统一η可能使大尺度坐标震荡、小尺度坐标移动缓慢。自适应方法用历史平方构造分母，但分母变化并不意味着每步loss一定下降。若g的单位为U，则v的单位为U²，ε与√v同单位；实验采用无量纲数。</p><div class="formula">AdaGrad：s₀=0，sₜ=sₜ₋₁+gₜ²；θₜ=θₜ₋₁−ηgₜ/(√sₜ+ε)。</div><p>g₁=[1,−2]、g₂=[.5,1]、g₃=[−1,.5]时s依次[1,4]、[1.25,5]、[2.25,5.25]。累积只增不减，长期频繁出现的坐标分母不断增大；稀疏坐标可能保留较大步幅，但不能保证罕见特征有用。</p><form class="numeric-exercise" id="ao-adagrad" data-answer="2.25" data-explanation="1²+.5²+(−1)²=2.25，分母约为1.5。"><label for="ao-adagrad-input">三步后AdaGrad第一坐标累积平方是多少？</label><input id="ao-adagrad-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>1²+.5²+(−1)²=2.25，分母约为1.5。</p></details></form></div></section><section class="article-section" id="rms"><h2>2 · RMSProp 忘掉遥远历史</h2><div class="prose"><div class="formula">v₀=0；vₜ=β₂vₜ₋₁+(1−β₂)gₜ²；θₜ=θₜ₋₁−ηgₜ/(√vₜ+ε)。</div><p>这里是非中心化、无动量、ε在根号外的RMSProp教学版本，不做偏差修正。β₂=.9时，上述三步v依次[.1,.4]、[.115,.46]、[.2035,.439]。与AdaGrad相比，旧平方会衰减，遇到分布变化更能调整分母，但起步分母也可能很小；同一个η不代表同一种有效位移。</p><p>对初始g=2，β₂=.9、η=.1，忽略极小ε，首步位移约−.3162，而AdaGrad约−.1。把RMSProp的v未经说明替换为v/(1−β₂ᵗ)会变成不同算法。实验用稀疏和突变序列观察分母，而不把序列轨迹当作优化成绩。</p></div><p id="ao-version-contract"><strong>三步框架参考版本：</strong>PyTorch2.9.1、CPU float64。AdaGrad采用初始累积0、lr_decay=0、ε=10⁻⁸；RMSProp采用α=.9、centered=False、momentum=0、不修正偏差、ε=10⁻⁸在根号外。状态初值与θ、η、μ、Adamβ、衰减组的完整表见<a href="labs/optimizers/README.md">实操协议</a>。该参考表与本页可调默认配置不同，需先对齐控件再逐数比较。</p></section><figure class="course-figure" id="cf-b11-squared-history"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一串梯度平方：累计与遗忘不是一回事，可横向滚动"><img src="assets/course-figures/cf-b11-squared-history.svg" alt="共用纵轴刻度，比较两种算法真正保存的二阶状态。三个状态值直接由正文梯度与 β₂=.9 计算。分母还要开根并加 ε；状态较小不能直接推出实际位移更大或损失更低。" loading="lazy"></div><figcaption><strong>图：同一串梯度平方：累计与遗忘不是一回事。</strong>三个状态值直接由正文梯度与 β₂=.9 计算。分母还要开根并加 ε；状态较小不能直接推出实际位移更大或损失更低。 <a class="course-figure-open" href="assets/course-figures/cf-b11-squared-history.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<p>用同一组梯度 (1,−2)、(0.5,1)、(−1,0.5) 从零历史回放。先看 RMSProp，β₂=0.9 时第一坐标的 v 依次是 0.1、0.115、0.2035，分母用 √0.2035 + ε。再重置并切到 Adam，β₂=0.99 时第三步 v=0.022276，分母用 √(0.022276/(1−0.99³)) + ε。工作台各方法共用 β₂，切换后需从头计算。</p>
-<button type="button" id="aoRms">载入 RMSProp 图例并跑三步（β₂=0.9）</button>
-<button type="button" id="aoAdam">载入 Adam 例题并跑三步（β₂=0.99）</button>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="沿 AdaGrad、RMSProp、Adam 到 AdamW 逐坐标核对平方累积、指数遗忘、偏差修正与解耦权重衰减，并把状态正确性与任务效果分开验证。">
+<title>B.11 自适应优化：AdaGrad、RMSProp 与 Adam · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/adaptive-optimizers.css?v=d98b2e234dbc">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.11">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html">学习实验室</a><span>B.11 · 自适应优化：AdaGrad、RMSProp 与 Adam</span></div>
 
-<section class="article-section" id="adam"><h2>3 · Adam 把方向记忆与尺度估计组合</h2><div class="prose"><div class="formula">mₜ=β₁mₜ₋₁+(1−β₁)gₜ；vₜ=β₂vₜ₋₁+(1−β₂)gₜ²；<br>m̂ₜ=mₜ/(1−β₁ᵗ)，v̂ₜ=vₜ/(1−β₂ᵗ)；θₜ=θₜ₋₁−ηm̂ₜ/(√v̂ₜ+ε)。</div><p>m₀=v₀=0、β₁=.9、β₂=.99。首步g=[1,−2]，m=[.1,−.2]，v=[.01,.04]，修正后m̂=[1,−2]、v̂=[1,4]；η=.1且ε极小时位移约[−.1,.1]。第2步m=[.14,−.08]、v=[.0124,.0496]；第3步m=[.026,−.022]、v=[.022276,.051604]。矩正确和参数正确必须同时验收。</p><p>ε不能只当防除零的装饰。当√v̂与ε接近时，它会明显改变更新；√(v̂+ε)和√v̂+ε不等价。偏差修正只归一化零初始化的历史权重，无法消除非平稳滞后，也不证明Adam在所有目标收敛得更好。</p><form class="numeric-exercise" id="ao-eps" data-answer="0.08" data-explanation=".1×2/(√4+.5)=.08。若把ε放根号内会得到另一数值。"><label for="ao-eps-input">m̂=2，v̂=4，η=.1，ε=.5，更新方向造成的位移绝对值？</label><input id="ao-eps-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>.1×2/(√4+.5)=.08。若把ε放根号内会得到另一数值。</p></details></form></div></section><section class="article-section" id="decay"><h2>4 · Adam+L2 与 AdamW 的差异在计算路径</h2><div class="prose"><div class="formula">Adam+L2：g̃=∇L+λθ，g̃进入m和v。<br>AdamW：g=∇L进入m和v；θ′=(1−ηλ)θ−ηm̂/(√v̂+ε)。</div><p>L2目标为L+λ||θ||²/2。对普通无动量SGD，λθ可化成同一步收缩；经过历史矩和逐坐标缩放后，这个代数等价一般不成立。参数组是否排除bias/norm是公开配置选择，不是公式定理。本页可排除第二坐标；真实MLP明确排除bias。</p><p><strong>零梯度反例必须交代历史。</strong>历史m=v=0且本步是显式零张量时，AdamW仅做解耦收缩：θ=2、η=.1、λ=.2得到1.96。如果先有非零梯度，再传零，m仍会衰减并推动额外位移；若grad=None，当前PyTorch约定跳过该参数，包括衰减和步计数。本页None路径整向量跳过，不模拟混合坐标None。</p><form class="numeric-exercise" id="ao-decay" data-answer="1.96" data-explanation="(1−.1×.2)×2=1.96；仅在本题历史矩均为零时是纯收缩。"><label for="ao-decay-input">零历史、显式零梯度，θ=2、η=.1、λ=.2，AdamW更新后θ？</label><input id="ao-decay-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>(1−.1×.2)×2=1.96；仅在本题历史矩均为零时是纯收缩。</p></details></form><form class="quiz choice-exercise" id="ao-none" data-answer="b" data-explanation="不成立：None跳过该参数更新；显式零可使历史矩继续衰减并执行weight decay。"><p>把梯度清零和将grad设为None对AdamW总是相同。</p><label><input type="radio" name="ao-none" value="a">成立</label><label><input type="radio" name="ao-none" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：None跳过该参数更新；显式零可使历史矩继续衰减并执行weight decay。</p></details></form></div></section><section class="article-section" id="lab"><h2>5 · 状态账本、失败例与真实框架</h2><div class="prose"><div class="lab"><h3>真实更新实验</h3><p>所有量为无量纲二维向量，binary64 计算；每次改配置从同一起点清空状态，无计时器、网络或自动训练。目标：圆形½[(x−1)²+(y+1)²]；窄谷½[(x−1)²+16(y+1)²]；双井¼(x²−1)²+½y²；噪声批用 z=[.3,−.3,.1,−.1] 循环，½[(x−1−z)²+16(y+1+z)²]。最后一种是可复现批序，不是独立随机抽样。预算最多60步，每方法每步一次二维梯度评估；绘图及安全loss检查不计训练预算。</p><div class="optimizer-controls"><label>计算来源<select id="opSource"><option value="target">真实目标轨迹</option><option value="three">三步固定梯度循环</option><option value="sparse">稀疏坐标序列</option><option value="shift">突变梯度循环</option><option value="zero">零历史＋显式零</option><option value="history">非零历史→零→None</option></select></label><label>目标<select id="opTarget"><option value="valley">窄谷</option><option value="circle">圆形</option><option value="double">非凸双井</option><option value="noisy">周期噪声批</option></select></label><label>学习率 η<input type="number" step="any" id="opEta" value="0.05"></label><label>动量 μ<input type="number" step="any" id="opMu" value="0.8"></label><label>二阶EMA β₂<input type="number" step="any" id="opBeta2" value="0.99"></label><label>ε（根号外）<input type="number" step="any" id="opEps" value="1e-8"></label><label>衰减 λ（AdamW / Adam+L2）<input type="number" step="any" id="opDecay" value="0.1"></label><label>初始 x<input type="number" step="any" id="opX" value="-2"></label><label>初始 y<input type="number" step="any" id="opY" value="2"></label><label>衰减参数组<select id="opGroup"><option value="all">两个坐标均衰减</option><option value="first">仅第一个坐标衰减</option></select></label></div><p>Adam β₁固定0.9；AdaGrad初始累积0；RMSProp不中心化、无动量、无偏差修正。衰减仅作用于 AdamW 和 Adam+L2；其余方法不衰减。这是机制比较，不是等正则强度的性能排名。</p><div class="toolbar"><button class="btn primary" id="opStep">单步</button><button class="btn" id="opMany">再走10步</button><button class="btn" id="opReset">本配置归零</button><button class="btn" id="opDefault">恢复默认</button><button class="btn" id="opFailure">载入大发散步长</button></div><p id="opError" class="feedback" role="alert"></p><p id="opStatus" aria-live="polite"></p><div id="opResult" class="optimizer-results"><div class="plot-scroll" id="opPlot" tabindex="0" aria-label="参数轨迹，可横向滚动"></div><div class="plot-scroll" id="opLoss" tabindex="0" aria-label="数据目标值随更新数变化"></div><h4>梯度与更新向量对照</h4><label>观察方法<select id="opVectorMethod"><option value="sgd">sgd</option><option value="momentum">momentum</option><option value="adagrad">adagrad</option><option value="rmsprop">rmsprop</option><option value="adam">adam</option><option value="adamw">adamw</option><option value="adam-l2">adam-l2</option></select></label><label><input type="checkbox" id="opShowGradient" checked>显示 −η×数据梯度</label><label><input type="checkbox" id="opShowUpdate" checked>显示实际位移</label><p>线段从原点出发，圆点表示终点；所有向量共享一个比例。−ηg只是原梯度建议，AdamW实际位移还含衰减。None时展示上一有效更新，不伪造新位移。浅灰等高线只用于固定圆形/窄谷目标，level=.5、2、8、32。</p><h4 id="aoVectorTitle">所选方法的位移</h4><div class="plot-scroll" id="opVectors" tabindex="0" aria-label="向量对照"></div><div class="table-scroll" id="opTable" tabindex="0" aria-label="全部方法最新状态"></div><h4>最近 5 个状态（不同方法的一阶/二阶历史状态）</h4><div class="table-scroll" id="opHistory" tabindex="0" aria-label="最近更新历史"></div></div></div><p>先选择“三步固定梯度”，单步3次核对m、v、分母；再换“真实目标轨迹”，此时梯度随各自参数变化。切换“非零历史→零→None”，观察有效步计数停在2，最后一行保留的last是第二步而不是新计算。零历史例建议θ=[2,2]，η=.1，λ=.2，单步确认AdamW=[1.96,1.96]。</p><p><a href="labs/optimizers/README.md">真实CPU小MLP实操</a>提供等候选数、3个配对种子、训练/验证/测试分离及新进程恢复。运行报告包含所有失败候选、耗时和参数状态字节；先用验证选参数，最后一次报告测试。浏览器共同η机制实验不足以选任务最优优化器。</p></div></section><section class="article-section" id="review"><h2>迁移题：写一个可被推翻的选择报告</h2><div class="prose"><p>新序列[0,3]、[0,0]，β₂=.5：分别写AdaGrad与RMSProp第二坐标分母，说明第二步梯度为零时“有效步长大”为什么不等于“实际位移大”。</p><details><summary>答案与量规</summary><p>AdaGrad累积9→9；RMSProp4.5→2.25，第二步分母分别3+ε、1.5+ε。两者第二步g=0，因此位移均0；Adam若历史m非零则可能继续动。正确区分累计、遗忘、分母和位移各一分。报告必须注明任务、候选范围、预算、全部种子、验证选择、测试只报告和失败项；三种子仅是教学重复，不能推广为普遍结论。</p></details><p>回到<a href="deep-generalization.html">B.08 正则化与泛化</a>看训练与验证的区别；通过<a href="numerical-stability.html">M.14</a>诊断数值错误。</p></div><p id="ao-budget-contract">CPU搜索主预算为每候选/种子42次有效更新，另固定2候选、3个配对种子；同时报告尝试次数和全部样本读取，失败仍计成本。完整恢复采用第6→17步，覆盖尾批、洗牌和调度变化。该CPU路径无AMP；未来引入AMP时，必须另外定义跳过optimizer.step时scheduler是否推进，不能将现有证据当作AMP已通过。</p></section><section class="article-section" id="sources"><h2>延伸阅读与来源</h2><div class="prose"><ul class="source-list"><li><a href="https://jmlr.org/papers/v12/duchi11a.html">Duchi等，AdaGrad</a>：自适应几何与对角累计的原始来源</li><li><a href="https://www.cs.toronto.edu/~tijmen/csc321/slides/lecture_slides_lec6.pdf">Hinton课程讲义6</a>：RMSProp的平方梯度滑动平均动机</li><li><a href="https://arxiv.org/abs/1412.6980">Kingma与Ba，Adam</a>：算法1与矩偏差修正</li><li><a href="https://arxiv.org/abs/1711.05101">Loshchilov与Hutter，AdamW</a>：解耦衰减与L2的区别</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Optimizer.zero_grad.html">PyTorch zero_grad</a>：0梯度与None的不同更新行为</li></ul><p>课程公式、图和数据为原创教学表达；浏览器实验不引用论文性能数值作为实测结果。</p></div></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script><script src="assets/optimizers-learning-rate-panels.js?v=d703e0f87b04"></script><script src="assets/adaptive-optimizers.js?v=4b5458bd1b17"></script></body></html>
+<header class="lesson-hero">
+<p class="eyebrow">B.11 · 深度学习优化专题（下）</p>
+<h1>自适应优化：AdaGrad、RMSProp 与 Adam</h1>
+<p class="lede">沿平方累积、指数遗忘、偏差修正到解耦权重衰减一路拆解，把每一步的状态公式与真实优化效果分开核对。</p>
+<ul class="objectives">
+<li>手算 AdaGrad、RMSProp 与 Adam 三步全部状态，说清数值稳定项 <code>ε</code> 的位置。</li>
+<li>分清梯度平方的二阶原始矩、中心化方差与二阶曲率（Hessian）。</li>
+<li>讲清 Adam 加 L2 正则与 AdamW 的路径差异，并用非零历史和 <code>grad = None</code> 检验边界行为。</li>
+</ul>
+</header>
+
+<section class="article-section" id="before">
+<h2>1 · 从全局统一学习率到逐坐标缩放</h2>
+<div class="prose">
+<p>先修：<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>、<a href="momentum-nesterov.html">B.10 SGD、Momentum 与 Nesterov 动量</a>、<a href="exponential-moving-average.html">M.13 指数移动平均、矩估计与偏差修正</a>、<a href="numerical-stability.html">M.14 数值稳定、浮点精度与可靠归约</a>。</p>
+<p class="note"><strong>本章与 B.05、B.10 如何衔接？</strong><a href="optimizers-learning-rate.html">B.05</a> 介绍了学习率调度与 Adam 的基本直觉，<a href="momentum-nesterov.html">B.10</a> 拆解了动量与 Nesterov 前瞻；本章则沿着<strong>自适应逐坐标缩放</strong>这条主线，从最简单的梯度平方累加（AdaGrad）走到指数遗忘（RMSProp），再结合动量与偏差修正得到 Adam，最后彻底讲清 Adam + L2 与 AdamW 的本质区别。</p>
+<p>当模型中不同参数的梯度量级相差悬殊时，用一个全局学习率 <code>η</code> 往往顾此失彼：步长大了，陡峭方向来回震荡；步长小了，平缓方向几乎走不动。自适应优化器的核心思路，就是利用每个坐标过去的梯度平方构造<strong>逐坐标分母</strong>，自动压低历史梯度大方向的步幅、放宽历史梯度小方向的步幅。本章中所有的平方、开根号和除法都按坐标逐项进行，参数 <code>θ</code>、梯度 <code>g</code>、一阶矩 <code>m</code> 与二阶状态 <code>v</code> 均为二维向量。请特别区分三个常被混用的概念：<code>v</code> 统计的是梯度平方历史（二阶原始矩），它既不等于减去均值后的中心化方差，也不是完整的二阶导数矩阵（Hessian）。</p>
+<p>从量纲上看，如果梯度 <code>g</code> 的单位是 <code>U</code>，那么平方累积 <code>v</code> 的单位就是 <code>U²</code>，开根号后的 <code>√v</code> 回到 <code>U</code>，与加在分母上的稳定项 <code>ε</code> 同单位，最终 <code>g / (√v + ε)</code> 成为不带量纲的纯比例方向。另外要注意，分母能自适应变化，并不保证每一步损失单调下降。</p>
+<div class="formula">AdaGrad（自适应梯度算法）：s₀ = 0，sₜ = s<sub>t−1</sub> + gₜ²；θₜ = θ<sub>t−1</sub> − η gₜ / (√sₜ + ε)。</div>
+<p>我们先用一组外部给定的三步梯度来核对递推：<code>g₁ = [1, −2]</code>、<code>g₂ = [0.5, 1]</code>、<code>g₃ = [−1, 0.5]</code>。AdaGrad 直接把每步梯度平方累加上去，于是 <code>s</code> 依次为 <code>[1, 4]</code>、<code>[1.25, 5]</code>、<code>[2.25, 5.25]</code>。由于平方项非负，<code>sₜ</code> 只增不减：长期频繁更新的坐标分母越来越大，有效步长持续萎缩；稀疏出现的坐标则保留较大的有效步长——但这只是根据梯度历史做出的缩放，本身并不保证罕见特征一定更有用。</p>
+<form class="numeric-exercise" id="ao-adagrad" data-answer="2.25" data-explanation="1² + 0.5² + (−1)² = 2.25，开根号后分母约为 1.5。"><label for="ao-adagrad-input">经过上述三步后，AdaGrad 第一坐标的累积平方 s₃₁ 是多少？</label><input id="ao-adagrad-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>1² + 0.5² + (−1)² = 1 + 0.25 + 1 = 2.25</code>，开根号后分母约为 <code>1.5</code>。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="rms">
+<h2>2 · RMSProp：用指数遗忘替代无限累加</h2>
+<div class="prose">
+<p>AdaGrad 的主要短板在于分母单调增长——训练到后期，有效学习率可能被压得过小而提前停滞。<strong>RMSProp（均方根传播）</strong>把“无限累加”改成了“指数移动平均（EMA）”，让遥远的梯度平方逐渐淡出记忆：</p>
+<div class="formula">RMSProp：v₀ = 0；vₜ = β₂ v<sub>t−1</sub> + (1 − β₂) gₜ²；θₜ = θ<sub>t−1</sub> − η gₜ / (√vₜ + ε)。</div>
+<p>这里采用的是教学中最简洁的标准版本：非中心化（<code>centered=False</code>）、无动量、不做偏差修正、且 <code>ε</code> 加在根号之外。取 <code>β₂ = 0.9</code>，沿用同一组三步梯度 <code>[1, −2]</code>、<code>[0.5, 1]</code>、<code>[−1, 0.5]</code>，可算出 <code>v</code> 依次为 <code>[0.1, 0.4]</code>、<code>[0.115, 0.46]</code>、<code>[0.2035, 0.439]</code>。与 AdaGrad 相比，历史平方不断衰减，遇到梯度尺度突变时分母能更快适应；但相应地，起步阶段由于 <code>v₀ = 0</code> 且只乘了 <code>(1 − β₂)</code>，初始分母可能偏小。</p>
+<p>算个具体例子就能体会到：对首步梯度 <code>g₁ = 2</code>，设 <code>β₂ = 0.9</code>、<code>η = 0.1</code>（忽略极小 <code>ε</code>），RMSProp 的 <code>v₁ = 0.4</code>，首步位移约为 <code>−0.1 × 2 / √0.4 ≈ −0.3162</code>；而 AdaGrad 的 <code>s₁ = 4</code>，首步位移只有 <code>−0.1</code>。因此，相同数值的 <code>η</code> 在不同优化器里并不代表相同步幅。还要注意，如果在 RMSProp 里额外加上 <code>1 − β₂ᵗ</code> 的偏差修正，就改变了算法本身，不能混为一谈。</p>
+</div>
+<p id="ao-version-contract" class="small muted"><strong>与本地 PyTorch 验证脚本的参数对应：</strong>配套脚本在 PyTorch（CPU <code>float64</code>）下使用 <code>AdaGrad(initial_accumulator_value=0, lr_decay=0, eps=1e-8)</code> 与 <code>RMSprop(alpha=0.9, centered=False, momentum=0, eps=1e-8)</code>。完整参考表见 <a href="labs/optimizers/README.md">本地优化器实操指南</a>；核对数值前请先将本页工作台控件调成与脚本一致的超参数。</p>
+</section>
+
+<figure class="course-figure" id="cf-b11-squared-history"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一串梯度平方：累计与遗忘不是一回事，可横向滚动"><img src="assets/course-figures/cf-b11-squared-history.svg" alt="在共用纵轴刻度下比较 AdaGrad 累积平方与 RMSProp 指数移动平均在前三步的状态值。" loading="lazy"></div><figcaption><strong>图：同一串梯度平方，累加与遗忘保存的状态完全不同。</strong>三个柱高均按正文梯度与 <code>β₂ = 0.9</code> 实算。注意实际分母还要开根号再加 <code>ε</code>，状态数值较小并不直接意味着实际位移更大或损失更低。 <a class="course-figure-open" href="assets/course-figures/cf-b11-squared-history.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+
+<div class="note">
+<p><strong>一键回放手算例题：</strong>用同一组梯度 <code>(1, −2)</code>、<code>(0.5, 1)</code>、<code>(−1, 0.5)</code> 从零历史跑三步。先看 RMSProp（<code>β₂ = 0.9</code>），第一坐标的 <code>v</code> 依次为 <code>0.1</code>、<code>0.115</code>、<code>0.2035</code>，第三步分母为 <code>√0.2035 + ε</code>；再切到 Adam（<code>β₂ = 0.99</code>），第三步 <code>v = 0.022276</code>，分母为 <code>√(0.022276 / (1 − 0.99³)) + ε</code>。由于下方工作台各方法共用同一个 <code>β₂</code> 输入框，切换时会自动从头重算。</p>
+<div class="toolbar">
+<button class="btn" type="button" id="aoRms">载入 RMSProp 图例并跑三步（β₂ = 0.9）</button>
+<button class="btn" type="button" id="aoAdam">载入 Adam 例题并跑三步（β₂ = 0.99）</button>
+</div>
+</div>
+
+<section class="article-section" id="adam">
+<h2>3 · Adam：把方向记忆、尺度估计与偏差修正合为一体</h2>
+<div class="prose">
+<p>把 B.10 的“梯度方向指数平均”和 RMSProp 的“梯度平方指数平均”结合起来，再补上针对零初始化的偏差修正（原理见 <a href="exponential-moving-average.html">M.13</a>），就得到了 <strong>Adam（Adaptive Moment Estimation，自适应矩估计）</strong>：</p>
+<div class="formula">mₜ = β₁ m<sub>t−1</sub> + (1 − β₁) gₜ；vₜ = β₂ v<sub>t−1</sub> + (1 − β₂) gₜ²；<br>m̂ₜ = mₜ / (1 − β₁ᵗ)，v̂ₜ = vₜ / (1 − β₂ᵗ)；<br>θₜ = θ<sub>t−1</sub> − η m̂ₜ / (√v̂ₜ + ε)。</div>
+<p>我们来逐项手算三步。取 <code>m₀ = v₀ = [0, 0]</code>、<code>β₁ = 0.9</code>、<code>β₂ = 0.99</code>，梯度仍为 <code>[1, −2]</code>、<code>[0.5, 1]</code>、<code>[−1, 0.5]</code>：</p>
+<ul>
+<li><strong>第 1 步</strong>：<code>m₁ = [0.1, −0.2]</code>，<code>v₁ = [0.01, 0.04]</code>；偏差修正后 <code>m̂₁ = [1, −2]</code>，<code>v̂₁ = [1, 4]</code>。当 <code>η = 0.1</code> 且 <code>ε</code> 极小时，位移约为 <code>[−0.1, 0.1]</code>——两个坐标走出几乎一样大的步幅！</li>
+<li><strong>第 2 步</strong>：<code>m₂ = [0.14, −0.08]</code>，<code>v₂ = [0.0124, 0.0496]</code>。</li>
+<li><strong>第 3 步</strong>：<code>m₃ = [0.026, −0.022]</code>，<code>v₃ = [0.022276, 0.051604]</code>。</li>
+</ul>
+<p>关于公式里的两个细节必须记牢：第一，<code>ε</code> 不只是“防止除以 0 的装饰”。一旦 <code>√v̂</code> 降到与 <code>ε</code> 接近的量级，<code>ε</code> 会明显压小步长；而且 <code>√v̂ + ε</code> 与 <code>√(v̂ + ε)</code> 在数值上并不等价。第二，偏差修正只是抵消从 <code>m₀ = v₀ = 0</code> 起步时的前期权重偏小，既不能消除梯度分布突变带来的跟踪滞后，也不意味着 Adam 在所有问题上都能自动胜过 SGD。</p>
+<form class="numeric-exercise" id="ao-eps" data-answer="0.08" data-explanation="0.1 × 2 / (√4 + 0.5) = 0.2 / 2.5 = 0.08；若把 ε 放进根号内会得到约 0.0943。"><label for="ao-eps-input">已知 m̂ = 2，v̂ = 4，η = 0.1，ε = 0.5（根号外），本次更新造成的位移绝对值是多少？</label><input id="ao-eps-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>0.1 × 2 / (√4 + 0.5) = 0.2 / 2.5 = 0.08</code>；把 <code>ε</code> 放进根号内会得到完全不同的数值。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="decay">
+<h2>4 · Adam + L2 与 AdamW：解耦权重衰减为什么不同？</h2>
+<div class="prose">
+<p>给损失函数加上 L2 正则项 <code>(λ/2) ‖θ‖²</code> 时，梯度变成 <code>∇L + λθ</code>。对于普通无动量 SGD，<code>θ − η(∇L + λθ) = (1 − ηλ)θ − η∇L</code>，往梯度里加 <code>λθ</code> 与直接在参数上乘 <code>(1 − ηλ)</code> 完全是一回事。</p>
+<p>但换到 Adam 之后，这种等价关系被彻底打破了：</p>
+<div class="formula">Adam + L2：g̃ = ∇L + λθ，带着惩罚项的 g̃ 一起进入 m 和 v，再除以 √v̂ + ε。<br>AdamW（解耦权重衰减）：仅数据梯度 g = ∇L 进入 m 和 v；更新时另行收缩旧参数：<br>θ′ = (1 − ηλ) θ − η m̂ / (√v̂ + ε)。</div>
+<p>直观地看，在 <strong>Adam + L2</strong> 里，惩罚项 <code>λθ</code> 也要除以 <code>√v̂ + ε</code>：历史梯度很大的权重（分母 <code>√v̂</code> 很大），实际受到的正则衰减反被削弱；历史梯度很小的权重，衰减却相对偏重。而 <strong>AdamW</strong> 把权重衰减从自适应梯度估计中彻底剥离出来——不管各个坐标过去梯度是大是小，每一步都按统一比例 <code>ηλ</code> 收缩旧权重。工程实践中，通常会把偏置（bias）和归一化层的缩放/平移参数排除在权重衰减之外；这是一个需要公开声明的参数组设置（本页工作台支持单独排除第二坐标，配套的本地 MLP 实验则明确排除偏置项）。</p>
+<p><strong>容易踩坑的两个边界：显式零梯度 vs <code>grad = None</code>。</strong>在理解 AdamW 时，一定要区分三种情形：</p>
+<ul>
+<li><strong>历史矩全为 0 + 显式零梯度 <code>g = [0, 0]</code></strong>：此时 <code>m = v = 0</code>，AdamW 只执行纯粹的解耦收缩 <code>θ′ = (1 − ηλ)θ</code>。例如 <code>θ = 2</code>、<code>η = 0.1</code>、<code>λ = 0.2</code> 时，一步收缩到 <code>1.96</code>。</li>
+<li><strong>历史矩非零 + 显式零梯度 <code>g = [0, 0]</code></strong>：即便本步梯度为 0，上一步残留在 <code>m</code> 里的动量只会乘 <code>β₁</code> 衰减而不会立刻清零，因此 AdamW 既会收缩旧权重，还会继续沿旧动量方向产生额外位移！</li>
+<li><strong><code>grad = None</code></strong>：按 PyTorch 的默认约定，<code>grad</code> 为 <code>None</code> 的参数会被优化器整项跳过——既不更新一二阶矩，不推进步数 <code>t</code>，也不执行权重衰减。</li>
+</ul>
+<form class="numeric-exercise" id="ao-decay" data-answer="1.96" data-explanation="(1 − 0.1 × 0.2) × 2 = 1.96；注意仅当历史矩全为零且本步梯度显式为零时，才是纯粹收缩。"><label for="ao-decay-input">历史矩全为 0、本步梯度显式为 0，已知 θ = 2、η = 0.1、λ = 0.2，AdamW 更新后的 θ 是多少？</label><input id="ao-decay-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>(1 − 0.1 × 0.2) × 2 = 0.98 × 2 = 1.96</code>；若历史一阶矩非零，还会叠加动量位移。</p></details></form>
+<form class="quiz choice-exercise" id="ao-none" data-answer="b" data-explanation="不成立：grad = None 会让优化器跳过该参数（不更新矩也不做权重衰减）；而显式零张量仍会触发历史矩衰减和 weight decay。"><p>对 AdamW 而言，把参数梯度清成显式零张量，与将 <code>param.grad</code> 设为 <code>None</code>，更新效果总是完全相同。</p><label><input type="radio" name="ao-none" value="a">成立</label><label><input type="radio" name="ao-none" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：<code>grad = None</code> 会跳过整个参数更新；显式零梯度则会继续衰减历史矩并执行解耦权重衰减。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="lab">
+<h2>5 · 交互实验：状态演变、边界反例与本地框架验证</h2>
+<div class="prose">
+<div class="lab">
+<h3>七种优化器并排实验台</h3>
+<p>工作台在二维空间用双精度浮点（<code>float64</code>）实时推进，最多观察 60 步，每次改配置都从起点清零重算。除了 4 种真实地形（<strong>圆形</strong> <code>½[(x − 1)² + (y + 1)²]</code>、<strong>窄谷</strong> <code>½[(x − 1)² + 16(y + 1)²]</code>、<strong>非凸双井</strong> <code>¼(x² − 1)² + ½y²</code>、<strong>周期噪声批</strong>），还提供 5 组外部梯度序列，专门用于逐项核对递推、稀疏坐标、梯度突变以及零梯度 / <code>None</code> 边界。</p>
+<div class="optimizer-controls">
+<label>计算来源<select id="opSource"><option value="target">真实目标轨迹</option><option value="three">三步固定梯度循环</option><option value="sparse">稀疏坐标序列</option><option value="shift">突变梯度循环</option><option value="zero">零历史 + 显式零</option><option value="history">非零历史 → 零 → None</option></select></label>
+<label>目标地形<select id="opTarget"><option value="valley">窄谷</option><option value="circle">圆形</option><option value="double">非凸双井</option><option value="noisy">周期噪声批</option></select></label>
+<label>学习率 η<input type="number" step="any" id="opEta" value="0.05"></label>
+<label>动量 μ<input type="number" step="any" id="opMu" value="0.8"></label>
+<label>二阶 EMA β₂<input type="number" step="any" id="opBeta2" value="0.99"></label>
+<label>ε（根号外）<input type="number" step="any" id="opEps" value="1e-8"></label>
+<label>衰减 λ（AdamW / Adam+L2）<input type="number" step="any" id="opDecay" value="0.1"></label>
+<label>初始 x<input type="number" step="any" id="opX" value="-2"></label>
+<label>初始 y<input type="number" step="any" id="opY" value="2"></label>
+<label>衰减参数组<select id="opGroup"><option value="all">两个坐标均衰减</option><option value="first">仅第一个坐标衰减</option></select></label>
+</div>
+<p>说明：Adam 家族的 <code>β₁</code> 固定为 <code>0.9</code>；AdaGrad 初始累积为 <code>0</code>；RMSProp 为非中心化、无动量、无偏差修正版本。衰减系数 <code>λ</code> 只作用于 AdamW 和 Adam + L2，其余方法不带衰减。</p>
+<div class="toolbar">
+<button class="btn primary" id="opStep">单步</button>
+<button class="btn" id="opMany">再走 10 步</button>
+<button class="btn" id="opReset">本配置归零</button>
+<button class="btn" id="opDefault">恢复默认</button>
+<button class="btn" id="opFailure">载入发散大步长</button>
+</div>
+<p id="opError" class="feedback" role="alert"></p>
+<p id="opStatus" aria-live="polite"></p>
+<div id="opResult" class="optimizer-results">
+<div class="plot-scroll" id="opPlot" tabindex="0" aria-label="参数轨迹，可横向滚动"></div>
+<div class="plot-scroll" id="opLoss" tabindex="0" aria-label="数据目标值随更新数变化"></div>
+<h4>梯度建议与实际位移对照</h4>
+<label>观察方法<select id="opVectorMethod"><option value="sgd">sgd</option><option value="momentum">momentum</option><option value="adagrad">adagrad</option><option value="rmsprop">rmsprop</option><option value="adam">adam</option><option value="adamw">adamw</option><option value="adam-l2">adam-l2</option></select></label>
+<label><input type="checkbox" id="opShowGradient" checked>显示 −η × 数据梯度</label>
+<label><input type="checkbox" id="opShowUpdate" checked>显示实际位移 Δθ</label>
+<p>所有箭头从原点出发并共享同一屏幕比例。<code>−ηg</code> 只是原始梯度方向，自适应方法的实际位移经过分母缩放（AdamW 还叠加了权重衰减）。遇到 <code>None</code> 步时，面板会保留并标明上一次有效更新的矢量。圆形和窄谷图中的浅灰椭圆为等高线（<code>level = 0.5, 2, 8, 32</code>）。</p>
+<h4 id="aoVectorTitle">所选方法的位移</h4>
+<div class="plot-scroll" id="opVectors" tabindex="0" aria-label="向量对照"></div>
+<div class="table-scroll" id="opTable" tabindex="0" aria-label="全部方法最新状态"></div>
+<h4>最近 5 个状态（各方法的一阶与二阶历史状态）</h4>
+<div class="table-scroll" id="opHistory" tabindex="0" aria-label="最近更新历史"></div>
+</div>
+</div>
+<p>推荐按三步验证你的理解：</p>
+<ol>
+<li>选“三步固定梯度循环”，连续单步 3 次，逐项核对 <code>m</code>、<code>v</code>、<code>m̂ / v̂</code> 与分母；再切回“真实目标轨迹”，观察不同方法走到不同位置后，看到的梯度如何分道扬镳。</li>
+<li>选“非零历史 → 零 → None”并点击“单步”三次：注意第 2 步梯度为 0 时 Adam / AdamW 依然在移动，而第 3 步收到 <code>None</code> 后有效更新计数停在 <code>2</code>，参数纹丝不动。</li>
+<li>选“零历史 + 显式零”，设初始 <code>θ = [2, 2]</code>、<code>η = 0.1</code>、<code>λ = 0.2</code>，单步确认 AdamW 精确走到 <code>[1.96, 1.96]</code>，而 Adam + L2 却把 <code>λθ</code> 写进了 <code>m</code> 和 <code>v</code>，走出不同的值；再把衰减参数组切到“仅第一个坐标衰减”，确认第二坐标保持 <code>2</code>。</li>
+</ol>
+<p><strong>延伸实践：在本地运行真实神经网络对比。</strong>浏览器里用同一组 <code>η</code> 对照七种算法，适合看清机制，但不足以替代公平的超参数选择。配套的 <a href="labs/optimizers/README.md">本地 CPU 多层感知机（MLP）练习</a> 为每种优化器分配相同的候选数、3 个配对随机种子以及严格的训练 / 验证 / 测试划分，并记录全部失败候选、耗时和状态内存占用——先在验证集选出配置，最后只报告一次独立测试结果。</p>
+</div>
+</section>
+
+<section class="article-section" id="review">
+<h2>6 · 迁移练习与回顾</h2>
+<div class="prose">
+<p><strong>思考题：</strong>给定两步外部梯度序列 <code>[0, 3]</code>、<code>[0, 0]</code>，取 <code>β₂ = 0.5</code>，请分别写出 AdaGrad 与 RMSProp 在两步后第二坐标的二阶状态和分母；并解释为什么第 2 步里 RMSProp 的“有效步长系数更大”，但实际位移却和 AdaGrad 一样都是 0？如果换成 Adam，第 2 步还一定是 0 吗？</p>
+<details><summary>参考答案与自检要点</summary><p>AdaGrad 第二坐标累积平方为 <code>9 → 9</code>，第 2 步分母为 <code>3 + ε</code>；RMSProp 指数平均为 <code>4.5 → 2.25</code>，第 2 步分母为 <code>1.5 + ε</code>。虽然 RMSProp 第 2 步的分母更小（即缩放因子 <code>η / (√v + ε)</code> 更大），但因为第 2 步当前梯度 <code>g₂ = 0</code>，乘起来位移仍为 <code>0</code>。而 Adam 保留了第 1 步的非零一阶矩 <code>m₁</code>，第 2 步即使 <code>g₂ = 0</code>，<code>m₂ = β₁ m₁</code> 依然非零，所以仍会继续移动。写完整的优化器选择报告时，要一并交代任务、候选超参数范围、计算预算、全部种子、验证选模规则、独立测试结果及失败样本。</p></details>
+<p>你可以回看 <a href="deep-generalization.html">B.08 深度网络的泛化</a> 把 AdamW 放进泛化与早停的整体框架里，也可以结合 <a href="numerical-stability.html">M.14 数值稳定、浮点精度与可靠归约</a> 排查浮点溢出和精度问题。至此，深度学习优化器专题告一段落；接下来进入网络结构专题，从 <a href="convolutional-networks.html">B.12 卷积神经网络</a> 与 <a href="recurrent-networks.html">B.13 循环神经网络</a> 看看不同架构如何处理空间网格与时间序列。</p>
+</div>
+<p id="ao-budget-contract" class="small muted"><strong>本地实操预算与混合精度提示：</strong>配套 CPU MLP 搜索实验把主预算定为“每候选 × 多种子各 42 次有效更新”（2 候选 × 3 配对种子），同时完整记录尝试次数与样本读取数，失败候选照常计入成本；断点恢复覆盖第 6→17 步（跨越尾批、重新洗牌与学习率变化）。该 CPU 实验未启用自动混合精度（AMP）；如果在 GPU 训练中引入 AMP，因梯度溢出可能跳过某次 <code>optimizer.step()</code>，届时必须明确约定学习率调度器是否同步推进。</p>
+</section>
+
+<section class="article-section" id="sources">
+<h2>原始来源与延伸阅读</h2>
+<div class="prose">
+<ul class="source-list">
+<li><a href="https://jmlr.org/papers/v12/duchi11a.html">Duchi, Hazan &amp; Singer (2011) · Adaptive Subgradient Methods（AdaGrad）</a>：提出基于历史梯度平方和的逐坐标自适应缩放。</li>
+<li><a href="https://www.cs.toronto.edu/~tijmen/csc321/slides/lecture_slides_lec6.pdf">Hinton · Neural Networks for Machine Learning Lecture 6（RMSProp）</a>：介绍用梯度平方的滑动平均缓解 AdaGrad 步长衰减过快的思路。</li>
+<li><a href="https://arxiv.org/abs/1412.6980">Kingma &amp; Ba (2015) · Adam: A Method for Stochastic Optimization</a>：算法 1 完整给出了一阶、二阶矩估计与偏差修正公式。</li>
+<li><a href="https://arxiv.org/abs/1711.05101">Loshchilov &amp; Hutter (2019) · Decoupled Weight Decay Regularization（AdamW）</a>：系统分析自适应优化器中 L2 正则与解耦权重衰减的区别。</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.Optimizer.zero_grad.html">PyTorch 文档 · Optimizer.zero_grad</a>：说明 <code>set_to_none=True</code>（<code>grad = None</code>）与清零为显式零张量在更新行为上的差异。</li>
+</ul>
+</div>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
+<script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
+<script src="assets/adaptive-optimizers.js?v=4b5458bd1b17"></script>
+</body>
+</html>

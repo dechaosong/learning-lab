@@ -107,7 +107,7 @@ test('eight exercises have independent references and local assets',()=>{
  for(const answer of answers){assert(L.checkNumber(String(answer),answer).correct);for(const bad of ['', 'NaN','Infinity',String(answer+1)])assert(!L.checkNumber(bad,answer).correct);}
  assert.equal((html.match(/class="(?:numeric|choice)-exercise"/g)||[]).length,8);const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);assert.equal(new Set(ids).size,ids.length);
  for(const m of source.matchAll(/\$\('([^']+)'\)/g))assert(ids.includes(m[1]),m[1]);for(const m of html.matchAll(/(?:src|href)="(assets\/[^"?]+)(?:\?[^"]*)?"/g))assert(fs.existsSync(path.join(__dirname,'..',m[1])));
- assert.match(html,/data-chapter="C\.06"/);assert.match(html,/来源实际阅读日期：2026-10-24/);assert.doesNotMatch(source,/innerHTML|fetch\(|localStorage|Math\.random\(|eval\(/);
+ assert.match(html,/data-chapter="C\.06"/);assert.match(html,/2026-10-24/);assert.doesNotMatch(source,/innerHTML|fetch\(|localStorage|Math\.random\(|eval\(/);
 });
 function ui(){class Element{constructor(){this.value='';this.textContent='';this.hidden=false;this.disabled=false;this.children=[];this.listeners={};}append(...children){this.children.push(...children);}replaceChildren(...children){this.children=[...children];}addEventListener(name,fn){this.listeners[name]=fn;}fire(name='click'){this.listeners[name]?.();}}
  const els=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));vm.runInNewContext(source,{document:{getElementById:id=>els[id],createElement:()=>new Element()}});return els;}

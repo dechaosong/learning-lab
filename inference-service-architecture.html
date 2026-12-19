@@ -1,4 +1,202 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="把队列、准入、执行与KV释放接成真实CPU循环，沿时间戳检查首token和结束路径。"><title>I.10 推理服务：让每个请求有清楚的生命周期。 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84"><link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="I.10"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.10 · LLM架构与系统</span></div><header class="lesson-hero"><p class="eyebrow">I.10 · 机制、证据与可执行代码</p><h1>推理服务：<br>让每个请求有清楚的生命周期。</h1><p class="lede">把队列、准入、执行与KV释放接成真实CPU循环，沿时间戳检查首token和结束路径。</p></header><section class="article-section" id="start"><h2>01 · 请求从哪里进入，谁决定现在执行</h2><p>先修：<a href="kv-cache.html">H.01 Prefill、Decode与KV Cache</a>、<a href="inference-throughput.html">H.02 推理吞吐机制</a>、<a href="model-config-architecture.html">I.02 配置到结构</a>、<a href="single-device-training.html">I.06 单设备训练与测量</a>。本章沿用缓存数学，把一次请求真正走过的状态串起来。能够做一次模型前向，不等于已经有可接收多请求的服务。</p><div class="architecture-contract">CPU必修：复用E.15 Decoder类，随机初始化10,336参数，FP32、1层、D32、4头、FF64、词表13、context32。它不是预训练语言模型。本实验执行真实模型，但没有HTTP、网络、外部到达流、vLLM或GPU；浏览器展示保存的真实记录。</div><p>入口先把空格分隔的已知词元映射成ID；未知词、空提示或超长度被拒绝。入队并不等于开始模型计算。admission检查活跃请求上限和预留容量，只有成功准入的请求才进入执行器。生产API还需认证、超时、流式返回和背压，这些不是本实验已实现功能。</p><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 345" role="img" aria-label="服务组件：实线数据，虚线调度控制"><title>服务组件：实线数据，虚线调度控制</title><defs><marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="230" height="94" rx="9"/><text x="135.0" y="44" text-anchor="middle">请求入口 / tokenize</text><text x="135.0" y="66" text-anchor="middle">本实验进程内函数</text><text x="135.0" y="88" text-anchor="middle">生产可外接HTTP API</text><path class="line" d="M250 56 L290 56" marker-end="url(#arch-arrow-0)"/><rect class="box" x="290" y="20" width="230" height="94" rx="9"/><text x="405.0" y="44" text-anchor="middle">等待队列 / admission</text><text x="405.0" y="66" text-anchor="middle">长度、词表、容量验证</text><text x="405.0" y="88" text-anchor="middle">本实验队列上限8</text><path class="line" d="M520 56 L560 56" marker-end="url(#arch-arrow-0)"/><rect class="box" x="560" y="20" width="240" height="94" rx="9"/><text x="680.0" y="44" text-anchor="middle">调度器</text><text x="680.0" y="66" text-anchor="middle">slots=1 / 2 / 4</text><text x="680.0" y="88" text-anchor="middle">每轮每请求最多1token</text><rect class="alt" x="290" y="170" width="230" height="94" rx="9"/><text x="405.0" y="194" text-anchor="middle">KV管理器</text><text x="405.0" y="216" text-anchor="middle">16块 × 每块4槽</text><text x="405.0" y="238" text-anchor="middle">先预留，结束回收</text><rect class="alt" x="560" y="170" width="240" height="94" rx="9"/><text x="680.0" y="194" text-anchor="middle">执行器 → CPU worker</text><text x="680.0" y="216" text-anchor="middle">prefill / decode前向</text><text x="680.0" y="238" text-anchor="middle">argmax → 返回token</text><path class="line" d="M680 115 L680 168" marker-end="url(#arch-arrow-0)"/><path class="line" d="M560 215 L522 215" marker-end="url(#arch-arrow-0)"/><path class="line" d="M680 264 V284 H100 V116" marker-end="url(#arch-arrow-0)"/><path class="line" style="stroke-dasharray:6 4" d="M610 114 V142 H405 V168" marker-end="url(#arch-arrow-0)"/><text x="30" y="320">教学实现：单进程、单线程、逐请求执行；没有真正张量batch或分页KV内核。</text></svg><figcaption>实线表示请求/token/KV使用路径，虚线表示容量决策。实际KV是连续PyTorch张量；图的逻辑块不声称替代vLLM的PagedAttention。</figcaption></figure></section><section class="article-section" id="execution"><h2>02 · 每轮一次计算，为什么首token不需要decode</h2><p>模型执行器负责把调度结果转换成张量并调用模型；worker持有设备上的权重与执行状态。调度器决定“谁执行”，执行器决定“怎样执行”。vLLM官方架构把EngineCore、调度/KV管理和worker分开；本实验用单进程函数表达这些职责，不是vLLM实例或其trace。</p><p>prefill处理完整prompt，其最后位置logits选出第一个新token。之后每次decode把上次选出的token送回模型，配合旧KV得到下一token。因此在启用增量 KV、已选出 n≥1 个新 token、尚未释放状态时，该请求的缓存长度为 prompt+n−1；最后选出的token不必再做一次前向。</p><p>固定请求prompt长度为3、5、2、4、3、6，输出长度为4、6、8、4、6、8，共36个新token。所有请求先入队，模型再执行；每轮遍历活跃请求，完成者释放位置，新请求下一轮补入。slots表示最多活跃请求，<strong>不是tensor batch大小</strong>：CPU前向仍逐个执行。生产连续batch可在迭代边界组合不同请求，另需变长位置、掩码和内核支持。</p><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 410" role="img" aria-label="同一次真实请求轨迹与逻辑块占用"><title>同一次真实请求轨迹与逻辑块占用</title><defs><marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><text x="10" y="40">R0</text><path class="line" d="M80.10 35 H83.09" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M83.09 35 H211.57" style="stroke:#388e78;stroke-width:8"/><circle cx="101.42" cy="35" r="4" fill="#2353b2"/><circle cx="139.34" cy="35" r="4" fill="#23364b"/><circle cx="175.80" cy="35" r="4" fill="#23364b"/><circle cx="210.90" cy="35" r="4" fill="#23364b"/><text x="10" y="76">R1</text><path class="line" d="M80.64 71 H83.36" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M83.36 71 H282.90" style="stroke:#388e78;stroke-width:8"/><circle cx="120.30" cy="71" r="4" fill="#2353b2"/><circle cx="158.07" cy="71" r="4" fill="#23364b"/><circle cx="193.42" cy="71" r="4" fill="#23364b"/><circle cx="228.97" cy="71" r="4" fill="#23364b"/><circle cx="246.81" cy="71" r="4" fill="#23364b"/><circle cx="282.20" cy="71" r="4" fill="#23364b"/><text x="10" y="112">R2</text><path class="line" d="M81.10 107 H229.72" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M229.72 107 H499.31" style="stroke:#388e78;stroke-width:8"/><circle cx="264.50" cy="107" r="4" fill="#2353b2"/><circle cx="302.42" cy="107" r="4" fill="#23364b"/><circle cx="321.05" cy="107" r="4" fill="#23364b"/><circle cx="357.14" cy="107" r="4" fill="#23364b"/><circle cx="392.63" cy="107" r="4" fill="#23364b"/><circle cx="428.02" cy="107" r="4" fill="#23364b"/><circle cx="463.34" cy="107" r="4" fill="#23364b"/><circle cx="498.63" cy="107" r="4" fill="#23364b"/><text x="10" y="148">R3</text><path class="line" d="M81.37 143 H303.21" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M303.21 143 H445.92" style="stroke:#388e78;stroke-width:8"/><circle cx="339.26" cy="143" r="4" fill="#2353b2"/><circle cx="375.12" cy="143" r="4" fill="#23364b"/><circle cx="410.64" cy="143" r="4" fill="#23364b"/><circle cx="445.22" cy="143" r="4" fill="#23364b"/><text x="10" y="184">R4</text><path class="line" d="M81.70 179 H446.40" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M446.40 179 H642.69" style="stroke:#388e78;stroke-width:8"/><circle cx="481.27" cy="179" r="4" fill="#2353b2"/><circle cx="517.07" cy="179" r="4" fill="#23364b"/><circle cx="534.83" cy="179" r="4" fill="#23364b"/><circle cx="571.46" cy="179" r="4" fill="#23364b"/><circle cx="607.28" cy="179" r="4" fill="#23364b"/><circle cx="641.99" cy="179" r="4" fill="#23364b"/><text x="10" y="220">R5</text><path class="line" d="M82.01 215 H517.77" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M517.77 215 H729.21" style="stroke:#388e78;stroke-width:8"/><circle cx="553.83" cy="215" r="4" fill="#2353b2"/><circle cx="589.71" cy="215" r="4" fill="#23364b"/><circle cx="624.81" cy="215" r="4" fill="#23364b"/><circle cx="659.64" cy="215" r="4" fill="#23364b"/><circle cx="676.85" cy="215" r="4" fill="#23364b"/><circle cx="694.16" cy="215" r="4" fill="#23364b"/><circle cx="711.39" cy="215" r="4" fill="#23364b"/><circle cx="728.63" cy="215" r="4" fill="#23364b"/><circle cx="83.21" cy="314" r="3" fill="#8655ad"/><circle cx="83.44" cy="305" r="3" fill="#8655ad"/><circle cx="211.84" cy="311" r="3" fill="#8655ad"/><circle cx="229.84" cy="302" r="3" fill="#8655ad"/><circle cx="283.15" cy="311" r="3" fill="#8655ad"/><circle cx="303.31" cy="305" r="3" fill="#8655ad"/><circle cx="446.17" cy="311" r="3" fill="#8655ad"/><circle cx="446.50" cy="305" r="3" fill="#8655ad"/><circle cx="499.56" cy="314" r="3" fill="#8655ad"/><circle cx="517.86" cy="302" r="3" fill="#8655ad"/><circle cx="642.94" cy="308" r="3" fill="#8655ad"/><circle cx="729.48" cy="320" r="3" fill="#8655ad"/><text x="10" y="265">橙：排队　绿：已准入　蓝点：首token　黑点：后续token</text><text x="10" y="350">下方紫点：每次分配/释放后的占用块数；越高占用越多，结束回到0。</text><text x="80" y="385">0 → 1.401 ms，横轴为本次真实墙钟时间，不是离散模拟。</text></svg><figcaption>图和下方默认回放取自同一次运行（repeat 0，2 个活跃槽，增量 KV）。蓝点和黑点画的是请求记下 token 发出的时刻。回放还给出稍后的事件记录时刻，此时服务已统计 KV 载荷。</figcaption></figure><div class="formula">每缓存token：2(K/V) × 1层 × 4头 × 8维 × 4字节 = 256 B<br>R0最大缓存6token → ceil(6/4)=2块 → 8槽预留；不是立即创建8token的KV张量。</div><p>分页管理改变存储映射和碎片行为，不自动改变注意力数学。这里每块4槽只是准入账本；真实K/V仍用连续张量增长。不能把这条CPU路径当PagedAttention内核基准。</p></section><section class="article-section" id="lifecycle"><h2>03 · 命中、取消与截止都需要结束路径</h2><p>示例prefix cache最多保存两个完整prompt的logits和克隆KV，作用域仅限同一次serve调用和同一个模型。相同完整prompt可命中，部分前缀不复用；没有实现跨请求共享底层页。保存的prefix KV另计，不属于16块请求预留池。生产缓存键至少需绑定模型/adapter、token和位置语义，不能只比较可见文本。</p><p>取消请求已产生的token仍耗费时间，不能从offered分母抹掉。本实验R2产生2token后取消，bad请求因未知token拒绝；剩余5个完成。达到调度次数上限时，仍在队列或执行中的请求标记unfinished，保留部分输出，清理全部预留和KV引用。它们不是成功完成，也不能用截止时刻当真实完成延迟。</p><p>本例没有运行抢占/恢复。可选策略是驱逐KV后重新prefill，代价是重复计算；或搬运状态，代价是复制与带宽。分布式迁移还必须搬对每层KV、绝对位置、请求版本和所有权，重复释放或过期返回都可能破坏状态。</p>
-<figure class="course-figure" id="cf-i10-request-lifecycle"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="成功之外也要回收状态，可横向滚动"><img src="assets/course-figures/cf-i10-request-lifecycle.svg" alt="请求依次排队、准入和执行。完成、取消或截止后归还已分配的块；尚在排队的请求截止时没有块可归还。" loading="lazy"></div><figcaption><strong>图：成功之外也要回收状态。</strong>顺着完成、取消、unfinished三条结束路检查资源归属，再在事件回放中选择取消或截止记录。图中的路径表示契约，不把状态名称当作新增运行证据。 <a class="course-figure-open" href="assets/course-figures/cf-i10-request-lifecycle.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<div class="lab"><h3>沿真实事件查看请求与预留块</h3><div class="service-controls"><label>记录<select id="serviceTrace"><option value="normal">图中的 6 请求 · 增量 KV</option><option value="lifecycle">命中、取消和拒绝</option><option value="cutoff">只允许2次调度</option></select></label><label>事件索引<input id="serviceEvent" type="range" min="0" value="0"></label><button class="btn" id="serviceNext">下一事件</button><button class="btn" id="serviceHit">跳到命中后 R1 首词</button><button class="btn" id="serviceLast">跳到结束</button><button class="btn" id="serviceReset">重置</button></div><p>拖动事件索引，观察块号的归属。先看 R0 在准入时取得哪两块，再看哪些块在它完成后交给了后续请求。切到“只允许2次调度”，可以看到排队请求如何走到截止。</p><div id="serviceSharing" aria-live="polite"></div><div id="serviceSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="architecture-output" id="serviceTraceOutput"></pre></details></div></section><details><summary>命中时，活跃 KV 加上前缀 KV 就是实际张量载荷吗？</summary><p>该记录把 R1 的 5 词元提示换成与 R0 相同的 3 词元。R0 保存原张量，前缀池保存克隆，R1 首次取回的是克隆的引用。只有这一帧可以直接按这两份 KV 核算。后续解码会拼接出新的张量。逻辑块记录的是准入预留。</p></details><section class="article-section" id="practice"><h2>04 · 本地复现与独立验收</h2><pre class="architecture-code" tabindex="0">.venv/bin/python -m unittest labs.inference_service.test_service -v
-.venv/bin/python -m labs.inference_service.run --out lab-runs/inference-service</pre><p>在仓库根运行，不需要GPU、下载权重或调用外部API。执行器记录真实时间戳、实际输出ID、每步cache长度、块分配和清理。先检验cached/full-prefix的logits等价与因果性，再比较输出；只看相同argmax不足以证明数值正确。</p><form class="quiz numeric-exercise" id="service-length" data-answer="10"><label for="service-length-answer">prompt有5token，已经选出6个新token，此时缓存长度应为多少？</label><input id="service-length-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>5+6−1=10。最后选出的token尚未送回模型。</p></details></form><form class="quiz numeric-exercise" id="service-accounting" data-answer="7"><label for="service-accounting-answer">7个提交请求中完成5、取消1、拒绝1，完成率的分母是多少？</label><input id="service-accounting-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>offered包含全部7个请求。仅以成功者为分母会隐藏失败。</p></details></form><details><summary>独立交付</summary><p>改一个请求长度，并在执行前预测它需要几块；记录等待、首token、完成和回收。将max_dispatches改为2，解释为什么输出了2token却完成吞吐为0。最后检查空闲块恢复16、owner为空、prefix条目清空。不得用正常运行全部完成的记录证明取消分支正确。</p></details><p><a href="labs/inference_service/README.md">CPU运行指南</a> · <a href="labs/inference_service/evidence/report.json">42次完整事件记录</a> · <a href="labs/inference_service/evidence/proposal.json">训练与综合方案证据</a>。环境入口：<a href="environment-setup.html">0.03 本地实操环境</a>。</p></section><section class="article-section" id="sources"><h2>来源与边界</h2><p><a href="https://docs.vllm.ai/en/latest/design/arch_overview/">vLLM官方架构</a>、<a href="https://docs.vllm.ai/en/latest/design/prefix_caching/">官方prefix caching</a>（2026-10-29读取，latest会更新）；<a href="https://arxiv.org/abs/2309.06180">PagedAttention原论文</a>。这些用于解释系统职责，不是本机安装或性能验证证据。下一章用同一固定工作负载核对真实性能。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script><script src="assets/inference-service-architecture.js?v=c1c7d30c0cba"></script><script src="assets/architecture-results.js?v=790f57856b42"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="把请求队列、准入控制、连续批调度、KV 块管理与释放接成真实的 CPU 服务循环，沿时间戳追踪每个请求的完整生命周期。">
+  <title>I.10 推理服务：让每个请求有清楚的生命周期 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84">
+  <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.10">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html">学习实验室</a>
+        <span>I.10 · LLM 架构与系统</span>
+      </div>
+
+      <header class="lesson-hero">
+        <p class="eyebrow">I.10 · 机制、实测与可执行代码</p>
+        <h1>推理服务：<br>让每个请求有清楚的生命周期</h1>
+        <p class="lede">把排队、准入控制、KV 块管理、前向执行与资源释放串成真实的 CPU 服务循环，沿时间戳核对首词与各种结束路径。</p>
+      </header>
+
+      <section class="article-section" id="start">
+        <h2>01 · 请求从哪里进入，谁决定现在执行</h2>
+        <p>前面四章（<a href="single-device-training.html">I.06</a>–<a href="hybrid-parallelism.html">I.09</a>）已经走完了从单卡训练到多维混合并行的完整训练链路；当模型训练完毕并部署上线后，我们关心的焦点转向了在线推理服务。先修建议：<a href="kv-cache.html">H.01 Prefill、Decode 与 KV Cache</a>、<a href="inference-throughput.html">H.02 推理吞吐机制</a>、<a href="model-config-architecture.html">I.02 从配置到结构</a> 与 <a href="single-device-training.html">I.06 单设备训练与内存测量</a>。能够单独跑通一次模型前向，离搭建一个能同时服务多条请求的在线推理系统还差一整套编排逻辑：谁来排队、容量不够时怎么办、生成到一半客户端断开了谁来回收显存？</p>
+        <div class="architecture-contract"><strong>本章实验配置：</strong>为了在普通电脑上逐帧追踪每个请求的状态与缓存分配，本章复用 <a href="pytorch-decoder-lab.html">E.15</a> 的微型解码器（1 层、隐藏维 32、4 个注意力头、FFN 宽度 64、词表大小 13、上下文上限 32，共 10,336 个 FP32 参数，随机初始化），并在单进程 CPU 循环中记录了真实执行轨迹。它专注呈现服务调度与 KV 内存管理机制，不包含网络 HTTP 层或 GPU 并发内核。</div>
+        <p>一条请求进入系统后，会先在入口完成<strong>分词（tokenization）</strong>与合法性校验：把输入文本映射成词元 ID，直接拒绝空输入、未知词元或超过上下文上限的请求。通过校验的请求先进入等待队列，但<strong>入队并不等于马上开始计算</strong>——只有通过<strong>准入控制（admission control）</strong>，确认当前活跃请求槽未满且 KV 管理器还能为它预留足够空间后，请求才真正进入执行阶段。在生产级 API 服务中，入口外围还会叠加鉴权、超时控制、流式返回和过载背压等机制。</p>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 345" role="img" aria-label="服务组件：实线表示数据与执行路径，虚线表示容量决策">
+            <title>服务组件：实线表示数据与执行路径，虚线表示容量决策</title>
+            <defs>
+              <marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <rect class="box" x="20" y="20" width="230" height="94" rx="9"/>
+            <text x="135.0" y="44" text-anchor="middle">请求入口 / 分词</text>
+            <text x="135.0" y="66" text-anchor="middle">本实验为进程内函数</text>
+            <text x="135.0" y="88" text-anchor="middle">生产中常接 HTTP / gRPC</text>
+            <path class="line" d="M250 56 L290 56" marker-end="url(#arch-arrow-0)"/>
+            <rect class="box" x="290" y="20" width="230" height="94" rx="9"/>
+            <text x="405.0" y="44" text-anchor="middle">等待队列 / 准入控制</text>
+            <text x="405.0" y="66" text-anchor="middle">校验长度、词表与容量</text>
+            <text x="405.0" y="88" text-anchor="middle">本实验队列上限 8</text>
+            <path class="line" d="M520 56 L560 56" marker-end="url(#arch-arrow-0)"/>
+            <rect class="box" x="560" y="20" width="240" height="94" rx="9"/>
+            <text x="680.0" y="44" text-anchor="middle">调度器（Scheduler）</text>
+            <text x="680.0" y="66" text-anchor="middle">活跃槽 slots = 1 / 2 / 4</text>
+            <text x="680.0" y="88" text-anchor="middle">每轮每请求最多 1 token</text>
+            <rect class="alt" x="290" y="170" width="230" height="94" rx="9"/>
+            <text x="405.0" y="194" text-anchor="middle">KV 管理器</text>
+            <text x="405.0" y="216" text-anchor="middle">16 块 × 每块 4 槽</text>
+            <text x="405.0" y="238" text-anchor="middle">准入预留，结束回收</text>
+            <rect class="alt" x="560" y="170" width="240" height="94" rx="9"/>
+            <text x="680.0" y="194" text-anchor="middle">执行器 → CPU Worker</text>
+            <text x="680.0" y="216" text-anchor="middle">执行 Prefill / Decode 前向</text>
+            <text x="680.0" y="238" text-anchor="middle">argmax 选词并返回</text>
+            <path class="line" d="M680 115 L680 168" marker-end="url(#arch-arrow-0)"/>
+            <path class="line" d="M560 215 L522 215" marker-end="url(#arch-arrow-0)"/>
+            <path class="line" d="M680 264 V284 H100 V116" marker-end="url(#arch-arrow-0)"/>
+            <path class="line" style="stroke-dasharray:6 4" d="M610 114 V142 H405 V168" marker-end="url(#arch-arrow-0)"/>
+            <text x="30" y="320">说明：本章实验在单进程 CPU 上逐请求执行，逻辑块池用来清晰展示准入、占用与释放机制。</text>
+          </svg>
+          <figcaption>实线表示请求、token 与 KV 读写路径，虚线表示调度器向 KV 管理器查询与预留容量的控制路径。实验中的真实 KV 仍采用连续 PyTorch 张量存储，逻辑块池用于演示分页容量记账。</figcaption>
+        </figure>
+      </section>
+
+      <section class="article-section" id="execution">
+        <h2>02 · 连续批调度与分页 KV：为什么首 token 不需要 Decode</h2>
+        <p>把调度和计算拆开是现代推理引擎（如 vLLM、SGLang）的基本架构思路：<strong>调度器（Scheduler）</strong> 决定每一轮让哪些请求运行以及分配哪些缓存块，<strong>执行器（Model Executor）</strong> 把调度计划组装成输入张量交给持有权重的 <strong>Worker</strong> 执行。在生产级 GPU 服务中，这两层配合实现了两项核心优化：</p>
+        <ul>
+          <li><strong>连续批处理（Continuous Batching / Iteration-level Scheduling）</strong>：传统静态批处理必须等同一批里最长的请求生成完才能接新请求，导致短请求结束后卡槽空转；连续批处理在每一次迭代边界就立刻回收已完成请求的槽位，并马上把队列里的新请求插进来。</li>
+          <li><strong>分页注意力（PagedAttention）与块表（Block Table）</strong>：不同请求的生成长度事先未知，若按最大长度预分配连续显存，会造成严重的内部和外部碎片。PagedAttention 借鉴操作系统的虚拟内存分页思路，把显存划成固定大小的物理 KV 块，为每个请求维护一张“逻辑块 → 物理块”的映射表，按需申请、用完即还，同时还天然支持跨请求共享相同前缀的只读物理块。</li>
+        </ul>
+        <p>理解一次请求的执行过程，还要分清 <strong>Prefill（预填充）</strong> 与 <strong>Decode（逐词解码）</strong> 的边界：Prefill 一次处理整段提示词（prompt），取最后一个位置的 logits 就能选出<strong>第 1 个新 token</strong>；随后的每次 Decode 只需要把上一轮刚选出的那 1 个 token 送回模型，结合历史 KV Cache 算出下一份 logits。因此，在开启增量 KV 且已经发出 <code>n ≥ 1</code> 个新 token、尚未释放状态时，该请求实际缓存的位置数是 <code>prompt + n − 1</code>——最后生成的那 1 个词元已经直接返回给用户，不必再送回模型多算一次前向。</p>
+        <p>在下方实测中，我们向服务一次提交 6 条固定请求：提示长度分别为 <code>[3, 5, 2, 4, 3, 6]</code>，计划生成的新词数分别为 <code>[4, 6, 8, 4, 6, 8]</code>（共 36 个新 token）。服务每轮轮询当前活跃的请求，谁完成就立即释放块位，下一轮立即从等待队列补入新请求。需要留意的是，这里的活跃请求上限 <code>slots</code> 决定最多能同时驻留多少条请求，而单线程 CPU 执行器仍逐条调用模型前向，还没有把多条请求拼成 GPU 里的并行张量批次。</p>
+
+        <figure class="architecture-figure" tabindex="0">
+          <svg viewBox="0 0 820 410" role="img" aria-label="同一次真实请求轨迹与逻辑块占用">
+            <title>同一次真实请求轨迹与逻辑块占用</title>
+            <defs>
+              <marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+              </marker>
+            </defs>
+            <text x="10" y="40">R0</text><path class="line" d="M80.10 35 H83.09" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M83.09 35 H211.57" style="stroke:#388e78;stroke-width:8"/><circle cx="101.42" cy="35" r="4" fill="#2353b2"/><circle cx="139.34" cy="35" r="4" fill="#23364b"/><circle cx="175.80" cy="35" r="4" fill="#23364b"/><circle cx="210.90" cy="35" r="4" fill="#23364b"/>
+            <text x="10" y="76">R1</text><path class="line" d="M80.64 71 H83.36" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M83.36 71 H282.90" style="stroke:#388e78;stroke-width:8"/><circle cx="120.30" cy="71" r="4" fill="#2353b2"/><circle cx="158.07" cy="71" r="4" fill="#23364b"/><circle cx="193.42" cy="71" r="4" fill="#23364b"/><circle cx="228.97" cy="71" r="4" fill="#23364b"/><circle cx="246.81" cy="71" r="4" fill="#23364b"/><circle cx="282.20" cy="71" r="4" fill="#23364b"/>
+            <text x="10" y="112">R2</text><path class="line" d="M81.10 107 H229.72" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M229.72 107 H499.31" style="stroke:#388e78;stroke-width:8"/><circle cx="264.50" cy="107" r="4" fill="#2353b2"/><circle cx="302.42" cy="107" r="4" fill="#23364b"/><circle cx="321.05" cy="107" r="4" fill="#23364b"/><circle cx="357.14" cy="107" r="4" fill="#23364b"/><circle cx="392.63" cy="107" r="4" fill="#23364b"/><circle cx="428.02" cy="107" r="4" fill="#23364b"/><circle cx="463.34" cy="107" r="4" fill="#23364b"/><circle cx="498.63" cy="107" r="4" fill="#23364b"/>
+            <text x="10" y="148">R3</text><path class="line" d="M81.37 143 H303.21" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M303.21 143 H445.92" style="stroke:#388e78;stroke-width:8"/><circle cx="339.26" cy="143" r="4" fill="#2353b2"/><circle cx="375.12" cy="143" r="4" fill="#23364b"/><circle cx="410.64" cy="143" r="4" fill="#23364b"/><circle cx="445.22" cy="143" r="4" fill="#23364b"/>
+            <text x="10" y="184">R4</text><path class="line" d="M81.70 179 H446.40" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M446.40 179 H642.69" style="stroke:#388e78;stroke-width:8"/><circle cx="481.27" cy="179" r="4" fill="#2353b2"/><circle cx="517.07" cy="179" r="4" fill="#23364b"/><circle cx="534.83" cy="179" r="4" fill="#23364b"/><circle cx="571.46" cy="179" r="4" fill="#23364b"/><circle cx="607.28" cy="179" r="4" fill="#23364b"/><circle cx="641.99" cy="179" r="4" fill="#23364b"/>
+            <text x="10" y="220">R5</text><path class="line" d="M82.01 215 H517.77" style="stroke:#c48a28;stroke-width:8"/><path class="line" d="M517.77 215 H729.21" style="stroke:#388e78;stroke-width:8"/><circle cx="553.83" cy="215" r="4" fill="#2353b2"/><circle cx="589.71" cy="215" r="4" fill="#23364b"/><circle cx="624.81" cy="215" r="4" fill="#23364b"/><circle cx="659.64" cy="215" r="4" fill="#23364b"/><circle cx="676.85" cy="215" r="4" fill="#23364b"/><circle cx="694.16" cy="215" r="4" fill="#23364b"/><circle cx="711.39" cy="215" r="4" fill="#23364b"/><circle cx="728.63" cy="215" r="4" fill="#23364b"/>
+            <circle cx="83.21" cy="314" r="3" fill="#8655ad"/><circle cx="83.44" cy="305" r="3" fill="#8655ad"/><circle cx="211.84" cy="311" r="3" fill="#8655ad"/><circle cx="229.84" cy="302" r="3" fill="#8655ad"/><circle cx="283.15" cy="311" r="3" fill="#8655ad"/><circle cx="303.31" cy="305" r="3" fill="#8655ad"/><circle cx="446.17" cy="311" r="3" fill="#8655ad"/><circle cx="446.50" cy="305" r="3" fill="#8655ad"/><circle cx="499.56" cy="314" r="3" fill="#8655ad"/><circle cx="517.86" cy="302" r="3" fill="#8655ad"/><circle cx="642.94" cy="308" r="3" fill="#8655ad"/><circle cx="729.48" cy="320" r="3" fill="#8655ad"/>
+            <text x="10" y="265">橙色：排队等待　绿色：已准入执行　蓝点：首 token　黑点：后续 token</text>
+            <text x="10" y="350">下方紫点：每次分配或释放后的已占块数（越高表示占用越多，全部结束后归零）。</text>
+            <text x="80" y="385">0 → 1.401 ms，横轴为本次真实墙钟时间。</text>
+          </svg>
+          <figcaption>上图与下方默认回放来自同一次 CPU 运行（2 个活跃槽、开启增量 KV）。蓝点与黑点标出了每个 token 实际生成的时刻；回放面板还展示了稍后的事件记录时刻，此时服务已完成 KV 载荷统计。</figcaption>
+        </figure>
+
+        <div class="formula">
+          每缓存 1 个 token 的 KV 字节数：2 (K 与 V) × 1 层 × 4 头 × 8 维 × 4 字节 = 256 B<br>
+          例如 R0 最大缓存 3 + 4 − 1 = 6 个位置 → ⌈6 / 4⌉ = 2 块 → 预留 8 个槽位（1 块 = 4 槽 = 1,024 B）
+        </div>
+        <p>需要区分的是：分页块管理优化的是存储映射与显存碎片，<strong>并不改变自注意力的数学计算结果</strong>。在本实验中，每块 4 槽用来做准入容量预留，实际模型前向仍按需把每个位置写入连续 KV 张量，因此预留 8 槽并不意味着准入瞬间就创建了 8 个位置的空张量。</p>
+      </section>
+
+      <section class="article-section" id="lifecycle">
+        <h2>03 · 前缀命中、请求取消与调度截止，都必须有收尾路径</h2>
+        <p>真实推理服务里，请求并不总是“顺利生成完然后离开”。下面三种常见分支，每一种都关系到内存会不会泄漏以及指标会不会算错：</p>
+        <ul>
+          <li><strong>前缀缓存命中（Prefix Caching）</strong>：本实验的前缀缓存池最多保存 2 条完整提示词对应的 logits 和克隆 KV。当后续请求的提示词完全一致时，直接取出缓存跳过提示前向。注意前缀缓存池独立于 16 块的活跃请求预留池。在生产环境中，前缀缓存键（cache key）必须同时绑定模型版本、LoRA 适配器、分词器与位置语义，不能只拿原始字符串做比对。</li>
+          <li><strong>中途取消与入口拒绝</strong>：客户端中途取消的请求已经消耗了算力和时间，统计完成率时<strong>绝不能把取消和拒绝的请求从总提交数（<code>offered</code>）里删掉</strong>。在“命中、取消和拒绝”记录里，共提交 7 条请求：<code>R2</code> 生成 2 个 token 后被取消，非法输入请求在入口被拒绝，最终完成 5 条。</li>
+          <li><strong>调度截止与抢占恢复</strong>：如果达到最大调度步数限制，仍在队列或执行中的请求会被标记为 <code>unfinished</code>（截止未完成），保留已生成的部分输出，并立刻归还所有预留块与活跃 KV。它们既不算成功完成，也不能拿截止时刻冒充端到端完成延迟。当生产集群遭遇显存压力需要抢占（preemption）时，常见做法有两种：直接驱逐低优先级请求的 KV、等有空位再重算 Prefill（省带宽但多算力），或者把 KV 换出到主机内存（省重算但占 PCIe 带宽）；分布式迁移时还必须同步每层 KV、绝对位置与请求版本号，防止重复释放或错位写入。</li>
+        </ul>
+
+        <figure class="course-figure" id="cf-i10-request-lifecycle">
+          <div class="course-figure-scroll" tabindex="0" role="region" aria-label="成功之外也要回收状态，可横向滚动">
+            <img src="assets/course-figures/cf-i10-request-lifecycle.svg" alt="请求依次排队、准入和执行。完成、取消或截止后归还已分配的块；尚在排队的请求截止时没有块可归还。" loading="lazy">
+          </div>
+          <figcaption><strong>图：成功之外也要回收资源。</strong>顺着完成、取消与截止三条结束路径检查块位归属，再在下方事件回放中切到对应记录逐帧核对。 <a class="course-figure-open" href="assets/course-figures/cf-i10-request-lifecycle.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        </figure>
+
+        <div class="lab">
+          <h3>沿真实事件回放请求状态与预留块</h3>
+          <div class="service-controls">
+            <label>记录<select id="serviceTrace"><option value="normal">图中的 6 请求 · 增量 KV</option><option value="lifecycle">命中、取消和拒绝</option><option value="cutoff">只允许 2 次调度</option></select></label>
+            <label>事件索引<input id="serviceEvent" type="range" min="0" value="0"></label>
+            <button class="btn" id="serviceNext">下一事件</button>
+            <button class="btn" id="serviceHit">跳到命中后 R1 首词</button>
+            <button class="btn" id="serviceLast">跳到结束</button>
+            <button class="btn" id="serviceReset">重置</button>
+          </div>
+          <p>拖动事件索引，观察 16 个逻辑块的归属变化。先看看 <code>R0</code> 准入时拿走了哪两块，完成后又是哪条请求接手了这些块；再切换到“只允许 2 次调度”，看看尚未准入的排队请求如何走完截止路径。</p>
+          <div id="serviceSharing" aria-live="polite"></div>
+          <div id="serviceSummary" aria-live="polite"></div>
+          <details><summary>查看原始记录</summary><pre class="architecture-output" id="serviceTraceOutput"></pre></details>
+        </div>
+      </section>
+
+      <details>
+        <summary>思考题：前缀命中那一刻，“活跃 KV + 前缀 KV”等于内存里的实际张量总字节吗？</summary>
+        <p>在“命中、取消和拒绝”记录里，<code>R1</code> 的提示词与 <code>R0</code> 完全相同（都是 3 个词元）。<code>R0</code> 持有原始 KV，前缀缓存池保存了一份克隆，而 <code>R1</code> 刚命中时直接引用了前缀池里的那份克隆张量——所以这一帧虽然有三处引用，底层实际只存在两份 KV 张量。进入后续 Decode 步后，<code>R1</code> 拼接出新张量，才会与前缀池彻底分开。</p>
+      </details>
+
+      <section class="article-section" id="practice">
+        <h2>04 · 动手在本地运行代码与自测</h2>
+        <p>在仓库根目录执行以下命令，即可在普通 CPU 上跑通整套服务循环与等价性测试，无需 GPU 或下载权重：</p>
+        <pre class="architecture-code" tabindex="0">.venv/bin/python -m unittest labs.inference_service.test_service -v
+.venv/bin/python -m labs.inference_service.run --out lab-runs/inference-service</pre>
+        <p>测试脚本会先检查“开启增量 KV”与“每步重算完整前缀”的 logits 误差与因果掩码正确性，再逐帧记录时间戳、词元 ID、缓存长度和块位回收——只看最终 <code>argmax</code>（取概率最大项）选出的词元相同，还不足以确认缓存实现没有数值偏差。</p>
+
+        <form class="quiz numeric-exercise" id="service-length" data-answer="10">
+          <label for="service-length-answer">1 · 一条请求的提示词有 5 个 token，开启增量 KV 且已经选出 6 个新 token（尚未释放状态），此时该请求缓存了多少个位置？</label>
+          <input id="service-length-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p><code>5 + 6 − 1 = 10</code>。第 6 个新 token 刚由 logits 选出并输出，不需要再送回模型前向。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="service-accounting" data-answer="7">
+          <label for="service-accounting-answer">2 · 共提交 7 条请求，其中 5 条完成、1 条中途取消、1 条入口拒绝。计算请求完成率时，分母应是多少？</label>
+          <input id="service-accounting-answer" type="text" inputmode="decimal">
+          <button class="btn primary" type="submit">检查答案</button>
+          <output class="feedback" aria-live="polite"></output>
+          <details><summary>核对推导</summary><p>分母是全部提交请求数 <code>7</code>（完成率 <code>5 / 7</code>）。如果把取消或拒绝的请求剔除，就会掩盖真实的服务失败。</p></details>
+        </form>
+
+        <details>
+          <summary>延伸练习：预测块位并核对资源释放</summary>
+          <p>尝试在本地代码中修改某条请求的提示长度或生成长度，在运行前先手算它需要预留多少块，再对比运行日志中的等待时间、首词时刻和块回收记录；然后把 <code>max_dispatches</code> 设为 <code>2</code>，解释为什么服务明明发出了 2 个 token，但“完成请求吞吐”却是 <code>0</code>，并确认服务关闭后 16 个逻辑块全部归还且前缀缓存池已清空。</p>
+        </details>
+
+        <p><a href="labs/inference_service/README.md">CPU 运行指南</a> · <a href="labs/inference_service/evidence/report.json">42 次完整事件记录</a> · <a href="labs/inference_service/evidence/proposal.json">综合方案实测记录</a> · <a href="environment-setup.html">0.03 本地实操环境</a></p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>延伸阅读与参考来源</h2>
+        <ul>
+          <li><a href="https://arxiv.org/abs/2309.06180">Efficient Memory Management for Large Language Model Serving with PagedAttention (vLLM)</a>：提出分页 KV 块管理以消除显存碎片并支持前缀共享。</li>
+          <li><a href="https://docs.vllm.ai/en/latest/design/arch_overview/">vLLM 官方架构文档</a> 与 <a href="https://docs.vllm.ai/en/latest/design/prefix_caching/">Prefix Caching 设计文档</a>：展示生产级推理服务中 EngineCore、调度器、KV 管理器与 Worker 的职责划分。</li>
+        </ul>
+        <p>理清每条请求的生命周期后，下一章 <a href="inference-performance.html">I.11 推理性能</a> 将用同一套固定负载来核对延迟时钟、重复测量与吞吐指标。</p>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · I.10 推理服务架构与请求生命周期</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
+  <script src="assets/inference-service-architecture.js?v=ed79c2346ab1"></script>
+  <script src="assets/architecture-results.js?v=55d573baf41b"></script>
+</body>
+</html>

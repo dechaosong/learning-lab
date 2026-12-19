@@ -1,3 +1,236 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="用固定请求、重复测量和完整失败分母，把内核直觉与真实服务结果分开。"><title>I.11 推理性能：每一个数字都带上负载与时钟。 · Learning Lab</title><link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67"><link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84"><link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="I.11"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">Learning Lab</a><span>I.11 · LLM架构与系统</span></div><header class="lesson-hero"><p class="eyebrow">I.11 · 机制、证据与可执行代码</p><h1>推理性能：<br>每一个数字都带上负载与时钟。</h1><p class="lede">用固定请求、重复测量和完整失败分母，把内核直觉与真实服务结果分开。</p></header><section class="article-section" id="start"><h2>01 · 性能是一份测量契约</h2><p>先修：<a href="inference-service-architecture.html">I.10 推理服务</a>、<a href="quantization.html">H.03 量化</a>、<a href="single-device-training.html">I.06 单设备测量</a>、<a href="generation-sampling.html">D.13 生成</a>。H.02帮助预测调度行为，本章用真实计算检验预测。</p><p>冻结负载：6请求一次burst，prompt长度[3,5,2,4,3,6]，新token长度[4,6,8,4,6,8]；greedy、随机种子73、FP32、CPU单线程、相同10,336参数。为保持计算量相同，恰好输出max_new个token，忽略EOS；这是性能基准的停止规则，不是建议产品忽略EOS，也不衡量模型语言质量。</p><div class="formula">TTFT = 首token时间 − 提交时间<br>TPOT = (末token时间 − 首token时间)/(输出数−1)，输出少于2时未定义<br>存档 E2E = 进入清理时间 end_ns − 提交时间 arrival_ns<br>完成token吞吐 = 成功完成请求的token数 / 整个观察窗口秒数</div><p>平均TPOT并不描述每个间隔，更不等于尾延迟。部分输出仍计入“全部已发token”指标，但不混进“完成请求token”指标。截止后仍未完成的请求保留状态，不能把删掉慢请求后的样本称作总体性能。</p>
-<figure class="course-figure" id="cf-i11-request-clocks"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="三个性能指标各量哪一段，可横向滚动"><img src="assets/course-figures/cf-i11-request-clocks.svg" alt="提交在 0 ms，三个 token 分别在 4、7、12 ms 发出，清理在 13 ms 完成。首 token 延迟 4 ms，平均间隔 4 ms，总延迟 13 ms。" loading="lazy"></div><figcaption><strong>图：三个性能指标各量哪一段。</strong>用不同颜色的括线分别读首token、相邻token与整个请求。图中完成时刻13 ms是为讲清清理窗口新增的手算假设；真实42次记录继续使用其原始时间戳。 <a class="course-figure-open" href="assets/course-figures/cf-i11-request-clocks.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-</section><details><summary>双槽增量缓存第 1 次，R0 的 E2E 是多少纳秒？</summary><p>209 ns 提交，283625 ns 开始清理。两者相减为 283416 ns。归还块、清空请求引用后，在 284209 ns 写下释放事件。若改用后者，延迟多 584 ns。42 次共 252 个请求的释放记录都晚于各自 end_ns。</p></details><section class="article-section" id="measure"><h2>02 · 真正计时，保留所有重复</h2><p>先各运行一次cache开/关预热，再做7个配对重复；每轮slots顺序1、2、4固定，cache顺序交替。每次都重新创建队列与缓存，prefix cache关闭。固定slots顺序仍可能受系统漂移影响；七次短测不是充分统计把握，不能把小差值宣布成普适优化。</p><p>整次运行用 perf_counter_ns 从提交前计到全部清理并关闭服务之后；不计模型构造和JSON写盘。CPU前向与argmax在同线程同步完成，因此无GPU异步同步遗漏；若迁移GPU必须显式同步设备并重新界定服务时钟。本表既不是纯kernel计时，也不是含网络HTTP的客户体验。</p><p>六条件共42次，全部6/6完成、36token，输出逐请求一致，并有cache logits与因果检查。每个完整run只有约1.4–1.6ms，Python调度、计时与事件记录开销不可忽略；重复实验时优先报告原始分布，再考虑更长窗口与更多独立重复。</p><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 380" role="img" aria-label="真实CPU六条件：每点7次重复，不连接成预测曲线"><title>真实CPU六条件：每点7次重复，不连接成预测曲线</title><defs><marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><path d="M95 75 H760 M95 165 H760 M95 255 H760" stroke="#e4ecf3" stroke-width="1" stroke-dasharray="4 4" fill="none"/><path class="line" d="M95 30 V273"/><path class="line" d="M87 277 L103 269 M87 286 L103 278"/><path class="line" d="M95 282 V300 H760"/><path class="line" d="M160 300 V306 M290 300 V306 M420 300 V306 M550 300 V306 M680 300 V306"/><path class="line" d="M89 255 H95 M89 165 H95 M89 75 H95"/><text x="427" y="356" text-anchor="middle">7 次运行的请求平均 E2E 中位数（ms，至清理开始）→</text><text x="16" y="22">7 次完成词元吞吐中位数（词元/秒）</text><text x="160" y="326" text-anchor="middle">0.7</text><text x="290" y="326" text-anchor="middle">0.8</text><text x="420" y="326" text-anchor="middle">0.9</text><text x="550" y="326" text-anchor="middle">1.0</text><text x="680" y="326" text-anchor="middle">1.1</text><text x="84" y="260" text-anchor="end">22000</text><text x="84" y="170" text-anchor="end">24000</text><text x="84" y="80" text-anchor="end">26000</text><text x="112" y="285" fill="#65788c" style="font-size:13px">纵轴截断（非从 0 起步；相对吞吐差约 11%）</text><circle cx="328.95" cy="197.81" r="6" fill="#3866d9"/><text x="317" y="202" text-anchor="end">1槽 重算</text><circle cx="249.26" cy="91.60" r="6" fill="#188778"/><text x="237" y="96" text-anchor="end">1槽 缓存</text><circle cx="425.29" cy="207.37" r="6" fill="#3866d9"/><text x="437" y="212" text-anchor="start">2槽 重算</text><circle cx="333.69" cy="88.68" r="6" fill="#188778"/><text x="345" y="93" text-anchor="start">2槽 缓存</text><circle cx="583.76" cy="205.96" r="6" fill="#3866d9"/><text x="595" y="210" text-anchor="start">4槽 重算</text><circle cx="496.52" cy="90.13" r="6" fill="#188778"/><text x="508" y="94" text-anchor="start">4槽 缓存</text></svg><figcaption>同6请求burst、同36输出token、同随机权重与greedy输出。横轴非p95；7次总时长全部保留。点位来自存档，不声称对别的机器或大模型成立。</figcaption></figure><div class="lab"><h3>查看配置、重复和口径</h3><div class="service-controls"><label>活跃请求槽<select id="perfSlots"><option>1</option><option selected>2</option><option>4</option></select></label><label>KV策略<select id="perfCache"><option value="true">增量KV</option><option value="false">完整前缀重算</option></select></label><button class="btn" id="perfReset">重置</button></div><p>以下 E2E 计到进入清理，吞吐分母覆盖整次运行。每组 7 次，各次 6 个请求。</p><div id="perfSummary" aria-live="polite"></div><details><summary>查看原始记录</summary><pre class="architecture-output" id="perfOutput"></pre></details></div><p>这台机器记录中，增加活跃槽让更多请求更早取得首token，但轮转等待使平均TPOT和E2E上升；没有张量batch并行，所以不能由“更多活跃请求”推出吞吐按比例提高。cache减少历史重算，实际收益仍受短序列与Python开销影响。</p></section><section class="article-section" id="kernel"><h2>03 · 从Attention内核到整个服务</h2><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 310" role="img" aria-label="内核IO与服务时钟：两种尺度不可混写"><title>内核IO与服务时钟：两种尺度不可混写</title><defs><marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="20" width="360" height="94" rx="9"/><text x="200.0" y="44" text-anchor="middle">标准Attention概念路径</text><text x="200.0" y="66" text-anchor="middle">Q/K → 完整scores → softmax</text><text x="200.0" y="88" text-anchor="middle">中间矩阵可能写回HBM</text><rect class="alt" x="440" y="20" width="360" height="94" rx="9"/><text x="620.0" y="44" text-anchor="middle">FlashAttention分块路径</text><text x="620.0" y="66" text-anchor="middle">块装入SRAM并在线归一化</text><text x="620.0" y="88" text-anchor="middle">减少大中间结果HBM读写</text><rect class="box" x="20" y="160" width="780" height="72" rx="9"/><text x="410.0" y="184" text-anchor="middle">服务总时长：排队 + tokenization + prefill + decode + 返回/清理</text><text x="410.0" y="206" text-anchor="middle">本机CPU实验没有HBM/SRAM GPU内核测量；此图解释GPU设计。</text><text x="30" y="280">数学等价 ≠ 每位相同；IO下降 ≠ 端到端延迟按相同比例下降。</text></svg><figcaption>FlashAttention仍计算精确注意力目标（允许浮点舍入），二次算术量与HBM读写量分开讨论。推导与CPU数值核对见I.P1。</figcaption></figure><p>若内核只占端到端时间的比例f，即使该内核加速s倍，其余保持不变，总加速上限是1/((1−f)+f/s)。f=0.2、s=2时只有1/0.9≈1.11倍。这里是固定工作量的代数模型，不能把f假设当本实验profile结论。</p><p>本模型没有调用FlashAttention GPU实现，未证明kernel瓶颈。完整公式、在线归一化与梯度核对见<a href="flash-attention-paper.html">I.P1 FlashAttention论文插页</a>。真正定位应把队列、分词、模型和输出分别追踪，再以相同负载重测；仅以理论FLOPs选择优化可能错过实际瓶颈。</p></section><section class="article-section" id="interactions"><h2>04 · 优化会相互改变条件</h2><p>静态batch可能等最慢请求结束；连续batch在迭代边界补位，却需要处理不同长度与容量。量化减少部分张量载荷，仍可能引入解量化与额外元数据，只有匹配算子和硬件才能转成速度；质量基线也需保留。推测解码则增加draft工作，接受率低时可能更慢。这些方案不能把单独测得的加速比直接相乘。</p><figure class="architecture-figure" tabindex="0"><svg viewBox="0 0 820 315" role="img" aria-label="额外工作要在收益之前计入账本"><title>额外工作要在收益之前计入账本</title><defs><marker id="arch-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10" fill="#65788c"/></marker></defs><rect class="box" x="20" y="15" width="360" height="94" rx="9"/><text x="200.0" y="39" text-anchor="middle">推测解码</text><text x="200.0" y="61" text-anchor="middle">draft提出k个候选</text><text x="200.0" y="83" text-anchor="middle">target批量验证+接受/纠正</text><path class="line" d="M200 110 L200 145" marker-end="url(#arch-arrow-2)"/><rect class="alt" x="20" y="145" width="360" height="94" rx="9"/><text x="200.0" y="169" text-anchor="middle">接受率/硬件并行足够？</text><text x="200.0" y="191" text-anchor="middle">是：可能摊薄target调用</text><text x="200.0" y="213" text-anchor="middle">否：draft/验证开销可能更慢</text><rect class="box" x="440" y="15" width="360" height="94" rx="9"/><text x="620.0" y="39" text-anchor="middle">prefill / decode分离</text><text x="620.0" y="61" text-anchor="middle">prefill生成每层KV</text><text x="620.0" y="83" text-anchor="middle">传输KV后才能继续decode</text><path class="line" d="M620 110 L620 145" marker-end="url(#arch-arrow-2)"/><rect class="alt" x="440" y="145" width="360" height="94" rx="9"/><text x="620.0" y="169" text-anchor="middle">省下等待 > 搬运与排队？</text><text x="620.0" y="191" text-anchor="middle">KV字节 / 有效带宽 + 协议延迟</text><text x="620.0" y="213" text-anchor="middle">带宽与格式需实际核对</text><text x="30" y="285">以上是条件分析；本机没有draft、远端KV传输或分离部署实测。</text></svg><figcaption>推测解码保持目标分布需要正确接受/拒绝算法和对应采样条件；简单“多猜几个token”不自动成立。可在 <a href="speculative-decoding.html#replay">H.P1 的前缀核验演示</a> 追踪一次拒绝后哪些分数作废。</figcaption></figure><p>分离部署可能使prefill与decode分别适配不同资源，同时引入KV搬运。本模型上下文上限为 32，每个缓存位置 256 B。以 R0 的 3 个提示 token 为例，搬运其每层提示 KV 的逻辑载荷共 768 B。换模型时应按层数、KV 头与 dtype 重算。这是逻辑载荷，实际网络协议、分片、多副本与格式转换会增加代价。量化权重不表示KV也自动量化。</p></section><section class="article-section" id="practice"><h2>05 · 保存负例，才知道指标没有骗人</h2><p>截止实验仅允许2次调度：6个请求全部unfinished，确实输出2token，却没有完成请求token。因此完成吞吐为0；“全部已发token/s”可以为正。两种吞吐使用同一个观测时长作分母。区别在分子：全部发射量为 2，来自成功完成请求的发射量为 0。取消、拒绝和错误也需按提交请求数分别报告。</p><form class="quiz numeric-exercise" id="perf-tpot" data-answer="4"><label for="perf-tpot-answer">提交0ms，首token4ms，后两token为7ms、12ms；TPOT是多少ms？</label><input id="perf-tpot-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>(12−4)/(3−1)=4ms。TTFT为4ms，不加进TPOT分子。</p></details></form><form class="quiz numeric-exercise" id="perf-amdahl" data-answer="90"><label for="perf-amdahl-answer">只有20%耗时的内核加速2倍后，总耗时是原来的百分之几？</label><input id="perf-amdahl-answer" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查答案</button><output class="feedback" aria-live="polite"></output><details><summary>核对推导</summary><p>其余80%不变，20%/2=10%，合计90%。</p></details></form><details><summary>独立实验报告</summary><p>固定新请求集合、采样与停止条件后，先写预期，再在新目录重复。必须交代硬件/线程、预热、同步、计时边界、全部重复、成功/取消/拒绝/未完成、输出等价与质量边界。不要把最短一次当典型值，不把未完成丢掉后计算的p95称作所有请求p95。改变slots不应同步改变prompt或max_new。</p></details><p><a href="labs/inference_service/README.md">CPU运行指南</a> · <a href="labs/inference_service/evidence/report.json">42次完整事件记录</a> · <a href="labs/inference_service/evidence/proposal.json">训练与综合方案证据</a>。环境入口：<a href="environment-setup.html">0.03 本地实操环境</a>。</p><p><a href="https://docs.vllm.ai/en/latest/benchmarking/">vLLM官方benchmarking</a>、<a href="https://arxiv.org/abs/2205.14135">FlashAttention</a>、<a href="https://arxiv.org/abs/2211.17192">推测解码原论文</a>、<a href="https://docs.vllm.ai/en/latest/features/disagg_prefill/">官方分离prefill说明</a>。本页没有运行这些GPU/分布式引擎；GPU属于选修扩展，CPU契约可独立完成。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · 原创教学图与合成数据。结构演示、局部训练与真实语言能力分别验收。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script><script src="assets/inference-performance.js?v=b9a8ccf8c5a0"></script><script src="assets/architecture-results.js?v=790f57856b42"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="用固定请求、重复计时和完整请求分母，厘清 TTFT、TPOT、ITL、E2E 与吞吐指标，并理解内核优化如何传导到真实推理服务。">
+  <title>I.11 推理性能：每一个数字都带上负载与时钟 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=6d7a23564b67">
+  <link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84">
+  <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="I.11">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html">学习实验室</a>
+      <span>I.11 · LLM 架构与系统</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">I.11 · 机制、证据与可执行代码</p>
+      <h1>推理性能：<br>每一个数字都带上负载与时钟</h1>
+      <p class="lede">报告推理速度时，只甩出一个“每秒多少 token”几乎毫无意义——不同的并发模式、提示词长度、停止规则和计时起止点，会让同一套代码测出完全不同的数字。本章通过固定负载与多次重复实测，带你把延迟指标、内核理论和真实服务表现彻底理清。</p>
+    </header>
+
+    <section class="article-section" id="start">
+      <h2>01 · 看懂性能数字：先明确负载与计时范围</h2>
+      <p>建议先阅读 <a href="inference-service-architecture.html">I.10 推理服务架构</a>、<a href="quantization.html">H.03 量化</a>、<a href="single-device-training.html">I.06 单设备测量</a> 与 <a href="generation-sampling.html">D.13 生成采样</a>。<a href="inference-throughput.html">H.02 推理吞吐</a> 帮我们建立了调度直觉，本章则用真实的本地计时记录去逐项核对。</p>
+      <p>为了让不同配置具有可比性，我们先固定一组基准负载：一次性突发提交（Burst）6 个请求，提示词长度依次为 <code>[3, 5, 2, 4, 3, 6]</code>，每个请求计划生成的新 token 数为 <code>[4, 6, 8, 4, 6, 8]</code>（合计 36 个输出 token）；采用贪心解码（Greedy）、随机种子 73、FP32 精度、单线程 CPU，以及同一个 10,336 参数的小模型。为了保证各配置的计算量完全一致，基准脚本刻意忽略序列结束符（<strong>EOS，End of Sequence</strong>），让每条请求都恰好生成满 <code>max_new</code> 个 token。</p>
+      <p>接下来把推理服务最常用的四个时间与吞吐指标写清楚：<strong>TTFT（Time to First Token，首词延迟）</strong>衡量用户等多久看到第一个字；<strong>TPOT（Time Per Output Token，平均逐词间隔）</strong>衡量后续吐字的平均速度；<strong>ITL（Inter-Token Latency，单步词间延迟）</strong>指每两个相邻输出 token 之间的具体间隔；<strong>E2E（End-to-End，端到端总延迟）</strong>覆盖从请求进入服务到结束的完整耗时。</p>
+      <div class="formula">
+        TTFT = 首 token 发出时刻 − 请求提交时刻<br>
+        TPOT = (末 token 发出时刻 − 首 token 发出时刻) / (输出 token 数 − 1)，输出不足 2 个时未定义<br>
+        存档 E2E = 进入清理时刻 end_ns − 提交时刻 arrival_ns<br>
+        完成请求吞吐 = 成功完成请求的全部输出 token 数 / 整个观测窗口秒数
+      </div>
+      <p>解读这些指标时，有两条红线绝不能踩：第一，平均 TPOT 掩盖了每次实际间隔（ITL）的波动，更不能拿它冒充尾延迟（如 P95）；第二，中途被取消或到截止时刻仍未完成的请求，它们吐出的半截内容可以记进“全部已发 token”统计，但绝不能混进“完成请求吞吐”，更不能把慢请求从样本里删掉后再汇报整体延迟。</p>
+
+      <figure class="course-figure" id="cf-i11-request-clocks">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="三个性能指标各量哪一段，可横向滚动">
+          <img src="assets/course-figures/cf-i11-request-clocks.svg" alt="提交在 0 ms，三个 token 分别在 4、7、12 ms 发出，清理在 13 ms 完成。首 token 延迟 4 ms，平均间隔 4 ms，总延迟 13 ms。" loading="lazy">
+        </div>
+        <figcaption><strong>图：三个核心延迟指标分别量的是哪一段。</strong>上方用不同颜色的标尺对应首词延迟（TTFT）、单次相邻间隔（ITL）和端到端总时长（E2E）；其中 13 ms 的清理完成时刻是手算示例，下方小条则展示了本地存档中 R0 的真实纳秒时间戳。<a class="course-figure-open" href="assets/course-figures/cf-i11-request-clocks.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <details>
+        <summary>算一算 · 双槽增量缓存第 1 次运行时，请求 R0 的 E2E 是多少纳秒？</summary>
+        <p>日志显示 R0 在 <code>209 ns</code> 提交，在 <code>283,625 ns</code> 生成完最后一个 token 并进入清理，两者相减得到 <code>283,416 ns</code>。随后服务归还 KV 块、清空请求引用，在 <code>284,209 ns</code> 记下释放事件——若把释放完成当作终点，延迟会多出 <code>584 ns</code>。在 42 次运行共 252 个请求里，释放时间戳都晚于各自的 <code>end_ns</code>，因此对比任何延迟数字前都必须先确认终点定义。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="measure">
+      <h2>02 · 规范计时：为什么要保留全部重复测量？</h2>
+      <p>操作系统调度、CPU 频率波动和缓存冷热都会给微秒级计时带来噪声。为此，本地基准先对增量 KV Cache 开启和关闭各做一次预热（Warmup），再执行 7 轮配对重复；每轮按活跃请求槽数 1、2、4 依次测试，交替切换 KV 策略，并每次重新初始化队列与缓存（关闭前缀缓存 Prefix Cache）。当然，7 次短测在统计学上仍属小样本，微小差值不应当过度解读为普适规律。</p>
+      <p>计时本身用 <code>perf_counter_ns</code> 框住从首批请求提交之前，到全部请求清理完毕并关闭服务为止的整个窗口，排除模型初始化与写 JSON 报告的时间。在单线程 CPU 上，前向计算和取最大值同步完成，不会出现异步漏算；但如果迁移到 GPU 集群，必须在计时起点和终点显式调用设备同步（如 <code>torch.cuda.synchronize()</code>），并说明统计范围是纯推理引擎还是包含了网络 HTTP 往返。</p>
+      <p>全部 6 种配置、共 42 次运行中，每一次都完成了 6 / 6 请求和 36 个输出 token，且开启与关闭增量 KV Cache 的输出逐字完全一致。由于这个微型模型跑完一轮只需约 1.4–1.6 ms，Python 调度、打点与事件记录的固定开销占比不小，因此展示中位数的同时更应保留全部 7 次原始时长分布。</p>
+      <figure class="architecture-figure" tabindex="0">
+        <svg viewBox="0 0 820 380" role="img" aria-label="真实 CPU 六种配置实测：每点为 7 次重复中位数">
+          <title>真实 CPU 六种配置实测：每点为 7 次重复中位数</title>
+          <defs>
+            <marker id="arch-arrow-0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <path d="M95 75 H760 M95 165 H760 M95 255 H760" stroke="#e4ecf3" stroke-width="1" stroke-dasharray="4 4" fill="none"/>
+          <path class="line" d="M95 30 V273"/>
+          <path class="line" d="M87 277 L103 269 M87 286 L103 278"/>
+          <path class="line" d="M95 282 V300 H760"/>
+          <path class="line" d="M160 300 V306 M290 300 V306 M420 300 V306 M550 300 V306 M680 300 V306"/>
+          <path class="line" d="M89 255 H95 M89 165 H95 M89 75 H95"/>
+          <text x="427" y="356" text-anchor="middle">7 次运行的请求平均 E2E 中位数（ms，计至清理开始）→</text>
+          <text x="16" y="22">7 次完成词元吞吐中位数（词元/秒）</text>
+          <text x="160" y="326" text-anchor="middle">0.7</text>
+          <text x="290" y="326" text-anchor="middle">0.8</text>
+          <text x="420" y="326" text-anchor="middle">0.9</text>
+          <text x="550" y="326" text-anchor="middle">1.0</text>
+          <text x="680" y="326" text-anchor="middle">1.1</text>
+          <text x="84" y="260" text-anchor="end">22000</text>
+          <text x="84" y="170" text-anchor="end">24000</text>
+          <text x="84" y="80" text-anchor="end">26000</text>
+          <text x="112" y="285" fill="#65788c" style="font-size:13px">纵轴截断（非从 0 起步；增量 KV 相对重算吞吐高约 11%）</text>
+          <circle cx="328.95" cy="197.81" r="6" fill="#3866d9"/>
+          <text x="317" y="202" text-anchor="end">1 槽 重算</text>
+          <circle cx="249.26" cy="91.60" r="6" fill="#188778"/>
+          <text x="237" y="96" text-anchor="end">1 槽 缓存</text>
+          <circle cx="425.29" cy="207.37" r="6" fill="#3866d9"/>
+          <text x="437" y="212" text-anchor="start">2 槽 重算</text>
+          <circle cx="333.69" cy="88.68" r="6" fill="#188778"/>
+          <text x="345" y="93" text-anchor="start">2 槽 缓存</text>
+          <circle cx="583.76" cy="205.96" r="6" fill="#3866d9"/>
+          <text x="595" y="210" text-anchor="start">4 槽 重算</text>
+          <circle cx="496.52" cy="90.13" r="6" fill="#188778"/>
+          <text x="508" y="94" text-anchor="start">4 槽 缓存</text>
+        </svg>
+        <figcaption>相同 6 请求突发负载、相同 36 输出 token 与贪心解码结果。六个散点彼此独立（横轴为平均 E2E 中位数而非 P95），用来观察活跃槽数与 KV 策略对吞吐和延迟的权衡。</figcaption>
+      </figure>
+
+      <div class="lab">
+        <h3>交互查看：不同配置下的重复记录与统计指标</h3>
+        <div class="service-controls">
+          <label>活跃请求槽
+            <select id="perfSlots">
+              <option>1</option>
+              <option selected>2</option>
+              <option>4</option>
+            </select>
+          </label>
+          <label>KV 缓存策略
+            <select id="perfCache">
+              <option value="true">增量 KV Cache</option>
+              <option value="false">完整前缀重算</option>
+            </select>
+          </label>
+          <button class="btn" id="perfReset">重置</button>
+        </div>
+        <p>以下 E2E 计时截至进入清理，吞吐分母覆盖整次运行窗口；每组包含 7 次重复、每次 6 个请求。</p>
+        <div id="perfSummary" aria-live="polite"></div>
+        <details><summary>查看原始记录</summary><pre class="architecture-output" id="perfOutput"></pre></details>
+      </div>
+      <p>从图和表里能读出一个非常反直觉却极重要的事实：在这套逐请求循环的 CPU 实现里，把活跃槽从 1 扩到 4，确实能让更多请求更早拿到第一个 token（压低排队的 TTFT），但大家轮流等待彼此吐字，反而把平均 TPOT 和 E2E 拉高了，而且因为没有把多条请求合并成大矩阵并行计算（Tensor Batching），吞吐几乎没有随槽数增长！同样地，开启增量 KV Cache 省去了重复算历史前缀，但在短序列与 Python 框架开销并存时，实际提升约 11%，远不如长序列大矩阵下那么夸张。</p>
+    </section>
+
+    <section class="article-section" id="kernel">
+      <h2>03 · 从单层 Attention 内核到整条服务链路</h2>
+      <p>在真实 GPU 推理里，人们常把希望寄托在“换一个更快的 Attention 内核（比如 FlashAttention）”上。内核级优化固然关键——它把中间分数和概率留在片上高速 SRAM 里分块完成在线归一化，大幅削减片外 HBM 读写——但它只加速了整条服务链路里的<strong>一部分</strong>。</p>
+      <figure class="architecture-figure" tabindex="0">
+        <svg viewBox="0 0 820 310" role="img" aria-label="内核 IO 与服务总耗时：两个层面不可混为一谈">
+          <title>内核 IO 与服务总耗时：两个层面不可混为一谈</title>
+          <defs>
+            <marker id="arch-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="20" width="360" height="94" rx="9"/>
+          <text x="200.0" y="44" text-anchor="middle">标准 Attention 路径</text>
+          <text x="200.0" y="66" text-anchor="middle">Q / K → 完整分数矩阵 → Softmax</text>
+          <text x="200.0" y="88" text-anchor="middle">庞大中间矩阵反复读写 HBM</text>
+          <rect class="alt" x="440" y="20" width="360" height="94" rx="9"/>
+          <text x="620.0" y="44" text-anchor="middle">FlashAttention 分块路径</text>
+          <text x="620.0" y="66" text-anchor="middle">按块装入 SRAM 并在线归一化</text>
+          <text x="620.0" y="88" text-anchor="middle">大幅减少大中间结果的 HBM 读写</text>
+          <rect class="box" x="20" y="160" width="780" height="72" rx="9"/>
+          <text x="410.0" y="184" text-anchor="middle">服务端到端总耗时 = 排队等待 + 分词 + Prefill + Decode + 返回与清理</text>
+          <text x="410.0" y="206" text-anchor="middle">单靠某一个内核变快，无法消除链路里其他环节的固定耗时</text>
+          <text x="30" y="280">数学等价 ≠ 逐比特相等；内核显存读写下降 ≠ 端到端延迟按相同比例下降。</text>
+        </svg>
+        <figcaption>FlashAttention 在允许微小浮点舍入的前提下精确计算同一稠密注意力函数，把二次算术量与显存搬运量拆开优化；完整推导与 CPU 核对见 <a href="flash-attention-paper.html">I.P1 FlashAttention 论文插页</a>。</figcaption>
+      </figure>
+      <p>这背后遵循经典的<strong>阿姆达尔定律（Amdahl's Law）</strong>：假如某个内核在端到端总耗时里只占比例 <code>f</code>，就算你把它优化到快 <code>s</code> 倍，只要其余 <code>1 − f</code> 的耗时纹丝不动，整体的最高加速比上限也只有 <code>1 / ((1 − f) + f / s)</code>。例如当 <code>f = 0.2</code>、<code>s = 2</code> 时，总耗时只降到原来的 <code>80% + 20% / 2 = 90%</code>，整体加速仅约 <code>1.11×</code>！因此，真正做性能调优的第一步永远不是凭 FLOPs 公式拍脑袋选优化，而是先对排队、分词、预填充（Prefill）、解码（Decode）和后处理分别打点剖析，找准真正占大头的瓶颈。</p>
+    </section>
+
+    <section class="article-section" id="interactions">
+      <h2>04 · 各项优化手段会彼此改变前提条件</h2>
+      <p>把多种推理优化叠在一起时，绝不能简单把单项测得的加速比直接相乘，因为每一项技术都会引入自己的额外成本或改变系统瓶颈：</p>
+      <ul>
+        <li><strong>连续批处理（Continuous Batching）：</strong>静态批处理必须傻等批里最长的那条请求结束，连续批处理则允许在每个解码步结束时立刻把新请求补进空位，但它也带来了不同长度拼接、KV 块碎片和显存容量调度的复杂度。</li>
+        <li><strong>权重量化与 KV 量化：</strong>把权重压缩到更低精度能减少显存读写，却可能引入反量化计算和量化参数元数据开销；只有配合专用的低精度算子与硬件支持，体积缩小才能真正兑现成速度提升，且必须同步守住生成质量底线。</li>
+        <li><strong>推测解码（Speculative Decoding）与 PD 分离（Prefill / Decode Disaggregation）：</strong>前者引入了草稿模型前向和批量验证开销，一旦接受率偏低反而可能拖慢速度；后者虽然隔离了长输入对流式吐字的干扰，却把跨节点 KV 传输塞进了首词延迟。</li>
+      </ul>
+      <figure class="architecture-figure" tabindex="0">
+        <svg viewBox="0 0 820 315" role="img" aria-label="先算清额外开销，再评估优化收益">
+          <title>先算清额外开销，再评估优化收益</title>
+          <defs>
+            <marker id="arch-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10" fill="#65788c"/>
+            </marker>
+          </defs>
+          <rect class="box" x="20" y="15" width="360" height="94" rx="9"/>
+          <text x="200.0" y="39" text-anchor="middle">推测解码（Speculative Decoding）</text>
+          <text x="200.0" y="61" text-anchor="middle">草稿模型提出 k 个候选 token</text>
+          <text x="200.0" y="83" text-anchor="middle">目标模型一次批量验证并接受 / 纠正</text>
+          <path class="line" d="M200 110 L200 145" marker-end="url(#arch-arrow-2)"/>
+          <rect class="alt" x="20" y="145" width="360" height="94" rx="9"/>
+          <text x="200.0" y="169" text-anchor="middle">接受率与硬件并行余量足够吗？</text>
+          <text x="200.0" y="191" text-anchor="middle">是：摊薄目标模型权重读取，显著提速</text>
+          <text x="200.0" y="213" text-anchor="middle">否：草稿与验证额外开销反而拖慢生成</text>
+          <rect class="box" x="440" y="15" width="360" height="94" rx="9"/>
+          <text x="620.0" y="39" text-anchor="middle">Prefill / Decode 分离部署</text>
+          <text x="620.0" y="61" text-anchor="middle">P 节点算完提示词的每层 KV Cache</text>
+          <text x="620.0" y="83" text-anchor="middle">经网络传给 D 节点后继续逐字解码</text>
+          <path class="line" d="M620 110 L620 145" marker-end="url(#arch-arrow-2)"/>
+          <rect class="alt" x="440" y="145" width="360" height="94" rx="9"/>
+          <text x="620.0" y="169" text-anchor="middle">省下的排队抢占 > 传输与协议开销？</text>
+          <text x="620.0" y="191" text-anchor="middle">耗时 ≈ KV 载荷 / 有效带宽 + 协议延迟</text>
+          <text x="620.0" y="213" text-anchor="middle">需要结合真实互联带宽与序列长度核对</text>
+          <text x="30" y="285">以上两项系统权衡的定量计算，将在 I.13 现代推理系统前沿展开。</text>
+        </svg>
+        <figcaption>推测解码要做到与目标模型分布完全无损，必须采用严格的接受/拒绝采样与残差补抽规则，详见 <a href="speculative-decoding.html#replay">H.P1 推测解码前缀核验演示</a>。</figcaption>
+      </figure>
+      <p>拿本节微型模型算一笔简单的 KV 搬运载荷：上下文上限 32，每个缓存位置占 <code>256 B</code>。对 R0 的 3 个提示 token，需要跨节点传递的提示 KV 逻辑载荷就是 <code>3 × 256 = 768 B</code>。换成百亿级真实大模型时，必须按层数、KV 头数和数据类型重新计算载荷，并把网络协议封装、张量分片与格式转换成本一并纳入考量——此外，权重量化并不意味着 KV Cache 也会自动量化。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>05 · 保留未完成请求，避免被片面指标误导</h2>
+      <p>如果压测只跑固定时长就强行截断，怎么算吞吐才不会欺骗自己？在配套的截断对照实验里，调度器只运行 2 轮便停机：6 条请求全部处于未完成（Unfinished）状态，但系统确实已经吐出了 2 个 token。此时，如果统计<strong>完成请求吞吐</strong>，分子为 0，吞吐为 <code>0 token/s</code>；而统计<strong>全部已发 token 吞吐</strong>，分子是 2，数值为正——两者分母都是同一段观测窗口时长，差别完全在分子定义上。同样，所有被取消、被入口拒绝或超时的请求，都必须按总提交请求数完整列出。</p>
+
+      <form class="quiz numeric-exercise" id="perf-tpot" data-answer="4">
+        <label for="perf-tpot-answer">1 · 某请求在 0 ms 提交，先后在 4 ms、7 ms、12 ms 发出 3 个输出 token。它的平均 TPOT 是多少 ms？</label>
+        <input id="perf-tpot-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p><code>TPOT = (12 − 4) / (3 − 1) = 8 / 2 = 4 ms</code>。首词延迟 TTFT（4 ms）不计入 TPOT 分子，且尽管平均间隔为 4 ms，两次实际单步间隔（ITL）其实是 3 ms 与 5 ms。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="perf-amdahl" data-answer="90">
+        <label for="perf-amdahl-answer">2 · 按阿姆达尔定律，某内核原本占端到端总耗时的 20%。如果只把该内核加速到原来的 2 倍，其余环节耗时不变，优化后的总耗时是原来的百分之多少？</label>
+        <input id="perf-amdahl-answer" type="text" inputmode="decimal">
+        <button class="btn primary" type="submit">检查答案</button>
+        <output class="feedback" aria-live="polite"></output>
+        <details><summary>核对推导</summary><p>其余 80% 耗时不变，这 20% 缩短为 <code>20% / 2 = 10%</code>，优化后总耗时为 <code>80% + 10% = 90%</code>。</p></details>
+      </form>
+
+      <details>
+        <summary>延伸实践：撰写一份可复现的性能评测报告</summary>
+        <p>试着自己设计一组新的请求集合，在本地目录重复测量并整理报告：事前固定硬件线程数、预热次数、同步方式与计时起止点；保留全部重复记录以及完成 / 取消 / 拒绝 / 未完成的完整请求计数；验证优化前后的输出等价性与质量边界。不要只挑最快的一次当典型值，不要剔除超时慢请求后再算 P95，也不要在调整并发槽数时顺手改掉提示词或最大输出长度。</p>
+      </details>
+
+      <p>本地代码与数据入口：<a href="labs/inference_service/README.md">CPU 运行指南</a> · <a href="labs/inference_service/evidence/report.json">42 次完整事件记录</a> · <a href="labs/inference_service/evidence/proposal.json">综合方案实测记录</a> · <a href="environment-setup.html">0.03 本地实操环境</a>。</p>
+      <p>延伸参考：<a href="https://docs.vllm.ai/en/latest/benchmarking/">vLLM 官方 Benchmarking 指南</a> · <a href="https://arxiv.org/abs/2205.14135">FlashAttention 论文</a> · <a href="https://arxiv.org/abs/2211.17192">推测解码原论文</a> · <a href="https://docs.vllm.ai/en/latest/features/disagg_prefill/">vLLM 分离式 Prefill 说明</a>。</p>
+      <p>理清指标定义、重复计时与内核到服务的分析边界后，下一章 <a href="architecture-capstone.html">I.12 综合架构练习</a> 将把模型配置、训练验证、内存预算与推理服务实测串成一次完整的端到端交付；而关于多卡 GPU 上的 PD 分离与投机解码定量计算，将在收官章 <a href="modern-serving-systems.html">I.13 现代推理与后训练系统前沿</a> 中展开。</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>学习实验室 · I.11 推理性能分析</footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
+<script src="assets/inference-performance.js?v=326d774cfe23"></script>
+<script src="assets/architecture-results.js?v=55d573baf41b"></script>
+</body>
+</html>

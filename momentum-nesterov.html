@@ -1,8 +1,160 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="把每一步的求导位置、历史缓冲与实际位移分开，亲手核对动量与前瞻更新。"><title>B.10 SGD、Momentum 与 Nesterov 动量 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/momentum-nesterov.css?v=d98b2e234dbc"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="B.10"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">学习实验室</a><span>B.10 · SGD、Momentum 与 Nesterov 动量</span></div><header class="lesson-hero"><p class="eyebrow">B.10 · 深度学习</p><h1>SGD、Momentum 与 Nesterov 动量</h1><p class="lede">把每一步的求导位置、历史缓冲与实际位移分开，亲手核对动量与前瞻更新。</p><ul class="objectives"><li>推导缓冲与速度写法的适用条件。</li><li>在自己的位置重算梯度，用前瞻点辨认NAG。</li><li>解释发散、鞍点停滞与公平比较的边界。</li></ul></header><section class="article-section" id="before"><h2>1 · 先区分梯度、估计与更新</h2><div class="prose"><p>先修：<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>、<a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>、<a href="exponential-moving-average.html">M.13 指数移动平均、矩估计与偏差修正</a>。本章假设读者会计算二元函数偏导；先做手算，再操作实验。目标是解释“为什么这一步往这里走”，不是记一张优化器排行榜。</p><p>对 n 个训练样本，f(θ)=Σℓᵢ(θ)/n。若均匀独立抽一个样本，g=∇ℓᵢ 在固定 θ 条件下的期望等于∇f；独立抽取 b 项后平均，有限方差条件下方差缩小为1/b。无放回抽样有有限总体修正；按固定顺序循环不自动具有条件无偏性。每种方法位置不同，即使读同一批，梯度也常常不同。</p><p>负梯度是局部下降方向；实际位移 Δθ还依赖学习率和历史。动量可以沿持续方向加速，也可能在窄谷两侧过冲。不能把 g、−g、Δθ 画成同一箭头。</p></div></section><section class="article-section" id="derive"><h2>2 · 动量的两种记号，先把单位对齐</h2><div class="prose"><div class="formula">b₀=0；bₜ=μbₜ₋₁+gₜ；θₜ=θₜ₋₁−ηbₜ。<br>速度写法：vₜ=μvₜ₋₁−ηgₜ；θₜ=θₜ₋₁+vₜ。</div><p>固定η、μ且零初始化时 vₜ=−ηbₜ。η改变后，历史速度里保留旧学习率，不能继续直接代换。若 eₜ=μeₜ₋₁+(1−μ)gₜ，则eₜ=(1−μ)bₜ；相同轨迹要求ηₑ=η/(1−μ)，而不是直接复用同一数值学习率。</p><p>手算只核状态：θ₀=[1,−1]，μ=.5，η=.1，外部梯度依次[1,−2]、[.5,1]、[−1,.5]。b依次[1,−2]、[1,0]、[−.5,.5]，θ依次[.9,−.8]、[.8,−.8]、[.85,−.85]。这些梯度不是在这条θ轨迹上求出的，不能用来比较目标损失。</p><form class="numeric-exercise" id="mn-buffer" data-answer="-0.5" data-explanation="b₃₁=.5×1−1=−.5；θ₃₁=.8−.1×(−.5)=.85。"><label for="mn-buffer-input">上述第三步 b 的第一个坐标是多少？</label><input id="mn-buffer-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>b₃₁=.5×1−1=−.5；θ₃₁=.8−.1×(−.5)=.85。</p></details></form></div></section><figure class="course-figure" id="cf-b10-momentum-buffer"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="动量箭头记住历史，但图上的点不是参数位置，可横向滚动"><img src="assets/course-figures/cf-b10-momentum-buffer.svg" alt="把外部给定梯度的缓冲递推画在二维状态空间。按 bₜ=.5bₜ₋₁+gₜ 实算三步。参数位移还须乘 −η；改学习率时不能不加条件地把速度与缓冲混为同一量。" loading="lazy"></div><figcaption><strong>图：动量箭头记住历史，但图上的点不是参数位置。</strong>按 bₜ=.5bₜ₋₁+gₜ 实算三步。参数位移还须乘 −η；改学习率时不能不加条件地把速度与缓冲混为同一量。 <a class="course-figure-open" href="assets/course-figures/cf-b10-momentum-buffer.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="nag"><h2>3 · Nesterov 在前瞻点求导</h2><div class="prose"><div class="formula">yₜ=θₜ₋₁+μvₜ₋₁；gₜ=∇f(yₜ)；<br>vₜ=μvₜ₋₁−ηgₜ；θₜ=θₜ₋₁+vₜ。</div><p>先沿惯性猜一个位置，再在那里检查坡度。对f(x)=x²/2，x₀=2，v₀=0，η=.1，μ=.5：首步v₁=−.2，x₁=1.8；第二步前瞻y₂=1.7，g₂=1.7，v₂=−.27，x₂=1.53。普通动量在1.8求导，v₂=−.28，x₂=1.52。NAG并非每一步loss都更低。</p><figure class="optimizer-figure"><svg viewBox="0 0 680 175" role="img" aria-label="NAG先沿历史速度前瞻，在前瞻点求梯度，再从前瞻点沿负梯度到新位置"><defs><marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><path d="M0,0L10,3.5L0,7" fill="#3866d9"/></marker></defs><path d="M80 90H300L480 135" fill="none" stroke="#3866d9" stroke-width="3" marker-mid="url(#arrow)" marker-end="url(#arrow)"/><circle cx="80" cy="90" r="5"/><circle cx="300" cy="90" r="5"/><circle cx="480" cy="135" r="5"/><text x="40" y="60">当前位置 θ</text><text x="155" y="75">历史位移 μv</text><text x="270" y="60">前瞻点 y=θ+μv</text><text x="345" y="120">−η∇f(y)</text><text x="490" y="145">新位置 θ′</text></svg><figcaption>原创示意图：箭头只表达运算次序；实际数值和求导点见下方账本。</figcaption></figure><details><summary>与框架Nesterov如何对应？</summary><p>PyTorch SGD的无dampening Nesterov以当前位置q求g，bₜ=μbₜ₋₁+gₜ，qₜ=qₜ₋₁−η(gₜ+μbₜ)。固定η和μ、零初速、无weight decay时，令qₜ=θₜ+μvₜ、bₜ=−vₜ/η，可将显式前瞻写法转换为该形式。q是下一步求导位置，不是同一步θ；首步q₁和θ₁不同不构成错误。变η/μ、dampening、L2会改变映射条件，应重新推导。实操测试独立核对这一映射。</p></details><form class="numeric-exercise" id="mn-look" data-answer="1.7" data-explanation="y₂=x₁+μv₁=1.8+.5×(−.2)=1.7。"><label for="mn-look-input">上述第二步NAG实际求导位置是多少？</label><input id="mn-look-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p>y₂=x₁+μv₁=1.8+.5×(−.2)=1.7。</p></details></form></div></section><section class="article-section" id="lab"><h2>4 · 让失败轨迹修正直觉</h2><div class="prose"><div class="lab"><h3>真实更新实验</h3><p>所有量为无量纲二维向量，binary64 计算；每次改配置从同一起点清空状态，无计时器、网络或自动训练。目标：圆形½[(x−1)²+(y+1)²]；窄谷½[(x−1)²+16(y+1)²]；双井¼(x²−1)²+½y²；噪声批用 z=[.3,−.3,.1,−.1] 循环，½[(x−1−z)²+16(y+1+z)²]。最后一种是可复现批序，不是独立随机抽样。预算最多60步，每方法每步一次二维梯度评估；绘图及安全loss检查不计训练预算。</p><div class="optimizer-controls"><label>计算来源<select id="opSource"><option value="target">真实目标轨迹</option></select></label><label>目标<select id="opTarget"><option value="valley">窄谷</option><option value="circle">圆形</option><option value="double">非凸双井</option><option value="noisy">周期噪声批</option></select></label><label>学习率 η<input type="number" step="any" id="opEta" value="0.05"></label><label>动量 μ<input type="number" step="any" id="opMu" value="0.8"></label><label>初始 x<input type="number" step="any" id="opX" value="-2"></label><label>初始 y<input type="number" step="any" id="opY" value="2"></label></div><p>本实验比较 SGD、Momentum（缓冲记号 b）与 Nesterov 动量（前瞻点求导，速度记号 v）在同一学习率 η 与动量系数 μ 下的机制差异，不是通用性能排名。</p><div class="toolbar"><button class="btn primary" id="opStep">单步</button><button class="btn" id="opMany">再走10步</button><button class="btn" id="opReset">本配置归零</button><button class="btn" id="opDefault">恢复默认</button><button class="btn" id="opFailure">载入大发散步长</button></div><p id="opError" class="feedback" role="alert"></p><p id="opStatus" aria-live="polite"></p><div id="opResult" class="optimizer-results"><div class="plot-scroll" id="opPlot" tabindex="0" aria-label="参数轨迹，可横向滚动"></div><div class="plot-scroll" id="opLoss" tabindex="0" aria-label="数据目标值随更新数变化"></div><h4>梯度与更新向量对照</h4><label>观察方法<select id="opVectorMethod"><option value="sgd">sgd</option><option value="momentum">momentum</option><option value="nag">nag</option></select></label><label><input type="checkbox" id="opShowGradient" checked>显示 −η×数据梯度</label><label><input type="checkbox" id="opShowUpdate" checked>显示实际位移</label><p>线段从原点出发，圆点表示终点；所有向量共享一个比例。−ηg只是当前位置（NAG 为前瞻点）的原梯度建议，实际位移还受历史动量影响。浅灰等高线只用于固定圆形/窄谷目标，level=.5、2、8、32。</p><h4>NAG 的最近一次更新</h4>
-<button type="button" id="nagExample">重置并回放例题的两步</button>
-<p>圆形目标的最小点是 (1,−1)。设 x=θ₁−1，初始参数 (3,−1) 对应上文 x=2，第二步应读到 x 从 1.8 前瞻到 1.7，再到 1.53。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="把每一步的求导位置、历史缓冲与实际位移分开，亲手核对动量写法、Nesterov 前瞻更新与典型失败轨迹。">
+<title>B.10 SGD、Momentum 与 Nesterov 动量 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/momentum-nesterov.css?v=d98b2e234dbc">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.10">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html">学习实验室</a><span>B.10 · SGD、Momentum 与 Nesterov 动量</span></div>
+
+<header class="lesson-hero">
+<p class="eyebrow">B.10 · 深度学习优化专题（上）</p>
+<h1>SGD、Momentum 与 Nesterov 动量</h1>
+<p class="lede">把每一步的求导位置、历史动量缓冲与最终参数位移彻底拆开，亲手核对普通动量与前瞻动量为什么走出不同轨迹。</p>
+<ul class="objectives">
+<li>推导动量缓冲、速度记号与指数移动平均（EMA）三种写法的换算与适用条件。</li>
+<li>在各自当前位置重新求导，并通过前瞻求导点辨认 Nesterov 加速梯度（NAG）。</li>
+<li>用真实实验解释大步长发散、非凸鞍点停滞与公平对照的边界。</li>
+</ul>
+</header>
+
+<section class="article-section" id="before">
+<h2>1 · 与 B.05 的分工：先分清梯度、估计与实际位移</h2>
+<div class="prose">
+<p>先修：<a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>、<a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>、<a href="exponential-moving-average.html">M.13 指数移动平均、矩估计与偏差修正</a>。</p>
+<p class="note"><strong>本章与 B.05 有什么区别？</strong><a href="optimizers-learning-rate.html">B.05</a> 是优化器总览，重点建立批次大小、样本预算、学习率调度以及 SGD / Momentum / Adam 宏观行为的直觉；本章（B.10）则专门深入<strong>动量这一支</strong>，把“缓冲与速度记号的单位换算”“Nesterov 在前瞻点求导及它与 PyTorch <code>SGD(nesterov=True)</code> 的精确转换”“曲率发散阈值与鞍点停滞”全部落到逐坐标手算上。紧接着的 <a href="adaptive-optimizers.html">B.11</a> 则专门深入自适应缩放与 AdamW。</p>
+<p>先从随机梯度下降（SGD）的统计性质说起。对 <code>n</code> 个训练样本，平均目标为 <code>f(θ) = (1/n) Σ ℓᵢ(θ)</code>。在固定当前参数 <code>θ</code> 的条件下，若独立均匀有放回地抽取一个样本，单样本梯度 <code>g = ∇ℓᵢ(θ)</code> 的条件期望恰好等于全量梯度 <code>∇f(θ)</code>；若独立抽取 <code>b</code> 个样本取平均，在方差有限时，梯度估计的方差会缩小为原来的 <code>1/b</code>。要注意，无放回抽样会引入有限总体修正，而按固定顺序循环读取批次则不自动保证每一步的条件无偏性。更重要的是，不同优化器走过一步之后会到达不同的参数位置，因此哪怕读取同一批样本，它们算出的梯度也往往不同。</p>
+<p>负梯度 <code>−g</code> 只代表当前点的局部下降方向，而参数这一步真正的位移 <code>Δθ</code> 还取决于学习率 <code>η</code> 与历史动量。动量（Momentum）在连续一致的下坡方向上可以不断加速，但在狭窄山谷两侧也可能因惯性冲过谷底。看懂优化器的第一步，就是绝不把梯度 <code>g</code>、负梯度 <code>−g</code> 和实际位移 <code>Δθ</code> 混成同一个箭头。</p>
+</div>
+</section>
+
+<section class="article-section" id="derive">
+<h2>2 · 动量的几种常见写法，先理清单位与换算</h2>
+<div class="prose">
+<p>教材和框架中至少流行三种动量写法，刚接触时很容易因为符号混用而算错：</p>
+<div class="formula">缓冲写法（与 PyTorch 默认一致）：b₀ = 0；bₜ = μ b<sub>t−1</sub> + gₜ；θₜ = θ<sub>t−1</sub> − η bₜ。<br>速度写法：v₀ = 0；vₜ = μ v<sub>t−1</sub> − η gₜ；θₜ = θ<sub>t−1</sub> + vₜ。<br>指数移动平均（EMA）写法：e₀ = 0；eₜ = μ e<sub>t−1</sub> + (1 − μ) gₜ；θₜ = θ<sub>t−1</sub> − η<sub>e</sub> eₜ。</div>
+<p>这三种写法并不是无条件等价的：</p>
+<ul>
+<li><strong>缓冲 <code>b</code> 与速度 <code>v</code></strong>：<code>b</code> 与梯度同单位，<code>v</code> 与参数位移同单位。当学习率 <code>η</code> 和动量系数 <code>μ</code> 全程固定且零初始化时，始终满足 <code>vₜ = −η bₜ</code>，两者轨迹完全一致。但一旦中途调整学习率 <code>η</code>，速度写法里的历史项 <code>v<sub>t−1</sub></code> 保留着旧学习率，而缓冲写法是在外面统一乘新学习率，两者从此不再相同。</li>
+<li><strong>缓冲 <code>b</code> 与 EMA 写法 <code>e</code></strong>：在零初始化且固定 <code>μ</code> 时，<code>eₜ = (1 − μ) bₜ</code>。想让 EMA 写法走出与缓冲写法完全相同的轨迹，必须把学习率放大为 <code>η<sub>e</sub> = η / (1 − μ)</code>，而不能直接沿用同一个学习率数值。</li>
+</ul>
+<p>我们先用一组外部给定的梯度手算三步缓冲递推，专门核对公式本身：取初值 <code>θ₀ = [1, −1]</code>，<code>μ = 0.5</code>，<code>η = 0.1</code>，三步梯度依次为 <code>[1, −2]</code>、<code>[0.5, 1]</code>、<code>[−1, 0.5]</code>。逐步算下来，缓冲 <code>b</code> 依次为 <code>[1, −2]</code>、<code>[1, 0]</code>、<code>[−0.5, 0.5]</code>，参数 <code>θ</code> 依次更新为 <code>[0.9, −0.8]</code>、<code>[0.8, −0.8]</code>、<code>[0.85, −0.85]</code>。注意，因为这三步梯度是外部直接给定的，并没有在更新后的 <code>θ</code> 上重新求导，所以它只用来检验状态递推公式，不能用来评判目标损失的高低。</p>
+<form class="numeric-exercise" id="mn-buffer" data-answer="-0.5" data-explanation="b₃₁ = 0.5 × 1 + (−1) = −0.5；随后 θ₃₁ = 0.8 − 0.1 × (−0.5) = 0.85。"><label for="mn-buffer-input">上述手算中，第三步动量缓冲 b 的第一个坐标是多少？</label><input id="mn-buffer-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>b₃₁ = 0.5 × 1 − 1 = −0.5</code>；由此可得 <code>θ₃₁ = 0.8 − 0.1 × (−0.5) = 0.85</code>。</p></details></form>
+</div>
+</section>
+
+<figure class="course-figure" id="cf-b10-momentum-buffer"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="动量箭头记住历史，但图上的点不是参数位置，可横向滚动"><img src="assets/course-figures/cf-b10-momentum-buffer.svg" alt="在二维状态空间画出外部给定梯度的三步缓冲递推 b_t = 0.5 b_{t-1} + g_t：动量缓冲与参数位移相差一个系数 −η。" loading="lazy"></div><figcaption><strong>图：动量箭头记住历史，但图上的点不是参数位置。</strong>按 <code>bₜ = 0.5 b<sub>t−1</sub> + gₜ</code> 画出三步缓冲状态。实际参数位移还须乘以 <code>−η</code>；学习率变化时，速度写法与缓冲写法不再自动等价。 <a class="course-figure-open" href="assets/course-figures/cf-b10-momentum-buffer.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+
+<section class="article-section" id="nag">
+<h2>3 · Nesterov 动量（NAG）：先顺着惯性跨一步，再在前瞻点求导</h2>
+<div class="prose">
+<p>普通动量在当前位置 <code>θ<sub>t−1</sub></code> 求梯度，再叠加历史惯性；如果快冲到谷底或即将上坡，惯性可能会把参数带偏。<strong>Nesterov 加速梯度（NAG，Nesterov Accelerated Gradient）</strong>换了一个顺序：先沿着历史惯性 <code>μ v<sub>t−1</sub></code> 向前试探到<strong>前瞻点 <code>yₜ</code></strong>，在那里测量真正的坡度，再据此修正这一步的速度与位移。</p>
+<div class="formula">前瞻点 yₜ = θ<sub>t−1</sub> + μ v<sub>t−1</sub>；在前瞻点求导 gₜ = ∇f(yₜ)；<br>速度更新 vₜ = μ v<sub>t−1</sub> − η gₜ；参数更新 θₜ = θ<sub>t−1</sub> + vₜ。</div>
+<p>我们用一个一维二次函数 <code>f(x) = x² / 2</code>（梯度 <code>∇f(x) = x</code>）来手算对比。设初值 <code>x₀ = 2</code>、初速 <code>v₀ = 0</code>、<code>η = 0.1</code>、<code>μ = 0.5</code>：</p>
+<ul>
+<li><strong>第 1 步</strong>：初速为 0，前瞻点就是 <code>y₁ = 2</code>，梯度 <code>g₁ = 2</code>，得到 <code>v₁ = −0.2</code>，<code>x₁ = 1.8</code>（与普通动量相同）。</li>
+<li><strong>第 2 步</strong>：NAG 先向前看一步到达 <code>y₂ = 1.8 + 0.5 × (−0.2) = 1.7</code>，在那里求导得 <code>g₂ = 1.7</code>，于是 <code>v₂ = 0.5 × (−0.2) − 0.1 × 1.7 = −0.27</code>，落点 <code>x₂ = 1.53</code>。</li>
+<li><strong>对照普通动量</strong>：普通动量仍在 <code>x₁ = 1.8</code> 求导，得 <code>g₂ = 1.8</code>、<code>v₂ = −0.28</code>、<code>x₂ = 1.52</code>。</li>
+</ul>
+<p>可以看到，因为前瞻点更靠近谷底、坡度更平缓，NAG 在第 2 步主动“踩了一点刹车”，反而没有普通动量迈得远。这也提醒我们：NAG 的优势在于抑制过冲和改善整体收敛特性，并不是保证每一步的瞬时损失都比普通动量低。</p>
+
+<figure class="optimizer-figure"><svg viewBox="0 0 680 175" role="img" aria-label="NAG 先沿历史速度到达前瞻点，在前瞻点求梯度，再沿负梯度移动到新位置"><defs><marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><path d="M0,0L10,3.5L0,7" fill="#3866d9"/></marker></defs><path d="M80 90H300L480 135" fill="none" stroke="#3866d9" stroke-width="3" marker-mid="url(#arrow)" marker-end="url(#arrow)"/><circle cx="80" cy="90" r="5"/><circle cx="300" cy="90" r="5"/><circle cx="480" cy="135" r="5"/><text x="40" y="60">当前位置 θ</text><text x="155" y="75">历史位移 μv</text><text x="270" y="60">前瞻点 y = θ + μv</text><text x="345" y="120">−η ∇f(y)</text><text x="490" y="145">新位置 θ′</text></svg><figcaption>NAG 的两段矢量合成：先沿历史惯性到达前瞻点 y，再按前瞻点梯度迈向新位置 θ′；具体数值可在下方实验表中逐行核对。</figcaption></figure>
+
+<details><summary>深入一步：为什么 PyTorch 的 Nesterov 代码看起来没有“前瞻点”？</summary><p>如果在框架里每次更新都要先临时修改权重去前瞻点做一次前向和反向，工程实现会非常繁琐。因此，PyTorch 的 <code>SGD(..., nesterov=True)</code>（无阻尼 <code>dampening = 0</code>）做了一个巧妙的变量代换：直接维护前瞻坐标 <code>qₜ = θₜ + μ vₜ</code>，令 <code>bₜ = −vₜ / η</code>。当 <code>η</code>、<code>μ</code> 恒定、零初速且无权重衰减时，只需在当前参数 <code>q<sub>t−1</sub></code> 上求梯度 <code>gₜ</code>，然后执行 <code>bₜ = μ b<sub>t−1</sub> + gₜ</code>、<code>qₜ = q<sub>t−1</sub> − η(gₜ + μ bₜ)</code>，就能在数学上与显式前瞻完全等价。需要特别留意的是：这样存下来的 <code>qₜ</code> 对应的是下一步的前瞻点 <code>θₜ + μ vₜ</code>，而非当前步的 <code>θₜ</code>，所以第一步结束后 <code>q₁</code> 与 <code>θ₁</code> 不等完全正常。一旦引入动态学习率、阻尼系数或 L2 惩罚，这个变量代换的精确等价条件会发生变化，需要重新核对。</p></details>
+
+<form class="numeric-exercise" id="mn-look" data-answer="1.7" data-explanation="y₂ = x₁ + μ v₁ = 1.8 + 0.5 × (−0.2) = 1.7。"><label for="mn-look-input">上面一维二次函数的例子中，第 2 步 NAG 实际求导的前瞻位置 y₂ 是多少？</label><input id="mn-look-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>y₂ = x₁ + μ v₁ = 1.8 + 0.5 × (−0.2) = 1.7</code>。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="lab">
+<h2>4 · 交互实验：在真实地形和失败轨迹中修正直觉</h2>
+<div class="prose">
+<div class="lab">
+<h3>二维优化轨迹实验</h3>
+<p>以下实验在二维空间使用双精度浮点（<code>float64</code>）实时计算，每次修改参数都会清空状态从起点重跑，最多推进 60 步。四种地形分别为：<strong>圆形</strong> <code>½[(x − 1)² + (y + 1)²]</code>、<strong>窄谷</strong> <code>½[(x − 1)² + 16(y + 1)²]</code>、<strong>非凸双井</strong> <code>¼(x² − 1)² + ½y²</code>，以及<strong>周期噪声批</strong>（按 <code>z = [0.3, −0.3, 0.1, −0.1]</code> 循环计算 <code>½[(x − 1 − z)² + 16(y + 1 + z)²]</code>，用来模拟确定性可复现的小批噪声）。</p>
+<div class="optimizer-controls">
+<label>计算来源<select id="opSource"><option value="target">真实目标轨迹</option></select></label>
+<label>目标地形<select id="opTarget"><option value="valley">窄谷</option><option value="circle">圆形</option><option value="double">非凸双井</option><option value="noisy">周期噪声批</option></select></label>
+<label>学习率 η<input type="number" step="any" id="opEta" value="0.05"></label>
+<label>动量 μ<input type="number" step="any" id="opMu" value="0.8"></label>
+<label>初始 x<input type="number" step="any" id="opX" value="-2"></label>
+<label>初始 y<input type="number" step="any" id="opY" value="2"></label>
+</div>
+<p>这里在同一学习率 <code>η</code> 和动量系数 <code>μ</code> 下并排比较 SGD、Momentum（缓冲记号 <code>b</code>）与 NAG（显式前瞻点求导，速度记号 <code>v</code>），目的是观察机制差异，而非为三种方法分别调参后的性能排名。</p>
+<div class="toolbar">
+<button class="btn primary" id="opStep">单步</button>
+<button class="btn" id="opMany">再走 10 步</button>
+<button class="btn" id="opReset">本配置归零</button>
+<button class="btn" id="opDefault">恢复默认</button>
+<button class="btn" id="opFailure">载入发散大步长</button>
+</div>
+<p id="opError" class="feedback" role="alert"></p>
+<p id="opStatus" aria-live="polite"></p>
+<div id="opResult" class="optimizer-results">
+<div class="plot-scroll" id="opPlot" tabindex="0" aria-label="参数轨迹，可横向滚动"></div>
+<div class="plot-scroll" id="opLoss" tabindex="0" aria-label="数据目标值随更新数变化"></div>
+<h4>梯度建议与实际位移对照</h4>
+<label>观察方法<select id="opVectorMethod"><option value="sgd">sgd</option><option value="momentum">momentum</option><option value="nag">nag</option></select></label>
+<label><input type="checkbox" id="opShowGradient" checked>显示 −η × 数据梯度</label>
+<label><input type="checkbox" id="opShowUpdate" checked>显示实际位移 Δθ</label>
+<p>线段从原点出发，圆点标出箭头终点，所有向量共用同一长度比例。<code>−ηg</code> 是当前位置（对 NAG 则是前瞻点）仅凭瞬时梯度给出的迈步建议，实际位移 <code>Δθ</code> 还要叠加上一步的动量惯性。圆形和窄谷图中的浅灰椭圆为等高线（<code>level = 0.5, 2, 8, 32</code>）。</p>
+<h4>NAG 的最近一次前瞻更新</h4>
+<button type="button" id="nagExample">重置并回放上面例题的两步</button>
+<p>圆形目标的最低点在 <code>(1, −1)</code>。令相对坐标 <code>x = θ₁ − 1</code>，从 <code>(3, −1)</code> 出发正好对应上节手算的 <code>x₀ = 2</code>；运行两步后，可以看到相对坐标从 <code>1.8</code> 前瞻到 <code>1.7</code>，再落到 <code>1.53</code>。</p>
 <p class="readout" id="nagPositions"></p>
 <div class="plot-scroll" id="nagPath" tabindex="0" aria-label="NAG 参数轨迹，空心圆为求导点"></div>
 <h4>所选方法的向量对照</h4>
-<div class="plot-scroll" id="opVectors" tabindex="0" aria-label="向量对照"></div><div class="table-scroll" id="opTable" tabindex="0" aria-label="全部方法最新状态"></div><h4>最近5个状态，NAG速度 v 与二阶矩 v 的语义不同</h4><div class="table-scroll" id="opHistory" tabindex="0" aria-label="最近更新历史"></div></div></div><p>预测再操作：窄谷普通SGD第二坐标误差乘(1−16η)，所以0&lt;η&lt;1/8时收缩，η=1/8等幅翻转。选大发散步长会保留最后完整状态和失败步号。该阈值不适用于动量或非凸目标。选双井，把初始 x、y 都设成 0，重置清空速度后单步，核对鞍点梯度 [0,0]。只把 x 改成 0.01 再试。若只改 x 为 0 而保留 y=2，梯度是 [0,2]，η=0.05 时第一步 y 到 1.9。速度 v 与纵坐标 y 是两个量。</p></div></section><section class="article-section" id="practice"><h2>迁移练习与回顾</h2><div class="prose"><form class="quiz choice-exercise" id="mn-fixed" data-answer="b" data-explanation="不成立：方法改变参数位置，也改变真实梯度；预存梯度只比较递推器。"><p>给每个方法同一份预存梯度，就是严格公平的真实目标训练比较。</p><label><input type="radio" name="mn-fixed" value="a">成立</label><label><input type="radio" name="mn-fixed" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：方法改变参数位置，也改变真实梯度；预存梯度只比较递推器。</p></details></form><p>独立练习：对f(x,y)=½(x²+4y²)，从[1,1]出发，用η=.1、μ=.5手算两步NAG，再把实验目标改成圆形，说明为什么旧表不能直接沿用。</p><details><summary>迁移题量规</summary><p>首步v=[−.1,−.4]、θ=[.9,.6]；第二步前瞻[.85,.4]、梯度[.85,1.6]、速度[−.135,−.36]、θ=[.765,.24]。各一分：求导点、梯度、速度、位置。目标曲率改变后梯度必须重算。能解释q与θ的对应，再进入<a href="adaptive-optimizers.html">B.11自适应优化</a>和<a href="labs/optimizers/README.md">PyTorch实操</a>。</p></details></div><p id="mn-reference-contract">框架NAG对齐使用固定η=.05、μ=.8、零初速、无dampening/衰减，将前瞻坐标q与θ+μv对照；三步外部梯度参考另用θ₀=[1,−1]、η=.1、μ=.5，两种任务不混用默认值。具体版本和参考表见<a href="labs/optimizers/README.md">实操契约</a>，不能把配置差异误判为框架错误。</p></section><section class="article-section" id="sources"><h2>延伸阅读与来源</h2><div class="prose"><ul class="source-list"><li><a href="https://proceedings.mlr.press/v28/sutskever13.html">Sutskever等，2013</a>：阅读第2节与附录的动量参数化；论文结果限定于其任务与设置</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.SGD.html">PyTorch SGD</a>：已核读2.9公式；运行环境版本由实操报告另记</li></ul><p>课程公式、图和数据为原创教学表达；浏览器实验不引用论文性能数值作为实测结果。</p></div></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script><script src="assets/optimizers-learning-rate-panels.js?v=d703e0f87b04"></script><script src="assets/momentum-nesterov.js?v=9242afdcc957"></script></body></html>
+<div class="plot-scroll" id="opVectors" tabindex="0" aria-label="向量对照"></div>
+<div class="table-scroll" id="opTable" tabindex="0" aria-label="全部方法最新状态"></div>
+<h4>最近 5 个状态（注意 NAG 的速度 v 不同于 Adam 的二阶矩 v）</h4>
+<div class="table-scroll" id="opHistory" tabindex="0" aria-label="最近更新历史"></div>
+</div>
+</div>
+<p>推荐带着以下三个预测动手验证：</p>
+<ol>
+<li><strong>曲率发散界</strong>：在窄谷地形里，普通 SGD 在纵坐标上的误差每步乘以 <code>(1 − 16η)</code>，因此只有 <code>0 &lt; η &lt; 1/8 = 0.125</code> 时才会收敛，<code>η = 0.125</code> 会等幅来回震荡，点击“载入发散大步长”即可看到失控并在数值超限时保留最后完整状态；注意这个阈值不能直接照搬到动量法或非凸地形。</li>
+<li><strong>非凸鞍点停滞</strong>：切换到“非凸双井”，将初始 <code>(x, y)</code> 设为 <code>(0, 0)</code> 后单步更新，此时梯度恰好是 <code>[0, 0]</code>，三种确定性方法都会停在鞍点一动不动；把初始 <code>x</code> 稍微挪到 <code>0.01</code> 再试，就能看到参数顺着不稳定方向滑入井底。</li>
+<li><strong>核对坐标与速度</strong>：如果保持初始 <code>y = 2</code>、只把 <code>x</code> 改成 <code>0</code>，梯度为 <code>[0, 2]</code>，在 <code>η = 0.05</code> 下第一步 <code>y</code> 会落到 <code>1.9</code>（留意符号：速度 <code>v</code> 与纵坐标 <code>y</code> 是两个量）。</li>
+</ol>
+</div>
+</section>
+
+<section class="article-section" id="practice">
+<h2>5 · 迁移练习与回顾</h2>
+<div class="prose">
+<form class="quiz choice-exercise" id="mn-fixed" data-answer="b" data-explanation="不成立：不同优化器更新后会走到不同的参数位置，真实训练时必须在各自当前位置重新求导；喂同一串外部梯度只能检验状态递推公式，不能比较优化效果。"><p>给 SGD、Momentum 和 NAG 喂同一串预先存好的梯度，就是严格公平的真实目标优化比较。</p><label><input type="radio" name="mn-fixed" value="a">成立</label><label><input type="radio" name="mn-fixed" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：不同优化器会到达不同参数点，从而看到不同的真实梯度；固定外部梯度序列只能核对递推算法实现是否正确。</p></details></form>
+<p><strong>独立手算迁移题：</strong>对二维目标 <code>f(x, y) = ½(x² + 4y²)</code>，从 <code>θ₀ = [1, 1]</code>、<code>v₀ = [0, 0]</code> 出发，取 <code>η = 0.1</code>、<code>μ = 0.5</code>，请手算两步 NAG 的前瞻点、梯度、速度与新位置；再说明如果把目标函数换成圆形地形，为什么不能直接沿用旧表里的梯度。</p>
+<details><summary>参考答案与自检要点</summary><p>第 1 步：前瞻点 <code>[1, 1]</code>，梯度 <code>[1, 4]</code>，速度 <code>v₁ = [−0.1, −0.4]</code>，新位置 <code>θ₁ = [0.9, 0.6]</code>。第 2 步：前瞻点 <code>y₂ = [0.9, 0.6] + 0.5[−0.1, −0.4] = [0.85, 0.4]</code>，梯度 <code>g₂ = [0.85, 1.6]</code>，速度 <code>v₂ = [−0.135, −0.36]</code>，新位置 <code>θ₂ = [0.765, 0.24]</code>。目标函数曲率一旦改变，任意点上的梯度都随之变化，必须重新求导。理解了 <code>q</code> 与 <code>θ</code> 的换算关系后，可以继续学习 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>。</p></details>
+</div>
+<p id="mn-reference-contract"><strong>延伸实践：在本地运行 PyTorch 对照代码。</strong>配套的 <a href="labs/optimizers/README.md">本地优化器实操指南</a> 提供了两项独立检验：一是用固定 <code>η = 0.05</code>、<code>μ = 0.8</code>、零初速、无阻尼/衰减的设置，核对 PyTorch Nesterov 参数 <code>q</code> 与显式前瞻公式 <code>θ + μv</code> 的精确对应；二是用 <code>θ₀ = [1, −1]</code>、<code>η = 0.1</code>、<code>μ = 0.5</code> 复现本页三步外部梯度递推。两者配置不同，核对时请先确认各自参数设定。</p>
+</section>
+
+<section class="article-section" id="sources">
+<h2>原始来源与延伸阅读</h2>
+<div class="prose">
+<ul class="source-list">
+<li><a href="https://proceedings.mlr.press/v28/sutskever13.html">Sutskever et al. (2013) · On the importance of initialization and momentum in deep learning</a>：第 2 节与附录清晰阐述了经典动量与 Nesterov 动量在神经网络训练中的参数化方式与直觉。</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.optim.SGD.html">PyTorch 文档 · torch.optim.SGD</a>：给出无阻尼动量缓冲与 <code>nesterov=True</code> 改写形式的官方更新公式。</li>
+</ul>
+</div>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
+<script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
+<script src="assets/momentum-nesterov.js?v=9242afdcc957"></script>
+</body>
+</html>

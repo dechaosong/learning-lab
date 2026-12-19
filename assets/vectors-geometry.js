@@ -4,7 +4,7 @@
   function coordinate(raw) {
     if ((typeof raw !== 'number' && typeof raw !== 'string') || (typeof raw === 'string' && !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()))) throw Error('坐标必须是有限十进制数，不能留空。');
     const x = Number(raw);
-    if (!Number.isFinite(x) || Math.abs(x) > LIMIT || (x !== 0 && Math.abs(x) < MIN) || (x === 0 && typeof raw === 'string' && /[1-9]/.test(raw.trim().split(/e/i)[0]))) throw Error('坐标须为0，或绝对值介于1e−100与1e100的有限数。');
+    if (!Number.isFinite(x) || Math.abs(x) > LIMIT || (x !== 0 && Math.abs(x) < MIN) || (x === 0 && typeof raw === 'string' && /[1-9]/.test(raw.trim().split(/e/i)[0]))) throw Error('坐标须为 0，或绝对值介于 1e−100 与 1e100 之间的有限数。');
     return x;
   }
   function vector(a) { if (!Array.isArray(a) || a.length !== 2) throw Error('需要恰好两个坐标。'); return a.map(coordinate); }
@@ -36,9 +36,9 @@
   }
   function transform(a, b, scale = 1, degrees = 0, mode = 'both') {
     a = vector(a); b = vector(b); scale = coordinate(scale); degrees = coordinate(degrees);
-    if (!(scale >= .25 && scale <= 4) || !(degrees >= -180 && degrees <= 180) || !['both', 'a', 'b'].includes(mode)) throw Error('缩放须在0.25–4，角度须在−180–180，旋转对象须有效。');
+    if (!(scale >= .25 && scale <= 4) || !(degrees >= -180 && degrees <= 180) || !['both', 'a', 'b'].includes(mode)) throw Error('缩放须在 0.25–4，角度须在 −180° 至 180°，旋转对象须有效。');
     const scaledB = b.map(x => x * scale);
-    if ([...a, ...scaledB].some(x => Math.abs(x) > LIMIT)) throw Error('缩放后坐标超过1e100；请减小输入或缩放。');
+    if ([...a, ...scaledB].some(x => Math.abs(x) > LIMIT)) throw Error('缩放后坐标超过 1e100；请减小输入或缩放倍数。');
     const aa = mode === 'both' || mode === 'a' ? rotateRaw(a, degrees) : a.slice();
     const bb = mode === 'both' || mode === 'b' ? rotateRaw(scaledB, degrees) : scaledB;
     // Validate transformed values as well; tiny cancellation is allowed internally.
@@ -71,7 +71,7 @@
     const toX = x => 210 + 175 * x / extent, toY = y => 210 - 175 * y / extent;
     for (let i = -2; i <= 2; i++) { const v = extent * i / 2; grid.append(svg('line', { x1: 35, x2: 385, y1: toY(v), y2: toY(v), class: i ? 'vg-grid-line' : 'vg-axis' }), svg('line', { x1: toX(v), x2: toX(v), y1: 35, y2: 385, class: i ? 'vg-grid-line' : 'vg-axis' })); if (i) grid.append(svg('text', { x: toX(v), y: 405, 'text-anchor': 'middle', class: 'vg-tick' }, tickFormat(v)), svg('text', { x: 4, y: toY(v) - 5, class: 'vg-tick' }, tickFormat(v))); }
     grid.append(svg('text', { x: 390, y: 205 }, 'x'), svg('text', { x: 216, y: 22 }, 'y'), svg('text', { x: 216, y: 225 }, '0'));
-    for (const [name, v] of [['A', a], ['B', b]]) { const line = $('vgLine' + name), handle = $('vgHandle' + name); line.setAttribute('x2', toX(v[0])); line.setAttribute('y2', toY(v[1])); handle.setAttribute('cx', toX(v[0])); handle.setAttribute('cy', toY(v[1])); handle.setAttribute('aria-label', name.toLowerCase() + '当前坐标' + pair(v) + '。方向键移动，Shift细调。'); const label = $('vgLabel' + name); label.setAttribute('x', toX(v[0]) + (name === 'A' ? 13 : -25)); label.setAttribute('y', toY(v[1]) - 12); }
+    for (const [name, v] of [['A', a], ['B', b]]) { const line = $('vgLine' + name), handle = $('vgHandle' + name); line.setAttribute('x2', toX(v[0])); line.setAttribute('y2', toY(v[1])); handle.setAttribute('cx', toX(v[0])); handle.setAttribute('cy', toY(v[1])); handle.setAttribute('aria-label', name.toLowerCase() + ' 当前坐标 ' + pair(v) + '。方向键移动，Shift 细调。'); const label = $('vgLabel' + name); label.setAttribute('x', toX(v[0]) + (name === 'A' ? 13 : -25)); label.setAttribute('y', toY(v[1]) - 12); }
     originals.forEach(v=>grid.append(svg('line',{x1:210,y1:210,x2:toX(v[0]),y2:toY(v[1]),stroke:'#738399',opacity:.48,'stroke-width':3,'stroke-dasharray':'6 4'})));
     $('vgNormal').setAttribute('d','');
     $('vgRight').setAttribute('d','');
@@ -102,17 +102,17 @@
       text('vgCoordinates', '当前 a=' + pair(r.a) + '；当前 b=' + pair(r.b) + '。图轴按当前坐标自动缩放，比较长度请以数值为准。');
       text('vgNorm', 'a：' + r.a.map(squareTerm).join(' + ') + ' = ' + r.squaresA.map(f).join(' + ') + ' = ' + f(r.squareA) + '；‖a‖₂=' + f(r.normA) + '。 b：' + r.b.map(squareTerm).join(' + ') + ' = ' + r.squaresB.map(f).join(' + ') + ' = ' + f(r.squareB) + '；‖b‖₂=' + f(r.normB) + '。');
       text('vgDot', '(' + f(r.a[0]) + ')×(' + f(r.b[0]) + ') + (' + f(r.a[1]) + ')×(' + f(r.b[1]) + ') = ' + r.products.map(operand).join(' + ') + ' = ' + f(r.dot) + '。');
-      text('vgUnits', 'â=a/‖a‖₂=' + pair(r.unitA) + '；b̂=b/‖b‖₂=' + pair(r.unitB) + '。' + (!r.unitA || !r.unitB ? '零向量不能归一化。' : '两单位向量的L2范数均为1（浮点舍入允许微小误差）。'));
-      text('vgCosine', r.cosine === null ? '至少一个向量是零向量：余弦与夹角未定义，不能补成0或90°。' : 'cosθ = â·b̂ = ' + f(r.cosine) + '；θ = arccos(cosθ) ≈ ' + f(r.angleDegrees) + '° = ' + f(r.angle) + ' rad。负余弦对应钝角；本页取0°–180°的无符号夹角。');
-      text('vgProjectionRead', r.projection === null ? 'b为零向量，没有可选的单位方向，向b方向的投影未定义。' : '带符号投影长度 a·b̂ = ' + f(r.projectionLength) + '；投影向量 (a·b̂)b̂ = ' + pair(r.projection) + '。虚线为投影向量。即使a为零，向非零b的投影也仍为[0,0]。');
+      text('vgUnits', 'â = a / ‖a‖₂ = ' + pair(r.unitA) + '；b̂ = b / ‖b‖₂ = ' + pair(r.unitB) + '。' + (!r.unitA || !r.unitB ? '零向量不能归一化。' : '两个单位向量的 L2 范数均为 1（允许微小浮点舍入误差）。'));
+      text('vgCosine', r.cosine === null ? '至少一个向量是零向量：余弦与夹角未定义，不能补成 0 或 90°。' : 'cosθ = â·b̂ = ' + f(r.cosine) + '；θ = arccos(cosθ) ≈ ' + f(r.angleDegrees) + '° = ' + f(r.angle) + ' rad。负余弦对应钝角；本页取 0°–180° 的无符号夹角。');
+      text('vgProjectionRead', r.projection === null ? 'b 为零向量，没有可选的单位方向，向 b 方向的投影未定义。' : '带符号投影长度 a·b̂ = ' + f(r.projectionLength) + '；投影向量 (a·b̂)b̂ = ' + pair(r.projection) + '。绿色粗虚线为投影向量，细虚线为垂直余项。即使 a 为零，向非零 b 的投影也仍为 [0, 0]。');
       const rows = $('vgVectorRows'); rows.replaceChildren();
       for (const [name, baseVector, actual, length] of [['a', a, r.a, r.normA], ['b', b, r.b, r.normB]]) {
         const row = document.createElement('tr');
-        for (const content of [name, pair(baseVector), pair(actual), stage >= 1 ? f(length) : '展开第1步']) { const cell = document.createElement('td'); cell.textContent = content; row.append(cell); }
+        for (const content of [name, pair(baseVector), pair(actual), stage >= 1 ? f(length) : '展开第 1 步']) { const cell = document.createElement('td'); cell.textContent = content; row.append(cell); }
         rows.append(row);
       }
       const base = transformed.baseline;
-      text('vgComparison', '旋转前（已将b缩放）：点积=' + f(base.dot) + '，范数=(' + f(base.normA) + ', ' + f(base.normB) + ')，余弦=' + f(base.cosine) + '；旋转后：点积=' + f(r.dot) + '，范数=(' + f(r.normA) + ', ' + f(r.normB) + ')，余弦=' + f(r.cosine) + '。' + (mode === 'both' ? '双方同角旋转：这些量理论上保持，末位差异来自舍入。' : '只旋转一方：长度保持；方向关系通常改变，特殊角度/向量可能恰好保持点积。'));
+      text('vgComparison', '旋转前（已将 b 缩放）：点积 = ' + f(base.dot) + '，范数 = (' + f(base.normA) + ', ' + f(base.normB) + ')，余弦 = ' + f(base.cosine) + '；旋转后：点积 = ' + f(r.dot) + '，范数 = (' + f(r.normA) + ', ' + f(r.normB) + ')，余弦 = ' + f(r.cosine) + '。' + (mode === 'both' ? '双方同角旋转：这些量在理论上保持不变，末位微小差异来自浮点舍入。' : '只旋转一方：长度保持不变，但夹角与点积通常会改变（特殊角度下可能碰巧不变）。'));
       draw(r.a, r.b, r.projection);
     } catch (e) {
       current = null; stage = 0; panels.forEach(p => p.hidden = true); $('vgView').hidden = true; text('vgError', e.message); text('vgStage', '输入无效：已隐藏旧图、对照与推导。修正后可以重新计算。'); $('vgNext').disabled = true; $('vgAll').disabled = true;

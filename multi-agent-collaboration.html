@@ -1,33 +1,371 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="在相同报价任务下比较单控制器、固定工作流与多角色协作，手算任务依赖、消息成本与逻辑时延，复现重复工作与旧版本覆盖。"><title>G.09 多 Agent 协作 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/multi-agent-collaboration.css"><link rel="stylesheet" href="assets/agent-foundations.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="在同一个报价任务下对比单控制器、固定工作流与多角色协作，手算任务依赖、消息开销与逻辑耗时，并复现重复分工与旧版本覆盖故障。">
+<title>G.09 多 Agent 协作 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/multi-agent-collaboration.css">
+<link rel="stylesheet" href="assets/agent-foundations.css">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="G.09"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a><span>G.09 · 进阶：分工值得吗</span></div>
-<header class="lesson-hero"><p class="eyebrow">G.09 · 多一个角色，也多一条协调路径</p><h1>多 Agent 协作：<br>分工之后，怎样重新合到一起？</h1><p class="lede">查单价、查库存、查运费，可以交给三个角色。但如果两个角色都查单价，库存依然未知；如果旧运费最后到达，大家还可能一起相信错误金额。先画依赖，再比较分工的实际收益与代价。</p><ul class="objectives"><li>区分角色分工、工具并发与固定流程，解释它们为什么不是同一件事。</li><li>沿派工、执行、消息交付、共享状态与终局核验逐步追踪事实。</li><li>手算相同任务下的工具成本、协调成本和逻辑完工时间。</li><li>复现错误分工与过期覆盖，说明修复何时仍受预算限制。</li></ul><div class="lesson-meta"><span>建议 45–60 分钟</span><span>进阶 · 本地调度与状态实验</span><span>qinghe-collaboration-v1 · 2026-10-24</span></div><p class="small muted">青禾书店为虚构背景，各章数据独立。本章真实执行有限调度、消息合并、算术与账本；角色选择由公开规则模拟，没有真实 LLM、网络、订单或库存副作用。逻辑成绩不代表生产收益。</p></header>
-<section class="article-section" id="foundation-route"><h2>基础铺垫 · 并发工具不要求多个模型</h2><p>先修 <a href="agent-evaluation.html">G.08 公平评估</a>、<a href="tool-calling.html">G.03 回执绑定</a>与基本异步编程。异步表示发起工作后可以处理别的事，结果稍后到达；并发槽限制同时进行的任务数。角色是职责标签，独立上下文是信息边界，独立进程是运行隔离；三者都不自动意味着独立推理能力。</p><div class="foundation-flow" role="img" aria-label="并行事实查询和依赖合并"><span>共同任务：数量2、含运费≤7000分、版本2</span><span>并行：单价 / 库存 / 运费各自查证</span><span>依赖：三项齐备且来源一致后合并</span><span>独立核验：2800×2＋600＝6200分</span></div><p>原工作台的“单控制器·串行”适合观察串行等待，但不是充分公平的多角色基线。新增本地实操让单控制器也并发调用工具，并与固定工作流、多角色独立上下文使用相同 2 槽与 4 次调用上限。先扣除并行带来的收益，再讨论分工是否增加信息或质量。</p></section><section class="article-section" id="roles"><h2>01 · 先分清角色与执行结构</h2><p>接着 <a href="agent-evaluation.html">G.08 的公平对照</a>，我们把输入、工具与最终任务标准固定。<strong>角色</strong>是被分配了职责和可见资料的执行单元；在真实多 Agent 系统里，角色通常包含自己的模型上下文、决策过程与工具调用。本页用可读规则代替模型，专门观察协调机制。</p><div class="cards"><div class="card"><h3>单控制器</h3><p>一个决策单元顺次查三项资料，再合成。这是本页明确选择的串行基线；单个 Agent 也可以一次提出多个并发工具请求。</p></div><div class="card"><h3>固定工作流</h3><p>程序事先定义三个资料节点、合成和核验节点。独立节点可占用不同工具槽；固定流程同样能并发，不需要先增加角色。</p></div><div class="card"><h3>多角色协作</h3><p>协调者派资料任务，各资料员执行工具并回传记录。协调者只使用已交付的消息补齐缺项、合成候选；额外派工与消息处理进入账本。</p></div></div><p>这里三个模式的规则都预先公开，多角色不是更聪明的模型，也没有私有答案。固定工作流包含预定义的“检查缺字段 → 补派一次”分支；因此它不需要动态模型规划，也能完成本章的修复。更多角色的价值必须由合适任务与真实系统实验另行证明。</p></section>
-<section class="article-section" id="dependencies"><h2>02 · 独立资料可以并行，依赖不能跳过</h2><p>固定任务是：“为 MA1《小城的数学》给出指定数量的当前报价；若超过预算或库存不足，给出有依据的不可行结论。”默认数量 2 本，预算 7000 分。环境当前版本是 v2：单价 2800 分，库存 5 本，本地区运费每单 600 分。只读工具分别查三项资料；控制器在工具消息交付前不能读取这些环境值。</p>
-<!-- cf-g09-dependencies-and-slots -->
-<figure class="course-figure" id="cf-g09-dependencies-and-slots"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="独立依赖不等于无限并发，可横向滚动"><img src="assets/course-figures/cf-g09-dependencies-and-slots.svg" alt="三项查询在依赖图中并列汇合，但两槽时间条把 stock 与 shipping 顺序排入同一槽。" loading="lazy"></div><figcaption><strong>图：独立依赖不等于无限并发。</strong>三项查询在依赖图中并列汇合，但两槽时间条把 stock 与 shipping 顺序排入同一槽。 <a class="course-figure-open" href="assets/course-figures/cf-g09-dependencies-and-slots.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-g09-dependencies-and-slots -->
-<div class="mc-dependency" aria-label="单价、库存、运费独立查询，全部交付后合成，再独立核验"><span>单价任务<br>price(MA1)</span><span>库存任务<br>stock(MA1)</span><span>运费任务<br>shipping(local)</span><span class="mc-join">三项结果交付 → 合成报价或不可行结论 → 独立终局核验</span></div><div class="formula">总价 = 单价 × 数量 + 每单运费<br>2800 × 2 + 600 = 6200 分 = 62 元<br>库存 5 ≥ 2，6200 ≤ 7000，因此可报价<small>金额全部用整数分。库存缺失时不能用 0 代替，也不能因为合计金额算出来就宣称任务完成。本章要求三项当前证据齐全；即使已看到某项不满足约束，也按同一标准收齐证据后给出不可行结论。</small></div><p><strong>依赖</strong>描述某步开始前必须具备的资料。三项查询都只依赖用户输入，因此可以并行；合成依赖交付后的三项结果，不能靠“同事已经在做”提前假设结果。工具返回、消息在收件箱、消息写入共享状态，是三种不同状态，实验会逐步停在它们之间。</p><details><summary>一份可验收的派工说明</summary><p>示例：“查询 MA1 的库存；只返回书号、字段、值、资料版本、来源和调用 ID；不要查询单价、不要下单。完成后交付给协调者。”职责应同时规定输入范围、交付格式和停止条件。本页每个资料员只执行一个字段查询；消息中的来源 ID 把结果连回实际调用账本。</p></details></section>
-<section class="article-section" id="foundation-assignment"><h2>派工契约 · 每个角色只拿需要的上下文</h2><p>每份 assignment 明确 task_id、role、field、allowed_fields 和 source 的值/版本；返回同样的身份、可见上下文与结果。单价角色不需要看到运费角色的“猜测”，合并器也不能用多数同意覆盖来源。一个人漏查库存、另外两人赞同价格，不会让库存自动已知。</p><label for="afCollaborationCase">合并前故障</label><select id="afCollaborationCase"><option value="normal">资料完整</option><option value="omitted">遗漏库存子任务</option><option value="stale">运费来自旧版</option><option value="duplicate">重复派发单价任务</option></select><p id="afCollaborationSummary" aria-live="polite"></p><div class="table-scroll"><table class="foundation-table"><caption>合并器实际收到的字段</caption><thead><tr><th>字段</th><th>值</th><th>版本</th></tr></thead><tbody id="afCollaborationRows"></tbody></table></div><p>重复分工即使结果相同也增加工作量；本实验选择阻断并报告重复，而非默默覆盖。旧版本的正确读数仍不是当前证据。若一个子任务失败，合并器应传播未完成状态；没有完整依据就不能宣称最终任务成功。</p></section><section class="article-section" id="shared"><h2>03 · 共享不等于一致，一致不等于正确</h2><p><strong>共享状态</strong>是协调者已经合并的证据表；每个字段保存值、版本、调用参数和来源。<strong>消息</strong>是角色之间的交付载体。把所有消息按到达顺序覆盖，只能得到“最后收到什么”，不能保证得到最新事实。</p><div class="cards"><div class="card"><h3>错误分工：重复单价</h3><p>把初始计划改成 price、price、shipping，库存没人查。多做一次同样的查询并没有增加一项新证据。三个模式接受完全相同的错误计划。</p></div><div class="card"><h3>冲突：旧运费覆盖</h3><p>同一个运费工具包先返回 v2 的 600 分，再重放缓存 v1 的 0 分。两个值针对同一字段但版本不同。最后覆盖会得到 5600 分的错误候选。</p></div><div class="card"><h3>明确的修复规则</h3><p>保留已见较新版本，拒绝较旧版本覆盖；全批交付后检查缺字段，在工具上限内补派一次。没有剩余调用预算时停止，仍保留未完成。</p></div></div><p>实验中的“校验版本并补齐缺项”开关同时控制以上两条规则，对所有模式一致生效。旧缓存和新结果来自同一工具返回包，按公开顺序处理；这是可复算的消息重放模型，不是实际分布式网络延迟。版本号由本页可信资料提供；现实里还要验证版本所属对象、来源可信度，以及同版本冲突，不能随意相信一个更大的数字。</p><ol class="step-list"><li><strong>旧记录后到：</strong>先写 shipping v2=600，再接到 shipping v1=0。</li><li><strong>关闭修复：</strong>后到覆盖，合成器实际算出 2800×2+0=5600；终局核验按当前事实重算并拒绝。</li><li><strong>开启修复：</strong>比较 1&lt;2，保留 600，记录被拒绝的旧来源；合成器算出 6200。</li><li><strong>重复分工的恢复：</strong>收齐三条结果却只覆盖两个字段时，再派 stock；重复的 price 调用已经发生，其成本不会撤销。</li></ol><p>独立判卷不采用“角色全都同意”作为证据：它重新计算金额、检查任务绑定和可行性，并核对每项引用来自实际返回记录、正确参数及当前 v2。更完整的核验设计可回看 <a href="agent-verification.html">G.06</a>；预算与停止可回看 <a href="agent-recovery.html">G.07</a>。</p></section>
-<section class="article-section" id="accounting"><h2>04 · 并发省的是等待，协调也有代价</h2><p>工具数量、总工作量与完工时间是不同指标。下面是本页教学账本的完整权重，不是市场价格或网络测量。启动工具即计一次调用和成本；所有模式共享可用工具槽与调用上限，串行基线主动只占 1 槽。</p><div class="table-scroll"><table><thead><tr><th>操作</th><th>成本点</th><th>逻辑时长</th></tr></thead><tbody><tr><td>查单价 price</td><td>2</td><td>100 ms</td></tr><tr><td>查库存 stock</td><td>1</td><td>80 ms</td></tr><tr><td>查运费 shipping</td><td>1</td><td>60 ms</td></tr><tr><td>多角色每批派工（含补派）</td><td>1</td><td>20 ms</td></tr><tr><td>多角色每个资料任务交付一条结果消息</td><td>1</td><td>10 ms，由协调者逐条处理</td></tr></tbody></table></div><p>单控制器与固定工作流直接写本地共享状态，交付记 0 点、0 ms。多角色通过消息边界交付；一个工具包中的两个运费版本算一条结果消息。选择、合成、判卷与渲染在所有模式中都不计成本和时长，这是简化假设，不表示实际免费。工具上限只约束工具次数；协调开销单列，未设置总点数预算。</p><div class="formula">正常三项工具：2+1+1=4 点<br>串行：100+80+60=240 ms<br>固定工作流，2 槽：max(100, 80+60)=140 ms<br>多角色：工具 4 点 + 派工 1 点 + 3 条结果消息各 1 点 = 8 点<small>默认多角色完工为 180 ms。并发没有消除依赖，也没有减少必须查询的三项资料；角色数量本身不在加速公式里。</small></div><details><summary>变式：若空槽立即接下一项，协调者同时处理消息呢？</summary><p>库存到 100 ms 就返回。若此刻启动运费，它会在 160 ms 返回，最后交付到 170 ms。工具 4 点、派工 1 点、三次交付 3 点，仍是 8 点。实际工作台先交付再调度，所以到 110 ms 才能启动运费。</p><p>再把计划改成重复查单价。三条消息都交付后，单价查了两次，库存仍缺失。开启修复并比较调用上限 3 和 4，第 4 次才补查库存。</p></details><details><summary>逐步推导多角色的 180 ms</summary><ol class="step-list"><li>0–20：派工；20 时启动单价与库存，预计分别在 120、100 返回。</li><li>100–110：库存结果先交付；110 时空槽启动运费，预计 170 返回。</li><li>120–130：单价结果交付。运费仍在运行。</li><li>170–180：运费结果交付；三项资料齐全，合成与核验不加本账本时长。</li></ol><p>工具在消息处理期间仍沿自己的逻辑时间运行；协调者串行处理消息。当两个工具同时结束时，按节点编号处理。调度器不使用真实计时器，点击只是推进事件。</p></details><p>当工具槽改成 1，固定工作流为 240 ms，多角色为 290 ms；改成 3，则分别为 100 和 130 ms。这说明简单流程已能利用并行机会。本页的任务规模小、数据结构固定，多角色只增加协调开销；真实任务是否值得增加角色，要用独立任务集、完成质量、真实费用与时延重新比较，不能套用这些教学权重。</p></section>
-<section class="article-section" id="workbench"><h2>实验 · 从同一个任务，走三条路径</h2><div class="lab"><div class="lab-head"><div><h3>青禾书店 · 协作与账本</h3><p>先单步看工具返回与共享状态的距离，再在同一配置下比较三种模式。</p></div><span class="badge">真实本地调度 / 规则角色</span></div><form id="mcConfig" novalidate><div class="mc-controls"><label>调度模式<select id="mcMode"><option value="single">单控制器 · 串行</option><option value="workflow">固定工作流 · 可并发</option><option value="multi" selected>多角色 · 消息协调</option></select></label><label>计划 / 消息场景<select id="mcFault"><option value="none">正常三项资料</option><option value="duplicate">重复单价、遗漏库存</option><option value="stale">新运费后重放旧版本</option></select></label><label>数量 / 1–4 本<input id="mcQuantity" type="text" inputmode="numeric" value="2"></label><label>总预算 / 100–50000 分<input id="mcBudget" type="text" inputmode="numeric" value="7000"></label><label>可用工具槽 / 1–3<input id="mcSlots" type="text" inputmode="numeric" value="2"></label><label>工具调用上限 / 1–6<input id="mcLimit" type="text" inputmode="numeric" value="4"></label><label class="mc-check"><input id="mcGuard" type="checkbox" checked>校验版本并补齐缺项（三种模式共用）</label></div><div class="toolbar"><button class="btn" type="submit">应用配置，从空状态开始</button><span class="small muted">编辑配置立即清除旧账本与对照结果。</span></div></form><p id="mcError" class="mc-error" role="status"></p><p id="mcProtocol" class="mc-protocol"></p><div class="toolbar"><button class="btn primary" id="mcStep" type="button">推进一个阶段</button><button class="btn" id="mcRun" type="button">运行到终局</button><button class="btn" id="mcCompare" type="button">同条件三模式对照</button><button class="btn" id="mcReset" type="button">恢复默认</button></div><div id="mcNodes" class="mc-nodes" aria-label="任务节点状态"></div><p>时间线按当前运行记录绘制，窄屏可聚焦后左右滚动。蓝色为工具执行，绿色为已交付，橙色为派工和交付耗时。对照下方收件箱和共享状态。</p><div id="mcTime" tabindex="0" class="table-scroll"></div><pre id="mcLedger" class="mc-ledger" aria-live="polite"></pre><div class="mc-states"><div><h4>收件箱 · 还未合并</h4><pre id="mcInbox"></pre></div><div><h4>共享状态 · 合成器可见</h4><pre id="mcShared"></pre></div></div><p id="mcOutcome" class="mc-outcome" aria-live="polite"></p><details open><summary>阶段与消息账本</summary><ol id="mcTrace" class="mc-trace"></ol></details><div id="mcCompareResult" class="mc-compare"></div></div><ol class="step-list"><li><strong>观察依赖：</strong>默认配置连续单步，停在第一次“工具返回”，对照收件箱与共享状态。再推进交付，资料才对合成器可见。</li><li><strong>比较并发：</strong>无故障下点击三模式对照，再把槽数改成 1、3。比较相同成功结论下的工具成本、协调成本和时长。</li><li><strong>观察错误分工：</strong>选重复单价，关闭修复，得到缺库存的未知结果；打开修复，工具上限 4 时补齐，上限 3 时仍失败。相同查询两次不是独立的第二来源。</li><li><strong>观察冲突：</strong>选旧版本重放、关闭修复，候选为 5600 分却未通过；打开修复后为 6200 分。把预算改为 6000 分，正确结果应是有依据的不可行结论。</li></ol></section>
-<section class="article-section" id="foundation-local"><h2>本地实操 · 真正独立进程，不假称真实多模型</h2><p><strong>先预测：</strong>三项立即完成的只读任务，增加独立进程与消息后是否一定更快？遗漏库存和旧运费时，角色互相同意能否修复证据缺口？</p><pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g09 --output lab-runs/g09-first
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_evaluation_collaboration.py' -v</pre><p><a href="labs/agent_foundations/collaboration.py">调度与合并器</a>和 <a href="labs/agent_foundations/collaboration_worker.py">隔离 worker</a>只用 Python 标准库。独立角色通过 stdin 接收受限 JSON，上下文不共享全量事实表；每个 worker 真实运行一个新子进程，stdout 返回回执。它们运行确定性规则，不是 LLM，不构成操作系统安全沙箱。</p><p>三种正常模式都执行 3 次只读工具、通过独立 6200 分验收，槽位均为 2；多角色另外有 3 条派工和 3 条结果消息、3 个独立 worker 进程。单控制器与固定工作流刻意共用并发调度，因此不能把它们重复命名当成算法差异。报告包含每个角色真正看到的上下文、任务/源码身份、工作量及本机实测 wall seconds；没有人为加入等待，不据微小计时差宣称加速。</p><div class="foundation-flow" role="img" aria-label="协作消融与最终核验"><span>正常：三字段版本2 → 6200分，通过</span><span>遗漏：无库存 → 阻断</span><span>旧运费：版本1 → 阻断</span><span>移除版本守卫：6100分 → 独立oracle仍失败</span></div><p>重复单价有 4 次工具工作，不能藏在“同样成功”后面；当前策略主动阻断这类重复。删除守卫后旧运费 500 分被合并，最终 6100 分虽然低于预算，仍违反当前运费事实。这个反例区分“看起来更便宜”“任务合格”和“协调守卫有效”。额外 worker_error 场景让库存子进程因派工范围错误真实退出 2；主进程保留错误回执、传播 worker_failed:stock 并阻止合并，其他两项只读工作仍记入账本，不伪造第三项成功。</p><details><summary>迁移、研究边界与模型回访</summary><p>将任务改为“先选书，再查该书库存与价格”，选择结果成为后两项的依赖，不能沿用原三项全并行图。先画 DAG，标出每条边实际传递的数据，再固定各路同样的槽位、工具权限与预算。增加角色不等于新增独立证据，多个角色复制同一错误来源会产生相关错误。</p><p><a href="https://www.anthropic.com/research/multi-agent-research-system">Anthropic 多 Agent 研究系统案例</a>讨论特定研究任务的分工与协调取舍，不是所有任务都应多 Agent 的证明。首次 CPU 实验检验进程上下文和合并协议；G.10–G.14 后有凭据时可选接真实模型，三个基线都获得相同工具并发能力，记录实际消息/Token/成本、失败传播与最终质量。当前未测独立模型推理收益。</p></details></section><section class="article-section" id="practice"><h2>练习 · 自己核对任务与代价</h2>
-<div class="note" id="transfer-task"><h3>迁移题 · 六份文件需要几个角色？</h3>
-<p>独立纸面场景：汇总6份虚构实验文件，每份读取与解析固定耗时2u；任务成功要求六个不同文件ID各出现一次、版本均为指定版本，最后合并校验耗时2u。固定工作流与多角色方案都允许2个并发工作槽、任务可自由分配，初始无失败。多角色方案额外有2u交接校验，位于全部解析完成后、最终合并前，不能重叠。u是本题合成单位，没有网络或模型耗时测量。</p>
-<p><strong>先画依赖：</strong>给出两种方案的最早完成时间和总解析工作量。若一个角色交回旧版本、另一个重复处理同一文件，你如何防止“收到6条消息”被当作“完成6份文件”？哪些新增条件才可能使角色分工值得额外成本？</p>
-<details><summary>自检量规与典型错误（不自动判掌握）</summary><ol><li>公平资源：两种方案均用2槽，6份解析分3轮共6u；工作流再合并2u共8u，多角色另加交接2u共10u。总解析工作均12槽·u，不把消息数当工作量。</li><li>任务与版本：按文件ID去重并核对指定版本，旧版和重复结果不满足覆盖；缺失的正确版本继续列为未完成。</li><li>失败与成本：若需要重读，要加入实际重读/传递/校验成本，再判断时间，不能沿用无失败的8/10u。</li><li>推荐条件：在当前假设下额外角色没有省时依据；若角色具有必要的专门能力、可独立处理更复杂子任务，需在相同资源与任务质量下重新验证。错误对照“单控制器必须串行14u，所以多角色10u获胜”剥夺了固定工作流本来可用的并发能力。</li></ol></details></div>
+<body data-chapter="G.09">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
 
-<div class="quiz"><form class="numeric-exercise" id="mc-q-total" data-answer="6200" data-explanation="2800×2+600=6200 分。每单运费只加一次。"><label for="mc-a-total">1. 单价 2800 分，买 2 本，每单运费 600 分，总价多少分？</label><input id="mc-a-total" type="text" inputmode="numeric"><button class="btn primary">检查金额</button><p class="feedback" aria-live="polite"></p></form><details><summary>提示 / 答案</summary><p>先算书价 5600 分，再加运费，得到 6200 分。</p></details></div>
-<div class="quiz"><form class="numeric-exercise" id="mc-q-workflow" data-answer="140" data-explanation="单价 0–100；库存 0–80，空槽随后运行运费 80–140；最后一个完成于 140。"><label for="mc-a-workflow">2. 默认固定工作流有 2 槽，三项时长 100、80、60 ms，按本章顺序启动，完工多少逻辑毫秒？</label><input id="mc-a-workflow" type="text" inputmode="numeric"><button class="btn primary">检查调度</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="mc-q-cost" data-answer="8" data-explanation="工具 2+1+1=4 点；派工 1 点；三条结果消息 3 点，共 8 点。"><label for="mc-a-cost">3. 默认正常多角色任务，工具、派工和结果消息合计多少成本点？</label><input id="mc-a-cost" type="text" inputmode="numeric"><button class="btn primary">检查总成本</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="mc-q-latency" data-answer="180" data-explanation="派工到 20；库存交付到 110 后启动运费；运费 170 返回、180 交付。"><label for="mc-a-latency">4. 按正文逐步时间线，默认正常多角色任务何时完成？填写逻辑毫秒。</label><input id="mc-a-latency" type="text" inputmode="numeric"><button class="btn primary">检查完工时间</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="numeric-exercise" id="mc-q-duplicate" data-answer="6" data-explanation="重复单价两次各 2 点，运费 1 点，补查库存 1 点，共 6 工具成本点；不含协调。"><label for="mc-a-duplicate">5. 错误分工后补查库存，总工具成本是多少点？只算工具，排除派工与消息。</label><input id="mc-a-duplicate" type="text" inputmode="numeric"><button class="btn primary">检查重复代价</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="mc-q-parallel" data-answer="dependency" data-explanation="并发条件来自依赖与资源。固定工作流和单个 Agent 都可发起并发工具请求，角色数不是充分条件。"><p><strong>6. 为什么三项查询可以并行？</strong></p><label><input type="radio" name="mc-q-parallel" value="roles">只要起三个角色，所有步骤就可并行。</label><label><input type="radio" name="mc-q-parallel" value="dependency">它们只依赖已有输入，彼此不需要对方输出，并且有空闲工具槽。</label><button class="btn primary">检查依赖</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="mc-q-stale" data-answer="version" data-explanation="本例来源版本可信，v1 比已收到的 v2 旧。保留 v2，并记录被拒绝的重放；最后到达不是最新事实。"><p><strong>7. 已写入运费 v2=600，随后收到同字段 v1=0，正确处理是什么？</strong></p><label><input type="radio" name="mc-q-stale" value="last">最后到达优先，覆盖成 0。</label><label><input type="radio" name="mc-q-stale" value="vote">两个值投票或取平均。</label><label><input type="radio" name="mc-q-stale" value="version">在本例可信版本约定下保留 v2，记录旧版本被拒绝。</label><button class="btn primary">检查冲突</button><p class="feedback" aria-live="polite"></p></form></div>
-<div class="quiz"><form class="choice-exercise" id="mc-q-limit" data-answer="unknown" data-explanation="两次单价加一次运费已用完 3 次调用；库存仍未知。开启修复不增加预算，不能宣告任务完成。"><p><strong>8. 错误分工已用完 3 次调用，开启修复但上限仍为 3，应该怎样结束？</strong></p><label><input type="radio" name="mc-q-limit" value="free">再派一个角色，免费补查库存。</label><label><input type="radio" name="mc-q-limit" value="unknown">保留缺库存的未知结果，记录未完成，不越过调用上限。</label><button class="btn primary">检查边界</button><p class="feedback" aria-live="polite"></p></form></div>
+<div class="topbar">
+  <a href="index.html#module-agent">学习实验室 / LLM 应用与 Agent</a>
+  <span>G.09 · 进阶：分工值得吗</span>
+</div>
+
+<header class="lesson-hero">
+  <p class="eyebrow">G.09 · 多一个角色，也多一条协调路径</p>
+  <h1>多 Agent 协作：<br>分工之后，怎样重新合到一起？</h1>
+  <p class="lede">查单价、查库存、查运费，确实可以交给三个不同角色分别去做。可如果两个角色都去查单价，库存依然是空的；如果一份旧运费最后才送达，大家还可能一起算出错误的总价。这一章，我们先画清任务依赖，再来核算多角色协作的真实收益与代价。</p>
+  <ul class="objectives">
+    <li>分清角色分工、工具并发与固定工作流，理解它们为什么不是同一件事。</li>
+    <li>沿派工、执行、消息交付、共享状态合并与最终核验，逐步追踪数据流向。</li>
+    <li>在同一任务下，手算工具成本、协调开销与逻辑完工时间。</li>
+    <li>复现重复分工与过期覆盖两类典型故障，理解预算上限如何限制修复。</li>
+  </ul>
+  <div class="lesson-meta">
+    <span>建议 45–60 分钟</span>
+    <span>进阶 · 本地调度与状态实验</span>
+  </div>
+  <p class="small muted">本章沿用虚构的青禾书店报价场景，用确定性规则代替在线大模型来模拟角色行为，方便你把注意力集中在任务依赖、消息传递与成本核算上。</p>
+</header>
+
+<section class="article-section" id="foundation-route">
+  <h2>基础铺垫 · 并发调用工具，并不一定需要多个模型</h2>
+  <p>在开始之前，建议先回顾 <a href="agent-evaluation.html">G.08 公平评估</a> 与 <a href="tool-calling.html">G.03 回执绑定</a>，并熟悉基本的异步执行概念。所谓<strong>异步</strong>，是指发起一个耗时操作后，主流程不必原地干等，可以继续安排其他工作，等结果到达再统一处理；而<strong>并发槽（slot）</strong>则限制同一时刻最多能同时运行几个工具调用。</p>
+  <p>很多人初次设计多 Agent 系统时，容易把三件不同的事混为一谈：<strong>角色</strong>只是职责划分，<strong>独立上下文</strong>决定了每个单元能看到哪些信息，<strong>独立进程</strong>提供的是运行隔离。三者都不自动带来更强的推理能力，也不是实现并行加速的唯一前提。</p>
+  <div class="foundation-flow" role="img" aria-label="并行事实查询和依赖合并">
+    <span>共同任务：购买 2 本、含运费 ≤ 7000 分、版本 v2</span>
+    <span>并行查询：单价 / 库存 / 运费各自独立查证</span>
+    <span>依赖汇聚：三项结果齐备且版本一致后合并</span>
+    <span>独立核验：2800 × 2 + 600 = 6200 分</span>
+  </div>
+  <p>下方网页实验里的“单控制器 · 串行”专门用来展示最朴素的逐项等待过程；而文末的本地 Python 延伸实验会进一步让单控制器也使用 2 个并发槽，与固定工作流、多角色独立进程在完全相同的并发资源与 4 次调用上限下正面对比。只有先扣除“并发本身带来的加速”，我们才能公平评估“拆分多个角色”究竟有没有额外价值。</p>
 </section>
-<section class="article-section" id="recap"><h2>回顾 · 分工收益要扣除协调代价</h2><p>先检查哪些任务可以独立完成，再明确每个角色的输入与交付物。用来源和版本合并消息，用完整依赖生成候选，用独立标准验证最终结果。保留重复调用与失败的成本，才知道增加角色有没有价值。</p><p>G.01–G.09 将任务定义、证据、工具、循环、记忆、验证、恢复、评估与协作连接起来。真实项目可先用单控制器或固定流程建立基线；只有需要更广信息探索、独立上下文或不同职责，且实测收益覆盖协调成本时，再增加协作复杂度。本页的有限规则模型不能替代真实模型、网络并发、故障恢复与权限隔离验收。可以进入<a href="recommender-assistant-project.html">P.03推荐助手项目</a>，把只读工具、透明推荐、来源守卫、有限恢复与独立判卷接在同一协议里；所有失败和成本都保留在完整任务分母中。</p><ul class="source-list"><li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：Building effective agents（2024-12-19）</a>：参考固定流程、并行子任务与协调者—工作者的区分；本页把模型决策替换为公开规则，不复现其模型效果。</li><li><a href="https://www.anthropic.com/research/multi-agent-research-system">Anthropic：How we built our multi-agent research system（2025-06-13）</a>：参考职责边界、重复工作、通信与资源开销的工程问题。原文是特定研究产品经验，不把其中收益或资源比例搬成本页结论。</li></ul><p class="small muted">以上来源实际阅读：2026-10-24。全部场景、数值、调度器与练习为原创；工具时长和成本只是本页可复算权重。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>学习实验室 · G.09 · 先画依赖，再核算分工。</footer></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/multi-agent-collaboration.js"></script><script src="assets/agent-foundations-review.js"></script></body></html>
+
+<section class="article-section" id="roles">
+  <h2>01 · 先分清角色与执行结构</h2>
+  <p>为了做到公平比较，我们把任务输入、可用工具和最终验收标准全部固定下来。在多 Agent 系统中，<strong>角色</strong>是被赋予特定职责和可见资料的执行单元；在真实生产环境里，每个角色往往拥有独立的模型上下文、决策提示词和工具权限。本章用透明的规则代替大模型，专门观察不同协作架构的调度机制。</p>
+  <div class="cards">
+    <div class="card">
+      <h3>单控制器</h3>
+      <p>由一个决策单元依次查询三项资料，最后汇总报价。网页实验用它作为串行基线；在实际工程中，单个 Agent 同样可以在一轮决策里同时发起多个并行工具请求。</p>
+    </div>
+    <div class="card">
+      <h3>固定工作流</h3>
+      <p>程序预先编排好三个查询节点、合成节点与核验节点。彼此独立的节点可以直接占用不同的并发槽，因此固定流程不用增加额外角色也能享受并行加速。</p>
+    </div>
+    <div class="card">
+      <h3>多角色协作</h3>
+      <p>采用常见的“协调者—执行者（Orchestrator-Worker）”结构：协调者负责派发任务，各资料员分别查证并回传消息，协调者只依据已交付的消息补齐缺项并合成报价，但每一次派工与消息处理都会产生协调开销。</p>
+    </div>
+  </div>
+  <p>在这三种模式里，执行逻辑完全透明：多角色既没有用更强的模型，也没有偷看隐藏答案。固定工作流里同样写明了“若缺字段则补派一次”的分支，因此不需要引入多角色也能完成本章的缺项修复。在真实业务中，多角色协作通常只有在需要隔离大段无关上下文、隔离不同工具权限，或由专精不同领域的工作流分别探索信息时，才值得付出额外的协调成本。</p>
+</section>
+
+<section class="article-section" id="dependencies">
+  <h2>02 · 独立任务可以并行，但依赖不能跳过</h2>
+  <p>本章的固定任务是：“为书号 <code>MA1</code> 的《小城的数学》计算指定数量的当前报价；若总价超出预算或库存不足，则给出有依据的不可行结论。”默认条件为购买 2 本、预算上限 7000 分（即 70 元）。当前数据版本为 v2：单价 2800 分，库存 5 本，本地区运费每单 600 分。三项资料由三个只读工具分别查询，在工具返回的消息真正交付之前，控制器不能直接读取环境中的数值。</p>
+
+<!-- cf-g09-dependencies-and-slots -->
+<figure class="course-figure" id="cf-g09-dependencies-and-slots"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="独立依赖不等于无限并发，可横向滚动"><img src="assets/course-figures/cf-g09-dependencies-and-slots.svg" alt="三项查询在依赖图中并列汇合，但两槽时间条把库存与运费顺序排入同一槽。" loading="lazy"></div><figcaption><strong>图：独立依赖不等于无限并发。</strong>三项查询在依赖图中并列汇合，但只有 2 个并发槽时，库存与运费会被顺序排入同一个槽中执行。 <a class="course-figure-open" href="assets/course-figures/cf-g09-dependencies-and-slots.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<!-- /cf-g09-dependencies-and-slots -->
+
+  <div class="mc-dependency" aria-label="单价、库存、运费独立查询，全部交付后合成，再独立核验">
+    <span>单价任务<br><code>price(MA1)</code></span>
+    <span>库存任务<br><code>stock(MA1)</code></span>
+    <span>运费任务<br><code>shipping(local)</code></span>
+    <span class="mc-join">三项结果交付 → 合成报价或不可行结论 → 独立终局核验</span>
+  </div>
+  <div class="formula">
+    总价 = 单价 × 数量 + 每单运费<br>
+    2800 × 2 + 600 = 6200 分 = 62 元<br>
+    库存 5 ≥ 2，总价 6200 ≤ 7000，因此满足条件，可给出报价
+    <small>金额统一使用整数“分”，避免浮点误差。库存缺失时绝不能默认补 0，也不能只凭算出了总价就宣布任务完成。本章要求三项当前版本的证据全部到齐后，再给出报价或有依据的不可行结论。</small>
+  </div>
+  <p><strong>依赖（dependency）</strong>规定了某一步在开始之前必须拿到哪些数据。单价、库存和运费三个查询都只依赖用户最初的输入，彼此互不需要对方的输出，因此具备并行执行的条件；而最终合成步骤依赖这三项结果全部交付，不能凭“同事已经去查了”就提前抢跑。更重要的是，“工具刚返回”“消息停在收件箱”“消息已写入共享状态”是三个泾渭分明的阶段，在下面的交互实验中你可以一步步停在它们之间观察差异。</p>
+  <details>
+    <summary>一份清晰可验收的派工说明应该怎么写？</summary>
+    <p>示例：“查询 <code>MA1</code> 的库存；仅返回书号、字段名、查询值、数据版本、数据来源和调用 ID；不要查询单价，也不要触发下单操作；完成后将结果交付给协调者。”一份好的任务分派说明应同时界定输入范围、输出格式和停止边界。本章每个资料员只负责一个字段，消息里附带的调用 ID 则把交付结果与实际执行记录一一对应起来。</p>
+  </details>
+</section>
+
+<section class="article-section" id="foundation-assignment">
+  <h2>分工规则 · 每个角色只拿自己需要的上下文</h2>
+  <p>拆分成多个角色时，每份任务分派单都应明确限定任务 ID（<code>task_id</code>）、角色名（<code>role</code>）、负责字段（<code>field</code>）、允许查询范围（<code>allowed_fields</code>）以及来源版本；返回结果时同样要带回这些标识与证据。负责查单价的角色不需要看到运费角色的猜测，合并器也不能用“少数服从多数”来替代真实来源——哪怕两个角色对单价都点头赞同，也无法让漏查的库存凭空变成已知。</p>
+  <label for="afCollaborationCase">合并前故障场景</label>
+  <select id="afCollaborationCase">
+    <option value="normal">资料完整</option>
+    <option value="omitted">遗漏库存子任务</option>
+    <option value="stale">运费来自旧版本</option>
+    <option value="duplicate">重复派发单价任务</option>
+  </select>
+  <p id="afCollaborationSummary" aria-live="polite"></p>
+  <div class="table-scroll">
+    <table class="foundation-table">
+      <caption>合并器实际收到的字段</caption>
+      <thead><tr><th>字段</th><th>数值</th><th>版本</th></tr></thead>
+      <tbody id="afCollaborationRows"></tbody>
+    </table>
+  </div>
+  <p>重复分工即使查出相同的结果，也白白消耗了调用次数与费用；因此这里的合并策略会主动阻断并报告重复，而不是悄悄覆盖了事。同样，旧版本哪怕曾经读数正确，也不再是当前有效证据。一旦某个子任务失败或缺失，合并器必须如实向上传递未完成状态，不能在证据残缺时宣布最终任务成功。</p>
+</section>
+
+<section class="article-section" id="shared">
+  <h2>03 · 共享状态不等于一致，一致也不等于正确</h2>
+  <p>在协作流程里，<strong>共享状态</strong>是协调者已经核对并合并的证据表，每个字段都保存了数值、版本号、调用参数和来源标识；<strong>消息</strong>则是角色之间交付结果的载体。如果只按消息到达的先后顺序简单覆盖，最后留下的只是“最后收到的数据”，并不一定是最新的事实。</p>
+  <div class="cards">
+    <div class="card">
+      <h3>错误分工：重复查单价</h3>
+      <p>初始计划被错误地排成了 <code>price</code>、<code>price</code>、<code>shipping</code>，谁也没去查库存。把同一个工具跑两遍并不会多出一条独立证据。三种模式都会收到这份相同的错误计划。</p>
+    </div>
+    <div class="card">
+      <h3>版本冲突：旧运费覆盖</h3>
+      <p>运费工具的返回包先送来 v2 的 600 分，紧接着又重放了一条旧缓存 v1 的 0 分。两条记录对应同一字段但版本不同；如果盲目采用“后到覆盖”，就会得出 5600 分的错误候选结果。</p>
+    </div>
+    <div class="card">
+      <h3>明确的修复规则</h3>
+      <p>第一，保留已知的较新版本，拒绝较旧版本覆盖；第二，首批消息交付完毕后检查缺失字段，在调用预算允许的范围内补派一次。如果调用上限已经用完，就如实停止，保持未完成状态。</p>
+    </div>
+  </div>
+  <p>交互实验中的“校验版本并补齐缺项”开关同时控制这两条规则，并且对三种模式一视同仁。需要注意的是，实验里假定版本号由可信数据源提供；而在真实分布式系统里，除了比较版本号大小，还要核对数据所属对象、来源是否可信，以及同一版本号下出现内容冲突该怎么处理。</p>
+  <ol class="step-list">
+    <li><strong>旧记录后到：</strong>先写入 <code>shipping</code> v2 = 600，随后又收到 <code>shipping</code> v1 = 0。</li>
+    <li><strong>关闭修复：</strong>后到的旧值覆盖了新值，合成器据此算出 2800 × 2 + 0 = 5600 分；但独立终局核验会按当前真实数据重新核算并拒绝该报价。</li>
+    <li><strong>开启修复：</strong>比较版本号 1 &lt; 2，保留 600 分并记下被拒绝的旧消息，最终正确算出 6200 分。</li>
+    <li><strong>重复分工后的补救：</strong>收到三条结果却只覆盖了两个字段，于是在预算允许时补派一次库存查询；但先前多查的那次单价已经实际发生，它的调用次数和费用无法撤销。</li>
+  </ol>
+  <p>独立核验器绝不会把“几个角色意见一致”当作正确凭证：它会根据真实环境重新计算总价、核对书号与数量绑定、判断预算与库存是否可行，并逐一检查每条引用是否来自真实返回且为当前 v2 版本的工具记录。关于结果核验与预算边界的更多讨论，可以回看 <a href="agent-verification.html">G.06 外部验证</a> 与 <a href="agent-recovery.html">G.07 失败恢复</a>。</p>
+</section>
+
+<section class="article-section" id="accounting">
+  <h2>04 · 并发省的是等待时间，协调本身也有代价</h2>
+  <p>工具调用次数、总工作量和最终完工时间是三个不同的指标。为了方便手算，本章给每种操作设定了一组固定的教学成本点与逻辑时长。每次启动工具都会记一次调用并扣减相应成本点；三种模式共享同样的工具调用上限和并发槽配置，其中串行基线主动只使用 1 个槽。</p>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>操作</th><th>成本点</th><th>逻辑时长</th></tr></thead>
+      <tbody>
+        <tr><td>查单价 <code>price</code></td><td>2</td><td>100 ms</td></tr>
+        <tr><td>查库存 <code>stock</code></td><td>1</td><td>80 ms</td></tr>
+        <tr><td>查运费 <code>shipping</code></td><td>1</td><td>60 ms</td></tr>
+        <tr><td>多角色每批派工（含补派）</td><td>1</td><td>20 ms</td></tr>
+        <tr><td>多角色每交付一条结果消息</td><td>1</td><td>10 ms（由协调者串行处理）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>单控制器与固定工作流直接把结果写入本地共享状态，因此消息交付记为 0 点、0 ms。多角色协作需要跨角色边界传递消息（同一个运费返回包里的两个版本计为一条消息）。为突出调度与协调差异，这里把选择、合成与核验本身的开销简化为 0；真实系统里，每一轮模型思考与上下文拼装都会额外耗费 Token 和时间。</p>
+  <div class="formula">
+    三项正常工具成本：2 + 1 + 1 = 4 点<br>
+    单控制器（串行，1 槽）：100 + 80 + 60 = 240 ms<br>
+    固定工作流（2 槽）：max(100, 80 + 60) = 140 ms<br>
+    多角色协作（2 槽）：工具 4 点 + 派工 1 点 + 3 条结果消息 × 1 点 = 8 点
+    <small>默认 2 槽配置下，多角色协作的逻辑完工时间是 180 ms。并发省下的是等待时间，既没有减少必须查询的三项事实，也没有因为多设几个角色就自动变快。</small>
+  </div>
+  <details>
+    <summary>思考变式：如果空槽立刻接下一项，同时协调者并行处理消息会怎样？</summary>
+    <p>库存查询在第 100 ms 返回。如果此时立刻把运费排进空槽，运费会在 160 ms 返回，最后交付完成于 170 ms；成本依然是工具 4 点 + 派工 1 点 + 三次交付 3 点 = 8 点。而在本页的调度器里，协调者需要先花 10 ms 接收并处理完库存消息，到 110 ms 才把运费排进空槽，因此总时长是 180 ms。</p>
+    <p>你还可以试试把故障改成“重复单价”：三项任务跑完后单价查了两遍，库存依然空缺。开启修复后对比“工具调用上限 = 3”与“= 4”，就会看到必须有第 4 次额度才能补查库存。</p>
+  </details>
+  <details>
+    <summary>逐步推导多角色协作的 180 ms</summary>
+    <ol class="step-list">
+      <li><strong>0–20 ms：</strong>协调者完成派工；第 20 ms 同时启动单价（预计 120 ms 返回）与库存（预计 100 ms 返回）。</li>
+      <li><strong>100–110 ms：</strong>库存先返回并耗时 10 ms 交付给协调者；第 110 ms 空槽启动运费（预计 170 ms 返回）。</li>
+      <li><strong>120–130 ms：</strong>单价返回并耗时 10 ms 交付，此时运费仍在运行中。</li>
+      <li><strong>170–180 ms：</strong>运费返回并耗时 10 ms 交付；三项资料全部到齐，随即完成合成与核验。</li>
+    </ol>
+    <p>协调者处理消息期间，已经在运行中的工具会继续按自己的逻辑时钟推进；若两个工具在同一时刻结束，则按节点编号顺序依次交付。</p>
+  </details>
+  <p>把工具槽改成 1 时，固定工作流耗时 240 ms，多角色耗时 290 ms；把工具槽改成 3 时，固定工作流降到 100 ms，多角色则仍需 130 ms。这很直观地说明：只要任务结构清楚，固定工作流本身就能吃满并发红利。在这个规模小、字段固定的任务里，强行拆出多个角色反而多付了协调成本；真正上线前，必须在同等并发资源下对比完成质量、真实费用与端到端时延，才能判断分工是否划算。</p>
+</section>
+
+<section class="article-section" id="workbench">
+  <h2>交互实验 · 用同一个任务，走三条执行路径</h2>
+  <div class="lab">
+    <div class="lab-head">
+      <div>
+        <h3>青禾书店 · 协作调度与成本统计</h3>
+        <p>先单步观察“工具返回”与“写入共享状态”之间的距离，再在相同条件下横向对比三种模式。</p>
+      </div>
+      <span class="badge">本地调度器 / 规则模拟角色</span>
+    </div>
+    <form id="mcConfig" novalidate>
+      <div class="mc-controls">
+        <label>调度模式<select id="mcMode"><option value="single">单控制器 · 串行</option><option value="workflow">固定工作流 · 可并发</option><option value="multi" selected>多角色 · 消息协调</option></select></label>
+        <label>计划 / 消息场景<select id="mcFault"><option value="none">正常三项资料</option><option value="duplicate">重复单价、遗漏库存</option><option value="stale">新运费后重放旧版本</option></select></label>
+        <label>购买数量 / 1–4 本<input id="mcQuantity" type="text" inputmode="numeric" value="2"></label>
+        <label>总预算 / 100–50000 分<input id="mcBudget" type="text" inputmode="numeric" value="7000"></label>
+        <label>可用工具槽 / 1–3<input id="mcSlots" type="text" inputmode="numeric" value="2"></label>
+        <label>工具调用上限 / 1–6<input id="mcLimit" type="text" inputmode="numeric" value="4"></label>
+        <label class="mc-check"><input id="mcGuard" type="checkbox" checked>校验版本并补齐缺项（三种模式共用）</label>
+      </div>
+      <div class="toolbar">
+        <button class="btn" type="submit">应用配置，从空状态开始</button>
+        <span class="small muted">修改配置会立即清除旧记录与对照表。</span>
+      </div>
+    </form>
+    <p id="mcError" class="mc-error" role="status"></p>
+    <p id="mcProtocol" class="mc-protocol"></p>
+    <div class="toolbar">
+      <button class="btn primary" id="mcStep" type="button">推进一个阶段</button>
+      <button class="btn" id="mcRun" type="button">运行到终局</button>
+      <button class="btn" id="mcCompare" type="button">同条件三模式对照</button>
+      <button class="btn" id="mcReset" type="button">恢复默认</button>
+    </div>
+    <div id="mcNodes" class="mc-nodes" aria-label="任务节点状态"></div>
+    <p>下方时间线会随运行实时绘制（窄屏可左右滚动）：蓝色表示工具执行中，绿色表示结果已交付，橙色表示派工与消息交付耗时。请同步对照收件箱与共享状态的变化。</p>
+    <div id="mcTime" tabindex="0" class="table-scroll"></div>
+    <pre id="mcLedger" class="mc-ledger" aria-live="polite"></pre>
+    <div class="mc-states">
+      <div><h4>收件箱 · 尚未合并</h4><pre id="mcInbox"></pre></div>
+      <div><h4>共享状态 · 合成器可见</h4><pre id="mcShared"></pre></div>
+    </div>
+    <p id="mcOutcome" class="mc-outcome" aria-live="polite"></p>
+    <details open><summary>阶段与消息执行记录</summary><ol id="mcTrace" class="mc-trace"></ol></details>
+    <div id="mcCompareResult" class="mc-compare"></div>
+  </div>
+  <ol class="step-list">
+    <li><strong>观察交付边界：</strong>使用默认配置连续单步，停在第一次“工具返回”，对比收件箱与共享状态——此时结果已经回来，但合成器还看不到；再推进一次交付，共享状态才会更新。</li>
+    <li><strong>比较并发收益：</strong>在无故障条件下点击“同条件三模式对照”，再把并发槽分别改成 1 和 3，观察工具成本、协调成本和完工时间的变化。</li>
+    <li><strong>复现重复分工：</strong>切换为“重复单价、遗漏库存”。关闭修复时，结果因缺少库存只能判为未知；开启修复后，调用上限为 4 可以补齐，上限为 3 时依然受预算限制而失败。</li>
+    <li><strong>复现版本冲突：</strong>切换为“新运费后重放旧版本”。关闭修复时，合成器会给出 5600 分但无法通过独立核验；开启修复后恢复为 6200 分。你还可以把预算改成 6000 分，验证正确结论应是有依据的“不可行”。</li>
+  </ol>
+</section>
+
+<section class="article-section" id="foundation-local">
+  <h2>延伸实践 · 在本地用独立进程复现多角色协作</h2>
+  <p><strong>先做个预测：</strong>对于三项瞬间完成的本地只读查询，拆成独立子进程并通过消息通信，运行速度会更快还是更慢？当出现遗漏库存或旧版本运费时，单纯靠角色之间互相同意能修复数据缺口吗？</p>
+  <pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g09 --output lab-runs/g09-first
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_evaluation_collaboration.py' -v</pre>
+  <p>配套的 <a href="labs/agent_foundations/collaboration.py">调度与合并脚本（<code>collaboration.py</code>）</a> 与 <a href="labs/agent_foundations/collaboration_worker.py">隔离工作进程（<code>collaboration_worker.py</code>）</a> 仅依赖 Python 标准库。在多角色模式下，每个角色都在独立的 Python 子进程中启动，只通过标准输入（<code>stdin</code>）拿到受限的 JSON 任务单，看不到全量数据表，完成后通过标准输出（<code>stdout</code>）返回回执。这里运行的同样是确定性规则，用于观察进程上下文隔离与合并协议，不代表操作系统级的安全沙箱。</p>
+  <p>在无故障场景下，为了公平控制并发变量，单控制器并发模式、固定工作流和多角色独立进程都使用 2 个并发槽，各自执行 3 次只读查询并通过 6200 分的独立核验；而多角色模式额外多了 3 条派工消息、3 条结果消息以及 3 个独立子进程的创建与通信开销。输出报告会记录每个角色实际看到的上下文、工作量以及本机实测的真实流逝时间（墙钟耗时，wall-clock time）。</p>
+  <div class="foundation-flow" role="img" aria-label="协作消融与最终核验">
+    <span>正常：三项均 v2 → 6200 分，通过</span>
+    <span>遗漏：缺库存 → 阻断合并</span>
+    <span>旧运费：v1 运费 500 分 → 阻断合并</span>
+    <span>去掉版本守卫：算出 6100 分 → 独立核验仍失败</span>
+  </div>
+  <p>在故障实验中，本地脚本把旧运费设为 v1 的 500 分（与网页实验的 0 分略有不同，方便手算另一种金额偏差）：一旦去掉版本校验，合并器会算出 2800 × 2 + 500 = 6100 分。这个数字虽然比预算 7000 分还低，却违背了当前运费事实，最终仍会被独立核验器拒绝。此外，<code>worker_error</code> 场景会让库存子进程因权限范围不符而以退出码 2 真实报错退出；主进程保留错误回执、传递 <code>worker_failed:stock</code> 并阻止合并，同时保留另外两项已经发生的查询成本，绝不伪造第三项成功。</p>
+  <details>
+    <summary>思维迁移：当任务出现串行依赖时怎么画图？</summary>
+    <p>如果把任务改成“先挑选一本候选书，再去查这本书的库存与价格”，那么“选书”就成了后两项的前置依赖，不能再沿用三项全并行的结构。动手写代码前，先画出<strong>有向无环图（DAG，Directed Acyclic Graph，用来描述子任务间先后依赖关系）</strong>，标清楚每条边实际传递什么数据，再在相同槽位、工具权限与预算下对比单流程与多角色方案。请记住：增加角色并不等于增加独立信息来源，如果多个角色复用同一个错误数据源，只会放大相关错误。</p>
+    <p>延伸阅读中的 <a href="https://www.anthropic.com/research/multi-agent-research-system">Anthropic 多 Agent 研究系统实践</a> 讨论了开放式检索任务中的分工取舍，但它针对的是长上下文广度探索，并不意味着所有任务都适合拆成多 Agent。学完 G.10–G.14 后，你也可以在具备真实模型凭据时，把这里的规则节点替换成真实大模型，在同等并发能力下实测真实 Token 消耗、错误传播与最终质量。</p>
+  </details>
+</section>
+
+<section class="article-section" id="practice">
+  <h2>练习 · 亲手核对任务结果与协调代价</h2>
+  <div class="note" id="transfer-task">
+    <h3>情景思考 · 汇总 6 份文件，需要几个角色？</h3>
+    <p>设想一个纸面任务：汇总 6 份实验文件，读取并解析每份文件固定耗时 2 个时间单位（记作 2u），全部解析完成后还需要 2u 进行最终合并与校验。任务成功的条件是 6 个不同文件 ID 各出现一次且均为指定版本。固定工作流和多角色方案都拥有 2 个并发工作槽，任务可以自由分配，初始假设无失败。但多角色方案在全部解析完成之后、最终合并之前，还需要额外花 2u 做一次交接校验（不能与解析重叠）。</p>
+    <p><strong>请先画依赖图，再回答三个问题：</strong>（1）两种方案各自的最早完工时间和总解析工作量是多少？（2）如果一个角色交回旧版本、另一个角色重复解析了同一份文件，怎样防止系统把“收到 6 条消息”误当成“完成 6 份文件”？（3）在什么新增条件下，引入多角色才可能值回额外成本？</p>
+    <details>
+      <summary>参考分析与常见误区</summary>
+      <ol>
+        <li><strong>同等资源下的耗时与工作量：</strong>两种方案都使用 2 个并发槽，6 份文件分 3 轮解析，共耗时 6u；固定工作流加上 2u 合并共 8u，多角色方案再加 2u 交接校验共 10u。两者的总解析工作量都是 6 × 2u = 12 槽·u，不能用“发了多少条消息”来替代实际工作量。</li>
+        <li><strong>按文件 ID 去重并校验版本：</strong>合并器必须按唯一文件 ID 建表并逐一核对指定版本号，拒绝旧版本和重复提交；只要还有缺失或版本不对的文件，任务就必须保持未完成。</li>
+        <li><strong>失败重读要算进真实成本：</strong>如果发生旧版本或解析失败需要重读，必须把重读、消息传递与再次校验的时间和成本全部计入，不能沿用无故障时的 8u / 10u。</li>
+        <li><strong>警惕不公平对比：</strong>在当前假设下，多角色没有省时依据。只有当不同角色拥有不同的专业能力或上下文隔离需求、能显著提高复杂子任务的质量时，才值得用相同资源重新做实验验证。如果拿“单控制器强制串行 14u”去比“多角色并发 10u”，只是剥夺了工作流原本就有的并发能力，属于不公平对照。</li>
+      </ol>
+    </details>
+  </div>
+
+  <div class="quiz">
+    <form class="numeric-exercise" id="mc-q-total" data-answer="6200" data-explanation="2800 × 2 + 600 = 6200 分。每单运费只加一次。">
+      <label for="mc-a-total">1. 单价 2800 分，购买 2 本，每单运费 600 分，总价是多少分？</label>
+      <input id="mc-a-total" type="text" inputmode="numeric">
+      <button class="btn primary">检查金额</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+    <details><summary>提示 / 答案</summary><p>先算出书价 2800 × 2 = 5600 分，再加上每单运费 600 分，得到 6200 分。</p></details>
+  </div>
+  <div class="quiz">
+    <form class="numeric-exercise" id="mc-q-workflow" data-answer="140" data-explanation="单价占槽 1（0–100 ms）；库存占槽 2（0–80 ms），空槽随后运行运费（80–140 ms）；最晚完成于 140 ms。">
+      <label for="mc-a-workflow">2. 默认固定工作流有 2 个并发槽，三项耗时分别为 100、80、60 ms，按本章顺序启动，完工需要多少逻辑毫秒？</label>
+      <input id="mc-a-workflow" type="text" inputmode="numeric">
+      <button class="btn primary">检查调度</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="numeric-exercise" id="mc-q-cost" data-answer="8" data-explanation="工具成本 2 + 1 + 1 = 4 点；派工 1 点；三条结果消息共 3 点，合计 8 点。">
+      <label for="mc-a-cost">3. 默认正常的多角色任务中，工具调用、派工和结果消息合计消耗多少成本点？</label>
+      <input id="mc-a-cost" type="text" inputmode="numeric">
+      <button class="btn primary">检查总成本</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="numeric-exercise" id="mc-q-latency" data-answer="180" data-explanation="0–20 ms 派工；库存 100 ms 返回并在 110 ms 完成交付后启动运费；运费 170 ms 返回，180 ms 完成交付。">
+      <label for="mc-a-latency">4. 按正文的逐步时间线，默认正常多角色任务在多少逻辑毫秒时完工？</label>
+      <input id="mc-a-latency" type="text" inputmode="numeric">
+      <button class="btn primary">检查完工时间</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="numeric-exercise" id="mc-q-duplicate" data-answer="6" data-explanation="两次查单价各 2 点，查运费 1 点，补查库存 1 点，共 6 个工具成本点（不含协调开销）。">
+      <label for="mc-a-duplicate">5. 发生重复查单价故障并补查库存后，总工具成本是多少点？（只算工具，不含派工与消息）</label>
+      <input id="mc-a-duplicate" type="text" inputmode="numeric">
+      <button class="btn primary">检查重复代价</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="choice-exercise" id="mc-q-parallel" data-answer="dependency" data-explanation="能否并行取决于任务依赖与并发槽资源。固定工作流和单个 Agent 都可以发起并行工具调用，增加角色并不是并行前提。">
+      <p><strong>6. 为什么单价、库存和运费三项查询可以并行执行？</strong></p>
+      <label><input type="radio" name="mc-q-parallel" value="roles">只要启动三个角色，所有步骤就可以自动并行。</label>
+      <label><input type="radio" name="mc-q-parallel" value="dependency">三项查询只依赖初始输入、彼此互不依赖，且有空闲的并发工具槽。</label>
+      <button class="btn primary">检查依赖</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="choice-exercise" id="mc-q-stale" data-answer="version" data-explanation="在可信版本号约定下，v1 比已写入的 v2 更旧，应保留 v2 并记录被拒绝的旧消息；最后到达不等于最新事实。">
+      <p><strong>7. 共享状态已写入运费 v2 = 600，随后又收到同字段 v1 = 0，正确的处理方式是什么？</strong></p>
+      <label><input type="radio" name="mc-q-stale" value="last">按到达顺序覆盖，以最后收到的 0 为准。</label>
+      <label><input type="radio" name="mc-q-stale" value="vote">对两个值投票或取平均值。</label>
+      <label><input type="radio" name="mc-q-stale" value="version">依据可信版本约定保留 v2，并记录旧版本消息已被拒绝。</label>
+      <button class="btn primary">检查冲突</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="choice-exercise" id="mc-q-limit" data-answer="unknown" data-explanation="两次单价加一次运费已经用完 3 次调用上限，库存依然未知。开启修复不能突破预算上限，因此不能宣布任务完成。">
+      <p><strong>8. 错误分工已经用完 3 次调用，虽然开启了修复，但调用上限仍为 3，此时系统应如何收尾？</strong></p>
+      <label><input type="radio" name="mc-q-limit" value="free">再新派一个角色，免费补查一次库存。</label>
+      <label><input type="radio" name="mc-q-limit" value="unknown">保留缺少库存的未知状态，如实记录未完成，不突破调用上限。</label>
+      <button class="btn primary">检查边界</button>
+      <p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+
+<section class="article-section" id="recap">
+  <h2>回顾与延伸阅读</h2>
+  <p>设计协作系统时，先看哪些子任务彼此独立，再明确每个角色的输入范围与交付格式；合并消息时用来源标识与版本号把关，生成结果前确认全部依赖齐全，最终由独立核验器按业务事实判分。只有把重复调用、通信耗时和失败成本都如实算进来，才能判断增加角色到底值不值得。</p>
+  <p>从 G.01 到 G.09，我们已经把任务定义、检索证据、工具调用、循环控制、记忆管理、外部验证、失败恢复、公平评估和多角色协作串联了起来。工程落地时，建议先用单控制器或固定工作流建立可靠基线；只有在确实需要隔离上下文、细分权限或做广度探索，且实测收益能够覆盖协调代价时，再引入多 Agent 架构。接下来，你可以进入 <a href="model-adapters.html">G.10 真实模型接入</a>，动手把外层运行程序接到真实模型与持久化工具上；也可以前往 <a href="recommender-assistant-project.html">P.03 推荐助手项目</a>，在综合实战里把只读工具、来源校验、有限恢复与独立核验整合到同一套流程中。</p>
+  <ul class="source-list">
+    <li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：Building effective agents（2024-12-19）</a>：梳理了固定工作流、并行子任务与协调者—执行者等常见设计模式。</li>
+    <li><a href="https://www.anthropic.com/research/multi-agent-research-system">Anthropic：How we built our multi-agent research system（2025-06-13）</a>：结合研究型检索案例，讨论了多角色分工的职责边界、重复工作与通信开销问题。</li>
+  </ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+<footer>学习实验室 · G.09 · 先画依赖，再核算分工。</footer>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/multi-agent-collaboration.js"></script>
+<script src="assets/agent-foundations-review.js"></script>
+</body>
+</html>

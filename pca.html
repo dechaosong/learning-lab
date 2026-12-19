@@ -1,51 +1,344 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="从训练均值、协方差与主方向，实际计算二维PCA投影和重构；旋转投影轴、核对方差与误差，比较尺度、未中心化和退化数据。"><title>A.12 降维与PCA · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/pca.css?v=bfed4a3b0c52"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="A.12"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-ml">学习实验室 / 机器学习</a><span>A.12 · 降维与PCA</span></div>
-<header class="lesson-hero"><p class="eyebrow">A.12 · 只留一个数，怎样少丢一些信息</p><h1>把二维压到一条轴上，<br>再看什么留了下来</h1><p class="lede">六个点原本各有两个坐标。若只能保存一个数，是直接删掉第二列，还是先旋转一条更合适的轴？PCA用训练数据的方差回答这个问题。本章让你旋转投影方向，把压缩后的数重新拼回二维，逐点核对丢失的距离。</p><ul class="objectives"><li>手算训练均值、中心化矩阵与样本协方差，解释分母n−1。</li><li>实际求二维主方向、投影与重构，核对保留能量和平方误差的关系。</li><li>比较单位尺度、标准化、未中心化与零方差，辨认方向不唯一的边界。</li><li>区分无标签的连续降维、聚类、离散量化及下游预测目标。</li></ul><div class="lesson-meta"><span>建议70–85分钟</span><span>四阶段实际计算 / 旋转轴 / 逐点重构</span><span>qinghe-pca-v1 · 公开合成数据</span></div><p class="small muted">承接<a href="clustering.html">A.11 聚类</a>，从“分到哪一簇”走向“投影到哪个连续坐标”。浏览器工作台的点都是无监督输入，坐标y也不是分类标签；下方CPU实操另有用于评价的标签。</p><p id="mg-prerequisites"><strong>首次阅读与二维几何工作台：</strong>先会<a href="vectors-geometry.html">M.02 向量、点积与投影</a>、<a href="matrix-shapes.html">M.03 矩阵形状</a>和<a href="random-variables-moments.html">M.07 方差与协方差</a>。本页直接给出二维主轴与重构过程，不要求先完成SVD分解；<a href="low-rank-svd.html">M.10 秩与SVD</a>可在做过<a href="#lab">几何工作台</a>后再读。</p><p id="pca-practice-route"><strong>进入多维SVD代码实操时：</strong>先完成<a href="environment-setup.html">0.03 环境与代码桥接</a>，再读<a href="low-rank-svd.html#ms-m10-rectangular">M.10 紧致SVD的形状与截断</a>，回来核对<a href="#mg-a12-svd">8×3训练矩阵、投影和重构接口</a>。这是实现层的追加先修。两条路线使用各自的公开合成数据，原浏览器实验与独立CPU脚本不共享状态。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从训练均值、样本协方差与正交主方向出发，动手计算二维 PCA 投影与重构；自由旋转投影轴、核对方差与误差恒等式，并比较尺度缩放、未中心化、奇异值分解（SVD）与下游分类目标之间的差异。">
+  <title>A.12 降维与 PCA · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/pca.css?v=bfed4a3b0c52">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="A.12">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html#module-ml">学习实验室 / 机器学习</a>
+        <span>A.12 · 降维与 PCA</span>
+      </div>
 
-<section class="article-section" id="representation"><h2>01 · 降维保留一个连续坐标，聚类给一个簇号</h2><p>青禾书店用两个作者人工设计的内容特征表示一本书。x、y均为输入坐标，单位为本页任意特征分值。默认六行是(1,4)、(3,2)、(3,6)、(5,4)、(5,8)、(7,6)，没有“正确类别”标签。上一章用中心把点分组，本章则为每个点算出一个连续位置z；同簇点可以有不同z，不同簇点也可能投到同一个z。</p><p><strong>主成分分析（principal component analysis, PCA）</strong>寻找一组互相正交的方向，使前几个方向保留尽可能多的训练样本方差。这里从二维降到一维，选一条单位方向u，保存点在该方向上的有符号坐标。方向必须单位化，否则把u任意放大就能让数值方差变大，比较失去意义。</p><div class="formula">X∈ℝⁿˣ²：每行一个输入点<br>μ=(1/n)Σxᵢ，Y=X−1μᵀ<br>u∈ℝ²，uᵀu=1；z=Yu∈ℝⁿˣ¹<br>Ŷ=zuᵀ∈ℝⁿˣ²；X̂=Ŷ+1μᵀ<small>1是n×1全1列。投影后还原需要保存训练均值和方向；只存z而丢掉这份变换，不能确定原坐标。二维到一维通常不可逆，重构是近似。</small></div><p>“信息”在这里有明确但有限的含义：当前特征与尺度下的平方能量或方差。PCA不知道点击、购买或答案是否正确，方差大的方向也可能是噪声、背景或异常值。用PCA压缩后再做监督任务，仍须按下游指标验证；不能从解释方差比例直接推出分类或推荐更好。</p></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">A.12 · 只留一个数，怎样少丢一些信息</p>
+        <h1>把二维压到一条轴上，<br>再看什么留了下来</h1>
+        <p class="lede">六个点原本各有两个坐标。如果只能为每个点保留一个实数，是直接删掉第二列，还是先旋转出一条更能体现数据分布走向的新轴？主成分分析（PCA）用训练数据的方差来回答这个问题。本章带你一步步算出中心化均值、样本协方差与正交主轴，再亲手旋转投影轴，把压缩后的坐标拼回二维，逐点核对丢失的距离。</p>
+        <ul class="objectives">
+          <li>手算训练均值、中心化矩阵与样本协方差（分母取 n − 1），理解为什么先中心化至关重要。</li>
+          <li>计算二维正交主方向、投影坐标与重构点，验证“总能量 = 保留能量 + 重构平方误差”。</li>
+          <li>对比特征单位缩放、标准化、未中心化以及共线/等向/常量等退化情形，辨认方向不唯一的边界。</li>
+          <li>通过高维 SVD 接口与反例，分清无监督方差保留与下游监督分类目标之间的差异。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 70–85 分钟</span>
+          <span>四阶段分步计算 / 自由旋转投影轴 / 10 题</span>
+          <span>公开合成数据集</span>
+        </div>
+        <p class="small muted">本章承接 <a href="clustering.html">A.11 聚类与无标签结构</a>，从“给样本分一个离散簇号”走向“给样本算一个连续低维坐标”。浏览器实验中的坐标 (x, y) 均为无监督输入特征，y 不是预测标签。</p>
+        <p id="mg-prerequisites"><strong>阅读与二维几何实验先修：</strong>建议先掌握 <a href="vectors-geometry.html">M.02 向量、点积与投影</a>、<a href="matrix-shapes.html">M.03 矩阵形状</a> 和 <a href="random-variables-moments.html">M.07 方差与协方差</a>。二维几何实验直接通过 2 × 2 对称矩阵求解主轴，不必先学奇异值分解（SVD）；做完 <a href="#lab">几何实验台</a> 后可再衔接 <a href="low-rank-svd.html">M.10 秩与 SVD</a>。</p>
+        <p id="pca-practice-route"><strong>进入多维 SVD 代码练习时：</strong>建议先完成 <a href="environment-setup.html">0.03 实验环境准备</a> 与 <a href="low-rank-svd.html#ms-m10-rectangular">M.10 紧致 SVD 的形状与截断</a>，再对照 <a href="#mg-a12-svd">8 × 3 矩阵的 SVD 接口与反例</a> 动手运行本地 Python 脚本。</p>
+      </header>
 
-<section class="article-section" id="centering"><h2>02 · 先把原点搬到训练均值，再讨论波动</h2><p>默认x坐标和为24，y坐标和为30，因此μ=(4,5)。减去同一个训练均值，中心化六行依次为(−3,−1)、(−1,−3)、(−1,1)、(1,−1)、(1,3)、(3,1)。它们各列和为0。中心化不会改变点之间距离，却会改变相对于原点的投影与能量。</p><div class="formula">Σx′²=22，Σy′²=22，Σx′y′=10<br>C=YᵀY/(n−1)=[[22/5,10/5],[10/5,22/5]]<br>即 C=[[4.4,2],[2,4.4]]，n=6<small>本页C采用样本协方差分母n−1，与M.07口径一致；用n只会统一缩放特征值，不改变这份数据的特征向量和解释比例。重构SSE仍对六条求和，不用n−1作评价分母。</small></div><p>C的对角线是两列样本方差，非对角线是协方差。两列各自波动相同、协方差为正，因此沿“两个特征一起增加”的方向通常能保留更多变化。C是对称矩阵，可用两条正交特征向量作为方向；M.10把这件事连接到Y的奇异值分解。</p><h3>未中心化：能量高，不等于方差解释得好</h3><p>若直接使用原始X，XᵀX=[[118,130],[130,172]]，其中包含了nμμᵀ。主方向会受到均值位置影响。它仍能定义一个“穿过原点的低秩近似”，但XᵀX/(n−1)不是这里的样本协方差，Σz²也不是去均值后的波动。本页将它标为<strong>未中心化二阶矩对照</strong>，同时给出真正对z去均值后的样本方差，避免偷换概念。</p><p>对新输入，使用原训练均值与尺度前向变换；不能把新点加进训练统计后再假装模型没变。实验中的探针只显示投影与还原，不更新均值、协方差、方向或训练重构误差。</p></section>
+      <section class="article-section" id="representation">
+        <h2>01 · 降维保留连续坐标，聚类给出离散簇号</h2>
+        <p>青禾书店用两项数值内容特征 (x, y) 表示每一本书。默认 6 本书的坐标依次为 (1, 4)、(3, 2)、(3, 6)、(5, 4)、(5, 8)、(7, 6)，没有任何类别标签。上一章 K-means 用若干中心把点分成离散的几团；而本章想做的是<strong>降维</strong>——为每本书算出一个连续的一维坐标 z。同一个簇里的点可以拥有不同的连续坐标 z，不同簇的点在投影后也可能落在相近位置。</p>
+        <p><strong>主成分分析（Principal Component Analysis，简称 PCA）</strong>寻找一组彼此正交的单位方向，让数据投影到前几个主方向后尽可能多地保留训练样本的方差。从二维降到一维时，我们选定一条单位方向向量 u（满足 uᵀu = 1），把中心化后的每个点投影到 u 上得到一维有符号坐标 z。注意 u 必须是单位向量——如果不限制长度，只要把 u 任意拉长 10 倍，投影值的方差就会凭空放大 100 倍，优化问题就失去了意义。</p>
+        <div class="formula">X ∈ ℝ<sup>n×2</sup>（每行一个输入点）<br>训练均值 μ = (1 / n) Σ xᵢ，中心化矩阵 Y = X − 1μᵀ<br>单位轴 u ∈ ℝ²（uᵀu = 1）；一维投影坐标 z = Y u ∈ ℝ<sup>n×1</sup><br>分析空间重构 Ŷ = z uᵀ ∈ ℝ<sup>n×2</sup>；还原原坐标 X̂ = Ŷ + 1μᵀ<small>其中 1 是 n × 1 全 1 列向量。要把低维坐标 z 还原回二维，必须同时保存训练均值 μ 和主方向 u；通常二维压到一维不可逆，X̂ 是原数据的低秩近似。</small></div>
+        <p>请记住，“保留信息”在 PCA 里有非常精确、但也非常有限的含义：它指保留当前特征与尺度下的<strong>平方能量（方差）</strong>。PCA 在拟合过程中根本看不到任何下游标签（如点击、购买或分类类别），方差最大的方向完全可能是无关的背景波动或极端离群点。因此，把 PCA 解释方差比例高直接等同于“下游分类或推荐效果一定好”，是初学者最容易踩的误区——我们在第 05 节会亲眼看到一个保留 96% 方差却丢掉全部判别信号的反例。</p>
+      </section>
 
-<section class="article-section" id="directions"><h2>03 · 最大投影方差，对应最小的一维重构误差</h2><p>单位轴写为u=(cosθ,sinθ)。对中心化点，投影样本方差为uᵀCu。PCA第一轴取其最大值，满足Cu₁=λ₁u₁；第二轴与其正交，对应较小特征值。这里只求2×2对称矩阵，不依赖在线服务或科学计算库。</p><div class="formula">λ₁=32/5=6.4，u₁=(1,1)/√2，θ=45°<br>λ₂=12/5=2.4，u₂=(−1,1)/√2<br>第一轴解释比例=λ₁/(λ₁+λ₂)=8/11≈0.727273<br>沿第一轴重构SSE=(n−1)λ₂=12<small>λ是当前分析空间的样本方差，SSE是六个向量误差平方范数之和；遗漏轴样本方差=12/5=2.4，每行平均平方距离=12/6=2，每元素 MSE=12/(6×2)=1。后面 8×3 例报告每元素误差，分母改成 24。若中心化数据直接做 SVD，遗漏轴奇异值为 √12，方向见 <a href="low-rank-svd.html">M.10</a>。</small></div><p>以P1=(1,4)为例，中心化后(−3,−1)，投影z₁=(−3−1)/√2=−2√2。还原Ŷ₁=z₁u₁ᵀ=(−2,−2)，加回μ得到X̂₁=(2,3)。原始点减去还原点的误差为(−1,1)，平方范数2；不是用z₁的绝对值当误差。</p><div class="formula">对任意单位轴：‖Y‖²_F = ‖Ŷ‖²_F + ‖Y−Ŷ‖²_F<br>本例总中心能量44<br>θ=0°：保留22，丢失22，比例1/2<br>θ=45°：保留32，丢失12，比例8/11<br>θ=135°：保留12，丢失32，比例3/11<small>这个分解来自正交投影。均值、输入集合、尺度与误差范数固定时，最大保留能量等价于最小重构平方误差；它不是对任意非线性编码器的最优性结论。</small></div><p>把u换成−u，投影z也变号，但zuᵀ和重构不变。因此特征向量的符号不唯一；与其他实现比较时，先比较子空间和重构，而不是只看某个坐标正负。若两特征值相等，第一轴本身也不唯一；若全部点相同，总能量为0，解释比例为未定义，不填100%。</p></section>
+      <section class="article-section" id="centering">
+        <h2>02 · 先把原点搬到训练均值，再讨论波动</h2>
+        <p>先来手算默认 6 个点的中心化。6 个点的 x 坐标之和为 1 + 3 + 3 + 5 + 5 + 7 = 24，y 坐标之和为 4 + 2 + 6 + 4 + 8 + 6 = 30，因此训练均值 μ = (4, 5)。把每个点都减去这个均值，得到中心化后的 6 行坐标 Y：(−3, −1)、(−1, −3)、(−1, 1)、(1, −1)、(1, 3)、(3, 1)，此时两列之和恰好都为 0。平移原点不会改变任意两点之间的距离，但会决定“绕着谁来旋转投影轴”。</p>
+        <div class="formula">Σ x′² = 22，Σ y′² = 22，Σ x′y′ = 10<br>样本协方差矩阵 C = YᵀY / (n − 1) = [[22/5, 10/5], [10/5, 22/5]]<br>即 C = [[4.4, 2], [2, 4.4]]（n = 6）<small>协方差矩阵 C 采用与 M.07 一致的样本方差分母 n − 1；改用 n 只会把所有特征值同比例缩放，不改变特征向量方向与解释方差比例。注意重构评估时的总误差 SSE 直接对 6 个点求和，不除以 n − 1。</small></div>
+        <p>矩阵 C 的主对角线元素是两列特征各自的样本方差（均为 4.4），非对角线元素是两列之间的样本协方差（+2）。协方差为正，说明 x 与 y 倾向于同增同减——直观上，沿着斜向上 45° 的方向拉一条轴，能抓住比横轴或纵轴更宽的分布跨度。因为 C 是实对称矩阵，它的特征向量必然可以选成一组互相垂直的单位轴；而在更高维度下，我们通常直接对中心化矩阵 Y 做<strong>奇异值分解（Singular Value Decomposition，简称 SVD）</strong>来求这组正交主轴（详见 <a href="low-rank-svd.html">M.10</a>）。</p>
 
-<section class="article-section" id="scales"><h2>04 · 单位与标准化，改变的是要保留什么</h2><p>若把第一个坐标乘10却不标准化，它对平方距离和协方差的数值贡献会变大，主轴可能转向这一列。PCA默认中心化不等于默认把每列变成同样尺度。本页先乘明确的单位因子，再可选除以<strong>只从训练拟合</strong>的样本标准差：</p><div class="formula">aᵢ=Sxᵢ，S=diag(sₓ,sᵧ)<br>分析坐标 yᵢ=(aᵢ−offset) / divisor（逐列）<br>offset=训练均值，或未中心化对照中的0<br>divisor=训练标准差，或不标准化时的1<br>还原原坐标 x̂ᵢ=(divisor·ŷᵢ+offset)/scale<small>标准化改变了优化的距离权重。分析空间的平方误差与恢复原单位的误差分开显示；PCA只保证当前分析空间、当前平方范数下的最优性。常量列标准差0，本页除数用1并诊断，不做除0。</small></div><p>标准化不一定更合任务：两列可能本来就有可比较的物理尺度，也可能应按业务重要性加权。默认数据两列样本标准差相同，所以只标准化会整体缩放；把x乘10再标准化，可抵消这次正比例单位变化，但不代表消除了所有不合适的特征选择。</p><h3>四种值得实际按一次的边界</h3><ul><li><strong>一条直线：</strong>中心化数据秩1，第一轴能保留全部非零变化；这与一般二维点集不同。</li><li><strong>等向方差：</strong>四个对称点使两个特征值相同，任何一维单位轴都同样好；确定性画一条轴不代表它唯一。</li><li><strong>常量数据：</strong>没有可解释的波动，重构均值无误差，但能量比例仍未定义。</li><li><strong>加入远点：</strong>均值与协方差都会重算，主轴可能被大平方偏差牵动；这是模型敏感性，不是证明远点一定错误。</li></ul><p>保留0维时只还原均值（未中心化模式为原点）；保留2维时可保留当前二维输入，失去压缩收益。只根据训练重构误差选维数，通常会倾向保留更多维；真正的表示选择要兼顾压缩、资源和下游验证。</p></section>
+        <h3>未中心化对照：原点能量高，不等于解释方差好</h3>
+        <p>如果偷懒忘了减去均值，直接拿原始矩阵 X 算 XᵀX = [[118, 130], [130, 172]]，里面就混进了由整体偏移量带来的 nμμᵀ。算出来的主方向会被均值的位置 (4, 5) 强行拉过去，不再沿着点云真正的伸展方向。它虽然仍然定义了一个“强制穿过原点的低秩近似”，但 XᵀX / (n − 1) 不是样本协方差，投影平方和 Σz² 也不是去均值后的方差。为了防止偷换概念，实验台将这一模式明确标为<strong>未中心化二阶矩</strong>对照，并把“原点能量比例”与“真正对 z 去均值后的样本方差”分开显示。</p>
+        <p>同样要守住训练与推理的边界：面对新样本时，必须使用训练集算好的均值 μ、标准差和主方向 u 直接做前向投影，绝不能把新样本混回训练集重算均值后再声称模型没变。</p>
+      </section>
 
-<section class="article-section" id="implementation"><h2>05 · 变换可以用于新点，但不会自动得到语义</h2><pre class="pc-code" tabindex="0" aria-label="PCA变换最小代码，可横向滚动"><code>// X: n×2，mu: 长度2；以下不含标准化，仅展示中心化PCA。
-// PCACore.symmetricEigen2按特征值降序返回单位方向，完整实现见本页core。
-const Y = X.map(row =&gt; row.map((v,j) =&gt; v-mu[j]));
-const C = [[0,0],[0,0]];
+      <section class="article-section" id="directions">
+        <h2>03 · 最大投影方差，等价于最小一维重构误差</h2>
+        <p>把任意一条单位轴写成 u = (cos θ, sin θ)。中心化后的样本投影到 u 上，得到的投影坐标样本方差恰好是二次型 uᵀCu。求解使 uᵀCu 最大的单位方向，等价于求协方差矩阵 C 的最大特征值 λ₁ 及其单位特征向量 u₁（满足 Cu₁ = λ₁u₁）；与之垂直的第二主轴 u₂ 对应较小特征值 λ₂。对我们这组 2 × 2 矩阵 C = [[4.4, 2], [2, 4.4]]，可以一眼看出它的特征解：</p>
+        <div class="formula">λ₁ = 32/5 = 6.4，u₁ = (1, 1) / √2（θ = 45°）<br>λ₂ = 12/5 = 2.4，u₂ = (−1, 1) / √2（θ = 135°）<br>第一主轴解释方差比例 = λ₁ / (λ₁ + λ₂) = 6.4 / 8.8 = 8/11 ≈ 0.727273<br>沿第一主轴的一维重构 SSE = (n − 1) λ₂ = 5 × 2.4 = 12<small>λ 是分析空间里的样本方差；SSE 是 6 个样本重构误差平方范数的总和。对应到不同分母：遗漏轴的样本方差为 12 / 5 = 2.4，每样本平均平方距离（SSE / n）为 12 / 6 = 2，逐元素 MSE 为 12 / (6 × 2) = 1。若直接对 Y 做 SVD，遗漏轴奇异值为 √12。</small></div>
+        <p>我们来逐点手算第一个样本 P1 = (1, 4)：先减去均值 (4, 5) 得到中心化点 (−3, −1)；沿第一主轴 u₁ = (1, 1)/√2 做点积，得到有符号投影坐标 z₁ = (−3 − 1) / √2 = −2√2 ≈ −2.828427；再沿 u₁ 还原分析坐标 Ŷ₁ = z₁ u₁ᵀ = (−2, −2)，最后加回均值 (4, 5) 得到还原点 X̂₁ = (2, 3)。于是<strong>原始点减去还原点的误差</strong>为 (1 − 2, 4 − 3) = (−1, 1)，它的平方范数为 (−1)² + 1² = 2（注意不要把一维坐标 z₁ 错当成误差）。</p>
+        <p>为什么“最大化投影方差”和“最小化重构误差”会给出同一条轴？答案来自直角三角形的勾股定理！由于正交投影保证残差向量 (Y − Ŷ) 与重构向量 Ŷ 处处垂直，对任意一条单位轴 u 都有总能量守恒：</p>
+        <div class="formula">‖Y‖<sub>F</sub>² = ‖Ŷ‖<sub>F</sub>² + ‖Y − Ŷ‖<sub>F</sub>²<br>本例总中心能量 = 22 + 22 = 44<br>θ = 0°（水平轴）：保留 22，丢失 22，比例 1/2<br>θ = 45°（第一主轴）：保留 32，丢失 12，比例 8/11<br>θ = 135°（第二主轴）：保留 12，丢失 32，比例 3/11<small>因为数据总能量 ‖Y‖<sub>F</sub>² 是固定常数，所以保留能量 ‖Ŷ‖<sub>F</sub>² 越大，丢失的重构误差 ‖Y − Ŷ‖<sub>F</sub>² 就必然越小。</small></div>
+        <p>最后注意三个常让人困惑的代数细节：第一，把单位轴 u 整体取反变成 −u，所有投影坐标 z 也跟着变号，但重构矩阵 zuᵀ = (−z)(−u)ᵀ 纹丝不动——因此<strong>主轴的符号不唯一</strong>，不同数值库算出相反符号完全正常，核对时应比较重构结果或投影子空间；第二，如果两个特征值恰好相等（数据呈圆形对称），任意方向都同等最优，主轴本身不唯一；第三，如果所有点坐标完全相同，中心化后总能量为 0，解释方差比例分母为 0 必须记为<strong>未定义</strong>，不能填 100%。</p>
+      </section>
+
+      <section class="article-section" id="scales">
+        <h2>04 · 单位与标准化，改变的是“谁更值得被保留”</h2>
+        <p>如果把第一个特征 x 整体乘 10（比如把“米”换算成“分米”）却不做标准化，它在平方距离和协方差矩阵里的权重会放大 100 倍，第一主轴几乎会立刻被拉到 x 轴方向。PCA 默认做的是中心化（减均值），并不自动把每列缩放到相同标准差。在下方实验台里，我们先乘显式的单位缩放因子，再让你自由切换是否除以<strong>仅从训练点拟合出的样本标准差</strong>：</p>
+        <div class="formula">单位变换 aᵢ = S xᵢ，其中 S = diag(s<sub>x</sub>, s<sub>y</sub>)<br>分析坐标 yᵢ = (aᵢ − offset) / divisor（逐列运算）<br>offset = 训练均值（未中心化对照时为 0）<br>divisor = 训练样本标准差（不标准化时为 1）<br>还原原坐标 x̂ᵢ = (divisor · ŷᵢ + offset) / scale<small>标准化等价于把协方差矩阵换成相关系数矩阵。实验台会把“分析空间的误差”与“还原回原单位后的误差”分开显示；遇到标准差为 0 的常量列，约定除数取 1 并给出提示，避免除以 0。</small></div>
+        <p>要不要在 PCA 之前做标准化？没有一刀切的答案：如果各特征单位互不相通（例如身高米与体重千克），通常需要先标准化；如果各特征本来就在同一物理刻度上（例如同一图像不同像素的亮度，或同一单位的坐标），强行标准化反而会放大原本微弱的噪声列。</p>
+
+        <h3>四种值得亲手点一次的退化与边界情形</h3>
+        <ul>
+          <li><strong>严格共线（秩 1）：</strong>所有中心化点落在一条直线上，λ₂ = 0，只保留 1 维就能零误差还原全部变化。</li>
+          <li><strong>等向方差（重特征值）：</strong>四个对称点使 λ₁ = λ₂，旋转投影轴一圈，重构 SSE 纹丝不动——主方向不唯一。</li>
+          <li><strong>全部点相同（零能量）：</strong>中心化后全为 0，虽然重构误差为 0，但解释方差比例未定义、方向也完全任意。</li>
+          <li><strong>加入远点（离群值）：</strong>因为方差按平方累加，仅仅多加一个远离主体的点，就足以把均值和主轴角度明显拽偏。</li>
+        </ul>
+        <p>保留维数也有两端边界：保留 0 维时所有点都只还原成训练均值（未中心化时还原为原点），丢失全部能量；保留满维（2 维）时无损还原输入，却失去了压缩的意义。只盯着训练重构误差挑维数只会一路选到满维；真正选维数要综合压缩率、存储/推理成本以及下游验证集的表现。</p>
+      </section>
+
+      <section class="article-section" id="implementation">
+        <h2>05 · 从二维手算到多维 SVD，以及方差不等于标签</h2>
+        <p>下面是中心化二维 PCA 的核心计算步骤（不含标准化和异常检查），可以对照它读懂实验台的四个阶段：</p>
+        <pre class="pc-code" tabindex="0" aria-label="PCA 变换最小代码，可横向滚动"><code>// X: n × 2，mu: 长度 2 的训练均值；展示中心化 PCA 核心流程。
+const Y = X.map(row =&gt; row.map((v, j) =&gt; v - mu[j]));
+const C = [[0, 0], [0, 0]];
 for (const row of Y)
-  for (let a=0; a&lt;2; a++)
-    for (let b=0; b&lt;2; b++)
-      C[a][b] += row[a]*row[b]/(X.length-1);
+  for (let a = 0; a &lt; 2; a++)
+    for (let b = 0; b &lt; 2; b++)
+      C[a][b] += row[a] * row[b] / (X.length - 1);
 const u = PCACore.symmetricEigen2(C).vectors[0];
-const z = Y.map(row =&gt; row[0]*u[0]+row[1]*u[1]);
-const restored = z.map(t =&gt; [mu[0]+t*u[0],mu[1]+t*u[1]]);
-// 新点用原mu和u前向，不把新点加回X重新fit。
-// 本页实际实现还包含尺度、退化谱、分阶段状态和输入检查。</code></pre><p>PCA的低维坐标是连续实数，不是物品ID；聚类的簇号是离散索引，也不是主成分。后续<a href="semantic-id-quantization.html">F.06离散编码</a>会使用码本与残差量化，将向量映射成有限符号序列。它们都可能压缩表示，却有不同的重构方式、映射约束与评价目标。</p><p><a href="low-rank-svd.html">M.10</a>解释Y≈UₖΣₖVₖᵀ与秩k近似；中心化PCA的坐标就是YVₖ，特征值满足λⱼ=σⱼ²/(n−1)。<a href="lora.html">E.07 LoRA</a>的低秩更新则是可训练因子之积，不是默认执行了一次PCA，也不能据此说原底座权重整体低秩。沿接口连接概念，同时保留每章实际实现范围。</p><h3 id="mg-a12-svd">从二维几何到真实8×3的SVD接口</h3><p>此处进入实现层：若尚不能解释U、Σ、Vᵀ各轴，先到<a href="low-rank-svd.html#ms-m10-rectangular">M.10 矩形SVD</a>回补；只做二维投影与重构，可继续使用<a href="#lab">原几何工作台</a>。训练矩阵8×3采用紧致分解，U为8×3、奇异值数组为长度3、Vᵀ为3×3；保留k=1时components为1×3，Z为8×1，重构回8×3。</p><p>新增代码仅用训练矩阵X拟合均值μ，Y=X−μ，调用NumPy SVD得到Y=UΣVᵀ；取Vᵀ的前k行作components[k,d]，低维Z=Y·componentsᵀ，重构为Z·components+μ。样本协方差特征值为σⱼ²/(n−1)，解释比例为σⱼ²/Σσ²。PyTorch的torch.linalg.svd独立核对奇异值与投影矩阵componentsᵀcomponents，不强求每个轴符号相同。</p><p>主轴取反、对应坐标也取反时，重构不变；若随后从头训练同样的线性下游模型，权重随坐标改变，预测也能保持。若特征值相同，连子空间中的单条轴都可能旋转；必须比较完整退化子空间，不能把某一个库输出当唯一方向。全常数数据总方差0时解释比例未定义，代码保留null。</p><h3 id="mg-a12-prediction">保留96%的方差，也可能丢掉所有标签信号</h3><p>训练8行是x₀=±10、x₁=±2、x₂=±.1的全部组合，标签只由x₂正负决定。第一主轴沿x₀，保留方差比例100/104.01≈96.14%，却删除了判别标签的低方差轴。预先固定k=1与同一下游岭最小二乘分类器；另8条验证用x₀=±8、x₁=±1、x₂=±.1。实际全维8/8正确，一维PCA4/8，完整预测和错误都保存。</p><p>训练重构逐元素MSE=(4+.01)/3≈1.336667，分类准确率则以8个样本为分母；不能用低重构误差代替监督评价。先标准化也没有自动答案：本构造标准化后三个特征值相同，首轴不唯一。这个刻意反例展示两个目标可能冲突，不是宣布PCA通常无用。</p></section>
+const z = Y.map(row =&gt; row[0] * u[0] + row[1] * u[1]);
+const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
+// 面对新点时直接复用训练阶段的 mu 和 u，不把新点并回 X 重新拟合。</code></pre>
+        <p>把这几章的表示压缩方法放在一起对照，概念会更透彻：PCA 输出的是连续低维坐标；A.11 聚类输出的是离散簇号；后续 <a href="semantic-id-quantization.html">F.06 离散量化</a> 则通过多层码本把连续向量编成有限符号序列；而在大模型微调中，<a href="lora.html">E.07 LoRA</a> 的低秩更新是通过梯度下降学出的两个可训练小矩阵之积，并不是对底座权重做了一次 PCA。它们都涉及“低维/紧凑表示”，但目标函数与用途各有分工。</p>
 
-<figure class="course-figure" id="cf-a12-variance-label"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="最大方差方向，不一定是标签方向，可横向滚动"><img src="assets/course-figures/cf-a12-variance-label.svg" alt="区分无监督重构目标和下游分类需要的信息。图画 CPU 桥中固定数据的一个切片；同一 x₀ 上的正负标签在一维投影后无法区分。保留方差高不能直接推出下游更好。" loading="lazy"></div><figcaption><strong>图：最大方差方向，不一定是标签方向。</strong>图画 CPU 桥中固定数据的一个切片；同一 x₀ 上的正负标签在一维投影后无法区分。保留方差高不能直接推出下游更好。 <a class="course-figure-open" href="assets/course-figures/cf-a12-variance-label.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="lab"><h2>实验 · 从训练统计走到一条可旋转的轴</h2><div class="lab"><div class="lab-head"><h3>一份点集，四阶段计算</h3><p>依次实际计算预处理、二阶矩、主方向和投影。角度/维数只改变当前观察投影，不重新拟合统计；点、尺度和中心化设置编辑后，旧结果全部失效。</p></div><div class="pc-controls"><label for="pcPreset">公开点集<select id="pcPreset"><option value="default">六点 · 默认</option><option value="rank1">严格共线</option><option value="isotropic">等向方差</option><option value="constant">全部相同</option><option value="outlier">默认加远点</option></select></label><label for="pcCenter">是否减训练均值<select id="pcCenter"><option value="yes">中心化PCA</option><option value="no">不中心化 · 二阶矩对照</option></select></label><label for="pcStandardize">是否除训练样本标准差<select id="pcStandardize"><option value="no">不标准化</option><option value="yes">标准化 · 常量列除数1</option></select></label><label for="pcScaleX">x单位乘数（0.1–10）<input id="pcScaleX" value="1" inputmode="decimal"></label><label for="pcScaleY">y单位乘数（0.1–10）<input id="pcScaleY" value="1" inputmode="decimal"></label></div><label for="pcPoints">原始点：每行x,y；2–12行；坐标−20至20，非零绝对值至少10⁻⁶<textarea id="pcPoints" rows="6" spellcheck="false">1, 4
+        <h3 id="mg-a12-svd">从二维几何走向高维：用 SVD 计算 PCA</h3>
+        <p>当特征数 d 变成几百甚至几千时，显式拼出 d × d 的协方差矩阵既占内存又容易损失数值精度。工业库（如 scikit-learn、PyTorch）通常直接对中心化后的训练矩阵 Y = X − 1μᵀ（形状 n × d）做紧致<strong>奇异值分解</strong> Y = U Σ Vᵀ（形状与截断推导可先复习 <a href="low-rank-svd.html#ms-m10-rectangular">M.10 紧致 SVD</a>）。以文末本地脚本里的 8 × 3 训练矩阵为例：U 形状为 8 × 3，奇异值向量 σ 长度为 3，Vᵀ 形状为 3 × 3。若保留前 k = 1 维，则主轴矩阵 <code>components</code> 取 Vᵀ 的前 1 行（形状 1 × 3），低维表示为 Z = Y · componentsᵀ（8 × 1），重构为 X̂ = Z · components + μ（8 × 3）。</p>
+        <p>SVD 与协方差特征分解之间有精确的换算关系：第 j 个主方向的样本协方差特征值等于 λⱼ = σⱼ² / (n − 1)，解释方差比例直接等于 σⱼ² / Σσ²。正如二维情形一样，把某条主轴取反（u → −u）会使对应坐标 z 取反，但重构矩阵和投影矩阵 componentsᵀ components 保持不变；若出现相等的奇异值，则应把退化子空间当作整体比较，而不要强求单条轴向量逐元素相等。</p>
+
+        <h3 id="mg-a12-prediction">保留 96% 的方差，也可能丢掉全部标签信号</h3>
+        <p>为什么不能盲目相信“PCA 保留了 95% 以上方差，直接拿去分类肯定没问题”？来看一个非常犀利的三维构造反例：训练集包含 8 个点，取遍 x₀ = ±10、x₁ = ±2、x₂ = ±0.1 的全部组合，而真实的分类标签<strong>完全由方差最小的第三轴 x₂ 的正负决定</strong>。</p>
+        <p>对这 8 个点运行一维 PCA：三轴平方和分别为 800、32 和 0.08，第一主轴毫无疑问地落在 x₀ 上，独占了 100 / 104.01 ≈ <strong>96.14%</strong> 的总方差，训练逐元素重构 MSE 仅约 1.336667——从无监督压缩看成绩亮眼极了！但一旦拿降维后的 1 维特征去训练下游分类器，并在 8 条验证样本（x₀ = ±8、x₁ = ±1、x₂ = ±0.1）上评估，全维 3 特征分类器能拿到 8 / 8（100%）正确，而 1 维 PCA 特征因为彻底扔掉了 x₂，正负两类点投影后两两重合，准确率直接跌到 4 / 8（50%，和瞎猜一样）。</p>
+        <p>哪怕在 PCA 前先做标准化，也无法自动解围：标准化后三个特征值完全相等，第一主轴变得不唯一。这个反例并不说明 PCA 无用，而是提醒我们：<strong>无监督重构目标与有监督判别目标并不天然一致，降维后必须按下游任务指标验证</strong>。</p>
+      </section>
+
+      <figure class="course-figure" id="cf-a12-variance-label">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="最大方差方向，不一定是标签方向，可横向滚动">
+          <img src="assets/course-figures/cf-a12-variance-label.svg" alt="反例切片图（x1 = +2 处的四个点）：标签由竖轴 x2 正负决定，但横轴 x0 跨度远大于 x2；投影到最大方差轴 x0 后，原本分属两类的点完全重合，丢失全部判别信息。" loading="lazy">
+        </div>
+        <figcaption><strong>图：最大方差方向，不一定是标签方向。</strong>图中展示上述 8 × 3 反例在 x₁ = +2 处的四点切片：同一 x₀ 位置上的正负标签点在投影到第一主轴后完全重合，说明高解释方差不能自动保证下游分类效果。 <a class="course-figure-open" href="assets/course-figures/cf-a12-variance-label.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+
+      <section class="article-section" id="lab">
+        <h2>实验 · 从训练统计走到一条可旋转的轴</h2>
+        <div class="lab">
+          <div class="lab-head">
+            <h3>一份点集，四阶段分步计算</h3>
+            <p>依次执行“预处理 → 二阶矩 → 求主方向 → 投影与重构”。完成拟合后，在阶段 4 旋转投影轴或增减保留维数不会重新拟合训练统计；编辑点集、尺度或预处理开关后，旧结果会自动隐藏。</p>
+          </div>
+          <div class="pc-controls">
+            <label for="pcPreset">预设点集<select id="pcPreset"><option value="default">六点 · 默认</option><option value="rank1">严格共线（秩 1）</option><option value="isotropic">等向方差（重特征值）</option><option value="constant">全部相同（零能量）</option><option value="outlier">默认加远点（离群值）</option></select></label>
+            <label for="pcCenter">是否减去训练均值<select id="pcCenter"><option value="yes">中心化 PCA</option><option value="no">不中心化 · 二阶矩对照</option></select></label>
+            <label for="pcStandardize">是否除以训练样本标准差<select id="pcStandardize"><option value="no">不标准化</option><option value="yes">标准化（常量列除数取 1）</option></select></label>
+            <label for="pcScaleX">x 单位乘数（0.1–10）<input id="pcScaleX" value="1" inputmode="decimal"></label>
+            <label for="pcScaleY">y 单位乘数（0.1–10）<input id="pcScaleY" value="1" inputmode="decimal"></label>
+          </div>
+          <label for="pcPoints">原始点坐标（每行 <code>x, y</code>，2–12 行；范围 −20 至 20，非零绝对值至少 10⁻⁶）<textarea id="pcPoints" rows="6" spellcheck="false">1, 4
 3, 2
 3, 6
 5, 4
 5, 8
-7, 6</textarea></label><div class="pc-toolbar"><button class="btn primary" id="pcNext">计算下一阶段</button><button class="btn" id="pcAll">完整计算</button><button class="btn" id="pcReset">恢复全部默认</button><button class="btn" id="pcUncentered">未中心化对照</button><button class="btn" id="pcUnits">x乘10对照</button></div><p class="pc-error" id="pcError" role="alert"></p><p class="pc-contract" id="pcStatus" aria-live="polite">尚未计算。</p>
-<div class="pc-results" id="pcResults" hidden><div class="pc-stage" id="pcStage1" hidden><h4>1 · 从训练点拟合均值与尺度</h4><p id="pcPreprocess" class="pc-contract"></p><div class="table-scroll" id="pcData"></div></div><div class="pc-stage" id="pcStage2" hidden><h4>2 · 累加二阶乘积</h4><p id="pcMatrixNote"></p><div class="table-scroll" id="pcMatrix"></div></div><div class="pc-stage" id="pcStage3" hidden><h4>3 · 求两个正交方向</h4><p id="pcEigenNote" class="pc-contract"></p><div class="table-scroll" id="pcEigen"></div></div>
-<div class="pc-stage" id="pcStage4" hidden><h4>4 · 改变投影轴，检查同一状态的重构</h4><div class="pc-controls"><label for="pcDims">保留维数<select id="pcDims"><option value="0">0 · 均值/原点基线</option><option value="1" selected>1 · 一条轴</option><option value="2">2 · 完整二维</option></select></label><label for="pcAngle">第一轴θ（0–180°）<input id="pcAngle" value="0" inputmode="decimal"></label><label for="pcSlider">旋转轴（滑块步进1°）<input id="pcSlider" type="range" min="0" max="180" step="1" value="0"></label></div><div class="pc-toolbar"><button class="btn primary" id="pcBest">对齐第一主轴</button><button class="btn" id="pcPerpendicular">查看第一主轴的垂直方向</button></div><p id="pcAngleError" class="pc-error" role="alert"></p><div id="pcProjection" hidden><p id="pcMetrics" class="pc-contract"></p><div class="pc-scroll" id="pcScatter" tabindex="0" role="region" aria-label="分析空间中的点、投影和重构；窄屏方向键横滚"></div><p class="small muted">图在当前分析空间绘制，两轴每单位等长；圆为输入、方块为重构、虚线是误差。中心化时原点对应训练均值。原单位还原与误差另列，不把两种距离混用；共线等理论零误差可能出现极小浮点舍入残差，表格如实保留。</p><div class="table-scroll" id="pcProjectionTable"></div><div id="pcCurveArea"><div class="pc-scroll" id="pcCurve" tabindex="0" role="region" aria-label="一维投影角度与重构SSE，可横向滚动"></div><p class="small muted">曲线在同一拟合结果上逐5°实际重算一维正交投影，不重训；完整当前角度读数以上表为准。</p></div></div>
-<div class="pc-stage"><h4>独立新点 · 使用原训练变换</h4><div class="pc-controls"><label for="pcProbeX">原坐标x<input id="pcProbeX" value="6" inputmode="decimal"></label><label for="pcProbeY">原坐标y<input id="pcProbeY" value="6" inputmode="decimal"></label></div><button class="btn" id="pcPredict">只投影这个点</button><p class="pc-error" id="pcProbeError" role="alert"></p><p id="pcProbeResult" class="pc-contract" hidden></p></div></div></div></div><div class="note"><strong>四次只改一个条件：</strong><ol><li>默认θ0算完，再对齐第一主轴，核对22→12的SSE变化，训练均值不变。</li><li>改θ135°，保留的是小方差方向；改维数0和2，检查压缩边界。</li><li>用未中心化对照观察能量比例和真实投影方差，不能拿前者冒称解释方差。</li><li>x乘10后对齐主轴，再只开启标准化重算并重新对齐主轴；最后比较共线、等向、常量和远点预设。</li></ol></div></section>
+7, 6</textarea></label>
+          <div class="pc-toolbar">
+            <button class="btn primary" id="pcNext">计算下一阶段</button>
+            <button class="btn" id="pcAll">完整计算</button>
+            <button class="btn" id="pcReset">恢复全部默认</button>
+            <button class="btn" id="pcUncentered">未中心化对照</button>
+            <button class="btn" id="pcUnits">x 乘 10 对照</button>
+          </div>
+          <p class="pc-error" id="pcError" role="alert"></p>
+          <p class="pc-contract" id="pcStatus" aria-live="polite">尚未计算。</p>
 
-<section class="article-section" id="practice"><h2>练习 · 投影、方差与重构分别算</h2>
-<form class="quiz numeric-exercise" id="pc-q1" data-answer="4"><h3>1 · 训练均值</h3><p>默认x坐标1、3、3、5、5、7，均值是多少？</p><label for="pc-a1">你的答案<input id="pc-a1" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>总和24，除以6得4。</p></details></form>
-<form class="quiz numeric-exercise" id="pc-q2" data-answer="2"><h3>2 · 协方差分母</h3><p>默认中心化交叉乘积和10，n=6，样本协方差C₁₂是多少？</p><label for="pc-a2">你的答案<input id="pc-a2" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>10/(6−1)=2。</p></details></form>
-<form class="quiz numeric-exercise" id="pc-q3" data-answer="6.4"><h3>3 · 第一轴方差</h3><p>C=[[4.4,2],[2,4.4]]，沿u=(1,1)/√2的特征值是多少？</p><label for="pc-a3">你的答案<input id="pc-a3" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>矩阵乘该方向，两个分量都乘(4.4+2)=6.4。</p></details></form>
-<form class="quiz numeric-exercise" id="pc-q4" data-answer="-2.8284271247461903"><h3>4 · 有符号投影</h3><p>P1中心化为(−3,−1)，沿(1,1)/√2的坐标z是多少？</p><label for="pc-a4">你的答案<input id="pc-a4" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>(−3−1)/√2=−2√2。负号表示轴的反方向，不是错误。</p></details></form>
-<form class="quiz numeric-exercise" id="pc-q5" data-answer="2"><h3>5 · 还原到原坐标</h3><p>P1投影后分析坐标(−2,−2)，训练均值(4,5)，还原点的x坐标是多少？</p><label for="pc-a5">你的答案<input id="pc-a5" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>−2+4=2；还原点整体为(2,3)。</p></details></form>
-<form class="quiz numeric-exercise" id="pc-q6" data-answer="0.7272727272727273"><h3>6 · 解释比例</h3><p>两个特征值6.4、2.4，第一主轴解释比例是多少？</p><label for="pc-a6">你的答案<input id="pc-a6" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>6.4/(6.4+2.4)=8/11。</p></details></form>
-<form class="quiz numeric-exercise" id="pc-q7" data-answer="2"><h3>7 · 重构评价分母</h3><p>六点总重构平方误差12，每样本平均平方距离是多少？</p><label for="pc-a7">你的答案<input id="pc-a7" inputmode="decimal"></label><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>提示</summary><p>12/6=2；这里不是样本方差，不除5，也不再除坐标维数2。</p></details></form>
-<form class="quiz choice-exercise" id="pc-q8" data-answer="energy" data-explanation="未中心化时，Σz²包含均值位置贡献；必须另算对z去均值后的方差。"><h3>8 · 没减均值的比例</h3><p>未中心化对照的保留Σz²/总Σ‖x‖²应怎样称呼？</p><label><input type="radio" name="pc-c8" value="variance">必然就是中心化PCA解释方差比例。</label><label><input type="radio" name="pc-c8" value="energy">当前原点下的保留能量比例。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="quiz choice-exercise" id="pc-q9" data-answer="train" data-explanation="新点只用原训练拟合的均值、尺度与方向前向；加入拟合会改变模型。"><h3>9 · 新点使用哪份均值</h3><p>投影一个新输入时，应采用什么统计？</p><label><input type="radio" name="pc-c9" value="new">把新点加回数据，再算均值却称模型未变。</label><label><input type="radio" name="pc-c9" value="train">固定的训练均值、尺度和方向。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<form class="quiz choice-exercise" id="pc-q10" data-answer="undefined" data-explanation="中心化后总能量为0，比值分母为0；0误差不等于证明保留了100%的非零波动。"><h3>10 · 全部点相同</h3><p>中心化后全为0，解释方差比例应报什么？</p><label><input type="radio" name="pc-c10" value="one">必然100%，第一轴独一无二。</label><label><input type="radio" name="pc-c10" value="undefined">未定义；没有非零波动，轴也不唯一。</label><button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p></form>
-<h3 id="mg-A12-practice">CPU代码桥与独立迁移</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。普通电脑或Mac的CPU即可，不需要GPU；固定公开合成数据、单线程float64。配置、算法差异和输出字段见<a href="labs/ml_generalization/README.md">A.07–A.12实操指南</a>，读取报告<code>A12</code>。本次实际框架桥接使用PyTorch基础运算，没有运行scikit-learn估计器。</p><pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre><p>导出训练均值、奇异值、主轴、留出重构、降维前后8条分类预测；把主轴取反再验证重构/预测不变。解释为什么用验证数据重新计算均值后再评价，已经换了协议。</p><details><summary>独立迁移验收与反馈</summary><p>新样本应沿用训练μ和components；加入验证重新fit会让验证特征参与表示学习。固定k=1的这个反例没有用验证挑维数；若今后按验证选择k或标准化，应把它计入模型选择，再另留最终评价。解释方差属于无监督压缩目标，分类错误属于监督目标，二者的分母、单位和用途都不同。</p></details><p>官方接口与非唯一性：<a href="https://docs.pytorch.org/docs/2.9/generated/torch.linalg.svd.html">torch.linalg.svd</a>；低秩数学回链<a href="low-rank-svd.html">M.10 投影、秩、SVD 与低秩近似</a>。</p></section><section class="article-section" id="recap"><h2>回顾 · 压缩后的一个数，需要哪些条件才有含义</h2><ul><li>中心化、单位与尺度定义了当前几何目标，统计只从训练拟合。</li><li>单位正交轴下，最大投影方差与最小重构SSE相连；不同分母和单位要分开。</li><li>符号、重根和零能量有各自边界，不把任意计算约定说成唯一答案。</li><li>连续坐标、簇号、离散码与下游预测是不同接口，不能互相替代评价。</li></ul><p>A篇十二章至此把预测、训练、评价、改进、树、集成、聚类与PCA连起来。继续到<a href="low-rank-svd.html">M.10</a>深入投影、秩与SVD；继续到<a href="semantic-id-quantization.html">F.06</a>比较离散码本与残差。也可回到<a href="clustering.html">A.11</a>核对“一个连续坐标”和“一个簇号”的区别。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">2026-10-25实际阅读以下官方相关部分。点、手算、退化对照与练习均原创；本页原生JS只实现小规模二维过程，不调用scikit-learn，不实现概率PCA、稀疏PCA或白化。</p><ul class="source-list"><li><a href="https://scikit-learn.org/stable/modules/decomposition.html#pca" target="_blank" rel="noreferrer">scikit-learn · Principal component analysis</a>：中心化、正交分量、SVD与方差目标。</li><li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html" target="_blank" rel="noreferrer">scikit-learn · PCA API</a>：训练均值、components、样本方差和变换。本页标准化是显式可选预处理，不冒充PCA自动执行，也未做whitening。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/pca-core.js?v=5c04062d29a9"></script><script src="assets/pca.js?v=d3581b5fad5e"></script></body></html>
+          <div class="pc-results" id="pcResults" hidden>
+            <div class="pc-stage" id="pcStage1" hidden>
+              <h4>1 · 从训练点拟合均值与标准差</h4>
+              <p id="pcPreprocess" class="pc-contract"></p>
+              <div class="table-scroll" id="pcData"></div>
+            </div>
+            <div class="pc-stage" id="pcStage2" hidden>
+              <h4>2 · 计算散度矩阵与样本协方差</h4>
+              <p id="pcMatrixNote"></p>
+              <div class="table-scroll" id="pcMatrix"></div>
+            </div>
+            <div class="pc-stage" id="pcStage3" hidden>
+              <h4>3 · 求解两条正交主方向</h4>
+              <p id="pcEigenNote" class="pc-contract"></p>
+              <div class="table-scroll" id="pcEigen"></div>
+            </div>
+            <div class="pc-stage" id="pcStage4" hidden>
+              <h4>4 · 旋转投影轴，实时观察能量与重构误差</h4>
+              <div class="pc-controls">
+                <label for="pcDims">保留维数<select id="pcDims"><option value="0">0 · 均值 / 原点基线</option><option value="1" selected>1 · 投影到一条轴</option><option value="2">2 · 完整二维</option></select></label>
+                <label for="pcAngle">投影轴角度 θ（0–180°）<input id="pcAngle" value="0" inputmode="decimal"></label>
+                <label for="pcSlider">拖动旋转轴（步进 1°）<input id="pcSlider" type="range" min="0" max="180" step="1" value="0"></label>
+              </div>
+              <div class="pc-toolbar">
+                <button class="btn primary" id="pcBest">转到第一主轴</button>
+                <button class="btn" id="pcPerpendicular">转到第一主轴的垂直方向</button>
+              </div>
+              <p id="pcAngleError" class="pc-error" role="alert"></p>
+              <div id="pcProjection" hidden>
+                <p id="pcMetrics" class="pc-contract"></p>
+                <div class="pc-scroll" id="pcScatter" tabindex="0" role="region" aria-label="分析空间中的点、投影和重构；窄屏可用方向键横向滚动"></div>
+                <p class="small muted">散点图在当前分析空间按横纵等比例绘制：蓝圆为输入点，绿方为重构点，橙虚线为误差向量（中心化时原点对应训练均值）。原单位还原坐标与误差在下方表格单独列出。</p>
+                <div class="table-scroll" id="pcProjectionTable"></div>
+                <div id="pcCurveArea">
+                  <div class="pc-scroll" id="pcCurve" tabindex="0" role="region" aria-label="一维投影角度与重构 SSE 曲线，可横向滚动"></div>
+                  <p class="small muted">曲线在同一拟合结果上每 5° 重新计算一次正交投影 SSE，不重训统计量；精确读数以上方数值栏和表格为准。</p>
+                </div>
+              </div>
+              <div class="pc-stage">
+                <h4>独立新点 · 使用已拟合的训练变换前向投影</h4>
+                <div class="pc-controls">
+                  <label for="pcProbeX">新点原坐标 x<input id="pcProbeX" value="6" inputmode="decimal"></label>
+                  <label for="pcProbeY">新点原坐标 y<input id="pcProbeY" value="6" inputmode="decimal"></label>
+                </div>
+                <button class="btn" id="pcPredict">投影这个新点</button>
+                <p class="pc-error" id="pcProbeError" role="alert"></p>
+                <p id="pcProbeResult" class="pc-contract" hidden></p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="note">
+          <strong>推荐按控制变量思路完成这四次观察：</strong>
+          <ol>
+            <li>默认配置先算完四阶段（初始 θ = 0°，SSE = 22），再点击“转到第一主轴”，观察 θ 移到 45°、SSE 降至 12，同时训练均值保持不变。</li>
+            <li>把角度调到 135° 查看最小方差方向（SSE = 32），再把保留维数切到 0 与 2，观察压缩的两个极端边界。</li>
+            <li>点击“未中心化对照”，对比“原点能量比例”与“对保留坐标去均值后的真实样本方差”，体会为什么不能混为一谈。</li>
+            <li>点击“x 乘 10 对照”观察主轴如何被大尺度列拽偏，再开启标准化重新计算；最后逐个切换共线、等向、常量与远点预设观察退化诊断。</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="article-section" id="practice">
+        <h2>练习 · 投影、方差与重构逐项核对</h2>
+
+        <form class="quiz numeric-exercise" id="pc-q1" data-answer="4">
+          <h3>1 · 训练均值</h3>
+          <p>默认 6 个点的 x 坐标依次为 1、3、3、5、5、7，它们的训练均值是多少？</p>
+          <label for="pc-a1">你的答案<input id="pc-a1" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>总和为 24，除以样本数 6 得 4。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="pc-q2" data-answer="2">
+          <h3>2 · 样本协方差的分母</h3>
+          <p>默认 6 个点中心化后的交叉乘积之和 Σx′y′ = 10，样本数 n = 6，样本协方差 C₁₂ 是多少？</p>
+          <label for="pc-a2">你的答案<input id="pc-a2" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>样本协方差的分母为 n − 1：10 / (6 − 1) = 2。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="pc-q3" data-answer="6.4">
+          <h3>3 · 第一主轴的特征值（样本方差）</h3>
+          <p>已知样本协方差矩阵 C = [[4.4, 2], [2, 4.4]]，沿第一主轴 u₁ = (1, 1) / √2 的特征值 λ₁ 是多少？</p>
+          <label for="pc-a3">你的答案<input id="pc-a3" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>计算 Cu₁，两个分量都会乘以 4.4 + 2 = 6.4，因此 λ₁ = 6.4。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="pc-q4" data-answer="-2.8284271247461903">
+          <h3>4 · 有符号投影坐标</h3>
+          <p>样本 P1 中心化后为 (−3, −1)，沿单位轴 u₁ = (1, 1) / √2 的一维投影坐标 z₁ 是多少？</p>
+          <label for="pc-a4">你的答案<input id="pc-a4" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>点积 (−3 × 1 + (−1) × 1) / √2 = −4 / √2 = −2√2 ≈ −2.828427。负号表示落在轴的负半侧。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="pc-q5" data-answer="2">
+          <h3>5 · 加回均值还原坐标</h3>
+          <p>样本 P1 投影后在分析空间的重构坐标为 (−2, −2)，训练均值为 (4, 5)，还原后的原坐标 x̂ 是多少？</p>
+          <label for="pc-a5">你的答案<input id="pc-a5" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>−2 + 4 = 2；还原后的完整二维坐标为 (2, 3)。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="pc-q6" data-answer="0.7272727272727273">
+          <h3>6 · 解释方差比例</h3>
+          <p>两个特征值分别为 6.4 和 2.4，第一主轴的解释方差比例是多少？</p>
+          <label for="pc-a6">你的答案<input id="pc-a6" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>6.4 / (6.4 + 2.4) = 6.4 / 8.8 = 8 / 11 ≈ 0.727273。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="pc-q7" data-answer="2">
+          <h3>7 · 重构评估的分母</h3>
+          <p>6 个样本的总重构平方误差 SSE = 12，每样本平均平方重构距离（SSE / n）是多少？</p>
+          <label for="pc-a7">你的答案<input id="pc-a7" inputmode="decimal"></label>
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示</summary><p>12 / 6 = 2；这里求的是样本均值，不除以 n − 1 = 5，也不再除以特征维数 2。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="pc-q8" data-answer="energy" data-explanation="未中心化时 Σz² 混入了均值偏离原点的贡献，不能直接叫中心化 PCA 解释方差比例，应称为原点下的保留能量比例。">
+          <h3>8 · 没有减去均值时的比例</h3>
+          <p>在未中心化对照中，比值 Σz² / Σ‖x‖² 应该怎样称呼才准确？</p>
+          <label><input type="radio" name="pc-c8" value="variance">它必然等同于中心化 PCA 的解释方差比例。</label>
+          <label><input type="radio" name="pc-c8" value="energy">它是以坐标原点为基准的保留能量比例。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="quiz choice-exercise" id="pc-q9" data-answer="train" data-explanation="新样本必须沿用训练集拟合好的均值、标准差和主方向直接投影；把新样本加回去重算统计会改变模型并造成信息泄漏。">
+          <h3>9 · 投影新样本用哪份均值</h3>
+          <p>训练好 PCA 后，需要对一条新来的验证或测试样本做降维投影，应该使用什么统计量？</p>
+          <label><input type="radio" name="pc-c9" value="new">把新样本加回数据集重新求均值和主轴，然后声称模型没有变化。</label>
+          <label><input type="radio" name="pc-c9" value="train">固定沿用训练阶段拟合好的均值、标准差与主方向。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <form class="quiz choice-exercise" id="pc-q10" data-answer="undefined" data-explanation="中心化后所有点全为 0，总方差为 0，解释比例的分母为 0 因此未定义；此时任何单位方向都等价，主轴不唯一。">
+          <h3>10 · 所有点完全相同时</h3>
+          <p>如果所有训练点坐标完全相同，中心化后全部变成 0，解释方差比例应该怎样汇报？</p>
+          <label><input type="radio" name="pc-c10" value="one">必然等于 100%，且第一主轴唯一确定。</label>
+          <label><input type="radio" name="pc-c10" value="undefined">未定义；数据没有非零波动，主轴方向也不唯一。</label>
+          <button class="btn primary">检查理解</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+
+        <h3 id="mg-A12-practice">延伸练习：在本地运行 Python 代码</h3>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，亲自用 NumPy 与 PyTorch（<code>torch.linalg.svd</code>）在双精度（<code>float64</code>）下复现 8 × 3 矩阵的紧致 SVD 降维与“96.14% 方差却丢失全部标签”的分类反例。详见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A12</code> 小节）：</p>
+        <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
+        <p>运行后请核对导出的训练均值、奇异值、主轴矩阵、留出重构误差与降维前后的 8 条验证分类预测，并尝试把第一主轴整体取反，验证重构结果与线性分类预测保持不变。最后思考：如果用验证数据重新计算一次均值再评估，实验协议发生了什么变化？</p>
+        <details>
+          <summary>参考解析与自查要点</summary>
+          <p>验证样本必须沿用训练集拟合好的均值 μ 和主轴 <code>components</code> 做前向变换；如果用验证数据重算均值，相当于让验证特征提前参与了表示学习，破坏了评估独立性。在本反例中，我们事先固定了保留维数 k = 1；若未来通过验证集挑选维数 k 或是否标准化，应把这步计入模型选择，并留出独立测试集。同时牢记：解释方差比例是无监督压缩指标，分类准确率是监督任务指标，两者不能互相替代。</p>
+        </details>
+        <p class="small muted">SVD 数值接口与非唯一性说明见 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.linalg.svd.html" target="_blank" rel="noreferrer">PyTorch · torch.linalg.svd 官方文档</a>；矩阵分解推导见 <a href="low-rank-svd.html">M.10 投影、秩、SVD 与低秩近似</a>。</p>
+      </section>
+
+      <section class="article-section" id="recap">
+        <h2>回顾 · 压缩后的一个数，需要哪些前提才有意义</h2>
+        <ul>
+          <li>是否中心化、特征单位与是否标准化直接决定了 PCA 要优化的几何目标，所有预处理统计量都只能从训练集拟合。</li>
+          <li>在正交单位轴下，最大化投影方差与最小化重构平方误差 SSE 是同一件事的两个侧面；汇报指标时须写清分母（n − 1、n 还是 n × d）。</li>
+          <li>主轴存在符号任意性，重特征值和零能量数据会导致方向不唯一或解释比例未定义。</li>
+          <li>连续低维坐标（PCA）、离散簇号（K-means）、多级码本（语义量化）与下游监督预测是不同目标，不能用无监督高方差直接推导下游分类更好。</li>
+        </ul>
+        <p>至此，机器学习模块（A.01–A.12）全部十二章已把模型、训练、评估、错误分析、树与集成、聚类与降维完整串了起来。你可以前往 <a href="low-rank-svd.html">M.10 秩与 SVD</a> 深入线性代数推导，前往 <a href="semantic-id-quantization.html">F.06 离散量化</a> 比较离散码本表示，或回到 <a href="clustering.html">A.11 聚类</a> 对照连续坐标与离散簇号的区别。</p>
+      </section>
+
+      <section class="article-section" id="sources">
+        <h2>参考与延伸</h2>
+        <p class="small muted">以下参考资料可作延伸阅读；本章数据、手算算例、退化对照与交互实验台均为配套教学实现。</p>
+        <ul class="source-list">
+          <li><a href="https://scikit-learn.org/stable/modules/decomposition.html#pca" target="_blank" rel="noreferrer">scikit-learn · Principal component analysis</a>：系统讲解中心化、正交主成分、SVD 计算与方差最大化视角。</li>
+          <li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html" target="_blank" rel="noreferrer">scikit-learn · PCA API</a>：训练均值、主成分矩阵（<code>components_</code>）、样本方差与前向变换接口（注意标准化需通过独立预处理步骤显式执行）。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/pca-core.js?v=5c04062d29a9"></script>
+  <script src="assets/pca.js?v=b71cc4c110ba"></script>
+</body>
+</html>

@@ -1,25 +1,346 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M.04 导数、偏导与梯度 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/derivatives-gradients.css?v=aa1d4e2052b6"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="M.04"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a><span>M.04 · 导数、偏导与梯度</span></div>
-<header class="lesson-hero"><p class="eyebrow">M.04 · 改一点输入，会发生什么？</p><h1>先看一条割线，<br>再决定往哪个方向走</h1><p class="lede">曲线上的两点能给出一段平均变化率。把间隔缩小，它会接近哪一个数？换成两个输入，又该固定谁、改变谁？这一专题把函数值、差分、偏导、方向变化率与一次真实梯度步连起来，也展示这些办法什么时候会误导人。</p><ul class="objectives"><li>区分函数值、区间割线斜率与一点的导数，独立算出一个有限差分。</li><li>求偏导时固定其他坐标，按约定顺序写出梯度向量。</li><li>用点积解释方向变化率，区分方向、移动速度与有限步长。</li><li>识别尖点、浮点舍入和过大步长，说明数值验证的范围。</li></ul><div class="lesson-meta"><span>建议65–85分钟</span><span>双实验 · 逐步推导 · 10题</span><span>原创无量纲函数 · 原生JavaScript</span></div><p id="mf-prerequisites">先修：<a href="math-notation.html">M.01 函数、下标、求和、指数与对数</a>、<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>。</p><p>学完回到 <a href="linear-regression.html">A.01梯度下降</a>或 <a href="backpropagation.html">B.02反向传播</a>。本页直接计算公开函数，没有训练模型、真实销量数据或在线AI。</p></header>
-<section class="article-section" id="rate"><h2>01 · 函数值与变化率，回答两个问题</h2><p>给定f(x)=x³−2x+1，f(1)=0描述“这个点有多高”；它没有说明向右挪一点会升还是降。若从x走到x+h，纵向变化为f(x+h)−f(x)，横向变化为h，两者之比是两点连线的斜率，也叫这段区间的平均变化率。h不能为0，平均斜率可以为正、负或0。</p><div class="formula">前向割线斜率 D₊(h)=[f(x+h)−f(x)]/h。<br>若双侧极限存在，f′(x)=limₕ→₀ [f(x+h)−f(x)]/h。</div><p><strong>导数</strong>是间隔趋近0时的局部变化率，不是把h直接代成0，也不是随便挑一个很小的数就完成证明。若y=f(x)，df/dx与f′(x)在这里是同一个导数的记号；不是把两个独立数字df和dx随意约掉。若x有单位、f有单位，导数带“输出单位/输入单位”；本页两套函数均人为构造、全部无量纲。</p><p>在x=1、h=0.5时，f(0.5)=0.125、f(1)=0、f(1.5)=1.375，所以前向斜率为(1.375−0)/0.5=2.75。直接求导得到f′(x)=3x²−2，f′(1)=1。2.75与1并不矛盾：一个描述半个单位的区间，一个描述该点附近的极限。</p><p>若f在该点可导，切线写成L(t)=f(x)+f′(x)(t−x)。当t接近x时，函数变化约为f′(x)(t−x)。它是<strong>局部一阶近似</strong>；导数正不表示远处所有区间都递增，导数为0也不自动证明极小，例如另一个函数g(x)=x³在0处导数为0，却继续穿过原点上升。</p></section>
-<section class="article-section" id="difference"><h2>02 · 中心差分能消掉一部分误差，但仍是近似</h2><p>前向只比较右边与当前点，后向只比较当前点与左边；中心差分比较左右两点。下面的间隔h取正，中心分母必须是<strong>2h</strong>，因为两个端点相距2h。</p><div class="formula">D₋(h)=[f(x)−f(x−h)]/h。<br>D_c(h)=[f(x+h)−f(x−h)]/(2h)。</div><p>本例可以直接展开多项式，得到D₊=3x²−2+3xh+h²、D₋=3x²−2−3xh+h²、D_c=3x²−2+h²。中心公式消掉了相反的3xh项。x=1、h=0.5时，D₋=−0.25、D_c=1.25；缩小h到0.1，前向为1.31、中心为1.01，更接近解析公式值1。</p><p>对足够光滑的函数，在精确算术与相应局部条件下，前向截断误差通常是一阶O(h)，中心为二阶O(h²)。这是误差随间隔缩小的阶数，不是任何浮点输入上的无条件保证。有限差分要重新评价函数；自动微分则沿程序的运算依赖使用求导规则，两者不是同一件事。</p><aside class="note">计算机里的两个很接近的函数值相减，可能丢掉有效数字；再除以极小h会放大影响。有时x+h已经被舍入回x。实验保留真正的浮点运算及误差，扫描h从1到10⁻¹⁶，不把解析值偷偷塞进差分，也不预设误差必须一直下降。</aside></section>
-<section class="article-section" id="kink"><h2>03 · 一个漂亮的差分数，不足以证明可导</h2><p>把函数换成|x|并观察x=0。右侧h&gt;0时前向斜率为1；左侧后向斜率为−1。两侧趋向不同，所以该点<strong>导数不存在</strong>。然而中心差分对任意h&gt;0都是(|h|−|−h|)/(2h)=0。这是对称抵消的结果，不能把0包装成该点的导数。</p><p>本页在|x|的0点明确显示“未定义”，不画解析切线，也不把它的差分误差与一个虚构真导数相减。在非零x上，|x|可导；若有限间隔跨过0，差分仍可能偏离该点导数。这说明“取样区间跨过尖点”与“观察点本身不可导”也要分开。</p><p>实际神经网络会给ReLU等运算规定在某些不可导点的反向约定。程序返回某个梯度值，不等于这个点拥有通常意义的双侧导数；有限差分恰好接近也不能替代定义。回到B.02检查时，应先确认函数、取样点、归约与不可导点约定，再决定差分是否适合作为独立核对。</p></section>
-<figure class="course-figure" id="cf-m04-kink"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="中心差分为零，不等于尖点有水平切线，可横向滚动"><img src="assets/course-figures/cf-m04-kink.svg" alt="同一图中保留左右两条坡度，与跨尖点的中心割线。图采用 |x| 的定义直接绘制；橙虚线是两个端点之间的割线，不是原点切线。" loading="lazy"></div><figcaption><strong>图：中心差分为零，不等于尖点有水平切线。</strong>图采用 |x| 的定义直接绘制；橙虚线是两个端点之间的割线，不是原点切线。 <a class="course-figure-open" href="assets/course-figures/cf-m04-kink.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="partial"><h2>04 · 多个输入时，一次只问一个坐标</h2><p>第二个公开函数是q(u,v)=2u²+uv+v²。输入是有顺序的二维向量p=[u,v]，输出是一个标量。求∂q/∂u时保持v不变，所以2u²给4u、uv给v、v²给0；求∂q/∂v时则保持u不变。偏导不是把两个坐标一起挪动后的平均变化。</p><div class="formula">∂q/∂u=4u+v；∂q/∂v=u+2v。<br>∇q(p)=[4u+v, u+2v]，顺序对应[u,v]。<br>∂q/∂u ≈ [q(u+ε,v)−q(u−ε,v)]/(2ε)。</div><p>在p=[1,−1]，q=2，梯度为[3,−1]。沿u轴增加很小正量，q约增加3倍该量；只沿v轴增加很小正量，q约减少同样的量。这两个变化率不同；梯度也不是把两个数求和变成2。本页对两个坐标分别用ε=10⁻⁴作中心差分，并公开解析公式供核对。</p><p>对于可微的标量函数与指定路径p+t·d，局部变化率是∇q·d。若d=[2,0]，变化率6只是因为路径在u轴以两倍速度走；不能据此声称它比d=[1,0]找到更好的方向。比较同等移动长度时，先把非零d归一化成单位向量。</p><div class="formula">单位方向d̂=d/‖d‖₂，方向导数D_d̂q=∇q·d̂。<br>若∇q≠0，单位负梯度方向为−∇q/‖∇q‖₂，变化率为−‖∇q‖₂。</div><p>由点积与范数的关系，单位方向中的变化率不小于−‖∇q‖₂，负梯度的单位方向取到这个值。这是<strong>当前点、欧氏坐标度量、无约束单位方向</strong>下的局部结论。变量尺度、约束、优化器和有限步长都会影响真正该如何移动；零方向不能归一化，梯度为0时也没有唯一的单位负梯度方向。</p><h3 id="mf-m04-direction">沿任意路径求变化率，不是只取一个偏导</h3><p>对q(u,v)=2u²+uv+v²，在[1,−1]处梯度为[3,−1]。沿单位方向d=[.6,.8]，方向导数∇q·d=3×.6−.8=1；这是每单位路径长度的局部增长率。若方向向量改成[6,8]，参数化路径x(t)=x₀+td走得快10倍，dq/dt也为10；没有单位化时不能把它叫每单位距离的变化率。</p><p>同一点沿−g迈η=.1，得到[.7,−.9]、真实q=1.16，线性预测为2−.1×10=1；η=1则到[−2,0]、真实q=8，虽然线性预测是−8。局部下降方向只控制足够小的邻域，不能用它保证任意有限步都下降。曲率补充见<a href="curvature-hessian.html">M.11 优化几何：Taylor、曲率、凸性与 Hessian〔进阶〕</a>。</p><h3 id="mf-M04-transfer">随用随查：代码复算与迁移验收</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code>，按<a href="labs/math_foundations/README.md">实操指南</a>检查report.json的M04字段。使用固定公开数值、CPU float64，无外部数据或模型请求。</p><p>用f(x)=x³−2x+1、x=1.3，扫描h=10⁻¹到10⁻¹⁶；保存前向/中心差分误差CSV及对数误差图，找出当前float64里误差较小的一段，而不是把最小h当答案。</p><details><summary>独立答案与自检量规</summary><p>解析导数3x²−2=3.07。中心差分的截断误差通常随h²减小，但舍入/相消最终主导；扫描结果依赖dtype与计算顺序，不保证每个h都单调变好。ReLU零点左右导数0和1不同，中心值.5不证明存在普通导数。每项一分：解析值、误差表、非单调原因、有限步反例。</p></details></section>
-<section class="article-section" id="step"><h2>05 · 方向正确，也要核对走了多远</h2>
-<p>从 [1,−1] 出发，候选为 [1−3η,−1+η]。代回 q=2u²+uv+v² 得 2−10η+16η²。要低于原值 2，须 η(16η−10)&lt;0，即 0&lt;η&lt;0.625。这个上界依赖起点。试 η 为 0.1、0.625、0.8，应分别得到 1.16、2、4.24。</p>
-<p>梯度下降把点改成p新=p−η∇q(p)。在[1,−1]、η=0.1时，新点为[0.7,−0.9]，真实q新=1.16，比原来的2小。但一阶近似只预测变化−η‖∇q‖²=−1，预测q约为1；真实变化是−0.84，其余来自有限步长的高阶项。</p><p>若把η换成0.8，候选点变为[−1.4,−0.2]，真实q新=4.24，反而更高。此处 ∇q=(3,−1)。在所有欧氏单位方向中，下降最快的是 (−3,1)/√10。更新用的是未经归一化的 (−3,1)，所以 η=0.8 实际走了 0.8√10。起点的方向导数只描述刚迈步时的变化。先检查完整的新函数值，再讨论缩小步长或改变优化方法，不能把“梯度数值正确”当成“每次更新一定变好”。</p><details><summary>这个二元例子的最小值为什么恰好在原点？</summary><p>这里q=2(u+v/4)²+(7/8)v²≥0，且只有u=v=0时等于0。因此本例原点确实是唯一全局最小点。这个额外结论来自函数结构，不是仅由“梯度为0”推出；一般函数的驻点还可能是极大点、鞍点或其他情形。</p></details><p>实验画真正的q等高线与候选步。方向箭头按图幅缩放，仅表示朝向；绿色连接才是η决定的候选移动，数值读数给出真实长度与函数变化。本专题不做模型训练，应用一次候选后会清掉旧梯度，需要重新计算新点。</p></section>
-<section class="article-section" id="scalar-lab"><h2>实验一 · 割线、切线与两种失败</h2><div class="lab"><div class="lab-head"><h3>四步看清一个点的变化率</h3><p>先自己预测，再展开。每次修改函数、x或h都会隐藏旧推导与扫描表；曲线、三点数值和误差来自同一份实际计算。</p></div><div class="dg-controls"><label for="dgFunction">函数<select id="dgFunction"><option value="cubic">f(x)=x³−2x+1</option><option value="abs">f(x)=|x|</option></select></label><label for="dgX">观察点x（−3至3）<input id="dgX" value="1" inputmode="decimal"></label><label for="dgH">正间隔h（10⁻¹⁶至1）<input id="dgH" value=".5" inputmode="decimal"></label></div><div class="toolbar"><button class="btn primary" type="button" id="dgNext">揭示下一步</button><button class="btn" type="button" id="dgAll">完整计算</button><button class="btn" type="button" id="dgTenth">h缩小十倍</button><button class="btn" type="button" id="dgSweep">扫描9个间隔</button><button class="btn" type="button" id="dgAbs">反例：|x|的尖点</button><button class="btn" type="button" id="dgTiny">反例：过小间隔</button><button class="btn" type="button" id="dgReset">恢复默认</button></div><p id="dgSStatus" class="dg-status" aria-live="polite"></p><p id="dgSError" class="dg-error" role="alert"></p><div id="dgSResult" hidden><div id="dgS1" class="dg-stage"><h4>1 · 三点与函数值</h4><div id="dgValues" class="table-scroll"></div></div><div id="dgS2" class="dg-stage" hidden><h4>2 · 前向与后向割线</h4><p id="dgForward"></p></div><div id="dgS3" class="dg-stage" hidden><h4>3 · 中心差分</h4><p id="dgCentral"></p></div><div id="dgS4" class="dg-stage" hidden><h4>4 · 与解析公式和定义域核对</h4><p id="dgAnalytic"></p><p id="dgRoundoff" class="dg-status"></p></div><div id="dgCurve" class="dg-chart" tabindex="0" aria-label="函数与割线切线图，小屏可左右滚动"></div><p class="small muted">棕/绿/紫分别随第2/3/4步出现；不可导时不画解析切线。自动缩放只帮助查看，斜率以数值为准。小屏可在图框内左右滚动，也可Tab到图框使用方向键。</p></div><div id="dgSweepResult" hidden><h4>同一个点，9种实际h</h4><div class="table-scroll" id="dgSweepTable"></div><p class="small muted">绝对误差只对本页已知的解析公式值计算；尖点没有真导数可作分母或误差基准。表中数值有显示舍入，未改变实际计算。</p></div></div><details><summary>先猜再验：改h、换函数、查误差</summary><ol><li>默认x=1，先算h=.5的前向2.75、中心1.25；再将h缩小十倍，比较两种误差。</li><li>扫描全部间隔，找一个较小误差和一个舍入受损的点；不要只报最小h。</li><li>切到|x|尖点，核对右1、左−1、中心0与导数未定义；再把观察点改成1，检查两种情形的差别。</li><li>把x留空或h填0，确认旧图不会继续被当成当前结果；恢复后重新揭示。</li></ol></details></section>
-<section class="article-section" id="gradient-lab"><h2>实验二 · 固定另一个坐标，再看一次真实梯度步</h2><div class="lab"><div class="lab-head"><h3>q(u,v)=2u²+uv+v²</h3><p>四步分别核对函数、偏导、方向与候选更新。当前坐标与方向分量须为0或绝对值在10⁻¹⁰⁰至10之间；η为0–1。两个实验的编辑/重置互不干扰。</p></div><div class="dg-controls"><label for="dgU">当前u<input id="dgU" value="1" inputmode="decimal"></label><label for="dgV">当前v<input id="dgV" value="-1" inputmode="decimal"></label><label for="dgEta">学习率η（0–1）<input id="dgEta" value=".1" inputmode="decimal"></label><label for="dgD1">自选方向d₁<input id="dgD1" value="1" inputmode="decimal"></label><label for="dgD2">自选方向d₂<input id="dgD2" value="0" inputmode="decimal"></label></div><div class="toolbar"><button class="btn primary" type="button" id="dgGNext">揭示下一步</button><button class="btn" type="button" id="dgGAll">完整计算</button><button class="btn" type="button" id="dgApply" disabled>把候选作为新点</button><button class="btn" type="button" id="dgOvershoot">反例：过大η</button><button class="btn" type="button" id="dgStationary">查看驻点与零方向</button><button class="btn" type="button" id="dgGReset">恢复默认点</button></div><p id="dgGStatus" class="dg-status" aria-live="polite"></p><p id="dgGError" class="dg-error" role="alert"></p><div id="dgGResult" hidden><div class="dg-gradient-grid"><div><div id="dgContour" class="dg-chart" tabindex="0" aria-label="二元函数等高线与方向，小屏可左右滚动"></div><p class="small muted">灰线是同一q的等高线；深点为当前点。蓝箭头示单位负梯度方向、棕虚线示自选单位方向，二者仅按图幅缩放；绿色为实际η候选步。图轴会随当前点/候选一起缩放，数值不随图幅改变。</p></div><div><div id="dgG1" class="dg-stage"><h4>1 · 当前函数值</h4><p id="dgQ"></p></div><div id="dgG2" class="dg-stage" hidden><h4>2 · 两个偏导与独立差分</h4><div id="dgPartials" class="table-scroll"></div></div><div id="dgG3" class="dg-stage" hidden><h4>3 · 方向与变化率</h4><p id="dgDirection"></p></div><div id="dgG4" class="dg-stage" hidden><h4>4 · 有限候选步，实际重新算q</h4><p id="dgStep"></p></div></div></div></div></div><details><summary>对照任务：一次只改变一个因素</summary><ol><li>保持点[1,−1]，把d由[1,0]改成[2,0]，比较原路径与归一化路径的变化率。</li><li>恢复默认，先算η=.1的候选[.7,−.9]与q=1.16；应用它，再核对新点梯度[1.9,−1.1]。</li><li>载入过大η，核对真实q从2升到4.24，而一阶预测仍为负。</li><li>在原点检查梯度0、单位负梯度方向未定义；只将自选方向改为[1,0]时，方向导数仍为0。</li></ol></details></section>
-<section class="article-section" id="practice"><h2>练习 · 先固定“在哪一点、往哪边、走多远”</h2><p>10题独立于实验当前状态。按题干给定函数与点手算，数值可写小数；提示不自动通过，计算容差为10⁻⁵。</p><form class="quiz numeric-exercise" id="dg-q-value" data-answer="0" data-tolerance="0.00001" data-explanation="1−2+1=0；这描述当前高度，不是变化率。"><h3>1 · 函数值不是导数</h3><label for="dg-a-value">f(x)=x³−2x+1，f(1)是多少？</label><input id="dg-a-value" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>1−2+1=0；这描述当前高度，不是变化率。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-forward" data-answer="2.75" data-tolerance="0.00001" data-explanation="(1.375−0)/.5=2.75，分母为h。"><h3>2 · 前向割线</h3><label for="dg-a-forward">同一f，x=1、h=.5，f(1.5)=1.375、f(1)=0，前向差分是多少？</label><input id="dg-a-forward" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(1.375−0)/.5=2.75，分母为h。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-central" data-answer="1.25" data-tolerance="0.00001" data-explanation="(1.375−.125)/(2×.5)=1.25。"><h3>3 · 中心分母是2h</h3><label for="dg-a-central">f(.5)=.125、f(1.5)=1.375，x=1、h=.5时中心差分是多少？</label><input id="dg-a-central" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(1.375−.125)/(2×.5)=1.25。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-derivative" data-answer="1" data-tolerance="0.00001" data-explanation="3×1²−2=1，不是前向2.75。"><h3>4 · 解析公式</h3><label for="dg-a-derivative">f′(x)=3x²−2，在x=1的导数是多少？</label><input id="dg-a-derivative" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>3×1²−2=1，不是前向2.75。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-partial-u" data-answer="3" data-tolerance="0.00001" data-explanation="4u+v=4−1=3，求偏导时v固定。"><h3>5 · 固定v</h3><label for="dg-a-partial-u">q(u,v)=2u²+uv+v²，在[1,−1]的∂q/∂u是多少？</label><input id="dg-a-partial-u" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>4u+v=4−1=3，求偏导时v固定。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-partial-v" data-answer="-1" data-tolerance="0.00001" data-explanation="u+2v=1−2=−1。"><h3>6 · 固定u</h3><label for="dg-a-partial-v">同一点[1,−1]的∂q/∂v是多少？</label><input id="dg-a-partial-v" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>u+2v=1−2=−1。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-direction" data-answer="-1" data-tolerance="0.00001" data-explanation="点积3×0+(−1)×1=−1。"><h3>7 · 单位方向</h3><label for="dg-a-direction">在梯度[3,−1]的点，沿单位方向d=[0,1]的方向导数是多少？</label><input id="dg-a-direction" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>点积3×0+(−1)×1=−1。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-step-u" data-answer="0.7" data-tolerance="0.00001" data-explanation="u新=1−.1×3=.7；v新=−.9。"><h3>8 · 一次同步步</h3><label for="dg-a-step-u">从[1,−1]沿负梯度[−3,1]走η=.1，新u是多少？</label><input id="dg-a-step-u" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>u新=1−.1×3=.7；v新=−.9。</p></details></form>
-<form class="quiz numeric-exercise" id="dg-q-step-loss" data-answer="1.16" data-tolerance="0.00001" data-explanation=".98−.63+.81=1.16；一阶预测值1与真实值不同。"><h3>9 · 重算真实函数</h3><label for="dg-a-step-loss">q(.7,−.9)=2×.7²+.7×(−.9)+(−.9)²是多少？</label><input id="dg-a-step-loss" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>.98−.63+.81=1.16；一阶预测值1与真实值不同。</p></details></form>
-<form class="quiz choice-exercise" id="dg-q-local" data-answer="local" data-explanation="负梯度描述局部方向；有限步长还要检查真实函数。尖点中心差分0也不证明导数存在。"><h3>10 · 哪句话保留了必要条件？</h3><p>观察|x|尖点与过大η后，哪句话准确？</p><label><input type="radio" name="dg-local" value="always"> 中心差分为0就证明可导；负梯度任意步长都会下降。</label><label><input type="radio" name="dg-local" value="local"> 差分须核对可导与舍入条件；负梯度的局部结论不能替代有限步验证。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 解释</summary><p>|x|在0的左右导数不同；本例η=.8的真实q升到4.24。两种反例各自指出一个被遗漏的条件。</p></details></form></section>
-<section class="article-section" id="recap"><h2>回顾 · 梯度是局部信息，验证要有边界</h2><ul><li>函数值描述当前高度；有限割线描述区间；导数描述存在时的局部极限。</li><li>中心差分能抵消部分截断误差，但尖点和浮点舍入都可能让它误导。</li><li>求偏导时固定其他坐标；梯度向量的顺序必须对应参数顺序。</li><li>比较最陡方向须固定移动度量与单位长度，梯度0不自动证明极小。</li><li>有限更新要重新计算函数，负梯度不保证任意η都下降。</li></ul><p>回到 <a href="backpropagation.html">B.02</a>核对局部导数和累加，或到 <a href="linear-regression.html">A.01</a>看看损失梯度怎样更新参数。<a href="training-loop.html">B.04完整训练循环</a>与<a href="optimizers-learning-rate.html">B.05优化器与学习率</a>把求导、更新与优化状态接起来；<a href="chain-rule-jacobian.html">M.05</a>继续链式法则与多路径累加，不把数值差分当作自动微分。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">以下一手材料相关部分于2026-10-25实际阅读。两套函数、推导数值、实验和练习为原创；本页不依赖NumPy或PyTorch，也不复现其全部接口。</p><ul class="source-list"><li><a href="https://d2l.ai/chapter_preliminaries/calculus.html" target="_blank" rel="noreferrer">Dive into Deep Learning · Calculus §2.4</a>：导数极限、局部近似、偏导与梯度；本页采用独立函数与方向例子。</li><li><a href="https://numpy.org/doc/stable/reference/generated/numpy.gradient.html" target="_blank" rel="noreferrer">NumPy · gradient</a>：中心与单侧差分、间隔和局部光滑条件；本页对点函数直接评价，不调用数组接口。</li><li><a href="https://docs.pytorch.org/docs/2.14/notes/gradcheck.html" target="_blank" rel="noreferrer">PyTorch · Gradcheck mechanics</a>：解析梯度与有限差分核对的职责；完整自动微分放在后续训练循环中展开。</li></ul></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/derivatives-gradients.js?v=84e22cd404bf"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从割线斜率、有限差分到偏导、梯度与方向导数，直观理解局部变化率、尖点反例、浮点舍入和梯度下降步长边界。">
+  <title>M.04 导数、偏导与梯度 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/derivatives-gradients.css?v=aa1d4e2052b6">
+  <link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="M.04">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-mathematics">学习实验室 / 数学工具箱</a>
+      <span>M.04 · 导数、偏导与梯度</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">M.04 · 改一点输入，会发生什么？</p>
+      <h1>先看一条割线，<br>再决定往哪个方向走</h1>
+      <p class="lede">曲线上的两点连线，能告诉我们一段区间内的平均坡度。当两点之间的间隔不断缩小时，这条斜率会逼近哪一个数？如果输入不止一个变量，又该固定谁、微调谁？这一章把函数值、有限差分、偏导、方向导数和一次真实的梯度下降步串联起来，同时也指出这些工具在哪些边界下会误导人。</p>
+      <ul class="objectives">
+        <li>分清函数值、区间割线斜率与单点导数，能手算前向与中心有限差分。</li>
+        <li>求偏导时固定其余坐标，按约定顺序写出梯度向量。</li>
+        <li>用点积理解方向导数，分清方向、路径速度和有限步长。</li>
+        <li>识别尖点不可导、浮点相消舍入和过大步长，了解数值梯度核对的边界。</li>
+      </ul>
+      <div class="lesson-meta">
+        <span>建议 65–85 分钟</span>
+        <span>双实验 · 逐步推导 · 10 道练习</span>
+        <span>离线可运行</span>
+      </div>
+      <p id="mf-prerequisites">先修：<a href="math-notation.html">M.01 函数、下标、求和、指数与对数</a>、<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>。</p>
+      <p class="small muted">学完本章后，可以回到 <a href="linear-regression.html">A.01 线性回归与梯度下降</a> 或 <a href="backpropagation.html">B.02 反向传播</a>，看这些局部变化率如何驱动模型参数更新。</p>
+    </header>
+
+    <section class="article-section" id="rate">
+      <h2>01 · 函数值与变化率，回答两个问题</h2>
+      <p>考虑三次函数 f(x) = x³ − 2x + 1。算出 f(1) = 0，只回答了“曲线在 x = 1 处有多高”，并没有说明往右挪一点是上坡还是下坡。为了衡量变化快慢，我们可以向右迈出一小步 h（h ≠ 0），从 x 走到 x + h：纵坐标变化了 f(x + h) − f(x)，横坐标变化了 h，两者之比就是这两点连线的斜率，也叫这段区间上的<strong>平均变化率（割线斜率）</strong>。它可以是正数、负数或 0。</p>
+      <div class="formula">
+        前向割线斜率：D₊(h) = [f(x + h) − f(x)] / h<br>
+        如果双侧极限存在，导数定义为：f′(x) = lim<sub>h→0</sub> [f(x + h) − f(x)] / h
+      </div>
+      <p><strong>导数</strong>就是把间隔 h 无限缩小到趋近于 0 时，割线斜率稳定逼近的那个数值。注意，求极限不是直接把 h = 0 代进去（那会出现 0 / 0），也不是随便挑一个小步长就算证明了结果。记号 df / dx 和 f′(x) 都表示 y = f(x) 对 x 的导数，不是把两个普通数字 df 和 dx 随意约分。如果输入 x 与输出 f 带有物理单位，导数的单位就是“输出单位 / 输入单位”；为了聚焦变化率的直觉，本章选用的两个函数都是不带单位的纯数学例子。</p>
+      <p>拿 x = 1、h = 0.5 算一算：f(0.5) = 0.125、f(1) = 0、f(1.5) = 1.375，所以前向割线斜率是 (1.375 − 0) / 0.5 = 2.75。另一方面，用求导法则直接得到解析导数 f′(x) = 3x² − 2，代入 x = 1 得 f′(1) = 1。2.75 和 1 并不矛盾：前者描述长度为 0.5 的整段区间，后者描述紧贴 x = 1 处的瞬时斜率。</p>
+      <p>只要 f 在 x 处可导，过该点的切线就可以写成 L(t) = f(x) + f′(x)(t − x)。当 t 离 x 很近时，函数值的变化大致等于 f′(x)(t − x)——这就是导数的<strong>局部一阶近似</strong>。一定要记住“局部”二字：一点的导数为正，不代表函数在远处一直递增；导数为 0，也不代表一定是最小值点——比如 g(x) = x³ 在 x = 0 处导数为 0，曲线却只是在原点稍微放平，接着继续向上穿过原点。</p>
+    </section>
+
+    <section class="article-section" id="difference">
+      <h2>02 · 中心差分能消掉一部分误差，但仍是近似</h2>
+      <p>除了向右看的前向差分 D₊(h)，我们还可以向左看得到<strong>后向差分</strong> D₋(h)，或者左右两边各取一点做<strong>中心差分</strong> D<sub>c</sub>(h)。下面取正间隔 h &gt; 0，注意中心差分的分母必须是 <strong>2h</strong>，因为左右两个端点 x − h 与 x + h 相距 2h。</p>
+      <div class="formula">
+        后向差分：D₋(h) = [f(x) − f(x − h)] / h<br>
+        中心差分：D<sub>c</sub>(h) = [f(x + h) − f(x − h)] / (2h)
+      </div>
+      <p>对于 f(x) = x³ − 2x + 1，把多项式直接展开就能看清为什么中心差分往往更准：D₊ = 3x² − 2 + 3xh + h²，D₋ = 3x² − 2 − 3xh + h²，而中心差分 D<sub>c</sub> = 3x² − 2 + h²，恰好把正负相反的一阶误差项 3xh 抵消掉了！代入 x = 1、h = 0.5，后向差分是 −0.25，中心差分是 1.25；把 h 缩小到 0.1 后，前向差分是 1.31，中心差分已经逼近到 1.01，非常接近精确导数 1。</p>
+      <p>一般地，对足够光滑的函数在精确算术下，前向差分的截断误差大致与 h 成正比（记作一阶误差 O(h)），中心差分的截断误差大致与 h² 成正比（记作二阶误差 O(h²)）。也就是说 h 缩小为原来的 1/10 时，中心差分的截断误差大约缩小到原来的 1/100。同时要分清：有限差分是通过多次对函数求值来估算导数，而深度学习框架里的自动微分是沿着计算图按求导规则精确推导，二者原理完全不同。</p>
+      <aside class="note">是不是 h 越小越好？在真实计算机里恰恰相反！浮点数精度有限，当 h 极小时，f(x + h) 和 f(x − h) 非常接近，两数相减会丢失大量有效数字（相消误差），再除以极小的 h 会把舍入误差急剧放大；小到一定程度，x + h 在浮点里甚至会直接舍入回 x 本身，差分结果彻底失真。下方实验会真实扫描 h 从 1 到 10⁻¹⁶ 的误差变化，让你亲眼看到“截断误差”与“舍入误差”的拉锯。</aside>
+    </section>
+
+    <section class="article-section" id="kink">
+      <h2>03 · 一个漂亮的差分数，不足以证明可导</h2>
+      <p>换一个带尖角的函数 f(x) = |x|，观察原点 x = 0。不管正间隔 h 取多小，右侧的前向斜率始终是 1，左侧的后向斜率始终是 −1。左右两侧逼近的结果不相等，因此 |x| 在 x = 0 处<strong>导数不存在</strong>。可如果你直接套用中心差分公式，会发现对任意 h &gt; 0 都有 (|h| − |−h|) / (2h) = 0！这个看似整洁的 0 纯粹是左右对称相减抵消出来的，绝不能把它当作原点处的导数。</p>
+      <p>因此，下方实验在 |x| 的原点处会明确标出“导数不存在”，不画切线，也不拿不存在的真导数去算误差。而在 x ≠ 0 的位置上，|x| 本身是可导的；但如果取的间隔 h 太大，跨过了 x = 0 这个尖点，差分斜率同样会偏离真实的单侧斜率。所以排查数值梯度时，要把“观察点本身不可导”和“取样区间跨过了尖点”这两种情况区分开。</p>
+      <p>在神经网络里，常用的 <strong>ReLU 激活函数</strong>（即 max(0, x)）在 x = 0 处同样有一个尖点。深度学习框架通常会约定在该点返回 0（或 1）作为<strong>次梯度</strong>（在尖点处介于左、右导数之间、用来代替普通导数继续迭代的斜率值），让反向传播能顺利继续。但代码返回了一个数字，不代表数学上该点存在双侧导数；用有限差分检查反向传播时，一定要避开尖点或事先确认不可导点的处理约定。</p>
+    </section>
+
+    <figure class="course-figure" id="cf-m04-kink">
+      <div class="course-figure-scroll" tabindex="0" role="region" aria-label="中心差分为零，不等于尖点有水平切线，可横向滚动">
+        <img src="assets/course-figures/cf-m04-kink.svg" alt="同一图中保留左右两条坡度，与跨尖点的中心割线。图采用 |x| 的定义直接绘制；橙虚线是两个端点之间的割线，不是原点切线。" loading="lazy">
+      </div>
+      <figcaption><strong>图：中心差分为零，不等于尖点有水平切线。</strong>|x| 在原点左右坡度分别为 −1 和 +1；橙色虚线只是左右两点的连线（割线），并不是原点切线。 <a class="course-figure-open" href="assets/course-figures/cf-m04-kink.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+    </figure>
+
+    <section class="article-section" id="partial">
+      <h2>04 · 多个输入时，一次只问一个坐标</h2>
+      <p>真实模型的参数往往成千上万。我们先看最简单的二元函数 q(u, v) = 2u² + uv + v²：它的输入是二维向量 p = [u, v]，输出是一个标量。想问“微调 u 会让 q 变多快”，就必须<strong>先把 v 固定住</strong>，只对 u 求导——这叫做对 u 的<strong>偏导数</strong>，记作 ∂q / ∂u。此时 2u² 求导得 4u，uv 中把 v 当常数得 v，v² 视为常数求导得 0，合起来 ∂q / ∂u = 4u + v。同理，固定 u 对 v 求偏导得 ∂q / ∂v = u + 2v。把这两个偏导按与输入 [u, v] 相同的顺序排成向量，就是<strong>梯度</strong> ∇q(p)。</p>
+      <div class="formula">
+        ∂q / ∂u = 4u + v；∂q / ∂v = u + 2v<br>
+        ∇q(p) = [4u + v, u + 2v]（顺序与输入 [u, v] 一一对应）<br>
+        ∂q / ∂u ≈ [q(u + ε, v) − q(u − ε, v)] / (2ε)
+      </div>
+      <p>代入点 p = [1, −1]：当前函数值 q = 2，梯度 ∇q = [3, −1]。这说明在 [1, −1] 附近，只把 u 增加一点点，q 大约按 3 倍速度上升；只把 v 增加一点点，q 大约按 −1 倍速度下降。梯度保留了每个坐标各自的变化率，绝不是把两个偏导加起来变成一个数 2。实验中我们也会对每个坐标分别用 ε = 10⁻⁴ 做中心差分，方便你与解析公式对照。</p>
+      <p>如果不想只沿着坐标轴走，而是沿着任意指定方向 d 移动（路径 p(t) = p + t·d），q 随 t 的瞬时变化率恰好等于梯度与方向的点积 ∇q · d。这里有个常见误区：如果把 d = [1, 0] 放大成 [2, 0]，∇q · d 会从 3 变成 6，但这只是因为沿着路径走的速度快了两倍，方向本身并没有变得更陡。想要公平比较哪个方向更陡，必须先把非零方向 d 归一化成单位向量 d̂ = d / ‖d‖₂，再计算<strong>方向导数</strong> D<sub>d̂</sub>q = ∇q · d̂。</p>
+      <div class="formula">
+        单位方向 d̂ = d / ‖d‖₂，方向导数 D<sub>d̂</sub>q = ∇q · d̂<br>
+        当 ∇q ≠ 0 时，沿单位负梯度方向 −∇q / ‖∇q‖₂ 移动，变化率为 −‖∇q‖₂（所有单位方向中最陡的下降率）
+      </div>
+      <p>由 M.02 的点积与余弦关系立即可知：在所有单位向量 d̂ 中，∇q · d̂ 落在 [−‖∇q‖₂, +‖∇q‖₂] 之间，因此正梯度方向上升最快，负梯度方向下降最快。但要留心这个结论的三个前提：它仅在<strong>当前点附近（局部）</strong>、采用<strong>欧几里得距离</strong>、且<strong>没有约束</strong>时成立。到了实际优化里，变量尺度差异、约束条件和有限步长都会影响真正该如何迈步；另外，零方向无法归一化，梯度为 0 的点也没有唯一的单位负梯度方向。</p>
+
+      <h3 id="mf-m04-direction">换一条斜路径试试：方向导数与有限步长</h3>
+      <p>继续用 q(u, v) = 2u² + uv + v² 在 [1, −1] 处的梯度 [3, −1] 算一个斜方向：取单位方向 d = [0.6, 0.8]，方向导数为 ∇q · d = 3 × 0.6 + (−1) × 0.8 = 1，表示沿该方向每前进 1 个单位长度，q 的局部上升率为 1。如果把方向向量放大 10 倍改成 [6, 8]，路径 x(t) = x₀ + td 的前进速度加快 10 倍，dq / dt 也跟着变成 10——没有单位化时，不能把它说成每单位距离的变化率。</p>
+      <p>再看从同一点沿负梯度方向 −g = [−3, 1] 迈出有限步长 η：当 η = 0.1 时，落点为 [0.7, −0.9]，真实函数值 q = 1.16，而一阶线性预测为 2 − 0.1 × 10 = 1；当步子迈太大取 η = 1 时，落点跳到 [−2, 0]，一阶预测以为会降到 −8，真实函数值却暴涨到了 8！可见，局部下降方向只保证“步子足够小”时下降，绝对不能保证任意步长都下降。关于曲率如何决定安全步长，详见进阶专题 <a href="curvature-hessian.html">M.11 优化几何：Taylor、曲率、凸性与 Hessian</a>。</p>
+
+      <h3 id="mf-M04-transfer">延伸练习：用 Python 在本地复算</h3>
+      <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，在仓库根目录运行以下命令，生成有限差分误差扫描表与对数坐标误差图：</p>
+      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 查看 <code>report.json</code> 的 <code>M04</code> 字段以及生成的 <code>difference-scan.csv</code>、<code>difference-scan.svg</code>。这个脚本对 f(x) = x³ − 2x + 1 在 x = 1.3 处扫描了 h = 10⁻¹ 到 10⁻¹⁶，建议你对比前向和中心差分的绝对误差，找出 64 位浮点数（float64）下误差最低的区间，看看为什么最小的 h 反而误差更大。</p>
+      <details>
+        <summary>参考答案与解析</summary>
+        <p>在 x = 1.3 处，解析导数是 3 × 1.3² − 2 = 3.07。随着 h 缩小，中心差分的截断误差先按 h² 快速下降（大约在 h = 10⁻⁵ 到 10⁻⁶ 附近达到最低误差），随后浮点相消舍入开始占主导，误差反弹上升——具体拐点依赖浮点数精度（如 float32 或 float64）和运算顺序，绝不是 h 越小越准。脚本里同时记录了 ReLU 在 0 点的例子：左导数 0、右导数 1，中心差分 0.5 并不能说明存在普通导数。自检时确认四件事：算对解析值 3.07、读懂误差曲线先降后升的原因、理解 ReLU 零点为何不可导，以及能举出大步长导致函数值反而上升的反例。</p>
+      </details>
+    </section>
+
+    <section class="article-section" id="step">
+      <h2>05 · 方向正确，也要核对走了多远</h2>
+      <p>在优化中，<strong>梯度下降</strong>每一步都沿着负梯度方向更新位置：p<sub>新</sub> = p − η ∇q(p)，其中 η &gt; 0 称为<strong>学习率（步长系数）</strong>。从 p = [1, −1]（q = 2，∇q = [3, −1]）出发：</p>
+      <ul>
+        <li>取 <strong>η = 0.1</strong>：新点为 [0.7, −0.9]，真实函数值 q<sub>新</sub> = 1.16，确实比原来的 2 下降了 0.84。注意，一阶近似预测的变化是 −η ‖∇q‖₂² = −1（预测降到 1），实际少降的 0.16 来自有限步长引入的二次高阶项。</li>
+        <li>取 <strong>η = 0.8</strong>：新点跳到了 [−1.4, −0.2]，真实函数值 q<sub>新</sub> = 4.24，反而比出发前高了一倍多！这里更新用的是未经归一化的负梯度 (−3, 1)（长度为 √10），所以 η = 0.8 实际迈出的欧氏距离是 0.8√10 ≈ 2.53，直接跨过了谷底冲上了对面的山坡。</li>
+      </ul>
+      <p>因为这是一个二次函数，我们可以直接算出让函数值真正下降的精确步长范围：把候选点 [1 − 3η, −1 + η] 代回 q = 2u² + uv + v²，化简得到 q(η) = 2 − 10η + 16η²。要让新值严格低于原值 2，就需要 16η² − 10η &lt; 0，解得 <strong>0 &lt; η &lt; 0.625</strong>（注意这个上界也和起点位置有关）。代入 η = 0.1、0.625、0.8，正好依次得到 1.16、2 和 4.24——可见“梯度算对了”和“这一步真的让损失下降了”是两回事，必须用新点重算一次函数值来确认。</p>
+      <details>
+        <summary>延伸思考：这个二元例子的最小值为什么恰好在原点？</summary>
+        <p>通过配方法可以把函数改写成 q(u, v) = 2(u + v / 4)² + (7 / 8) v² ≥ 0，当且仅当 u = v = 0 时取等号 0。因此原点确实是这个函数的唯一全局最小点。但要注意，这个结论来自函数本身的全局结构，绝不能只凭“某点梯度为 0”就下结论——一般函数的驻点（梯度为 0 的点）还可能是极大值点，或是沿一个方向向上弯、沿另一方向向下弯的<strong>鞍点</strong>。</p>
+      </details>
+      <p>下面的实验二会实时画出 q 的等高线与候选步：蓝色箭头和棕色虚线仅按图幅等比缩放，用来指示单位方向；绿色箭头才是学习率 η 决定的实际候选位移。点击“把候选作为新点”后，当前点会真正移动过去并清除旧梯度，你需要像真实梯度下降一样在新位置重新求导。</p>
+    </section>
+
+    <section class="article-section" id="scalar-lab">
+      <h2>实验一 · 割线、切线与两种失败</h2>
+      <div class="lab">
+        <div class="lab-head">
+          <h3>四步看清一个点的变化率</h3>
+          <p>先在心里预估斜率，再逐步揭示。每次修改函数、观察点 x 或间隔 h，旧推导与扫描表都会清空重算，保证曲线、数值和误差完全同步。</p>
+        </div>
+        <div class="dg-controls">
+          <label for="dgFunction">函数<select id="dgFunction"><option value="cubic">f(x) = x³ − 2x + 1</option><option value="abs">f(x) = |x|</option></select></label>
+          <label for="dgX">观察点 x（−3 至 3）<input id="dgX" value="1" inputmode="decimal"></label>
+          <label for="dgH">正间隔 h（10⁻¹⁶ 至 1）<input id="dgH" value=".5" inputmode="decimal"></label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="dgNext">揭示下一步</button>
+          <button class="btn" type="button" id="dgAll">完整计算</button>
+          <button class="btn" type="button" id="dgTenth">h 缩小十倍</button>
+          <button class="btn" type="button" id="dgSweep">扫描 9 个间隔</button>
+          <button class="btn" type="button" id="dgAbs">反例：|x| 的尖点</button>
+          <button class="btn" type="button" id="dgTiny">反例：过小间隔</button>
+          <button class="btn" type="button" id="dgReset">恢复默认</button>
+        </div>
+        <p id="dgSStatus" class="dg-status" aria-live="polite"></p>
+        <p id="dgSError" class="dg-error" role="alert"></p>
+        <div id="dgSResult" hidden>
+          <div id="dgS1" class="dg-stage"><h4>1 · 三点与函数值</h4><div id="dgValues" class="table-scroll"></div></div>
+          <div id="dgS2" class="dg-stage" hidden><h4>2 · 前向与后向割线</h4><p id="dgForward"></p></div>
+          <div id="dgS3" class="dg-stage" hidden><h4>3 · 中心差分</h4><p id="dgCentral"></p></div>
+          <div id="dgS4" class="dg-stage" hidden><h4>4 · 与解析公式和定义域核对</h4><p id="dgAnalytic"></p><p id="dgRoundoff" class="dg-status"></p></div>
+          <div id="dgCurve" class="dg-chart" tabindex="0" aria-label="函数与割线切线图，小屏可左右滚动"></div>
+          <p class="small muted">棕色（前向）、绿色（中心）、紫色（解析切线）会随第 2、3、4 步依次出现；在不可导的尖点处不画解析切线。坐标图会自动缩放，精确斜率请看上方数值。</p>
+        </div>
+        <div id="dgSweepResult" hidden>
+          <h4>同一个点，9 种实际间隔 h 的误差对比</h4>
+          <div class="table-scroll" id="dgSweepTable"></div>
+          <p class="small muted">绝对误差是对照已知解析导数算出来的；尖点处导数不存在，因此误差记为未定义。表格显示作了适度舍入，内部计算仍保留完整双精度。</p>
+        </div>
+      </div>
+      <details>
+        <summary>先猜再验：改 h、换函数、查误差</summary>
+        <ol>
+          <li>保持默认 x = 1、h = 0.5，先手算前向 2.75、中心 1.25；然后点“h 缩小十倍”，看看两种误差各自缩小了多少倍。</li>
+          <li>点击“扫描 9 个间隔”，找出误差最小的 h，再看看 h = 10⁻¹⁶ 时为什么误差反而暴增。</li>
+          <li>点击“反例：|x| 的尖点”，核对右斜率 1、左斜率 −1、中心差分 0 和导数未定义；再把 x 改成 1，感受可导点与尖点的差别。</li>
+          <li>试着把 x 留空或把 h 改成 0，确认报错后会隐藏旧图；点“恢复默认”即可重新开始。</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="article-section" id="gradient-lab">
+      <h2>实验二 · 固定另一个坐标，再看一次真实梯度步</h2>
+      <div class="lab">
+        <div class="lab-head">
+          <h3>q(u, v) = 2u² + uv + v²</h3>
+          <p>分四步核对函数值、偏导、方向导数和一次候选梯度更新。坐标与方向分量支持 0 或绝对值在 10⁻¹⁰⁰ 至 10 之间的数，学习率 η 支持 0 至 1。本实验与实验一相互独立。</p>
+        </div>
+        <div class="dg-controls">
+          <label for="dgU">当前 u<input id="dgU" value="1" inputmode="decimal"></label>
+          <label for="dgV">当前 v<input id="dgV" value="-1" inputmode="decimal"></label>
+          <label for="dgEta">学习率 η（0–1）<input id="dgEta" value=".1" inputmode="decimal"></label>
+          <label for="dgD1">自选方向 d₁<input id="dgD1" value="1" inputmode="decimal"></label>
+          <label for="dgD2">自选方向 d₂<input id="dgD2" value="0" inputmode="decimal"></label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" type="button" id="dgGNext">揭示下一步</button>
+          <button class="btn" type="button" id="dgGAll">完整计算</button>
+          <button class="btn" type="button" id="dgApply" disabled>把候选作为新点</button>
+          <button class="btn" type="button" id="dgOvershoot">反例：过大 η</button>
+          <button class="btn" type="button" id="dgStationary">查看驻点与零方向</button>
+          <button class="btn" type="button" id="dgGReset">恢复默认点</button>
+        </div>
+        <p id="dgGStatus" class="dg-status" aria-live="polite"></p>
+        <p id="dgGError" class="dg-error" role="alert"></p>
+        <div id="dgGResult" hidden>
+          <div class="dg-gradient-grid">
+            <div>
+              <div id="dgContour" class="dg-chart" tabindex="0" aria-label="二元函数等高线与方向，小屏可左右滚动"></div>
+              <p class="small muted">灰线是函数 q 的等高线，深色圆点是当前点。蓝箭头示单位负梯度方向，棕虚线示自选单位方向（二者均按图幅缩放）；绿色箭头是学习率 η 对应的实际候选步，橙色虚线和圆圈标出新值回到原高度的临界位置。</p>
+            </div>
+            <div>
+              <div id="dgG1" class="dg-stage"><h4>1 · 当前函数值</h4><p id="dgQ"></p></div>
+              <div id="dgG2" class="dg-stage" hidden><h4>2 · 两个偏导与独立差分</h4><div id="dgPartials" class="table-scroll"></div></div>
+              <div id="dgG3" class="dg-stage" hidden><h4>3 · 方向与变化率</h4><p id="dgDirection"></p></div>
+              <div id="dgG4" class="dg-stage" hidden><h4>4 · 有限候选步，重算真实函数值</h4><p id="dgStep"></p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <details>
+        <summary>对照任务：一次只改变一个因素</summary>
+        <ol>
+          <li>保持点 [1, −1]，把自选方向 d 从 [1, 0] 改成 [2, 0]，观察未归一化路径的变化率翻倍，而单位方向导数保持不变。</li>
+          <li>恢复默认，先算 η = 0.1 的候选点 [0.7, −0.9] 与 q = 1.16；点“把候选作为新点”后再点“完整计算”，核对新点梯度变成了 [1.9, −1.1]。</li>
+          <li>点击“反例：过大 η”，观察真实 q 如何从 2 跳升到 4.24，尽管一阶预测值还是负的。</li>
+          <li>点击“查看驻点与零方向”，确认原点处梯度为 [0, 0]、单位负梯度方向未定义；此时即使把自选方向改成 [1, 0]，方向导数依然是 0。</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习 · 先固定“在哪一点、往哪边、走多远”</h2>
+      <p>以下 10 题均按题干给出的函数和点独立手算，与上方实验面板当前输入无关；数值题允许误差 10⁻⁵。</p>
+
+      <form class="quiz numeric-exercise" id="dg-q-value" data-answer="0" data-tolerance="0.00001" data-explanation="1 − 2 + 1 = 0；函数值描述当前高度，不是变化率。">
+        <h3>1 · 函数值不是导数</h3>
+        <label for="dg-a-value">对于 f(x) = x³ − 2x + 1，f(1) 是多少？</label>
+        <input id="dg-a-value" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>1 − 2 + 1 = 0；这描述的是当前高度，不是变化率。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-forward" data-answer="2.75" data-tolerance="0.00001" data-explanation="(1.375 − 0) / 0.5 = 2.75，前向差分的分母是 h。">
+        <h3>2 · 前向割线</h3>
+        <label for="dg-a-forward">同一个 f，在 x = 1、h = 0.5 时，已知 f(1.5) = 1.375、f(1) = 0，前向差分是多少？</label>
+        <input id="dg-a-forward" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>(1.375 − 0) / 0.5 = 2.75，分母为 h。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-central" data-answer="1.25" data-tolerance="0.00001" data-explanation="(1.375 − 0.125) / (2 × 0.5) = 1.25，中心差分的分母是 2h。">
+        <h3>3 · 中心分母是 2h</h3>
+        <label for="dg-a-central">已知 f(0.5) = 0.125、f(1.5) = 1.375，在 x = 1、h = 0.5 时中心差分是多少？</label>
+        <input id="dg-a-central" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>(1.375 − 0.125) / (2 × 0.5) = 1.25。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-derivative" data-answer="1" data-tolerance="0.00001" data-explanation="3 × 1² − 2 = 1，与区间前向差分 2.75 不同。">
+        <h3>4 · 解析公式</h3>
+        <label for="dg-a-derivative">已知解析导数 f′(x) = 3x² − 2，它在 x = 1 处的导数值是多少？</label>
+        <input id="dg-a-derivative" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>3 × 1² − 2 = 1，不是前向差分 2.75。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-partial-u" data-answer="3" data-tolerance="0.00001" data-explanation="固定 v 对 u 求偏导得 4u + v = 4 − 1 = 3。">
+        <h3>5 · 固定 v</h3>
+        <label for="dg-a-partial-u">对于 q(u, v) = 2u² + uv + v²，在点 [1, −1] 处的 ∂q / ∂u 是多少？</label>
+        <input id="dg-a-partial-u" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>4u + v = 4 − 1 = 3，求偏导时把 v 当常数。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-partial-v" data-answer="-1" data-tolerance="0.00001" data-explanation="固定 u 对 v 求偏导得 u + 2v = 1 − 2 = −1。">
+        <h3>6 · 固定 u</h3>
+        <label for="dg-a-partial-v">同一点 [1, −1] 处的 ∂q / ∂v 是多少？</label>
+        <input id="dg-a-partial-v" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>u + 2v = 1 − 2 = −1。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-direction" data-answer="-1" data-tolerance="0.00001" data-explanation="点积 3 × 0 + (−1) × 1 = −1。">
+        <h3>7 · 单位方向导数</h3>
+        <label for="dg-a-direction">在梯度为 [3, −1] 的点处，沿单位方向 d = [0, 1] 的方向导数是多少？</label>
+        <input id="dg-a-direction" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>点积 3 × 0 + (−1) × 1 = −1。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-step-u" data-answer="0.7" data-tolerance="0.00001" data-explanation="u 新 = 1 − 0.1 × 3 = 0.7；同步可得 v 新 = −0.9。">
+        <h3>8 · 一次同步更新</h3>
+        <label for="dg-a-step-u">从 [1, −1] 出发，沿负梯度 [−3, 1] 迈出步长系数 η = 0.1，新的 u 坐标是多少？</label>
+        <input id="dg-a-step-u" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>u<sub>新</sub> = 1 − 0.1 × 3 = 0.7（同时 v<sub>新</sub> = −0.9）。</p></details>
+      </form>
+
+      <form class="quiz numeric-exercise" id="dg-q-step-loss" data-answer="1.16" data-tolerance="0.00001" data-explanation="0.98 − 0.63 + 0.81 = 1.16；比一阶线性预测的 1 稍高一些。">
+        <h3>9 · 重算真实函数值</h3>
+        <label for="dg-a-step-loss">q(0.7, −0.9) = 2 × 0.7² + 0.7 × (−0.9) + (−0.9)² 是多少？</label>
+        <input id="dg-a-step-loss" inputmode="decimal" autocomplete="off">
+        <button class="btn primary" type="submit">检查计算</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>逐步提示 / 答案</summary><p>0.98 − 0.63 + 0.81 = 1.16；与一阶预测值 1 之间差的是二次高阶项。</p></details>
+      </form>
+
+      <form class="quiz choice-exercise" id="dg-q-local" data-answer="local" data-explanation="负梯度只刻画局部最陡下降方向，有限步长必须重算真实函数；尖点处中心差分为 0 也不能证明导数存在。">
+        <h3>10 · 哪句话保留了必要条件？</h3>
+        <p>结合 |x| 尖点与过大 η 两个反例，下面哪句话是准确的？</p>
+        <label><input type="radio" name="dg-local" value="always"> 中心差分为 0 就证明可导；沿负梯度走任意步长函数值都会下降。</label>
+        <label><input type="radio" name="dg-local" value="local"> 有限差分必须核对可导性与舍入误差；负梯度的局部结论不能替代有限步长的真实检验。</label>
+        <button class="btn primary" type="submit">检查理解</button>
+        <p class="feedback" aria-live="polite"></p>
+        <details><summary>提示 / 解释</summary><p>|x| 在 0 点左右导数不同；本例 η = 0.8 时真实 q 反升到 4.24。两个反例各自指出了一个容易被忽略的前提条件。</p></details>
+      </form>
+    </section>
+
+    <section class="article-section" id="recap">
+      <h2>回顾 · 梯度是局部信息，验证要有边界</h2>
+      <ul>
+        <li>函数值描述当前高度，有限割线描述区间平均坡度，导数描述极限存在时的瞬时变化率。</li>
+        <li>中心差分能抵消一阶截断误差，但不可导的尖点与浮点相消舍入仍可能让它给出误导性结果。</li>
+        <li>求偏导时固定其他坐标；梯度向量的分量顺序必须与输入坐标一一对应。</li>
+        <li>比较最陡方向前要先固定度量并把方向单位化；梯度为 0 的驻点不一定是极小值点。</li>
+        <li>有限步长更新后要重新计算函数值，负梯度方向不保证任意大的学习率 η 都能让函数下降。</li>
+      </ul>
+      <p>接下来可以进入 <a href="chain-rule-jacobian.html">M.05 链式法则、Jacobian 与反向累加</a>，把单层求导推进到多层复合函数与多路径梯度汇合；也可以回到 <a href="linear-regression.html">A.01 线性回归</a>、<a href="backpropagation.html">B.02 反向传播</a>、<a href="training-loop.html">B.04 完整训练循环</a> 和 <a href="optimizers-learning-rate.html">B.05 优化器与学习率</a>，把求导与真实参数更新接起来。</p>
+    </section>
+
+    <section class="article-section" id="sources">
+      <h2>参考与延伸</h2>
+      <ul class="source-list">
+        <li><a href="https://d2l.ai/chapter_preliminaries/calculus.html" target="_blank" rel="noreferrer">Dive into Deep Learning · Calculus §2.4</a>：导数极限、局部近似、偏导与梯度。</li>
+        <li><a href="https://numpy.org/doc/stable/reference/generated/numpy.gradient.html" target="_blank" rel="noreferrer">NumPy · gradient</a>：中心与单侧有限差分、步长和光滑性前提。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.14/notes/gradcheck.html" target="_blank" rel="noreferrer">PyTorch · Gradcheck mechanics</a>：如何用有限差分独立核对解析梯度与自动微分实现。</li>
+      </ul>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/derivatives-gradients.js?v=2564ccf6e52d"></script>
+</body>
+</html>

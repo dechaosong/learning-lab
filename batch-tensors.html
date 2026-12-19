@@ -1,49 +1,350 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>B.03 向量化、张量与批量 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/batch-tensors.css?v=c5103d43f182"><link rel="stylesheet" href="assets/course-figures.css"></head>
-<body data-chapter="B.03"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B.03 向量化、张量与批量 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/batch-tensors.css?v=c5103d43f182">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.03">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
 <div class="topbar"><a href="index.html#module-dl">学习实验室 / 深度学习与表示</a><span>B.03 · 让一批样本共用一组参数</span></div>
-<header class="lesson-hero"><p class="eyebrow">B.03 · 数字的排列，也是计算的含义</p><h1>一行算一个，<br>一张表算一批。</h1><p class="lede">把三次小网络前向合成一次矩阵运算，结果应该逐行对得上。真正容易出错的地方，是偏置沿哪一轴复用、标签是否丢掉了一维，以及最后到底平均了多少项。本章让每个数字和每条轴都能被追踪。</p><ul class="objectives"><li>读懂batch、features、hidden的轴含义，写出2→2→1网络的全部形状。</li><li>逐项计算批量前向，并与任意单样本的标量计算核对。</li><li>区分广播合法与语义正确，诊断偏置转成列、标签压成向量和错误归约轴。</li><li>从逐样本损失走到mean/sum与共享参数梯度，说明分母放在哪里。</li></ul><div class="lesson-meta"><span>建议60–80分钟</span><span>五阶段批量计算 · 故障对照</span><span>batch-mlp-v1 · 公开合成数据</span></div><p id="fd-prerequisites">先修：<a href="backpropagation.html">B.02 计算图与反向传播</a>、<a href="matrix-shapes.html">M.03 矩阵乘法、转置、张量形状与轴</a>。先把下列概念与本页变量对齐，再操作实验。</p><p>本页用JavaScript实际计算，不调用在线API，不训练、不更新参数；数值范围只是交互限制。数学下标从1开始，代码轴从0开始。</p></header>
 
-<section class="article-section" id="axes"><h2>01 · 张量装的不只是数，还有轴的约定</h2><p>一个标量可记作形状<code>()</code>，一个有两个分量的向量记作<code>(2,)</code>，三行两列的矩阵记作<code>(3,2)</code>。这里的<strong>张量（tensor）</strong>指用于数值计算的多维数组；阶数是轴的个数，shape列出每条轴的长度。本页不讨论几何中更严格的张量变换定义。标量、向量、矩阵分别是零阶、一阶、二阶的例子。</p><p><strong>batch</strong>是一批一起处理的样本。本页把每个样本放在一行，因此输入X的轴0是样本，轴1是特征。X的第1列是特征x₁，第2列是x₂。三行的数据不是一个有六个特征的样本，也不是三套模型参数。</p><div class="table-scroll"><table class="matrix-table"><caption>本章全部变量：B表示样本数，默认B=3；输入和标签均为无量纲合成数</caption><thead><tr><th scope="col">变量</th><th scope="col">形状</th><th scope="col">每条轴代表什么</th></tr></thead><tbody><tr><td>X</td><td>(B,2)</td><td>样本 × 输入特征</td></tr><tr><td>W</td><td>(2,2)</td><td>输入特征 × 隐藏单元；第j列是隐藏j的权重</td></tr><tr><td>b</td><td>(2,)</td><td>隐藏单元偏置，两项在全部样本间共享</td></tr><tr><td>P=XW；Z=P+b；H=ReLU(Z)</td><td>(B,2)</td><td>样本 × 隐藏单元</td></tr><tr><td>v；c</td><td>(2,1)；()</td><td>隐藏到单输出的权重；共享输出偏置</td></tr><tr><td>ŷ=Hv+c；y；e=ŷ−y；ℓ=½e²</td><td>(B,1)</td><td>每样本一个回归预测、标签、残差、损失</td></tr><tr><td>L</td><td>()</td><td>所有样本损失归约后，一个标量目标</td></tr></tbody></table></div><p>W恰好是方阵，转置后shape仍是(2,2)，但数值含义会交换。本页采用行样本约定，所以写XW；B.01用每个神经元的一行权重描述标量前向，两者需要按下标转换。不能只因形状相等就把同一个数组直接搬过来。</p><div class="note"><strong>reshape与transpose不是一回事。</strong>把形状(3,2)改成(2,3)，若只按原存储顺序重新分组，并不等于转置；原来的“样本”边界可能被拆开。增加样本轴可把单样本(2,)写成(1,2)，但把整批摊成(6,)会丢失这里需要的行语义。</div><p>更高阶的例子是文本表示<code>(B,T,D)</code>：样本 × 位置 × 表示维度。位置T不是更多独立样本。每个位置共用W:(D,H)时，常把最后一轴投影成H，得到(B,T,H)；有padding时，损失的有效项数还需由掩码定义。本页只计算二维、无padding的批量，不能把默认分母B机械照搬到所有任务。</p><h3 id="fd-b03-sequence">B、T、D不能靠长度猜</h3><p>序列常用 [B,T,D]。B 轴枚举序列样本，T 轴枚举位置，D 轴枚举特征。同一用户的两个片段可以占据 B 轴的两行，仍可能彼此相关。nn.Linear(D,H)作用于最后一轴，输出[B,T,H]；它不会自动混合不同时间位置。循环网络某些接口使用[T,B,D]，设置batch_first后才交换前两轴。转置只是重排索引语义，reshape则按内存/元素顺序重新组织；不能把reshape当成普遍正确的换轴方法。</p><p>本页XW采用W=[输入,输出]，而PyTorch nn.Linear.weight保存[输出,输入]，所以搬到框架模块时必须转置。正方形权重尤其危险：错误乘法也合法，但对应了另一个函数。先在纸上指出“第i个样本、第j个输出”的求和项，再选择API。</p><figure style="overflow-x:auto"><svg viewBox="0 0 720 175" style="width:100%;min-width:650px;height:auto" role="img" aria-label="二维样本轴与三维序列轴"><rect x="2" y="2" width="716" height="171" rx="12" fill="#eef4fc"/><text x="24" y="38" fill="#183451" font-size="17">二维：[B,D] × [D,H] → [B,H]</text><text x="24" y="78" fill="#183451" font-size="17">序列：[B,T,D] × [D,H] → [B,T,H]</text><text x="24" y="118" fill="#183451" font-size="17">mask [B,T]：只选择有效位置，不把补齐值算进分母</text></svg><figcaption>二维样本轴与三维序列轴。公式中的乘法次序与维度均为本章约定。</figcaption></figure></section>
+<header class="lesson-hero">
+<p class="eyebrow">B.03 · 数字的排列，也是计算的含义</p>
+<h1>一行算一个，<br>一张表算一批。</h1>
+<p class="lede">把三个小样本的前向计算合并成一次矩阵运算，每一行的结果都应该和单独手算完全一致。实际写代码时真正容易翻车的地方，往往不在加减乘除本身，而是偏置沿哪一条轴复用、标签是不是丢了一维，以及损失最后到底除以了多少项。本章带你把每个数字和每条轴都追踪清楚。</p>
+<ul class="objectives">
+<li>读懂样本轴（batch）、特征轴（features）与隐藏轴（hidden）的含义，写出 2 → 2 → 1 网络每一步的张量形状。</li>
+<li>逐项算完一次批量前向，并与单个样本的标量手算逐行核对。</li>
+<li>分清“广播能运行”和“语义算对了”，诊断偏置变列向量、标签压平以及丢掉被汇总的轴这三类典型错误。</li>
+<li>从逐样本损失走到 <code>mean</code> / <code>sum</code> 汇总（归约，reduction）与共享参数梯度，明确分母应该放在哪一步。</li>
+</ul>
+<div class="lesson-meta"><span>建议 60–80 分钟</span><span>五阶段批量计算 · 故障诊断对照</span><span>10 道随堂练习</span></div>
+<p id="fd-prerequisites">先修建议：<a href="backpropagation.html">B.02 计算图与反向传播</a>、<a href="matrix-shapes.html">M.03 矩阵乘法、转置、张量形状与轴</a>。本章聚焦批量前向与梯度计算（不执行参数更新）；注意数学公式下标习惯从 1 开始，而代码中的轴编号从 0 开始。</p>
+</header>
 
-<section class="article-section" id="vectorize"><h2>02 · 向量化：同一批乘加，换一种组织</h2><p>先公开全部数据和九个参数。三行样本S1=[1,2]、S2=[−1,1]、S3=[2,0]，标签y=[2,−1,3]ᵀ。参数为W=[[1,−1],[0.5,1]]、b=[0.5,−0.5]、v=[2,−1]ᵀ、c=0.25。它们为讲解手工指定，不是训练得到；数据也不代表真实业务。</p><div class="formula">Pᵢⱼ = Σₖ₌₁² XᵢₖWₖⱼ；Zᵢⱼ=Pᵢⱼ+bⱼ；Hᵢⱼ=max(0,Zᵢⱼ)。<br>ŷᵢ₁ = Σⱼ₌₁² Hᵢⱼvⱼ₁+c。<br>(B,2) @ (2,2) → (B,2)；(B,2) @ (2,1) → (B,1)。</div><p>下标i始终标识同一个样本；k在一次点积里遍历输入特征，j标识隐藏单元。<strong>矩阵乘法会在共同轴求和</strong>，逐元素乘法只配对对应位置，不自动完成这次求和。下面把全部六格先算出，再加bias、激活和输出：</p><div class="bt-example">P = [[1×1+2×0.5,    1×(−1)+2×1],<br>     [(−1)×1+1×0.5, (−1)×(−1)+1×1],<br>     [2×1+0×0.5,    2×(−1)+0×1]]<br>  = [[2,1], [−0.5,2], [2,−2]]<br>Z = [[2.5,0.5], [0,1.5], [2.5,−2.5]]<br>H = [[2.5,0.5], [0,1.5], [2.5,0]]<br>ŷ = [[2.5×2−0.5+0.25], [0×2−1.5+0.25], [2.5×2−0+0.25]]<br>  = [[4.75], [−1.25], [5.25]]</div><p>只取S2独立前向：两个隐藏输入是0和1.5，ReLU后仍为0和1.5，输出−1.25。它与批量结果的第2行一致。这里没有样本间运算：换掉S1不会影响S2的预测；后面的平均损失和梯度才会把样本贡献汇总。若模型包含BatchNorm等跨样本统计，这一独立性就要重新检查。</p><p><strong>向量化</strong>是把许多重复标量运算写成数组运算，让库有机会用优化内核执行。数学上仍需要这些乘加，不是把三份计算变成一份。速度还受硬件、内存、并行与批量大小影响；本页为讲解逐项执行JavaScript，不把按钮点击次数当作加速比。</p></section>
+<section class="article-section" id="axes">
+<h2>01 · 张量装的不只是数字，还有每条轴的含义</h2>
+<p>在深度学习框架里，<strong>张量（tensor）</strong>指用来做数值计算的多维数组。标量的形状（shape）记作 <code>()</code>（0 阶），包含 2 个数的向量记作 <code>(2,)</code>（1 阶），3 行 2 列的矩阵记作 <code>(3, 2)</code>（2 阶）。阶数就是轴的个数，形状则依次列出每条轴的长度。</p>
+<p><strong>批（batch）</strong>指打包在一起同时处理的一组样本。本章按行存放样本：输入矩阵 X 的第 0 轴（行）是样本，第 1 轴（列）是特征——第 1 列为特征 x₁，第 2 列为特征 x₂。因此一个形状为 <code>(3, 2)</code> 的输入矩阵代表 3 个各自拥有 2 维特征的样本，而不是 1 个 6 维特征的样本，更不是 3 套模型参数。</p>
 
-<section class="article-section" id="broadcast"><h2>03 · 广播把小数组复用到大数组，形状却不懂任务</h2>
-<details><summary>先设 B=1，再用 B=2 试列偏置，最后回到三行，把标签 [2,−1,3] 倒序。哪个损失不变？</summary><p>B=1 可以掩盖扁平标签的错误。B=2 时列偏置形状合法却按样本加。三行默认预测逐行配对的平均半平方损失为 2.114583，错误全配对的 9 项均值为 7.059028。每行都遍历全部标签，倒序只把列重排，错误标量仍可求导。只看形状或反传成功会漏掉它。</p></details>
-<p><strong>广播（broadcasting）</strong>常用于逐元素运算：从最右轴向左对齐，两条对应轴长度相同，或其中一条长度是1，才能兼容；缺少的前导轴按1处理。它描述元素配对规则，不要求用户手动复制参数，也不证明实现完全不分配内存。矩阵乘法内部共同轴的要求是另一条规则，不能靠广播把2项点积补成3项。</p><div class="formula">正确：Z:(3,2) + b:(2,) → 对齐为 (3,2)+(1,2) → (3,2)。<br>每行都加 [0.5,−0.5]：Zᵢⱼ=Pᵢⱼ+bⱼ。<br>错形状：P:(3,2) + b列:(2,1) → 样本轴3与2冲突，失败。<br>隐藏更深的错误：P:(2,2) + b列:(2,1) → (2,2)，却是每行加不同标量。</div><p>最后一种能运行，但第一行会把两个隐藏值都加0.5，第二行都加−0.5。这在本页任务中不对：偏置属于隐藏单元j，不属于样本i。实验提供“两样本”按钮，故意让两条轴同长，再通过数值检查揭开这个陷阱。</p><p>另一个常见错误是把y从列<code>(B,1)</code>压成一维<code>(B,)</code>。预测仍是<code>(B,1)</code>时，相减会得到<code>(B,B)</code>：第i行预测与第j个标签全配对。B=3时9项残差里只有3个对角线配对是原任务。即使最后mean得到一个标量，任务也已改变；看见loss标量不等于loss构造正确。</p><div class="warning">检查顺序：先标注每条轴的业务含义，再写预期shape，再按广播规则判断合法性，最后抽查一个不在对角线的元素。B=1或batch数恰好等于特征数时，错误常被掩盖；用不相等的轴长度测试很有价值。</div></section>
+<div class="table-scroll">
+<table class="matrix-table">
+<caption>本章网络全部变量的形状约定（B 表示批大小，默认 B = 3）</caption>
+<thead><tr><th scope="col">变量</th><th scope="col">形状</th><th scope="col">每条轴代表什么</th></tr></thead>
+<tbody>
+<tr><td>X</td><td>(B, 2)</td><td>样本 × 输入特征</td></tr>
+<tr><td>W</td><td>(2, 2)</td><td>输入特征 × 隐藏单元（第 j 列是第 j 个隐藏单元的权重）</td></tr>
+<tr><td>b</td><td>(2,)</td><td>隐藏单元偏置，2 个数在全部样本间共享</td></tr>
+<tr><td>P = XW；Z = P + b；H = ReLU(Z)</td><td>(B, 2)</td><td>样本 × 隐藏单元</td></tr>
+<tr><td>v；c</td><td>(2, 1)；()</td><td>隐藏到输出的权重；共享输出偏置</td></tr>
+<tr><td>ŷ = Hv + c；y；e = ŷ − y；ℓ = ½e²</td><td>(B, 1)</td><td>每个样本对应的回归预测、标签、残差与单样本损失</td></tr>
+<tr><td>L</td><td>()</td><td>全部样本损失汇总后的单一标量目标</td></tr>
+</tbody>
+</table>
+</div>
 
-<figure class="course-figure" id="cf-b03-broadcast"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="压掉标签轴后，三项残差变成九个配对，可横向滚动"><img src="assets/course-figures/cf-b03-broadcast.svg" alt="默认三样本的预测与标签，直接画出广播后的全部残差。左边每个预测只减去同一样本的标签。右边九项残差中，三个对角项仍正确，六项跨样本。下方故障实验展示每项残差平方后乘 ½ 的值。" loading="lazy"></div><figcaption><strong>图：压掉标签轴后，三项残差变成九个配对。</strong>左边每个预测只减去同一样本的标签。右边九项残差中，三个对角项仍正确，六项跨样本。下方故障实验展示每项残差平方后乘 ½ 的值。 <a class="course-figure-open" href="assets/course-figures/cf-b03-broadcast.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="reduction"><h2>04 · 归约删掉哪条轴，梯度就怎样汇总</h2><p><strong>归约（reduction）</strong>是沿指定轴汇总多个元素，如sum、mean。对H:(B,2)，axis=0消去样本轴，得到每个隐藏特征的统计量；axis=1消去隐藏轴，得到每个样本的统计量。<code>keepdims</code>（PyTorch叫<code>keepdim</code>）为true时，被归约轴保留为长度1，便于之后按原轴广播。</p><div class="table-scroll"><table class="matrix-table"><caption>默认H=[[2.5,0.5],[0,1.5],[2.5,0]]的mean；本表统计不加入模型</caption><thead><tr><th scope="col">操作</th><th scope="col">保留轴时shape</th><th scope="col">实际数值与分母</th></tr></thead><tbody><tr><td>mean(axis=0)</td><td>(1,2)</td><td>[(2.5+0+2.5)/3, (0.5+1.5+0)/3] = [5/3,2/3]</td></tr><tr><td>mean(axis=1)</td><td>(3,1)</td><td>[(2.5+0.5)/2, (0+1.5)/2, (2.5+0)/2]ᵀ = [1.5,0.75,1.25]ᵀ</td></tr></tbody></table></div><p>若想每行减去自己的隐藏均值，使用(B,1)；把它压成(B,)后，长度B会对齐到最右的隐藏轴。默认B=3时会报错，B=2时能运行却错列。保留轴能表达意图，但仍需核对选择的归约轴是否正确。</p><p>模型的损失选择每样本<strong>半平方误差</strong>ℓᵢ=½(ŷᵢ−yᵢ)²，不是B.01的分类BCE。默认e=[2.75,−0.25,2.25]ᵀ，ℓ=[3.78125,0.03125,2.53125]ᵀ。因此L_sum=6.34375，L_mean=6.34375/3≈2.11458333。sum把所有贡献相加，mean除以样本数B；这里每个样本只有一个输出。</p><div class="formula">记s=B（mean）或1（sum）；δᵢ=(ŷᵢ−yᵢ)/s，δ:(B,1)。<br>D=(δvᵀ)⊙1[Z&gt;0]，D:(B,2)；⊙表示逐元素相乘。<br>∂L/∂v=Hᵀδ:(2,1)；∂L/∂c=Σᵢδᵢ:()。<br>∂L/∂W=XᵀD:(2,2)；∂L/∂b=ΣᵢDᵢⱼ:(2,)。</div><p>ReLU零点不可微，本页明确约定导数为0。偏置b在B条前向分支复用，反向时把这B条分支的贡献加回来；沿batch求和后留下隐藏轴。<strong>若δ已除以B，∂b处就不能再次取mean。</strong>默认mean时δ=[11/12,−1/12,3/4]ᵀ，D=[[11/6,−11/12],[0,1/12],[3/2,0]]；∂b=[10/3,−5/6]，∂c=19/12。实验会展开四格∂W和全部输出参数梯度。</p><p>将同一批完整复制一遍、参数不变时，mean损失与mean梯度保持不变，sum损失与sum梯度变为两倍。并非mean总是更好：选择取决于目标定义、掩码和权重。但改变归约会改变更新幅度，学习率需连同口径解释。本页仅求梯度，未执行优化器更新。</p><div class="note">多个大小不等的小批不能简单平均“小批均值”。例如两批大小2和1，正确整体mean是(2L₁+L₂)/3。空batch也不能拿0冒充平均误差：本页直接拒绝；库对空mean可能返回NaN。后续涉及padding或缺失目标时，要先定义有效项与分母。</div><h3 id="fd-b03-effective">有效元素才是归约分母</h3><p>设两条序列有效token数为2和1，各token损失为[3,7]和[11]。按token平均是(3+7+11)/3=7；先算每条序列均值再平均则是(5+11)/2=8，这是“每序列等权”的不同目标。若补齐到T=3后直接mean，分母变成6，即使补齐loss设为0，也不再是有效token均值。</p><p>不等微批累积需要统一目标。微批k有nₖ个有效元素、均值Lₖ，则全批L=ΣnₖLₖ/Σnₖ，梯度也用相同权重。每微批都调用backward前先乘nₖ/总有效数，最后只step一次；如果每微批先step，后面的梯度来自新参数，已经不是一次全批梯度。不等批、忽略标签、掩码都应检查实际分母。Dropout/BN等跨微批行为还需单独控制，不能仅因代数权重正确就宣称逐位一致。</p><h3 id="fd-B03-practice">把网页计算迁移到真实Tensor</h3><p>先完成<a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 代码桥接</a>。从仓库根目录运行<code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code>；完整配置、逐章输出字段与独立检查见<a href="labs/foundations/README.md">基础实操指南</a>。本地CPU、float64、公开合成数据，无下载；查看<code>report.json</code>的<code>B03</code>字段。</p><p>框架复算本页三行前向，制造pred[B,1]−y[B]的[B,B]残差并保留错loss；把1+2样本的梯度正确加权，与全批同参数梯度比对。迁移：总有效token数为3，微批含2和1个，应分别乘什么系数？</p><details><summary>独立迁移验收与反馈</summary><p>系数2/3和1/3；先清零一次、各微批backward累加、最后step一次。报告必须保留正确逐样本loss、错误[B,B]shape及两种梯度差，不只写“可运行”。若标签先squeeze造成全对全比较，应保留列轴或同步把pred也变为[B]；不能靠广播猜对应关系。</p></details></section>
+<p>请留心一个容易踩坑的细节：这里 W 恰好是 2 × 2 方阵，转置前后形状都是 <code>(2, 2)</code>，但每个元素的含义已经互换。本章用行样本写法 <code>XW</code>（每列对应一个隐藏单元），而 B.01 单样本列向量写法 <code>Wx</code>（每行对应一个隐藏单元）以及 PyTorch 的 <code>nn.Linear.weight</code>（存储为 <code>[输出, 输入]</code>）都需要先转置再对应。只看“形状一样”就照搬数组，很容易悄悄算出另一个函数。</p>
+<div class="note"><strong><code>reshape</code>（重塑形状）与 <code>transpose</code>（转置）完全不同。</strong>把形状 <code>(3, 2)</code> 直接 <code>reshape</code> 成 <code>(2, 3)</code>，只是按内存里的原始顺序重新切块，会直接把原本属于同一个样本的两个特征拆散；转置才是真正交换两条轴的索引语义。给单个样本 <code>(2,)</code> 补上样本轴可以写成 <code>(1, 2)</code>，但把整批摊平成 <code>(6,)</code> 会丢掉行边界。</div>
 
-<section class="article-section" id="experiment"><h2>05 · 逐阶段核对：每一行都必须说得通</h2><p>五个阶段依次显示点积、偏置与激活、输出、损失归约、梯度。输入编辑立即隐藏旧结果；切换样本和隐藏列只改变高亮，沿用同一份数值。所有按钮可用Tab聚焦、Enter或空格操作，选择框可用方向键；矩阵输入一行代表一行，可用逗号、空格、中文逗号分列，用换行或分号分行。</p><div class="lab"><div class="lab-head"><h3>三样本批量工作台</h3><p>默认数值与上文一致。允许B=1–6，但每样本恰有2个特征；偏置仍是两项，不随batch增长。每个数绝对值≤1000，非零数绝对值≥10⁻⁶；空白、非有限、缺项、错形状均拒绝，0与负数保留。</p></div><div class="bt-inputs"><label for="btX">X · B行，每行2个特征<textarea id="btX" rows="3" spellcheck="false">1, 2
--1, 1
-2, 0</textarea></label><label for="btW">W · 2行2列（特征 × 隐藏）<textarea id="btW" rows="3" spellcheck="false">1, -1
-0.5, 1</textarea></label><label for="btB">b · 一行2个数，向量(2,)<textarea id="btB" rows="2" spellcheck="false">0.5, -0.5</textarea></label><label for="btV">v · 2行1列<textarea id="btV" rows="2" spellcheck="false">2
--1</textarea></label><label for="btY">y · B行1列，与X逐行配对<textarea id="btY" rows="3" spellcheck="false">2
--1
-3</textarea></label><div class="bt-stack"><label for="btC">输出偏置c · 标量<input id="btC" value="0.25" inputmode="decimal"></label><label for="btReduction">损失归约<select id="btReduction"><option value="mean">mean · 每样本平均</option><option value="sum">sum · 所有样本求和</option></select></label></div></div>
-<div class="toolbar"><button class="btn primary" type="button" id="btNext">揭示下一阶段</button><button class="btn" type="button" id="btRun">完整计算</button><button class="btn" type="button" id="btReset">重置默认</button><button class="btn" type="button" id="btTwo">装入两样本（找隐蔽错轴）</button><button class="btn" type="button" id="btZero">装入全零边界</button></div><p class="bt-status" id="btStatus" aria-live="polite"></p><p class="bt-error" id="btError" role="alert"></p>
-<div id="btResults" hidden><p class="bt-flow" id="btShapeFlow"></p><div class="bt-selectors"><label for="btSample">追踪哪一行<select id="btSample"><option value="0">样本1</option><option value="1">样本2</option><option value="2">样本3</option></select></label><label for="btHidden">哪一个隐藏单元<select id="btHidden"><option value="0">隐藏1 · W第1列</option><option value="1">隐藏2 · W第2列</option></select></label></div>
-<div class="bt-stage" id="btStage1" hidden><h4>1 · X的一行，遇见W的一列</h4><div class="bt-grids"><div class="table-scroll" id="btXGrid"></div><div class="table-scroll" id="btWGrid"></div><div class="table-scroll" id="btPGrid"></div></div><p class="bt-readout" id="btDot"></p><details><summary>展开每一个点积</summary><div class="table-scroll" id="btDots"></div></details></div>
-<div class="bt-stage" id="btStage2" hidden><h4>2 · 按隐藏列广播偏置，再逐元素ReLU</h4><div class="bt-pair"><div class="table-scroll" id="btZGrid"></div><div class="table-scroll" id="btHGrid"></div></div><p class="bt-readout" id="btSingleHidden"></p><details><summary>展开全部bias与激活</summary><div class="table-scroll" id="btActivations"></div></details></div>
-<div class="bt-stage" id="btStage3" hidden><h4>3 · 每行隐藏表示，接到同一输出层</h4><p class="bt-readout" id="btSingleOutput"></p><div class="table-scroll" id="btOutputs"></div></div>
-<div class="bt-stage" id="btStage4" hidden><h4>4 · 先逐样本损失，再沿batch归约</h4><div class="table-scroll" id="btLosses"></div><p class="bt-readout" id="btReductionReadout"></p></div>
-<div class="bt-stage" id="btStage5" hidden><h4>5 · 共享参数，收回所有样本的贡献</h4><p id="btGradientNote"></p><div class="bt-pair"><div class="table-scroll" id="btDGrid"></div><div class="table-scroll" id="btGradW"></div></div><div class="table-scroll" id="btGradientRows"></div><details><summary>展开∂W的四次batch点积</summary><div class="table-scroll" id="btGradWTerms"></div></details></div></div>
-<div class="bt-fault"><h4>故障诊断台 · 使用刚完成的同一批前向</h4><p class="small muted">先完成五阶段，再选一种对照。这里只计算替代式，不改变正确网络参数；改变原输入会使对照一同失效。</p><label for="btFaultMode">要检查的配对或归约<select id="btFaultMode"><option value="bias-row">正确：P + b向量(2,)</option><option value="bias-column">故障：P + b列(2,1)</option><option value="target-flat">故障：ŷ列(B,1) − y向量(B,)，再算½残差²</option><option value="axis-flat">故障：H减去mean(axis=1)，丢掉归约轴</option><option value="axis-keep">修复对照：H减去mean(axis=1, keepdims=true)</option></select></label><div class="toolbar"><button class="btn" type="button" id="btFaultRun" disabled>实际计算这个对照</button></div><p class="bt-error" id="btFaultError" role="alert"></p><div id="btFaultResult" hidden><p class="bt-readout" id="btFaultMessage" aria-live="polite"></p><div class="table-scroll" id="btFaultGrid"></div></div></div></div>
-<ol><li>默认完整计算，先核对第2行预测−1.25，再检查mean梯度∂c=19/12。</li><li>切成sum后重算，前向不变，L与每项梯度应变成默认mean的3倍。</li><li>先用三样本试b列和丢轴中心化，观察广播失败；再装入两样本完整计算，重复两种对照，定位“合法但错误”的元素。</li><li>试压平标签：默认错误mean为7.05902778，而正确值2.11458333。数值变大不是诊断标准，错误来自跨样本配对。</li><li>装入全零后，预测、损失与梯度均为0；再故意清空一个输入，旧结果应隐藏并给出错误。零不是缺失。</li></ol></section>
-
-<section class="article-section" id="practice"><h2>练习 · 写出轴，再写出数</h2><p>10题包含独立手算与故障诊断；数值容差10⁻⁵。显示答案不自动计为通过。</p>
-<form class="quiz numeric-exercise" id="bt-q1" data-answer="6" data-tolerance="0.00001"><h3>1 · 元素数量</h3><label for="bt-q1-input">X形状(3,2)，共有多少个标量元素？</label><input id="bt-q1-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>3×2=6；轴0有3个样本，轴1有2个特征。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q2" data-answer="9" data-tolerance="0.00001"><h3>2 · 增大batch会增加参数吗？</h3><label for="bt-q2-input">把本页网络的B从3改成6，W、b、v、c合计仍有多少项参数？</label><input id="bt-q2-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>4+2+2+1=9。增加的是中间激活和数据行数，共享参数数目不变。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q3" data-answer="-0.5" data-tolerance="0.00001"><h3>3 · 第二行、第一列</h3><label for="bt-q3-input">默认X与W，P₂₁是多少？暂时不加bias。</label><input id="bt-q3-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(−1)×1+1×0.5=−0.5。取X第二行与W第一列。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q4" data-answer="-1.25" data-tolerance="0.00001"><h3>4 · 独立完成一行</h3><label for="bt-q4-input">S2的H=[0,1.5]，v=[2,−1]ᵀ，c=0.25，预测ŷ₂是多少？</label><input id="bt-q4-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>0×2+1.5×(−1)+0.25=−1.25。与批量结果第二行一致。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q5" data-answer="0.03125" data-tolerance="0.00001"><h3>5 · 损失的一行</h3><label for="bt-q5-input">ŷ₂=−1.25，y₂=−1，ℓ₂=½(ŷ₂−y₂)²是多少？</label><input id="bt-q5-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>残差−0.25，平方0.0625，乘½得0.03125。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q6" data-answer="2.1145833333333335" data-tolerance="0.00001"><h3>6 · mean的分母</h3><label for="bt-q6-input">三样本半平方误差为3.78125、0.03125、2.53125，mean loss是多少？</label><input id="bt-q6-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>总和6.34375，除以3得2.11458333，不除以隐藏单元数2。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q7" data-answer="1.5833333333333333" data-tolerance="0.00001"><h3>7 · 广播的反向累加</h3><label for="bt-q7-input">mean损失下，δ=[11/12,−1/12,3/4]ᵀ，共享输出偏置的梯度∂c是多少？</label><input id="bt-q7-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>11/12−1/12+3/4=19/12≈1.58333333；δ已平均，不能再除3。</p></details></form>
-<form class="quiz choice-exercise" id="bt-q8" data-answer="row" data-explanation="(2,2)+(2,1)可广播，但每行加一个标量；隐藏偏置应按列复用。"><h3>8 · 方阵掩盖了什么？</h3><p>B=2时，把b=[0.5,−0.5]ᵀ作为(2,1)加到P:(2,2)，会怎样？</p><label><input type="radio" name="bt-q8" value="row"> 形状合法，但第一行全加0.5、第二行全加−0.5，语义错误。</label><label><input type="radio" name="bt-q8" value="fail"> 一定广播失败。</label><label><input type="radio" name="bt-q8" value="same"> 与正确按隐藏列加偏置完全等价。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>选择第一项。看Z₁₂即可发现正确应加−0.5，而错式加了0.5。</p></details></form>
-<form class="quiz numeric-exercise" id="bt-q9" data-answer="9" data-tolerance="0.00001"><h3>9 · 标签丢轴的代价</h3><label for="bt-q9-input">预测(3,1)减去标签(3,)，广播后的残差总共有几项？</label><input id="bt-q9-input" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查计算</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>(3,1)与(1,3)广播成(3,3)，共9项；只有3个对角线配对属于原任务。</p></details></form>
-<form class="quiz choice-exercise" id="bt-q10" data-answer="weighted" data-explanation="全体mean须按样本数加权；两批总损失为2×4+1×1=9，共3样本，mean=3。"><h3>10 · 小批均值还能再平均吗？</h3><p>两批样本数分别2与1，各批mean loss为4与1。整体mean是多少？</p><label><input type="radio" name="bt-q10" value="weighted"> (2×4+1×1)/3=3。</label><label><input type="radio" name="bt-q10" value="unweighted"> (4+1)/2=2.5。</label><label><input type="radio" name="bt-q10" value="sum"> 4+1=5。</label><button class="btn primary" type="submit">检查理解</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>选择第一项。先恢复每批总损失，再除总样本数；只有批大小相等时才可直接平均批均值。</p></details></form>
+<h3 id="fd-b03-sequence">从二维表格到三维序列：B、T、D 不能靠数字猜</h3>
+<p>到了文本或时序任务，张量通常会升到三维 <code>(B, T, D)</code>：B 轴枚举不同的序列样本，T 轴枚举序列中的时间步或词元位置，D 轴枚举每个位置的特征维度。注意，序列长度 T 并不是更多的独立样本；全连接层 <code>nn.Linear(D, H)</code> 作用在最后一轴上，输出 <code>(B, T, H)</code>，并不会自动混合不同位置的信息。</p>
+<p>当一批序列长短不一、用 <strong>padding（填充位）</strong>补齐到同一长度 T 时，损失的有效项数必须由掩码（mask）决定，不能机械地拿 <code>B × T</code> 当分母。另外，某些循环网络接口默认使用 <code>(T, B, D)</code>，打开 <code>batch_first=True</code> 才交换前两轴。无论几维张量，最稳妥的习惯都是先在纸上写明“第 i 个样本、第 j 个输出”具体对哪条轴求和，再选框架接口。</p>
+<figure style="overflow-x:auto">
+<svg viewBox="0 0 720 155" style="width:100%;min-width:650px;height:auto" role="img" aria-label="二维样本轴与三维序列轴">
+<rect x="2" y="2" width="716" height="151" rx="12" fill="#eef4fc"/>
+<text x="24" y="42" fill="#183451" font-size="17">二维样本：[B, D] × [D, H] → [B, H]</text>
+<text x="24" y="84" fill="#183451" font-size="17">三维序列：[B, T, D] × [D, H] → [B, T, H]</text>
+<text x="24" y="126" fill="#183451" font-size="17">掩码 mask [B, T]：只统计有效位置，不把 padding 算进平均分母</text>
+</svg>
+<figcaption>二维批量矩阵与三维序列张量在做最后一轴线性投影时的维度对应关系。</figcaption>
+</figure>
 </section>
-<section class="article-section" id="recap"><h2>回顾 · 错误可能在数值之前</h2><ol><li>shape要附带轴语义：B是样本，不是参数数；W的方阵外观无法告诉你是否转置错了。</li><li>本页批量前向的每行等于同参数单样本前向。向量化整理了运算，不自动减少数学工作量，也不证明实际加速。</li><li>广播只检查长度；偏置列、压平标签、丢掉归约轴分别可能报错，也可能静默改变配对。</li><li>先逐样本定义损失，再明确sum/mean及分母；共享参数的梯度沿样本分支累加。</li><li>验错用不相等的轴长、一个具体非对角元素和一次独立标量复算；只有标量loss、shape合法或B=1通过，都不足以验收实现。</li></ol><p>合格自检：写出默认五阶段shape，独立重算S2及∂c；再解释为什么“两样本bias列可广播”和“三样本标签压平可广播”仍然错误。接下来<a href="training-loop.html">B.04完整训练循环与自动微分</a>会把forward、loss、backward与step连起来；本章计算梯度与实际更新参数仍是两步。</p></section>
-<section class="article-section" id="sources"><h2>参考与延伸</h2><p class="small muted">于2026-10-25实际阅读以下一手文档相关段落。引用范围是数组运算规则，不是模型性能证据。数据、九参数例子、逐项推导、故障和练习为原创；本页不加载这些库，也不承诺覆盖其全部dtype、高阶或空张量行为。</p><ul class="source-list"><li><a href="https://numpy.org/doc/stable/reference/generated/numpy.matmul.html" target="_blank" rel="noreferrer">NumPy · matmul</a>：二维共同轴规则及高阶矩阵栈；本页只实现二维，使用行样本约定。</li><li><a href="https://numpy.org/doc/stable/user/basics.broadcasting.html" target="_blank" rel="noreferrer">NumPy · Broadcasting</a>：从右对齐、长度1与缺省轴；据此构造bias列和标签丢轴故障。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.mean.html" target="_blank" rel="noreferrer">PyTorch 2.14 · torch.mean</a>：dim、keepdim与空mean；本页拒绝空batch，并自行定义半平方误差的样本mean。</li><li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.sum.html" target="_blank" rel="noreferrer">PyTorch 2.14 · torch.sum</a>：指定轴求和及保留归约轴；本页用batch求和解释共享偏置的梯度。</li></ul></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/batch-tensors.js?v=9f32ed411e25"></script></body></html>
+
+<section class="article-section" id="vectorize">
+<h2>02 · 向量化：同一批乘加，换一种整齐的排法</h2>
+<p>为了方便手算并逐格核对，我们先固定 3 个样本和 9 个参数：样本 S1 = [1, 2]、S2 = [−1, 1]、S3 = [2, 0]，回归目标 y = [2, −1, 3]ᵀ；网络参数取 W = [[1, −1], [0.5, 1]]、b = [0.5, −0.5]、v = [2, −1]ᵀ、c = 0.25。</p>
+<div class="formula">Pᵢⱼ = Σₖ₌₁² Xᵢₖ Wₖⱼ； Zᵢⱼ = Pᵢⱼ + bⱼ； Hᵢⱼ = max(0, Zᵢⱼ)。<br>
+ŷᵢ₁ = Σⱼ₌₁² Hᵢⱼ vⱼ₁ + c。<br>
+形状流转：(B, 2) @ (2, 2) → (B, 2)； (B, 2) @ (2, 1) → (B, 1)。</div>
+<p>公式中下标 i 始终指代样本行，k 遍历输入特征并在矩阵乘法中求和消去，j 指代隐藏单元列。请分清<strong>矩阵乘法（<code>@</code>）</strong>与<strong>逐元素乘法</strong>：前者会在共同轴上完成乘加求和，后者只是相同位置一对一相乘。把 6 个格子的前向计算完整展开如下：</p>
+<div class="bt-example">P = [[1×1 + 2×0.5,    1×(−1) + 2×1],<br>
+     [(−1)×1 + 1×0.5, (−1)×(−1) + 1×1],<br>
+     [2×1 + 0×0.5,    2×(−1) + 0×1]]<br>
+  = [[2, 1], [−0.5, 2], [2, −2]]<br>
+Z = [[2.5, 0.5], [0, 1.5], [2.5, −2.5]]<br>
+H = [[2.5, 0.5], [0, 1.5], [2.5, 0]]<br>
+ŷ = [[2.5×2 − 0.5 + 0.25], [0×2 − 1.5 + 0.25], [2.5×2 − 0 + 0.25]]<br>
+  = [[4.75], [−1.25], [5.25]]</div>
+<p>把样本 S2 = [−1, 1] 单独拿出来手算一遍：两个隐藏单元的激活前值是 0 和 1.5，经过 ReLU 后不变，输出 0×2 − 1.5 + 0.25 = −1.25——与上面批量计算的第 2 行分毫不差。在这个网络里，前向计算没有跨样本交互，修改 S1 不会影响 S2 的预测，直到后面的损失汇总和梯度累加才把整批合在一起（若网络中包含 <strong>BatchNorm（批归一化）</strong>等跨样本层，各行之间就会相互耦合，这一点我们会在 B.07 专门展开）。</p>
+<p>所谓<strong>向量化（vectorization）</strong>，就是把大量重复的标量循环改写成整齐的矩阵与张量运算，方便底层数值库（如基础线性代数库 BLAS、GPU 核函数）并行调度。从数学上看，总乘加次数并没有凭空减少，只是数据组织方式让硬件算得更高效。</p>
+</section>
+
+<section class="article-section" id="broadcast">
+<h2>03 · 广播只检查形状长度，不懂每条轴的业务含义</h2>
+<p>计算 <code>Z = P + b</code> 时，<code>P</code> 是 <code>(3, 2)</code> 而 <code>b</code> 只有 <code>(2,)</code>，两者形状不同却可以直接相加，靠的就是<strong>广播（broadcasting）</strong>机制。它的规则很简单：先把两个张量的形状从最右边的轴开始逐轴匹配，缺失的前导轴补 1；只要每一对匹配轴满足“长度相等”或“其中一条长度为 1”，就可以把长度为 1 的那条轴沿对应方向自动复用，无需手动复制数据。（注意，广播只适用于逐元素运算，矩阵乘法仍要求共同维严格相等。）</p>
+<div class="formula">正确配对：P (3, 2) + b (2,) → 补齐为 (3, 2) + (1, 2) → (3, 2)。<br>
+每一行都加上 [0.5, −0.5]：Zᵢⱼ = Pᵢⱼ + bⱼ。<br>
+报错情况：P (3, 2) + 列偏置 b (2, 1) → 样本轴 3 与 2 冲突，直接报错。<br>
+最隐蔽的陷阱：B = 2 时，P (2, 2) + 列偏置 b (2, 1) → (2, 2)，能顺利运行，却算错了！</div>
+<p>看最后一种情况：当批大小恰好等于隐藏单元数（B = 2）时，把偏置误写成列向量 <code>(2, 1)</code> 竟然不会报错！程序会给第 1 个样本的两个隐藏单元都加上 0.5，给第 2 个样本的两个隐藏单元都加上 −0.5——偏置本该属于隐藏单元 j，现在却错加到了样本 i 身上。</p>
+<p>另一个高频隐患出现在算残差时：如果预测 <code>ŷ</code> 是列向量 <code>(B, 1)</code>，而标签 <code>y</code> 被不小心压成了一维 <code>(B,)</code>，两者相减会按 <code>(B, 1) − (1, B)</code> 广播成一个 <code>(B, B)</code> 矩阵！当 B = 3 时，算出的 9 个残差里只有主对角线上的 3 项属于原任务，其余 6 项全是“样本 i 的预测减样本 j 的标签”。更糟糕的是，对这个错误矩阵取 <code>mean</code> 依然会得出一个看起来很正常的标量损失，反向传播也能顺利跑通。</p>
+<div class="warning"><strong>排查广播错误四步法：</strong>① 先写清每条轴代表什么；② 列出每一步的预期形状；③ 按广播规则核对兼容性；④ 用<strong>互不相等的轴长</strong>（避开 B = 1 或 B = 特征数这种巧合），并抽查一个非对角元素。</div>
+
+<details>
+<summary>动手小挑战：为什么标签倒序后，错误损失竟然一动不动？</summary>
+<p>你可以一会儿在工作台按这个顺序试试：① 把 B 设为 1，会发现扁平标签的错误被彻底隐藏；② 把 B 设为 2 并尝试“列偏置”，会看到形状合法但数值错位；③ 回到默认的 3 个样本，逐行配对的正确平均半平方损失是 2.114583，而错误全配对的 9 项均值是 7.059028。如果把标签 <code>[2, −1, 3]</code> 倒序写成 <code>[3, −1, 2]</code>，正确损失会大变，但错误的 9 项均值却完全不变——因为每一行都把全部 3 个标签减了一遍，倒序只是交换了结果矩阵的列顺序！</p>
+</details>
+</section>
+
+<figure class="course-figure" id="cf-b03-broadcast">
+<div class="course-figure-scroll" tabindex="0" role="region" aria-label="压掉标签轴后，三项残差变成九个配对，可横向滚动">
+<img src="assets/course-figures/cf-b03-broadcast.svg" alt="默认三样本的预测与标签在广播后的残差对照图。左图预测 (3, 1) 减去标签 (3, 1)，逐行得到 3 个残差；右图标签被压成 (3,)，广播产生 (3, 3) 共 9 个残差，只有绿色主对角线 3 项对应同一样本，其余 6 项是跨样本错误配对。" loading="lazy">
+</div>
+<figcaption><strong>图：压掉标签的列轴后，3 项残差悄悄膨胀成了 9 个配对。</strong>左图逐行相减得到正确的 3 个残差；右图广播出 3 × 3 矩阵，只有绿色对角线对应同一样本，其余 6 项全把不同样本的预测和标签混到了一起。 <a class="course-figure-open" href="assets/course-figures/cf-b03-broadcast.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+</figure>
+
+<section class="article-section" id="reduction">
+<h2>04 · 沿哪条轴汇总，决定了统计量与梯度的分母</h2>
+<p><strong>归约（reduction）</strong>是指沿指定轴把多个数汇总成一个数，最常见的是 <code>sum</code>（求和）和 <code>mean</code>（求平均）。对隐藏表示 H <code>(B, 2)</code> 而言，沿 <code>axis=0</code> 汇总会消去样本轴，得到每个隐藏特征的统计量；沿 <code>axis=1</code> 汇总则消去隐藏轴，得到每个样本自己的统计量。开启 <code>keepdims=True</code>（在 PyTorch 中写作 <code>keepdim=True</code>）会把被汇总的轴保留为长度 1，方便后续安全地广播回原矩阵。</p>
+
+<div class="table-scroll">
+<table class="matrix-table">
+<caption>以默认隐藏矩阵 H = [[2.5, 0.5], [0, 1.5], [2.5, 0]] 为例对比两条轴的均值</caption>
+<thead><tr><th scope="col">操作</th><th scope="col">保留轴后的形状</th><th scope="col">计算过程与分母</th></tr></thead>
+<tbody>
+<tr><td><code>mean(axis=0)</code></td><td>(1, 2)</td><td>[(2.5 + 0 + 2.5) / 3, (0.5 + 1.5 + 0) / 3] = [5/3, 2/3]</td></tr>
+<tr><td><code>mean(axis=1)</code></td><td>(3, 1)</td><td>[(2.5 + 0.5) / 2, (0 + 1.5) / 2, (2.5 + 0) / 2]ᵀ = [1.5, 0.75, 1.25]ᵀ</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>假如你想让 H 的每一行都减去这一行自己的均值，正确做法是保留 <code>(B, 1)</code>。如果忘写 <code>keepdims</code>，结果变成一维 <code>(B,)</code>，相减时它的长度 B 会去匹配最右边的隐藏轴：当 B = 3 时直接报错，当 B = 2 时竟然又“静默跑通”，把第 1 行的均值错减到了第 1 列上！</p>
+<p>再看本章网络的回归损失。每个样本采用<strong>半平方误差</strong> ℓᵢ = ½ (ŷᵢ − yᵢ)²：默认残差 e = [2.75, −0.25, 2.25]ᵀ，单样本损失 ℓ = [3.78125, 0.03125, 2.53125]ᵀ。因此总和 L_sum = 6.34375，均值 L_mean = 6.34375 / 3 ≈ 2.11458333。把反向传播写成批量矩阵形式，公式非常紧凑：</p>
+<div class="formula">记缩放因子 s = B（mean）或 s = 1（sum）；输出端梯度 δᵢ = (ŷᵢ − yᵢ) / s，形状 (B, 1)。<br>
+隐藏层误差项 D = (δ vᵀ) ⊙ 1[Z &gt; 0]，形状 (B, 2)（⊙ 表示逐元素相乘）。<br>
+∂L/∂v = Hᵀ δ，形状 (2, 1)； ∂L/∂c = Σᵢ δᵢ，形状 ()。<br>
+∂L/∂W = Xᵀ D，形状 (2, 2)； ∂L/∂b = Σᵢ Dᵢⱼ，形状 (2,)。</div>
+<p>请仔细核对这里的分母位置：因为偏置 b 和 c 在前向时被 B 个样本共同复用，反向时必须把 B 条分支的梯度<strong>相加</strong>回来；而如果使用 <code>mean</code> 损失，<strong>缩放系数 1 / B 已经乘在 δ 里了，汇总 ∂b 和 ∂c 时绝不能再除以 B</strong>。在默认 <code>mean</code> 设置下，δ = [11/12, −1/12, 3/4]ᵀ，D = [[11/6, −11/12], [0, 1/12], [3/2, 0]]（注意第 2 行第 1 列 Z = 0，按 ReLU 零点导数约定取 0），于是 ∂b = [10/3, −5/6]，∂c = 19/12 ≈ 1.58333333。</p>
+<p>把同一批样本完整复制一份塞进同一 batch 时，<code>mean</code> 损失和梯度保持不变，而 <code>sum</code> 损失和梯度全部翻倍。选择 <code>mean</code> 还是 <code>sum</code> 取决于任务定义，但改变归约方式会直接按 B 倍缩放梯度幅度，调学习率时必须把这两件事一起看。</p>
+<div class="note"><strong>批大小不等时，不能把各批均值直接求平均。</strong>比如两批样本数分别是 2 和 1，均值分别是 L₁ 和 L₂，真实的整体均值必须是 (2 L₁ + 1 L₂) / 3。另外，空批（B = 0）没有定义均值，不能拿 0 充数；工作台会直接拒绝空输入，框架里的空 <code>mean</code> 则可能返回 <code>NaN</code>。</div>
+
+<h3 id="fd-b03-effective">序列与梯度累积：有效元素数才是真正的分母</h3>
+<p>假设两段文本序列的有效词元（token）数分别为 2 和 1，对应的逐词元损失为 [3, 7] 和 [11]。如果按有效词元求平均，结果是 (3 + 7 + 11) / 3 = 7；如果先算每条序列均值（5 和 11）再平均，得到的是 (5 + 11) / 2 = 8，这等价于“让短序列和长序列拥有相同权重”。更糟糕的是把序列补齐到长度 T = 3 后直接对整张表取 <code>mean</code>：即使把 padding 位置的损失设为 0，分母还是悄悄变成了 6，算出的数值会被稀释一半。</p>
+<p>做<strong>梯度累积（gradient accumulation）</strong>时原理完全一致：若第 k 个微批包含 nₖ 个有效元素、微批均值为 Lₖ，那么等价的全批目标就是 Σ nₖ Lₖ / Σ nₖ。因此每次反向传播前需要按 <code>nₖ / 总有效数</code> 加权缩放，把所有微批的梯度累加完毕后，最后再执行一次参数更新（如果在每个微批后就更新，后续微批读到的已经是新参数，不再等价于大批量梯度）。需要注意，若网络含有 Dropout（训练时随机失活部分神经元的层）或 BatchNorm 等跨样本/随机操作，微批与大批量在行为上仍会有差异，需单独处理。</p>
+
+<h3 id="fd-B03-practice">延伸练习：用 PyTorch 在本地复现</h3>
+<p>如果想用 PyTorch 张量亲手验证本章的广播陷阱与梯度加权，请先按 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地环境，再从仓库根目录运行：</p>
+<pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
+<p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B03</code> 字段（脚本细节见 <a href="labs/foundations/README.md">基础实操指南</a>）。脚本会复算本章的三行前向，故意构造 <code>pred[B, 1] − y[B]</code> 的错误 <code>[B, B]</code> 残差矩阵，并对比 1 + 2 样本加权累积梯度与整批梯度。</p>
+<p><strong>动手思考题：</strong>假设一次梯度累积总共有 3 个有效词元，分成两个微批，有效词元数分别是 2 和 1。在各自调用 <code>backward()</code> 之前，应该分别给两个微批的均值损失乘上什么系数？如果标签被 <code>squeeze()</code>（压缩掉长度为 1 的维度）压平导致全配对广播，应该怎样修复才最稳妥？</p>
+<details>
+<summary>参考结果与思路</summary>
+<p>两个微批应分别乘以 <code>2/3</code> 和 <code>1/3</code>；训练时先清空一次梯度，两个微批依次 <code>backward()</code> 累加，最后只 <code>step()</code> 一次。对于标签被压平的问题，应显式保留列轴使 <code>pred</code> 与 <code>y</code> 同为 <code>[B, 1]</code>（或同步将两者都转为一维 <code>[B]</code>），并加断言检查形状相等，绝不靠隐式广播碰运气。</p>
+</details>
+</section>
+
+<section class="article-section" id="experiment">
+<h2>05 · 动手实验：分阶段追踪每个数字与故障对照</h2>
+<p>下面的工作台把一次批量计算拆成五个阶段：矩阵点积、偏置广播与 ReLU、输出层、损失归约、共享参数梯度。任意修改输入都会立即清空旧结果；切换追踪的样本行或隐藏列只改变高亮，方便核对同一份数据。矩阵输入框里可用逗号或空格分列，用换行或分号分行。</p>
+
+<div class="lab">
+<div class="lab-head">
+<h3>三样本批量工作台</h3>
+<p>默认填入与正文一致的 3 个样本和 9 个参数。支持批大小 B = 1–6，每样本固定 2 个特征，隐藏层固定 2 个单元。输入绝对值须 ≤ 1000，非零绝对值 ≥ 10⁻⁶；空白、非法字符或形状不符会被拒绝，0 与负数完全合法。</p>
+</div>
+<div class="bt-inputs">
+<label for="btX">X · B 行，每行 2 个特征<textarea id="btX" rows="3" spellcheck="false">1, 2
+-1, 1
+2, 0</textarea></label>
+<label for="btW">W · 2 行 2 列（特征 × 隐藏）<textarea id="btW" rows="3" spellcheck="false">1, -1
+0.5, 1</textarea></label>
+<label for="btB">b · 一行 2 个数，向量 (2,)<textarea id="btB" rows="2" spellcheck="false">0.5, -0.5</textarea></label>
+<label for="btV">v · 2 行 1 列<textarea id="btV" rows="2" spellcheck="false">2
+-1</textarea></label>
+<label for="btY">y · B 行 1 列，与 X 逐行配对<textarea id="btY" rows="3" spellcheck="false">2
+-1
+3</textarea></label>
+<div class="bt-stack">
+<label for="btC">输出偏置 c · 标量<input id="btC" value="0.25" inputmode="decimal"></label>
+<label for="btReduction">损失归约<select id="btReduction"><option value="mean">mean · 每样本平均</option><option value="sum">sum · 所有样本求和</option></select></label>
+</div>
+</div>
+<div class="toolbar">
+<button class="btn primary" type="button" id="btNext">揭示下一阶段</button>
+<button class="btn" type="button" id="btRun">完整计算</button>
+<button class="btn" type="button" id="btReset">重置默认</button>
+<button class="btn" type="button" id="btTwo">装入两样本（排查隐蔽错轴）</button>
+<button class="btn" type="button" id="btZero">装入全零边界</button>
+</div>
+<p class="bt-status" id="btStatus" aria-live="polite"></p>
+<p class="bt-error" id="btError" role="alert"></p>
+
+<div id="btResults" hidden>
+<p class="bt-flow" id="btShapeFlow"></p>
+<div class="bt-selectors">
+<label for="btSample">追踪哪一行<select id="btSample"><option value="0">样本 1</option><option value="1">样本 2</option><option value="2">样本 3</option></select></label>
+<label for="btHidden">追踪哪一个隐藏单元<select id="btHidden"><option value="0">隐藏 1 · W 第 1 列</option><option value="1">隐藏 2 · W 第 2 列</option></select></label>
+</div>
+<div class="bt-stage" id="btStage1" hidden><h4>1 · X 的一行，与 W 的一列做点积</h4><div class="bt-grids"><div class="table-scroll" id="btXGrid"></div><div class="table-scroll" id="btWGrid"></div><div class="table-scroll" id="btPGrid"></div></div><p class="bt-readout" id="btDot"></p><details><summary>展开全部点积明细</summary><div class="table-scroll" id="btDots"></div></details></div>
+<div class="bt-stage" id="btStage2" hidden><h4>2 · 按隐藏列广播偏置，再逐元素 ReLU</h4><div class="bt-pair"><div class="table-scroll" id="btZGrid"></div><div class="table-scroll" id="btHGrid"></div></div><p class="bt-readout" id="btSingleHidden"></p><details><summary>展开全部偏置与激活明细</summary><div class="table-scroll" id="btActivations"></div></details></div>
+<div class="bt-stage" id="btStage3" hidden><h4>3 · 每行隐藏表示，接到同一输出层</h4><p class="bt-readout" id="btSingleOutput"></p><div class="table-scroll" id="btOutputs"></div></div>
+<div class="bt-stage" id="btStage4" hidden><h4>4 · 先算逐样本损失，再沿 batch 归约</h4><div class="table-scroll" id="btLosses"></div><p class="bt-readout" id="btReductionReadout"></p></div>
+<div class="bt-stage" id="btStage5" hidden><h4>5 · 共享参数，汇集所有样本的梯度</h4><p id="btGradientNote"></p><div class="bt-pair"><div class="table-scroll" id="btDGrid"></div><div class="table-scroll" id="btGradW"></div></div><div class="table-scroll" id="btGradientRows"></div><details><summary>展开 ∂W 的四次沿样本轴点积</summary><div class="table-scroll" id="btGradWTerms"></div></details></div>
+</div>
+
+<div class="bt-fault">
+<h4>故障诊断台 · 基于刚完成的同一批前向</h4>
+<p class="small muted">先运行完五个阶段，再选一种常见误写方式来对比。诊断台只演示错误写法会产生什么矩阵，不会改动上面的正确网络。</p>
+<label for="btFaultMode">选择对照情形<select id="btFaultMode"><option value="bias-row">正确：P + 偏置向量 b (2,)</option><option value="bias-column">故障：P + 列偏置 b (2, 1)</option><option value="target-flat">故障：预测列 ŷ (B, 1) − 扁平标签 y (B,)，再算 ½ 残差²</option><option value="axis-flat">故障：H 减去 mean(axis=1)，丢掉汇总轴</option><option value="axis-keep">修复对照：H 减去 mean(axis=1, keepdims=true)</option></select></label>
+<div class="toolbar"><button class="btn" type="button" id="btFaultRun" disabled>运行这个对照</button></div>
+<p class="bt-error" id="btFaultError" role="alert"></p>
+<div id="btFaultResult" hidden><p class="bt-readout" id="btFaultMessage" aria-live="polite"></p><div class="table-scroll" id="btFaultGrid"></div></div>
+</div>
+</div>
+
+<p>推荐动手路线：</p>
+<ol>
+<li>点“完整计算”，核对第 2 行预测 ŷ₂ = −1.25，以及 <code>mean</code> 模式下输出偏置梯度 ∂c = 19/12 ≈ 1.58333333。</li>
+<li>把损失归约切换为 <code>sum</code> 再重新计算：前向矩阵 P、Z、H、ŷ 完全不变，但总损失和每一项梯度都恰好变成原来的 3 倍。</li>
+<li>先在三样本下试“列偏置”和“丢掉汇总轴”，观察广播直接报错；接着点击“装入两样本”并完整计算，再跑一遍这两种故障，亲眼找出“能运行但算错”的格子。</li>
+<li>测试“扁平标签”：正确均值是 2.11458333，全配对均值变成了 7.05902778。核心错误不在于数值变大了，而在于混入了跨样本配对。</li>
+<li>点“装入全零边界”并计算，所有输出与梯度都是合法的 0；再把某个输入框清空，确认程序会报缺项错误而不是把空白当成 0。</li>
+</ol>
+</section>
+
+<section class="article-section" id="practice">
+<h2>练习 · 先标清每条轴，再算具体数值</h2>
+<p>以下 10 道题覆盖张量形状、批量前向、损失归约和广播故障诊断，数值题容差为 10⁻⁵。</p>
+
+<form class="quiz numeric-exercise" id="bt-q1" data-answer="6" data-tolerance="0.00001">
+<h3>1 · 数清张量里的元素</h3>
+<label for="bt-q1-input">矩阵 X 的形状为 (3, 2)，它一共包含多少个标量元素？</label>
+<input id="bt-q1-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>3 × 2 = 6；第 0 轴有 3 个样本，第 1 轴有 2 个特征。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q2" data-answer="9" data-tolerance="0.00001">
+<h3>2 · 增大批大小会增加参数吗？</h3>
+<label for="bt-q2-input">把本章网络的批大小 B 从 3 改成 6，W、b、v、c 合计仍有几个可训练参数？</label>
+<input id="bt-q2-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>4 + 2 + 2 + 1 = 9。增大 B 只会增加数据行和中间激活，所有样本共享同一份参数。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q3" data-answer="-0.5" data-tolerance="0.00001">
+<h3>3 · 第 2 行、第 1 列的点积</h3>
+<label for="bt-q3-input">在默认 X 和 W 下，P₂₁（暂不加偏置）等于多少？</label>
+<input id="bt-q3-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>(−1) × 1 + 1 × 0.5 = −0.5，取 X 的第 2 行与 W 的第 1 列做点积。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q4" data-answer="-1.25" data-tolerance="0.00001">
+<h3>4 · 独立核对一行预测</h3>
+<label for="bt-q4-input">样本 S2 的隐藏表示 H₂ = [0, 1.5]，输出权重 v = [2, −1]ᵀ，偏置 c = 0.25，预测值 ŷ₂ 是多少？</label>
+<input id="bt-q4-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>0 × 2 + 1.5 × (−1) + 0.25 = −1.25，与批量矩阵的第 2 行完全一致。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q5" data-answer="0.03125" data-tolerance="0.00001">
+<h3>5 · 单样本半平方损失</h3>
+<label for="bt-q5-input">当 ŷ₂ = −1.25、y₂ = −1 时，单样本损失 ℓ₂ = ½ (ŷ₂ − y₂)² 是多少？</label>
+<input id="bt-q5-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>残差为 −0.25，平方得 0.0625，乘 ½ 得 0.03125。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q6" data-answer="2.1145833333333335" data-tolerance="0.00001">
+<h3>6 · 平均损失的分母</h3>
+<label for="bt-q6-input">3 个样本的半平方损失依次为 3.78125、0.03125、2.53125，它们的平均损失 <code>mean</code> 是多少？</label>
+<input id="bt-q6-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>总和为 6.34375，除以样本数 3 得 2.11458333（注意不是除以隐藏单元数 2）。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q7" data-answer="1.5833333333333333" data-tolerance="0.00001">
+<h3>7 · 共享偏置的梯度汇总</h3>
+<label for="bt-q7-input">在 <code>mean</code> 损失下，输出端梯度 δ = [11/12, −1/12, 3/4]ᵀ，共享输出偏置 c 的梯度 ∂c 是多少？</label>
+<input id="bt-q7-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>11/12 − 1/12 + 3/4 = 19/12 ≈ 1.58333333；δ 里已经除了 3，汇总时不能再除一次。</p></details>
+</form>
+
+<form class="quiz choice-exercise" id="bt-q8" data-answer="row" data-explanation="(2, 2) + (2, 1) 可以广播，但结果变成每行加上同一个数，违背了偏置按隐藏列复用的语义。">
+<h3>8 · 方阵掩盖了什么错误？</h3>
+<p>当批大小 B = 2 时，把偏置 b = [0.5, −0.5]ᵀ 错写成列向量 <code>(2, 1)</code> 加到 P <code>(2, 2)</code> 上，会发生什么？</p>
+<label><input type="radio" name="bt-q8" value="row"> 形状合法可以运行，但第 1 行全加了 0.5、第 2 行全加了 −0.5，语义错误。</label>
+<label><input type="radio" name="bt-q8" value="fail"> 必然触发广播报错。</label>
+<label><input type="radio" name="bt-q8" value="same"> 与正确按隐藏列加偏置完全等价。</label>
+<button type="submit" class="btn primary">检查理解</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>选第一项。只要检查非对角元素 Z₁₂ 就会发现：正确应加 b₂ = −0.5，而错式加了 b₁ = 0.5。</p></details>
+</form>
+
+<form class="quiz numeric-exercise" id="bt-q9" data-answer="9" data-tolerance="0.00001">
+<h3>9 · 标签丢掉一维的代价</h3>
+<label for="bt-q9-input">预测矩阵形状为 (3, 1)，减去被压平的一维标签 (3,) 后，广播出的残差矩阵共有几项？</label>
+<input id="bt-q9-input" inputmode="decimal" autocomplete="off">
+<button type="submit" class="btn primary">检查计算</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>(3, 1) 与 (1, 3) 广播为 (3, 3)，共 9 项，其中只有 3 个对角线元素属于原任务。</p></details>
+</form>
+
+<form class="quiz choice-exercise" id="bt-q10" data-answer="weighted" data-explanation="整体均值必须按样本数加权：两批总损失 2 × 4 + 1 × 1 = 9，共 3 个样本，平均为 3。">
+<h3>10 · 不等长小批的均值能直接再平均吗？</h3>
+<p>两批数据的样本数分别为 2 和 1，各自的平均损失分别为 4 和 1。把它们合在一起的整体平均损失是多少？</p>
+<label><input type="radio" name="bt-q10" value="weighted"> (2 × 4 + 1 × 1) / 3 = 3。</label>
+<label><input type="radio" name="bt-q10" value="unweighted"> (4 + 1) / 2 = 2.5。</label>
+<label><input type="radio" name="bt-q10" value="sum"> 4 + 1 = 5。</label>
+<button type="submit" class="btn primary">检查理解</button>
+<p class="feedback" aria-live="polite"></p>
+<details><summary>逐步提示 / 答案</summary><p>选第一项。先还原每批总损失再除以总样本数；只有各批样本数完全相等时，才可以直接平均各批均值。</p></details>
+</form>
+</section>
+
+<section class="article-section" id="recap">
+<h2>回顾 · 很多 Bug 在算出数字之前就已经埋下</h2>
+<ol>
+<li>写形状时一定要附带每条轴的含义：B 是样本数不是参数数，方阵 W 的形状相同不代表方向正确。</li>
+<li>批量前向的每一行都等价于单样本前向；向量化让计算整齐、便于硬件并行，但不改变数学定义。</li>
+<li>广播只检查长度兼容性，偏置列、压平标签、丢掉被汇总的轴在特定批大小下会“静默跑通却算错”。</li>
+<li>先逐样本定义损失，再明确 <code>sum</code> / <code>mean</code> 及分母；共享参数的梯度沿样本分支累加，且不能重复除以 B。</li>
+<li>自查张量代码最好的办法是用互不相等的轴长做测试，并抽查一个非对角元素与单样本手算对照。</li>
+</ol>
+<p><strong>自检小目标：</strong>不看工作台，写出默认网络五个阶段的形状流转，独立重算 S2 的预测与输出偏置梯度 ∂c，并能口头讲清为什么“两样本列偏置”和“三样本扁平标签”都能广播却都是错的。接下来进入 <a href="training-loop.html">B.04 完整训练循环与自动微分</a>，把前向、算损失、反向传播与参数更新真正串成持续运转的训练过程。</p>
+</section>
+
+<section class="article-section" id="sources">
+<h2>参考与延伸阅读</h2>
+<ul class="source-list">
+<li><a href="https://numpy.org/doc/stable/reference/generated/numpy.matmul.html" target="_blank" rel="noreferrer">NumPy · matmul</a>：二维矩阵乘法共同轴规则及高维批量矩阵乘法约定。</li>
+<li><a href="https://numpy.org/doc/stable/user/basics.broadcasting.html" target="_blank" rel="noreferrer">NumPy · Broadcasting</a>：右端匹配、长度 1 扩展与前导轴补齐规则详解。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.mean.html" target="_blank" rel="noreferrer">PyTorch 2.14 · torch.mean</a>：指定维度求平均、<code>keepdim</code> 选项及边界行为说明。</li>
+<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.sum.html" target="_blank" rel="noreferrer">PyTorch 2.14 · torch.sum</a>：沿指定轴求和及维度保持约定。</li>
+</ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/batch-tensors.js?v=b3f519ff97d9"></script>
+</body>
+</html>

@@ -49,23 +49,24 @@
   function render() {
     const f = fixture($('mhaMode').value,Number($('mhaScale').value),$('mhaDuplicate').checked);
     const r = multiHead(f.queryInput,f.memoryInput,f.heads,f.wo), nq = f.queryInput.length, nk = f.memoryInput.length;
-    $('mhaScaleValue').textContent = $('mhaDuplicate').checked?'复制中，滑块停用':$('mhaScale').value;
-    const query=Number($('mhaRow').value);
-    $('mhaProducts').innerHTML=r.heads.map((h,i)=>`<p><mark>头 ${i+1} · 第 ${query+1} 行</mark> ${h.weights[query].map((w,j)=>fmt(w)+' × '+fmt(h.v[j][0])).join(' + ')} → 拼接坐标 ${i+1} = ${fmt(h.output[query][0])}</p>`).join('');
+    const modeLabels = { self: '自注意力（X → X）', cross: '交叉注意力（Y → X）', reverse: '交叉注意力反向（X → Y）' };
+    $('mhaScaleValue').textContent = $('mhaDuplicate').checked ? '复制中，滑块停用' : $('mhaScale').value;
+    const query = Number($('mhaRow').value);
+    $('mhaProducts').innerHTML = r.heads.map((h, i) => `<p><mark>头 ${i + 1} · 第 ${query + 1} 行</mark> ${h.weights[query].map((w, j) => fmt(w) + ' × ' + fmt(h.v[j][0])).join(' + ')} → 拼接坐标 ${i + 1} = ${fmt(h.output[query][0])}</p>`).join('');
     $('mhaScale').disabled = $('mhaDuplicate').checked;
-    $('mhaInputs').innerHTML = '<div class="table-scroll">' + table(f.queryInput,'Xq：产生 Q') + '</div><div class="table-scroll">' + table(f.memoryInput,'Xkv：产生 K/V') + '</div>';
-    $('mhaShape').textContent = 'B=1，H=2，Tq=' + nq + '，Tk=' + nk + '，dk=dv=1 → A: [1,2,' + nq + ',' + nk + '] → 输出: [1,' + nq + ',2]';
-    $('mhaParameters').innerHTML = f.heads.map((h,i) => '<div class="card"><h4>头 ' + (i+1) + ' 的参数</h4>' + ['wq','wk','wv'].map(k => '<p class="equation">' + k.toUpperCase() + ' = [' + h[k].map(r => r[0]).join('; ') + ']（2 × 1）</p>').join('') + '</div>').join('');
-    $('mhaProjections').innerHTML = r.heads.map((h,i) => '<div class="head-panel"><h4>头 ' + (i+1) + '</h4>' + ['q','k','v'].map(k => '<div class="table-scroll">' + table(h[k],k.toUpperCase()) + '</div>').join('') + '</div>').join('');
-    $('mhaWeights').innerHTML = r.heads.map((h,i) => '<div class="head-panel"><h4>头 ' + (i+1) + '</h4><div class="table-scroll">' + table(h.scores,'QKᵀ / √1') + '</div><div class="table-scroll">' + table(h.weights,'A：沿 Key 轴归一化',true) + '</div><p class="small">各行和：' + h.weights.map(row => fmt(row.reduce((s,x) => s+x,0))).join(' / ') + '</p></div>').join('');
-    $('mhaHeadOutputs').innerHTML = r.heads.map((h,i) => '<div class="table-scroll">' + table(h.output,'头 ' + (i+1) + '：AV') + '</div>').join('');
-    $('mhaFinal').innerHTML = '<div class="table-scroll">' + table(r.concat,'按同一 Query 拼接') + '</div><div class="table-scroll">' + table(f.wo,'WO：混合头坐标') + '</div><div class="table-scroll">' + table(r.output,'最终输出') + '</div>';
+    $('mhaInputs').innerHTML = '<div class="table-scroll">' + table(f.queryInput, 'Xq：产生 Q') + '</div><div class="table-scroll">' + table(f.memoryInput, 'Xkv：产生 K / V') + '</div>';
+    $('mhaShape').textContent = 'B = 1，H = 2，Tq = ' + nq + '，Tk = ' + nk + '，dk = dv = 1 → 权重 A: [1, 2, ' + nq + ', ' + nk + '] → 输出: [1, ' + nq + ', 2]';
+    $('mhaParameters').innerHTML = f.heads.map((h, i) => '<div class="card"><h4>头 ' + (i + 1) + ' 的参数</h4>' + ['wq', 'wk', 'wv'].map(k => '<p class="equation">' + k.toUpperCase() + ' = [' + h[k].map(r => r[0]).join('; ') + ']（2 × 1）</p>').join('') + '</div>').join('');
+    $('mhaProjections').innerHTML = r.heads.map((h, i) => '<div class="head-panel"><h4>头 ' + (i + 1) + '</h4>' + ['q', 'k', 'v'].map(k => '<div class="table-scroll">' + table(h[k], k.toUpperCase()) + '</div>').join('') + '</div>').join('');
+    $('mhaWeights').innerHTML = r.heads.map((h, i) => '<div class="head-panel"><h4>头 ' + (i + 1) + '</h4><div class="table-scroll">' + table(h.scores, 'QKᵀ / √1') + '</div><div class="table-scroll">' + table(h.weights, 'A：沿 Key 轴归一化', true) + '</div><p class="small">各行权重之和：' + h.weights.map(row => fmt(row.reduce((s, x) => s + x, 0))).join(' / ') + '</p></div>').join('');
+    $('mhaHeadOutputs').innerHTML = r.heads.map((h, i) => '<div class="table-scroll">' + table(h.output, '头 ' + (i + 1) + '：AV') + '</div>').join('');
+    $('mhaFinal').innerHTML = '<div class="table-scroll">' + table(r.concat, '按同一 Query 拼接') + '</div><div class="table-scroll">' + table(f.wo, 'WO：混合头坐标') + '</div><div class="table-scroll">' + table(r.output, '最终输出') + '</div>';
     const a = r.heads[0].output[0][0], b = r.heads[1].output[0][0];
-    $('mhaDetail').textContent = '第一行：[' + fmt(a) + ', ' + fmt(b) + '] × WO = [' + fmt(a+b) + ', ' + fmt(a-b) + ']。拼接保留两个坐标；投影才做加减混合。';
-    $('mhaCompare').textContent = !saved ? '可先保存当前输出，再改变第二头或切换序列来源。' : saved.output.length !== nq ? '对照的 Query 数为 ' + saved.output.length + '，当前为 ' + nq + '；序列长度不同，不能逐行当作同一输出比较。' : '与保存值相比，每行输出最大绝对差：' + r.output.map((row,i) => fmt(Math.max(...row.map((v,j) => Math.abs(v-saved.output[i][j]))))).join(' / ');
-    if(saved)$('mhaCompare').textContent='已存来源 '+saved.source+'，第二头缩放 '+saved.scale+'。'+$('mhaCompare').textContent;
+    $('mhaDetail').textContent = '第 1 行：[' + fmt(a) + ', ' + fmt(b) + '] × WO = [' + fmt(a + b) + ', ' + fmt(a - b) + ']。拼接保留两个独立坐标，输出投影 WO 才做加减混合。';
+    $('mhaCompare').textContent = !saved ? '可先点击“保存当前输出作对照”，再调整头 2 参数或切换来源模式进行对比。' : saved.output.length !== nq ? '已保存结果的 Query 数为 ' + saved.output.length + '，当前为 ' + nq + '；序列长度不同，无法逐行对比。' : '与已保存结果相比，每行输出的最大绝对差：' + r.output.map((row, i) => fmt(Math.max(...row.map((v, j) => Math.abs(v - saved.output[i][j]))))).join(' / ');
+    if (saved) $('mhaCompare').textContent = '对照基准（' + (modeLabels[saved.source] || saved.source) + '，头 2 缩放 s = ' + saved.scale + '）：' + $('mhaCompare').textContent;
     document.querySelectorAll('[data-mha-step]').forEach(el => { el.hidden = Number(el.dataset.mhaStep) > step; });
-    $('mhaStep').textContent = '已展开 ' + step + '/4 步：' + ['先看输入与参数','投影得到各头 Q/K/V','逐头计算分数与权重','逐头汇总 Value','拼接并做输出投影'][step];
+    $('mhaStep').textContent = '已展开 ' + step + ' / 4 步：' + ['先查看输入与参数', '投影得到各头 Q / K / V', '各头独立打分与归一化', '各头按权重汇总 Value', '特征拼接并做输出投影'][step];
     $('mhaNext').disabled = step === 4;
     return r;
   }

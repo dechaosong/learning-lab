@@ -20,7 +20,7 @@
   function reserve(ledger,key,p,approval){
     validPlan(p);if(!validApproval(p,approval))reject('未确认这份具体草案，禁止执行。');if(typeof key!=='string'||!key||key.length>64)reject('幂等键无效。');
     const existing=ledger.keys.find(k=>k.key===key);
-    if(existing){if(existing.fingerprint!==fingerprint(p))return {ledger:clone(ledger),observation:{kind:'conflict',message:'同键不同参数：拒绝重用，账本保留。'}};return {ledger:clone(ledger),observation:{kind:'success',receipt:clone(existing.receipt),replayed:true}};}
+    if(existing){if(existing.fingerprint!==fingerprint(p))return {ledger:clone(ledger),observation:{kind:'conflict',message:'同键不同参数：拒绝重用，原记录保持不变。'}};return {ledger:clone(ledger),observation:{kind:'success',receipt:clone(existing.receipt),replayed:true}};}
     if(ledger.stock[p.bookId]<p.quantity)return {ledger:clone(ledger),observation:{kind:'stock',message:'库存不足，未生效。'}};
     const next=clone(ledger),receipt={id:'reservation-'+(next.entries.length+1),key,plan:clone(p)};
     next.stock[p.bookId]-=p.quantity;next.entries.push(receipt);next.keys.push({key,fingerprint:fingerprint(p),receipt:clone(receipt)});
@@ -40,7 +40,7 @@
   function initial(raw={},settings={}){const p=plan(raw);return {plan:p,config:config(settings),approval:null,phase:'review',ledger:emptyLedger(),attempts:0,writes:0,reads:0,wait:0,retries:0,noProgress:0,unknown:[],pending:null,wire:null,observation:null,nextTool:'reserve',delay:0,stopReason:'',error:'',log:[{event:'用户目标',detail:'仅在内存预留这份草案一次：'+fingerprint(p)}]};}
   function confirm(state){const n=clone(state);validPlan(n.plan);n.approval=approvalFor(n.plan);n.phase='ready';n.stopReason='';n.error='';n.log.push({event:'人工确认（沙箱按钮）',detail:fingerprint(n.plan)});return n;}
   function invalidateDraft(state){const n=clone(state);if(n.phase==='deliver'&&n.pending&&n.pending.tool==='reserve'){const u={key:n.pending.arguments.key,fingerprint:fingerprint(n.pending.arguments.plan)};if(!n.unknown.some(x=>x.key===u.key&&x.fingerprint===u.fingerprint))n.unknown.push(u);}n.approval=null;n.phase='review';n.pending=null;n.wire=null;n.observation=null;n.nextTool='reserve';n.stopReason='';n.error='';n.noProgress=0;return n;}
-  function editPlan(state,raw){const p=plan(raw);if(fingerprint(p)===fingerprint(state.plan))return clone(state);const n=invalidateDraft(state);n.plan=p;n.log.push({event:'草案改变，确认失效',detail:'保留已有账本、尚未确认的请求与累计预算；新草案：'+fingerprint(p)});return n;}
+  function editPlan(state,raw){const p=plan(raw);if(fingerprint(p)===fingerprint(state.plan))return clone(state);const n=invalidateDraft(state);n.plan=p;n.log.push({event:'草案改变，确认失效',detail:'保留已有预留记录、尚未确认的请求与累计预算；新草案：'+fingerprint(p)});return n;}
   function stop(n,reason,detail){n.phase='done';n.stopReason=reason;n.log.push({event:'停止：'+reason,detail});return n;}
   function issueKey(s){return s.config.strategy==='blind'&&s.writes>0?s.plan.businessKey+':retry-'+s.writes:s.plan.businessKey;}
   function transport(state,action){
@@ -84,7 +84,7 @@
         const o=n.observation;
         if(o.kind==='success')return stop(n,n.unknown.length?'unresolved':'completed',n.unknown.length?'收到了本次成功回执，但旧键的超时仍未知，不能宣称只生效一次。':'收到与当前草案/业务键绑定的回执，已消除本轮同键超时。');
         if(['permission','conflict','stock','not_found'].includes(o.kind))return stop(n,o.kind,'需要人工修正或核实，当前规则不自动重试。');
-        if(n.attempts>=n.config.maxAttempts)return stop(n,'budget','工具尝试预算用尽；保留已有账本与未知状态。');
+        if(n.attempts>=n.config.maxAttempts)return stop(n,'budget','工具尝试预算用尽；保留已有预留记录与未知状态。');
         if(n.noProgress>=n.config.noProgressLimit)return stop(n,'no_progress','连续 '+n.noProgress+' 次没有取得完成证据，停止并保留状态。');
         n.delay=backoff(n.retries);
         if(n.wait+n.delay>n.config.maxWait)return stop(n,'wait_budget','下一次退避将超出累计等待预算，尚未增加等待。');
@@ -124,7 +124,7 @@
   function renderFork(){
     const stagesEl=$('arAnimStages'),forkEl=$('arStateFork');
     if(!stagesEl||!forkEl)return;
-    const labels=['1. 提出写入与校验','2. 工具落地 · 状态分叉','3. 网络超时 / 观察到达','4. '+strategyLabel(state.config.strategy),'5. 终局对账'];
+    const labels=['1. 提出写入与校验','2. 工具落地 · 状态分叉','3. 网络超时 / 观察到达','4. '+strategyLabel(state.config.strategy),'5. 终局核对'];
     const active=state.phase==='review'&&state.attempts===0&&state.log.length<=1?-1:animStageIndex(state);
     stagesEl.replaceChildren();
     labels.forEach((txt,i)=>{
@@ -157,7 +157,7 @@
     wire.append(mk('div','ar-fork-line',wireMsg));
     const entries=state.ledger.entries.length,checked=audit(state);
     let badgeCls='ar-fork-badge idle';
-    let badgeText=entries ? '当前意图已生效 '+checked.businessEffects+' 笔，账本保留此前的预留。' : '服务端尚未发生业务写入。';
+    let badgeText=entries ? '当前意图已生效 '+checked.businessEffects+' 笔，服务端保留此前的预留记录。' : '服务端尚未发生业务写入。';
     if(checked.businessEffects>1){
       badgeCls='ar-fork-badge dup anim-pulse';
       badgeText='重复写入分叉：同一意图已生效 '+checked.businessEffects+' 笔（累计 '+checked.quantity+' 本）。';
@@ -166,7 +166,7 @@
       badgeText='已收到回执，待决策。当前意图生效 1 笔。';
     }else if(checked.success){
       badgeCls='ar-fork-badge ok anim-pulse';
-      badgeText='状态合拢一致：当前意图的回执和账本相符（恰好 1 笔）。';
+      badgeText='状态合拢一致：当前意图的回执和服务端记录相符（恰好 1 笔）。';
     }else if(checked.businessEffects && (state.phase==='deliver'||state.unknown.some(u=>u.key===state.plan.businessKey))){
       badgeCls='ar-fork-badge fork anim-pulse';
       badgeText='状态分叉：服务端已生效 1 笔，客户端仍待核实。';
@@ -174,11 +174,11 @@
     wire.append(mk('div',badgeCls,badgeText));
 
     const ledgerBox=mk('div','ar-fork-col ledger');
-    ledgerBox.append(mk('h5','','服务端真实业务账本（上帝视角）'));
+    ledgerBox.append(mk('h5','','服务端真实订单记录（上帝视角）'));
     ledgerBox.append(mk('div','ar-fork-line','R01 纸上花园库存：'+state.ledger.stock.R01+' / 30 本'));
     ledgerBox.append(mk('div','ar-fork-line','R02 城市散步库存：'+state.ledger.stock.R02+' / 20 本'));
     const totalBooks=state.ledger.entries.reduce((sum,entry)=>sum+entry.plan.quantity,0);
-    ledgerBox.append(mk('div','ar-fork-line',`全账本：${entries} 笔，共 ${totalBooks} 本`));
+    ledgerBox.append(mk('div','ar-fork-line',`全部记录：${entries} 笔，共 ${totalBooks} 本`));
     ledgerBox.append(mk('div','ar-fork-line',`当前意图 ${state.plan.businessKey}：${checked.businessEffects} 笔，共 ${checked.quantity} 本`));
     const groups=new Map();
     for(const entry of state.ledger.entries){
@@ -210,7 +210,7 @@
   }
   function render(){
     $('arDraft').textContent=JSON.stringify(state.plan,null,2);$('arApproval').textContent=validApproval(state.plan,state.approval)?'确认有效：仅绑定上面这份具体草案。':'未确认 / 已失效：先检查具体草案。';
-    $('arStage').textContent=PHASES[state.phase]+' · '+(state.stopReason||'未停止');const checked=audit(state);$('arOutcome').textContent='独立沙箱真值核验（不供控制器决策）：当前业务键生效 '+checked.businessEffects+' 笔、累计预留 '+checked.quantity+' 本；'+(state.phase!=='done'?'尚未结束。':checked.success?'恰好一次且回执闭环：通过。':'恰好一次且回执闭环：未通过。');
+    $('arStage').textContent=PHASES[state.phase]+' · '+(state.stopReason||'未停止');const checked=audit(state);$('arOutcome').textContent='独立沙箱真值核验（不供控制器决策）：当前业务键生效 '+checked.businessEffects+' 笔、累计预留 '+checked.quantity+' 本；'+(state.phase!=='done'?'尚未结束。':checked.success?'恰好生效一次且已收到匹配回执：通过。':'恰好生效一次且已收到匹配回执：未通过。');
     $('arCounts').textContent='工具尝试 '+state.attempts+'（写 '+state.writes+' / 查回执 '+state.reads+'） · 业务生效 '+state.ledger.entries.length+' · 累计等待 '+state.wait+' 逻辑秒 · 结果仍未知 '+state.unknown.length;
     $('arError').textContent=state.error||'';$('arNext').disabled=state.phase==='done';$('arRun').disabled=state.phase==='done';$('arRepair').disabled=state.stopReason!=='validation';
     $('arConfirm').disabled=state.phase!=='review';
@@ -220,7 +220,7 @@
     renderFork();
     if(arPlayer)arPlayer.sync();
   }
-  function safe(fn){try{fn();render();}catch(e){$('arError').textContent=e.message+'；现有账本与确认状态未被替换。';}}
+  function safe(fn){try{fn();render();}catch(e){$('arError').textContent=e.message+'；现有预留记录与确认状态未被替换。';}}
   function restart(){if(arPlayer)arPlayer.stop();safe(()=>{state=initial(draft(),controls());compare=false;$('arInjectionResult').textContent='尚未检查外部资料。';});}
   function resetDefaults(){if(arPlayer)arPlayer.stop();$('arBook').value='R01';$('arQuantity').value='2';$('arKey').value='intent-001';$('arStrategy').value=DEFAULT.strategy;$('arScenario').value=DEFAULT.scenario;$('arBudget').value=String(DEFAULT.maxAttempts);$('arWaitBudget').value=String(DEFAULT.maxWait);$('arPatience').value=String(DEFAULT.noProgressLimit);restart();}
   $('arConfirm').addEventListener('click',()=>safe(()=>{state=confirm(state);}));
@@ -257,7 +257,7 @@
       },
       describe:(idx,max)=>{
         if(idx===0)return `待播放（${strategyLabel(state.config.strategy)} · 共 ${max} 步轨迹）`;
-        return `步骤 ${idx}/${max} · ${PHASES[state.phase]}（账本生效 ${state.ledger.entries.length} / 未知 ${state.unknown.length}）`;
+        return `步骤 ${idx}/${max} · ${PHASES[state.phase]}（服务端生效 ${state.ledger.entries.length} / 未知 ${state.unknown.length}）`;
       }
     });
   }

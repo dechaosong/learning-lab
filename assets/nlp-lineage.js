@@ -37,7 +37,7 @@ function render(){
  $('nlPath').innerHTML=parts.join('');
  $('nlSentence').textContent=words.join(' ');
  $('nlSwap').setAttribute('aria-pressed',String(reversed));
- $('nlConclusion').textContent=(result.same?'两句话得到相同表示，无法仅靠这个表示分辨谁追谁。':'两句话得到不同表示，局部顺序现在可辨。')+' 这里实际计算词频或相邻词对；没有训练模型，也没有估计语义理解成绩。';
+ $('nlConclusion').textContent=(result.same?'两句话得到相同表示，仅靠词频无法分辨“谁追谁”。':'两句话得到不同表示，相邻词对保留了局部语序。');
  $('nlCounts').textContent=JSON.stringify({original:result.left,reversed:result.right,same:result.same},null,2);
 }
 $('nlSwap').addEventListener('click',()=>{reversed=!reversed;render();});

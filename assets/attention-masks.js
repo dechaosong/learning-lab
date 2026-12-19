@@ -85,25 +85,25 @@
     const f=tokenFixture(changed),base=tokenFixture(false);
     const r=maskedAttention(f.q,f.k,f.v,mask,keyValid,queryValid),b=maskedAttention(base.q,base.k,base.v,mask,keyValid,queryValid);
     $('maskClearQuery').disabled=!pad;
-    $('maskTokenState').textContent='第 4 行输入 = ['+f.q[3].join(', ')+']；Q = K = X，V = 2X。'+(pad?'第 4 列作为 padding Key 被强制屏蔽。':'4 个位置都是有效 Token。');
-    $('maskInput').innerHTML=table(f.q,'当前 X · 4 × 2');
-    $('maskGrid').innerHTML='<table class="matrix-table"><caption>可见性：行是 Query，列是 Key。蓝色 1 可见，灰色 0 屏蔽；点击切换。</caption><thead><tr><th scope="col">Q ↓ / K →</th>'+[1,2,3,4].map(j=>'<th scope="col">'+j+(j===4&&pad?' PAD':'')+'</th>').join('')+'</tr></thead><tbody>'+mask.map((row,i)=>'<tr><th scope="row">'+(i+1)+(i===3&&clear?' 无效':'')+'</th>'+row.map((on,j)=>{const forced=!keyValid[j]||!queryValid[i],enabled=r.effective[i][j];return '<td><button type="button" class="mask-cell" id="maskCell-'+i+'-'+j+'" data-row="'+i+'" data-col="'+j+'" aria-pressed="'+enabled+'" aria-label="Query '+(i+1)+' 读取 Key '+(j+1)+'：'+(enabled?'可见':'屏蔽')+(forced?'，由 padding 策略强制':'，点击切换')+'"'+(forced?' disabled':'')+'>'+(enabled?'1':'0')+'</button></td>';}).join('')+'</tr>').join('')+'</tbody></table>';
+    $('maskTokenState').textContent='第 4 行输入 = ['+f.q[3].join(', ')+']；Q = K = X，V = 2X。'+(pad?'第 4 列作为 padding Key 已被强制屏蔽。':'当前 4 个位置均为有效 Token。');
+    $('maskInput').innerHTML=table(f.q,'当前输入 X · 4 × 2');
+    $('maskGrid').innerHTML='<table class="matrix-table"><caption>可见性网格：行是 Query，列是 Key。蓝色 1 表示允许，灰色 0 表示屏蔽；点击可切换。</caption><thead><tr><th scope="col">Q ↓ / K →</th>'+[1,2,3,4].map(j=>'<th scope="col">'+j+(j===4&&pad?' PAD':'')+'</th>').join('')+'</tr></thead><tbody>'+mask.map((row,i)=>'<tr><th scope="row">'+(i+1)+(i===3&&clear?' 无效':'')+'</th>'+row.map((on,j)=>{const forced=!keyValid[j]||!queryValid[i],enabled=r.effective[i][j];return '<td><button type="button" class="mask-cell" id="maskCell-'+i+'-'+j+'" data-row="'+i+'" data-col="'+j+'" aria-pressed="'+enabled+'" aria-label="Query '+(i+1)+' 读取 Key '+(j+1)+'：'+(enabled?'可见':'屏蔽')+(forced?'，由 padding 策略强制':'，点击切换')+'"'+(forced?' disabled':'')+'>'+(enabled?'1':'0')+'</button></td>';}).join('')+'</tr>').join('')+'</tbody></table>';
     $('maskScores').innerHTML=table(r.scores,'原始缩放分数 QKᵀ / √2（虚框格将在下一步屏蔽）','raw',r.effective);
     $('maskAfter').innerHTML=table(r.scores.map((row,i)=>row.map((x,j)=>r.effective[i][j]?x:'−∞')),'Softmax 前屏蔽（−∞ 屏蔽，蓝格保留）','masked',r.effective);
     $('maskWeights').innerHTML=table(r.weights,'屏蔽后权重 A（屏蔽格严格归零）','weights',r.effective);
     $('maskOutput').innerHTML=table(r.output,'输出 Z = AV','output',null,r.validRows);
-    $('maskRows').textContent=r.weights.map((row,i)=>'第 '+(i+1)+' 行：和='+fmt(row.reduce((s,x)=>s+x,0))+(r.validRows[i]?'，有效':'，无有效来源，跳过该 Query，实验约定置零')).join('；');
+    $('maskRows').textContent=r.weights.map((row,i)=>'第 '+(i+1)+' 行：权重和 = '+fmt(row.reduce((s,x)=>s+x,0))+(r.validRows[i]?'（有效）':'（无可见来源，跳过 Softmax 并置零占位）')).join('；');
     const deltas=r.output.map((row,i)=>Math.max(...row.map((x,j)=>Math.abs(x-b.output[i][j]))));
-    $('maskCompare').textContent=(changed?'已把第 4 个 Token 表示从 [−1,1] 改成 [3,−2]。':'尚未改动第 4 个 Token。')+'同一 Mask 下，相对原输入每行输出的最大绝对差：['+deltas.map(fmt).join(', ')+']。前 3 行'+(deltas.slice(0,3).every(x=>x<1e-12)?'未变化。':'有变化，请检查可见边是否允许读到第 4 列。');
+    $('maskCompare').textContent=(changed?'已将第 4 个 Token 从 [−1, 1] 改为 [3, −2]。':'尚未改动第 4 个 Token。')+'在同一 Mask 下，相对原输入每行输出的最大绝对差：['+deltas.map(fmt).join(', ')+']。前 3 行'+(deltas.slice(0,3).every(x=>x<1e-12)?'完全未变化。':'发生了变化，请检查网格是否允许它们读取第 4 列。');
     $('maskFuture').textContent=changed?'恢复第 4 个 Token':'改变第 4 个 Token（未来）';
-    $('maskStep').textContent='已展开 '+step+'/3 步：'+['先编辑可见性','点积并缩放','屏蔽后按行归一化','汇总并与原输入对照'][step]+(animStage===4?' · 已核对 Loss Mask':'');
+    $('maskStep').textContent='已展开 '+step+' / 3 步：'+['先编辑可见性网格','计算缩放点积','施加屏蔽并按行归一化','汇总 Value 并与原输入对照'][step]+(animStage===4?' · 已核对 Loss Mask':'');
     if(typeof document.querySelectorAll==='function'){
       document.querySelectorAll('[data-mask-step]').forEach(el=>{el.hidden=Number(el.dataset.maskStep)>step;});
     }
     $('maskNext').disabled=step===3;
     const lossMask=losses.map((_,i)=>$('lossKeep'+i).checked),l=maskedMeanLoss(losses,lossMask);
-    $('maskLoss').textContent=l.count?'计入 '+l.count+' 个位置，平均 NLL = '+fmt(l.mean)+' nats。':'没有监督位置：平均损失未定义；跳过该批次更新，不能伪报 loss=0。';
-    $('maskLossWarning').textContent=pad&&lossMask[3]?'若这份独立损失表的第 4 个目标也恰为 PAD，需手动取消第 4 项。输入列与目标位置需分别核对。': '监督复选框只改变这份独立损失表的平均值，不改变上方 Q/K/V 或 Attention 输出。';
+    $('maskLoss').textContent=l.count?'计入 '+l.count+' 个监督位置，平均 NLL = '+fmt(l.mean)+' nat。':'没有选中任何监督位置：平均损失未定义，应跳过更新，不能当作 loss = 0。';
+    $('maskLossWarning').textContent=pad&&lossMask[3]?'提醒：若第 4 个目标位置同样是 PAD，还需在这里手动取消第 4 项勾选——输入列屏蔽与损失位置监督是两件独立的事。':'这里的勾选只影响上方预设损失的平均值，不会改变前向注意力权重或输出。';
     losses.forEach((_,i)=>{
       const inp=$('lossKeep'+i),lbl=inp&&inp.parentNode;
       if(lbl&&lbl.style){

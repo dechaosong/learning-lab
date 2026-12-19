@@ -45,19 +45,19 @@ function render(){try{run=pipeline($('dataCorpus').value,readConfig());$('dataEr
  $('dataNext').disabled=stage>=5;$('dataPin').disabled=stage<5;const labels=['原始记录已载入','1 / 5 · 清洗','2 / 5 · 分组、时间与验证隔离','3 / 5 · 去重','4 / 5 · 按来源配比抽取','5 / 5 · 计数与质量抽检'];$('dataProgress').textContent=labels[stage]+'。配置变化会回到原始记录。';
  const rows=stage===0?run.raw:stage===1?run.cleaned:stage===2?run.isolated:stage===3?run.pool:run.sample;
  $('dataRows').innerHTML=table(['记录 ID','来源 / 日期','同源组 / 切分','正文','Token 数'],rows.map(d=>[d.id,d.source+' / '+d.date,d.group+' / '+d.split,d.text,tokenize(d.text).length]));
- $('dataRemoved').textContent=stage>=3?'移除账本：'+(run.removed.map(x=>x.id+' → '+x.reason).join('；')||'无'):'继续单步查看隔离与去重账本。';
- $('dataSummary').textContent=stage<4?'当前展示 '+rows.length+' 条记录；尚未展示抽取计数。':'训练池 '+run.pool.length+' 条 / '+run.poolContents+' 种规范化正文；抽取 '+run.sample.length+' 次；Token 出现 '+run.tokens+' 次；覆盖 '+run.uniqueRecords+' 条唯一记录 / '+run.uniqueContents+' 种正文；池内记录覆盖率 '+percent(run.coverage)+'。';
+ $('dataRemoved').textContent=stage>=3?'已移除记录：'+(run.removed.map(x=>x.id+' → '+x.reason).join('；')||'无'):'继续点击“下一步”，查看隔离与去重阶段移除了哪些记录。';
+ $('dataSummary').textContent=stage<4?'当前展示 '+rows.length+' 条记录；尚未进入抽取阶段。':'训练池 '+run.pool.length+' 条（'+run.poolContents+' 种规范化正文）；共抽取 '+run.sample.length+' 次，累计读取 '+run.tokens+' 个 Token，覆盖 '+run.uniqueRecords+' 条唯一记录 / '+run.uniqueContents+' 种正文；池内记录覆盖率 '+percent(run.coverage)+'。';
  const totalWeight=Object.values(run.config.weights).reduce((sum,w)=>sum+w,0);
  $('dataSourceTable').innerHTML=stage>=4?table(['来源','池中记录','配置权重','权重份额','实际抽取次数','Token 出现次数'],run.sourceStats.map(s=>[s.source,s.pool,run.config.weights[s.source],totalWeight?percent(run.config.weights[s.source]/totalWeight):'—',s.draws,s.tokens])):'';
- $('dataTrace').textContent=stage>=4?'实际抽取顺序：'+(run.sample.map(d=>d.id).join(' → ')||'无；预算为 0，或非空来源全部为零权重。') :'';
+ $('dataTrace').textContent=stage>=4?'实际抽取顺序：'+(run.sample.map(d=>d.id).join(' → ')||'无（预算为 0，或非空来源权重均为 0）。') :'';
  $('dataTokens').innerHTML=stage>=5?run.frequencies.map(([token,count])=>'<span class="token">'+esc(token)+'<small>'+count+' 次</small></span>').join(''):'';
- $('dataRisk').textContent=stage>=5?'验证记录 '+run.valid.length+' 条；池内污染 '+run.contaminated.length+' / '+run.valid.length+'（'+percent(run.contaminationRate)+'）；实际抽取暴露 '+run.exposed.length+' / '+run.valid.length+'（'+percent(run.exposureRate)+'）。污染验证 ID：'+(run.contaminated.join('、')||'无')+'；超时训练记录：'+(run.future.join('、')||'无')+'。这里沿用清洗后的同源/文本匹配连通分组，去重不抹去关联；不能证明不存在其他泄漏。':'';
+ $('dataRisk').textContent=stage>=5?'验证记录共 '+run.valid.length+' 条；训练池内污染 '+run.contaminated.length+' / '+run.valid.length+'（'+percent(run.contaminationRate)+'）；本轮实际抽取暴露 '+run.exposed.length+' / '+run.valid.length+'（'+percent(run.exposureRate)+'）。受污染验证 ID：'+(run.contaminated.join('、')||'无')+'；超过截止日的训练记录：'+(run.future.join('、')||'无')+'。连通分组在清洗后建立，后续去重不会抹去同源关联。':'';
  if(stage>=1){
    const matches=run.valid.flatMap(v=>run.cleaned.filter(t=>t.split==='train'&&t.text===v.text).map(t=>v.id+' ↔ '+t.id));
-   if(matches.length)$('dataSummary').textContent+=' 正文相同的验证与训练记录 · '+matches.join('、');
+   if(matches.length)$('dataSummary').textContent+=' 正文相同的验证与训练记录：'+matches.join('、');
  }
- $('dataAudit').innerHTML=stage>=5?table(['分层抽检记录','实际正文','需要人工判断'],run.audit.map(d=>[d.source+' / '+d.id,d.text,'是否有上下文？是否误删格式？主题与用途是否匹配？'])):'';
- $('dataSnapshot').textContent=pinned?'已保存对照：'+pinned+'。'+(stage>=5?'本轮 Token 差值 '+(run.tokens-JSON.parse($('dataSnapshot').dataset.count).tokens)+'；唯一记录差值 '+(run.uniqueRecords-JSON.parse($('dataSnapshot').dataset.count).unique)+ '。':'完成本轮后显示差值。'):'尚未保存对照。保存仅在当前页面内存中生效。';
+ $('dataAudit').innerHTML=stage>=5?table(['分层抽检记录','实际正文','人工核查要点'],run.audit.map(d=>[d.source+' / '+d.id,d.text,'正文是否完整？是否误删格式？主题与训练目标是否匹配？'])):'';
+ $('dataSnapshot').textContent=pinned?'已保存对照：'+pinned+'。'+(stage>=5?'本轮相对对照的差值：Token '+(run.tokens-JSON.parse($('dataSnapshot').dataset.count).tokens)+'，唯一记录 '+(run.uniqueRecords-JSON.parse($('dataSnapshot').dataset.count).unique)+ '。':'走到第 5 步后将显示与对照的差值。'):'尚未保存对照；完成全部 5 步后可点击“保存本轮对照”留作对比基线。';
 }
 function reset(){stage=0;pinned=null;$('dataCorpus').value=defaultCorpus;$('dataClean').checked=true;$('dataIsolate').checked=true;$('dataDedup').value='exact';$('dataCutoff').value=defaults.cutoff;$('dataDraws').value=12;$('dataWeb').value=2;$('dataBook').value=1;$('dataCode').value=1;render();}
 for(const id of ['dataCorpus','dataClean','dataIsolate','dataDedup','dataCutoff','dataDraws','dataWeb','dataBook','dataCode'])$(id).addEventListener('input',()=>{stage=0;render();});

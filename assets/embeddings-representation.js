@@ -145,18 +145,18 @@ function plot(s,nn) {
     c.addEventListener('keydown',ev=>{
       if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();pick();return;}
       const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[ev.key];if(!delta)return;ev.preventDefault();try{const d=clone(s.model),step=ev.shiftKey?.5:.1;d[i]=d[i].map((v,j)=>delta[j]===0?v:v+step*delta[j]);writeDraft(d,s.config);apply();const point=$('emMap').querySelectorAll('circle')[i];if(point)point.focus();}catch(e){error=e.message;render();}});const dx=i%2?11:-11,dy=i%2?18:-13;add('text',{x:px(x)+dx,y:py(y)+dy,'text-anchor':i%2?'start':'end','font-size':13,fill:i%2?'#895020':'#315bb8'},r.id);});
-  add('text',{x:60,y:21,'font-size':12},'坐标2 / 无量纲');add('text',{x:520,y:405,'font-size':12},'坐标1');$('emMap').replaceChildren(svg);
+  add('text',{x:60,y:21,'font-size':12},'坐标 2');add('text',{x:520,y:405,'font-size':12},'坐标 1');$('emMap').replaceChildren(svg);
 }
 function render() {
-  const s=exp.snapshot();$('emError').textContent=error;buttons(s.ready,s);$('emResults').hidden=!s.ready;$('emStatus').textContent=!s.ready?'输入草稿已改变；旧图、邻居、损失和梯度已隐藏。应用起点后才可继续训练。':'当前为第 '+s.steps+'/1000 次完整更新。'+(s.config.fault==='swapped'?'故障：训练真实交换正负例；正确训练标签与固定留出仍独立核对。':'训练使用固定8个正确三元组。')+(s.failure?' '+s.failure:'');if(!s.ready)return;
+  const s=exp.snapshot();$('emError').textContent=error;buttons(s.ready,s);$('emResults').hidden=!s.ready;$('emStatus').textContent=!s.ready?'输入草稿已修改，旧结果已隐藏；点击“应用坐标与配置”后即可继续训练。':'当前为第 '+s.steps+'/1000 次完整更新。'+(s.config.fault==='swapped'?'故障模式：训练已交换正负例；正确训练标签与固定留出集仍独立评估。':'训练使用 8 条固定正负三元组。')+(s.failure?' '+s.failure:'');if(!s.ready)return;
   const last=s.history.at(-1),anchor=Number($('emAnchor').value),metric=$('emMetric').value;
-  $('emMetrics').textContent='当前优化目标 '+fmt(last.objective.loss)+' = mean对比项 '+fmt(last.objective.data)+' + 正则 '+fmt(last.objective.regularization)+'；正确标签训练 '+fmt(last.train.mean)+'；固定留出 '+fmt(last.holdout.mean)+'，严格胜出 '+last.holdout.wins+'/8，并列 '+last.holdout.ties+'/8。';
-  const nn=neighbors(s.model,anchor,metric),initialNN=neighbors(s.initial,anchor,metric);table('emNeighbors',['顺位','当前邻居 / '+(metric==='dot'?'点积':'余弦'),'当前分数','同一已应用起点的邻居','起点分数'],nn.map((r,i)=>[i+1,r.id+' '+r.name,fmt(r.score),initialNN[i].id+' '+initialNN[i].name,fmt(initialNN[i].score)]));plot(s,nn);
+  $('emMetrics').textContent='当前优化目标 '+fmt(last.objective.loss)+' = 平均对比损失 '+fmt(last.objective.data)+' + L2 正则 '+fmt(last.objective.regularization)+'；正确标签训练损失 '+fmt(last.train.mean)+'；固定留出损失 '+fmt(last.holdout.mean)+'，严格胜出 '+last.holdout.wins+'/8，并列 '+last.holdout.ties+'/8。';
+  const nn=neighbors(s.model,anchor,metric),initialNN=neighbors(s.initial,anchor,metric);table('emNeighbors',['顺位','当前邻居（'+(metric==='dot'?'点积':'余弦')+'）','当前分数','起点时的邻居','起点分数'],nn.map((r,i)=>[i+1,r.id+' '+r.name,fmt(r.score),initialNN[i].id+' '+initialNN[i].name,fmt(initialNN[i].score)]));plot(s,nn);
   const g=gradients(s.model,s.config),r=g.pairs[0];$('emStages').hidden=stage===0;for(let k=1;k<=4;k++)$('emS'+k).hidden=k>stage;
-  $('emLookup').textContent='当前T1索引 '+r.triple.join(', ')+' → a='+vec(s.model[r.triple[0]])+'，p='+vec(s.model[r.triple[1]])+'，n='+vec(s.model[r.triple[2]])+'；查表只取行，不把索引当连续特征。';
-  $('emScores').textContent='s+='+fmt(r.positive)+'，s−='+fmt(r.negative)+'，gap='+fmt(r.gap)+'；z=(s−−s+)/τ='+fmt(r.z)+'。';
-  $('emLoss').textContent='P(正例胜出于此二选一模型)='+fmt(r.probability)+'，ℓ=softplus(z)='+fmt(r.loss)+'；q=σ(z)/τ='+fmt(r.q)+'。这个P是模型二选一概率，不是真实点击率。';
-  $('emGradientNote').textContent='上面的q只属于当前T1。下表使用全部8条、共享行累加并除以8，再加λE/16。候选一次也未应用；点击训练才同步更新。';
+  $('emLookup').textContent='当前 T1 索引 '+r.triple.join(', ')+' → a = '+vec(s.model[r.triple[0]])+'，p = '+vec(s.model[r.triple[1]])+'，n = '+vec(s.model[r.triple[2]])+'；查表只负责按行号读取，索引本身没有数值大小含义。';
+  $('emScores').textContent='s+='+fmt(r.positive)+'，s−='+fmt(r.negative)+'，gap='+fmt(r.gap)+'；z = (s− − s+) / τ = '+fmt(r.z)+'。';
+  $('emLoss').textContent='二选一模型概率 P+ = '+fmt(r.probability)+'，单条损失 ℓ = softplus(z) = '+fmt(r.loss)+'；导数系数 q = σ(z)/τ = '+fmt(r.q)+'。';
+  $('emGradientNote').textContent='上方 q 只对应 T1。下表汇总全部 8 条三元组的共享行梯度、除以 8 取平均，再加上正则梯度 λE/16。右侧候选值尚未写入，点击“训练 1 步”才会同步更新。';
   const terms=g.pairs.flatMap(({triple,q},i)=>{
     const role=triple.indexOf(anchor);
     if(role===-1)return [];
@@ -165,28 +165,28 @@ function render() {
     return ['T'+(i+1)+['锚点','正例','负例'][role]+vec(part)];
   });
   $('emGradientNote').textContent+=' '+ITEMS[anchor].id+' 行的贡献（各已除以 8）为 '+
-    terms.join(' + ')+'，再加正则项 '+vec(s.model[anchor].map(x=>s.config.lambda*x/16))+
-    ' 得 '+vec(g.gradient[anchor])+'。';
-  table('emGradient',['ID','当前E','全批∂L/∂E','候选 E−ηg'],ITEMS.map((r,i)=>[r.id,vec(s.model[i]),vec(g.gradient[i]),vec(s.model[i].map((v,j)=>v-s.config.eta*g.gradient[i][j]))]));
-  table('emLast',['ID','最近更新前','实际使用梯度','最近更新后'],ITEMS.map((r,i)=>[r.id,s.last?vec(s.last.before[i]):'尚未更新',s.last?vec(s.last.gradient[i]):'—',s.last?vec(s.last.after[i]):'—']));
-  table('emHoldout',['留出三元组 (a,p,n)','s+','s−','gap','对比损失','严格胜出'],last.holdout.pairs.map((r,i)=>['V'+(i+1)+' '+r.triple.map(j=>ITEMS[j].id).join('/'),fmt(r.positive),fmt(r.negative),fmt(r.gap),fmt(r.loss),r.gap>0?'是':r.gap===0?'并列':'否']));
-  table('emHistory',['完整更新','优化目标','正确训练对比项','固定留出对比项','留出胜出 / 并列'],s.history.filter((_,i)=>i===0||i>=s.history.length-8).map(r=>[r.step,fmt(r.objective.loss),fmt(r.train.mean),fmt(r.holdout.mean),r.holdout.wins+'/8；'+r.holdout.ties+'/8']));
+    terms.join(' + ')+'，加上正则项 '+vec(s.model[anchor].map(x=>s.config.lambda*x/16))+
+    '，合计 '+vec(g.gradient[anchor])+'。';
+  table('emGradient',['ID','当前 E','全批梯度 ∂L/∂E','候选更新 E − ηg'],ITEMS.map((r,i)=>[r.id,vec(s.model[i]),vec(g.gradient[i]),vec(s.model[i].map((v,j)=>v-s.config.eta*g.gradient[i][j]))]));
+  table('emLast',['ID','更新前','实际梯度','更新后'],ITEMS.map((r,i)=>[r.id,s.last?vec(s.last.before[i]):'尚未更新',s.last?vec(s.last.gradient[i]):'—',s.last?vec(s.last.after[i]):'—']));
+  table('emHoldout',['留出三元组 (a, p, n)','s+','s−','gap','对比损失','严格胜出'],last.holdout.pairs.map((r,i)=>['V'+(i+1)+' '+r.triple.map(j=>ITEMS[j].id).join('/'),fmt(r.positive),fmt(r.negative),fmt(r.gap),fmt(r.loss),r.gap>0?'是':r.gap===0?'并列':'否']));
+  table('emHistory',['更新步数','优化目标','正确训练对比损失','固定留出对比损失','留出胜出 / 并列'],s.history.filter((_,i)=>i===0||i>=s.history.length-8).map(r=>[r.step,fmt(r.objective.loss),fmt(r.train.mean),fmt(r.holdout.mean),r.holdout.wins+'/8；'+r.holdout.ties+'/8']));
 }
 function action(fn) {try{fn();error='';}catch(e){error=e.message;}render();}
 function apply() {action(()=>{const {m,c}=readDraft();exp.apply(m,c);stage=0;$('emCheckResult').replaceChildren();$('emDiagnostic').replaceChildren();});}
 function reset() {writeDraft(INITIAL,DEFAULTS);$('emAnchor').value='0';$('emPeer').value='top';$('emMetric').value='dot';apply();}
 function buildEditor() {
-  const t=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');t.className='matrix-table';for(const title of ['索引 / ID','物品 / 主题','坐标1','坐标2'])hr.append(el('th',title));head.append(hr);
-  ITEMS.forEach(r=>{const tr=el('tr');tr.append(el('th',r.index+' / '+r.id),el('td',r.name+' / '+r.topic));[0,1].forEach(j=>{const td=el('td'),input=el('input');input.id='em_'+r.id+'_'+j;input.setAttribute('aria-label',r.id+' '+r.name+' 坐标'+(j+1));input.setAttribute('inputmode','decimal');input.addEventListener('input',invalidate);td.append(input);tr.append(td);});body.append(tr);const opt=el('option',r.id+' '+r.name);opt.value=r.index;$('emAnchor').append(opt);});t.append(head,body);$('emEditor').append(t);
-  table('emProtocol',['编号','锚点a','正例p','负例n','用途'],[...TRAIN.map((r,i)=>['T'+(i+1),...r.map(j=>ITEMS[j].id),'仅训练']),...HOLDOUT.map((r,i)=>['V'+(i+1),...r.map(j=>ITEMS[j].id),'仅前向留出'])]);
+  const t=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');t.className='matrix-table';for(const title of ['索引 / ID','物品 / 主题','坐标 1','坐标 2'])hr.append(el('th',title));head.append(hr);
+  ITEMS.forEach(r=>{const tr=el('tr');tr.append(el('th',r.index+' / '+r.id),el('td',r.name+' / '+r.topic));[0,1].forEach(j=>{const td=el('td'),input=el('input');input.id='em_'+r.id+'_'+j;input.setAttribute('aria-label',r.id+' '+r.name+' 坐标 '+(j+1));input.setAttribute('inputmode','decimal');input.addEventListener('input',invalidate);td.append(input);tr.append(td);});body.append(tr);const opt=el('option',r.id+' '+r.name);opt.value=r.index;$('emAnchor').append(opt);});t.append(head,body);$('emEditor').append(t);
+  table('emProtocol',['编号','锚点 a','正例 p','负例 n','用途'],[...TRAIN.map((r,i)=>['T'+(i+1),...r.map(j=>ITEMS[j].id),'仅训练']),...HOLDOUT.map((r,i)=>['V'+(i+1),...r.map(j=>ITEMS[j].id),'仅前向留出'])]);
 }
 $('emPeer').addEventListener('change',render);
 buildEditor();for(const id of ['emEta','emTau','emLambda'])$(id).addEventListener('input',invalidate);$('emFault').addEventListener('change',invalidate);for(const id of ['emAnchor','emMetric'])$(id).addEventListener('change',()=>{stage=0;render();});
 $('emApply').addEventListener('click',apply);$('emReset').addEventListener('click',reset);$('emRestore').addEventListener('click',()=>action(()=>{const s=exp.restore();writeDraft(s.model,s.config);stage=0;}));$('emNext').addEventListener('click',()=>action(()=>{stage=Math.min(4,stage+1);}));$('emAll').addEventListener('click',()=>action(()=>{stage=4;}));for(const [id,n]of [['emStep',1],['emMany',50]])$(id).addEventListener('click',()=>action(()=>{exp.step(n);stage=0;const s=exp.snapshot();writeDraft(s.model,s.config);$('emCheckResult').replaceChildren();$('emDiagnostic').replaceChildren();}));
-$('emCheck').addEventListener('click',()=>action(()=>{const g=exp.check();table('emCheckResult',['参数','解析梯度','独立中心差分h=1e−5','绝对差'],ITEMS.flatMap((r,i)=>[0,1].map(j=>[r.id+'['+j+']',fmt(g.analytic[i][j]),fmt(g.finite[i][j]),fmt(Math.abs(g.analytic[i][j]-g.finite[i][j]))])));}));
-$('emCollapse').addEventListener('click',()=>{writeDraft(INITIAL.map(()=>[0,0]),DEFAULTS);apply();action(()=>{exp.step(1);stage=4;$('emDiagnostic').textContent='全零起点实际执行1步：所有点积与梯度为0，mean对比项ln2，严格胜出0/8，并列8/8；余弦未定义。负例存在也不能保证零初始化脱离这个驻点。';});});
-$('emSwap').addEventListener('click',()=>{writeDraft(INITIAL,{...DEFAULTS,fault:'swapped'});apply();action(()=>{exp.step(50);writeDraft(exp.snapshot().model,exp.snapshot().config);stage=0;$('emDiagnostic').textContent='已从默认起点用交换后的正负例实际更新50步。请并排比较优化目标、正确标签训练损失与固定留出；损失下降的对象必须说清。';});});
-$('emScale').addEventListener('click',()=>action(()=>{const r=scaleExample();table('emDiagnostic',['独立尺度反例：a='+vec(r.anchor),'向量','点积','余弦','L2距离'],r.rows.map(x=>[x.name,vec(x.vector),fmt(x.dot),fmt(x.cosine),fmt(x.distance)]));$('emDiagnostic').append(el('p','另取a=p=[1,0]、n=[0,1]、τ=1、λ=0：全部向量乘2，角度和点积排序不变，二选一损失从'+fmt(r.before)+'降至'+fmt(r.after)+'。这是直接缩放重算，没有梯度训练，也没有新增行为信息。'));}));
-$('emRotate').addEventListener('click',()=>action(()=>{const s=exp.snapshot(),r=rotationCheck(s.model,s.config);$('emDiagnostic').textContent='当前全部向量旋转90°：全部两两点积最大差 '+fmt(r.maxDotError)+'；同目标 '+fmt(r.before)+' → '+fmt(r.after)+'。坐标变了，点积/余弦/L2与正则不变。这是独立前向核对，没有写回当前参数或增加训练步数。';}));
+$('emCheck').addEventListener('click',()=>action(()=>{const g=exp.check();table('emCheckResult',['参数','解析梯度','中心差分（h = 1e−5）','绝对差'],ITEMS.flatMap((r,i)=>[0,1].map(j=>[r.id+'['+j+']',fmt(g.analytic[i][j]),fmt(g.finite[i][j]),fmt(Math.abs(g.analytic[i][j]-g.finite[i][j]))])));}));
+$('emCollapse').addEventListener('click',()=>{writeDraft(INITIAL.map(()=>[0,0]),DEFAULTS);apply();action(()=>{exp.step(1);stage=4;$('emDiagnostic').textContent='全零起点训练 1 步：所有点积与梯度全为 0，平均对比损失保持 ln 2，严格胜出 0/8、并列 8/8，余弦未定义。即便存在负例，全零初始化仍会卡在驻点。';});});
+$('emSwap').addEventListener('click',()=>{writeDraft(INITIAL,{...DEFAULTS,fault:'swapped'});apply();action(()=>{exp.step(50);writeDraft(exp.snapshot().model,exp.snapshot().config);stage=0;$('emDiagnostic').textContent='已从默认起点用颠倒的正负例训练 50 步。请并排对比优化目标、正确标签训练损失和固定留出损失：训练目标在下降，但正确评估指标反而恶化。';});});
+$('emScale').addEventListener('click',()=>action(()=>{const r=scaleExample();table('emDiagnostic',['尺度反例：锚点 a = '+vec(r.anchor),'向量','点积','余弦','L2 距离'],r.rows.map(x=>[x.name,vec(x.vector),fmt(x.dot),fmt(x.cosine),fmt(x.distance)]));$('emDiagnostic').append(el('p','另取 a = p = [1, 0]、n = [0, 1]、τ = 1、λ = 0：把所有向量统一乘以 2，夹角和点积排序毫无变化，但二选一对比损失却从 '+fmt(r.before)+' 降至 '+fmt(r.after)+'。这只是尺度放大带来的数值效应，并没有学到新信息。'));}));
+$('emRotate').addEventListener('click',()=>action(()=>{const s=exp.snapshot(),r=rotationCheck(s.model,s.config);$('emDiagnostic').textContent='将当前全部向量逆时针旋转 90°：两两点积最大差 '+fmt(r.maxDotError)+'；目标值 '+fmt(r.before)+' → '+fmt(r.after)+'。坐标改变而几何关系与损失不变（仅前向验证，不修改当前参数）。';}));
 reset();
 })(typeof globalThis!=='undefined'?globalThis:this);

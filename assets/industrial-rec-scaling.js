@@ -30,28 +30,28 @@
       stepLabel: '① 传统 DLRM',
       name: '传统 DLRM（稀疏查表 + 浅层 MLP）',
       mfu: 0.045,
-      summary: '90%+ 参数堆在稀疏 ID Embedding 查表，MLP 薄而碎，GPU 算力利用率仅约 4.5%；简单均值池化丢失绝对次数，本例也忽略反馈正负，易被热门标题吸引。'
+      summary: '90% 以上参数集中在稀疏 ID 嵌入表，后续 MLP 较薄且算子零散，GPU 算力利用率仅约 4.5%；简单均值池化会丢失历史频次并忽略反馈正负，容易被热门内容带偏。'
     }),
     Object.freeze({
       id: 'hstu',
       stepLabel: '② HSTU 序列转导',
       name: 'HSTU（逐点门控序列转导）',
       mfu: 0.24,
-      summary: '用 SiLU 逐点聚合替代 Softmax，按手工权重累加用户 3 次科普正反馈强度并扣减娱乐划走负反馈；但纯序列主干丢弃了高价值人工实时交叉特征。'
+      summary: '用 SiLU 逐点聚合替代 Softmax，累计用户 3 次科普正反馈的强度并扣减娱乐划走负反馈；但纯序列主干舍弃了高价值的人工实时交叉特征。'
     }),
     Object.freeze({
       id: 'mtgr',
       stepLabel: '③ MTGR 特征融合',
       name: 'MTGR（HSTU + 交叉特征 + GLN 分组归一化）',
       mfu: 0.30,
-      summary: '在 HSTU 主干保留实时交叉特征 Token，用 Group-Layer Norm 平衡不同域量纲，并引入用户级历史压缩让同请求候选共享前缀计算。'
+      summary: '在 HSTU 主干中保留实时交叉特征 Token，通过分组层归一化（GLN）平衡不同特征域的量纲，并用用户级历史压缩让同一请求内的多个候选共享前缀计算。'
     }),
     Object.freeze({
       id: 'rankmixer',
-      stepLabel: '④ RankMixer 硬件对齐',
+      stepLabel: '④ RankMixer 硬件友好',
       name: 'RankMixer（Multi-Head Token Mixing + Per-Token MoE）',
       mfu: 0.45,
-      summary: '以硬件对齐的多头 Token 混合替代二次注意力，配合 Per-Token FFN / 稀疏 MoE 扩展容量，在论文工业基准上将 MFU 从约 4.5% 推升至约 45%。'
+      summary: '用高并行度的多头 Token 混合替代二次复杂度注意力，再通过逐 Token 前馈网络或稀疏 MoE 扩展容量，在论文基准中将 MFU 从约 4.5% 提升到约 45%。'
     })
   ]);
 
@@ -592,7 +592,7 @@
       updateGrad = [baseA.grad[0] * effectivePrimaryShare, baseA.grad[1] * effectivePrimaryShare];
       eNext = [COTRAIN_E0[0] - lr * updateGrad[0], COTRAIN_E0[1] - lr * updateGrad[1]];
       lossAfter = evalDomainLossGrad(eNext, COTRAIN_DOMAINS.primary, null).loss;
-      diagnosis = '数据混合稀释（非梯度冲突）：方向对齐度仍为 +1.0000，但 80% Batch 槽位被零损失辅域占满，主域有效步长缩水为 1/5，损失下降明显放缓。';
+      diagnosis = '数据混合稀释（并非梯度冲突）：更新方向与主域完全一致（cos = +1.0000），但 80% 的批次容量被零损失辅域占用，导致主域有效步长缩水为 1/5，损失下降明显放缓。';
       state = 'warn';
     } else if (mode === 'cotrain') {
       effectivePrimaryShare = nA / (nA + nB);
@@ -605,15 +605,15 @@
       const singleNext = COTRAIN_E0.map((v, i) => v - lr * baseA.grad[i]);
       const singleLoss = evalDomainLossGrad(singleNext, COTRAIN_DOMAINS.primary, null).loss;
       if (relation === 'aligned' && lossAfter < singleLoss) {
-        diagnosis = '正向迁移生效：主/辅梯度高度对齐（cos=' + gradCosAB.toFixed(3) + '），高流量辅域补充了有效梯度，主域单步降损超过主场景单训！';
+        diagnosis = '正向迁移生效：主/辅域梯度方向高度一致（cos = ' + gradCosAB.toFixed(3) + '），高流量辅域补充了有效梯度，主域单步降损超过单独训练。';
         state = 'pass';
       } else if (delta > 0) {
-        diagnosis = '触发梯度冲突负迁移：主/辅梯度反向（cos=' + gradCosAB.toFixed(3) + '）且 λ=' + lambda.toFixed(1) + ' 偏大，共享 Embedding 被拉向主域反方向，主域损失不降反升！';
+        diagnosis = '出现梯度冲突与负迁移：主/辅域梯度方向相反（cos = ' + gradCosAB.toFixed(3) + '）且 λ = ' + lambda.toFixed(1) + ' 偏大，共享 Embedding 被拉向主域反方向，主域损失不降反升。';
         state = 'fail';
       } else {
         diagnosis = lambda === 0
-          ? 'λ 为零，辅域梯度不参与更新。主域只占 20% 的样本，步长缩为单训的 1/5。'
-          : '主域损失降幅没有超过单训。比较主域样本占比、梯度方向和辅域权重 λ。';
+          ? 'λ = 0，辅域梯度不参与更新，但主域只占批次的 20%，步长缩为单训的 1/5。'
+          : '主域损失降幅未超过单独训练，可结合主域样本占比、梯度夹角与辅域权重 λ 一起权衡。';
         state = 'warn';
       }
     } else {
@@ -624,7 +624,7 @@
       updateGrad = withAux.grad.slice();
       eNext = [COTRAIN_E0[0] - lr * updateGrad[0], COTRAIN_E0[1] - lr * updateGrad[1]];
       lossAfter = evalDomainLossGrad(eNext, COTRAIN_DOMAINS.primary, zAux).loss;
-      diagnosis = `冻结注入 ${lagHours} 小时档。固定辅助向量 [${zAux.join(', ')}]，只更新共享参数 e。`;
+      diagnosis = `冻结注入（取数延迟 ${lagHours} 小时）：保持辅助向量 [${zAux.join(', ')}] 冻结，仅用主域梯度更新共享参数 e。`;
       state = lossAfter > baseA.loss ? 'fail' : 'pass';
     }
 
@@ -883,8 +883,8 @@
     $('irsTraceLossStep').textContent = r.avgLoss.toFixed(4) + ' → ' + r.avgLossNext.toFixed(4);
 
     const mixSemanticNote = axisBug
-      ? '⚠ 错位布局：Head 0 只拿到原始 [e_u, e_i]；Head 1 被塞进 [e_u⊙e_i, |e_u−e_i|]，导致绝对差 |e_u−e_i| 误乘正权重！'
-      : '✅ 对齐布局：Head 0 汇总 4 个 Token 的主题域 [科技, 美食]，Head 1 汇总 4 个 Token 的风格域 [深度, 轻量]。';
+      ? '⚠ 错位布局：Head 0 只拿到原始 [e_u, e_i]；Head 1 被塞进 [e_u⊙e_i, |e_u−e_i|]，导致绝对差 |e_u−e_i| 误乘了正权重！'
+      : '✅ 正确布局：Head 0 汇总 4 个 Token 的主题维度 [科技, 美食]，Head 1 汇总 4 个 Token 的风格维度 [深度, 轻量]。';
 
     $('irsTraceSteps').innerHTML =
       '<div class="c12-trace-step"><strong>① 离散 ID 输入：</strong><code>user=' + esc(f.userId) + ' (' + esc(f.userName) + '), item=' + esc(f.itemId) + ' (' + esc(f.itemName) + '), y=' + f.label + '</code></div>' +
@@ -1013,7 +1013,7 @@
       const cls = id === mode ? ' class="irs-top-row"' : m.deltaLossA > 0 ? ' class="irs-bad-row"' : '';
       return '<tr' + cls + '><td>' + esc(label) + '</td><td>' + (m.effectivePrimaryShare * 100).toFixed(0) + '%</td><td>' + (m.gradCosUpdateA >= 0 ? '+' : '') + m.gradCosUpdateA.toFixed(4) + '</td><td>' + m.lossBefore.toFixed(4) + ' → ' + m.lossAfter.toFixed(4) + '</td><td><strong>' + (m.deltaLossA >= 0 ? '+' : '') + m.deltaLossA.toFixed(4) + '</strong></td></tr>';
     }).join('');
-    $('irsCotrainTable').innerHTML = '<div class="table-scroll" tabindex="0"><table><thead><tr><th>训练方案</th><th>主域有效样本占比</th><th>实际更新对齐 cos(g_upd, g_A)</th><th>同输入主损失前 → 后</th><th>单步变化 ΔL_A</th></tr></thead><tbody>' + tbody + '</tbody></table></div>';
+    $('irsCotrainTable').innerHTML = '<div class="table-scroll" tabindex="0"><table><thead><tr><th>训练方案</th><th>主域有效样本占比</th><th>更新方向余弦 cos(g_upd, g_A)</th><th>同输入主损失前 → 后</th><th>单步变化 ΔL_A</th></tr></thead><tbody>' + tbody + '</tbody></table></div>';
   }
 
   ['irsCotrainMode', 'irsCotrainRelation', 'irsCotrainLambda', 'irsCotrainLag'].forEach(id => {

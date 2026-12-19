@@ -120,7 +120,7 @@
     return {inner,scores,selected,preprocessing,model,evaluation};
   }
   function diagnose(c,splitRows,preprocessor){
-    const warnings=['全部数据与合成标签公开；本页划分只演示协议，不是真正未见的盲测。'],violations=[];
+    const warnings=['提示：本页的 8 条示例数据全部可见，这里的切分流程用于演练实验规范。'],violations=[];
     if(c.scope==='all'){
       const message='验证集与测试集特征参与预处理拟合，构成预处理泄漏；它们可能改变填补值、尺度与正则化几何，分数不保证虚高。';
       warnings.push(message);violations.push('预处理范围违规：'+message);

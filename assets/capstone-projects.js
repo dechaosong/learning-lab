@@ -1,7 +1,7 @@
 (function(root){'use strict';
 function metric(order,positive){const top=order.slice(0,3),hits=top.filter(x=>positive.includes(x)).length,dcg=top.reduce((sum,x,i)=>sum+(positive.includes(x)?1/Math.log2(i+2):0),0),ideal=positive.slice(0,3).reduce((sum,_,i)=>sum+1/Math.log2(i+2),0);return {denominator:positive.length,hits,recall:positive.length?hits/positive.length:null,ndcg:ideal?dcg/ideal:null};}
 function outcome(rows){const deliveries=rows.filter(r=>r.grade.correct&&['recommend','no_feasible'].includes(r.result?.kind)).length,refusals=rows.filter(r=>r.grade.correct&&['conflict','insufficient'].includes(r.result?.kind)).length;return {total:rows.length,deliveries,refusals,failures:rows.length-deliveries-refusals,intent:rows.filter(r=>r.intent_correct).length};}
-function recovery(value){if(value==='replaced')return '拒绝恢复：原服务账本身份已变；不能用客户端checkpoint替代丢失的执行记录。';if(value==='lost')return '提交后回执丢失：先保存unknown与稳定操作key；用原账本同key恢复，最终仍3条执行记录。';return '客户端回执后退出75：新进程先完成pending，再读取下一条录制响应；结果和原账本一致。';}
+function recovery(value){if(value==='replaced')return '拒绝恢复：原服务数据库实例标识已变；不能用客户端 checkpoint 替代丢失的执行记录。';if(value==='lost')return '提交后回执丢失：先保存 unknown 状态与稳定操作 key；核对原业务记录并按同 key 恢复，最终仍只有 3 条执行记录。';return '客户端回执后退出（退出码 75）：新进程先完成 pending 操作，再读取下一条录制响应；结果与原业务记录一致。';}
 const api={metric,outcome,recovery};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CapstoneProjects=api;
 if(typeof document==='undefined')return;const $=id=>document.getElementById(id),data=root.CapstoneEvidence;if(!data)return;
 const fmt=x=>x===null?'不定义':Number(x).toFixed(6),add=(body,values)=>{const tr=document.createElement('tr');values.forEach(value=>{const td=document.createElement('td');td.textContent=String(value);tr.appendChild(td);});body.appendChild(tr);};

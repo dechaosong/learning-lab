@@ -1,6 +1,116 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="沿时间展开状态与梯度，逐项检查门控更新、变长序列及样本间状态边界。"><title>B.13 RNN、LSTM 与序列建模基础 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/recurrent-networks.css?v=b3d7dc6abeaa"><link rel="stylesheet" href="assets/nlp-history-bridges.css"><link rel="stylesheet" href="assets/course-figures.css"></head><body data-chapter="B.13"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html">学习实验室</a><span>B.13</span></div><header class="lesson-hero"><p class="eyebrow">B.13 · 结构与归纳偏置</p><h1>RNN、LSTM 与序列建模基础</h1><p class="lede">沿时间展开状态与梯度，逐项检查门控更新、变长序列及样本间状态边界。</p><ul class="objectives"><li>逐项计算前向和状态，核对形状及参数共享。</li><li>用失败例判断机制的适用边界。</li><li>在合成任务中比较真实模型，保留错误与条件。</li></ul></header><section class="article-section" id="before"><h2>1 · 时间共享：每步重用同一组参数</h2><div class="prose"><p>先修：<a href="backpropagation.html">B.02 计算图与反向传播</a>、<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="embeddings-representation.html">B.09 Embedding 与表示学习</a>。RNN把序列历史压进状态；时间步变多不需要新增一份权重，但状态容量有限，计算也有时间依赖。</p><div class="formula">hₜ=tanh(Wₕhₜ₋₁+Wₓxₜ+b)。xₜ∈ℝᵈ，hₜ∈ℝᴴ；Wₓ∈ℝᴴˣᵈ，Wₕ∈ℝᴴˣᴴ。</div><p>本页标量例H=d=1，b=0、输入系数u=.5、历史系数w可调，h₀默认0。第一项x=1得到h₁=tanh(.5)≈.462117；第二项x=0、w=.8，h₂=tanh(.8h₁)≈.3537。不是线性地把第一项永久保留。</p><figure class="mechanism"><svg viewBox="0 0 660 150" role="img" aria-label="RNN跨时间展开，共享权重，前向沿时间传播，反向梯度逆时间传播"><path d="M30 65H630" stroke="#3866d9" stroke-width="3"/><rect x="60" y="35" width="140" height="60" rx="8" fill="#e4edff"/><rect x="260" y="35" width="140" height="60" rx="8" fill="#e4edff"/><rect x="460" y="35" width="140" height="60" rx="8" fill="#e4edff"/><text x="130" y="70" text-anchor="middle" font-size="14">h₁=f(x₁,h₀)</text><text x="330" y="70" text-anchor="middle" font-size="14">h₂=f(x₂,h₁)</text><text x="530" y="70" text-anchor="middle" font-size="14">h₃=f(x₃,h₂)</text><text x="100" y="23">共享同一 Wₓ、Wₕ、b</text><text x="170" y="130">前向 →　　　← BPTT沿展开图反向求导</text></svg></figure></div></section><section class="article-section" id="bptt"><h2>2 · BPTT是展开后的链式法则</h2><div class="prose"><div class="formula">标量局部导数：∂hₜ/∂hₜ₋₁=w(1−hₜ²)。<br>∂hT/∂h₀=Πₜ₌₁ᵀw(1−hₜ²)。</div><p>终点hT对早期状态的导数是局部Jacobian连乘。多步小于1的因子会使梯度衰减，某些方向反复放大可能爆炸；矩阵情形依赖方向与奇异值，不能只看某一个权重元素。tanh饱和时1−h²接近0，所以把w调大不保证长程信息更好。</p><p>共享参数的梯度还要汇总它在各时间位置的贡献。这里反向列只展示hT对hₜ的导数，不冒充完整loss梯度或参数梯度。截断BPTT在片段边界detach保留状态数值，却切断更早的梯度；跨不同独立样本直接传状态则会把上一个样本的信息泄漏给下一个。</p><form class="numeric-exercise quiz" id="rnn-chain" data-answer="0.0625" data-explanation=".5⁴=.0625；这是标量链路示例，不是任意RNN的固定衰减率。"><label for="rnn-chain-input">若四步局部导数都是.5，末状态对初状态导数？</label><input id="rnn-chain-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>答案与推导</summary><p>.5⁴=.0625；这是标量链路示例，不是任意RNN的固定衰减率。</p></details></form></div></section><figure class="course-figure" id="cf-b13-gradient-product"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同样为零的隐藏状态，梯度可以缩小或爆炸，可横向滚动"><img src="assets/course-figures/cf-b13-gradient-product.svg" alt="只改变历史系数，观察跨时间的导数连乘。在零初态、零输入、零偏置下，T=8 时两条线的纵坐标分别为 −8 和 8。换回导数绝对值，分别是 2⁻⁸=1/256 和 2⁸=256。" loading="lazy"></div><figcaption><strong>图：同样为零的隐藏状态，梯度可以缩小或爆炸。</strong>在零初态、零输入、零偏置下，T=8 时两条线的纵坐标分别为 −8 和 8。换回导数绝对值，分别是 2⁻⁸=1/256 和 2⁸=256。 <a class="course-figure-open" href="assets/course-figures/cf-b13-gradient-product.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<section class="article-section" id="gates"><h2>3 · LSTM与GRU：门控提供可调记忆通路</h2><div class="prose"><div class="formula">LSTM：f=σ(a_f)，i=σ(a_i)，o=σ(a_o)，g=tanh(a_g)；<br>cₜ=f⊙cₜ₋₁+i⊙g；hₜ=o⊙tanh(cₜ)。</div><p>f决定保留，i决定写入，o决定暴露多少细胞状态。固定门值时，直接细胞通路局部导数是f；完整总导数还包括门依赖h与过去状态的路径。f接近1可缓和部分长程衰减，但门并不保证永不遗忘。c和h同为H维，却承担不同角色。</p><p>本实验原创标量配方：f=σ(.5h+.4x+1)，i=σ(−.3h+.6x)，o=σ(.2h+.5x)，g=tanh(.7x+.2h)，c₀=0。它只是可核对的门控前向，不是已训练LSTM。</p><div class="formula">GRU（此处按PyTorch约定）：r=σ(.4x+.3h)，z=σ(.2x+.5h)，<br>n=tanh(.6x+r(.8h+.1))；h′=(1−z)n+zh。</div><p>z在本约定中越大越保留旧h；有些资料把更新门定义反过来，必须连公式一起读。r在此乘隐藏线性变换之后，不能随意搬到矩阵乘法之前。LSTM有c与h两条状态，GRU只有h；减少门数不是效果必然更好。</p><figure class="mechanism"><svg viewBox="0 0 660 170" role="img" aria-label="LSTM细胞状态旧值乘遗忘门，加输入门乘候选，再由输出门读出隐藏状态"><path d="M35 60H610 M350 60V135H610" stroke="#3866d9" stroke-width="3" fill="none"/><text x="20" y="35">旧c</text><text x="130" y="45">× f</text><text x="300" y="45">+ i×g</text><text x="545" y="45">新c</text><text x="380" y="120">tanh，再 × o</text><text x="595" y="155">新h</text></svg></figure><form class="numeric-exercise quiz" id="rnn-cell" data-answer="0.7" data-explanation=".8×1+.2×(−.5)=.7；这是给定门值的算术，不意味着完整总导数只有.8。"><label for="rnn-cell-input">固定f=.8、i=.2、旧c=1、候选g=−.5，新c是多少？</label><input id="rnn-cell-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>答案与推导</summary><p>.8×1+.2×(−.5)=.7；这是给定门值的算术，不意味着完整总导数只有.8。</p></details></form></div></section><section class="article-section" id="lab"><h2>4 · 单步状态与反向链路账本</h2><div class="prose"><div class="lab"><p>输入逗号序列。RNN的w可改；LSTM/GRU使用上一节固定配方，三个模型共享输入但权重/结构不同，不能用这张前向表排名。完整序列导数在每次编辑后重算；单步只揭示前向行，不改变末端目标。</p><div class="lab-controls"><label>输入序列<input id="rnnX" value="1,0,0,0,0,0"></label><label>RNN历史权重w<input id="rnnW" type="number" step="any" value=".8"></label><label>初始隐藏h₀<input id="rnnH" type="number" step="any" value="0"></label></div><div class="toolbar"><button class="btn primary" id="rnnStep">下一时间步</button><button class="btn" id="rnnAll">展开全部</button><button class="btn" id="rnnReset">回到首步</button><button class="btn" id="rnnDefault">恢复默认</button></div><p id="rnnError" role="alert"></p><div id="rnnResult"><p id="rnnStatus" aria-live="polite"></p><h3>RNN：前向与完整序列反向</h3><div class="table-scroll" id="rnnTable" tabindex="0"></div><h3>LSTM：四路门控与双状态</h3><div class="table-scroll" id="rnnLSTM" tabindex="0"></div><h3>GRU：重置、保留与候选</h3><div class="table-scroll" id="rnnGRU" tabindex="0"></div></div></div><p>先只读普通 RNN 表。设 h₀=0，输入八个 0（0,0,0,0,0,0,0,0）。取 w=.5 时各步隐藏状态都为 0，∂hT/∂h₀=.5ᵀ。只把 w 改为 2，普通 RNN 前向值仍为 0，导数变为 2ᵀ。取 T=8，两次导数的以 2 为底的对数分别为 −8 和 8。再查 GRU 第一行，重置门 r=0.5 将偏置 0.1 乘成 0.05，候选 tanh(0.05) 经保留门混合得 h₁≈0.02498。如果接着把 h₀ 改成 1，第一步就会得到 tanh(2)，此时要带上各步的 tanh 导数重算连乘。这说明只看隐藏值是否有限，不能判定梯度稳定。换较大非零输入又会触发tanh饱和。</p><form class="choice-exercise quiz" id="rnn-padding" data-answer="no" data-explanation="不成立：即使x为0，RNN仍会用历史状态与偏置更新。应按真实length选状态或使用packed序列/正确掩码。"><p>把padding填成0后，直接拿最后一个物理时间步的隐藏状态就一定正确。</p><label><input type="radio" name="rnn-padding" value="yes">成立</label><label><input type="radio" name="rnn-padding" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary>不成立：即使x为0，RNN仍会用历史状态与偏置更新。应按真实length选状态或使用packed序列/正确掩码。</details></form></div></section>
-<section class="article-section" id="nh-seq2seq"><h2>历史桥 · 从循环记忆到 Seq2Seq</h2><div class="prose"><p>一个 RNN 可以输出每步标签，也可以在读完整句后交出一份固定维度状态。<a href="https://arxiv.org/abs/1409.3215v3">Sutskever 等（2014，v3）</a>用 LSTM 编码输入，再由另一个 LSTM 生成变长输出。这就是本节要抓住的 Seq2Seq 接口：源序列长度与目标序列长度可以不同。</p></div><figure class="nh-figure"><div class="nh-scroll" tabindex="0" role="region" aria-label="循环编码器经固定状态连接解码器；训练与生成使用不同的前缀来源，窄屏可横向滚动"><svg class="nh-diagram" viewBox="0 0 900 650" role="img" aria-labelledby="nh-seq-title">
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="沿时间展开循环隐藏状态与反向梯度连乘，逐项核对 LSTM、GRU 门控更新与变长序列边界，并理解固定状态瓶颈为何催生了注意力机制。">
+<title>B.13 RNN、LSTM 与序列建模基础 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/recurrent-networks.css?v=b3d7dc6abeaa">
+<link rel="stylesheet" href="assets/nlp-history-bridges.css">
+<link rel="stylesheet" href="assets/course-figures.css">
+</head>
+<body data-chapter="B.13">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html">学习实验室</a><span>B.13 · RNN、LSTM 与序列建模基础</span></div>
+
+<header class="lesson-hero">
+<p class="eyebrow">B.13 · 结构与归纳偏置</p>
+<h1>RNN、LSTM 与序列建模基础</h1>
+<p class="lede">沿时间展开隐藏状态与梯度连乘，逐项看懂门控记忆、变长补齐边界，以及“把整段历史压进固定向量”最终如何引出注意力机制。</p>
+<ul class="objectives">
+<li>逐时间步手算 RNN、LSTM 与 GRU 的隐藏状态更新，核对张量形状与跨时间权重共享。</li>
+<li>用随时间反向传播（BPTT）的导数连乘，解释长程梯度消失与梯度爆炸的成因。</li>
+<li>分清变长序列的补齐（padding）与跨样本状态边界，并理解 Seq2Seq 的固定状态瓶颈为何催生了 Attention。</li>
+</ul>
+</header>
+
+<section class="article-section" id="before">
+<h2>1 · 时间上的权重共享：每一步都复用同一组参数</h2>
+<div class="prose">
+<p>先修：<a href="backpropagation.html">B.02 计算图与反向传播</a>、<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="embeddings-representation.html">B.09 Embedding 与表示学习</a>。</p>
+<p>处理文本、语音或用户行为序列时，输入长度并不固定，而且同一个词出现在第 2 步还是第 20 步，往往承载着相似的语言规律。如果像普通全连接网络那样给每个时间步单独配一套权重，不仅参数量会随序列长度线性膨胀，也无法泛化到训练时没见过的长度。<strong>循环神经网络（RNN，Recurrent Neural Network）</strong>把 B.12 的“空间权重共享”搬到了时间轴上：所有时间步共用同一组输入权重 <code>Wₓ</code>、历史权重 <code>Wₕ</code> 和偏置 <code>b</code>，靠不断更新一个固定维度的<strong>隐藏状态 <code>hₜ</code></strong> 来记住过去读过的内容。</p>
+<div class="formula">hₜ = tanh(Wₕ h<sub>t−1</sub> + Wₓ xₜ + b)<br><small>其中输入 xₜ ∈ ℝᵈ，隐藏状态 hₜ ∈ ℝᴴ，权重 Wₓ ∈ ℝᴴˣᵈ、Wₕ ∈ ℝᴴˣᴴ，偏置 b ∈ ℝᴴ。</small></div>
+<p>这种设计让参数数量与序列长度解耦，但同时带来了两个结构代价：一是所有历史都必须压缩进一个固定宽度为 <code>H</code> 的状态向量；二是第 <code>t</code> 步必须等第 <code>t − 1</code> 步算完才能开始，天然存在串行时间依赖。</p>
+<p>为了把每一步算清，本章交互实验先采用最简单的标量情形（<code>H = d = 1</code>、<code>b = 0</code>、输入系数 <code>u = 0.5</code>、历史系数 <code>w</code> 可调、初始状态 <code>h₀ = 0</code>）。当第 1 步输入 <code>x₁ = 1</code> 时，得到 <code>h₁ = tanh(0.5) ≈ 0.462117</code>；第 2 步输入 <code>x₂ = 0</code> 且取 <code>w = 0.8</code> 时，<code>h₂ = tanh(0.8 × h₁) ≈ 0.353726</code>。可以看到，即使后面不再有新输入，旧信息也会随着每一步的乘权和非线性变换逐渐衰减，而不会被线性地原样永久保留。</p>
+<figure class="mechanism"><svg viewBox="0 0 660 150" role="img" aria-label="RNN 跨时间展开，各时间步共享同一组权重，前向沿时间推进，BPTT 反向沿时间回传"><path d="M30 65H630" stroke="#3866d9" stroke-width="3"/><rect x="60" y="35" width="140" height="60" rx="8" fill="#e4edff"/><rect x="260" y="35" width="140" height="60" rx="8" fill="#e4edff"/><rect x="460" y="35" width="140" height="60" rx="8" fill="#e4edff"/><text x="130" y="70" text-anchor="middle" font-size="14">h₁ = f(x₁, h₀)</text><text x="330" y="70" text-anchor="middle" font-size="14">h₂ = f(x₂, h₁)</text><text x="530" y="70" text-anchor="middle" font-size="14">h₃ = f(x₃, h₂)</text><text x="100" y="23">所有时间步共享同一组 Wₓ、Wₕ、b</text><text x="155" y="130">前向计算 →　　　← BPTT 沿展开计算图反向求导</text></svg></figure>
+</div>
+</section>
+
+<section class="article-section" id="bptt">
+<h2>2 · 随时间反向传播（BPTT）就是展开后的链式法则</h2>
+<div class="prose">
+<p>把 RNN 沿时间展开成一张普通计算图后，反向传播没有任何神秘之处——它只是对展开图应用链式法则，称为<strong>随时间反向传播（BPTT，Backpropagation Through Time）</strong>。在标量 RNN 中，相邻两步的局部导数以及末端状态 <code>h<sub>T</sub></code> 对初始状态 <code>h₀</code> 的导数分别是：</p>
+<div class="formula">单步局部导数：∂hₜ / ∂h<sub>t−1</sub> = w (1 − hₜ²)。<br>跨 T 步链式连乘：∂h<sub>T</sub> / ∂h₀ = ∏<sub>t=1</sub><sup>T</sup> w (1 − hₜ²)。</div>
+<p>问题就出在这个<strong>连乘</strong>上。每多隔一步，梯度就要再乘一次局部导数：如果每步因子都小于 1，跨过几十步后梯度会指数级衰减到几乎为 0（<strong>梯度消失</strong>），导致模型很难学会利用遥远的历史；如果某些方向的因子持续大于 1，连乘后梯度又会指数级放大（<strong>梯度爆炸</strong>）。在多维矩阵情形下，这取决于每步雅可比矩阵（Jacobian）沿不同方向的奇异值乘积，不能只盯着权重矩阵里的某一个元素判断。此外，由于 <code>tanh</code> 在输入绝对值较大时导数 <code>1 − h²</code> 接近 0，盲目把历史权重 <code>w</code> 调大反而容易把隐藏态推入饱和区，同样会扼杀长程梯度。</p>
+<p>还要区分两个概念：第一，因为 <code>Wₕ</code>、<code>Wₓ</code> 在所有时间步共享，计算参数总梯度时必须把它们在每一个时间步上的梯度贡献全部累加起来（下方实验表的反向列展示的是状态导数 <code>∂h<sub>T</sub> / ∂hₜ</code>，用来直接观察时间衰减，不等于完整的损失对参数梯度）。第二，面对很长的连续序列，工程上常采用<strong>截断 BPTT</strong>：每隔一段在边界处调用 <code>detach()</code>（断开计算图连接），把隐藏状态的数值传给下一段，但主动切断更早时间步的反向传播。不过，对于两条互相独立的样本，绝不能把上一条样本的隐藏状态直接带进下一条，否则会造成样本间的信息泄漏。</p>
+<form class="numeric-exercise quiz" id="rnn-chain" data-answer="0.0625" data-explanation="四步局部导数连乘：0.5⁴ = 0.0625。"><label for="rnn-chain-input">在标量链路上，若连续 4 步的局部导数 ∂hₜ / ∂h<sub>t−1</sub> 均为 0.5，末态对初态的导数 ∂h₄ / ∂h₀ 是多少？</label><input id="rnn-chain-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>答案与推导</summary><p><code>0.5⁴ = 0.0625</code>（每多隔一步衰减一半，仅隔 4 步就剩十六分之一）。</p></details></form>
+</div>
+</section>
+
+<figure class="course-figure" id="cf-b13-gradient-product"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同样为零的隐藏状态，梯度可以缩小或爆炸，可横向滚动"><img src="assets/course-figures/cf-b13-gradient-product.svg" alt="在零初态、零输入与零偏置的 tanh RNN 中，w = 0.5 与 w = 2 的跨时间导数绝对值对数随时间步 T 呈相反斜率发散。" loading="lazy"></div><figcaption><strong>图：前向隐藏状态同样全为 0，反向梯度却可能骤减或爆炸。</strong>在零初态、零输入、零偏置下，<code>T = 8</code> 时两条直线的纵坐标 <code>log₂|∂h<sub>T</sub>/∂h₀|</code> 分别为 <code>−8</code> 和 <code>+8</code>，对应导数绝对值 <code>2⁻⁸ = 1/256</code> 与 <code>2⁸ = 256</code>。 <a class="course-figure-open" href="assets/course-figures/cf-b13-gradient-product.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+
+<section class="article-section" id="gates">
+<h2>3 · LSTM 与 GRU：用可学习门控打开稳定的记忆通路</h2>
+<div class="prose">
+<p>既然普通 RNN 的连乘容易衰减，能不能在时间轴上修一条类似残差连接（B.07）的“直达高速通道”，让重要记忆可以几乎无损地一路向后传递？这正是<strong>长短期记忆网络（LSTM，Long Short-Term Memory）</strong>的设计动机。LSTM 在对外输出的隐藏状态 <code>hₜ</code> 之外，额外维护了一条<strong>细胞状态（cell state）<code>cₜ</code></strong>，并用三个取值在 <code>(0, 1)</code> 的 sigmoid 门控来按需擦除、写入和读取：</p>
+<div class="formula">LSTM：遗忘门 f = σ(a<sub>f</sub>)，输入门 i = σ(a<sub>i</sub>)，输出门 o = σ(a<sub>o</sub>)，候选记忆 g = tanh(a<sub>g</sub>)；<br>细胞状态更新 cₜ = f ⊙ c<sub>t−1</sub> + i ⊙ g；　隐藏状态读出 hₜ = o ⊙ tanh(cₜ)。</div>
+<p>三个门的分工很直观：遗忘门 <code>f</code> 决定保留多少旧记忆 <code>c<sub>t−1</sub></code>，输入门 <code>i</code> 决定把多少新候选 <code>g</code> 写入细胞状态，输出门 <code>o</code> 决定把当前细胞状态的哪一部分暴露给外部的 <code>hₜ</code>。当遗忘门 <code>f</code> 接近 1 时，沿细胞状态主干直接回传的局部导数也接近 1，能明显缓解长程梯度消失（当然，完整总导数还包含经由各门控和 <code>h</code> 绕回的路径，因此门控是缓解衰减，并非保证永不遗忘）。注意 <code>cₜ</code> 与 <code>hₜ</code> 虽然维度相同，但职责完全不同。</p>
+<p>为了让下方实验台能逐项核对，本章给标量 LSTM 设定了一组固定参数：<code>f = σ(0.5h + 0.4x + 1)</code>、<code>i = σ(−0.3h + 0.6x)</code>、<code>o = σ(0.2h + 0.5x)</code>、<code>g = tanh(0.7x + 0.2h)</code>，初态 <code>c₀ = 0</code>。</p>
+<p><strong>门控循环单元（GRU，Gated Recurrent Unit）</strong>进一步精简了结构：不再拆分 <code>c</code> 和 <code>h</code>，只保留单一隐藏状态 <code>h</code>，并用<strong>重置门 <code>r</code></strong> 和<strong>更新门 <code>z</code></strong> 完成记忆控制。按 PyTorch 官方约定，本实验的标量 GRU 配方写作：</p>
+<div class="formula">GRU（PyTorch 约定）：重置门 r = σ(0.4x + 0.3h)，更新门 z = σ(0.2x + 0.5h)，<br>候选状态 n = tanh(0.6x + r(0.8h + 0.1))；　新状态 h′ = (1 − z) n + z h。</div>
+<p>阅读不同论文或代码库时要留神两个常见差异：第一，在 PyTorch 约定里，更新门 <code>z</code> 越大代表保留越多的旧状态 <code>h</code>，而部分教材把公式写成 <code>z n + (1 − z) h</code>（含义正好相反）；第二，PyTorch 中重置门 <code>r</code> 乘在隐藏态线性变换 <code>W<sub>hn</sub>h + b<sub>hn</sub></code> 之后，而非先与 <code>h</code> 相乘再做矩阵乘法。GRU 参数少于 LSTM，但两者谁在具体任务上更好仍需实验验证。</p>
+<figure class="mechanism"><svg viewBox="0 0 660 170" role="img" aria-label="LSTM 细胞状态由旧 c 乘遗忘门 f 加上输入门 i 乘候选 g 得到新 c，再经 tanh 乘输出门 o 读出新 h"><path d="M35 60H610 M350 60V135H610" stroke="#3866d9" stroke-width="3" fill="none"/><text x="20" y="35">旧 c</text><text x="130" y="45">× f</text><text x="300" y="45">+ i × g</text><text x="545" y="45">新 c</text><text x="380" y="120">tanh，再 × o</text><text x="595" y="155">新 h</text></svg></figure>
+<form class="numeric-exercise quiz" id="rnn-cell" data-answer="0.7" data-explanation="cₜ = 0.8 × 1 + 0.2 × (−0.5) = 0.8 − 0.1 = 0.7。"><label for="rnn-cell-input">固定遗忘门 f = 0.8、输入门 i = 0.2、旧细胞状态 c<sub>t−1</sub> = 1、候选值 g = −0.5，新细胞状态 cₜ 是多少？</label><input id="rnn-cell-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>答案与推导</summary><p><code>0.8 × 1 + 0.2 × (−0.5) = 0.7</code>（注意这里只核对给定门值的前向算术，完整反向总导数还需计入各门控对 <code>h</code> 的依赖）。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="lab">
+<h2>4 · 交互实验：逐时间步观察状态演变与反向导数链</h2>
+<div class="prose">
+<div class="lab">
+<p>在下方输入逗号分隔的数值序列，逐步展开 RNN、LSTM 和 GRU 的前向计算。你可以自由调整普通 RNN 的历史权重 <code>w</code> 和初始状态 <code>h₀</code>；LSTM 与 GRU 沿用上一节的固定标量配方（因为三者权重和结构不同，这里用于理解各自的状态机制，不做性能排名）。每次修改输入后，普通 RNN 的完整序列反向导数都会自动重算；点击“下一时间步”只是逐行揭示，不改变序列末端目标 <code>h<sub>T</sub></code>。</p>
+<div class="lab-controls">
+<label>输入序列<input id="rnnX" value="1,0,0,0,0,0"></label>
+<label>RNN 历史权重 w<input id="rnnW" type="number" step="any" value=".8"></label>
+<label>初始隐藏态 h₀<input id="rnnH" type="number" step="any" value="0"></label>
+</div>
+<div class="toolbar">
+<button class="btn primary" id="rnnStep">下一时间步</button>
+<button class="btn" id="rnnAll">展开全部</button>
+<button class="btn" id="rnnReset">回到首步</button>
+<button class="btn" id="rnnDefault">恢复默认</button>
+</div>
+<p id="rnnError" role="alert"></p>
+<div id="rnnResult">
+<p id="rnnStatus" aria-live="polite"></p>
+<h3>普通 RNN：前向状态与完整序列反向导数</h3>
+<div class="table-scroll" id="rnnTable" tabindex="0"></div>
+<h3>LSTM：四路门控与双状态（c / h）</h3>
+<div class="table-scroll" id="rnnLSTM" tabindex="0"></div>
+<h3>GRU：重置门、更新门与候选状态</h3>
+<div class="table-scroll" id="rnnGRU" tabindex="0"></div>
+</div>
+</div>
+<p>推荐动手做三组直击要害的对照：</p>
+<ol>
+<li><strong>零隐藏态下的消失与爆炸</strong>：保持 <code>h₀ = 0</code>，把输入序列改成 8 个零（<code>0,0,0,0,0,0,0,0</code>），点“展开全部”。先把 <code>w</code> 设为 <code>0.5</code>，普通 RNN 每一步隐藏态全是 <code>0</code>，而 <code>∂h₈/∂h₀ = 0.5⁸ ≈ 3.906e−3</code>；再只把 <code>w</code> 改成 <code>2</code>，前向隐藏态依然全是 <code>0</code>，反向导数却飙升到 <code>2⁸ = 256</code>！这说明<strong>仅凭前向数值有限，完全无法判定反向梯度是否稳定</strong>。</li>
+<li><strong>全零输入下的偏置驱动</strong>：顺便看一眼 GRU 第 1 行——即便输入和初态都是 <code>0</code>，由于偏置 <code>0.1</code> 存在，重置门 <code>r = 0.5</code> 乘上偏置得到 <code>0.05</code>，候选值 <code>tanh(0.05)</code> 再经更新门混合，依然算出非零的 <code>h₁ ≈ 0.02498</code>。</li>
+<li><strong>激活饱和压低连乘因子</strong>：把 <code>h₀</code> 改成 <code>1</code>、<code>w = 2</code>，第 1 步变成 <code>tanh(2) ≈ 0.964</code>，此时 <code>tanh</code> 饱和导数 <code>1 − h²</code> 立刻大幅压低了连乘因子。</li>
+</ol>
+<form class="choice-exercise quiz" id="rnn-padding" data-answer="no" data-explanation="不成立：即便补齐位置输入 x = 0，RNN 依然会继续乘以 Wₕ hₜ₋₁ 并加上偏置，从而改写隐藏状态；正确做法是按各样本真实长度取值，或使用 pack_padded_sequence / 掩码。"><p>在批量处理变长序列时，把短序列末尾用 0 补齐（padding）后，直接取最后一个物理时间步的隐藏状态就一定等价于真实末尾状态。</p><label><input type="radio" name="rnn-padding" value="yes">成立</label><label><input type="radio" name="rnn-padding" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：哪怕输入为 0，循环权重与偏置仍会继续推动状态更新（上面 GRU 输入全 0 时 <code>h₁ ≈ 0.025</code> 就是活生生的反例）。必须按真实长度索引，或使用框架的 <code>pack_padded_sequence</code>（打包变长序列、跳过填充位计算的工具）与有效掩码。</p></details></form>
+</div>
+</section>
+
+<section class="article-section" id="nh-seq2seq">
+<h2>5 · 历史演进：从循环记忆到 Seq2Seq，再到固定状态瓶颈</h2>
+<div class="prose">
+<p>如果任务像机器翻译或摘要一样，输入句子和输出句子的长度并不相等，单一循环网络该怎么接？<a href="https://arxiv.org/abs/1409.3215v3">Sutskever 等人（2014）</a>提出了经典的 <strong>Seq2Seq（序列到序列，Encoder–Decoder）</strong>接口：先用一个编码器（Encoder）LSTM 读完整个源句子，交出末端的固定维度隐藏状态，再把这份状态作为初始状态 <code>s₀</code> 交给另一个解码器（Decoder）LSTM，让它从起始符 <code>BOS</code> 开始一步步生成目标词，直到吐出结束符 <code>EOS</code>。</p>
+</div>
+<figure class="nh-figure"><div class="nh-scroll" tabindex="0" role="region" aria-label="循环编码器经固定状态连接解码器；训练与生成使用不同的前缀来源，窄屏可横向滚动"><svg class="nh-diagram" viewBox="0 0 900 650" role="img" aria-labelledby="nh-seq-title">
 <title id="nh-seq-title">源句末状态初始化解码器；循环状态与前一个词分别进入下一步</title>
 <defs><marker id="nh-seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#3866d9"/></marker><marker id="nh-seq-token" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#177866"/></marker><marker id="nh-seq-loss" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8297a8"/></marker></defs>
 <text class="nh-label" x="22" y="24">读完源句，再逐步写输出；编码器与解码器各自在时间上共享参数</text>
@@ -13,26 +123,62 @@
 <rect class="nh-teal" x="500" y="60" width="145" height="64" rx="10"/><text text-anchor="middle" x="572.5" y="87">固定维度源状态</text><text class="nh-small" text-anchor="middle" x="572.5" y="110">末端 h / c 等状态</text>
 <path class="nh-line" d="M645 92H695" marker-end="url(#nh-seq-arrow)"/>
 <rect class="nh-box" x="695" y="60" width="185" height="64" rx="10"/><text text-anchor="middle" x="787.5" y="87">初始化 Decoder</text><text class="nh-small" text-anchor="middle" x="787.5" y="110">s₀ ← 编码器末状态</text>
-<text class="nh-small" x="22" y="160">两行表示不同运行；各自从同一已编码源状态 s₀ 开始</text>
+<text class="nh-small" x="22" y="160">两行表示不同阶段；各自从同一已编码源状态 s₀ 开始</text>
 <path class="nh-line" d="M787 124V180H100V497H170" marker-end="url(#nh-seq-arrow)"/>
 <path class="nh-line" d="M100 277H170" marker-end="url(#nh-seq-arrow)"/><circle cx="100" cy="277" r="4" fill="#3866d9"/>
 <text class="nh-small" x="22" y="281">训练</text><text class="nh-small" x="118" y="265">s₀</text>
 <text fill="#177866" text-anchor="middle" x="260" y="218">BOS</text><path class="nh-line" style="stroke:#177866" d="M260 225V240" marker-end="url(#nh-seq-token)"/>
-<rect class="nh-box" x="170" y="240" width="180" height="74" rx="10"/><text text-anchor="middle" x="260" y="268">Decoder 第 1 步</text><text class="nh-small" text-anchor="middle" x="260" y="295">s₁=f(BOS, s₀)</text>
+<rect class="nh-box" x="170" y="240" width="180" height="74" rx="10"/><text text-anchor="middle" x="260" y="268">Decoder 第 1 步</text><text class="nh-small" text-anchor="middle" x="260" y="295">s₁ = f(BOS, s₀)</text>
 <path class="nh-line" d="M350 277H475" marker-end="url(#nh-seq-arrow)"/><text class="nh-small" text-anchor="middle" x="412" y="263">循环状态 s₁</text>
 <text fill="#177866" text-anchor="middle" x="570" y="218">真实 y₁</text><path class="nh-line" style="stroke:#177866" d="M570 225V240" marker-end="url(#nh-seq-token)"/>
-<rect class="nh-box" x="475" y="240" width="190" height="74" rx="10"/><text text-anchor="middle" x="570" y="268">Decoder 第 2 步</text><text class="nh-small" text-anchor="middle" x="570" y="295">s₂=f(y₁, s₁)</text>
+<rect class="nh-box" x="475" y="240" width="190" height="74" rx="10"/><text text-anchor="middle" x="570" y="268">Decoder 第 2 步</text><text class="nh-small" text-anchor="middle" x="570" y="295">s₂ = f(y₁, s₁)</text>
 <path class="nh-line" style="stroke:#8297a8" d="M260 314V345" marker-end="url(#nh-seq-loss)"/><text class="nh-small" text-anchor="middle" x="260" y="369">预测 y₁，与真实 y₁ 算 loss</text>
 <path class="nh-line" style="stroke:#8297a8" d="M570 314V345" marker-end="url(#nh-seq-loss)"/><text class="nh-small" text-anchor="middle" x="570" y="369">预测 y₂，与真实 y₂ 算 loss</text>
 <text class="nh-small" x="695" y="268">teacher forcing</text><text class="nh-small" x="695" y="294">前一步的真实词作输入</text>
 <text class="nh-small" x="22" y="501">生成</text><text class="nh-small" x="118" y="485">s₀</text>
 <text fill="#177866" text-anchor="middle" x="260" y="438">BOS</text><path class="nh-line" style="stroke:#177866" d="M260 445V460" marker-end="url(#nh-seq-token)"/>
-<rect class="nh-box" x="170" y="460" width="180" height="74" rx="10"/><text text-anchor="middle" x="260" y="488">Decoder 第 1 步</text><text class="nh-small" text-anchor="middle" x="260" y="515">s₁=f(BOS, s₀)</text>
+<rect class="nh-box" x="170" y="460" width="180" height="74" rx="10"/><text text-anchor="middle" x="260" y="488">Decoder 第 1 步</text><text class="nh-small" text-anchor="middle" x="260" y="515">s₁ = f(BOS, s₀)</text>
 <path class="nh-line" d="M350 497H475" marker-end="url(#nh-seq-arrow)"/><text class="nh-small" text-anchor="middle" x="412" y="483">循环状态 s₁</text>
-<rect class="nh-box" x="475" y="460" width="190" height="74" rx="10"/><text text-anchor="middle" x="570" y="488">Decoder 第 2 步</text><text class="nh-small" text-anchor="middle" x="570" y="515">s₂=f(ŷ₁, s₁)</text>
+<rect class="nh-box" x="475" y="460" width="190" height="74" rx="10"/><text text-anchor="middle" x="570" y="488">Decoder 第 2 步</text><text class="nh-small" text-anchor="middle" x="570" y="515">s₂ = f(ŷ₁, s₁)</text>
 <path class="nh-line" style="stroke:#177866" d="M260 534V580H570V534" marker-end="url(#nh-seq-token)"/>
 <text class="nh-small" fill="#177866" text-anchor="middle" x="415" y="565">从第 1 步的预测分布选出 ŷ₁</text>
 <path class="nh-line" style="stroke:#177866" d="M665 497H730" marker-end="url(#nh-seq-token)"/><text fill="#177866" x="745" y="502">选出 ŷ₂</text><text class="nh-small" x="695" y="543">继续至 EOS / 停止条件</text>
-<text class="nh-small" x="22" y="630">蓝：状态；绿：词输入或选出的词；灰：预测与 loss。真实 y₂ 不提前作为第 2 步的输入。</text>
-</svg></div><figcaption>状态 s 与词输入是两条通路：蓝线传递循环状态，绿线给出 BOS、真实前词或自己选出的前词。训练的预测输出只参与对应位置的 loss；源句末状态接入两种运行各自的初始步。这里按自然顺序画通用接口；Sutskever 等的具体实验还反转了源句顺序。本图没有复现其网络规模、翻译训练或解码搜索。</figcaption></figure><div class="prose"><p>先在上下两条路径圈出第 2 步的词输入。训练中，预测 y₂ 时读到真实 y₁，叫 <strong>teacher forcing</strong>；生成时只能读到自己先前选出的 ŷ₁。即使训练的单步预测较准，自己的错误前缀也可能改变后续状态。训练时的 loss 仍在预测位置与真实标签配对，不能把当前答案提前喂给当前预测。</p><p>固定状态维度不会随源句变长而增加。信息可能在压缩与状态更新中丢失，但不能据此断言它只记得最后一个词。<a href="attention.html#nh-additive">D.05 的加性对齐图</a>会把这条接口改成“每个解码步读取一组保存的来源表示”。</p><p><strong>历史边界：</strong><a href="https://doi.org/10.1162/neco.1997.9.8.1735">1997 年原始 LSTM</a>与本页使用的现代四路门控配方并不完全相同；可学习的 forget gate 是后续 <a href="https://sferics.idsia.ch/pub/juergen/FgGates-NC.pdf">Gers 等《Learning to Forget》（2000）</a>的重要扩展。本页标量实验和现有 PyTorch CPU 实验使用现代 LSTM，均不冒充 1997 年原论文复现。</p></div></section>
-<section class="article-section" id="practice"><h2>5 · 变长记忆任务与Attention的动机</h2><div class="prose"><p><a href="labs/sequence_vision/README.md">真实CPU实操</a>比较RNN/LSTM在长度4、8、16的合成首位记忆任务。目标是最后判断第一位正负，中间是干扰位；使用真实length和packed序列，样本之间重置状态，报告各长度准确率、首位梯度、参数量、失败与错误序列。相同预算不等于相同参数规模；不声称门控一定成功。</p><p>如果历史都压进一个固定维度h，模型可能难以找回远处细节。Attention让当前查询直接选择保存下来的多个位置表示，提供另一种信息访问路径；它也有计算和存储成本，不意味着所有循环模型都被无条件淘汰。</p><details><summary>迁移作业与量规</summary><p>一个长度3样本补到长度5。解释为什么“先多跑两步0输入”不同于“停在真实第3步”；指出独立新样本应重置h，而流式同序列分片可传h并按训练策略detach。写出损失只计真实标签、评估按样本/长度分组的协议。状态边界、padding处理、截断梯度含义、分组评估各一分。</p></details></div></section><section class="article-section" id="sources"><h2>延伸阅读</h2><div class="prose"><ul class="source-list"><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.RNN.html">PyTorch RNN</a>：共享权重、隐藏状态与输入形状</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.LSTM.html">PyTorch LSTM</a>：四路门控与h/c状态</li><li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.GRU.html">PyTorch GRU</a>：候选状态的重置门位置及保留门约定</li></ul></div></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/recurrent-networks.js?v=06fe3bbec6b6"></script></body></html>
+<text class="nh-small" x="22" y="630">蓝：循环状态；绿：词输入或生成词；灰：预测与损失。真实 y₂ 不会提前作为第 2 步输入。</text>
+</svg></div><figcaption>Seq2Seq 中状态 <code>s</code> 与词输入走两条并行通路：蓝线传递循环状态，绿线输入 <code>BOS</code>、真实前词（训练）或模型自己生成的词（推理）。图中按自然顺序展示通用接口（Sutskever 等原论文实验还采用过倒序输入源句的技巧）。</figcaption></figure>
+<div class="prose">
+<p>先留意图中训练与推理的差别：训练第 2 步预测 <code>y₂</code> 时，直接把真实前词 <code>y₁</code> 喂给解码器，这叫<strong>教师强制（Teacher Forcing）</strong>；而真正生成时看不到答案，只能把自己上一步选出的 <code>ŷ₁</code> 喂回下一步。因此，一旦推理前面错了一个词，错误就可能沿着后续循环状态越滚越大（即曝光偏差）。</p>
+<p>更核心的结构限制来自中间那块青色方框——<strong>固定维度的源状态瓶颈</strong>。无论源句子是 5 个词还是 500 个词，编码器都必须把整句话的所有细节强行挤进同一个固定长度的向量 <code>s₀</code> 里。随着序列变长，早期细节极易在反复的门控覆写中被冲淡或丢失（尽管它已经汇总过前文，并非只记得最后一个词）；与此同时，循环更新按步串行，也很难充分利用现代 GPU 的并行算力。</p>
+<p>于是，一个非常自然的念头浮现出来：<strong>既然编码器已经为源句的每一个位置算出了隐藏状态 <code>h₁, h₂, …, h<sub>T</sub></code>，为什么非要在最后把它们全部扔掉、只留一个末态 <code>s₀</code> 呢？</strong>如果把整组源位置表示全部保留下来，让解码器在每一步生成时，根据当前需要直接“回头查表”并按相关性加权读取源句的不同位置，就可以绕开固定状态的信息瓶颈！这就是 <strong>Attention（注意力机制）</strong>诞生的直接契机——你可以紧接着在 <a href="attention.html#nh-additive">D.05 注意力机制</a> 中看到 Bahdanau 加性注意力如何改造上面这张接口图，并一路演化到现代 Transformer 的自注意力。</p>
+<p class="small muted">历史说明：<a href="https://doi.org/10.1162/neco.1997.9.8.1735">Hochreiter &amp; Schmidhuber（1997）</a>提出的原始 LSTM 还没有可学习的遗忘门；遗忘门是 <a href="https://sferics.idsia.ch/pub/juergen/FgGates-NC.pdf">Gers 等人（2000）《Learning to Forget》</a>的重要扩展。本章和现代深度学习框架使用的都是包含遗忘门的四路门控标准形式。</p>
+</div>
+</section>
+
+<section class="article-section" id="practice">
+<h2>6 · 延伸实践：在本地验证变长记忆，再走向注意力</h2>
+<div class="prose">
+<p>配套的 <a href="labs/sequence_vision/README.md">视觉与序列本地实验指南</a> 提供了一个“首位记忆”合成任务：输入序列长度分别为 4、8、16，中间全是干扰值，要求模型在序列末尾判断第一个元素的正负。脚本在相同训练预算下对比真实训练的 PyTorch RNN 与 LSTM，严格使用真实序列长度和 <code>pack_padded_sequence</code>，并在每条样本之间重置隐藏状态，完整报告各长度下的准确率、首位梯度、参数量与错误序列。通过这组对照，你会亲眼看到当序列拉长时，把全部信息挤进单个循环状态有多吃力。</p>
+<p>反过来看，注意力机制虽然打通了任意远距离位置的直接访问路径、摆脱了固定状态容量限制并实现了训练期并行，但它也付出了随序列长度平方增长的交互计算与不断膨胀的键值缓存（KV Cache）内存代价——因此，现代长序列架构仍在探索状态空间模型（SSM）与线性循环的复兴，而不是简单宣告循环思想彻底过时。</p>
+<details><summary>思考题与参考答案：变长补齐与状态重置</summary><p><strong>题目：</strong>一个真实长度为 3 的样本被补零扩展到长度 5。请说明为什么“让 RNN 多跑两步 0 输入再取第 5 步状态”不等价于“停在真实第 3 步”；同时说明什么情况下必须重置隐藏状态 <code>h</code>，什么情况下可以跨分片传递并 <code>detach</code>。<br><strong>参考答案：</strong>即使后两步输入为 0，循环项 <code>Wₕ h<sub>t−1</sub></code> 与偏置仍会持续修改隐藏态，甚至可能抹去真实末尾信息，因此必须按真实长度索引或使用打包序列，且损失只对有效位置计算。面对互相独立的新样本时，必须把隐藏态重置为 0，防止信息泄漏；只有对同一条超长序列做分段流式处理（截断 BPTT）时，才把前一段末态数值传给下一段，并用 <code>detach()</code> 切断跨段反向传播图。</p></details>
+<p>如果想直接顺着序列建模主线继续看注意力机制如何突破固定状态瓶颈，可以前往 <a href="attention.html#nh-additive">D.05 注意力机制</a>；如果要先收官整个深度学习基础模块，下一页 <a href="training-diagnostics.html">B.14 训练诊断、实验复现与完整恢复</a> 会带你把前面所有章节的知识汇总成一套系统的排障与断点恢复方法。</p>
+</div>
+</section>
+
+<section class="article-section" id="sources">
+<h2>原始来源与延伸阅读</h2>
+<div class="prose">
+<ul class="source-list">
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.RNN.html">PyTorch 文档 · torch.nn.RNN</a>：标准 RNN 的跨时间权重共享、隐藏状态与输入形状。</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.LSTM.html">PyTorch 文档 · torch.nn.LSTM</a>：四路门控公式以及细胞状态 <code>c</code> 与隐藏状态 <code>h</code> 的更新约定。</li>
+<li><a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.GRU.html">PyTorch 文档 · torch.nn.GRU</a>：重置门 <code>r</code> 在候选状态中的作用位置以及更新门 <code>z</code> 的保留方向约定。</li>
+</ul>
+</div>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/recurrent-networks.js?v=884a637c4394"></script>
+</body>
+</html>

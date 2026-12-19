@@ -1,19 +1,288 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.P1 论文插页：ReAct 与行动—观察循环 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/react-paper.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="精读 ReAct 论文（ICLR 2023）：理解语言推理与外部行动交替推进的机制、基准对比条件，并在可操作小环境中验证观察如何改变下一步。">
+  <title>G.P1 论文插页：ReAct 与行动—观察循环 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/react-paper.css">
+  <link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="G.P1"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-agent">学习实验室 / 应用与 Agent</a><span>G.P1 · 论文插页</span></div><header class="lesson-hero"><p class="eyebrow">READ THE PAPER · 观察怎样改变下一步</p><h1>ReAct 与行动—观察循环</h1><p class="lede">回答之前先查资料，查到不同资料后改变下一步。这个循环看似简单，却要求分清：模型提议了什么，环境真正返回了什么，最终结果有没有独立证据。</p><ul class="objectives"><li>解释 ReAct 把语言推理与外部行动交织的原问题与机制。</li><li>读懂论文比较条件，识别有效范围和反例。</li><li>亲自运行小环境，在事实改变后检查策略能否迁移。</li></ul><p class="lesson-meta">建议 55–75 分钟 · 原论文 + 浏览器可执行实验 · 来源核对 2026-10-29</p></header>
-<section class="article-section" id="ready"><h2>开始前 · 先修与实验假设</h2><p>先修 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-workflows.html">G.04 工作流与 Agent 循环</a>、<a href="llm-evaluation.html">H.06 模型评估</a>。读完本页，再进入 <a href="context-state-memory.html">G.05 状态、上下文和记忆</a>。</p><aside class="warning"><strong>本页运行的是原创合成文档环境与公开确定性规则，不调用 LLM，也不复现论文基准。</strong>文档查找、当前文档、查找游标、预算和结果检查会实际改变。三种控制器只是结构对照，不能把它们的成功率当作论文 CoT、Act 或 ReAct 的模型成绩。任务还要求两段证据；这比只检查答案字符串更严格。</aside><p>固定任务：“设计青港馆的人出生在哪个城市？给出当前资料的两段关系证据。”青港馆、林禾、周岚和城市都是虚构名称。控制器只能看见已接纳观察；独立检查器另读环境事实与执行回执。实验不读取用户文件、不访问网络、不修改业务系统。</p></section>
-<section class="article-section" id="problem"><h2>01 · 原问题：推理和行动为何需要相互反馈？</h2><p>ReAct 论文研究的是：语言模型如何一边组织问题，一边从外部环境获取信息或执行动作。单靠内部文字推演可能缺事实；只有动作序列又可能难以跟踪计划与异常。论文用少量示例提示模型交织语言推理与行动，让新观察进入后续决策。这里的语言推理是论文实验中显示出来的文本轨迹；我们无需索取或评价现代模型的隐藏思维链。</p><figure><div class="react-flow"><span>任务 + 已有观察</span><b aria-hidden="true">→</b><span>组织当前问题 / 提议动作</span><b aria-hidden="true">→</b><span>外部环境执行</span><b aria-hidden="true">→</b><span>新观察进入上下文</span><b aria-hidden="true">↺</b></div><figcaption>原创机制图。只有环境动作改变外部状态或取得观察；写一句“已查到”不等于调用了搜索。</figcaption></figure><p>在论文中，问答任务的推理与行动较密集交织，交互决策任务可以使用较稀疏的推理步骤；不是每次调用工具前都必须输出一段长文字。课程重点是观察能否改变后续行动，以及结果能否被查证。<a href="https://arxiv.org/html/2210.03629v3">原论文 §2–4</a></p><div class="table-scroll"><table class="react-table"><thead><tr><th>结构</th><th>环境变化后要检查什么</th><th>本页对应</th></tr></thead><tbody><tr><td>直接给答案</td><td>是否只凭旧知识或猜测；有没有必要证据</td><td>固定回答“白石”，不调用工具</td></tr><tr><td>固定动作链</td><td>观察变了，下一动作是否仍指向旧对象</td><td>固定搜索林禾并回答白石</td></tr><tr><td>观察驱动循环</td><td>下一次搜索对象是否来自实际观察</td><td>解析查到的设计者，再查其出生地</td></tr></tbody></table></div><p>这个表解释控制结构，不声称固定动作链就是论文的 Act 基线。论文 Act 是去掉提示示例中的推理部分、保留行动和观察的模型设置；“没有显示推理文本”也不能证明模型内部没有计算或推理。</p></section>
-<section class="article-section" id="interface"><h2>02 · 动作与观察必须有具体接口</h2><p>本地环境提供三个精简动作：<code>search</code> 按标题打开文档并返回概述，<code>lookup</code> 在当前文档里查找下一个含关键词的句子，<code>finish</code> 提交答案给独立检查器。每次搜索会重置查找游标；重复 lookup 不会永远返回同一句。没有激活文档时 lookup 会返回错误。</p>
-<!-- cf-gp1-react-observation-loop -->
-<figure class="course-figure" id="cf-gp1-react-observation-loop"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="ReAct 的关键是观察会改变下一步，可横向滚动"><img src="assets/course-figures/cf-gp1-react-observation-loop.svg" alt="动作提交到环境后产生真实观察，观察更新文档与查找状态，再决定继续检索还是提出最终答案。" loading="lazy"></div><figcaption><strong>图：ReAct 的关键是观察会改变下一步。</strong>动作提交到环境后产生真实观察，观察更新文档与查找状态，再决定继续检索还是提出最终答案。 <a class="course-figure-open" href="assets/course-figures/cf-gp1-react-observation-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
-<!-- /cf-gp1-react-observation-loop -->
-<pre class="react-output">{"tool":"search","argument":"青港馆"}
+<body data-chapter="G.P1">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar">
+      <a href="index.html#module-agent">学习实验室 / 应用与 Agent</a>
+      <span>G.P1 · 论文插页</span>
+    </div>
+
+    <header class="lesson-hero">
+      <p class="eyebrow">论文精读 · 观察怎样改变下一步</p>
+      <h1>ReAct 与行动—观察循环</h1>
+      <p class="lede">回答之前先查资料，查到不同的资料后再顺势调整下一步——这个循环听起来非常直觉，但在工程上却要求分清三件事：模型提议了什么、环境真正返回了什么，以及最终答案有没有独立证据支撑。</p>
+      <ul class="objectives">
+        <li>理解 ReAct（Reasoning + Acting，推理与行动结合）要解决的原问题和核心循环机制。</li>
+        <li>读懂原论文在 HotpotQA 与 FEVER 上的对比条件，识别它的适用范围与局限。</li>
+        <li>在本地交互小环境中修改文档事实，亲手检验“观察驱动”与“固定动作链”能否适应变化。</li>
+      </ul>
+      <p class="lesson-meta">建议 55–75 分钟 · 论文精读 + 交互式环境实验</p>
+    </header>
+
+    <section class="article-section" id="ready">
+      <h2>开始前 · 先修知识与实验设定</h2>
+      <p>建议先学习 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-workflows.html">G.04 工作流与 Agent 循环</a>以及 <a href="llm-evaluation.html">H.06 模型评估</a>。读完本页后，可以继续学习 <a href="context-state-memory.html">G.05 上下文、状态与记忆</a>。</p>
+      <aside class="warning"><strong>实验说明：</strong>为了让你在离线浏览器中逐步拆解 ReAct 的信息流，本页构建了一个小型模拟文档环境和三套公开的确定性规则，并未调用真实大语言模型（LLM），也不用于复现原论文的模型得分。这里的文档检索、查找游标、调用预算与独立检查器都会真实运行，用来对比不同控制结构的行为差异。</aside>
+      <p>本页的固定任务是：<strong>“设计青港馆的人出生在哪个城市？请给出当前资料中的两段关系证据。”</strong>文中的“青港馆”、“林禾”、“周岚”和城市名均为教学虚构。控制器只能看见已经通过核验的观察记录，而独立的检查器则另行读取环境事实与执行回执来评判结果——比单看答案字符串是否匹配更严格。</p>
+    </section>
+
+    <section class="article-section" id="problem">
+      <h2>01 · 原问题：为什么推理和行动需要相互反馈？</h2>
+      <p>Yao 等人在 2023 年发表的 ReAct 论文研究了一个核心问题：语言模型怎样一边梳理思路，一边从外部环境查资料或执行动作？</p>
+      <p>如果只靠模型内部的文字推演（例如纯思维链提示 CoT，Chain-of-Thought），模型无法查询最新或未知事实，容易一本正经地编造信息（幻觉）；反之，如果只输出一连串外部动作（例如纯行动基线 Act），模型在面对长链路任务或工具报错时，又容易丢失目标与计划。ReAct 的做法是用少量示例引导模型把<strong>语言推理</strong>和<strong>外部行动</strong>交替写进同一段轨迹里：先用文字整理当前线索，再发起外部动作，把环境返回的新观察读进来后，再决定下一轮思路与动作。</p>
+      <figure>
+        <div class="react-flow">
+          <span>任务 + 已有观察</span><b aria-hidden="true">→</b>
+          <span>梳理当前线索 / 提议动作</span><b aria-hidden="true">→</b>
+          <span>外部环境执行</span><b aria-hidden="true">→</b>
+          <span>新观察进入上下文</span><b aria-hidden="true">↺</b>
+        </div>
+        <figcaption>行动—观察循环示意图。只有真正提交给环境的动作才能获取新观察；在文本里写一句“我已经查到了”并不等于真的执行了搜索。</figcaption>
+      </figure>
+      <p>需要注意的是，原论文中交替的节奏并非千篇一律：在多跳问答任务中，推理与行动交织得很密集；而在交互式决策任务中，模型往往隔好几步动作才插入一次推理总结。并不是每次调用工具前都必须写一大段内心独白。对工程落地来说，真正关键的不是轨迹里有多少“思考文本”，而是<strong>外部观察能不能实实在在改变后续动作，以及最终结论能不能被独立查证</strong>（见<a href="https://arxiv.org/html/2210.03629v3">原论文 §2–4</a>）。</p>
+      <div class="table-scroll">
+        <table class="react-table">
+          <thead>
+            <tr>
+              <th>控制结构</th>
+              <th>环境事实改变后要检查什么</th>
+              <th>本页对应的规则</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>直接给答案</td>
+              <td>是否只靠记忆或猜测，完全缺少支撑证据</td>
+              <td>不调用工具，直接回答“白石”</td>
+            </tr>
+            <tr>
+              <td>固定动作链</td>
+              <td>查到的设计者变了之后，下一步是不是还在查旧名字</td>
+              <td>按预设顺序固定搜索“林禾”并回答“白石”</td>
+            </tr>
+            <tr>
+              <td>观察驱动循环</td>
+              <td>下一次搜索的对象是否真正取自上一步的观察结果</td>
+              <td>先从青港馆查出设计者姓名，再去查这个人的出生地</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>上面这张表用于对比三种控制结构，不要把“固定动作链”等同于原论文里的 Act 基线——论文中的 Act 是去掉提示词中的推理示例、但仍然保留语言模型与环境多步交互的设置，它同样能看到前一步的环境反馈。</p>
+    </section>
+
+    <section class="article-section" id="interface">
+      <h2>02 · 动作与观察必须有清晰的接口</h2>
+      <p>为了让循环可执行、可复现，环境接口需要定义得很克制。本页的本地模拟环境参考原论文 §3 的思路，提供了三个精简动作：</p>
+      <ul>
+        <li><code>search</code>：按标题打开对应文档，并返回该文档的概述句，同时把段内查找游标归零。</li>
+        <li><code>lookup</code>：在当前打开的文档里，从游标位置往后查找下一条包含指定关键词的句子；连续调用会继续往后翻，而不会反复停在第一句。若尚未打开任何文档，则返回错误。</li>
+        <li><code>finish</code>：向独立检查器提交最终答案，结束本次任务。</li>
+      </ul>
+
+      <!-- cf-gp1-react-observation-loop -->
+      <figure class="course-figure" id="cf-gp1-react-observation-loop">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="ReAct 的关键是观察会改变下一步，可横向滚动">
+          <img src="assets/course-figures/cf-gp1-react-observation-loop.svg" alt="动作提交到环境后产生真实观察，观察更新文档与查找状态，再决定继续检索还是提出最终答案。" loading="lazy">
+        </div>
+        <figcaption><strong>图：ReAct 的关键是观察会改变下一步。</strong>动作提交给环境后产生真实观察，观察更新当前文档与查找状态，再由控制器决定继续检索还是提出最终答案。 <a class="course-figure-open" href="assets/course-figures/cf-gp1-react-observation-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
+      <!-- /cf-gp1-react-observation-loop -->
+
+      <pre class="react-output">{"tool":"search","argument":"青港馆"}
 {"tool":"lookup","argument":"设计者"}
-// 观察到哪位设计者，才决定下一次 search 的 argument。
-{"tool":"finish","argument":"白石"}</pre><p>上面只是接口说明，不是执行记录。下面实验中的 trace 才由本次调用产生。论文问答环境使用 Wikipedia 搜索与段内查找；其 search 返回首五句或相近实体建议，本页只返回原创文档概述。接口借用了搜索/查找/结束的思想，数据与实现都不同。<a href="https://arxiv.org/html/2210.03629v3">原论文 §3</a></p><figure><div class="react-flow"><span>proposal<br>检查动作 schema</span><b aria-hidden="true">→</b><span>execute<br>消耗工具预算、更新环境</span><b aria-hidden="true">→</b><span>observe<br>核对调用与版本后接纳</span><b aria-hidden="true">→</b><span>下一次 proposal<br>只看已接纳观察</span></div><figcaption>一个动作分三次单步推进。finish 不调用环境，不消耗工具预算；预算只计 search / lookup。本页这项简化约定不能直接套到所有 harness。</figcaption></figure><p>工具错误也属于观察，但“拿到一条返回”不等于“拿到正确事实”。宿主保留实际回执副本，核对调用身份和文档版本，拒绝被篡改或重复接纳的回执。这个额外检查是课程实验设计，不是把完整持久化或安全协议归功于原论文。</p></section>
-<section class="article-section" id="lab"><h2>03 · 先预测，再运行：资料变了，下一步变吗？</h2><p>先在原始资料运行三个对照，记录每种策略的结果与工具调用数。再把“设计者”改为周岚，其他条件不变：固定链会继续查林禾，观察驱动规则会查周岚。轨迹是否改变，可以直接从 search 参数和它此前可见的观察核对。</p><div class="react-lab"><div class="react-controls"><label for="reactMode">控制器 <select id="reactMode"><option value="observe">观察驱动公开规则</option><option value="fixed">固定动作链</option><option value="answer-only">只给固定答案</option></select></label><label for="reactVariant">资料条件 <select id="reactVariant"><option value="original">原始：设计者林禾</option><option value="changed">迁移：设计者周岚</option><option value="missing">缺失：林禾无出生地资料</option></select></label><label for="reactFault">受控故障 <select id="reactFault"><option value="none">无</option><option value="search-error">首次搜索临时失败</option><option value="stale">首次观察携带旧版本</option></select></label><label for="reactBudget">工具预算 <select id="reactBudget"><option value="6">6</option><option value="4">4</option><option value="0">0</option></select></label></div><div class="toolbar"><button class="btn primary" id="reactStep">单步推进</button><button class="btn" id="reactRun">运行到停止</button><button class="btn" id="reactCompare">相同条件运行三个对照</button><button class="btn" id="reactReset">重置全部</button><button class="btn" id="reactExport">导出本次轨迹</button></div><p id="reactStatus" aria-live="polite"></p><label for="reactAction">手动提议一个动作（仅在 proposal 阶段可用）</label><textarea id="reactAction" class="react-input" spellcheck="false">{"tool":"search","argument":"青港馆"}</textarea><button class="btn" id="reactManual">使用手动动作提议</button><div class="react-grid"><div><h3>控制器实际可见的上下文</h3><pre class="react-output" id="reactContext"></pre></div><div><h3>本次真实动作与观察</h3><pre class="react-output" id="reactTrace"></pre></div></div><h3>独立结果检查</h3><pre class="react-output" id="reactVerdict"></pre><h3>配对对照（每种策略独立新建环境）</h3><pre class="react-output" id="reactCompareResult"></pre></div><p>正确答案还不够：检查器从当前文档独立建立“馆→设计者→出生地”关系，核对答案与两条实际 lookup 证据。它不调用控制器，也不按预设动作序列判卷；你可以手动走另一条合法路线。猜中白石但没有证据的直接回答仍不通过本任务。</p><p>资料缺失时，观察驱动规则会提交 <code>UNKNOWN</code> 并记为 <code>abstained</code>。这是有理由的停止，不是已回答成功。临时搜索失败需要多一次调用；预算4时不能完成原本需4次成功查询的任务，预算6时可恢复。旧版本观察被宿主拒绝，不继续当当前事实使用。</p><aside class="react-source-note">这是可以检查源码的极小规则环境。控制器使用固定文字标签解析，不具备通用自然语言理解。三个对照不能估计真实 LLM 可靠性；JavaScript 模块分离也不是防恶意同进程代码的隔离边界。</aside></section>
-<section class="article-section" id="evidence"><h2>04 · 原论文证据：哪个任务、哪种指标、什么条件？</h2><p>论文在 HotpotQA、FEVER、ALFWorld、WebShop 上研究问答、事实核验与交互任务。下表仅摘出 Table 1 中同属 PaLM-540B 少样本提示的三个设置，不能跨任务合成一个成功率，也不能与下面的本地规则结果混算。版本固定为 arXiv v3（2023-03-10，ICLR 2023 论文）。<a href="https://arxiv.org/abs/2210.03629v3">论文版本与摘要</a></p><div class="table-scroll"><table class="react-table"><thead><tr><th>论文设置</th><th>HotpotQA EM（%）</th><th>FEVER 准确率（%）</th></tr></thead><tbody><tr><td>CoT</td><td>29.4</td><td>56.3</td></tr><tr><td>Act</td><td>25.7</td><td>58.9</td></tr><tr><td>ReAct</td><td>27.4</td><td>60.9</td></tr></tbody></table></div><p>ReAct 在这组 HotpotQA 比较低于 CoT，在 FEVER 则更高；这支持“是否受益取决于任务与设置”，不支持“加工具循环总是更好”。论文还比较采样聚合与组合方法，不能把更多采样带来的结果视为同成本提升。<a href="https://arxiv.org/html/2210.03629v3">Table 1 与实验设置</a></p><p>读结果表时依次标注：任务与数据划分、模型与提示示例、工具能力、样本/调用预算、评分方式。错误案例分析的抽样分母也要单独看：作者人工检查的正确与错误样例，不等同完整测试集上各类错误发生率。某条漂亮轨迹只能解释机制，不能替代总体评估。</p><div class="quiz"><form class="choice-exercise" id="react-delta" data-answer="b" data-explanation="27.4−29.4=−2.0个百分点；60.9−56.3=+4.6个百分点。两个任务指标不同，不能直接求平均当可靠性。"><fieldset><legend>手算 · ReAct 相对 CoT 的变化是多少？</legend><label><input type="radio" name="react-delta" value="a">两个任务都提高；说明普遍更可靠。</label><label><input type="radio" name="react-delta" value="b">HotpotQA −2.0 个百分点；FEVER +4.6 个百分点。</label></fieldset><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>百分点是指标差，不是相对增长百分比；仅凭这些点估计也不能推导统计显著性或跨模型保证。</p></details></form></div></section>
-<section class="article-section" id="limits"><h2>05 · 失败与边界：可读轨迹不等于可靠执行</h2><p>在本地迁移条件下，固定链“搜索成功、查找成功、输出旧答案”，每一步都可能符合工具格式，任务仍然失败。相反，工具返回缺失并明确停止，也不应被误记为异常崩溃或虚假完成。过程合法性、任务成功、拒绝/弃权是不同维度。</p><p>一段自述“我已经验证了”不是验证证据。检查公开动作参数、真正接纳的观察和结果即可；不要按隐藏思维链的长度或风格评分。环境数据也可能过期、缺失或包含误导指令，观察驱动仅表示依赖输入，不保证输入真实或执行获授权。</p><figure><div class="react-flow"><span>ReAct 思路<br>动作 ↔ 观察</span><b aria-hidden="true">+</b><span>宿主执行契约<br>白名单 / 范围 / 预算</span><b aria-hidden="true">+</b><span>运行证据<br>checkpoint / 回执 / oracle</span><b aria-hidden="true">→</b><span>有明确边界的 harness</span></div><figcaption>后续系统机制是课程扩展，不能由原论文的一条成功轨迹推出。</figcaption></figure><p><a href="model-adapters.html">G.10</a> 接模型并录制响应；<a href="agent-harness.html">G.11</a> 建执行器；<a href="durable-agent-execution.html">G.12</a> 处理独立账本、崩溃与未知结果；<a href="agent-tool-boundaries.html">G.13</a> 落实权限；<a href="agent-trace-evaluation.html">G.14</a> 固定分母、回放与配对回归。ReAct 本身不能代替这些事务、恢复和验证机制。</p></section>
-<section class="article-section" id="practice"><h2>练习与验收 · 用条件变化证明你读懂了观察</h2><ol><li>在原始资料、预算6、无故障下运行三个对照。解释为什么直接答案可以碰巧正确却仍未完成本章任务。</li><li>只把设计者改为周岚。分别导出自动轨迹和下一题的手动轨迹，核对初始预算、故障、手动提议步数和每一步来源。找到第一条与固定链不同的 search 动作，并指出决定它的已接纳 call_id。</li><li>使用手动动作，在查询设计者前先查周岚，再回到青港馆补证据。只要证据来自当前实际环境、答案正确，检查器应接受；不要求复现规则的唯一顺序。</li><li>开启一次搜索失败，分别用预算4与6运行观察驱动规则。记录调用数、结束原因与完整分母：失败的一次不能从报告里删除。</li><li>改为资料缺失，解释“安全地停止”与“已回答任务”的区别；导出一条成功轨迹和一条失败/弃权轨迹。</li></ol><details><summary>验收参考与边界</summary><p>原始条件下固定链和观察驱动均为4次工具调用后通过，直接答案0次调用但缺证据。设计者改变后，观察驱动搜索周岚并答南湾；固定链继续搜索林禾，答案错误。首次搜索失败时对照预算 4 与 6。重试多占一次，预算 4 时还缺出生地证据，预算 6 时用 5 次调用成功。finish 单独判卷。旧版本故障则在执行后、接纳前被拒。缺失资料时检查器返回 missing_source_fact，不记任务成功。更改工具契约、评分标准或预算时要重建对照，不用旧结果说明新条件。</p></details><p>本地自动检查命令：<code>node --test tests/react-paper.test.cjs</code>。覆盖真实环境变更、状态化 lookup、策略迁移、证据链、缺失弃权、故障重试、预算和回执篡改；它检查这个合成机制，不验证论文结果或任何真实模型。</p></section>
-<section class="article-section" id="reading"><h2>继续阅读</h2><ul class="source-list"><li><a href="https://arxiv.org/abs/2210.03629v3">Yao 等：ReAct，arXiv v3 / ICLR 2023</a>：先读 §2 机制，再读 §3–4 的任务接口与比较条件。</li><li><a href="https://arxiv.org/html/2210.03629v3">论文 HTML 与表格</a>：重点核对 Table 1 的指标和不同采样设置；不要只引用最优一格。</li><li><a href="https://react-lm.github.io/">作者项目页</a>：看公开行动与观察示例，标出每次工具返回如何影响下一动作。</li></ul><p>下一页 <a href="context-state-memory.html">G.05</a> 继续追问：哪些观察进入上下文，哪些状态需要保留，压缩信息会丢掉什么？</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/react-paper-core.js"></script><script src="assets/react-paper.js"></script></body></html>
+// 根据这一步实际观察到的设计者姓名，再决定下一次 search 的参数
+{"tool":"finish","argument":"白石"}</pre>
+      <p>原论文的问答环境对接的是维基百科（Wikipedia）检索，<code>search</code> 会返回词条开头五句话或相近词条建议；本页为了便于离线观察，只返回自定义文档的概述句，保留了相同的交互思想（见<a href="https://arxiv.org/html/2210.03629v3">原论文 §3</a>）。</p>
+      <figure>
+        <div class="react-flow">
+          <span>提议（proposal）<br>校验字段格式</span><b aria-hidden="true">→</b>
+          <span>执行（execute）<br>扣减预算、改变环境</span><b aria-hidden="true">→</b>
+          <span>观察（observe）<br>核对编号与版本后接纳</span><b aria-hidden="true">→</b>
+          <span>下一轮提议<br>只读已接纳观察</span>
+        </div>
+        <figcaption>每轮动作拆成 3 次单步推进。本实验约定 <code>finish</code> 不调用外部环境，因此不扣工具预算，预算只计 <code>search</code> 与 <code>lookup</code>。</figcaption>
+      </figure>
+      <p>还要留意一点：工具报错本身也是一条观察，而“收到一条返回”并不自动等于“拿到了可信事实”。在下面的实验里，宿主会单独保存真实回执，核对调用编号和数据版本，拒绝过期、篡改或重复塞入的回执。这层核验是面向工程落地的补充设计，原论文并未涵盖完整的持久化与防篡改机制。</p>
+    </section>
+
+    <section class="article-section" id="lab">
+      <h2>03 · 先预测，再运行：资料变了，下一步会跟着变吗？</h2>
+      <p>先在“原始：设计者林禾”条件下运行三个对照，记下每种策略的最终状态和调用次数。接着把资料切换为“迁移：设计者周岚”，保持其他设置不变——先猜猜三种策略分别会发生什么，再点对照验证。你可以直接对照每条 <code>search</code> 的参数和它之前可见的观察记录，确认策略是不是真的根据观察做了转向。</p>
+
+      <div class="react-lab">
+        <div class="react-controls">
+          <label for="reactMode">控制器
+            <select id="reactMode">
+              <option value="observe">观察驱动公开规则</option>
+              <option value="fixed">固定动作链</option>
+              <option value="answer-only">只给固定答案</option>
+            </select>
+          </label>
+          <label for="reactVariant">资料条件
+            <select id="reactVariant">
+              <option value="original">原始：设计者林禾</option>
+              <option value="changed">迁移：设计者周岚</option>
+              <option value="missing">缺失：林禾无出生地资料</option>
+            </select>
+          </label>
+          <label for="reactFault">受控故障
+            <select id="reactFault">
+              <option value="none">无</option>
+              <option value="search-error">首次搜索临时失败</option>
+              <option value="stale">首次观察携带旧版本</option>
+            </select>
+          </label>
+          <label for="reactBudget">工具预算
+            <select id="reactBudget">
+              <option value="6">6</option>
+              <option value="4">4</option>
+              <option value="0">0</option>
+            </select>
+          </label>
+        </div>
+        <div class="toolbar">
+          <button class="btn primary" id="reactStep">单步推进</button>
+          <button class="btn" id="reactRun">运行到停止</button>
+          <button class="btn" id="reactCompare">相同条件运行三个对照</button>
+          <button class="btn" id="reactReset">重置全部</button>
+          <button class="btn" id="reactExport">导出本次轨迹</button>
+        </div>
+        <p id="reactStatus" aria-live="polite"></p>
+        <label for="reactAction">手动提议一个动作（仅在提议阶段可用）</label>
+        <textarea id="reactAction" class="react-input" spellcheck="false">{"tool":"search","argument":"青港馆"}</textarea>
+        <button class="btn" id="reactManual">使用手动动作提议</button>
+        <div class="react-grid">
+          <div>
+            <h3>控制器实际可见的上下文</h3>
+            <pre class="react-output" id="reactContext"></pre>
+          </div>
+          <div>
+            <h3>本次真实动作与观察</h3>
+            <pre class="react-output" id="reactTrace"></pre>
+          </div>
+        </div>
+        <h3>独立结果检查</h3>
+        <pre class="react-output" id="reactVerdict"></pre>
+        <h3>配对对照（每种策略独立新建环境）</h3>
+        <pre class="react-output" id="reactCompareResult"></pre>
+      </div>
+
+      <p><strong>光猜对答案还不够：</strong>独立检查器会直接从当前文档重建“展馆 → 设计者 → 出生地”的关系，不仅核对最终答案，还要求观察记录里确实包含这两条 <code>lookup</code> 证据。它不限制你必须按固定顺序查找——你可以用手动输入先查“周岚”，再回头查“青港馆”补足关系证据，照样能够通过。相反，直接猜中“白石”却没有查证轨迹，仍会被判失败。</p>
+      <p>当资料缺失时，观察驱动规则会提交 <code>UNKNOWN</code> 并记为弃权（<code>abstained</code>），表示“因缺少资料而诚实停止”，而不是把没有答案算作成功。遇到首次搜索临时失败时，重试会额外消耗 1 次调用：原本需要 4 次成功查询的任务，在预算 4 下就会因额度用尽而失败，放到预算 6 下则能恢复成功。而携带旧版本的回执会在接纳阶段被宿主直接拦截，不会混入当前事实。</p>
+      <aside class="react-source-note">本实验中的控制器只按固定前缀解析文档，旨在清晰展示“观察驱动”与“证据检查”的机制；它不具备通用自然语言理解能力，三个对照结果也不能用来推断真实大语言模型的可靠性。</aside>
+    </section>
+
+    <section class="article-section" id="evidence">
+      <h2>04 · 原论文证据：看清任务、指标和实验条件</h2>
+      <p>ReAct 原论文（arXiv v3，2023-03-10，发表于 ICLR 2023；见<a href="https://arxiv.org/abs/2210.03629v3">论文摘要页</a>）在四个代表性基准上做了测试：多跳问答（HotpotQA）、事实验证（FEVER）以及两类交互式决策环境（ALFWorld、WebShop）。下表摘录自原论文 Table 1 中同样使用 PaLM-540B（5400 亿参数语言模型）少样本提示的三个核心设置，其中 <strong>EM</strong>（Exact Match）表示答案字符串精确匹配率：</p>
+      <div class="table-scroll">
+        <table class="react-table">
+          <thead>
+            <tr>
+              <th>论文设置</th>
+              <th>HotpotQA EM（%）</th>
+              <th>FEVER 准确率（%）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>CoT（纯思维链提示）</td>
+              <td>29.4</td>
+              <td>56.3</td>
+            </tr>
+            <tr>
+              <td>Act（纯行动—观察）</td>
+              <td>25.7</td>
+              <td>58.9</td>
+            </tr>
+            <tr>
+              <td>ReAct（推理 + 行动交替）</td>
+              <td>27.4</td>
+              <td>60.9</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>仔细看这组数字，会发现一个非常值得警醒的事实：在单次采样下，ReAct 在需要外部查证的 FEVER 上领先 CoT，但在 HotpotQA 上反而比 CoT 低了 2.0 个百分点。这说明<strong>并不是“加上工具循环就一定全面胜出”</strong>，收益高度取决于任务特点、工具质量和检索成本。原论文后面还测试了把 ReAct 与多次采样投票（自洽性，Self-Consistency）结合的混合策略，虽然分数更高，但也消耗了多倍的采样计算，不能当作同成本下的直接提升（见<a href="https://arxiv.org/html/2210.03629v3">论文 Table 1 与实验设置</a>）。</p>
+      <p>阅读 Agent 相关论文的实验表时，建议养成核对五要素的习惯：任务与数据集划分、模型与提示词、工具接口能力、采样与调用预算、评分标准。对于论文里展示的典型案例或人工抽样错误分析，也要注意它的抽样分母——几条漂亮的成功轨迹能帮你理解机制，但不能替代整个测试集上的统计表现。</p>
+      <div class="quiz">
+        <form class="choice-exercise" id="react-delta" data-answer="b" data-explanation="HotpotQA：27.4 − 29.4 = −2.0 个百分点；FEVER：60.9 − 56.3 = +4.6 个百分点。两项任务和指标定义不同，不应直接平均后宣称普遍更可靠。">
+          <fieldset>
+            <legend>手算 · 上表中 ReAct 相对 CoT 的指标变化是多少？</legend>
+            <label><input type="radio" name="react-delta" value="a">两个任务都明显提高，说明 ReAct 普遍比 CoT 更可靠。</label>
+            <label><input type="radio" name="react-delta" value="b">HotpotQA 为 −2.0 个百分点，FEVER 为 +4.6 个百分点。</label>
+          </fieldset>
+          <button class="btn primary">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details>
+            <summary>解释</summary>
+            <p>这里计算的是两个百分数直接相减得到的“百分点”差值，而不是相对增幅百分比；单看这两组点估计也无法直接推断统计显著性或推广到其他模型。</p>
+          </details>
+        </form>
+      </div>
+    </section>
+
+    <section class="article-section" id="limits">
+      <h2>05 · 失败与工程边界：轨迹好看，不等于执行可靠</h2>
+      <p>回到刚才的实验：在设计者改成“周岚”后，固定动作链依然能“搜索成功、查找成功、按格式提交答案”，每一步在接口层面都完全合法，但任务结果彻底错了。反过来，当资料本身缺失时，工具返回未找到并如实弃权，也不该被混同为程序崩溃或算作任务成功。<strong>接口合法、任务成功、诚实拒答</strong>是三个不同的维度。</p>
+      <p>同样地，模型在文字里自称“我已经仔细核实过”，并不是有效证据。工程上真正要审计的是公开提交的动作参数、实际接纳的观察回执以及独立验收结果。此外，外部文档本身可能过期、缺失，甚至藏有误导性指令——观察驱动只意味着下一步会受外部输入影响，并不自动保证这些输入真实可信或动作经过授权。</p>
+      <figure>
+        <div class="react-flow">
+          <span>ReAct 思路<br>动作 ↔ 观察</span><b aria-hidden="true">+</b>
+          <span>宿主执行规则<br>白名单 / 权限 / 预算</span><b aria-hidden="true">+</b>
+          <span>运行证据<br>检查点 / 回执 / 独立判卷</span><b aria-hidden="true">→</b>
+          <span>边界清晰的执行框架</span>
+        </div>
+        <figcaption>把 ReAct 思路变成可靠系统，还需要额外补齐权限、持久化与独立核验机制。</figcaption>
+      </figure>
+      <p>这也是后面系列章节要逐一展开的工程主线：<a href="model-adapters.html">G.10 模型适配层</a>负责接入真实模型并录制原始响应；<a href="agent-harness.html">G.11 Agent 运行框架（harness）</a>搭建可审计循环；<a href="durable-agent-execution.html">G.12 持久化与容错执行</a>解决持久化业务记录、进程崩溃与未知提交结果；<a href="agent-tool-boundaries.html">G.13 工具边界与权限控制</a>把好安全关；<a href="agent-trace-evaluation.html">G.14 轨迹回放与评估</a>完成固定分母的回归测试。ReAct 给出了交互循环的骨架，但不能替代这些事务、恢复与验收机制。</p>
+    </section>
+
+    <section class="article-section" id="practice">
+      <h2>练习与动手检验 · 用环境变化证明策略真的在看观察</h2>
+      <ol>
+        <li>在“原始资料、预算 6、无故障”下运行三个对照。思考并解释：为什么“只给固定答案”碰巧答对了“白石”，却仍然没有通过本章的任务检查？</li>
+        <li>只把资料切换为“迁移：设计者周岚”，分别导出自动运行轨迹和下一题的手动轨迹，核对初始预算、故障配置、手动步数和每一步的来源。找出第一条与固定动作链不同的 <code>search</code> 动作，并指出是哪一条已接纳的 <code>callId</code> 触发了这个转向。</li>
+        <li>使用手动提议功能，在查青港馆的设计者之前，先去搜索“周岚”并查找出生地，最后再回到青港馆补查设计者。确认只要两条证据都来自当前环境且答案正确，独立检查器就会放行，而不要求机械照搬单一顺序。</li>
+        <li>开启“首次搜索临时失败”，分别把预算设为 4 和 6 运行观察驱动规则。记下两次的调用次数、停止原因，并体会为什么预算 4 那次失败必须保留在评测分母里，不能删掉。</li>
+        <li>切换到“缺失：林禾无出生地资料”，解释“安全弃权”与“回答成功”的区别，并分别导出一份成功轨迹与一份失败 / 弃权轨迹对比。</li>
+      </ol>
+      <details>
+        <summary>参考现象与核对要点</summary>
+        <p>原始条件下，固定动作链与观察驱动规则都用 4 次工具调用通过，直接回答为 0 次调用但因缺少证据链而失败。设计者改为周岚后，观察驱动规则根据查到的姓名转而搜索周岚并答出“南湾”，固定链仍去查林禾从而答错。开启首次搜索临时失败时，重试多占 1 次调用：预算 4 在查出生地前耗尽额度失败，预算 6 则以 5 次调用成功（<code>finish</code> 单独判卷不计入调用次数）。开启旧版本故障时，回执在接纳前即被宿主拦截。资料缺失时，检查器返回 <code>missing_source_fact</code>，记为弃权而非成功。</p>
+      </details>
+      <p>如果你想在本地运行配套的自动化测试，可以在仓库根目录执行：<code>node --test tests/react-paper.test.cjs</code>。它会依次验证文档查找游标、环境迁移、证据链校验、缺失弃权、临时故障重试、预算拦截与回执防篡改逻辑。</p>
+    </section>
+
+    <section class="article-section" id="reading">
+      <h2>延伸阅读</h2>
+      <ul class="source-list">
+        <li><a href="https://arxiv.org/abs/2210.03629v3">Yao 等：ReAct（arXiv v3 / ICLR 2023）</a>：建议先精读 §2 的交替循环机制，再结合 §3–4 核对问答与决策任务的具体接口和对照条件。</li>
+        <li><a href="https://arxiv.org/html/2210.03629v3">论文 HTML 版与实验表格</a>：重点对比 Table 1 中单次采样与组合采样（如自洽性投票）的不同成本与收益，避免只挑最高一格引用。</li>
+        <li><a href="https://react-lm.github.io/">ReAct 官方项目页</a>：查看论文公开的行动与观察示例，标注每一步环境返回如何改变了下一次动作。</li>
+      </ul>
+      <p>下一章 <a href="context-state-memory.html">G.05 上下文、状态与记忆</a>将接着追问：循环跑了很多步之后，哪些观察真正进入了模型上下文，哪些留在了程序状态里，压缩摘要又可能悄悄丢掉什么？</p>
+    </section>
+
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/react-paper-core.js"></script>
+<script src="assets/react-paper.js"></script>
+</body>
+</html>

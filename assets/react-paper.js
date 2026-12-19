@@ -5,10 +5,10 @@ function render(){
  by('reactStatus').textContent=`状态 ${session.status} · ${session.phase==='done'?'已停止':'下一步 '+({proposal:'提议',execute:session.pending?.tool==='finish'?'独立判卷':'执行',observe:'核验并接纳'})[session.phase]} · 工具调用 ${session.env.calls}/${session.budget} · 提议 ${session.decisions}`;
  by('reactContext').textContent=JSON.stringify(session.view(),null,2);
  by('reactTrace').textContent=session.events.map(e=>e.event==='proposal'?`${e.seq} 提议（${e.source==='manual'?'手动':'规则'}） ${JSON.stringify(e.action)}；可见 ${e.visibleCalls.join(',')||'无工具观察'}`:e.event==='observe'?`${e.seq} 接纳观察 ${JSON.stringify(e.receipt)}`:e.event==='execute'?`${e.seq} 执行 ${e.callId} ${JSON.stringify(e.action)}`:`${e.seq} ${e.event} ${JSON.stringify(e.verdict||e.reason)}`).join('\n')||'尚未调用工具；环境事实没有自动放进控制器上下文。';
- by('reactVerdict').textContent=session.verdict?JSON.stringify(session.verdict,null,2):'独立检查器尚未判卷；不使用控制器自报成功。';
+ by('reactVerdict').textContent=session.verdict?JSON.stringify(session.verdict,null,2):'独立检查器尚未判卷；任务是否通过以独立检查结果为准。';
  by('reactStep').disabled=session.status!=='pending';by('reactRun').disabled=session.status!=='pending';by('reactManual').disabled=session.status!=='pending'||session.phase!=='proposal';
 }
-function reset(){session=new C.Session({mode:by('reactMode').value,variant:by('reactVariant').value,fault:by('reactFault').value,budget:Number(by('reactBudget').value)});render();by('reactCompareResult').textContent='配置已更新；此前对照结果失效。';}
+function reset(){session=new C.Session({mode:by('reactMode').value,variant:by('reactVariant').value,fault:by('reactFault').value,budget:Number(by('reactBudget').value)});render();by('reactCompareResult').textContent='配置已更新，请重新运行对照。';}
 ['reactMode','reactVariant','reactFault','reactBudget'].forEach(id=>by(id).addEventListener('change',reset));
 by('reactStep').addEventListener('click',()=>{session.step();render();});by('reactRun').addEventListener('click',()=>{session.run();render();});
 by('reactManual').addEventListener('click',()=>{try{const action=JSON.parse(by('reactAction').value);C.validate(action);session.step(action);render();}catch(e){by('reactStatus').textContent='动作被拒绝：'+e.message+'；没有执行工具。';}});

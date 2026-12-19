@@ -1,24 +1,245 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.12 持久执行与恢复：checkpoint 和业务账本 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/agent-harness-lessons.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="理解 Agent 持久化执行与崩溃恢复的核心机制：为什么客户端未知与服务端已提交可以同时成立，如何用检查点、幂等键和原子事务避免重复写入。">
+<title>G.12 持久执行与恢复：检查点与业务记录 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/agent-harness-lessons.css">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="G.12"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-agent">学习实验室 / 应用与 Agent</a><span>G.12 · 本地可执行样板</span></div><header class="lesson-hero"><p class="eyebrow">G.12 · 提议、执行和事实分别负责</p><h1>持久执行与恢复：checkpoint 和业务账本</h1><p class="lede">进程退出以后，什么真的发生过？用独立客户端、独立工具服务和两份 SQLite 存储，把“没有收到回执”变成可查证、可恢复的状态。</p><ul class="objectives"><li>在首次执行前持久化原操作键、参数身份和任务归属。</li><li>解释服务事务、并发幂等与同键异参冲突。</li><li>通过真实子进程退出及独立账本核对证明恢复结果。</li></ul><p class="lesson-meta">建议 55–75 分钟 · 浏览器机制 + Python 本地实验 · harness-v1 · 2026-10-29</p></header><section class="article-section" id="ready"><h2>开始前 · 磁盘上的两份事实</h2><p>先修 <a href="agent-recovery.html">G.07 幂等与未知结果</a>、<a href="agent-harness.html">G.11 最小运行器</a>，并了解文件 I/O、SQL 事务。G.05/G.07 的原网页仍是内存机制实验；本章新增 Python/SQLite 路径，真正退出进程后从磁盘恢复。</p><aside class="warning"><strong>实验前假设：</strong>只使用临时目录、合成 A/B/C 物品和 127.0.0.1 服务。每个服务数据库只有固定 demo-001 任务、一个清单意图；不是多租户授权系统。本页按钮仍是内存机制演示，必须运行 CLI 子进程实验才完成持久化验收。SQLite 本地事务的保证依赖文件系统与硬件假设，不推出任意分布式系统的绝对 exactly-once。</aside></section>
-<section class="article-section" id="truth"><h2>01 · unknown 描述知识，不描述业务结果</h2><p>客户端调用 submit，服务成功写入清单，随后进程退出，回执没送到客户端。此时服务账本有一条效果，客户端却没有足够证据宣布成功。把 timeout 解释成“没执行”并换新键重试，会把同一意图做成两笔。</p>
+<body data-chapter="G.12">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+
+<div class="topbar">
+  <a href="index.html#module-agent">学习实验室 / 应用与 Agent</a>
+  <span>G.12 · 本地可执行样板</span>
+</div>
+
+<header class="lesson-hero">
+  <p class="eyebrow">G.12 · 提议、执行和事实分别负责</p>
+  <h1>持久执行与恢复：<br>检查点与业务记录</h1>
+  <p class="lede">如果 Agent 正在提交订单时进程突然崩了，重启之后你该重发请求，还是直接跳过？这一章，我们用独立的客户端与服务端、外加两份 SQLite 数据库，把“没收到回执”变成一种可查证、可安全恢复的确定状态。</p>
+  <ul class="objectives">
+    <li>在首次发起写操作前，把操作 ID、幂等键、参数摘要和任务归属持久化到磁盘检查点。</li>
+    <li>理解服务端原子事务、同键并发去重，以及“同键异参”冲突的拦截机制。</li>
+    <li>通过真实子进程退出和服务端数据库核对，验证故障后的安全恢复。</li>
+  </ul>
+  <p class="lesson-meta">建议 55–75 分钟 · 浏览器机制演示 + Python / SQLite 本地实验</p>
+</header>
+
+<section class="article-section" id="ready">
+  <h2>开始前 · 磁盘上的两份真相</h2>
+  <p>在阅读本章前，建议先回顾 <a href="agent-recovery.html">G.07 幂等与未知结果</a> 与 <a href="agent-harness.html">G.11 最小 Agent 运行框架</a>，并具备基本的文件读写和数据库事务概念。前面章节的交互实验都是在浏览器内存里演示状态转换；而在真实生产系统里，Agent 运行框架（harness）的进程随时可能中断重启，因此本章会结合浏览器单步演示与本地 Python + SQLite 实验，看看怎样把执行进度真正落到磁盘上再可靠地接续。</p>
+  <aside class="warning">
+    <strong>关于实验范围：</strong>下方网页交互用来帮你看清状态机与幂等逻辑，真正验证“进程强制退出后从磁盘恢复”需要运行文末的 Python + SQLite 本地命令。本地实验会在临时目录里启动本机回环地址（<code>127.0.0.1</code>）的模拟业务服务，只操作模拟商品 A、B、C。需要留意的是，SQLite 本地事务的原子性依赖底层文件系统与硬件，并不能自动推导出跨机房分布式系统里的绝对精确一次（exactly-once）保证。
+  </aside>
+</section>
+
+<section class="article-section" id="truth">
+  <h2>01 · <code>unknown</code> 描述的是“客户端不知道”，而不是“业务没发生”</h2>
+  <p>设想这样一个常见事故：客户端运行框架发起了一次 <code>submit</code> 写入请求，服务端顺顺利利地把商品清单写进数据库并提交事务，结果就在回执发回的路上，网络断了或者进程崩了。此时，服务端数据库里<strong>已经多了一笔真实生效的业务记录</strong>，可客户端手上却没有任何回执可以证明它成功了。</p>
+  <p>在这个节骨眼上，最危险的做法就是把超时（timeout）误当成“肯定没执行”，然后让模型重新生成一个新请求再发一遍——那样只会把同一份意图写成两笔重复订单。</p>
+
 <!-- cf-g12-durable-two-truths -->
-<figure class="course-figure" id="cf-g12-durable-two-truths"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="客户端未知与服务端提交可以同时为真，可横向滚动"><img src="assets/course-figures/cf-g12-durable-two-truths.svg" alt="左侧检查点未知，右侧原子事务已提交，中间响应丢失；恢复沿稳定业务身份核实服务端。" loading="lazy"></div><figcaption><strong>图：客户端未知与服务端提交可以同时为真。</strong>左侧检查点未知，右侧原子事务已提交，中间响应丢失；恢复沿稳定业务身份核实服务端。 <a class="course-figure-open" href="assets/course-figures/cf-g12-durable-two-truths.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure" id="cf-g12-durable-two-truths"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="客户端未知与服务端提交可以同时为真，可横向滚动"><img src="assets/course-figures/cf-g12-durable-two-truths.svg" alt="左侧检查点为未知状态，右侧原子事务已提交，中间响应丢失；恢复时沿原操作 ID 与幂等键向服务端核实。" loading="lazy"></div><figcaption><strong>图：客户端未知与服务端提交可以同时为真。</strong>当成功响应在半路丢失时，客户端检查点只能记为 <code>unknown</code>，而服务端原子事务可能早已提交；恢复时必须凭原操作 ID 与幂等键去核实。 <a class="course-figure-open" href="assets/course-figures/cf-g12-durable-two-truths.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <!-- /cf-g12-durable-two-truths -->
-<figure class="harness-diagram"><strong>图 1 · 提交后回执丢失的时间线</strong><div class="harness-flow"><span>客户端保存 operation_id + key + 参数</span><b aria-hidden="true">→</b><span>服务事务写效果 / key / 参数 / 回执</span><b aria-hidden="true">→</b><span>COMMIT 成功</span><b aria-hidden="true">→</b><span>进程退出，回执丢失</span><b aria-hidden="true">→</b><span>客户端 unknown</span></div><figcaption>业务事实已发生；客户端所知落后。下一次恢复必须读取原 key，不能重新让模型生成业务身份。</figcaption></figure><div class="table-scroll"><table class="harness-table"><thead><tr><th>状态</th><th>本例精确定义</th><th>可作出的判断</th></tr></thead><tbody><tr><td>pending</td><td>操作已保存，尚未开始当前尝试</td><td>不能说成功</td></tr><tr><td>executing</td><td>尝试预算已扣，可能正在发送或等待</td><td>崩溃恢复时不能假定未执行</td></tr><tr><td>unknown</td><td>没有可接受回执，效果尚不可知</td><td>按契约同键重试或查询</td></tr><tr><td>succeeded</td><td>本层收到并通过校验的结果</td><td>最终交付仍需独立结果核验</td></tr><tr><td>failed</td><td>明确停止，例如参数冲突或预算耗尽</td><td>历史 unknown 仍需保留和处理</td></tr></tbody></table></div><p>HTTP错误也不是回滚证明：服务可能完成提交后才返回503。无明确未提交证据时仍保持unknown；本例仅将服务契约明确定义为提交前拒绝的400/409视为确定失败。新增<code>commit-503</code>故障可独立查到账本已生效。</p><p>如果预算耗尽时还有未知写操作，报告同时显示 failed 与 unresolved unknown；“任务停了”不会使业务事实消失。</p></section>
-<section class="article-section" id="transaction"><h2>02 · 身份先落盘，效果和回执同事务</h2><p><strong>operation_id</strong>标识运行器中的同一业务操作；<strong>idempotency_key</strong>用于服务识别重试。本例一个任务只有一个提交意图，二者均为 <code>demo-001:submit</code>。它们在首次执行前与 task_id、规范化参数、参数摘要一起提交到 checkpoint，重启沿用原记录。实际多意图系统需要另行分配稳定唯一 ID，不能把所有提交都映射到一个常量。</p><p>清单是集合，所以参数规范化先对 items 排序，JSON 键排序且拒绝非有限数。A/B/C 与 C/A/B 是同参；A/B/D 是异参。不能在业务语义为有序清单时擅自这样排序。本例保存原参数和 SHA-256 摘要；摘要用于身份核对，不是签名。</p><pre class="harness-code">BEGIN IMMEDIATE
-  若 key 已存在：
-    task_id 与规范化参数相同 → 返回已存结果
-    否则 → idempotency_conflict
-  否则：核对业务约束
-    INSERT operations(key, task_id, args, identity, result)
-    INSERT effects(key, items)
-COMMIT</pre><p><code>operations.key</code> 与 <code>effects.key</code> 各有主键唯一约束；BEGIN IMMEDIATE 串行化写事务，同键并发不会各自先查空再各写一份。两张表在同一 SQLite 数据库事务内提交。客户端 checkpoint 是另一份数据库，没有跨库事务假设。</p><figure class="harness-diagram"><strong>图 2 · 所有权与恢复依据</strong><div class="harness-flow"><span>client.sqlite：原操作 / 已用预算 / 游标</span><b aria-hidden="true">→</b><span>同键请求 → 服务事务</span><b aria-hidden="true">→</b><span>business.sqlite：operations + effects</span><b aria-hidden="true">→</b><span>独立 oracle 只读核对</span></div><figcaption>客户端不能以自己的 succeeded 字段证明服务写入；oracle 读取服务账本核对效果数量、任务归属、参数和回执。</figcaption></figure><p>幂等键不授权操作。服务仍检查任务归属、对象范围和目录业务约束。同键异参先报冲突，不静默覆盖；新的 key 不是“更安全的重试”，而是另一笔意图。</p></section>
-<section class="article-section" id="durable-lab"><h2>03 · 对照一次提交与两次尝试</h2><p>先写下第一步后能读回哪些字段，再展开客户端保存记录。Python 还保存 action 和 argument_identity（参数摘要），可以把恢复动作与原参数核对。先预测提交后丢回执，恢复时沿用原键，工具尝试数是多少、效果数是多少？再换成“错误换键”比较。每次改变故障会重置本页实验，避免把上一轮账本误认成当前证据。</p><div class="table-scroll" tabindex="0"><table><caption>单步到第二步，记录 unknown，再重启并查看恢复按钮</caption><thead><tr><th>中断位置</th><th>客户端</th><th>效果数</th><th>同键恢复</th></tr></thead><tbody><tr><td>提交前退出</td><td>unknown</td><td>0 → 1</td><td>首次提交</td></tr><tr><td>提交后丢回执</td><td>unknown</td><td>1 → 1</td><td>重放原回执</td></tr></tbody></table></div><div class="harness-lab" id="durableLab"><div class="harness-controls"><label for="fault">故障点 <select id="fault"><option value="commit-drop">提交后回执丢失</option><option value="commit-503">提交后返回503</option><option value="precommit">事务提交前退出</option><option value="none">正常返回</option><option value="new-key">错误：恢复换新键</option><option value="conflict">错误：同键改参数</option></select></label></div><div class="toolbar"><button class="btn primary" id="stepLab">单步</button><button class="btn" id="runLab">运行到停止</button><button class="btn" id="resetLab">重置实验</button></div><p id="labStatus" aria-live="polite"></p><div class="harness-split"><pre class="harness-output" id="labTrace"></pre><pre class="harness-output" id="labEvidence"></pre></div></div><p>这张网页允许错误换键，是为了显示重复效果反例；Python 服务固定一个授权意图，额外 key 会被拒绝。浏览器尝试数只数 submit；CLI 总数还包含前置 query：默认丢回执并恢复是 1 次 query + 2 次 submit = 3 次工具尝试、1 笔业务效果。</p></section>
-<section class="article-section" id="process"><h2>04 · 真正退出两端进程，再查账</h2><p>配套 demo 会依次运行只读、规则对照、合成写入、提交后丢回执、恢复和录制回放，保留 trace、数据库与报告。专项 unittest 还会测事务前退出、执行前客户端退出、客户端收到回执后未保存即退出、同键并发和参数冲突。</p><pre class="harness-code">python3 labs/agent_harness/demo.py --output /tmp/harness-demo
+
+  <figure class="harness-diagram">
+    <strong>图 1 · 提交后回执丢失的时间线</strong>
+    <div class="harness-flow">
+      <span>客户端落盘：操作 ID + 幂等键 + 参数</span>
+      <b aria-hidden="true">→</b>
+      <span>服务端事务写入：效果 / 键 / 参数 / 回执</span>
+      <b aria-hidden="true">→</b>
+      <span>COMMIT 提交成功</span>
+      <b aria-hidden="true">→</b>
+      <span>进程退出，回执丢失</span>
+      <b aria-hidden="true">→</b>
+      <span>客户端记为 <code>unknown</code></span>
+    </div>
+    <figcaption>业务事实已经发生，只是客户端掌握的信息滞后了。下次重启恢复时，必须从检查点读回原来的幂等键，绝不能重新让模型再编一笔新请求。</figcaption>
+  </figure>
+  <div class="table-scroll">
+    <table class="harness-table">
+      <thead><tr><th>状态</th><th>精确含义</th><th>下一步允许做什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>pending</code></td><td>操作已落盘到检查点，尚未开始本次发送</td><td>不能宣布成功，可按计划发起调用</td></tr>
+        <tr><td><code>executing</code></td><td>已扣减尝试预算，可能正在发送或等待回执</td><td>崩溃重启后不能假定它没执行</td></tr>
+        <tr><td><code>unknown</code></td><td>未收到可核验的有效回执，服务端是否生效尚不可知</td><td>按幂等规则使用原键重试或查询核实</td></tr>
+        <tr><td><code>succeeded</code></td><td>客户端收到了通过校验的有效回执</td><td>整次任务交付仍需由独立核验器确认</td></tr>
+        <tr><td><code>failed</code></td><td>遇到明确终止条件，例如参数冲突或预算耗尽</td><td>历史遗留的 <code>unknown</code> 操作仍须保留并处理</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>同样容易踩坑的是把 HTTP 错误码当成“回滚证明”：服务端完全可能先把事务提交完了，在构造响应或经过网关时才返回 <code>HTTP 503</code>。只要没有明确证据证明提交前就已失败，客户端就必须把状态保持在 <code>unknown</code>；本章仅把服务端接口明确定义为“提交前校验拒绝”的 <code>400</code> / <code>409</code> 视为确定未生效。你可以用实验里的 <code>commit-503</code> 故障亲自验证：哪怕客户端收到 503，数据库里其实已经有 1 笔生效记录了。</p>
+  <p>如果调用预算耗尽时，检查点里仍然挂着未查清的 <code>unknown</code> 写操作，最终报告必须同时标明“任务失败（<code>failed</code>）”和“存在未决未知操作（<code>unresolved unknown</code>）”——进程停下来，并不会让已经提交的业务凭空消失。</p>
+</section>
+
+<section class="article-section" id="transaction">
+  <h2>02 · 操作标识先落盘，业务效果和回执同事务提交</h2>
+  <p>要让重启后的恢复动作有据可查，客户端和服务端各自要做好一件事：</p>
+  <p>在客户端一侧，有两个紧密相关的唯一标识：<strong>操作 ID（<code>operation_id</code>）</strong>用来在运行框架里标识同一笔业务动作，<strong>幂等键（<code>idempotency_key</code>）</strong>则发给服务端，让服务端一眼认出“这是同一笔业务的重复尝试，而不是新下单”。本章的演示任务 <code>demo-001</code> 只有一次清单提交意图，因此两者都设为 <code>demo-001:submit</code>。最关键的铁律是：<strong>在第一次真正发送网络请求之前</strong>，客户端就必须把操作 ID、幂等键、任务 ID、规范化参数和参数哈希摘要一起写入磁盘检查点（<code>checkpoint</code>）。如果一个真实任务包含多次写入，则需要为每次独立意图事先分配各自稳定唯一的 ID。</p>
+  <p>为了判断重试带的参数是不是和原来一模一样，还需要做<strong>参数规范化</strong>：由于本例提交的商品清单是一个无序集合，我们会先把 <code>items</code> 排序、把 JSON 键排序并拒绝非有限数值，这样 <code>["A", "B", "C"]</code> 和 <code>["C", "A", "B"]</code> 会被认作相同参数，而 <code>["A", "B", "D"]</code> 会被认作不同参数。当然，如果真实业务里列表顺序有含义（比如消息发送顺序），就不能擅自排序。运行框架会同时保存原始参数和它的 SHA-256 摘要（SHA-256 是一种常用的内容指纹算法，用于核对内容是否变化，本身不代替数字签名）。</p>
+  <p>在服务端一侧，核心原则是把“幂等记录”和“真实业务效果”锁在<strong>同一个原子事务</strong>里：</p>
+  <pre class="harness-code">BEGIN IMMEDIATE   -- 立即申请写锁，串行化并发写入
+  若该 idempotency_key 已存在于 operations 表：
+    如果 task_id 与规范化参数完全一致 → 直接返回已保存的原回执（不重复写入）
+    否则 → 返回 409 idempotency_conflict（拒绝同键改参）
+  否则：校验任务归属与商品价格约束
+    INSERT INTO operations(key, task_id, args, identity, result)
+    INSERT INTO effects(key, items)
+COMMIT            -- 业务效果与幂等回执要么同时生效，要么同时回滚</pre>
+  <p>这里有两个工程细节非常关键：第一，<code>operations.key</code> 和 <code>effects.key</code> 各自带有主键唯一约束，再配合 SQLite 的 <code>BEGIN IMMEDIATE</code>（开启事务时立即加写锁），即使两个完全相同的重试请求同时撞到服务端，也不会出现“两边同时查到不存在、于是各插一条”的竞态重复；第二，两张表在同一份服务端数据库事务中一起提交，而客户端检查点存在另一份本地数据库里，系统<strong>绝不依赖</strong>脆弱的跨库分布式事务。</p>
+  <figure class="harness-diagram">
+    <strong>图 2 · 两份数据库的所有权与恢复路径</strong>
+    <div class="harness-flow">
+      <span><code>client.sqlite</code>：操作记录 / 已用预算 / 进度</span>
+      <b aria-hidden="true">→</b>
+      <span>携带原幂等键重试 → 服务端事务</span>
+      <b aria-hidden="true">→</b>
+      <span><code>business.sqlite</code>：operations + effects</span>
+      <b aria-hidden="true">→</b>
+      <span>独立核验器只读查证</span>
+    </div>
+    <figcaption>客户端不能只拿自己本地的 <code>succeeded</code> 字段当证据；独立核验器会直接只读核查服务端 <code>business.sqlite</code> 中的效果条数、任务归属、参数与回执。</figcaption>
+  </figure>
+  <p>还要牢记一点：幂等键只负责去重，不负责授权。服务端收到请求后依然要检查任务归属、访问范围与业务约束。遇到“同一个幂等键、却换了不同参数”的请求，必须直接报冲突（<code>409</code>）而绝不能静默覆盖；反过来，恢复时自作聪明“换一个新的幂等键再试”，本质上不是更安全的重试，而是制造第二笔重复业务。</p>
+</section>
+
+<section class="article-section" id="durable-lab">
+  <h2>03 · 交互实验：对比“提交一次”与“尝试两次”</h2>
+  <p>在点击单步之前，先想清楚两个问题：（1）点击第一步后，客户端检查点里先存下了哪些字段？（2）在“提交后回执丢失”的故障下，重启并沿用原幂等键恢复后，一共发起了几次工具尝试，最终服务端产生了几笔业务效果？想完再切换到“错误：恢复换新键”对比结果。每次切换故障选项，实验都会重置，避免把上一轮数据混入当前观察。</p>
+  <div class="table-scroll" tabindex="0">
+    <table>
+      <caption>先单步到第二步记录 <code>unknown</code>，再看同键恢复的差异</caption>
+      <thead><tr><th>中断位置</th><th>客户端所见状态</th><th>业务效果数变化</th><th>同键恢复时服务端动作</th></tr></thead>
+      <tbody>
+        <tr><td>事务提交前退出</td><td><code>unknown</code></td><td>0 → 1</td><td>首次真正提交并写入记录</td></tr>
+        <tr><td>提交后回执丢失</td><td><code>unknown</code></td><td>1 → 1</td><td>查到原键，直接重放原回执</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="harness-lab" id="durableLab">
+    <div class="harness-controls">
+      <label for="fault">选择故障点
+        <select id="fault">
+          <option value="commit-drop">提交后回执丢失</option>
+          <option value="commit-503">提交后返回 503</option>
+          <option value="precommit">事务提交前退出</option>
+          <option value="none">正常返回</option>
+          <option value="new-key">错误：恢复换新键</option>
+          <option value="conflict">错误：同键改参数</option>
+        </select>
+      </label>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary" id="stepLab">单步</button>
+      <button class="btn" id="runLab">运行到停止</button>
+      <button class="btn" id="resetLab">重置实验</button>
+    </div>
+    <p id="labStatus" aria-live="polite"></p>
+    <div class="harness-split">
+      <pre class="harness-output" id="labTrace"></pre>
+      <pre class="harness-output" id="labEvidence"></pre>
+    </div>
+  </div>
+  <p>留意统计次数的区别：浏览器演示特意允许“换新键”选项，是为了让你亲眼看到重复写入的反例，且尝试次数只统计 <code>submit</code>（因此丢回执后恢复是 2 次尝试、1 笔效果）；而下方命令行完整流程还包括最前面的 1 次只读 <code>query</code>，所以总计是 1 次 <code>query</code> + 2 次 <code>submit</code> = 3 次工具尝试、1 笔业务效果，且 Python 服务端对固定意图直接拒绝未授权的新键。</p>
+</section>
+
+<section class="article-section" id="process">
+  <h2>04 · 延伸实践：真正杀死两端进程，再核对数据库</h2>
+  <p>纸上谈兵很容易低估崩溃恢复的细节。配套的本地 Python 实验会真实拉起独立服务端与客户端进程，依次测试只读、规则对照、正常写入、提交后丢回执、重启恢复和录制回放；专项单元测试还会进一步模拟事务前崩溃、客户端发请求前崩溃、客户端刚拿到回执还没来得及存盘就崩溃、同键并发碰撞以及参数冲突。</p>
+  <pre class="harness-code">python3 labs/agent_harness/demo.py --output /tmp/harness-demo
 python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v
-python3 labs/agent_harness/oracle.py   --trace /tmp/harness-demo/recovered.json   --ledger /tmp/harness-demo/business.sqlite</pre><p>读 <a href="labs/agent_harness/README.md">分终端运行命令</a> 可手动启动服务、注入故障、重启相同数据库和恢复同一个 checkpoint。服务只绑定回环地址，所有产物都放你指定的新实验目录。若环境禁止监听回环端口，要先解决本地运行权限，不能把没执行的网络测试写成通过。</p><div class="table-scroll"><table class="harness-table"><thead><tr><th>实验</th><th>独立账本预期</th><th>恢复时必须保留</th></tr></thead><tbody><tr><td>客户端执行前 exit 71</td><td>0 笔提交效果</td><td>pending 操作和原参数</td></tr><tr><td>服务事务前 exit 81</td><td>未提交变化全部回滚</td><td>原 key，允许同键再尝试</td></tr><tr><td>服务 COMMIT 后 exit 82</td><td>已经有 1 笔效果</td><td>unknown 与原 key</td></tr><tr><td>客户端记 unknown 后 exit 72</td><td>由服务账本独立决定</td><td>磁盘中的 unknown 与预算</td></tr><tr><td>客户端收到回执后 exit 73</td><td>1 笔效果，客户端仍 executing</td><td>同键恢复，不新建操作</td></tr><tr><td>两个同键同参并发请求</td><td>1 笔效果、相同回执</td><td>服务端事务与唯一约束</td></tr><tr><td>提交后返回503</td><td>1笔效果，客户端unknown</td><td>原键恢复，独立确认仍只有1笔</td></tr><tr><td>服务替换为空数据库</td><td>原库有1笔，新库保持0笔</td><td>拒绝存储身份变化，不伪报成功恢复</td></tr><tr><td>同键异参 / 越界参数</td><td>已有账本不改</td><td>明确冲突 / 拒绝原因</td></tr></tbody></table></div><p><strong>必须复用原业务存储：</strong>服务在数据库中保存storage_id，客户端checkpoint绑定该身份；重启换成空库会被拒绝，原unknown仍保留。一次只读健康握手用于检查身份，不计入业务工具尝试；它不证明数据未损坏或备份足够新。旧checkpoint缺少身份时也不能冒充已验证恢复。</p><p>本实验使用进程硬退出验证 SQLite 事务恢复，不声称测试了断电、磁盘损坏、网络分区、跨机复制或恶意管理员。保存参数身份也不等于验证了任意被篡改的数据库。</p></section>
-<section class="article-section" id="policies"><h2>05 · 取消、到期和无法自动恢复时怎样收尾</h2><p>本例采用显式停止：工具明确失败不自动重试；传输未知则保存 unknown，等下次 CLI 启动在原预算内同键重试。它没有后台无限重试、自动到期、撤销业务或补偿事务。checkpoint 配置改变会被拒绝，不能偷偷加预算后称作同一次实验。</p><p>如果业务允许取消，需要单独定义“取消尚未执行的意图”和“补偿已经生效的操作”。如果幂等键有保留期限，到期后旧请求可能再次生效，恢复策略就必须检查期限与业务状态。本例没有键到期，数据库删除意味着整套合成环境被丢弃，不能用删除账本来修复真实业务。</p><p><strong>错误完成声明</strong>是控制器声称成功而 oracle 不通过；<strong>重复效果</strong>是账本出现超出意图数量的效果；<strong>恢复成功</strong>要求故障后满足原任务且无未解决 unknown。不要用“HTTP 200 次数”代替这三个指标。完整真实模型评估与跨任务回归留到后续章节，当前报告属于冻结合成场景。</p></section>
-<section class="article-section" id="practice"><h2>练习 · 从两份状态推理恢复</h2><div class="quiz"><form class="choice-exercise" id="de-count" data-answer="yes" data-explanation="query 是只读尝试；同键同参重试返回原回执，服务事务只新增一次效果。"><p><strong>1 · 一次 query、第一次 submit 已提交但回执丢失、同键 submit 重试：尝试/效果各多少？</strong></p><label><input type="radio" name="de-count" value="no">3 次工具尝试，2 笔业务效果。</label><label><input type="radio" name="de-count" value="yes">3 次工具尝试，1 笔业务效果。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>推理与答案</summary><p>query 是只读尝试；同键同参重试返回原回执，服务事务只新增一次效果。</p></details></form></div><div class="quiz"><form class="choice-exercise" id="de-unknown" data-answer="yes" data-explanation="原身份正是消除未知的依据；新键可能变成另一笔业务。"><p><strong>2 · checkpoint 为 executing，服务账本已有回执。重启如何处理？</strong></p><label><input type="radio" name="de-unknown" value="no">生成新的 key 以免旧请求状态不清。</label><label><input type="radio" name="de-unknown" value="yes">读原 key 与参数，按幂等契约恢复；不让模型重新创建意图。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>推理与答案</summary><p>原身份正是消除未知的依据；新键可能变成另一笔业务。</p></details></form></div><div class="quiz"><form class="choice-exercise" id="de-budget" data-answer="yes" data-explanation="任务终止状态和业务实际状态不同，预算停止不能回滚已经提交的事务。"><p><strong>3 · unknown 时耗尽预算，报告 failed 后是否表示业务没发生？</strong></p><label><input type="radio" name="de-budget" value="no">是；failed 就代表零效果。</label><label><input type="radio" name="de-budget" value="yes">不是；unknown 仍应列出并交由查证或人工处理。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p><details><summary>推理与答案</summary><p>任务终止状态和业务实际状态不同，预算停止不能回滚已经提交的事务。</p></details></form></div><h3>独立迁移题</h3><p>将工具改为“追加一条通知记录”，同一任务可发送两条不同内容。设计两个意图的 key、参数规范化规则和恢复策略。再解释：如果服务先写 effects、下一事务才写 operations，崩溃点在哪里会导致重复？</p><details><summary>检查标准</summary><p>两个真实意图必须有不同且首次执行前保存的身份；同一意图重试沿用原身份。通知正文有序，不应随意排序或删空白。若效果先提交而键尚未提交，重试可能查不到键并再次追加，故两者要在同事务，或采用另一套有证据的业务协议。</p></details></section>
-<section class="article-section" id="recap"><h2>回顾与外部阅读</h2><p>可靠恢复需要三件事同时成立：首次执行前保存稳定身份，服务端原子保存效果与幂等记录，最后从独立业务证据核验。P.03 后续迁移应保留原规则演示，同时拆开规则忠实性、所有控制器共用的协议合法性与任务结果 oracle，不能把旧确定性 checker 原样接到模型上。</p><ul class="source-list"><li><a href="https://www.sqlite.org/atomiccommit.html">SQLite：Atomic Commit</a>：事务原子性的实现与硬件/文件系统假设。</li><li><a href="https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/">AWS：Making retries safe with idempotent APIs</a>：请求身份、同键异参与安全重试的工程背景。</li><li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Anthropic：长任务 harness 实践</a>：跨会话状态材料；不能替代本章服务端业务事务。</li></ul><p class="small muted">来源阅读日期：2026-10-29。下一步在更丰富工具、trace 回归与长任务中扩展；真实模型与读者试学结果仍需独立验收。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/agent-harness-core.js"></script><script src="assets/agent-harness-labs.js"></script></body></html>
+python3 labs/agent_harness/oracle.py --trace /tmp/harness-demo/recovered.json --ledger /tmp/harness-demo/business.sqlite</pre>
+  <p>如果你想亲手在两个终端里体验“手杀进程再拉起恢复”，可以查看 <a href="labs/agent_harness/README.md">分终端操作命令</a>。实验服务只监听本机回环地址 <code>127.0.0.1</code>，全部产物都写在你指定的新目录里。</p>
+  <div class="table-scroll">
+    <table class="harness-table">
+      <thead><tr><th>崩溃或并发场景</th><th>服务端数据库应有的事实</th><th>恢复时必须守住的原则</th></tr></thead>
+      <tbody>
+        <tr><td>客户端发起调用前强制退出（exit 71）</td><td>0 笔提交效果</td><td>保留 <code>pending</code> 操作与原参数</td></tr>
+        <tr><td>服务端事务提交前强制退出（exit 81）</td><td>未提交修改自动全部回滚，0 笔效果</td><td>保留原幂等键，允许同键再次尝试</td></tr>
+        <tr><td>服务端 <code>COMMIT</code> 后强制退出（exit 82）</td><td>已有 1 笔生效记录</td><td>客户端记为 <code>unknown</code> 并保留原键</td></tr>
+        <tr><td>客户端记下 <code>unknown</code> 后退出（exit 72）</td><td>以服务端数据库实际记录为准</td><td>重启后从磁盘读回 <code>unknown</code> 与剩余预算</td></tr>
+        <tr><td>客户端收到回执但未存盘就退出（exit 73）</td><td>已有 1 笔效果，但客户端仍是 <code>executing</code></td><td>沿原幂等键恢复，绝不新建第二笔操作</td></tr>
+        <tr><td>两个同键同参请求并发到达</td><td>仅 1 笔效果，两边拿到相同回执</td><td>靠服务端写锁事务与主键唯一约束去重</td></tr>
+        <tr><td>事务提交后返回 HTTP 503</td><td>已有 1 笔效果，客户端记为 <code>unknown</code></td><td>按原键恢复，独立核查确认仍只有 1 笔</td></tr>
+        <tr><td>重启时把服务端替换成空数据库</td><td>原库有 1 笔，新库保持 0 笔</td><td>识别出数据库标识变化并拒绝恢复，不伪报成功</td></tr>
+        <tr><td>同键异参或越界参数</td><td>已有业务记录不被修改</td><td>明确返回冲突或拒绝原因</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>注意倒数第二行那个极易被忽略的陷阱——<strong>必须确保恢复时连的是原来的业务数据库</strong>：如果运维重启服务时不慎挂了一个全新的空数据库，客户端拿原幂等键重试就会在新库里重新插一笔，变成“原库 1 笔 + 新库 1 笔”的隐蔽双写！为此，本实验的服务端会在库里持久化一个实例标识 <code>storage_id</code>，客户端检查点在首次握手时绑定这个标识；重启后若发现服务端 <code>storage_id</code> 变了，就会直接拒绝恢复并保留原有的 <code>unknown</code> 状态（这次只读健康握手不计入业务工具尝试预算）。</p>
+</section>
+
+<section class="article-section" id="policies">
+  <h2>05 · 取消、过期与无法自动恢复时怎么收尾？</h2>
+  <p>在失败策略上，本章采用清晰克制的“显式停止”：明确被拒绝的工具调用不自动重试；遇到传输未知则落盘 <code>unknown</code>，等待下次重启在原预算内沿原键重试，既不做后台无限重试，也不允许偷偷改大检查点里的预算上限。</p>
+  <p>把这套思路带到真实业务里，还有两类场景必须提前想好规则：第一，如果业务支持“取消”，要把<strong>取消尚未执行的意图</strong>和<strong>对已经生效的业务做补偿或冲正（例如退款）</strong>严格区分开；第二，如果服务端的幂等键有保留有效期（TTL，Time to Live），到期清理后旧请求再重试就可能重新生效，此时恢复逻辑必须核对有效期并先查询当前业务状态。</p>
+  <p>评估持久化运行框架是否靠谱，绝不能只数“收到了多少个 HTTP 200”，而要紧盯三个硬指标：<strong>错误完成声明</strong>（运行框架自称成功、但独立核验器不通过）、<strong>重复效果</strong>（服务端实际生效的笔数超出了真实意图数）、以及<strong>恢复成功率</strong>（注入故障并重启后，最终满足原任务且不再遗留未决 <code>unknown</code>）。</p>
+</section>
+
+<section class="article-section" id="practice">
+  <h2>练习 · 对照两份状态推理恢复结果</h2>
+  <div class="quiz">
+    <form class="choice-exercise" id="de-count" data-answer="yes" data-explanation="前置 query 消耗 1 次只读尝试；第一次 submit 消耗 1 次并已提交；同键重试消耗 1 次并直接重放原回执。总计 3 次工具尝试、1 笔业务效果。">
+      <p><strong>1 · 完整流程中发生 1 次 <code>query</code>、1 次已提交但回执丢失的 <code>submit</code>、以及 1 次同键 <code>submit</code> 恢复重试，最终的工具尝试数和业务效果数各是多少？</strong></p>
+      <label><input type="radio" name="de-count" value="no">3 次工具尝试，2 笔业务效果。</label>
+      <label><input type="radio" name="de-count" value="yes">3 次工具尝试，1 笔业务效果。</label>
+      <button class="btn primary">检查判断</button>
+      <p class="feedback" aria-live="polite"></p>
+      <details><summary>推理与答案</summary><p><code>query</code> 是只读查询，计入尝试但不产生业务写入；两次 <code>submit</code> 共享同一幂等键且参数相同，服务端第二次直接返回原回执，因此只有 1 笔业务效果。</p></details>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="choice-exercise" id="de-unknown" data-answer="yes" data-explanation="原幂等键与原参数正是查清未知状态、避免双写的唯一依据；重新生成新键会把同一次意图做成两笔业务。">
+      <p><strong>2 · 崩溃重启后，发现客户端检查点停在 <code>executing</code>，而服务端数据库里其实已经存有该笔回执。客户端应该怎么做？</strong></p>
+      <label><input type="radio" name="de-unknown" value="no">生成一个新的幂等键重新提交，免得旧请求状态不清楚。</label>
+      <label><input type="radio" name="de-unknown" value="yes">从检查点读出原来的幂等键与参数，按幂等规则发起恢复，不让模型重新创建意图。</label>
+      <button class="btn primary">检查判断</button>
+      <p class="feedback" aria-live="polite"></p>
+      <details><summary>推理与答案</summary><p>换新键等于向服务端声明一笔全新业务，会直接造成重复写入；必须沿用原幂等键与原参数去核实并取回原回执。</p></details>
+    </form>
+  </div>
+  <div class="quiz">
+    <form class="choice-exercise" id="de-budget" data-answer="yes" data-explanation="客户端因预算耗尽而停止，不会回滚服务端已经提交的事务；遗留的 unknown 操作必须明确上报。">
+      <p><strong>3 · 处于 <code>unknown</code> 状态时工具预算耗尽，运行框架最终报告 <code>failed</code>。这是否说明业务一定没有发生？</strong></p>
+      <label><input type="radio" name="de-budget" value="no">是的，只要报告 <code>failed</code> 就代表服务端是 0 笔效果。</label>
+      <label><input type="radio" name="de-budget" value="yes">不是；任务终止不代表服务端未提交，遗留的 <code>unknown</code> 必须列出并交由后续查证或人工处理。</label>
+      <button class="btn primary">检查判断</button>
+      <p class="feedback" aria-live="polite"></p>
+      <details><summary>推理与答案</summary><p>客户端任务状态与服务端业务事实分属两处：客户端停在 <code>failed</code> 只能说明本次尝试耗尽了预算，并不能撤销已经落库的事务。</p></details>
+    </form>
+  </div>
+  <h3>延伸设计题</h3>
+  <p>假设把写工具改成“追加一条通知记录”，并且同一个任务里需要连续发送两条内容不同的通知。请你为这两次意图设计各自的幂等键、参数规范化规则和崩溃恢复策略。然后再思考：如果服务端先在第一个事务里写入业务表 <code>effects</code>，再在第二个事务里写入幂等表 <code>operations</code>，崩溃发生在哪一刻会导致重复发送？</p>
+  <details>
+    <summary>参考检查要点</summary>
+    <p>两条不同的通知属于两个独立意图，必须在各自首次发送前分配并持久化不同的唯一幂等键（例如 <code>task-001:notify:1</code> 与 <code>task-001:notify:2</code>），而对同一条通知的重试必须沿用原键。此外，通知正文是有序文本，规范化时绝不能像集合那样对字符排序或随意删改有意义的空白。如果服务端把写 <code>effects</code> 和写 <code>operations</code> 拆成两个事务，一旦进程在第一个事务提交后、第二个事务提交前崩溃，业务记录已经写进去了，幂等表里却查不到这个键，下次重试就会把通知再发一遍——这就是为什么两者必须绑在同一个原子事务里。</p>
+  </details>
+</section>
+
+<section class="article-section" id="recap">
+  <h2>回顾与延伸阅读</h2>
+  <p>可靠的崩溃恢复依赖三条支柱同时成立：首次调用前把稳定标识落盘到检查点、服务端在同一原子事务内同时保存业务效果与幂等回执、最终从独立业务数据库核验结果。解决了“崩了怎么恢复”之后，下一章 <a href="agent-tool-boundaries.html">G.13 Agent 工具边界</a> 将转向安全防护：当外部文档或工具返回值里暗藏恶意指令（提示注入）时，运行框架如何靠最小权限与能力边界守住底线。</p>
+  <ul class="source-list">
+    <li><a href="https://www.sqlite.org/atomiccommit.html">SQLite：Atomic Commit</a>：深入解释 SQLite 事务原子性的实现机制及其依赖的文件系统假设。</li>
+    <li><a href="https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/">AWS Builders' Library：Making retries safe with idempotent APIs</a>：系统讲解幂等键设计、同键异参冲突与安全重试的工业实践。</li>
+    <li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Anthropic：Effective harnesses for long-running agents</a>：介绍长周期任务的跨会话状态保存思路，可与本章的服务端原子事务机制互补理解。</li>
+  </ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/agent-harness-core.js"></script>
+<script src="assets/agent-harness-labs.js"></script>
+</body>
+</html>

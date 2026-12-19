@@ -142,7 +142,7 @@ for item in all_entries:
 existing_math = {entry[4]: entry for entry in mathematics}
 math_symbols = {'M.13': 'EMA', 'M.14': '≈'}
 mathematics = [existing_math.get(c['code'], [math_symbols.get(c['code'], '∑'), c['title'],
-    by_design[c['code']]['acceptance'], '、'.join(used_by.get(c['code'], [])) or '按需回补', c['code']]) for c in mathematics_pages]
+    by_design[c['code']]['acceptance'], '、'.join(used_by.get(c['code'], [])) or '按需查阅', c['code']]) for c in mathematics_pages]
 assert {c['code'] for c in all_entries} == set(design_ids), 'Some designs are absent from the catalog'
 # The home page, the self-assessment and lesson navigation use these same steps.
 # A section heading marks the first step of a phase. Repeated visits use a part.
@@ -170,23 +170,24 @@ decoder = ('怎样只看前文，预测下一个词？', 'D.05 D.06 D.07 D.08 B.
 llm_steps = route(
     language_start, decoder,
     ('先学一次，再生成两个词', 'D.12 D.13'),
-    ('决定用什么方法，准备数据并训练', 'E.04 E.01 E.02 D.10'),
-    ('比较答案、缓存与评估结果', 'D.14 H.01 H.06/extended H.07'),
-    ('用示例和偏好调整回答', 'E.05 E.06 E.07 E.P1 E.09 E.10'),
+    ('准备预训练数据，认识不同架构', 'E.01 E.02 D.10'),
+    ('提示引导、推理缓存与系统评估', 'D.14 H.01 H.06/extended H.07'),
+    ('先选改进方案，再用示例和偏好微调', 'E.04 E.05 E.06 E.07 E.P1 E.09 E.10'),
 )
 llm_core = list(dict.fromkeys(step['code'] for step in llm_steps))
 llm_advanced = route(
-    ('自己训练一个模型', '0.03 B.04 B.05 B.08 E.15 E.16 P.02'),
+    ('自己训练一个模型', '0.03 B.04 B.05 B.06 B.08 B.14 E.15 E.16 P.02'),
     ('结构与长上下文', 'D.11 D.15 D.16 D.P2 D.17 H.05 D.18'),
-    ('训练成本与强化学习', 'E.03 E.14 E.11 E.12 E.13 E.17 E.18 E.19'),
+    ('训练成本、优化器与强化学习', 'E.03 E.14 E.11 E.12 E.13 E.17 B.10 B.11 E.18 E.19'),
     ('推理、量化与多模态', 'H.02 H.P1 H.03 E.08 H.04 H.08 H.09 H.10'),
 )
-ml_start = ('先做出一份可信的预测', 'A.01 A.02 A.04 A.05 A.06')
+ml_start = ('先做出一份可信的预测', 'A.01 A.02 A.03 A.04 A.05 A.06')
 recommendation = ('从曝光到召回，再排出第一张榜单', 'C.01 C.02 C.03 C.04 B.01 B.02 C.05 C.06 B.03 B.09 C.07 C.08')
 ml_rec_steps = route(
     ml_start, recommendation,
     ('先看遮罩，再预测下一本书', 'D.07 C.09 C.10 C.11 P.01'),
-    ('按需回顾回归、正则化、树和降维', 'A.03 A.07 A.08 A.09 A.10 A.11 A.12'),
+    ('按需回顾正则化、树模型、聚类与降维', 'A.07 A.08 A.09 A.10 A.11 A.12'),
+    ('深度学习进阶：初始化、优化器、视觉/序列与训练诊断', 'B.06 B.10 B.11 B.12 B.13 B.14'),
     ('工业应用中的计算、时机与实验', 'C.12 C.13 C.14 C.15 C.16'),
 )
 llmrec_steps = route(

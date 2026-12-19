@@ -24,10 +24,10 @@
     rows.forEach(values => { const tr = document.createElement('tr'); values.forEach(v => tr.append(cell('td', v))); tbody.append(tr); });
   }
   const explanations = {
-    normal: '只监督答案、消息结束符与换行；57个输入位置产生3个有效目标。第一位答案由位置53的logit预测。',
-    prompt: '把提示词也当目标后，分母变为56。模型被要求复述system/user文本，这是另一个训练目标。',
-    stop: '只保留一个颜色词，目标数变为1；没有为消息结束提供监督。本次只重算已有损失，不执行这种训练。',
-    shift: '正确 53 → 54，误用 52 → 54，两次分母都是 3。多移一次改变了条件前缀，形状相容仍会算错目标。'
+    normal: '只监督答案、消息结束符与换行：57 个输入位置产生 3 个有效目标，第一位答案由位置 53 的 logit 预测。',
+    prompt: '把提示词也纳入监督后，有效目标数变成 56。模型会被要求复述 system/user 提示文本，这相当于改变了训练目标。',
+    stop: '只保留颜色词本身，有效目标数降为 1，不再监督消息结束符。这里仅基于已有前向损失重新计算均值。',
+    shift: '正确对应是 53 → 54，多右移一位会误用 52 → 54；虽然张量形状兼容且分母同样是 3，却在用错位前缀算损失。'
   };
   function renderAudit() {
     const mode = $('paAuditMode').value, result = audit(data.audit.tokens, data.audit.prefix_length, mode);
@@ -48,16 +48,16 @@
         trial ? (trial.peak_process_rss_bytes / 1024 ** 3).toFixed(3) + ' GiB' : '未单列测量'];
     }));
     const mode = $('paModel').value, score = data.evaluations[mode].evaluation[split];
-    $('paResponseTitle').textContent = names[mode] + ' · ' + (split === 'test' ? '8条窄任务留出' : '6条格式与内容保留探针');
+    $('paResponseTitle').textContent = names[mode] + ' · ' + (split === 'test' ? '8 条窄任务测试集' : '6 条通用能力保留探针');
     tableRows('paAligned',score.generation.map(r=>[r.id,...Object.keys(names).map(key=>{
       const item=data.evaluations[key].evaluation[split].generation.find(x=>x.id===r.id);
-      return item.response+' · '+(item.stopped_with_eos?'EOS':'用完预算');
+      return item.response+' · '+(item.stopped_with_eos?'EOS':'达到上限');
     })]));
     tableRows('paResponseRows', score.generation.map(r => [r.id, r.answer, r.response,
-      r.exact ? '匹配' : '未匹配', r.stopped_with_eos ? 'EOS' : '用完8 token预算']));
+      r.exact ? '匹配' : '未匹配', r.stopped_with_eos ? 'EOS' : '达到 8 token 上限']));
     $('paScoreExplanation').textContent = split === 'test'
-      ? '只说明同一合成模板下的8个新物品ID结果；训练、验证和测试共享颜色词与语法，不是广泛语言能力或真实业务评测。'
-      : '未匹配可能仍包含正确事实。基线“2 + 2 is 4.”被格式规则判错，而两种适配都只答“2”：短答案合规不代表内容正确。请结合完整响应判断退化。';
+      ? '该集合检验同一合成模板下的 8 个新物品编号；因为训练、验证和测试共享颜色词与句式，这只衡量窄任务上的适配效果。'
+      : '未严格匹配不代表事实答错。例如冻结基线回答“2 + 2 is 4.”，事实正确却因多余文字被严格规则判错；而两种微调模型都只输出“2”，格式简短却答错了事实。请对照完整回答判断退化。';
   }
   $('paAuditMode').addEventListener('change', renderAudit);
   ['paSplit', 'paModel'].forEach(id => $(id).addEventListener('change', renderScores));

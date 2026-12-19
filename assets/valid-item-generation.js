@@ -268,23 +268,23 @@ function table(caption,heads,rows){const box=el('div');box.className='vig-scroll
 function clearSearch(message){if(vigPlayer)vigPlayer.stop();session=null;$('vigResults').replaceChildren();$('vigResults').hidden=true;$('vigStatus').textContent=message||'参数已编辑：旧搜索结果已清除，请应用参数。';$('vigStep').disabled=true;$('vigRun').disabled=true;renderAnim();if(vigPlayer)vigPlayer.sync();}
 function error(e){$('vigError').textContent=e?e.message:'';}
 function renderState(){
- $('vigVersions').replaceChildren(table('当前兼容性清单',['对象','当前版本','可用性'],[['码本',state.codebook,'冻结的两级码本，不重训'],['目录',state.catalog,state.items.length+'项；N '+(state.items.some(i=>i.id==='N')?'已加入':'尚未加入')],['映射 / 前缀树',state.mapping.manifest.mapping,indexReason(state)||'与码本、目录一致'],['生成概率表',state.model.id,modelReason(state)||'token语义兼容；新增偏好未训练']]));
- const fresh=!indexReason(state);$('vigCatalog').replaceChildren(table(fresh?'当前目录的实际编码':'旧映射快照（失效，不用于搜索）',['物品 / 坐标','基础码','后缀 / 完整token','版本内唯一身份'],state.mapping.rows.map(r=>[r.id+' ['+r.x.join(', ')+']',r.key,'~'+r.suffix+' / '+r.tokens.join(' '),r.uniqueID])));
+ $('vigVersions').replaceChildren(table('当前版本兼容性清单',['组件','当前版本','状态说明'],[['码本',state.codebook,'冻结的两级码本（不重训）'],['目录',state.catalog,'共 '+state.items.length+' 项；新物品 N '+(state.items.some(i=>i.id==='N')?'已加入':'尚未加入')],['映射 / 前缀树',state.mapping.manifest.mapping,indexReason(state)||'与当前码本、目录一致'],['生成概率表',state.model.id,modelReason(state)||'token 语义兼容（新增物品未重新训练偏好）']]));
+ const fresh=!indexReason(state);$('vigCatalog').replaceChildren(table(fresh?'当前目录的完整编码与映射':'旧映射快照（已失效，拒绝用于搜索）',['物品 / 坐标','基础码','后缀 / 完整 token 序列','版本内唯一标识'],state.mapping.rows.map(r=>[r.id+' ['+r.x.join(', ')+']',r.key,'~'+r.suffix+' / '+r.tokens.join(' '),r.uniqueID])));
  if(fresh&&!modelReason(state)){
   const added=state.mapping.rows.find(row=>row.id==='N');
-  if(added)$('vigCatalog').append(el('mark','N 新增合法路径 '+added.tokens.join(' ')+'，原始概率 '+fmt(probability(state.model,added.tokens))+'。'));
+  if(added)$('vigCatalog').append(el('mark','新物品 N 已生成合法路径 '+added.tokens.join(' ')+'，原始路径概率为 '+fmt(probability(state.model,added.tokens))+'。'));
  }
  $('vigLookupResult').textContent='';$('vigProbeResult').replaceChildren();$('vigAdd').disabled=state.items.some(i=>i.id==='N');renderAnim();
 }
 function renderSearch(){
- const box=$('vigResults');box.hidden=false;box.replaceChildren();const list=session.beams.map(b=>{const item=tokensItem(state,b.tokens);return [b.tokens.join(' ')||'∅',fmt(b.score),b.done?(item.status==='unique'?'唯一物品 '+item.items[0]:'已EOS，但无有效完整映射'):'未结束：不能交付物品'];});
- box.append(table('当前保留路径（乘原始概率，未重归一）',['tokens','累计概率','状态'],list));
- const exact=enumerate(state,session.start.join(' '));box.append(table('同分数精确枚举参考（独立计算全部合法叶）',['物品','完整token','原始联合概率'],exact.rows.map(r=>[r.id,r.tokens.join(' '),fmt(r.score)])));
+ const box=$('vigResults');box.hidden=false;box.replaceChildren();const list=session.beams.map(b=>{const item=tokensItem(state,b.tokens);return [b.tokens.join(' ')||'∅',fmt(b.score),b.done?(item.status==='unique'?'唯一物品 '+item.items[0]:'已输出 EOS，但无有效完整映射'):'未结束：不能交付物品'];});
+ box.append(table('当前保留路径（累乘原始概率，不做局部重归一）',['token 序列','累计概率','交付状态'],list));
+ const exact=enumerate(state,session.start.join(' '));box.append(table('同分数精确枚举参考（独立遍历全部合法叶子）',['物品','完整 token 序列','原始联合概率'],exact.rows.map(r=>[r.id,r.tokens.join(' '),fmt(r.score)])));
  const valid=session.beams.filter(b=>b.done&&tokensItem(state,b.tokens).status==='unique'),reference=exact.rows.slice(0,session.width).map(r=>r.id),returned=valid.map(b=>tokensItem(state,b.tokens).items[0]),matches=session.done&&JSON.stringify(reference)===JSON.stringify(returned);
- box.append(el('p','搜索深度 '+session.depth+'/'+session.budget+'；已计算模型行 '+session.rows+'；已评分候选边 '+session.edges+'。合法完成叶 '+valid.length+'/'+exact.rows.length+'（仅为该前缀目录覆盖）。精确合法叶概率质量 '+fmt(exact.mass)+'；枚举参考另算 '+exact.work+' 次token概率乘法，不计入搜索工作。'));
- box.append(el('p',session.done?'终止：'+(session.reason==='eos'?'保留路径均到EOS':'token预算耗尽，未完成路径不可当物品')+'；同宽度完整top列表与枚举'+(matches?'一致。':'不一致（可能有搜索剪枝或无效输出）。'):'搜索进行中；此时不判断完整top列表。'));
- if(session.history.length){const latest=session.history[session.history.length-1],rows=[];latest.events.forEach(event=>VOCAB.forEach(t=>{if(event.probabilities[t]>0||event.allowed.includes(t))rows.push([event.prefix.join(' ')||'∅',t,fmt(event.probabilities[t]),event.allowed.includes(t)?'合法':'目录不允许',edgeStatus(event,t,latest.beams)]);}));box.append(table('最近一步：每个活动前缀的真实掩码',['前缀','token','原始P','目录约束','本轮操作'],rows));}
- $('vigStatus').textContent=session.done?'搜索已终止，可更改预算、约束或目录后重新应用。':'已应用当前参数；每次单步增加一个token。';$('vigStep').disabled=session.done;$('vigRun').disabled=session.done;
+ box.append(el('p','搜索深度 '+session.depth+'/'+session.budget+'；已计算模型行 '+session.rows+'；已评分候选边 '+session.edges+'。合法完成叶子 '+valid.length+'/'+exact.rows.length+'；精确合法叶子概率总和 '+fmt(exact.mass)+'（枚举参考另需 '+exact.work+' 次条件概率乘法）。'));
+ box.append(el('p',session.done?'终止原因：'+(session.reason==='eos'?'保留路径均已遇到 EOS':'token预算耗尽，未完成路径不可交付为物品')+'；当前宽度下的 Top 列表与精确枚举'+(matches?'完全一致。':'不一致（发生了搜索剪枝或无效输出）。'):'搜索进行中，尚未到达终止条件。'));
+ if(session.history.length){const latest=session.history[session.history.length-1],rows=[];latest.events.forEach(event=>VOCAB.forEach(t=>{if(event.probabilities[t]>0||event.allowed.includes(t))rows.push([event.prefix.join(' ')||'∅',t,fmt(event.probabilities[t]),event.allowed.includes(t)?'合法':'目录不允许',edgeStatus(event,t,latest.beams)]);}));box.append(table('最近一步：各活动前缀的掩码状态',['前缀','候选 token','原始概率 P','前缀树约束','本轮结果'],rows));}
+ $('vigStatus').textContent=session.done?'搜索已完成；修改预算、约束或目录后需重新应用参数。':'参数已生效；每次点击“单步”向前生成一个 token。';$('vigStep').disabled=session.done;$('vigRun').disabled=session.done;
  renderAnim();if(vigPlayer)vigPlayer.sync();
 }
 function settings(){return {algorithm:$('vigAlgorithm').value,width:$('vigWidth').value,budget:$('vigBudget').value,prefix:$('vigPrefix').value,constrained:$('vigConstraint').value==='yes'};}

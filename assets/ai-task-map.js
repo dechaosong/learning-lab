@@ -1,26 +1,95 @@
 (function(root){
 'use strict';
-const AXES=Object.freeze({input:{numbers:'数值字段（温度/活动/库存）',vectors:'书籍的无类别标签向量',text:'文本序列',context:'请求、历史与候选',state:'环境状态/观察'},goal:{value:'预测一个数值',cluster:'分配数据簇',next:'预测下一Token',click:'预测点击概率',answer:'生成文字回答',act:'选择/执行动作',rule:'执行固定规则'},feedback:{label:'已有目标标签',structure:'距离/结构目标',self:'从数据构造目标',reward:'动作后的奖励',none:'本次没有训练反馈'},phase:{train:'训练：更新参数/中心',infer:'推理：参数固定',rule:'规则执行：没有学习器'}});
+const AXES=Object.freeze({
+  input:{numbers:'数值特征（温度 / 活动 / 库存）',vectors:'无类别标签的书籍向量',text:'文本序列',context:'请求、用户历史与候选信息',state:'环境状态与当前观察'},
+  goal:{value:'预测一个数值',cluster:'把样本分成若干簇',next:'预测下一个 Token',click:'预测点击概率',answer:'生成文字回答',act:'选择并执行动作',rule:'执行固定规则'},
+  feedback:{label:'已有目标标签',structure:'距离或结构目标',self:'从原始数据构造目标',reward:'动作后的环境奖励',none:'本次没有训练反馈'},
+  phase:{train:'训练：更新参数或聚类中心',infer:'推理：参数保持固定',rule:'规则执行：不涉及学习模型'}
+});
 const CASES=Object.freeze([
-{id:'regression',title:'销量回归：离线拟合',text:'给定过去的温度、活动强度与实际销量，线性模型反复预测销量，用预测与实际销量的平方差更新权重。只判断这里描述的拟合阶段。',input:'numbers',goal:'value',feedback:'label',phase:'train',domains:['AI','ML','回归'],flow:['读取数值特征及已观测销量','算出预测销量','与销量标签比较平方误差','据误差更新权重；随后另留数据评估'],why:['输入是有单位的数值特征。','目标是数量，不是类别或文字。','销量是观测标签；标签无需人工逐项写出。','本段明确更新权重，属于监督训练。']},
-{id:'clusters',title:'物品分组：K-means',text:'把每本书的两维固定特征交给K-means，不提供预先定义的类别或点击标签。按到中心的距离分配，再更新中心以降低簇内平方距离。',input:'vectors',goal:'cluster',feedback:'structure',phase:'train',domains:['AI','ML','无监督','可用作推荐组件'],flow:['读取没有类别标签的向量','按距离分配最近中心','计算簇内平方距离目标','按分配结果更新中心'],why:['这里输入的是无类别标签的向量。','输出是数据驱动的簇编号，不是给定类别。','无标签仍有距离目标，不是没有优化标准。','更新中心是拟合过程；给新书分簇才是推理。']},
-{id:'language-training',title:'小语言模型：下一Token训练',text:'把原文“春 风 来”切为Token，用“春”预测“风”、用“春 风”预测“来”；多层Transformer比较目标Token的负对数概率并更新全部权重。',input:'text',goal:'next',feedback:'self',phase:'train',domains:['AI','ML','DL','语言模型'],flow:['从原文构造前缀和下一Token目标','Transformer算下一Token概率','用真实下一Token算负对数损失','反向传播并更新模型权重'],why:['输入是前缀Token序列。','训练目标是下一Token的条件分布。','目标来自原始序列，自监督仍有明确标签和损失。','多层神经网络更新权重，是深度学习训练。']},
-{id:'click-training',title:'深度推荐：点击预测训练',text:'固定每次曝光的请求、用户历史和候选属性，将已成熟的点击0/1作为标签。多层MLP输出点击概率，以二元交叉熵更新参数；此处没有按奖励做策略更新。',input:'context',goal:'click',feedback:'label',phase:'train',domains:['AI','ML','DL','推荐'],flow:['绑定请求、曝光、特征与成熟标签','MLP计算每个曝光的点击概率','按0/1标签计算二元交叉熵','更新预测器；用独立切分检查'],why:['输入包含请求、历史、候选等上下文。','预测概率服务于排序，不是直接学习动作策略。','标签来自日志，是监督信号而非自动属于RL。','题目明确用交叉熵更新预测器。']},
-{id:'llm-answer',title:'冻结语言模型：带示例回答',text:'已训练的对话语言模型读取用户问题和两条示例，用固定参数逐Token生成回答。上下文会增长，但这次没有优化器、梯度更新或奖励训练。',input:'text',goal:'answer',feedback:'none',phase:'infer',domains:['AI','ML模型的使用','DL模型的使用','LLM应用'],flow:['拼接问题与示例作为上下文','固定模型计算下一Token分布','采样/选择Token并延长上下文','停止后返回文字；模型参数未更新'],why:['示例和问题都进入文本上下文。','整段任务目标是生成回答；底层逐Token预测。','没有训练反馈不等于模型从未训练。','上下文变化属于本次推理，不等于微调。']},
-{id:'tool-agent',title:'推荐助手：工具循环',text:'冻结的对话模型观察用户请求和目录工具回执，建议下一次只读查询；控制器实际执行并核验，再决定继续或返回。没有根据本次成功或失败更新模型参数。',input:'state',goal:'act',feedback:'none',phase:'infer',domains:['AI系统','LLM应用','Agent','推荐'],flow:['读取任务状态与已返回的观察','固定模型建议工具与参数','控制器执行只读工具并核验回执','更新任务状态再决策；模型权重不变'],why:['本段输入是当前任务状态及工具观察。','系统选择动作并检查结果，不只是生成文字。','工具成功/失败是观察；未被用于参数训练。','Agent可用冻结模型工作，Agent不等于RL。']},
-{id:'rl-policy',title:'网格导航：策略训练',text:'机器人在教学网格中读取位置，选择上/下/左/右，移动后得到终点奖励或步数代价。收集轨迹并更新策略参数，以提高期望累计回报。',input:'state',goal:'act',feedback:'reward',phase:'train',domains:['AI','ML','强化学习','Agent'],flow:['观察位置与允许动作','策略采样动作并改变环境','记录奖励及后续状态形成轨迹','根据回报估计更新策略参数'],why:['输入是环境状态。','输出是会影响后续状态的动作。','反馈是动作后奖励，目标是期望累计回报。','这里确实用轨迹更新策略，不只是执行策略。']},
-{id:'fixed-rule',title:'固定库存规则：无模型',text:'目录程序读取库存数；若库存为0就隐藏条目，否则保留。规则由程序员固定写出，不从数据拟合任何阈值、权重或策略。',input:'numbers',goal:'rule',feedback:'none',phase:'rule',domains:['规则系统','推荐系统组件'],flow:['读取库存数','执行库存等于0的判断','据固定规则保留或隐藏条目','不计算训练目标，也不更新模型参数'],why:['输入是库存数。','任务就是执行固定筛选规则。','没有训练反馈，因为这里没有拟合过程。','推荐系统可含普通代码；不能因此称每个组件为ML。']}
+  {
+    id:'regression',
+    title:'销量回归：离线拟合',
+    text:'给定过去的温度、门店活动强度和实际销量，线性模型反复预测销量，并用预测值与实际销量的平方差更新权重。请只针对这里的拟合阶段做判断。',
+    input:'numbers',goal:'value',feedback:'label',phase:'train',
+    domains:['AI','ML','回归'],
+    flow:['读取数值特征与历史实际销量','计算预测销量','对照实际销量计算平方误差','根据误差更新权重，随后在独立数据上评估'],
+    why:['输入是有明确单位的数值特征。','希望预测的是一个具体销量数值，而不是类别或文字。','历史实际销量就是观测标签，标签不必由人工逐条手写。','这里明确根据误差更新权重，属于监督学习训练阶段。']
+  },
+  {
+    id:'clusters',
+    title:'书籍分组：K-means 聚类',
+    text:'把每本书的两维特征向量交给 K-means（K 均值聚类），不提供任何预先定义的类别或点击标签。算法按到聚类中心的距离给书分组，再更新中心位置以缩小各组内部的平方距离。',
+    input:'vectors',goal:'cluster',feedback:'structure',phase:'train',
+    domains:['AI','ML','无监督学习','可用作推荐组件'],
+    flow:['读取没有类别标签的书籍向量','按距离把每本书分配到最近的中心','计算组内平方距离这一结构目标','根据分组结果更新聚类中心'],
+    why:['输入是没有预设类别标签的书籍特征向量。','输出是数据驱动形成的簇编号，不是人工预先定好的类别。','没有类别标签不代表没有目标——组内距离就是明确的优化目标。','不断更新聚类中心属于拟合阶段；用固定中心给新书分组才是推理。']
+  },
+  {
+    id:'language-training',
+    title:'小语言模型：下一 Token 训练',
+    text:'把原文“春 风 来”切分为 Token，用“春”预测“风”、用“春 风”预测“来”；多层 Transformer 模型根据目标 Token 的预测概率计算负对数损失，并更新全部权重。',
+    input:'text',goal:'next',feedback:'self',phase:'train',
+    domains:['AI','ML','DL','语言模型'],
+    flow:['从原文自动切出前缀与下一个 Token 目标','Transformer 计算下一个 Token 的概率分布','对照真实下一个 Token 计算负对数损失','反向传播梯度并更新模型权重'],
+    why:['输入是文本前缀组成的 Token 序列。','训练目标是预测下一个 Token 的条件概率分布。','预测目标直接取自原始文本，自监督学习同样有清晰的目标与损失。','多层神经网络在更新权重，属于深度学习训练。']
+  },
+  {
+    id:'click-training',
+    title:'深度推荐：点击预测训练',
+    text:'整理每次曝光时的请求、用户历史和候选书籍属性，把已经成熟的点击记录（0 或 1）作为标签。多层感知机（MLP）输出点击概率，并用二元交叉熵更新参数；这里没有按长期奖励做策略更新。',
+    input:'context',goal:'click',feedback:'label',phase:'train',
+    domains:['AI','ML','DL','推荐'],
+    flow:['整理每次曝光对应的请求、历史、候选特征与点击标签','MLP 计算每条曝光的点击概率','对照 0/1 点击标签计算二元交叉熵损失','更新预测器权重，并用独立切分的数据做检验'],
+    why:['输入包含请求、用户历史和候选属性等上下文信息。','输出是服务于排序的点击概率，而不是直接学习环境动作策略。','点击标签来自历史观测日志，属于监督信号，并不会自动变成强化学习。','这里明确用交叉熵损失更新了预测模型参数。']
+  },
+  {
+    id:'llm-answer',
+    title:'固定参数的语言模型：带示例回答',
+    text:'已经训练好的对话语言模型读入用户问题和两条示例，保持参数不变，逐个 Token 生成回答。虽然对话上下文在不断变长，但过程中没有优化器、梯度更新或奖励训练。',
+    input:'text',goal:'answer',feedback:'none',phase:'infer',
+    domains:['AI','ML 模型的使用','DL 模型的使用','LLM 应用'],
+    flow:['把用户问题与示例拼接为当前文本上下文','参数固定的模型计算下一个 Token 的概率分布','按规则选出下一个 Token 并追加到上下文末尾','遇到结束条件后返回完整回答，模型参数未变'],
+    why:['问题和示例都以文本形式放进了输入上下文。','从整段任务看，目标是生成一段回答（底层则是逐 Token 预测）。','本次推理没有训练反馈，但模型在上线前早已完成训练。','上下文变长属于推理时的输入变化，并不等同于微调权重。']
+  },
+  {
+    id:'tool-agent',
+    title:'书店推荐助手：工具调用循环',
+    text:'参数固定的对话模型观察用户请求和目录工具的返回结果，建议下一次只读查询；程序（控制器）负责执行查询并核对结果，再决定继续查询还是回复读者。整个过程不会根据本次成败更新模型权重。',
+    input:'state',goal:'act',feedback:'none',phase:'infer',
+    domains:['AI 系统','LLM 应用','Agent','推荐'],
+    flow:['读取当前任务状态与已返回的工具观察','固定参数的模型提出工具调用建议与参数','控制器执行只读查询并核对返回结果','更新任务状态并继续决策，模型权重保持不变'],
+    why:['这一步的输入是当前的任务状态和工具回执。','系统不只是输出一段文字，而是在选择动作并核验外部结果。','工具成功或失败只是新的观察信息，没有被用来更新模型参数。','Agent 可以基于固定参数的模型运行，调用工具不等于强化学习。']
+  },
+  {
+    id:'rl-policy',
+    title:'网格导航：策略训练',
+    text:'机器人在教学网格中读取当前位置，从上、下、左、右中选择移动方向，并在移动后获得到达终点的奖励或步数代价。系统收集完整轨迹并更新策略参数，以提高长期期望累计回报。',
+    input:'state',goal:'act',feedback:'reward',phase:'train',
+    domains:['AI','ML','强化学习','Agent'],
+    flow:['观察当前所处位置与允许采取的动作','策略采样一个动作并改变环境状态','记录每一步的奖励与后续状态，形成轨迹','根据累计回报估计更新策略参数'],
+    why:['输入是机器人当前的环境状态。','输出是会真正改变后续状态的动作。','反馈来自行动后的环境奖励，优化目标是长期期望累计回报。','这里确实利用交互轨迹更新了策略参数，而不只是执行已有策略。']
+  },
+  {
+    id:'fixed-rule',
+    title:'固定库存规则：无学习模型',
+    text:'书店目录程序读取每本书的库存数；如果库存等于 0 就隐藏该条目，否则保留。规则由工程师预先写定，不从数据中拟合任何阈值、权重或策略。',
+    input:'numbers',goal:'rule',feedback:'none',phase:'rule',
+    domains:['规则系统','推荐系统组件'],
+    flow:['读取商品当前的库存数值','判断库存是否等于 0','按照固定规则隐藏或保留条目','不计算训练损失，也不更新任何模型参数'],
+    why:['输入是代表库存数量的数值。','任务本身就是执行一条预先写定的筛选规则。','这里没有模型拟合过程，因此不存在训练反馈。','推荐系统里可以包含普通规则代码，不能因此把每个组件都称作机器学习。']
+  }
 ].map(c=>Object.freeze({...c,domains:Object.freeze(c.domains),flow:Object.freeze(c.flow),why:Object.freeze(c.why)})));
 const keys=Object.freeze(Object.keys(AXES));
-function classify(id,answers={}){const item=CASES.find(x=>x.id===id);if(!item)throw Error('未知情境');const checks=keys.map((key,i)=>{const value=answers[key]===undefined?'':answers[key];if(typeof value!=='string'||value!==''&&!Object.hasOwn(AXES[key],value))throw Error('非法的'+key+'选项');return {key,answered:value!=='',correct:value===item[key],expected:item[key],why:item.why[i]};});return {item,checks,complete:checks.every(x=>x.answered),correct:checks.every(x=>x.correct),passed:checks.filter(x=>x.correct).length};}
-function reveal(id,stage){const item=CASES.find(x=>x.id===id);if(!item)throw Error('未知情境');if(!Number.isInteger(stage)||stage<0||stage>4)throw Error('步骤须为0至4');return item.flow.slice(0,stage);}
-function scalarExample(w=2){if(!Number.isFinite(w))throw Error('权重须有限');const x=3,b=1,target=9,prediction=w*x+b,loss=(prediction-target)**2,gradient=2*(prediction-target)*x,nextWeight=w-.05*gradient;const nextPrediction=nextWeight*x+b;if(![prediction,loss,gradient,nextWeight,nextPrediction].every(Number.isFinite))throw Error('计算超出有限范围');return {prediction,loss,gradient,nextWeight,nextPrediction};}
+function classify(id,answers={}){const item=CASES.find(x=>x.id===id);if(!item)throw Error('未知场景');const checks=keys.map((key,i)=>{const value=answers[key]===undefined?'':answers[key];if(typeof value!=='string'||value!==''&&!Object.hasOwn(AXES[key],value))throw Error('非法的 '+key+' 选项');return {key,answered:value!=='',correct:value===item[key],expected:item[key],why:item.why[i]};});return {item,checks,complete:checks.every(x=>x.answered),correct:checks.every(x=>x.correct),passed:checks.filter(x=>x.correct).length};}
+function reveal(id,stage){const item=CASES.find(x=>x.id===id);if(!item)throw Error('未知场景');if(!Number.isInteger(stage)||stage<0||stage>4)throw Error('步骤须为 0 至 4');return item.flow.slice(0,stage);}
+function scalarExample(w=2){if(!Number.isFinite(w))throw Error('权重须为有限数值');const x=3,b=1,target=9,prediction=w*x+b,loss=(prediction-target)**2,gradient=2*(prediction-target)*x,nextWeight=w-.05*gradient;const nextPrediction=nextWeight*x+b;if(![prediction,loss,gradient,nextWeight,nextPrediction].every(Number.isFinite))throw Error('计算超出有限范围');return {prediction,loss,gradient,nextWeight,nextPrediction};}
 function previewHref(href,preview){if(!preview||!href.match(/^[^:#?]+\.html(?:[?#]|$)/))return href;const [base,...hash]=href.split('#'),parts=base.split('?'),query=new URLSearchParams(parts[1]||'');query.set('preview','1');return parts[0]+'?'+query.toString()+(hash.length?'#'+hash.join('#'):'');}
 const api={AXES,CASES,classify,reveal,scalarExample,previewHref};root.AITaskMap=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id);if(!$('taskCase'))return;const preview=new URLSearchParams(root.location.search).get('preview')==='1';document.querySelectorAll('a[href]').forEach(a=>a.setAttribute('href',previewHref(a.getAttribute('href'),preview)));const text=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;return e;};let stage=0;
 CASES.forEach(c=>{const op=text('option',c.title);op.value=c.id;$('taskCase').append(op);});keys.forEach(key=>{Object.entries(AXES[key]).forEach(([value,label])=>{const op=text('option',label);op.value=value;$('task-'+key).append(op);});});
 function clearFeedback(){const f=$('taskFeedback');f.textContent='';f.classList.remove('correct','incorrect');$('taskChecks').replaceChildren();}
-function render(){const c=CASES.find(c=>c.id===$('taskCase').value);$('taskScenario').textContent=c.text;$('taskSteps').replaceChildren(...reveal(c.id,stage).map((value,i)=>{const li=text('li',(i+1)+' · '+value);return li;}));$('taskStage').textContent=stage+'/4 · '+(stage===4?'完整流程已展示；仍需独立提交四轴判断。':'每次揭示一个接口，先预测下一步。');$('taskNext').disabled=stage===4;$('taskDomains').hidden=stage<4;$('taskDomains').textContent='可同时成立的描述：'+c.domains.join(' / ')+'。标签描述不同维度，不是互斥选项。';}
+function render(){const c=CASES.find(c=>c.id===$('taskCase').value);$('taskScenario').textContent=c.text;$('taskSteps').replaceChildren(...reveal(c.id,stage).map((value,i)=>{const li=text('li',(i+1)+' · '+value);return li;}));$('taskStage').textContent=stage+'/4 · '+(stage===4?'完整流程已展开，现在可以独立提交四个维度的判断。':'每次点击展开一步，建议先猜猜下一步会发生什么。');$('taskNext').disabled=stage===4;$('taskDomains').hidden=stage<4;$('taskDomains').textContent='可以同时适用的标签：'+c.domains.join(' / ')+'（它们描述不同侧面，并不互相排斥）。';}
 function resetCase(){stage=0;keys.forEach(key=>$('task-'+key).value='');clearFeedback();render();}
-$('taskCase').addEventListener('change',resetCase);keys.forEach(key=>$('task-'+key).addEventListener('change',()=>{clearFeedback();}));$('taskNext').addEventListener('click',()=>{stage=Math.min(4,stage+1);render();});$('taskReveal').addEventListener('click',()=>{stage=4;render();});$('taskReset').addEventListener('click',()=>{$('taskCase').value=CASES[0].id;resetCase();});$('taskClassify').addEventListener('submit',event=>{event.preventDefault();const answer=Object.fromEntries(keys.map(key=>[key,$('task-'+key).value]));const r=classify($('taskCase').value,answer),out=$('taskFeedback');out.textContent=r.complete?(r.correct?'四轴全部匹配。':'当前匹配 '+r.passed+'/4；检查下方具体证据。'):'四个轴都选好再判题；未选不按正确计算。';out.classList.toggle('correct',r.correct);out.classList.toggle('incorrect',!r.correct);$('taskChecks').replaceChildren(...r.checks.map(c=>{const li=text('li',(c.correct?'✓ ':c.answered?'✕ ':'未答 · ')+c.why);li.className=c.correct?'task-ok':'task-review';return li;}));});resetCase();
+$('taskCase').addEventListener('change',resetCase);keys.forEach(key=>$('task-'+key).addEventListener('change',()=>{clearFeedback();}));$('taskNext').addEventListener('click',()=>{stage=Math.min(4,stage+1);render();});$('taskReveal').addEventListener('click',()=>{stage=4;render();});$('taskReset').addEventListener('click',()=>{$('taskCase').value=CASES[0].id;resetCase();});$('taskClassify').addEventListener('submit',event=>{event.preventDefault();const answer=Object.fromEntries(keys.map(key=>[key,$('task-'+key).value]));const r=classify($('taskCase').value,answer),out=$('taskFeedback');out.textContent=r.complete?(r.correct?'四个维度全部判断正确！':'当前答对 '+r.passed+'/4 项，请对照下方逐项解析。'):'请先选完四个维度再核对（未选不按正确计）。';out.classList.toggle('correct',r.correct);out.classList.toggle('incorrect',!r.correct);$('taskChecks').replaceChildren(...r.checks.map(c=>{const li=text('li',(c.correct?'✓ ':c.answered?'✕ ':'未选 · ')+c.why);li.className=c.correct?'task-ok':'task-review';return li;}));});resetCase();
 })(typeof globalThis!=='undefined'?globalThis:this);

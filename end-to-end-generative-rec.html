@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="剖析多阶段推荐漏斗的目标撕裂与早筛误杀，系统拆解 OneRec、OneRec-V2（Lazy Decoder-Only 与真实时长强化学习）和开源复现栈 MiniOneRec。">
+  <meta name="description" content="剖析多阶段推荐漏斗的目标不一致与早期截断丢失，系统拆解 OneRec、OneRec-V2（Lazy Decoder-Only 与真实时长强化学习）和开源复现框架 MiniOneRec。">
   <title>F.11 从多阶段漏斗到端到端生成：OneRec、OneRec-V2 与 MiniOneRec · 学习实验室</title>
   <link rel="stylesheet" href="assets/lesson.css">
   <style>
@@ -46,48 +46,48 @@
       </div>
 
       <header class="lesson-hero">
-        <p class="eyebrow">F.11 · 从“四级串联漏斗”到“一个生成模型直出列表”</p>
+        <p class="eyebrow">F.11 · 从“四级串联漏斗”到“统一生成模型直出列表”</p>
         <h1>从多阶段漏斗到端到端生成：<br>OneRec、OneRec-V2 与 MiniOneRec</h1>
-        <p class="lede">一条精排分很高的视频，为什么连展示机会都没有？先用十条视频追踪候选在哪里消失，再看 OneRec 如何逐码生成物品，OneRec-V2 如何读取历史、利用观看反馈更新概率。</p>
+        <p class="lede">一条精排得分很高的优质视频，为什么常常连展示机会都没有？本章先通过十条视频的小目录追踪候选在漏斗里的流失过程，再系统拆解 OneRec 如何逐码生成整份列表、OneRec-V2 如何精简历史编码并引入真实观看反馈强化学习，以及如何理性解读工业论文的线上实验证据。</p>
         <ul class="objectives">
-          <li>说清不同阶段的目标为何可能冲突，并算出早期漏掉正例后的召回率上限。</li>
-          <li>追踪 OneRec 如何生成列表，核对线上收益来自哪个版本、哪段流量和哪种对照。</li>
-          <li>区分编码占比和总计算降幅，手算 OneRec-V2 的时长分位与 GBPO 梯度。</li>
-          <li>对照 MiniOneRec 开源全栈，把 RQ-VAE、Qwen SFT、前缀树约束解码和 RL 串成一条初学者可亲手复现的路线。</li>
+          <li>理解多阶段漏斗中不同阶段目标不一致的原因，并算出早期漏掉正例后的召回率上限。</li>
+          <li>掌握 OneRec 会话级生成的基本机制，学会按版本、流量比例与对照组核对线上实验证据。</li>
+          <li>区分“编码器占比”与“总计算量降幅”，能够手算 OneRec-V2 的时长分位奖励与 GBPO 局部梯度。</li>
+          <li>结合开源框架 MiniOneRec，把 RQ-VAE 编码、SFT 微调、前缀树约束解码和强化学习串成可复现的完整路线。</li>
         </ul>
         <div class="lesson-meta">
           <span>建议 60–80 分钟</span>
-          <span>10 条视频 · 排序、计算成本与梯度</span>
-          <span>7 道自动检验题 · 100% 离线可复算</span>
+          <span>10 条视频样例 · 排序、计算成本与梯度</span>
+          <span>7 道自动检验题 · 本地离线可复算</span>
         </div>
         <p class="small muted">前序衔接：<a href="semantic-behavior.html">F.03 语义与行为融合</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 与离散编码</a>、<a href="valid-item-generation.html">F.07 有效物品生成与前缀树</a>、<a href="recommendation-training.html">F.08 推荐的 SFT 与偏好目标</a>、<a href="group-relative-policy.html">E.13 GRPO 强化学习</a>。</p>
       </header>
 
       <section class="article-section" id="funnel-painpoints">
-        <h2>01 · 为什么四级漏斗会悄悄把好内容“提前处决”？</h2>
-        <p>把传统推荐系统的四级漏斗（召回 → 粗排 → 精排 → 重排）想象成一场<strong>四轮不同标准的招聘面试</strong>：第一轮简历筛查只看关键词（召回），第二轮电话筛只看毕业院校（粗排），第三轮技术总监才深度考察项目能力（精排），第四轮 VP 看团队技能互补（重排）。</p>
-        <p>这套架构工程上很成熟，但有两个写死在结构里的天花板：</p>
+        <h2>01 · 为什么四级漏斗会过早过滤掉高价值内容？</h2>
+        <p>工业界经典的四级级联漏斗（召回 → 粗排 → 精排 → 重排）很像一场<strong>四轮标准各异的招聘筛选</strong>：第一轮只凭简历关键词初筛（召回），第二轮按毕业院校与硬指标再砍一刀（粗排），第三轮技术负责人深度评估实际项目能力（精排），第四轮综合考量团队多样性与互补性（重排）。</p>
+        <p>这套分层架构在工程上非常成熟，能够在毫秒级延迟内从亿级候选库里挑出几十条内容；但它存在两项写死在串联结构里的固有局限：</p>
         <ul>
-          <li><strong>目标不一致（Objective Mismatch）</strong>：召回通常只用轻量向量内积去凑点击或关键词相似，根本看不到复杂的实时上下文与长时观看体验；粗排、精排、重排各自优化略有差异的目标函数，上游并不真正知道下游最想要什么。</li>
-          <li><strong>不可逆的早筛误杀（Irreversible Early Drop）</strong>：哪怕某条深度长视频在精排模型眼里得 0.96 分，只要它的标题不够“标题党”、在第一轮召回或第二轮粗排被截断在候选池之外，它进入最终展示列表的概率就是<strong>严格的 0</strong>——后面的精排模型再强大也永远见不到它！</li>
+          <li><strong>阶段目标不一致（Objective Mismatch）：</strong>召回模型受限于海量候选的检索成本，通常只能用轻量向量内积拟合浅层点击或共现信号，看不到复杂的实时上下文与长时观看体验；粗排、精排、重排各自优化略有差异的目标函数，上游阶段并不真正了解下游最看重什么。</li>
+          <li><strong>不可逆的早期截断丢失（Irreversible Early Drop）：</strong>哪怕一条深度长视频在精排模型眼里能拿 0.96 的高分，只要它的浅层关键词或热门特征不够突出、在召回或粗排阶段被截断在候选池之外，它进入最终展示列表的概率就是<strong>严格的 0</strong>——下游精排模型再精密，也永远见不到这条候选。</li>
         </ul>
-        <p>此外，企业需要同时维护四套异构模型、数千条特征管道和跨服务通信链路，算力被层层冗余消耗，研发迭代也容易出现“召回调好了，精排没接住”的内耗。</p>
+        <p>此外，团队还必须长期维护四套异构模型、数千条特征管道和跨服务通信链路。算力被层层冗余消耗，研发迭代也容易陷入“召回改好了，粗排或精排却没接住”的协同阻力。</p>
 
         <figure class="e2e-svg-box" tabindex="0">
-          <svg viewBox="0 0 780 258" role="img" aria-label="传统四级漏斗不可逆早筛误杀对比端到端生成式单模型">
+          <svg viewBox="0 0 780 258" role="img" aria-label="传统四级漏斗的早期截断丢失对比端到端生成式单模型">
             <rect x="0" y="0" width="780" height="258" rx="8" fill="#f8faff"/>
             <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">对比：传统四级级联漏斗（上） vs 端到端生成式推荐（下）</text>
 
             <rect x="18" y="42" width="146" height="66" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
             <text x="91" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="#23364b">1. 召回 (10→6)</text>
-            <text x="91" y="83" text-anchor="middle" font-size="11" fill="#9b2c2c">误杀深度干货 V03/V09</text>
-            <text x="91" y="99" text-anchor="middle" font-size="11" fill="#65788c">偏浅层热门词</text>
+            <text x="91" y="83" text-anchor="middle" font-size="11" fill="#9b2c2c">漏掉高价值 V03 / V09</text>
+            <text x="91" y="99" text-anchor="middle" font-size="11" fill="#65788c">偏向浅层热门特征</text>
 
             <text x="178" y="80" text-anchor="middle" font-size="16" fill="#65788c">→</text>
 
             <rect x="192" y="42" width="146" height="66" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
             <text x="265" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="#23364b">2. 粗排 (6→5)</text>
-            <text x="265" y="83" text-anchor="middle" font-size="11" fill="#9b2c2c">再误杀干货 V07</text>
+            <text x="265" y="83" text-anchor="middle" font-size="11" fill="#9b2c2c">又漏掉高价值 V07</text>
             <text x="265" y="99" text-anchor="middle" font-size="11" fill="#65788c">精排再也见不到</text>
 
             <text x="352" y="80" text-anchor="middle" font-size="16" fill="#65788c">→</text>
@@ -95,14 +95,14 @@
             <rect x="366" y="42" width="152" height="66" rx="8" fill="#ffffff" stroke="#c7d5e6"/>
             <text x="442" y="64" text-anchor="middle" font-size="13" font-weight="600" fill="#23364b">3. 精排 + 4. 重排</text>
             <text x="442" y="83" text-anchor="middle" font-size="11" fill="#405a76">只能在残余 5 条里选 4 条</text>
-            <text x="442" y="99" text-anchor="middle" font-size="11" fill="#8a5522">标题党 V01/V02 占走坑位</text>
+            <text x="442" y="99" text-anchor="middle" font-size="11" fill="#8a5522">浅层高分 V01 / V02 居前</text>
 
             <text x="532" y="80" text-anchor="middle" font-size="16" fill="#65788c">→</text>
 
             <rect x="546" y="42" width="216" height="66" rx="8" fill="#fff5e9" stroke="#e2be94"/>
             <text x="654" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#8a5522">漏斗最终列表</text>
             <text x="654" y="86" text-anchor="middle" font-size="12" fill="#8a5522">Recall@4 仅 25% (1/4)</text>
-            <text x="654" y="102" text-anchor="middle" font-size="11" fill="#8a5522">高价值内容早已被拦截</text>
+            <text x="654" y="102" text-anchor="middle" font-size="11" fill="#8a5522">高价值内容已在前两关截断</text>
 
             <line x1="18" y1="130" x2="762" y2="130" stroke="#dae3ed" stroke-dasharray="5 4"/>
 
@@ -116,55 +116,55 @@
             <rect x="240" y="148" width="278" height="84" rx="8" fill="#3866d9" stroke="#2c52a8"/>
             <text x="379" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">端到端生成模型（OneRec / V2）</text>
             <text x="379" y="194" text-anchor="middle" font-size="11" fill="#dbe7ff">逐码生成 → 核对完整路径与在架目录</text>
-            <text x="379" y="214" text-anchor="middle" font-size="11" fill="#dbe7ff">前缀一旦被剪掉，其下物品仍会丢失</text>
+            <text x="379" y="214" text-anchor="middle" font-size="11" fill="#dbe7ff">束搜索若提前剪枝，相关分支仍可能丢失</text>
 
             <text x="534" y="194" text-anchor="middle" font-size="16" fill="#188778">→</text>
 
             <rect x="550" y="148" width="212" height="84" rx="8" fill="#eaf6f2" stroke="#188778"/>
             <text x="656" y="172" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">生成候选列表</text>
             <text x="656" y="194" text-anchor="middle" font-size="12" fill="#176f60">V03、V07、V09 有机会入选</text>
-            <text x="656" y="214" text-anchor="middle" font-size="11" fill="#176f60">实际命中取决于模型和搜索</text>
+            <text x="656" y="214" text-anchor="middle" font-size="11" fill="#176f60">实际命中取决于模型与搜索宽度</text>
           </svg>
-          <figcaption><strong>图 1：</strong>多阶段漏斗一旦在召回或粗排丢掉高价值物品，后面再精密的精排也无法补救。OneRec 尝试逐码提出整份列表，搜索时仍可能提前丢掉高分物品。</figcaption>
+          <figcaption><strong>图 1：</strong>多阶段漏斗一旦在召回或粗排阶段丢掉高价值物品，后续精排再精密也无法补救。端到端生成式推荐尝试用统一模型逐码直接提出整份列表，但束搜索剪枝时仍需注意前缀保留问题。</figcaption>
         </figure>
       </section>
 
       <section class="article-section" id="onerec-v1">
-        <h2>02 · OneRec 怎样生成一整份列表？</h2>
-        <p>2025 年初，Deng 等人把检索和排序合成一个生成任务。模型可以一次提出多份有顺序的列表。上线时还要决定采用哪份列表、让哪些请求使用它。先用 <a href="semantic-id-quantization.html">F.06</a> 到 <a href="recommendation-training.html">F.08</a> 的知识读懂最初的训练方案。<a href="https://arxiv.org/html/2502.18965v1#S3">OneRec 首篇论文 §3</a></p>
+        <h2>02 · OneRec 怎样一次性生成一整份列表？</h2>
+        <p>2025 年初，快手团队在 <strong>OneRec</strong> 论文中尝试把检索与排序统一成单个序列生成任务：模型不再逐条给成千上万个候选打分，而是像语言模型续写句子那样，直接输出多份带顺序的推荐列表。上线部署时，系统再决定最终采纳哪份列表以及哪些流量走生成模型。借助 <a href="semantic-id-quantization.html">F.06</a> 到 <a href="recommendation-training.html">F.08</a> 的基础，我们可以把 OneRec V1 的核心设计拆成三步（参见 <a href="https://arxiv.org/html/2502.18965v1#S3">OneRec 首篇论文 §3</a>）：</p>
         <ol>
-          <li><strong>语义 ID。</strong>把视频表示量化成多层编码，例如 <code>c0-s1-t0</code>。相似视频可能共享前缀，每一步只需在当前层的词表里选择。</li>
-          <li><strong>会话级生成。</strong>编码器读取用户历史，解码器逐码生成视频序列。第二条视频以第一条为条件。把两条对调，整份列表的概率也可能改变。</li>
-          <li><strong>迭代偏好对齐（IPA）。</strong>用束搜索为同一段历史提出多份列表，让奖励模型（RM）根据观看、互动等目标估计偏好。取最高分和最低分的列表组成偏好对，在部分样本上把直接偏好优化（DPO）损失加到下一码预测损失中。这里两份列表的优劣来自模型估计。</li>
+          <li><strong>多层语义 ID（Semantic ID，简称 SID）：</strong>把每条视频的多模态与协同表示量化成多层离散编码（例如 <code>c0-s1-t0</code>）。内容或受众相近的视频倾向共享前缀，解码器每一步只需在当前层较小的码表里挑选一个码，而不是对亿级视频 ID 做一次庞大 Softmax。</li>
+          <li><strong>会话级自回归生成：</strong>采用经典的编码器-解码器（Encoder-Decoder）结构——编码器读取用户的历史交互序列，解码器逐码生成接下来要展示的一整串视频（一个会话列表）。生成第二条视频时会以第一条为条件，因此把两条视频互换位置，整份列表的联合概率也会随之改变，天然具备列表级上下文建模能力。</li>
+          <li><strong>迭代偏好对齐（Iterative Preference Alignment，简称 IPA）：</strong>仅靠模仿历史曝光日志的下一码预测，模型学到的往往是“旧系统推过什么”，未必是“用户最喜欢哪份列表”。因此 OneRec 用束搜索（beam search）为同一用户历史生成多份候选列表，交由奖励模型（Reward Model，简称 RM）按观看、互动等综合指标打分；再挑出得分最高与最低的列表组成偏好对，在部分样本上将直接偏好优化（DPO）损失与下一码预测损失联合训练。需要留意的是，这一阶段两份列表的优劣判断依赖的是离线奖励模型估计，而非用户真实的线上反馈。</li>
         </ol>
       </section>
 
       <section class="article-section" id="onerec-v2">
-        <h2>03 · OneRec-V2：拆掉重型 Encoder 与接入真实反馈 RL（Kuaishou, 2025）</h2>
-<p>OneRec-V2 研究两个问题。长历史如何降低计算成本？直接使用用户反馈时，如何让策略更新更稳定？</p>
+        <h2>03 · OneRec-V2：精简历史编码与接入真实反馈 RL（Kuaishou, 2025）</h2>
+        <p>OneRec V1 跑通了端到端生成的工业链路，但很快碰上两个实际瓶颈：第一，用户的历史交互序列非常长，而每次要生成的目标视频编码只有几十个词元，重型深层编码器吃掉了绝大部分算力，让模型难以继续扩大参数规模；第二，V1 的偏好优化依赖静态奖励模型，长期迭代容易偏向“讨好奖励模型”而不是提升真实观看体验。2025 年下半年提出的 <strong>OneRec-V2</strong> 正是针对这两个问题给出的改进。</p>
 
         <figure class="e2e-svg-box" tabindex="0">
-          <svg viewBox="0 0 780 288" role="img" aria-label="OneRec Encoder-Decoder 与 OneRec-V2 Lazy Decoder-Only 算力与 RL 闭环对比">
+          <svg viewBox="0 0 780 288" role="img" aria-label="OneRec Encoder-Decoder 与 OneRec-V2 Lazy Decoder-Only 算力与 RL 更新机制对比">
             <rect x="0" y="0" width="780" height="288" rx="8" fill="#f8faff"/>
-            <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">架构跃迁：OneRec V1（重型 Encoder 瓶颈） → OneRec-V2（Lazy Decoder-Only + 真实反馈 RL）</text>
+            <text x="18" y="26" font-size="14" font-weight="700" fill="#23364b">架构演进：OneRec V1（重型 Encoder 瓶颈） → OneRec-V2（Lazy Decoder-Only + 真实反馈 RL）</text>
 
             <rect x="18" y="44" width="356" height="226" rx="8" fill="#ffffff" stroke="#d5e0ee"/>
             <rect x="18" y="44" width="356" height="32" rx="8" fill="#fff5e9"/>
             <text x="196" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#8a5522">OneRec V1 · Encoder-Decoder</text>
 
             <rect x="36" y="90" width="232" height="58" rx="6" fill="#fbe2ca" stroke="#d6aa85"/>
-            <text x="152" y="114" text-anchor="middle" font-size="12" font-weight="700" fill="#7c471b">重型深层 Encoder（L_ctx ≈ 960+）</text>
-            <text x="152" y="135" text-anchor="middle" font-size="11" fill="#7c471b">教学示例占 93.75%</text>
+            <text x="152" y="114" text-anchor="middle" font-size="12" font-weight="700" fill="#7c471b">重型深层 Encoder（历史 ≈ 960+）</text>
+            <text x="152" y="135" text-anchor="middle" font-size="11" fill="#7c471b">简化示例占 93.75%</text>
 
             <rect x="280" y="90" width="78" height="58" rx="6" fill="#edf2ff" stroke="#89a9df"/>
             <text x="319" y="114" text-anchor="middle" font-size="12" font-weight="700" fill="#2c52a8">Decoder</text>
             <text x="319" y="135" text-anchor="middle" font-size="11" fill="#2c52a8">示例 6.25%</text>
 
             <rect x="36" y="166" width="322" height="86" rx="6" fill="#f6f8fc" stroke="#dae3ed"/>
-            <text x="48" y="188" font-size="12" font-weight="600" fill="#23364b">瓶颈拆解：</text>
-            <text x="48" y="209" font-size="11" fill="#405a76">• 历史上下文远长于生成的几个物品 SID Token。</text>
-            <text x="48" y="228" font-size="11" fill="#405a76">• 绝大多数 FLOPs 消耗在历史重编码，模型难以扩到数 B 参数。</text>
-            <text x="48" y="246" font-size="11" fill="#405a76">• 依赖离线/静态奖励模型，长周期易出现 Reward Hacking。</text>
+            <text x="48" y="188" font-size="12" font-weight="600" fill="#23364b">主要瓶颈：</text>
+            <text x="48" y="209" font-size="11" fill="#405a76">• 用户历史上下文远长于要生成的少数物品 SID 词元。</text>
+            <text x="48" y="228" font-size="11" fill="#405a76">• 绝大多数算力耗在历史编码，主干难扩至数十亿参数。</text>
+            <text x="48" y="246" font-size="11" fill="#405a76">• 依赖静态奖励模型，长周期迭代易出现刷高代理分现象。</text>
 
             <rect x="396" y="44" width="366" height="226" rx="8" fill="#ffffff" stroke="#188778"/>
             <rect x="396" y="44" width="366" height="32" rx="8" fill="#eaf6f2"/>
@@ -182,52 +182,72 @@
 
             <rect x="414" y="166" width="332" height="86" rx="6" fill="#f2f9f7" stroke="#b8dfd6"/>
             <text x="426" y="188" font-size="12" font-weight="700" fill="#176f60">线上真实反馈强化学习（Real-Feedback RL）：</text>
-            <text x="426" y="209" font-size="11" fill="#23364b">1. 时长感知奖励塑形：按视频时长校准观看收益，防标题党刷分。</text>
-            <text x="426" y="228" font-size="11" fill="#23364b">2. GBPO 按优势正负调整分母，并停止分母梯度。</text>
-            <text x="426" y="246" font-size="11" fill="#405a76">（注：94% 削减与 8B 规模为 OneRec-V2 论文报告结果。）</text>
+            <text x="426" y="209" font-size="11" fill="#23364b">1. 时长感知奖励塑形：按视频时长校准收益，消除长度偏差。</text>
+            <text x="426" y="228" font-size="11" fill="#23364b">2. GBPO 按优势正负调节分母，并对分母停止梯度。</text>
+            <text x="426" y="246" font-size="11" fill="#405a76">（注：约 94% 算力降幅与 8B 规模均为 OneRec-V2 论文报告。）</text>
           </svg>
-          <figcaption><strong>图 2：</strong>去掉重型深层 Encoder 后，算力集中在直接产出目标物品 Token 的 Lazy Decoder 主干，为扩展参数规模与高频真实反馈 RL 腾出了关键空间。</figcaption>
+          <figcaption><strong>图 2：</strong>去掉重型深层 Encoder 后，计算预算集中在直接产出目标物品编码的 Lazy Decoder 主干上，为扩大模型参数规模与引入高频真实反馈强化学习腾出了关键空间。</figcaption>
         </figure>
 
-<h3>1. 先问百分比除以什么</h3>
-<p>教学账本假定每个位置都过 12 层、每层等成本。历史 960 个位置、生成 64 个位置，编码占旧结构的 960/(960+64)=93.75%。把历史缩到 128，比例降到 66.7%。轻量映射每个历史位置按 0.08 层计，这是本页假设。</p>
-<p>论文图 4 的 <strong>97.66%</strong> 是旧结构在长度 512 的例子中处理用户上下文的浮点运算占比，含交叉注意力中的上下文投影。论文约 <strong>94%</strong> 指换架构后总计算量的降幅。表 2 的 1B 组里，以编解码参数比 1∶1 作基准，1−18.89/296.36≈93.63%，换成 1∶2 则为 1−18.89/204.21≈90.75%。<a href="https://arxiv.org/html/2508.20900v4#S2">第 2 节、表 2</a></p>
-<div class="table-scroll" tabindex="0" role="region" aria-label="可横向滚动的历史读取图"><svg viewBox="0 0 780 190" style="min-width:680px" role="img" aria-label="相邻两块各自用交叉注意力读取同组历史键值，目标损失沿两条路径反传">
-<title>历史键值按组共享</title><desc>上下文处理器生成一组键值，块一和块二都读取。块一输出是块二输入。</desc>
-<defs><marker id="kvTip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#286480"/></marker></defs>
-<rect width="780" height="190" fill="#f6fafc"/><rect x="15" y="68" width="180" height="66" rx="9" fill="#daeee4"/>
-<g fill="#163e55" font-size="15"><text x="32" y="94">上下文处理器</text><text x="32" y="118">用户历史 → 一组 K、V</text>
-<text x="308" y="24">目标码前缀 ↓</text><text x="280" y="62">块 1　交叉注意力 → 因果自注意力 → 前馈网络</text>
-<text x="280" y="128">块 2　交叉注意力 → 因果自注意力 → 前馈网络</text><text x="310" y="177">预测下一个码 → 与目标比较 → 损失</text></g>
-<path d="M195 101H231V57H272" stroke="#286480" stroke-width="2" fill="none" marker-end="url(#kvTip)"/>
-<path d="M231 101V123H272" fill="none" stroke="#286480" stroke-width="2" marker-end="url(#kvTip)"/>
-<path d="M600 71V103" stroke="#286480" stroke-width="2" marker-end="url(#kvTip)"/>
-<path d="M600 136V156" stroke="#286480" stroke-width="2" marker-end="url(#kvTip)"/></svg></div>
-<p>窄屏可横滑。每个块的交叉注意力都读取历史，连续多个块可共用一组键和值（K、V），省去各块重复投影。目标码位计算损失，梯度也沿读取路径传回上下文处理器。</p>
-<h3>2. 从观看记录到优势 A</h3>
-<p>按视频自身时长分桶，在同一用户、同一桶内比较播放秒数。历史 5、10、20、40 秒，本次 20 秒，小于或等于它的有 3 条，分位得分为 3/4。空桶时这个分数无定义。批内按得分选高分组，超过上四分位筛选阈值且无明确负反馈才给 +1，等于阈值给 0。明确点踩优先给 −1，其余为 0。<a href="https://arxiv.org/html/2508.20900v4#S3.SS1.SSS1">第 3.1.1 节</a></p>
-<h3>3. 前向得分相同，梯度也相同吗？</h3>
-<p>看同一个用户和同一条完整输出。旧策略给它概率 q，新策略给 p，优势 A 表示要鼓励还是抑制。下面最大化单项得分，去掉论文损失前的负号和样本平均。摘要称 Adaptive Ratio Clipping，正文给出的算法是 GBPO（梯度有界策略优化）。<a href="https://arxiv.org/html/2508.20900v4#S3.SS1.SSS2">公式 11–12、图 9</a></p>
-<div class="formula">PPO 对照　r = p/q，取 min(rA, clip(r, 0.87, 1.15)A)<br>GBPO　得分 = Ap/d<br>A ≥ 0 时 d = max(q, sg(p))<br>A &lt; 0 时 d = max(q, 1 − sg(p))</div>
-<p>sg 在前向保留数值，反向把它看作常数。取 p=0.29、q=0.20、A=1，r=1.45。PPO 取 1.15，继续增大 p 得分也不动，导数为 0。GBPO 的 d=0.29，得分为 1。反向固定 d，导数为 1/0.29≈3.45。若重新计算分母再做差分就丢掉了停止梯度的约定。对模型参数求导还要乘上 p 对参数的导数，最小化损失时再取负号。</p>
-<div class="lab"><h3>改变概率，核对局部导数</h3>
-<p>这里的 PPO 边界固定。把 A 改成 −1，先猜哪个分母变成 0.71，再把 p 降到 0.15 看 PPO 下界。A=0 时两路都没有更新信号。</p>
-<label>当前概率 p<input id="policyP" type="range" min="0.01" max="0.99" step="0.01" value="0.29"></label>
-<label>旧概率 q<input id="policyQ" type="range" min="0.01" max="1" step="0.01" value="0.20"></label>
-<label>优势 A<input id="policyA" type="range" min="-1" max="1" step="1" value="1"></label>
-<button class="btn" type="button" id="policyReset">恢复示例</button>
-<p id="policyValues"></p><div id="policyResult" aria-live="polite"></div>
-<details><summary>再算一步 · 梯度怎样改变概率？</summary>
-<p>只练一个二选一模型，参数 z 决定 p=1/(1+exp(−z))。因此 dp/dz=p(1−p)。每次都从滑块的 p 出发，沿得分梯度上升一步，学习率 0.1。下方两行分别对照同一起点，十条视频的预设分独立计算。</p>
-<div id="policyUpdate" class="cards"></div>
-<p>在裁剪折点，PPO 两侧斜率不同，此处保留两侧含义，暂停该路更新。</p></details></div>
+        <h3>1. 算力降幅怎么算？先看清百分比的分母</h3>
+        <p>为什么去掉重型编码器能省下如此惊人的计算量？不妨先看一个简化计算表：假设编码器和解码器各有 12 层且每层每位置的计算成本相同。如果用户历史上下文长度 L<sub>ctx</sub> = 960、要生成的目标编码长度 L<sub>gen</sub> = 64，那么在旧的对称 Encoder-Decoder 架构里，编码阶段就占掉了 <code>960 / (960 + 64) = 93.75%</code> 的计算量；当历史长度缩短到 128 时，该占比才会降到 <code>128 / (128 + 64) = 66.7%</code>。如果把 12 层深编码器换成极轻量的上下文映射（在本页交互模拟中，我们按每个历史位置等效 0.08 层来近似演示），总计算量会立刻出现量级下降。</p>
+        <p>阅读论文原数字时，也要分清两个容易混淆的百分比（参见 <a href="https://arxiv.org/html/2508.20900v4#S2">OneRec-V2 论文第 2 节与表 2</a>）：图 4 中提到的 <strong>97.66%</strong>，是指旧结构在上下文长度 512 的设定下，处理用户上下文（含交叉注意力里的上下文投影）占旧模型全部浮点运算量（FLOPs）的比例；而正文常说的约 <strong>94%</strong>，指的是换成 Lazy Decoder-Only 后总计算量的降幅。以表 2 的 1B（10 亿参数）模型组为例，若对照编解码参数比 1∶1 的旧基准，总计算降幅为 <code>1 − 18.89 / 296.36 ≈ 93.63%</code>；若换成参数比 1∶2 的基准，降幅则是 <code>1 − 18.89 / 204.21 ≈ 90.75%</code>。</p>
 
+        <div class="table-scroll" tabindex="0" role="region" aria-label="可横向滚动的历史键值共享结构图">
+          <svg viewBox="0 0 780 190" style="min-width:680px" role="img" aria-label="相邻两块各自用交叉注意力读取同组历史键值，目标损失沿两条路径反传">
+            <title>历史键值按组共享</title>
+            <desc>上下文处理器生成一组键值，块一和块二都读取。块一输出是块二输入。</desc>
+            <defs><marker id="kvTip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#286480"/></marker></defs>
+            <rect width="780" height="190" fill="#f6fafc"/>
+            <rect x="15" y="68" width="180" height="66" rx="9" fill="#daeee4"/>
+            <g fill="#163e55" font-size="15">
+              <text x="32" y="94">上下文处理器</text>
+              <text x="32" y="118">用户历史 → 一组 K、V</text>
+              <text x="308" y="24">目标码前缀 ↓</text>
+              <text x="280" y="62">块 1　交叉注意力 → 因果自注意力 → 前馈网络</text>
+              <text x="280" y="128">块 2　交叉注意力 → 因果自注意力 → 前馈网络</text>
+              <text x="310" y="177">预测下一个码 → 与目标比较 → 损失</text>
+            </g>
+            <path d="M195 101H231V57H272" stroke="#286480" stroke-width="2" fill="none" marker-end="url(#kvTip)"/>
+            <path d="M231 101V123H272" fill="none" stroke="#286480" stroke-width="2" marker-end="url(#kvTip)"/>
+            <path d="M600 71V103" stroke="#286480" stroke-width="2" fill="none" marker-end="url(#kvTip)"/>
+            <path d="M600 136V156" stroke="#286480" stroke-width="2" fill="none" marker-end="url(#kvTip)"/>
+          </svg>
+        </div>
+        <p>这种结构之所以叫 <strong>Lazy Decoder-Only</strong>，核心就在上图：轻量上下文处理器一次性把用户历史映射成一组键值对（Key / Value，简称 K、V），解码器里连续多个计算块通过交叉注意力（Cross-Attention）共享这组 K、V，省去了每层反复重算历史表征的开销；而在反向传播时，目标码位算出的损失梯度依然能沿着交叉注意力路径回传给上下文处理器，保持端到端联合更新。</p>
+
+        <h3>2. 时长感知奖励塑形：如何把观看记录变成优势值 A？</h3>
+        <p>接入线上真实观看日志做强化学习（RL）时，最棘手的是视频本身时长差距极大：如果直接奖励绝对播放秒数，模型会偏向只推超长视频；如果只看完播率，模型又会偏袒几秒钟就能播完的极短视频。OneRec-V2 的做法是<strong>按视频自身时长分桶</strong>，在同一用户、同一时长桶的历史记录里计算当前播放秒数的经验分位（参见 <a href="https://arxiv.org/html/2508.20900v4#S3.SS1.SSS1">论文第 3.1.1 节</a>）。</p>
+        <p>举个具体例子：假设某用户在这个时长桶里的历史观看记录为 5、10、20、40 秒，而本次观看了 20 秒。历史中小于或等于 20 秒的有 3 条，因此本次分位得分为 <code>3 / 4 = 0.75</code>（若该桶为空，则此分位无定义）。接着在训练批内按分位得分挑出表现靠前的样本：只有得分严格超过上四分位阈值且没有任何明确负反馈的样本才赋予正优势 <code>A = +1</code>（恰好等于阈值记 <code>0</code>）；只要出现明确点踩等负反馈，则优先记为 <code>A = −1</code>；其余平庸样本记为 <code>0</code>。</p>
+
+        <h3>3. 梯度有界策略优化（GBPO）：前向得分相同，梯度也相同吗？</h3>
+        <p>有了优势值 <code>A</code>，下一步就是用新旧策略概率更新模型参数。设对同一用户历史与同一条完整生成序列，旧策略给出的概率为 <code>q</code>，当前新策略给出的概率为 <code>p</code>。在经典近端策略优化（PPO）里，当比率 <code>r = p / q</code> 越过裁剪边界时，目标进入平坦区，梯度直接归零；而 OneRec-V2 在摘要中提及的自适应裁剪思路，正文具体落地的算法是 <strong>GBPO（Gradient-Bounded Policy Optimization，梯度有界策略优化）</strong>（参见 <a href="https://arxiv.org/html/2508.20900v4#S3.SS1.SSS2">论文公式 11–12 与图 9</a>）。为了便于手算比较，下面写出最大化单项得分的形式（去掉论文最小化损失前的负号与批平均）：</p>
+        <div class="formula">PPO 对照　r = p / q，取 min(rA, clip(r, 0.87, 1.15) A)<br>GBPO　得分 = A · p / d<br>当 A ≥ 0 时，d = max(q, sg(p))<br>当 A &lt; 0 时，d = max(q, 1 − sg(p))</div>
+        <p>这里的 <code>sg(·)</code> 是停止梯度算子（stop-gradient）：它在前向传播时照常保留数值，但在反向求导时把括号内的项当成常数。注意，如果在数值检验时重新按新 <code>p</code> 去算分母再做差分，就违背了停止梯度的约定；真正对模型参数求导时还要乘上 <code>p</code> 对参数的导数，写成最小化损失时再加负号。</p>
+        <p>代入一组具体数字就能立刻看出差异：取 <code>p = 0.29</code>、<code>q = 0.20</code>、<code>A = +1</code>，此时 <code>r = 1.45</code>。PPO 的裁剪项被截在 <code>1.15</code>，继续增大 <code>p</code> 得分不再变化，所以对 <code>p</code> 的导数为 <code>0</code>；而 GBPO 的分母 <code>d = max(0.20, 0.29) = 0.29</code>，前向得分虽然等于 <code>1 × 0.29 / 0.29 = 1</code>，但反向求导时分母被固定为常数 <code>0.29</code>，只沿分子 <code>p</code> 求导，因此导数为 <code>1 / 0.29 ≈ 3.45</code>——既保持了有界梯度，又不会像 PPO 那样彻底丧失更新信号。</p>
+
+        <div class="lab">
+          <h3>交互验算：调节概率与优势，核对 PPO 与 GBPO 的局部导数</h3>
+          <p>本小实验将 PPO 裁剪区间固定为 [0.87, 1.15]。你可以先把优势 <code>A</code> 拖到 <code>−1</code>，预测哪个分母会变成 <code>0.71</code>；再把 <code>p</code> 降到 <code>0.15</code> 观察 PPO 下界截断。当 <code>A = 0</code> 时，两条路径都没有更新信号。</p>
+          <label>当前概率 p<input id="policyP" type="range" min="0.01" max="0.99" step="0.01" value="0.29"></label>
+          <label>旧策略概率 q<input id="policyQ" type="range" min="0.01" max="1" step="0.01" value="0.20"></label>
+          <label>优势值 A<input id="policyA" type="range" min="-1" max="1" step="1" value="1"></label>
+          <button class="btn" type="button" id="policyReset">恢复默认示例</button>
+          <p id="policyValues"></p>
+          <div id="policyResult" aria-live="polite"></div>
+          <details>
+            <summary>再算一步：这个局部梯度会怎样改变概率？</summary>
+            <p>考虑一个极简二选一参数化模型，单个对数几率参数 <code>z</code> 决定 <code>p = 1 / (1 + exp(−z))</code>，因此 <code>dp / dz = p(1 − p)</code>。每次从滑块当前的 <code>p</code> 出发，沿得分梯度上升一步（学习率 0.1），下方两张卡片分别展示 PPO 与 GBPO 从同一起点走出一步后的新概率（本验算与下方十条视频演示彼此独立）。</p>
+            <div id="policyUpdate" class="cards"></div>
+            <p>恰好落在裁剪折点时，PPO 左右两侧斜率不同，此处暂停该路更新以保持数学严谨。</p>
+          </details>
+        </div>
       </section>
 
       <section class="article-section" id="online-evidence">
-        <h2>04 · OneRec 的对照组到底有没有降级？</h2>
-        <p>设想傍晚用户连续刷新。旧系统第一次算出一批视频，展示一部分，剩下的存起来。高峰时，下一次刷新可能直接取存货。换成 OneRec 重新计算，最新的滑动反馈就有机会影响结果。即使模型能力相同，<strong>结果更新得更及时</strong>也可能带来收益。</p>
-        <p>快手团队在技术报告附录 B 说明，<strong>旧系统在高峰时本来就会走缓存</strong>。V1 主实验用 OneRec 接手其中部分请求，另设一组让旧系统每次都实时计算。表中是作者报告的 App 停留时长变化。RM 指奖励模型，负责从生成结果里再做筛选。</p>
+        <h2>04 · 读懂线上实验证据：OneRec 的对照组到底有没有降级？</h2>
+        <p>工业界对 OneRec 讨论最热烈的一个工程问题是：<strong>线上提升里，有多少来自生成式架构本身，又有多少来自“更及时的实时计算”？</strong>不妨设想傍晚高峰期用户连续下拉刷新：传统漏斗系统在第一次请求时会算出一批候选视频，先展示前几条，剩下的放进缓存；高峰负载高时，下一次刷新为了省算力，可能会直接从缓存里取存货，而不是按用户刚刚划过的最新反馈重新计算。如果换成 OneRec 每次实时重算，就算模型本身排序能力相同，<strong>响应最新反馈的时效红利</strong>也可能带来指标上涨。</p>
+        <p>快手团队在 OneRec 技术报告附录 B 中明确说明，<strong>线上旧系统在高峰时段原本就会走缓存</strong>。因此，V1 主实验一方面用 OneRec 承接了部分原本走缓存降级的请求，另一方面在附录中补做了一组对照，让旧系统在 1% 流量上关闭缓存、每次全部实时计算。下表汇总了作者在各份论文与技术报告中给出的 <strong>App 停留时长</strong> 变化（其中 RM 指奖励模型，用于在多份生成结果中再做一层筛选）：</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="OneRec 各实验的处理、对照与 App 停留时长变化">
           <table>
             <thead><tr><th scope="col">方案与原表</th><th scope="col">对照组</th><th scope="col">快手</th><th scope="col">极速版</th></tr></thead>
@@ -240,67 +260,74 @@
             </tbody>
           </table>
         </div>
-        <p class="small muted">表 13 将实验方案统称为 OneRec。它相对原系统的两项停留时长增幅与表 12 的 RM 筛选列一致，表 13 没有单列纯生成对全实时旧系统的结果。</p>
-        <h3>逐行读，先找出改了什么</h3>
+        <p class="small muted">注：附录 B 表 13 将实验方案统称为 OneRec，它相对原系统的两项停留时长增幅与表 12 的“加 RM 筛选”列一致；表 13 未单列“V1 纯生成”对比“全实时旧系统”的结果。</p>
+        <h3>逐行核对：每一行到底改了什么变量？</h3>
         <ol>
-          <li><strong>是否额外筛选？</strong>表 12 两组都做了偏好对齐。纯生成的两项停留时长增幅均低于作者举出的 0.1% 显著提升参考值。快手的点赞、关注、评论分别下降 2.00%、2.88%、1.56%，极速版分别下降 2.64%、2.75%、2.23%。加入 RM 筛选后这六项都转正，作者报告停留时长显著提升。<a href="https://arxiv.org/html/2506.13695v4#S4.T12">技术报告表 12</a></li>
-          <li><strong>为何还常见 +1.68%？</strong>首篇论文用 1% 主页流量测试 1B + IPA，报告的是<strong>总观看时长</strong>。那张表没有拆出缓存口径，和本节的 App 停留时长也属于不同指标。<a href="https://arxiv.org/html/2502.18965v1#S5.SS5">首篇论文 §5.5 表 2</a></li>
-          <li><strong>哪些请求换了方案？</strong>V1 主实验观察一周，实验组占 5% 流量，组内降级请求中有 25% 改走 OneRec。表 13 额外的 1% 组让旧系统全部实时计算。正文另述实验后部署到约 25% 的总请求量。两个 25% 的分母和时点都不同。<a href="https://arxiv.org/html/2506.13695v4#S4.SS5">技术报告 §4.5</a> · <a href="https://arxiv.org/html/2506.13695v4#A2">附录 B</a></li>
-          <li><strong>谁关了缓存？</strong>V2 主实验也观察一周，用 5% 流量，组内降级请求的 25% 走 V2。表 9 另取 1% 流量，组内全部请求走 V2，表头的对手仍是 V1。此时两端冷启动视频播放量分别下降 44.704% 和 36.730%。只报停留时长会漏掉新内容的代价。<a href="https://arxiv.org/html/2508.20900v4#A4">V2 附录 D</a></li>
+          <li><strong>有没有加奖励模型筛选？</strong>表 12 中的两行都完成了偏好对齐训练，但仅靠 V1 纯生成时，两端 App 停留时长增幅（+0.01% 与 +0.06%）均低于作者给出的 0.1% 显著提升参考线；而且快手主站的点赞、关注、评论分别下降 2.00%、2.88%、1.56%，极速版分别下降 2.64%、2.75%、2.23%。直到加上奖励模型（RM）对多份生成结果再做筛选后，这六项互动指标才全部转正，停留时长也转为作者报告的显著提升（<a href="https://arxiv.org/html/2506.13695v4#S4.T12">技术报告表 12</a>）。</li>
+          <li><strong>为什么很多文章还常引用 +1.68%？</strong>首篇论文用 1% 主页流量测试 1B + IPA 时，报告的指标是<strong>总观看时长（Watch Time）</strong>，而非本节表格里的 App 停留时长，且首篇论文的表格没有拆出是否走缓存的细项，两者指标定义不同，不能直接混拼（<a href="https://arxiv.org/html/2502.18965v1#S5.SS5">首篇论文 §5.5 表 2</a>）。</li>
+          <li><strong>究竟替换了哪些请求？</strong>V1 主实验观察一周，实验组占 5% 流量，其中把组内降级请求的 25% 改走 OneRec；表 13 额外开辟 1% 流量让旧系统全部实时计算。技术报告正文另提到实验结束后已推全至约 25% 的总请求量——注意这两个“25%”的分母（降级请求 vs 总请求量）与时间点完全不同（<a href="https://arxiv.org/html/2506.13695v4#S4.SS5">技术报告 §4.5</a> · <a href="https://arxiv.org/html/2506.13695v4#A2">附录 B</a>）。</li>
+          <li><strong>V2 全量替换后，新内容生态发生了什么？</strong>V2 主实验同样观察一周、占 5% 流量，把组内降级请求的 25% 切换为 V2；附录 D 表 9 另取 1% 流量，组内全部请求走 V2，但对照组依然是 OneRec-V1。值得注意的是，在这一组全量对比中，两端 App 的冷启动视频播放量分别下降了 44.704% 和 36.730%——如果只看停留时长，就会忽略对新视频分发造成的生态代价（<a href="https://arxiv.org/html/2508.20900v4#A4">V2 附录 D</a>）。</li>
         </ol>
         <details>
-          <summary>试算一下，换对照后少了多少？能把差额都归给缓存吗？</summary>
-          <p>快手两项报告增幅相差 0.54 − 0.20 = 0.34 个百分点，极速版相差 1.24 − 0.55 = 0.69 个百分点。两个增幅的参照值不同。5% 的实验组只替换部分请求，1% 的旧系统对照组全部实时计算。要估算时效本身的贡献，需直接比较同一旧系统开关缓存的两组原始均值和误差范围。</p>
-          <p>表 13 中，极速版点赞相对原系统为 +1.49%，相对关闭缓存组为 −1.71%。收藏也从 +1.91% 变为 −1.03%。换对照甚至能改变指标方向。</p>
+          <summary>试算一下：换成全实时对照后增幅少了多少？能把差额全部归因给缓存吗？</summary>
+          <p>按表格数字直接相减，快手主站相差 0.54 − 0.20 = 0.34 个百分点，极速版相差 1.24 − 0.55 = 0.69 个百分点。但不能简单把差额全部归结为“缓存红利”，因为两个百分比的基准组和替换范围并不对称：5% 实验组只替换了部分请求，而 1% 的全实时对照组把全部请求都关掉了缓存。要精确剥离时效本身的贡献，需要直接比较同一旧系统“开缓存 vs 关缓存”两组的原始均值与置信区间。</p>
+          <p>此外，表 13 还揭示了一个很有启发性的现象：极速版的点赞率相对原含缓存系统为 +1.49%，换作相对关闭缓存的全实时旧系统后却变成 −1.71%；收藏率也从 +1.91% 反转成 −1.03%。这说明选择不同的对照组，甚至足以改变部分互动指标的涨跌方向。</p>
         </details>
-        <h3>公开讨论提出了哪些可验证的问题？</h3>
+
+        <h3>业界公开讨论提出了哪些值得跟进的问题？</h3>
         <ul>
-          <li>快手负责人周国睿在 AICon 演讲中回应了降级流量的公平性质疑，称全量请求对比也有收益，描述了原系统、原系统全实时和 OneRec 三组。演讲与论文都来自项目方。<a href="https://www.infoq.cn/article/4O7KcKogofXH1LCm6EiR">InfoQ 演讲实录</a></li>
-          <li>Huiyu Chen 认为首篇论文的线上实验支持 OneRec 在快手主场景的效果，同时指出，训练时的偏好来自奖励模型打分，高观看和高互动的列表也更容易入选。要检验这些选择的影响，可以单独看低活跃用户和新视频。<a href="https://chenhuiyu.github.io/blog/generative-recommendation-17-onerec-zh/">Huiyu Chen 的论文解读</a></li>
-          <li>外部评论者 Evan Neural 提出，在相同推荐质量和吞吐下，逐项核算解码、过滤、候选补位和尾延迟。把这个问题放回表 13，可以再问两组每千次成功响应各花多少钱。<a href="https://www.ic.work/article/kuaishou-onerec-single-model-recommendation-cost">ic.work 评论</a></li>
-          <li>Shopify Engineering 在 X 发布的 ICML 2026 研讨会预告列出 OneRec 团队，议题包括单模型能否替代多阶段系统、怎样平衡多个目标。用表 9 讨论第二个问题时，可以同时看停留时长和新视频播放量。<a href="https://x.com/ShopifyEng/status/2072664960744730976">X 活动预告</a></li>
-          <li>Eric Seufert 在 X 比较 Netflix GenRec 和快手的另一项工作 OneRec-Think。前者用语言模型形成用户表示，再给目录里的物品打分，后者会生成代表物品的码。读到“生成式推荐”时，可以先追问最后一步如何选出视频。<a href="https://x.com/eric_seufert/status/2086556125797700061">X 架构评论</a> · <a href="https://aclanthology.org/2026.acl-long.123/">OneRec-Think 论文</a></li>
+          <li>快手推荐负责人周国睿在 AICon 演讲中正面回应了关于降级流量公平性的讨论，表示全量请求对比同样取得了正向收益，并介绍了原系统、原系统全实时与 OneRec 三组对照（演讲与技术报告均来自项目团队，参见 <a href="https://www.infoq.cn/article/4O7KcKogofXH1LCm6EiR">InfoQ 演讲实录</a>）。</li>
+          <li>研究者 Huiyu Chen 在论文解读中肯定了首篇论文线上实验对主场景效果的支撑，同时也提醒：训练中的偏好对依赖奖励模型打分，高观看、高互动的列表更容易被挑中；要看清这种筛选偏好的真实影响，需要把低活跃用户与新视频单独拆出来观察（<a href="https://chenhuiyu.github.io/blog/generative-recommendation-17-onerec-zh/">Huiyu Chen 的论文解读</a>）。</li>
+          <li>外部工程评论者 Evan Neural 建议在同等推荐质量和吞吐约束下，逐项核算解码、后置过滤、候选补位与尾延迟的总成本；把这个问题放回表 13，就意味着不仅要看停留时长，还要比较两组每千次成功响应的实际算力花费（<a href="https://www.ic.work/article/kuaishou-onerec-single-model-recommendation-cost">ic.work 评论</a>）。</li>
+          <li>Shopify Engineering 在 X 发布的 ICML 2026 研讨会预告邀请了 OneRec 团队参与讨论，焦点集中在“单模型能否全面替代多阶段系统”以及“如何平衡多目标”两大问题；结合上文表 9 看第二个问题，就需要同时权衡 App 停留时长与新视频冷启动播放量（<a href="https://x.com/ShopifyEng/status/2072664960744730976">X 活动预告</a>）。</li>
+          <li>Eric Seufert 在 X 上对比了 Netflix GenRec 与快手的另一项工作 OneRec-Think：前者用语言模型生成用户表征后仍对目录物品打分，后者则直接生成代表物品的离散编码。今后每当读到“生成式推荐”论文时，不妨第一时间追问一句：<strong>最后一步究竟是用打分检索，还是直接生成物品码？</strong>（<a href="https://x.com/eric_seufert/status/2086556125797700061">X 架构评论</a> · <a href="https://aclanthology.org/2026.acl-long.123/">OneRec-Think 论文</a>）。</li>
         </ul>
-        <p class="note">截至 2026 年 12 月 17 日，能核实的材料支持“部分流量原先走缓存”。作者在全实时对照下也报告了正向的停留时长变化。公开检索到的 X 帖文讨论的是系统取舍，样本不足以判断降级质疑有多普遍。要验证同等资源下全量替换的净收益，还缺独立可复核的分组日志、实际路由比例、成本和置信区间。<a href="recommendation-benchmark.html#denominator">C.16 练习核对评测分母</a></p>
+        <p class="note">截至 2026 年 12 月 17 日，可核实的公开材料证实了“原线上系统部分流量确实走缓存”，同时作者在全实时旧系统对照下也报告了正向的停留时长变化。检索到的公开 X 讨论多聚焦于架构与成本权衡，样本不足以衡量外界对降级对照质疑的普遍程度。要严格评估同等算力预算下全量替换多阶段系统的净收益，仍需公开独立的分组日志、实际路由比例、单位成本与统计置信区间（关于评测分母核对，可回顾 <a href="recommendation-benchmark.html#denominator">C.16</a>）。</p>
       </section>
 
       <section class="article-section" id="minionerec">
-        <h2>05 · MiniOneRec：普通团队与初学者如何亲手复现全栈？（2025）</h2>
-        <p>工业论文动辄使用亿级闭源日志与大规模 GPU 集群，初学者往往“看得懂却跑不了”。2025 年底由中科大等团队开源的 <strong>MiniOneRec</strong>（<a href="https://arxiv.org/abs/2510.24431">arXiv:2510.24431</a>）把端到端生成式推荐完整拆成四步开源流水线，恰好与本课程 F 篇的各个实验一一对应：</p>
+        <h2>05 · MiniOneRec：普通团队与学习者如何亲手复现全栈？（2025）</h2>
+        <p>大厂工业论文动辄依赖亿级闭源日志与大规模 GPU 集群，初学者常常“看懂了原理却无从下手”。2025 年底，中国科学技术大学等团队开源了 <strong>MiniOneRec</strong>（<a href="https://arxiv.org/abs/2510.24431">arXiv:2510.24431</a>），把端到端生成式推荐拆解成四步透明、可复现的开源流水线，恰好把本课程 F 篇学过的核心模块串成一线：</p>
         <div class="e2e-stack">
           <div class="e2e-stack-step">
-            <h4>步骤 1 · RQ-VAE 构建 SID</h4>
-            <p>把公开数据集（如 Amazon Reviews）的商品文本/多模态嵌入量化为多层离散 Semantic ID，消除随机 ID 无法共享语义的痛点（对应 <a href="semantic-id-quantization.html">F.06</a>）。</p>
+            <h4>步骤 1 · RQ-VAE 构建语义 ID</h4>
+            <p>利用残差量化变分自编码器（RQ-VAE），把公开数据集（如 Amazon Reviews）的商品文本与多模态嵌入量化为多层离散 Semantic ID，解决随机物品编号无法共享语义的问题（对应 <a href="semantic-id-quantization.html">F.06</a>）。</p>
           </div>
           <div class="e2e-stack-step">
-            <h4>步骤 2 · 开源 LLM 底座 SFT</h4>
-            <p>基于开源模型（如 Qwen）把用户历史行为组织为 SID 序列，并加入语义-协同对齐任务完成有监督微调（对应 <a href="semantic-behavior.html">F.03</a>、<a href="recommendation-training.html">F.08</a>）。</p>
+            <h4>步骤 2 · 开源语言模型底座 SFT</h4>
+            <p>基于开源大语言模型（如 Qwen）把用户历史交互组织成语义 ID 序列，并加入语义与协同行为的联合映射任务完成有监督微调（SFT，对应 <a href="semantic-behavior.html">F.03</a>、<a href="recommendation-training.html">F.08</a>）。</p>
           </div>
           <div class="e2e-stack-step">
             <h4>步骤 3 · 前缀树受限解码</h4>
-<p>使用当前在架目录建树，屏蔽非法扩展。共享基码需要唯一后缀，完整路径只在允许终止的位置接受 EOS。目录更新后需同步重建，预算用尽仍未终止就不交付。</p>
+            <p>基于当前在架商品目录构建前缀树（Trie），每步解码只允许扩展树中存在的合法分支。若有多个物品共享基础编码，需附加唯一后缀，且完整路径只有在允许终止的位置输出 EOS 后才算有效；目录更新后须同步重建前缀树，生成预算耗尽仍未终止则不予交付（对应 <a href="valid-item-generation.html">F.07</a>）。</p>
           </div>
           <div class="e2e-stack-step">
             <h4>步骤 4 · 强化学习排序精调</h4>
-            <p>在 SFT 基础上结合排序指标与偏好奖励运行 RL（如 GRPO），再对照训练前后的 Recall@K 与 NDCG@K（对应 <a href="group-relative-policy.html">E.13</a>）。</p>
+            <p>在 SFT 模型基础上，引入排序指标与偏好奖励运行强化学习（如组相对策略优化 GRPO），再在相同评测分母下对照训练前后的 Recall@K 与 NDCG@K（对应 <a href="group-relative-policy.html">E.13</a>）。</p>
           </div>
         </div>
-        <aside class="warning"><strong>方法边界说明（论文报告结果 vs 本页模拟 vs 真实线上实测）：</strong>OneRec-V2 的 “~94% 算力削减与 8B 规模” 以及 MiniOneRec 的公开基准指标属于<strong>论文报告结果</strong>；下方实验台使用公开透明的 10 物品固定目录和显式公式，属于<strong>本页固定样例的可复算模拟</strong>，目的是让你亲眼验证漏斗误杀、Encoder 占比与时长奖励的作用机制，不能直接替代线上 A/B 实测。</aside>
+        <aside class="warning"><strong>数据来源区分：</strong>上文引用的 OneRec-V2“约 94% 算力降幅、8B 规模”以及 MiniOneRec 的公开基准成绩均来自<strong>原论文报告</strong>；下面的交互实验台则基于一个公开的 10 视频教学目录与显式计算公式，在浏览器本地确定性复算，帮助你直观验证早期截断、编码器计算占比与时长奖励权重的作用机制。</aside>
       </section>
 
       <section class="article-section" id="interactive-lab">
-        <h2>06 · 交互实验：漏斗与全目录打分</h2>
-<p>十条视频有四条标注相关度 ≥ 2（V03、V04、V07、V09）。前两幕按预设召回、粗排和精排分筛选，第三幕把十项直接按另一列预设分排序，第四幕再加 λ × 固定时长分。只有 λ 能改变第四幕的排名。上下文长度只改成本图，裁剪强度只改独立 PPO 算例。四幕均未执行模型训练或生成。</p>
-<div class="lab"><h3>先沿 V09 的编码走四步</h3><p>沿用 F.07 的前缀条件概率乘法。另取一个十叶等概率分布，每步条件概率等于该分支叶数除以当前叶数。先猜 c0 下有几条，再点到 EOS。这里指定要核对的路径，概率不参与下方排序。</p>
-<button class="btn" type="button" id="codeStep">读下一个码</button> <button class="btn" type="button" id="codeReset">回到根节点</button><ol id="codeTrace" aria-live="polite"></ol></div>
+        <h2>06 · 交互实验：对比四级漏斗与全目录打分</h2>
+        <p>这套 10 条视频的小目录中共有 4 条标注相关度 ≥ 2 的高价值内容（<code>V03</code>、<code>V04</code>、<code>V07</code>、<code>V09</code>）。前两幕按预设的召回分、粗排分和精排分逐级筛选；第三幕让全部 10 条候选一起按统一模型分排序；第四幕进一步叠加 <code>λ × 固定时长分</code>。实验台里，只有 <code>λ</code> 会改变第四幕的排名；上下文长度滑块只更新下方计算量对比图，裁剪收紧强度滑块只更新独立的 PPO 裁剪示例。</p>
+
+        <div class="lab">
+          <h3>热身：沿 V09 的语义 ID 路径走四步</h3>
+          <p>在对比整份列表之前，先回顾 F.07 的前缀条件概率乘法。假设 10 条视频的语义 ID 叶子节点等概率分布，每走一步的条件概率等于“该分支下剩余物品数 ÷ 当前节点物品数”。先猜一猜选择 <code>c0</code> 后还剩几条视频，再逐步点击走到 <code>EOS</code>（本演示单独检验路径概率，不改变下方排名）。</p>
+          <button class="btn" type="button" id="codeStep">读下一个码</button>
+          <button class="btn" type="button" id="codeReset">回到根节点</button>
+          <ol id="codeTrace" aria-live="polite"></ol>
+        </div>
 
         <div class="lab" id="e2eLab">
           <div class="lab-head">
             <div>
-              <h3>实验 · 10 物品目录对比台（漏斗误杀 · Encoder 占比 · 预设时长加分）</h3>
-              <p>所有排序分数、Recall@4、NDCG@4 与前向算力账本均在浏览器本地确定性复算。</p>
+              <h3>实验 · 10 物品目录对比台（早期截断 · 编码器占比 · 时长奖励权重）</h3>
+              <p>所有排序分数、Recall@4、NDCG@4 与前向计算量均在本地按固定公式即时复算。</p>
             </div>
-            <span class="badge">10 物品固定样例 · 无随机采样</span>
+            <span class="badge">10 物品固定样例 · 确定性计算</span>
           </div>
 
           <div id="e2ePlayerMount"></div>
@@ -337,88 +364,92 @@
           <div class="e2e-svg-box" tabindex="0" id="e2eComputeChart" aria-live="polite"></div>
 
           <details>
-            <summary>提示：拖动滑块验证三个关键机制</summary>
+            <summary>观察指南：拖动滑块验证三个核心机制</summary>
             <ul>
-              <li>把阶段切到 <strong>① 漏斗 · 召回</strong> 和 <strong>② 漏斗 · 粗排→精排</strong>：注意 <code>V03</code>（预设精排分 0.96）与 <code>V07</code>（精排 0.93）明明是目录里最好的两条内容，却因为召回与粗排截断永远没进最终 Top-4，导致 <code>Recall@4</code> 只有 25%。</li>
-<li>第四幕把 λ 从 0 调到 0.05。V09 超过 V08 要求 0.82 + 0.84λ &gt; 0.84 + 0.18λ，即 λ &gt; 0.02/0.66≈0.0303。相等时 ID 较小的 V08 在前。用前四名核对命中从 3/4 到 4/4。</li>
-              <li>把上下文长度从 256 调到 2048，按图中单位核对两路总量。旧结构按 12 × (历史长度 + 64)，轻量结构按 0.08 × 历史长度 + 12 × 64。比较时读数字，横条随最大值缩放。</li>
+              <li>切到 <strong>① 漏斗 · 召回</strong> 和 <strong>② 漏斗 · 粗排→精排</strong>：可以看到 <code>V03</code>（精排分 0.96）与 <code>V07</code>（精排分 0.93）明明是目录里质量最高的两条内容，却因为召回与粗排阶段被截断而彻底无缘最终 Top-4，使 <code>Recall@4</code> 被锁死在 25%（1/4）。</li>
+              <li>切到第四幕，把 <code>λ</code> 从 <code>0</code> 调到 <code>0.05</code>：<code>V09</code> 要超过 <code>V08</code>，需要 <code>0.82 + 0.84 λ &gt; 0.84 + 0.18 λ</code>，即 <code>λ &gt; 0.02 / 0.66 ≈ 0.0303</code>（得分相等时编号较小的 <code>V08</code> 排在前面）。当 <code>λ = 0.05</code> 时，观察前四名命中数如何从 3/4 升至 4/4。</li>
+              <li>把上下文长度从 256 拖到 2048，对比下方两条柱形背后的准确数值：旧结构按 12 × (L<sub>ctx</sub> + 64) 计算，轻量结构按 0.08 × L<sub>ctx</sub> + 12 × 64 计算（注意横条长度会随当前最大值动态缩放，比较时请直接读数值）。</li>
             </ul>
           </details>
         </div>
       </section>
 
       <section class="article-section" id="exercises">
-        <h2>07 · 练习 · 验算漏斗天花板、Encoder 占比与比率裁剪</h2>
+        <h2>07 · 练习 · 验算漏斗上限、编码器占比与策略梯度</h2>
 
-        <form class="quiz numeric-exercise" id="e2e-q1" data-answer="93.75" data-tolerance="0.1" data-explanation="960 / (960 + 64) = 960 / 1024 = 93.75%。长上下文让重型 Encoder 占去绝大部分算力，这正是 OneRec-V2 转向 Lazy Decoder-Only 的核心动因。">
-          <h3>1 · 重型 Encoder 的算力占比</h3>
-          <label for="e2e-a1">在等宽等深的 Encoder-Decoder 简化估算中，Encoder 处理 L<sub>ctx</sub> = 960 个历史 Token，Decoder 处理 L<sub>gen</sub> = 64 个目标 Token（合计 1024）。Encoder 占总前向计算的百分比是多少？（填百分数，保留两位小数）</label>
+        <form class="quiz numeric-exercise" id="e2e-q1" data-answer="93.75" data-tolerance="0.1" data-explanation="960 / (960 + 64) = 960 / 1024 = 93.75%。长上下文让深层 Encoder 占去了绝大部分算力，这正是 OneRec-V2 转向 Lazy Decoder-Only 的核心动因。">
+          <h3>1 · 深层 Encoder 的计算占比</h3>
+          <label for="e2e-a1">在等宽等深的 Encoder-Decoder 简化估算中，Encoder 处理 L<sub>ctx</sub> = 960 个历史词元，Decoder 处理 L<sub>gen</sub> = 64 个目标词元（共 1,024 个位置）。Encoder 占总前向计算的百分比是多少？（填百分数，保留两位小数）</label>
           <input id="e2e-a1" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 推导</summary><p>960 / (960 + 64) × 100 = 960 / 1024 × 100 = 93.75。</p></details>
         </form>
 
-        <form class="quiz numeric-exercise" id="e2e-q2" data-answer="0.5" data-tolerance="0.01" data-explanation="召回与粗排淘汰了 2 个高价值目标后，精排池里最多只剩 2 个目标，Recall@4 天花板被永久锁死在 2/4 = 0.5。">
-          <h3>2 · 漏斗早筛误杀的 Recall@4 天花板</h3>
-          <label for="e2e-a2">目录中共存在 4 个用户真正想要的高价值物品。如果其中 2 个在召回与粗排阶段就被提前过滤掉，无论后续精排和重排多么完美，最终 Top-4 列表的 Recall@4 最高只能达到多少？（填小数）</label>
+        <form class="quiz numeric-exercise" id="e2e-q2" data-answer="0.5" data-tolerance="0.01" data-explanation="召回与粗排淘汰了 2 个高价值目标后，进入精排池的候选里最多只剩 2 个目标，Recall@4 上限被永久锁死在 2 / 4 = 0.5。">
+          <h3>2 · 漏斗早期截断后的 Recall@4 上限</h3>
+          <label for="e2e-a2">目录中共存在 4 条用户真正想要的高价值物品。如果其中 2 条在召回与粗排阶段就被提前过滤掉，无论后续精排和重排多么完美，最终 Top-4 列表的 Recall@4 最高只能达到多少？（填小数）</label>
           <input id="e2e-a2" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 推导</summary><p>最多命中剩余的 2 个高价值物品：2 / 4 = 0.5。</p></details>
+          <details><summary>提示 / 推导</summary><p>精排最多只能命中剩下的 2 条高价值物品：2 / 4 = 0.5。</p></details>
         </form>
 
-        <form class="quiz numeric-exercise" id="e2e-q3" data-answer="1.15" data-tolerance="0.005" data-explanation="PPO 式对照中正优势越过上界，单项得分进入平坦区。">
-<h3>3 · PPO 式裁剪对照</h3>
-          <label for="e2e-a3">某条正优势推荐（A &gt; 0）的新旧策略概率比 r = π<sub>θ</sub> / π<sub>old</sub> = 1.45。若当前自适应上界收紧为 1 + ε<sub>+</sub> = 1.15（下界 0.87），裁剪后的有效比率 clip(r, 0.87, 1.15) 是多少？（保留两位小数）</label>
+        <form class="quiz numeric-exercise" id="e2e-q3" data-answer="1.15" data-tolerance="0.005" data-explanation="在 PPO 式裁剪对照中，正优势下比率超过上界 1.15 后会被截断到 1.15，目标函数进入平坦区。">
+          <h3>3 · PPO 式裁剪对照</h3>
+          <label for="e2e-a3">某条正优势推荐（A &gt; 0）的新旧策略概率比 r = π<sub>θ</sub> / π<sub>old</sub> = 1.45。若当前上界收紧为 1 + ε<sub>+</sub> = 1.15（下界 0.87），裁剪后的有效比率 clip(r, 0.87, 1.15) 是多少？（保留两位小数）</label>
           <input id="e2e-a3" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 推导</summary><p>1.45 &gt; 1.15，被上界截断为 1.15。</p></details>
+          <details><summary>提示 / 推导</summary><p>1.45 &gt; 1.15，因此被上界截断为 1.15。</p></details>
         </form>
-<form class="quiz numeric-exercise" id="gbpo-den" data-answer="0.71" data-tolerance="0.0001" data-explanation="负优势比较 q 和 1−p。取 max(0.20,0.71)=0.71，单有比率无法确定分母。">
-  <label for="gbpo-den-value">3a · p=0.29、q=0.20、A=−1 时，GBPO 分母是多少？</label>
-  <input id="gbpo-den-value" type="text" inputmode="decimal">
-  <button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p>
-  <details><summary>提示 / 推导</summary><p>负优势比较 q 和 1−p。取 max(0.20,0.71)=0.71，单有比率无法确定分母。</p></details>
-</form>
-<form class="quiz numeric-exercise" id="gbpo-grad" data-answer="3.45" data-tolerance="0.005" data-explanation="d=0.29。只沿分子求导得到 1/0.29≈3.45。PPO 对照为 0。">
-  <label for="gbpo-grad-value">3b · 同样的概率，改成 A=+1。GBPO 最大化得分对 p 的反向梯度是多少？保留两位小数。</label>
-  <input id="gbpo-grad-value" type="text" inputmode="decimal">
-  <button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p>
-  <details><summary>提示 / 推导</summary><p>d=0.29。只沿分子求导得到 1/0.29≈3.45。PPO 对照为 0。</p></details>
-</form>
 
-        <form class="quiz choice-exercise" id="e2e-q4" data-answer="b" data-explanation="不同视频原生时长差异悬殊：单纯看绝对秒数偏向超长视频，单纯看完播率偏向极短标题党，因此需要按时长校准观看收益。">
-          <h3>4 · OneRec-V2 为什么引入 Duration-Aware Reward Shaping（时长感知奖励塑形）？</h3>
-          <label><input type="radio" name="e2e-a4" value="a">因为模型必须把所有视频强制剪辑成完全相同的 30 秒才能训练</label>
-          <label><input type="radio" name="e2e-a4" value="b">因为绝对观看秒数会盲目偏向超长视频，单纯完播率又会偏袒极短标题党，需按视频时长校准真实体验奖励</label>
-          <label><input type="radio" name="e2e-a4" value="c">为了把视频时长直接替代 Semantic ID 作为唯一词表</label>
+        <form class="quiz numeric-exercise" id="gbpo-den" data-answer="0.71" data-tolerance="0.0001" data-explanation="负优势下 GBPO 比较 q 与 1 − p，即 max(0.20, 1 − 0.29) = 0.71；单看比率 p / q 无法确定这个分母。">
+          <label for="gbpo-den-value">3a · 取 p = 0.29、q = 0.20、A = −1 时，GBPO 的分母 d 是多少？</label>
+          <input id="gbpo-den-value" type="text" inputmode="decimal">
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>当 A &lt; 0 时，d = max(q, 1 − p) = max(0.20, 0.71) = 0.71。</p></details>
+        </form>
+
+        <form class="quiz numeric-exercise" id="gbpo-grad" data-answer="3.45" data-tolerance="0.005" data-explanation="A = +1 时分母 d = max(0.20, 0.29) = 0.29；反向传播把 d 当作常数，只对分子 p 求导得到 1 / 0.29 ≈ 3.45（而同位置 PPO 对照导数为 0）。">
+          <label for="gbpo-grad-value">3b · 保持同样的概率（p = 0.29、q = 0.20），把优势改成 A = +1。GBPO 最大化得分对 p 的反向梯度是多少？（保留两位小数）</label>
+          <input id="gbpo-grad-value" type="text" inputmode="decimal">
+          <button class="btn" type="submit">检查</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>提示 / 推导</summary><p>A = +1 时分母 d = max(0.20, 0.29) = 0.29；由于对分母停止梯度，反向导数仅为 A / d = 1 / 0.29 ≈ 3.45。</p></details>
+        </form>
+
+        <form class="quiz choice-exercise" id="e2e-q4" data-answer="b" data-explanation="不同视频原生时长差异很大：单纯看绝对秒数会偏向超长视频，单纯看完播率又会偏袒极短视频，因此需要按视频时长分桶来校准真实观看收益。">
+          <h3>4 · OneRec-V2 为什么引入时长感知奖励塑形（Duration-Aware Reward Shaping）？</h3>
+          <label><input type="radio" name="e2e-a4" value="a">因为模型要求把平台上的所有视频统一剪辑成 30 秒才能训练</label>
+          <label><input type="radio" name="e2e-a4" value="b">因为绝对观看秒数会盲目偏向超长视频，而单纯完播率又会偏袒极短诱饵视频，需要按视频时长校准真实体验奖励</label>
+          <label><input type="radio" name="e2e-a4" value="c">为了直接用视频时长替代 Semantic ID 作为唯一词表</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 解析</summary><p>选 b。15 秒视频看 12 秒（完播 80%）和 140 秒视频看 126 秒（完播 90%）价值完全不同，必须结合时长分桶基准与负反馈来构造公平奖励。</p></details>
+          <details><summary>提示 / 解析</summary><p>选 b。15 秒视频看 12 秒（完播 80%）与 140 秒视频看 126 秒（完播 90%）的观看体验价值截然不同，需要结合同长度分桶的基准分位与负反馈构造公平奖励。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="e2e-q5" data-answer="a" data-explanation="核对目录版本、唯一后缀、合法终止和在架状态后再交付。">
+        <form class="quiz choice-exercise" id="e2e-q5" data-answer="a" data-explanation="前缀树受限解码用来按当前在架目录约束扩展，只有生成完整唯一编码并在合法位置终止（EOS）后才能交付。">
           <h3>5 · 在 MiniOneRec 复现流水线中，为什么推理阶段要配合前缀树约束解码（Constrained Trie Decoding）？</h3>
-<label><input type="radio" name="e2e-a5" value="a">按当前在架目录限制扩展，完整唯一码（含必要后缀）在合法位置结束后才能交付</label>
+          <label><input type="radio" name="e2e-a5" value="a">按当前在架目录限制合法扩展，确保输出完整且唯一的编码（含必要后缀），并在合法位置终止后再交付</label>
           <label><input type="radio" name="e2e-a5" value="b">因为前缀树能直接替代强化学习，无需任何用户偏好训练</label>
           <label><input type="radio" name="e2e-a5" value="c">为了让模型跳过 RQ-VAE 量化，直接输出原始图像像素</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-<details><summary>提示 / 解析</summary>选 a。两条物品共用基码、旧树保留已下架物品、预算在 EOS 前耗尽，都可能使前缀无法交付。</details>
+          <details><summary>提示 / 解析</summary><p>选 a。两条物品共享基础码、旧树残留已下架物品，或者解码预算在 EOS 前耗尽，都可能导致无效输出，必须依赖同步更新的前缀树与终止校验来保证交付合法。</p></details>
         </form>
       </section>
 
       <section class="article-section" id="sources">
-        <h2>08 · 参考来源与方法边界</h2>
-        <p>以下为核心一手论文。本页 10 物品目录、漏斗截断演示、算力单位模型与裁剪算例均为面向初学者的原创可复算模拟，未复制任何闭源线上日志或业务实验数据。</p>
+        <h2>08 · 参考来源与延伸阅读</h2>
+        <p>以下为本章讨论的核心一手论文与课程衔接章节。本页 10 物品目录、漏斗截断演示、算力单位估算与裁剪算例均为面向学习的原创可复算模型，未复制任何闭源线上日志。</p>
         <ol class="source-list">
           <li><strong>OneRec（Kuaishou, 2025）</strong>：Deng et al., <em>OneRec: Unifying Retrieve and Rank with Generative Recommender and Iterative Preference Alignment</em> — <a href="https://arxiv.org/abs/2502.18965" target="_blank" rel="noopener">arXiv:2502.18965</a>（端到端会话级语义 ID 生成与迭代偏好对齐 IPA）。</li>
-          <li>OneRec Team，<a href="https://arxiv.org/abs/2506.13695v4" target="_blank" rel="noopener">OneRec Technical Report</a>，§4.5 与附录 B 说明奖励模型筛选、缓存和实时对照。</li>
-          <li>OneRec Team，<a href="https://arxiv.org/abs/2508.20900v4" target="_blank" rel="noopener">OneRec-V2 Technical Report</a>，分开看结构实验、用户反馈训练与附录 D 的生态指标。</li>
-          <li><strong>MiniOneRec（USTC et al., 2025）</strong>：<em>MiniOneRec: An Open-Source Framework for Scaling Generative Recommendation</em> — <a href="https://arxiv.org/abs/2510.24431" target="_blank" rel="noopener">arXiv:2510.24431</a>（开源端到端复现栈：RQ-VAE SID → Qwen SFT → 前缀树约束解码 + RL）。</li>
-          <li><strong>本课程关联章节</strong>：<a href="semantic-behavior.html">F.03 语义与行为</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 量化</a>、<a href="valid-item-generation.html">F.07 前缀树有效物品生成</a>、<a href="recommendation-training.html">F.08 推荐的 SFT 与偏好训练</a>。</li>
+          <li><strong>OneRec 技术报告</strong>：OneRec Team，<a href="https://arxiv.org/abs/2506.13695v4" target="_blank" rel="noopener">OneRec Technical Report</a>，第 4.5 节与附录 B 详细讨论了奖励模型筛选、高峰缓存与全实时对照。</li>
+          <li><strong>OneRec-V2 技术报告</strong>：OneRec Team，<a href="https://arxiv.org/abs/2508.20900v4" target="_blank" rel="noopener">OneRec-V2 Technical Report</a>，分别给出架构算力对比、真实反馈强化学习与附录 D 的生态指标。</li>
+          <li><strong>MiniOneRec（USTC et al., 2025）</strong>：<em>MiniOneRec: An Open-Source Framework for Scaling Generative Recommendation</em> — <a href="https://arxiv.org/abs/2510.24431" target="_blank" rel="noopener">arXiv:2510.24431</a>（开源端到端复现框架：RQ-VAE SID → Qwen SFT → 前缀树约束解码 + RL）。</li>
+          <li><strong>本课程关联章节与下一步</strong>：<a href="semantic-behavior.html">F.03 语义与行为</a>、<a href="semantic-id-quantization.html">F.06 Semantic ID 量化</a>、<a href="valid-item-generation.html">F.07 前缀树有效物品生成</a>、<a href="recommendation-training.html">F.08 推荐的 SFT 与偏好训练</a>；学完整个 F 篇后，可进入综合实战模块 <a href="small-recommender-project.html">P.01 小型推荐系统综合项目</a>。</li>
         </ol>
       </section>
 
@@ -426,8 +457,8 @@
       <footer>学习实验室 · F.11 · 从多阶段漏斗到端到端生成式推荐 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=d825c50e5cce"></script>
-  <script src="assets/lesson.js?v=79bae6222f65"></script>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
   <script src="assets/end-to-end-generative-rec.js"></script>
 </body>
 </html>

@@ -1,65 +1,291 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="在原创八音频快照上真实训练二维MF和曝光BCE排序器，逐步重放召回、排序、重排、失败、完整评价和成本。"><title>P.01 一个可比较的小型推荐系统 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/small-recommender-project.css?v=e38c4f711594"><link rel="stylesheet" href="assets/capstone-projects.css">  <link rel="stylesheet" href="assets/course-figures.css">
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="在青禾 8 段音频的离线回放数据上，亲手训练二维矩阵分解（MF）和曝光逻辑回归排序器，完整走通时间规则、召回、排序、MMR 重排、多阶段截断、独立评测与本地脚本恢复。">
+<title>P.01 一个可比较的小型推荐系统 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/small-recommender-project.css?v=e38c4f711594">
+<link rel="stylesheet" href="assets/capstone-projects.css">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
-<body data-chapter="P.01"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content"><div class="topbar"><a href="index.html#module-projects">学习实验室 / 综合项目</a><span>P.01 · 从协议到可重放报告</span></div>
-<header class="lesson-hero"><p class="eyebrow">P.01 · 把每一层放进同一场比较</p><h1>一个可比较的<br>小型推荐系统</h1><p class="lede">推荐列表变了，究竟是模型学到了东西、候选换了一批，还是评价分母被缩小了？这次把协议、两段真实训练和列表交付放在同一张工作台。你将看到一条请求成功，也看到复杂链在完整回放中输给热门。</p><ul class="objectives"><li>按事件时刻、可见时刻与成熟窗口冻结输入，不让评价反馈回流。</li><li>亲手训练28参数MF与5参数排序器，追踪召回、排序和重排的职责。</li><li>在相同候选全集和完整正例分母上复现六请求报告、消融与失败。</li><li>分别报告训练读取、监控前向与服务工作量，说明离线结果边界。</li></ul><div class="lesson-meta"><span>建议 90–120 分钟</span><span>八阶段独立项目 · 十道练习</span><span>本地真实计算 · 无在线服务</span></div><p class="small muted">按需回看 <a href="recommendation-evaluation.html">C.02 评价</a>、<a href="collaborative-filtering.html">C.04 协同</a>、<a href="matrix-factorization.html">C.05 MF</a>、<a href="two-tower-retrieval.html">C.07 双塔</a>、<a href="ranking-feature-interactions.html">C.08 排序</a>与<a href="multi-objective-reranking.html">C.10 重排</a>。本页有自己的输入、参数和验收结果，章节链接不代替本项目实验。</p></header>
+<body data-chapter="P.01">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+<div class="topbar"><a href="index.html#module-projects">学习实验室 / 综合项目</a><span>P.01 · 从评测规则到可复现报告</span></div>
 
-<section class="article-section" id="protocol"><h2>01 · 先写下允许知道什么</h2><p>这是一份作者原创的<strong>青禾音频片段合成回放</strong>，版本 <code>qinghe-p01-replay-v1</code>。八段音频允许重复收听，因此没有“听过就删除”的过滤。它不是排除已购商品的实验，也不是F.02的六本书或F.03/F.04快照；页面短名A–H对应独立主键P01-A–P01-H。</p><p>每次请求的合法全集固定为八项。历史表示只读取事件与可见时刻都≤20的记录；排序曝光在22发生，窗口27结束、28可见；总训练截止30。模型在请求40之前冻结，回放窗口到50才成熟。整数刻度是教学时轴，不是真实业务日期。</p><div class="formula" tabindex="0" role="region" aria-label="公式，可用键盘横向滚动">表示训练：eventAt ≤ 20 且 knownAt ≤ 20<br>排序训练：曝光22 → 窗口结束27 → 标签可见28 ≤ 截止30<br>推荐请求40 → 完整评价窗口(40,50] → observedAt ≥ 50才计分<small>未来物品P01-Z在45上架，不属于请求40的合法全集。迟到行U2/E的eventAt19、knownAt31，因此不能加入截止30前的训练。</small></div><div id="pCatalog" class="p-table"></div><p>历史15条正交互逐行列在工作台：U1:AB，U2:BD，U3:EF，U4:FH，U5:ACE，U6:BDGH。每对去重得到6×8二元矩阵。排序训练是六用户×八项共48条<strong>显式曝光</strong>，12条目标事件、36条窗口内无已记录目标事件。这里的y=0有曝光证据，但仍不等于不喜欢；MF中的未知0则是低权重建模假设。</p><details id="pDataDisclosure"><summary>公开全部训练曝光、请求与成熟回放标签</summary><p>排序正例U1:CE、U2:BF、U3:DG、U4:AH、U5:CG、U6:DF；每组其余六条也是实际构造的成熟曝光，不是给未曝光内容补负。每条正事件发生24或25，全部标签28可见。下表使用独立训练与回放版本，不把回放正例传给模型。</p><div id="pExposureData" class="p-table"></div><div id="pRequestData" class="p-table"></div><div id="pReplayData" class="p-table"></div><p>评价六请求共48条显式合成曝光，全部在40发生；正事件在44/46，完整标签50可见。Qcold没有训练历史，Qzero仍保留但没有正例。标签在正文与源码公开，首次未点击“评价”也不构成盲测。</p></details></section>
+<header class="lesson-hero">
+<p class="eyebrow">P.01 · 把每一层放进同一场比较</p>
+<h1>一个可比较的<br>小型推荐系统</h1>
+<p class="lede">推荐结果变了，究竟是模型真的学到了规律、候选池换了一批，还是评测分母被悄悄缩小了？这个综合项目把时间规则、两阶段真实训练、列表重排与离线报告放进同一张工作台。你会亲眼看到一条请求如何成功命中，也会看到看似复杂的整套流水线，在完整回放中反而输给简单的热门基线。</p>
+<ul class="objectives">
+<li>按事件发生时刻、系统可见时刻与反馈成熟窗口冻结训练数据，防止未来信息泄漏进模型。</li>
+<li>亲手训练 28 个参数的矩阵分解（MF）模型与 5 个参数的逻辑回归排序器，理清召回、排序与重排各自的职责边界。</li>
+<li>在统一的合法候选全集与完整正例分母上，复现 6 条请求的评测报告、消融对照与失败诊断。</li>
+<li>分项统计训练、监控与在线服务阶段的计算工作量，准确说明离线评测的结论边界。</li>
+</ul>
+<div class="lesson-meta"><span>建议 90–120 分钟</span><span>八阶段综合项目 · 十道练习</span><span>浏览器内真实训练 · 本地可复现</span></div>
+<p class="small muted">开始前如需复习单模块原理，可按需回看 <a href="recommendation-evaluation.html">C.02 评价指标</a>、<a href="collaborative-filtering.html">C.04 协同过滤</a>、<a href="matrix-factorization.html">C.05 矩阵分解</a>、<a href="two-tower-retrieval.html">C.07 双塔召回</a>、<a href="ranking-feature-interactions.html">C.08 排序与特征交叉</a> 以及 <a href="multi-objective-reranking.html">C.10 多目标重排</a>。</p>
+</header>
 
-<section class="article-section" id="models"><h2>02 · 从热门走向协同与向量召回</h2><p><strong>热门基线</strong>只数历史正交互：A–H计数为[2,3,1,2,2,2,1,2]，Top3为B、A、D。<strong>ItemCF</strong>先在完整物品图上找每项最相似的三个邻居，再用用户历史加权；物品相似度是在六用户二元列上算的余弦，不在用户听过的子集中先筛邻居。</p>
+<section class="article-section" id="protocol">
+<h2>01 · 先定清楚：每个时刻允许模型知道什么</h2>
+<p>在真实推荐系统里，很多看似惊艳的离线涨点其实来自“穿越”——把请求发生之后才产生的点击或迟到日志混进了训练集。因此，动笔写模型之前，必须先把目录范围和时间线固定下来。</p>
+<p>本项目设计了一个精简的<strong>青禾短音频</strong>场景（共 8 段音频，编号为 <code>P01-A–P01-H</code>，下文简称为 A–H）。音频节目允许用户反复收听，因此系统不会把“听过的内容”从候选里剔除。为了方便手算与核对，我们用一条从 0 到 50 的整数教学时间轴来刻画数据生命周期，每条记录都带有两个关键时间戳：<strong>事件发生时刻</strong>（<code>eventAt</code>）和<strong>记录进入系统的可见时刻</strong>（<code>knownAt</code>）。</p>
+
+<div class="formula" tabindex="0" role="region" aria-label="时间规则公式，可用键盘横向滚动">表示层训练（热门 / ItemCF / MF）：只使用 <code>eventAt ≤ 20</code> 且 <code>knownAt ≤ 20</code> 的历史记录<br>排序器训练：曝光发生于时刻 22 → 反馈窗口于时刻 27 结束 → 标签于时刻 28 可见（≤ 总训练截止时刻 30）<br>在线请求与评测：请求发生于时刻 40 → 完整反馈窗口为 (40, 50] → 观察时刻 <code>observedAt ≥ 50</code> 才可计分<small>两类典型的边界样本：未来音频 <code>P01-Z</code> 直到时刻 45 才上架，不属于时刻 40 的合法候选；迟到记录 <code>HLATE</code>（用户 U2 听过 E）虽然发生在时刻 19，但直到时刻 31 才进入系统，因此同样不能纳入截止时刻为 30 的训练。</small></div>
+
+<div id="pCatalog" class="p-table"></div>
+
+<p>在截止时刻 20 之前，6 位用户（U1–U6）共有 <strong>15 条历史正交互</strong>：</p>
+<ul>
+<li><strong>U1：</strong>A、B &nbsp;｜&nbsp; <strong>U2：</strong>B、D &nbsp;｜&nbsp; <strong>U3：</strong>E、F</li>
+<li><strong>U4：</strong>F、H &nbsp;｜&nbsp; <strong>U5：</strong>A、C、E &nbsp;｜&nbsp; <strong>U6：</strong>B、D、G、H</li>
+</ul>
+<p>对同一用户-物品对去重后，这 15 条记录组成一张 6 × 8 的二元交互矩阵 <em>R</em>。而在时刻 22，系统为 6 位用户各展示全部 8 段音频，形成 6 × 8 = <strong>48 条显式排序训练曝光</strong>，其中 12 条在反馈窗口内产生了目标正事件（<code>y = 1</code>），其余 36 条在窗口内未记录到目标事件（<code>y = 0</code>）。</p>
+<p>要注意区分两种“0”的含义：在排序训练集中，<code>y = 0</code> 至少有明确的曝光记录，但仍不代表用户明确“不喜欢”（可能只是当时没空听）；而在矩阵分解（MF）的 6 × 8 矩阵里，其余 33 个未交互格子的 <code>0</code> 连曝光证据都没有，只能作为低权重（0.1）的隐式建模假设。</p>
+
+<details id="pDataDisclosure">
+<summary>展开查看全部 48 条训练曝光、6 条评测请求与回放标签</summary>
+<p>排序训练的 12 条正例分布为：U1 对应 C、E；U2 对应 B、F；U3 对应 D、G；U4 对应 A、H；U5 对应 C、G；U6 对应 D、F。每条正事件发生在时刻 24 或 25，所有 48 条曝光的标签在时刻 28 全部成熟可见。其余 36 条 <code>y = 0</code> 都是真实构造的成熟曝光，并非给未曝光物品人为补造的负例。</p>
+<div id="pExposureData" class="p-table"></div>
+<div id="pRequestData" class="p-table"></div>
+<div id="pReplayData" class="p-table"></div>
+<p>离线评测包含 6 条发生于时刻 40 的请求（共 48 条回放曝光），正事件发生于时刻 44 或 46，标签在时刻 50 全部可见。其中除了老用户请求 Q1–Q4，还特意设置了两条边界请求：<strong>冷启动请求 <code>Qcold</code></strong>（没有历史交互的新用户，正例为 A）和<strong>无正例请求 <code>Qzero</code></strong>（窗口内无正例，仍需保留在报告中单独列明）。以上数据和标签在页面中完全公开，方便你逐条核对每一步计算，因此本工作台适合练习可复现流程与排错，不能据此宣称模型在未知数据上的真实优劣。</p>
+</details>
+</section>
+
+<section class="article-section" id="models">
+<h2>02 · 从热门基线走向协同过滤与矩阵分解召回</h2>
+<p>搭建推荐系统的第一条铁律，是先有一个简单透明的基线。否则，你永远无法判断辛辛苦苦训练的复杂模型，到底有没有超过“直接推荐最热门的内容”。</p>
+<p><strong>热门基线（Popularity）</strong>只统计每段音频在历史交互矩阵 <em>R</em> 中被多少不同用户听过。A–H 的计数依次为 <code>[2, 3, 1, 2, 2, 2, 1, 2]</code>，按计数降序（同分按编号字母序）取前 3 名，得到 <strong>B → A → D</strong>。</p>
+<p>在此基础上，我们引入第一路个性化召回——<strong>基于物品的协同过滤（ItemCF，Item-based Collaborative Filtering）</strong>。它在完整的 8 个物品图上，用 6 位用户的二元列向量计算两两余弦相似度，为每个物品找出最相似的至多 3 个正相似度邻居，再用当前用户的历史交互做加权平均。注意：邻居是在完整物品图上统一确定的，而不是先在“用户听过的子集”里筛邻居。</p>
+
 <!-- cf-p01-recommender-components -->
-<figure class="course-figure" id="cf-p01-recommender-components"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="小推荐系统的组件与冻结工件如何连接，可横向滚动"><img src="assets/course-figures/cf-p01-recommender-components.svg" alt="上层训练产生表示、精确索引和排序工件，下层在线请求经过召回去重、LR 排序和 MMR，独立评价不回流标签。" loading="lazy"></div><figcaption><strong>图：小推荐系统的组件与冻结工件如何连接。</strong>上层训练产生表示、精确索引和排序工件，下层在线请求经过召回去重、LR 排序和 MMR，独立评价不回流标签。 <a class="course-figure-open" href="assets/course-figures/cf-p01-recommender-components.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure" id="cf-p01-recommender-components"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="小型推荐系统的训练与在线服务架构，可横向滚动"><img src="assets/course-figures/cf-p01-recommender-components.svg" alt="上层离线训练产出表示向量、精确索引与排序器并冻结版本，下层在线请求依次经过召回去重、逻辑回归排序与 MMR 重排，独立评测不回流未来标签。" loading="lazy"></div><figcaption><strong>图：小型推荐系统的训练与在线服务架构。</strong>上层离线训练产出表示向量、精确索引与排序器并冻结版本，下层在线请求依次经过召回去重、逻辑回归排序与 MMR 重排，独立评测不回流未来标签。 <a class="course-figure-open" href="assets/course-figures/cf-p01-recommender-components.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <!-- /cf-p01-recommender-components -->
-<div class="formula" tabindex="0" role="region" aria-label="公式，可用键盘横向滚动">CF(u,i)=Σ<sub>j∈N₃(i)</sub>sim(i,j)R<sub>uj</sub> / Σ<sub>j∈N₃(i)</sub>sim(i,j)<br>U1对C：邻居A与E，相似度都为1/√2；R<sub>U1,A</sub>=1、R<sub>U1,E</sub>=0 → CF=.5<small>排除自身，只保留正且有定义的相似度；无邻居/零范数保留null，不能偷偷补0。本默认快照没有这一缺失。</small></div><p>接着真实拟合<strong>二维矩阵分解MF</strong>：用户表P是6×2，物品表Q是8×2，一共28个参数。每个分数s=P<sub>u</sub>·Q<sub>i</sub>。这是按ID查表的双塔形式，不是C.07使用共享特征编码器的双塔；新ID没有向量。每路精确计算后取Top3并去重，八项目录不需要近似索引。</p><div class="formula" tabindex="0" role="region" aria-label="公式，可用键盘横向滚动">L<sub>MF</sub>=Σ<sub>ui</sub>w<sub>ui</sub> BCE(s<sub>ui</sub>,R<sub>ui</sub>)/18.3 + .001/2 (‖P‖²+‖Q‖²)<br>w=1（15个正例）或.1（33个未知）；18.3=15+.1×33<br>BCE(s,y)=max(s,0)−ys+log(1+exp(−|s|))<br>g<sub>P</sub>与g<sub>Q</sub>都读取旧参数；P←P−.5g<sub>P</sub>，Q←Q−.5g<sub>Q</sub><small>全批400次同步更新，LCG种子20261025；初值(state/2³²−.5)×.3，先P后Q行优先。全零初值会卡在双侧梯度均为0的退化点。初始与最终曲线均由实际目标计算。</small></div><p>参数冻结后，把八行Q拷贝进带模型、数据与目录身份的索引。索引陈旧时拒绝检索；不以“数组还在”当作模型仍匹配。新用户整条路线回退热门，不伪造零向量或借用其他用户参数。</p></section>
 
-<section class="article-section" id="ranking"><h2>03 · 排序器学习曝光，重排器处理列表</h2><p>排序模型的四个输入是CF分数、MF点积、内容余弦、热门计数/6。内容向量是上表人工写出的三个坐标；用户画像是历史去重物品向量均值，不来自语言模型。只在48条训练曝光上计算各列均值与总体标准差，再加截距得到5个参数。表示先冻结，排序训练只更新这五个数。</p><div class="formula" tabindex="0" role="region" aria-label="公式，可用键盘横向滚动">x=[1,(CF−μ₁)/σ₁,(MF−μ₂)/σ₂,(content−μ₃)/σ₃,(pop−μ₄)/σ₄]<br>L<sub>rank</sub>=mean₄₈ BCE(W·x,y)+.01/2 Σ<sub>d=1..4</sub>W²<sub>d</sub><br>W全零起步，η=.2，全批200次同步更新；截距不正则，σ=0的列置0并标记<small>sigmoid(W·x)用于排序效用，不宣称概率已校准。两段loss有不同目标与归约，不能按其绝对大小选优。</small></div><p><strong>排序</strong>只能改变已召回项的顺序，找不回遗漏的正例。<strong>重排</strong>按列表前缀逐项选择，平衡排序效用与主题重复，并约束同发布者最多两项。它不更新MF或排序器，也不保证全局最优。</p><div class="formula" tabindex="0" role="region" aria-label="公式，可用键盘横向滚动">increment(i|S)=λ·sigmoid(W·xᵢ)−(1−λ)·max<sub>j∈S</sub>1[topicᵢ=topicⱼ]<br>默认λ=.8，空前缀冗余0，K=3，同发布者上限2；无可行项则不足K<small>所有分数同分按1e−12量化键、再按ID排序。相似主题只是这次公开规则，不等于用户实际觉得重复。</small></div><details><summary>与页面一致的最小更新代码</summary><pre tabindex="0" role="region" aria-label="最小实现代码，可用键盘滚动"><code>// 同一个旧模型计算全批梯度，随后一起更新。
+<div class="formula" tabindex="0" role="region" aria-label="ItemCF 打分公式，可用键盘横向滚动">CF(u, i) = Σ<sub>j ∈ N₃(i)</sub> sim(i, j) · R<sub>uj</sub> / Σ<sub>j ∈ N₃(i)</sub> sim(i, j)<br>例：U1 对 C 打分——C 的正相似度邻居只有 A 与 E，相似度均为 1/√2；R<sub>U1,A</sub> = 1、R<sub>U1,E</sub> = 0 → CF(U1, C) = 0.5<small>计算邻居时排除物品自身，只保留大于 0 且有定义的余弦相似度；若某物品没有可用邻居或向量范数为 0，结果保持 <code>null</code>（未定义），不能偷偷补 0。</small></div>
+
+<p>第二路召回是真实训练的<strong>二维矩阵分解（MF，Matrix Factorization）</strong>。模型包含用户向量表 <em>P</em>（6 × 2 = 12 个参数）与物品向量表 <em>Q</em>（8 × 2 = 16 个参数），共 <strong>28 个可训练参数</strong>，预测分数为点积 <em>s<sub>ui</sub> = P<sub>u</sub> · Q<sub>i</sub></em>。这相当于按 ID 查表的最简双塔结构，没有共享特征编码器，因此从未在训练集中出现的新用户没有专属向量，在线请求时会整条路径回退到热门列表。</p>
+
+<div class="formula" tabindex="0" role="region" aria-label="MF 训练目标与同步更新公式，可用键盘横向滚动">L<sub>MF</sub> = (1 / 18.3) Σ<sub>u,i</sub> w<sub>ui</sub> · BCE(s<sub>ui</sub>, R<sub>ui</sub>) + (0.001 / 2) (‖P‖² + ‖Q‖²)<br>权重 w<sub>ui</sub> = 1（15 个正例）或 0.1（33 个未交互格子），权重和为 15 + 0.1 × 33 = 18.3<br>二元交叉熵 BCE(s, y) = max(s, 0) − y · s + log(1 + exp(−|s|))<br>同步梯度更新：g<sub>P</sub> 与 g<sub>Q</sub> 均基于更新前的旧参数计算；P ← P − 0.5 g<sub>P</sub>，Q ← Q − 0.5 g<sub>Q</sub><small>默认执行 400 步全批量同步更新。初始权重由确定性线性同余随机数生成器（LCG，种子 20261025）按 <code>(state / 2³² − 0.5) × 0.3</code> 先 P 后 Q 行优先生成。为什么不能全零初始化？因为当 P = 0、Q = 0 时，双侧梯度 ∂L/∂P ∝ Q 与 ∂L/∂Q ∝ P 同时为 0，优化器会原地卡死。</small></div>
+
+<p>MF 完成 400 步训练后，我们将物品向量 <em>Q</em> 冻结，写入带有模型版本、数据版本与目录版本的精确向量索引（目录仅 8 项，直接精确算点积即可，不需要近似检索）。服务阶段每次检索都会核对索引绑定的版本号：一旦上游重新训练了 MF，旧索引里的向量就与新的用户向量不再处于同一空间，系统会拒绝复用陈旧索引，要求先重建再检索。</p>
+</section>
+
+<section class="article-section" id="ranking">
+<h2>03 · 排序器学习曝光信号，重排器权衡列表体验</h2>
+<p>把 ItemCF 与 MF 两路召回的 Top <em>R</em> 结果合并去重后，就进入<strong>排序（Ranking）</strong>阶段。召回只负责把可能相关的候选捞进池子，而排序器负责综合多路特征，对候选池里的物品做更精细的打分。</p>
+<p>本项目的排序器是一个 5 参数的<strong>逻辑回归（LR，Logistic Regression）</strong>模型，输入 4 维特征：ItemCF 分数、MF 点积、内容余弦相似度，以及归一化热门度（热门计数 / 6）。其中，内容相似度基于目录表中预设的 3 维人工内容向量（分别代表科普、故事、自然倾向），用户内容画像取其历史听过音频向量的均值。</p>
+<p>训练前，只在 <strong>48 条训练曝光</strong>上统计这 4 列特征的均值与总体标准差，做 Z-score 标准化（减均值、除标准差）后再拼上常数截距 1，得到 5 维输入向量 <em>x</em>。上游 MF 参数此时已经冻结，排序训练只更新这 5 个参数。</p>
+
+<div class="formula" tabindex="0" role="region" aria-label="排序器特征标准化与目标公式，可用键盘横向滚动">x = [1, (CF − μ₁)/σ₁, (MF − μ₂)/σ₂, (content − μ₃)/σ₃, (pop − μ₄)/σ₄]<br>L<sub>rank</sub> = (1 / 48) Σ<sub>n=1..48</sub> BCE(W · x<sub>n</sub>, y<sub>n</sub>) + (0.01 / 2) Σ<sub>d=1..4</sub> W<sub>d</sub>²<br>权重 W 从全零起步，学习率 η = 0.2，执行 200 步全批量更新；截距 W₀ 不加正则，若某列 σ = 0 则该列标准化后置 0<small>在线排序按 <code>sigmoid(W · x)</code> 的大小给出效用分，但不宣称它是经过概率校准的真实点击率。两阶段损失函数的数据集与平均方式不同，不能直接拿 MF 和排序器的损失数值比大小。</small></div>
+
+<p>需要牢记两层职责的根本边界：<strong>排序器只能调整已召回候选的先后顺序，找不回在召回阶段就漏掉的正例</strong>。排完序之后，还面临列表级体验问题——如果前 3 条全是一个主题，或者全都来自同一个发布者，列表会显得非常单调。</p>
+<p>因此最后一层是<strong>最大边际相关性重排（MMR，Maximal Marginal Relevance）</strong>。它不更新任何模型参数，而是从空列表开始，贪心地逐个挑选位置 1 到位置 <em>K</em>（默认 <em>K</em> = 3）的物品：一边追求高排序效用，一边惩罚与已选列表 <em>S</em> 主题重复的候选，同时强制满足硬约束——同一发布者最多入选 2 项。</p>
+
+<div class="formula" tabindex="0" role="region" aria-label="MMR 逐项重排公式，可用键盘横向滚动">increment(i | S) = λ · sigmoid(W · x<sub>i</sub>) − (1 − λ) · max<sub>j ∈ S</sub> 1[topic<sub>i</sub> = topic<sub>j</sub>]<br>默认 λ = 0.8，空前缀冗余度为 0，交付列表长度 K = 3，同发布者上限 cap = 2；若无满足约束的候选项则提前停止<small>所有排序分或增量出现同分时，按 <code>1e−12</code> 精度量化后再按物品 ID 字母序打破平局。这里的同主题二元惩罚是公开教学规则，不等同于真实用户的主观重复感。</small></div>
+
+<details>
+<summary>查看与工作台一致的核心更新代码</summary>
+<pre tabindex="0" role="region" aria-label="核心训练更新代码，可用键盘滚动"><code>// 1. MF 同步梯度更新：P 与 Q 的梯度都基于同一个旧参数计算，再一起更新
 const before = mfObjective(old, R);
 const next = {
-  P: old.P.map((row,u) => row.map((v,d) => v - .5*before.gradient.P[u][d])),
-  Q: old.Q.map((row,i) => row.map((v,d) => v - .5*before.gradient.Q[i][d]))
+  P: old.P.map((row, u) => row.map((v, d) => v - 0.5 * before.gradient.P[u][d])),
+  Q: old.Q.map((row, i) => row.map((v, d) => v - 0.5 * before.gradient.Q[i][d]))
 };
-// ranker使用冻结MF与训练曝光拟合的mean/std；回放标签不传入这两个入口。
+// 2. 排序器使用冻结的 MF 与 48 条训练曝光拟合标准化参数，回放标签不参与训练
 const features = prepareRanker(source, frozenMF, modelId);
-const update = rankUpdate(features);</code></pre></details></section>
+const update = rankUpdate(features);</code></pre>
+</details>
+</section>
 
-<section class="article-section" id="project-lab"><h2>04 · 八阶段，把一次交付完整跑出来</h2><p>先猜：复杂链是否一定超过热门？先保持默认，按顺序单步或批量推进。训练批量是同步有限循环，没有后台timer。默认完整训练600次更新；下游操作保留冻结权重，上游配方变化则让所有派生结果失效。</p><div class="lab p-lab" id="pLab"><div class="lab-head"><div><span class="badge">原创公开快照 · 真训练与真实回放</span><h3>青禾推荐项目台</h3><p id="pStatus" class="readout" role="status"></p><p id="pSeen" class="small"></p></div></div>
-<div class="p-controls"><label for="pRecipe">上游配方<select id="pRecipe"><option value="normal">有效默认</option><option value="future">故障：把Q1未来C/E混入表示训练</option><option value="zero">边界：MF全零初始化</option></select></label><label for="pRequest">当前请求<select id="pRequest"><option>Q1</option><option>Q2</option><option>Q3</option><option>Q4</option><option>Qcold</option><option>Qzero</option></select></label><label for="pObserved">观察到时点<select id="pObserved"><option value="50">50：窗口成熟</option><option value="49">49：暂停评价</option></select></label><label for="pWidth">每路召回数R<select id="pWidth"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label><label for="pPool">召回可见池<select id="pPool"><option value="full">完整八项</option><option value="omitE">故障：丢弃E（正例分母不变）</option><option value="empty">边界：空召回池</option></select></label><label for="pLambda">MMR效用权重λ<select id="pLambda"><option value="0">0</option><option value="0.5">0.5</option><option value="0.8" selected>0.8</option><option value="1">1</option></select></label><label for="pCap">同发布者最多<select id="pCap"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label></div><div class="toolbar"><button type="button" class="btn primary" id="pApply">1 · 冻结协议</button><button type="button" class="btn" id="pReset">恢复全部默认</button><button type="button" class="btn" id="pCopy">复制当前JSON</button></div><p class="feedback error-text" id="pError" role="alert"></p><p class="feedback" id="pCopyStatus" role="status" aria-live="polite"></p>
-<ol class="p-stages"><li><h4>1 · 冻结协议与可见性审计</h4><p id="pProtocol">尚未冻结。</p><div id="pAudit" class="p-table"></div></li>
-<li><h4>2 · 建热门基线和完整协同图</h4><button type="button" class="btn" id="pBuild">实际建图</button><div id="pHistory" class="p-table"></div><div id="pCF" class="p-table"></div><p id="pCFNote"></p></li>
-<li><h4>3 · 真实训练MF：28参数，400次全批更新</h4><div class="note"><p><strong>先猜后验 · 第1步往哪边走？</strong>使用有效默认配方，在首次更新前算一遍：P(U1)[0]=−.016355153080075978，全批梯度=−.0020462331697133334，η=.5。新参数会变大还是变小，数值是多少？先写下结果，再点“更新1步”核对，随后完成400步。</p><details><summary>参考答案（默认初值；自主核对）</summary><p>旧值−η×梯度=−.01533203649521931，因此变大。P与Q的梯度都读取更新前参数，不能先用新P计算Q的梯度。完整题见<a href="#pQ5">练习5</a>。</p></details></div><div class="toolbar"><button type="button" class="btn" id="pMFStep">更新1步</button><button type="button" class="btn" id="pMFBatch">更新至多40步</button><button type="button" class="btn" id="pMFAll">完成400步</button></div><p id="pMFInfo"></p><div id="pMFModel" class="p-table"></div><div id="pMFCurve" class="p-chart" tabindex="0" role="region" aria-label="MF目标曲线，可用键盘横向滚动"></div></li>
-<li><h4>4 · 冻结向量并建立版本索引</h4><div class="toolbar"><button type="button" class="btn" id="pIndex">构建当前索引并检索</button><button type="button" class="btn" id="pRecallNow">仅检索当前请求</button><button type="button" class="btn" id="pStale">故障：保留陈旧索引</button></div><p id="pIndexInfo"></p><div id="pIndexTable" class="p-table"></div></li>
-<li><h4>5 · 只用训练曝光拟合标准化与排序器</h4><div class="note"><p><strong>先猜后验 · 系数怎样变成贡献？</strong>默认完成训练后的CF系数约为.13313723383489265。若某条样本的标准化CF值为.5，这一项贡献多少logit，是完整预测概率吗？先算，再建立特征并完成200步，核对最终系数；阶段6可查看实际样本各项贡献。</p><details><summary>参考答案（固定手算样本；自主核对）</summary><p>.13313723383489265×.5=.06656861691744633，只是一项logit贡献；还要加截距及其他三项，再经sigmoid得到排序效用。这里的.5是手算给定值，不声称是当前请求的实际特征；初始系数为0，以上系数仅对应有效默认配方训练200步。完整题见<a href="#pQ8">练习8</a>。</p></details></div><div class="toolbar"><button type="button" class="btn" id="pRankInit">建立48条训练特征</button><button type="button" class="btn" id="pRankStep">更新1步</button><button type="button" class="btn" id="pRankBatch">更新至多20步</button><button type="button" class="btn" id="pRankAll">完成200步</button></div><p id="pRankInfo"></p><div id="pRankModel" class="p-table"></div><div id="pRankTrain" class="p-table"></div><div id="pRankCurve" class="p-chart" tabindex="0" role="region" aria-label="排序训练目标曲线，可用键盘横向滚动"></div></li>
-<li><h4>6 · 回放当前请求：召回来源与排序贡献</h4><button type="button" class="btn" id="pServe">回放当前请求</button><p id="pRouteInfo"></p><div id="pRecall" class="p-table"></div><div id="pScores" class="p-table"></div></li>
-<li><h4>7 · 逐项重排并解释拒绝原因</h4><div class="note"><p><strong>先猜后验 · 分数第二就会第二个入选吗？</strong>沿用有效默认训练、R=3、完整池、λ=.8、cap=2，考察Q3：C已入选，A效用.2580346985且与C同主题，F效用.1981908233且不同主题。下一项选A还是F？先算增量。要在实验中验证，切换当前请求为Q3，回阶段6点“回放当前请求”，再在此逐项选择；初始默认请求Q1不对应此题。</p><details><summary>参考答案（Q3对照；自主核对）</summary><p>A增量=.8×.2580346985−.2≈.006428，F增量=.8×.1981908233≈.158553，因此选F。两项都满足此时的发布者上限；这是列表规则的取舍，不是又训练了一步。完整题见<a href="#pQ9">练习9</a>。</p></details></div><div class="toolbar"><button type="button" class="btn" id="pMMRStep">选下一项</button><button type="button" class="btn" id="pMMRAll">完成重排</button></div><p id="pMMRInfo"></p><div id="pMMRTrace"></div>
-<figure><div class="flow"><span>有用户向量 → 效用排序 → MMR 检查发布者上限</span><span>Qcold → 按热门取前 3 → 直接交付</span></div>
-<figcaption>切换到 Qcold，使用完整目录、R=3、上限 1。观察 B、A 都来自 P1。若发布者上限适用于所有交付，会换掉谁？</figcaption></figure>
+<section class="article-section" id="project-lab">
+<h2>04 · 八阶段工作台：把一次推荐交付完整跑出来</h2>
+<p>开始动手前，不妨先做一个猜测：经过两轮真实梯度训练的复杂推荐链，最终效果一定会超过简单的热门基线吗？请先保持默认配置，按 1 到 8 的顺序逐步推进。所有计算都在浏览器本地同步完成，点击即可看到真实参数变化；如果修改了上游配方或参数，依赖它的下游结果会自动失效，防止新旧参数混用。</p>
+
+<div class="lab p-lab" id="pLab">
+<div class="lab-head"><div><span class="badge">浏览器交互实验 · 真实训练与重放</span><h3>青禾推荐项目工作台</h3><p id="pStatus" class="readout" role="status"></p><p id="pSeen" class="small"></p></div></div>
+<div class="p-controls">
+<label for="pRecipe">上游配方<select id="pRecipe"><option value="normal">有效默认</option><option value="future">故障：把 Q1 未来 C / E 混入表示训练</option><option value="zero">边界：MF 全零初始化</option></select></label>
+<label for="pRequest">当前请求<select id="pRequest"><option value="Q1">Q1</option><option value="Q2">Q2</option><option value="Q3">Q3</option><option value="Q4">Q4</option><option value="Qcold">Qcold（冷启动新用户）</option><option value="Qzero">Qzero（窗口无正例）</option></select></label>
+<label for="pObserved">观察时刻<select id="pObserved"><option value="50">50：反馈窗口已成熟</option><option value="49">49：窗口未成熟（暂停评测）</option></select></label>
+<label for="pWidth">每路召回数 R<select id="pWidth"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label>
+<label for="pPool">召回可见池<select id="pPool"><option value="full">完整 8 项</option><option value="omitE">故障：丢弃 E（正例分母不变）</option><option value="empty">边界：空召回池</option></select></label>
+<label for="pLambda">MMR 效用权重 λ<select id="pLambda"><option value="0">0</option><option value="0.5">0.5</option><option value="0.8" selected>0.8</option><option value="1">1</option></select></label>
+<label for="pCap">同发布者最多<select id="pCap"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+</div>
+<div class="toolbar"><button type="button" class="btn primary" id="pApply">1 · 冻结评测规则</button><button type="button" class="btn" id="pReset">恢复全部默认</button><button type="button" class="btn" id="pCopy">复制当前 JSON</button></div>
+<p class="feedback error-text" id="pError" role="alert"></p>
+<p class="feedback" id="pCopyStatus" role="status" aria-live="polite"></p>
+
+<ol class="p-stages">
+<li><h4>1 · 冻结时间规则与数据可见性检查</h4><p id="pProtocol">尚未冻结。</p><div id="pAudit" class="p-table"></div></li>
+
+<li><h4>2 · 建立热门基线和完整协同图</h4><button type="button" class="btn" id="pBuild">实际建图</button><div id="pHistory" class="p-table"></div><div id="pCF" class="p-table"></div><p id="pCFNote"></p></li>
+
+<li><h4>3 · 真实训练 MF：28 个参数，400 步全批量更新</h4>
+<div class="note"><p><strong>先猜后验 · 第 1 步参数往哪边走？</strong>使用有效默认配方，在首次更新前先手算一遍：<code>P(U1)[0] = -0.016355153080075978</code>，全批量梯度为 <code>-0.0020462331697133334</code>，学习率 <code>η = 0.5</code>。更新后这个参数会变大还是变小，新数值是多少？先写下答案，再点击“更新 1 步”核对，最后完成全部 400 步。</p><details><summary>参考答案（默认初值，自主核对）</summary><p>旧值 − η × 梯度 = <code>-0.01533203649521931</code>，数值变大了。注意 P 与 Q 的梯度都必须读取更新前的旧参数，不能先更新 P 再用新 P 去算 Q 的梯度。完整计算见 <a href="#pQ5">练习 5</a>。</p></details></div>
+<div class="toolbar"><button type="button" class="btn" id="pMFStep">更新 1 步</button><button type="button" class="btn" id="pMFBatch">更新至多 40 步</button><button type="button" class="btn" id="pMFAll">完成 400 步</button></div>
+<p id="pMFInfo"></p><div id="pMFModel" class="p-table"></div><div id="pMFCurve" class="p-chart" tabindex="0" role="region" aria-label="MF 训练损失曲线，可用键盘横向滚动"></div></li>
+
+<li><h4>4 · 冻结物品向量并建立带版本标记的索引</h4>
+<div class="toolbar"><button type="button" class="btn" id="pIndex">构建当前索引并检索</button><button type="button" class="btn" id="pRecallNow">仅检索当前请求</button><button type="button" class="btn" id="pStale">故障：保留陈旧索引</button></div>
+<p id="pIndexInfo"></p><div id="pIndexTable" class="p-table"></div></li>
+
+<li><h4>5 · 仅用 48 条训练曝光拟合标准化参数与排序器</h4>
+<div class="note"><p><strong>先猜后验 · 单个权重如何贡献给排序分？</strong>默认配方训练 200 步后，ItemCF 特征的权重约为 <code>0.13313723383489265</code>。假设某条样本的标准化 ItemCF 特征值为 <code>0.5</code>，这一项对未激活线性打分（logit）贡献多少？它等于最终预测概率吗？先算一下，再构建特征并完成 200 步训练，到阶段 6 查看真实样本的逐项拆解。</p><details><summary>参考答案（手算示例，自主核对）</summary><p><code>0.13313723383489265 × 0.5 = 0.06656861691744633</code>，这只是 logit 中的一项贡献；还需要加上截距与另外三项特征贡献，再经过 sigmoid 函数才能得到最终排序效用分。完整题目见 <a href="#pQ8">练习 8</a>。</p></details></div>
+<div class="toolbar"><button type="button" class="btn" id="pRankInit">建立 48 条训练特征</button><button type="button" class="btn" id="pRankStep">更新 1 步</button><button type="button" class="btn" id="pRankBatch">更新至多 20 步</button><button type="button" class="btn" id="pRankAll">完成 200 步</button></div>
+<p id="pRankInfo"></p><div id="pRankModel" class="p-table"></div><div id="pRankTrain" class="p-table"></div><div id="pRankCurve" class="p-chart" tabindex="0" role="region" aria-label="排序器训练损失曲线，可用键盘横向滚动"></div></li>
+
+<li><h4>6 · 回放当前请求：查看召回来源与排序特征贡献</h4>
+<button type="button" class="btn" id="pServe">回放当前请求</button><p id="pRouteInfo"></p><div id="pRecall" class="p-table"></div><div id="pScores" class="p-table"></div></li>
+
+<li><h4>7 · 逐项执行 MMR 重排并解释淘汰原因</h4>
+<div class="note"><p><strong>先猜后验 · 效用排第二就一定会第二个入选吗？</strong>保持默认训练、<code>R = 3</code>、完整池、<code>λ = 0.8</code>、<code>cap = 2</code>，把请求切换到 <code>Q3</code>：当 C 已经入选第 1 位后，候选 A 的效用为 <code>0.2580346985</code> 且与 C 同主题，候选 F 的效用为 <code>0.1981908233</code> 且不同主题。下一步应该选 A 还是 F？先手算两者的 MMR 增量，再切到 Q3、回到阶段 6 点击“回放当前请求”，然后在这里逐项验证。</p><details><summary>参考答案（Q3 对照，自主核对）</summary><p>A 的增量 = <code>0.8 × 0.2580346985 − 0.2 ≈ 0.006428</code>；F 的增量 = <code>0.8 × 0.1981908233 ≈ 0.158553</code>，因此第 2 步选 F。两项都满足发布者上限；这是列表重排规则在相关性和多样性之间做出的权衡，并不涉及任何新的模型训练。完整题目见 <a href="#pQ9">练习 9</a>。</p></details></div>
+<div class="toolbar"><button type="button" class="btn" id="pMMRStep">选下一项</button><button type="button" class="btn" id="pMMRAll">完成重排</button></div>
+<p id="pMMRInfo"></p><div id="pMMRTrace"></div>
+<figure><div class="flow"><span>有用户向量 → 效用排序 → MMR 检查发布者上限</span><span>冷启动请求 <code>Qcold</code> → 按热门取前 3 → 直接交付</span></div>
+<figcaption>把当前请求切换到冷启动请求 <code>Qcold</code>，保持完整目录、<code>R = 3</code>，把同发布者上限改为 1。观察热门前两名 B 和 A 都来自发布者 P1：如果发布者上限也强行作用在冷启动回退列表上，哪一项会被换掉？</figcaption></figure>
 <p class="note" id="coldAlternative" aria-live="polite"></p>
-<details><summary>核对默认配方下的冷启动变式</summary>热门前六 B、A、D、E、F、H 中，保留 B(P1)、D(P2)，跳过 A、E、F，补 H(P3)。正例 A 消失，Recall 从 1 降到 0。约束改变了交付目标。</details></li>
-<li><h4>8 · 成熟评价、对照、消融和成本</h4><div class="toolbar"><button type="button" class="btn primary" id="pReport">六请求完整报告</button><button type="button" class="btn" id="pCompare">同口径对照＋独立消融</button></div><p id="pReportInfo"></p><div id="pReportTable" class="p-table"></div><div id="pCompareTable" class="p-table"></div><p id="pAblationInfo"></p><h5>实际工作量分项（次数；不等于延迟）</h5><div id="pCost" class="p-table"></div><details><summary>当前结果JSON与全部来源身份</summary><pre id="pJSON" tabindex="0" role="region" aria-label="当前结果JSON，可用键盘滚动"></pre></details></li></ol></div>
-<p>恢复练习路线：丢E后重新回放Q1，命中C仍只能得Recall=.5；切49，六请求全部暂停评分；切Qcold看整路回退；空池得到空列表而非幻造候选；把R调1且cap调1可交付不足3项。修改λ/cap只清重排和报告，修改请求/召回池清服务结果，训练权重保留。改变配方需要重新建图和训练，旧索引不能复用。</p><aside class="warning">Recall的分母始终是请求的完整正例数；二元NDCG的IDCG始终来自原八候选中的完整正例，不能随召回池缩小。零正例请求指标为null且单列；默认总6条、可评分5条、零正例1条、cold1条。无效未来泄漏的数值只作诊断，不进入有效宏指标。</aside><p>整链对照使用15条历史正交互与48条排序曝光，不是相同监督样本量下的算法优劣比较。去CF/去MF仅去掉相应召回来源，保留同一已训练排序特征，隔离召回作用；去内容则重新拟合标准化并从零训练200步排序器，成本另列；去MMR对应“合并池＋排序”行。完整八候选排序是诊断，对候选池本来不同这一事实保持公开。主题多样性规则不能替代相关性评价。</p><p>默认MF目标从约.693448降到.206273，排序目标从.693147降到.545886；然而主口径完整链Recall/NDCG=.4/.326186，热门=.5/.387501。Q1两正例都找到，Q2–Q4却在召回阶段失败。这是小样本公开合成回放的描述结果，没有置信区间、统计显著性或上线收益结论。</p>
+<details><summary>核对默认配方下的冷启动变式</summary>热门前 6 项依次为 B、A、D、E、F、H。如果强制同发布者上限为 1，则会保留 B（P1）、跳过 A（P1）、保留 D（P2）、跳过 E（P1）与 F（P2）、补入 H（P3）。正例 A 被挤出列表，Recall@3 从 1 直接降到 0——约束本身改变了交付目标。</details></li>
+
+<li><h4>8 · 生成成熟评测报告、方案对照、消融与工作量统计</h4>
+<div class="toolbar"><button type="button" class="btn primary" id="pReport">六请求完整报告</button><button type="button" class="btn" id="pCompare">统一标准对照与独立消融</button></div>
+<p id="pReportInfo"></p><div id="pReportTable" class="p-table"></div><div id="pCompareTable" class="p-table"></div><p id="pAblationInfo"></p>
+<h5>实际工作量分项（逻辑操作次数，不等同于真实耗时）</h5>
+<div id="pCost" class="p-table"></div>
+<details><summary>展开查看当前结果 JSON 与版本信息</summary><pre id="pJSON" tabindex="0" role="region" aria-label="当前结果 JSON，可用键盘滚动"></pre></details></li>
+</ol>
+</div>
+
+<p>跑完默认流程后，建议你亲手试一试下面 5 个故障与边界场景，体会各层之间的依赖关系：</p>
+<ul>
+<li><strong>丢弃召回正例：</strong>将召回可见池改为“丢弃 E”并回放 Q1，即使命中 C，Recall@3 最高也只有 0.5。</li>
+<li><strong>窗口未成熟：</strong>将观察时刻切到 49，6 条请求全部暂停计分，禁止提前看半成品标签。</li>
+<li><strong>冷启动回退：</strong>切换到 <code>Qcold</code>，观察新用户如何整路回退到热门列表。</li>
+<li><strong>空池与强约束：</strong>选择“空召回池”会老实交付空列表；把 <code>R = 1</code> 且 <code>cap = 1</code> 时，列表长度会自然不足 3 项。</li>
+<li><strong>作用域失效：</strong>修改 λ 或发布者上限只会清除重排与报告；切换请求或召回池会清除在线服务结果但保留训练权重；而一旦改变上游配方，就必须重新建图与训练，旧索引不能复用。</li>
+</ul>
+
+<aside class="warning"><strong>关于分母的硬规矩：</strong>Recall@3 的分母始终是该请求在完整目录中的全部正例数；二元 NDCG@3（Normalized Discounted Cumulative Gain，归一化折损累计增益）的理想增益 IDCG 同样按完整正例计算，绝不能因为召回漏掉了某条正例就把分母缩小。无正例请求（<code>Qzero</code>）的指标记为 <code>null</code> 并单列，不强行补 0 也不从报告里删除（默认共 6 条请求：5 条可评分、1 条无正例、1 条冷启动）。启用“未来泄漏”故障配方时，所得分数仅供诊断，不计入有效宏平均。</aside>
+
+<p>解读对照表时还要注意三点：第一，“去 CF 召回”和“去 MF 召回”只移除对应召回源、复用同一已训练排序器，用来隔离召回覆盖率的影响；而“去内容特征”必须从零重新拟合标准化参数并重训 200 步排序器，不能只把现有权重清零。第二，“合并池＋排序（去 MMR）”用来观察重排带来的取舍。第三，“完整 8 候选排序诊断”跳过召回直接给全库排序，目的是帮你看清“候选池本来就不一样”造成的差距。</p>
+
+<p>在默认配方下，两段训练都很顺利：MF 损失从 <code>0.693448</code> 降到 <code>0.206273</code>，排序器损失从 <code>0.693147</code> 降到 <code>0.545886</code>。然而在完整评测标准下，<strong>完整流水线的宏 Recall@3 / NDCG@3 为 0.4 / 0.326186</strong>，反而低于热门基线的 <strong>0.5 / 0.387501</strong>！原因一目了然：虽然 Q1 的两个正例全部找回，但 Q2、Q3、Q4 的正例在召回阶段就被漏掉了，下游的排序器和 MMR 重排根本没有机会把它们排上来。这组结果也说明，仅凭 6 条合成请求的小样本，不足以对真实线上收益下结论。</p>
+
 <h3>多阶段候选预算与超时降级：同请求重放排查台</h3>
-<p>在真实的工业多阶段漏斗里，精排算力有限，粗排必须把多路召回候选严格截断到固定预算（本台设 <code>K_rank = 4</code>）再送入精排，且线上精排还可能出现部分请求超时并回退热门兜底。这里“学习型粗排”使用预设分数，独立于上面的训练结果。下面沿用青禾 8 段音频（A–H，热门兜底顺序 B→A→D）构造 6 条固定请求，把“粗排截断策略”和“精排超时降级”放进同一张同请求重放台里拆解。</p>
-<div class="lab p-lab" id="pBudgetLab"><div class="lab-head"><div><span class="badge">多阶段候选预算 · K_rank = 4 · 交付 K = 3</span><h3>粗排截断 / 分路保送与超时降级同请求重放</h3><p id="pBudgetStatus" class="readout" role="status"></p></div></div>
-<div class="p-controls"><label for="pBudgetStrategy">粗排截断策略<select id="pBudgetStrategy"><option value="global">① 统一按粗排分截断（Top 4 进精排）</option><option value="quota">② 分路保送配额（每路至少保留 2 条进精排）</option><option value="learned">③ 学习型粗排打分（精排对齐轻量分 Top 4）</option></select></label><label for="pBudgetRequest">同请求重放查看<select id="pBudgetRequest"><option value="R1">R1 · 科普长尾偏好（正例 C、G）</option><option value="R2">R2 · 自然探索偏好（正例 E、F）</option><option value="R3">R3 · 温热协同主导（正例 A、D）</option><option value="R4">R4 · 冷热混合偏好（正例 B、C）</option><option value="R5">R5 · 故事冷热混合（正例 H、G）</option><option value="R6">R6 · 召回盲区对照（正例 F、C）</option></select></label><label for="pBudgetTimeout">线上故障注入<span><input type="checkbox" id="pBudgetTimeout"> 注入精排超时降级（2/6 请求回退热门兜底）</span></label></div>
+<p>把视角放大到真实的工业多阶段漏斗：精排模型计算昂贵，粗排必须把多路召回的候选截断到固定预算（这里设 K<sub>rank</sub> = 4）再送进精排；同时，线上精排还可能出现部分请求超时，被迫直接回退到热门列表。下面我们沿用青禾的 8 段音频（热门顺序为 <code>B → A → D</code>），构造 6 条固定请求，把<strong>粗排截断策略</strong>和<strong>精排超时降级</strong>放进同一张重放排查台里拆解（其中“学习型粗排”采用预设轻量打分，独立于上方训练模型）。</p>
+
+<div class="lab p-lab" id="pBudgetLab">
+<div class="lab-head"><div><span class="badge">多阶段候选预算 · K<sub>rank</sub> = 4 · 交付 K = 3</span><h3>粗排截断、分路保送与超时降级重放</h3><p id="pBudgetStatus" class="readout" role="status"></p></div></div>
+<div class="p-controls">
+<label for="pBudgetStrategy">粗排截断策略<select id="pBudgetStrategy"><option value="global">① 统一按粗排分截断（Top 4 进精排）</option><option value="quota">② 分路保送配额（每路至少保留 2 条进精排）</option><option value="learned">③ 学习型粗排打分（贴近精排的轻量分 Top 4）</option></select></label>
+<label for="pBudgetRequest">同请求重放查看<select id="pBudgetRequest"><option value="R1">R1 · 科普长尾偏好（正例 C、G）</option><option value="R2">R2 · 自然探索偏好（正例 E、F）</option><option value="R3">R3 · 温热协同主导（正例 A、D）</option><option value="R4">R4 · 冷热混合偏好（正例 B、C）</option><option value="R5">R5 · 故事冷热混合（正例 H、G）</option><option value="R6">R6 · 召回盲区对照（正例 F、C）</option></select></label>
+<label for="pBudgetTimeout">线上故障注入<span><input type="checkbox" id="pBudgetTimeout"> 注入精排超时降级（2/6 请求回退热门列表）</span></label>
+</div>
 <p id="pBudgetLossSummary" class="small"></p>
-<div class="note"><p><strong>侦探题 · 先猜总收益损失来自哪些请求，再展开同请求重放核对！</strong>对比当前 6 请求总分与不同策略/超时开关的变化：哪些阶段实际丢失了正例？先选定判断，再展开同请求重放逐条核对。</p><div class="p-controls"><label for="pBudgetGuess">你的阶段归因猜测<select id="pBudgetGuess"><option value="">先选你的判断再展开核对…</option><option value="only-timeout">全由精排超时降级导致，不超时就能拿满 12/12 正例</option><option value="only-coarse">全由粗排截断误杀导致，召回已经覆盖全部正例</option><option value="only-recall">仅召回遗漏，入围的正例都交付了</option><option value="mixed-stages">多阶段叠加，至少两个阶段有损失</option><option value="fine-ranker">正例全部进了精排，损失都来自精排模型排错顺序</option></select></label></div><div class="toolbar"><button type="button" class="btn primary" id="pBudgetReveal">核对猜测并展开同请求重放</button><button type="button" class="btn" id="pBudgetReset">恢复默认预算配置</button></div><p id="pBudgetGuessFeedback" class="feedback" role="status" aria-live="polite"></p></div>
-<details id="pBudgetReplayDetails"><summary>展开同请求重放对照表（6 请求总览 ＋ 当前请求 8 候选逐阶段追踪）</summary><p id="pBudgetReplayNote" class="small"></p><h4>六请求同口径总览（正常 vs 超时降级与正例流失原因）</h4><div id="pBudgetOverviewTable" class="p-table"></div><h4 id="pBudgetCandidateTitle">当前请求 8 候选逐阶段重放对照表</h4><div id="pBudgetCandidateTable" class="p-table"></div></details></div></section>
+<div class="note">
+<p><strong>侦探题 · 先猜总收益损失来自哪些阶段，再展开同请求重放核对！</strong>对比当前 6 条请求的总命中数，判断正例究竟是在哪几个环节流失的？先选出你的判断，再展开明细表逐条验证。</p>
+<div class="p-controls"><label for="pBudgetGuess">你的阶段归因猜测<select id="pBudgetGuess"><option value="">先选你的判断再展开核对…</option><option value="only-timeout">全由精排超时降级导致，不超时就能拿满 12/12 正例</option><option value="only-coarse">全由粗排截断遗漏导致，召回已经覆盖全部正例</option><option value="only-recall">仅召回遗漏，入围的正例都交付了</option><option value="mixed-stages">多阶段叠加，至少两个阶段有损失</option><option value="fine-ranker">正例全部进了精排，损失都来自精排模型排错顺序</option></select></label></div>
+<div class="toolbar"><button type="button" class="btn primary" id="pBudgetReveal">核对猜测并展开同请求重放</button><button type="button" class="btn" id="pBudgetReset">恢复默认预算配置</button></div>
+<p id="pBudgetGuessFeedback" class="feedback" role="status" aria-live="polite"></p>
+</div>
+<details id="pBudgetReplayDetails">
+<summary>展开同请求重放对照表（6 请求总览 ＋ 当前请求 8 候选逐阶段追踪）</summary>
+<p id="pBudgetReplayNote" class="small"></p>
+<h4>6 条请求统一标准总览（正常 vs 超时降级与正例流失原因）</h4>
+<div id="pBudgetOverviewTable" class="p-table"></div>
+<h4 id="pBudgetCandidateTitle">当前请求 8 候选逐阶段重放对照表</h4>
+<div id="pBudgetCandidateTable" class="p-table"></div>
+</details>
+</div>
+</section>
 
-<section class="article-section" id="cpu-delivery"><h2>从八阶段工作台到CPU脚本 · 写盘后，能在另一个进程继续吗？</h2><p>概念先修是C.01–C.10推荐链路、B.03张量与批量，以及<a href="semantic-behavior.html">F.03语义与行为表示</a>的概念层。先完成上方八阶段，再执行本节交付。普通电脑/Mac只需Node，核心路径无GPU、安装包或外部API；训练仍是同一套真实MF和曝光BCE，不是预写好的loss曲线。</p><p>脚本只读复用原core：6用户×8物品、28参数MF训练400步；冻结表示和标准化后，5参数排序器在48个成熟曝光上训练200步。输入、模型、标准化、精确索引、召回和重排都保存身份。三维内容向量是作者给定的特征，<strong>不能称为LLM输出或学习到的语义Embedding</strong>。</p><figure><div class="cp-flow" role="img" aria-label="版本化输入经过真实MF训练形成冻结索引，再训练曝光排序器后重排评价"><span>① 输入与时点<br>历史event/known≤20<br>曝光窗口成熟≤30</span><span>② MF400与索引<br>28参数真实更新<br>索引绑定模型与目录</span><span>③ 标准化与排序<br>mean/sd冻结<br>48曝光BCE200步</span><span>④ 召回→MMR→评价<br>观测时点50<br>完整正例分母</span></div><figcaption>上游模型重建后，旧索引与排序状态清空；不能拿新向量配旧标准化参数继续服务。</figcaption></figure><h3>先预测，再真正运行</h3><p>写下假设：MF/排序loss降低后，最终Recall一定高于热门吗？去掉Q1正例E的召回候选后，分母是否应从2降成1？在MF200时关闭进程，新进程应从0还是200继续？</p><pre class="cp-raw">node labs/capstone_recommendation/experiment.cjs --output lab-runs/my-p01-processes
-# 分开观察：第二条预期退出75，第三条从真实文件恢复
+<section class="article-section" id="cpu-delivery">
+<h2>05 · 动手在本地运行：断点保存与跨进程恢复</h2>
+<p>跑通浏览器工作台之后，我们再往前走一步，把它放进真实的工程场景：如果训练脚本在本地终端运行到一半突然中断，把状态写到磁盘后，另一个新进程能不能准确校验版本并接着往下算？</p>
+<p>这部分只需普通电脑或 Mac 上的 Node.js 即可运行，无需 GPU、额外安装包或外部接口（如需复习前置概念，可参考 C.01–C.10、B.03 以及 <a href="semantic-behavior.html">F.03 语义与行为表示</a>）。本地脚本运行与工作台完全相同的计算：6 × 8 矩阵上的 28 参数 MF 训练 400 步；冻结表示和标准化统计量后，5 参数排序器在 48 条成熟曝光上训练 200 步。请记住，这里的三维内容向量是人工设定的特征，并不是语言模型生成的语义嵌入。</p>
+
+<figure><div class="cp-flow" role="img" aria-label="版本化输入经过真实 MF 训练形成冻结索引，再训练曝光排序器后重排评价"><span>① 输入与时点<br>历史截止 ≤ 20<br>曝光成熟 ≤ 30</span><span>② MF 400 步与索引<br>28 参数真实更新<br>索引绑定模型版本</span><span>③ 标准化与排序<br>均值/标准差冻结<br>48 曝光 BCE 200 步</span><span>④ 召回→MMR→评测<br>观察时刻 50<br>完整正例分母</span></div><figcaption>上游模型重建后，旧索引与排序状态必须全部清空；不能拿新向量配上旧的标准化参数继续提供服务。</figcaption></figure>
+
+<h3>先做预测，再运行脚本</h3>
+<p>动手之前，先试着回答三个问题：① MF 与排序器损失都下降后，最终 Recall@3 一定会高于热门基线吗？② 去掉 Q1 的召回候选 E 之后，计算 Recall@3 时分母应从 2 降成 1 吗？③ 在 MF 第 200 步强行退出进程后，新进程恢复时应从第 0 步还是第 200 步继续？</p>
+<pre class="cp-raw">node labs/capstone_recommendation/experiment.cjs --output lab-runs/my-p01-processes
+# 分开观察：第二条会在 MF 第 200 步保存并按预期退出（退出码 75），第三条从磁盘文件恢复
 node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --crash-after-mf200
-node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resume</pre><p>输出目录必须新建。运行器每个子进程最多30秒；协议固定MF400、排序200及全部6请求/10方法，不在看完结果后挑最好的配置。结果见<a href="labs/capstone_recommendation/evidence/report.json">完整脚本报告</a>和<a href="labs/capstone_recommendation/README.md">运行指南</a>。</p><figure><div class="cp-flow" role="img" aria-label="MF200后持久保存并退出75，新进程核对身份继续训练，完成后再加载不重复更新"><span>MF第200步<br>真实参数与进度<br>临时文件→rename</span><span>进程退出75<br>checkpoint留在磁盘<br>不是仅JSON字符串</span><span>新进程核对hash<br>继续MF至400<br>重建派生工件</span><span>比较完整报告<br>列表/指标/参数一致<br>完成后重载不重复训练</span></div><figcaption>真实验证full0→crash75→resume0→reload-complete0；未宣称断电、磁盘损坏或恶意文件认证保证。</figcaption></figure><p>checkpoint包含源码/输入/协议hash、MF参数、排序参数、标准化统计与索引身份；整个payload另有校验和。改输入或源码后恢复会拒绝。新进程重现与不中断运行相同的完整报告，只证明当前协议下可重复，不能证明用户体验改善。</p><div class="lab"><div class="lab-head"><h3>保存的全部方法与冷启动切片</h3><span>真实CPU结果 · 非线上效果</span></div><div class="cp-controls"><label for="cpMethod">方法<select id="cpMethod"><option value="popular">热门</option><option value="cf">CF</option><option value="mf">MF</option><option value="unionMF">并集后MF</option><option value="ranked">排序未重排</option><option value="final" selected>最终流水线</option><option value="fullRank">完整候选排序</option><option value="noCF">移除CF</option><option value="noMF">移除MF</option><option value="noContent">去内容并重训排序</option></select></label><label for="cpSlice">展示切片<select id="cpSlice"><option value="all">全部6请求</option><option value="cold">冷启动</option><option value="zero">零正例</option></select></label></div><p id="cpRecSummary" class="cp-summary" aria-live="polite"></p><div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>请求</th><th>召回池</th><th>最终顺序</th><th>完整正例数</th><th>Recall@3</th><th>NDCG@3</th></tr></thead><tbody id="cpRecRows"></tbody></table></div><details><summary>查看完整方法、身份失效检查与恢复证据</summary><pre id="cpRecRaw" class="cp-raw"></pre></details></div><p>实测MF loss .693448→.206273，排序loss .693147→.545886；最终宏Recall=.4、NDCG≈.326186，仍低于热门的.5/.387501。6请求中5个有正例参与宏指标，1个零正例单列null，不能删除整个请求再声称全量平均。</p><p>冷启动Qcold没有用户MF表示，按声明热门回退给B/A/D，正例A在第2位，Recall=1、NDCG=1/log₂3≈.630930。故意移除Q1的E，完整正例仍为C/E，C/D/G只得Recall=.5；“候选内全命中”不等于端到端召回1。独立公式逐请求重算10个方法，误差0。</p><p><strong>迁移验收：</strong>新增无历史用户与无交互物品，先声明可见时间、回退与分母；改一个上游参数后，观察旧索引被拒绝并重建排序标准化。提交工件hash、冷启动切片与失败原因，而不是只交截图。真实标题模型与MovieLens子集扩展转<a href="text-recommendation-lab.html">F.09实操</a>，遵守其独立许可与缓存规则；不把MovieLens原始输入、人口数据或每用户工件复制进本核心包。</p></section>
-<section class="article-section" id="exercises"><h2>练习 · 逐层核对，而不是只记最终列表</h2><div class="quiz">
-<form class="choice-exercise" id="pQ1" data-answer="late" data-explanation="event19虽早，known31超过总截止30；更不满足表示截止20。"><h3>1 · 迟到记录</h3><p>eventAt19、knownAt31能否进截止30训练？</p><label><input type="radio" name="pQ1" value="yes">可以，只看事件发生时间</label><label><input type="radio" name="pQ1" value="late">不可以，截止时尚不可见</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="numeric-exercise" id="pQ2" data-answer="3"><h3>2 · 热门计数</h3><label for="pA2">历史中B有几个不同用户的正交互？<input id="pA2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>U1、U2、U6，各计一次，所以3；同一用户物品对重复不再增加此二元矩阵计数。</details></form>
-<form class="numeric-exercise" id="pQ3" data-answer="0.5" data-tolerance="0.00001"><h3>3 · 完整图邻域</h3><label for="pA3">U1对C的ItemCF分数？<input id="pA3" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>分子1/√2，分母2/√2，得到.5。答1常因先按用户历史删掉邻居E，改变了定义。</details></form>
-<form class="numeric-exercise" id="pQ4" data-answer="-0.0002681866844530379" data-tolerance="0.00000001"><h3>4 · 一个真实初始点积</h3><p>P(U1)=[−.016355153080075978,.009639778384007513]，Q(A)=[.022212967090308667,.009866387885995209]。</p><label for="pA4">初始logit=P·Q？<input id="pA4" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>两项相乘相加，约−.000268186684；不是sigmoid后的.499932953329。</details></form>
-<form class="numeric-exercise" id="pQ5" data-answer="-0.01533203649521931" data-tolerance="0.00000001"><h3>5 · 同步更新</h3><p>默认第1步P(U1)[0]旧值−.016355153080075978，全批梯度−.0020462331697133334，η=.5。</p><label for="pA5">新参数？<input id="pA5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>旧值−.5×梯度=−.01533203649521931；计算Q梯度时仍用旧P，不能先写入新P。</details></form>
-<form class="choice-exercise" id="pQ6" data-answer="different" data-explanation="MF未知0是低权重建模假设；排序0有显式成熟曝光，但两者都不能直接解读为不喜欢。"><h3>6 · 两种零</h3><p>MF未知0与排序训练曝光0是否有相同证据？</p><label><input type="radio" name="pQ6" value="same">相同，都证明用户不喜欢</label><label><input type="radio" name="pQ6" value="different">不同，要检查曝光与成熟窗口</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="numeric-exercise" id="pQ7" data-answer="0.6131471927654584" data-tolerance="0.000001"><h3>7 · 正例丢了，分母不丢</h3><p>Q1完整正例C/E；E未召回，只返回C且在第1位。Recall=.5。</p><label for="pA7">此时NDCG@3？<input id="pA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>DCG=1，IDCG=1+1/log₂3，因此.6131471927654584。答1通常是把候选遗漏的正例从IDCG也删除。</details></form>
-<form class="numeric-exercise" id="pQ8" data-answer="0.06656861691744633" data-tolerance="0.00000001"><h3>8 · 特征贡献</h3><p>默认排序器CF系数.13313723383489265；某条标准化CF值为.5。</p><label for="pA8">这一项对logit的贡献？<input id="pA8" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>系数×标准化特征=.06656861691744633；完整logit还要加截距和其他三项。不能用回放均值替换训练均值。</details></form>
-<form class="choice-exercise" id="pQ9" data-answer="F" data-explanation="C先入选后A同主题，增量约.006428；F异主题，增量约.158553，所以选F。这是规则取舍，不是又训练了一步。"><h3>9 · Q3第二步重排</h3><p>C先入选。A的效用.2580346985且与C同主题，F效用.1981908233且不同主题；λ=.8、cap2。下一项选谁？</p><label><input type="radio" name="pQ9" value="A">A</label><label><input type="radio" name="pQ9" value="F">F</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
-<div class="card" id="pQ10"><h3>10 · 为什么训练成功，项目仍输了？</h3><label for="pA10">解释loss下降而主Recall从热门.5降到完整链.4，并提出下一次公平比较的办法。<textarea id="pA10" rows="4"></textarea></label><button type="button" class="btn" id="pReflection">查看诊断与参考</button><p class="feedback" id="pReflectionFeedback" aria-live="polite"></p><details><summary>参考要点与反例（自主核对，不自动判掌握）</summary><p>两段loss只说明各自训练目标拟合；Q2–Q4正例没进池，排序/重排无法补救。六条公开合成回放不足以证明普遍优劣。下一次先固定新的未用于调参的成熟任务、合法候选与分母，再比较召回覆盖、排序条件表现和成本，保留全部失败。</p><p>“loss变小所以应该上线”跳过留出与业务验证；“删掉失败请求重新平均”改变比较对象。开放解释不以关键词匹配自动通过。</p></details></div>
-</div></section>
+node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resume</pre>
+<p>输出目录需指定为尚未创建的新目录。脚本固定执行 MF 400 步、排序器 200 步以及全部 6 条请求和 10 种对照方案，运行结果与说明见 <a href="labs/capstone_recommendation/evidence/report.json">完整脚本报告</a> 和 <a href="labs/capstone_recommendation/README.md">运行指南</a>。</p>
 
-<section class="article-section" id="scope"><h2>回顾 · 留下可复核的交付</h2><p>本项目交付版本化输入、两段真实训练参数、可重放列表、完整分母报告、独立消融和分项工作量。计数只覆盖所列逻辑工作单元，不是全部标量运算或JS对象访问；训练项读取不等于毫秒；28个MF参数Float64载荷224B，5个排序权重40B，标准化8浮点64B，索引16浮点128B，CF相似度64浮点512B，均未计JS对象、目录字符串或共享副本，不能相加冒充实际进程内存。</p><p>这里没有远程训练、在线模型、ANN规模加速、概率校准或线上效果证明。可选扩展是在相同协议下加入C.07特征双塔、固定未见ID评估或<a href="recommendation-comparison.html">F.02比较协议</a>与<a href="recommendation-training.html">F.08训练目标</a>方案，而不是换一套正例后延用此表的分数。</p><ul class="source-list"><li>本地课程契约：<a href="recommendation-evaluation.html">C.02固定评价</a>、<a href="collaborative-filtering.html">C.04完整图ItemCF</a>、<a href="matrix-factorization.html">C.05同步更新</a>、<a href="two-tower-retrieval.html">C.07版本化向量索引</a>、<a href="multi-objective-reranking.html">C.10可行性与MMR</a>。本项目改用独立原创音频快照和真实BCE训练，不继承这些章节的固定参数或结果。</li><li><a href="https://doi.org/10.1109/MC.2009.263">Koren、Bell、Volinsky：Matrix Factorization Techniques for Recommender Systems（2009）</a>：矩阵分解背景；本页的加权BCE与28参数配方由作者另定，不是论文实验复现。</li><li><a href="https://www.cs.cmu.edu/afs/cs/Web/People/jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf">Carbonell、Goldstein：The Use of MMR, Diversity-Based Reranking for Reordering Documents and Producing Summaries（1998）</a>：相关性与冗余的MMR结构背景；主题二元相似和发布者约束为本项目公开教学规则。</li></ul><p class="small muted">原创数据与配方版本：2026-10-25。原八阶段工作台的数值在浏览器本地计算；新增CPU交付表读取已保存的运行报告，公开回放不构成独立盲测；引用不承载任何性能数字。复制JSON仅写本机剪贴板。</p></section><nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav></main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script><script src="assets/small-recommender-project.js?v=2ad7fa6a6ff9"></script><script src="assets/capstone-projects-evidence.js"></script><script src="assets/capstone-projects.js"></script></body></html>
+<figure><div class="cp-flow" role="img" aria-label="MF 第 200 步持久保存并退出 75，新进程核对校验和后继续训练，完成后再加载不重复更新"><span>MF 第 200 步<br>写入真实参数与进度<br>临时文件 → 重命名</span><span>进程退出（码 75）<br>checkpoint 留在磁盘<br>附带完整性校验和</span><span>新进程核对哈希<br>继续 MF 至 400 步<br>重建下游派生状态</span><span>对比完整报告<br>列表/指标/参数一致<br>完成后重载不重复训练</span></div><figcaption>完整运行、第 200 步中断退出（码 75）、新进程恢复继续、完成后再次加载，四步均在本地进程实测一致。</figcaption></figure>
+
+<p>磁盘上的检查点文件（checkpoint）保存了源码、输入数据与评测规则的 SHA-256 哈希，以及 MF 参数、排序器参数、标准化统计量与索引版本，并对整体数据附带校验和。如果有人改动了输入数据或核心代码，恢复入口会直接拒绝加载。新进程能逐字复现与不中断运行完全相同的报告，证明了这一训练流程在当前规则下是可重复的（但可重复只代表工程可靠，不代表线上用户体验一定更好）。</p>
+
+<div class="lab">
+<div class="lab-head"><h3>本地脚本运行结果：全部方法与冷启动切片</h3><span>CPU 实测记录 · 非线上效果</span></div>
+<div class="cp-controls">
+<label for="cpMethod">方法<select id="cpMethod"><option value="popular">热门</option><option value="cf">CF</option><option value="mf">MF</option><option value="unionMF">并集后 MF</option><option value="ranked">排序未重排</option><option value="final" selected>最终流水线</option><option value="fullRank">完整候选排序</option><option value="noCF">移除 CF</option><option value="noMF">移除 MF</option><option value="noContent">去内容并重训排序</option></select></label>
+<label for="cpSlice">展示切片<select id="cpSlice"><option value="all">全部 6 请求</option><option value="cold">冷启动</option><option value="zero">零正例</option></select></label>
+</div>
+<p id="cpRecSummary" class="cp-summary" aria-live="polite"></p>
+<div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>请求</th><th>召回池</th><th>最终顺序</th><th>完整正例数</th><th>Recall@3</th><th>NDCG@3</th></tr></thead><tbody id="cpRecRows"></tbody></table></div>
+<details><summary>查看完整方法、版本失效检查与恢复记录</summary><pre id="cpRecRaw" class="cp-raw"></pre></details>
+</div>
+
+<p>从本地脚本的完整报告可以看到，MF 损失从 <code>0.693448</code> 降至 <code>0.206273</code>，排序损失从 <code>0.693147</code> 降至 <code>0.545886</code>，最终流水线的宏 Recall@3 为 <code>0.4</code>、NDCG@3 约为 <code>0.326186</code>，仍低于热门基线的 <code>0.5 / 0.387501</code>。在 6 条请求中，5 条有正例参与宏平均，1 条无正例请求单列为未定义（<code>null</code>）。</p>
+<p>具体来看两个典型切片：冷启动请求 <code>Qcold</code> 没有用户向量，按声明规则回退到热门列表 <code>B → A → D</code>，正例 A 位于第 2 位，得 Recall@3 = 1、NDCG@3 = <code>1 / log₂ 3 ≈ 0.630930</code>。而故意从 Q1 召回池移除正例 E 后，完整正例仍为 C 与 E，即使返回 <code>C → D → G</code> 也只能得 Recall@3 = <code>0.5</code>——“把候选池里的正例全排对了”，并不等于端到端召回率为 1。</p>
+<p><strong>延伸实践建议：</strong>如果你想进一步改造这个项目，可以尝试在相同时间规则下新增“无历史用户”和“无交互新音频”，显式写明可见时刻、回退策略和完整分母；或者改动一个上游 MF 超参数，验证旧索引是否会被拒绝并触发下游排序器重建。如果想体验真实的文本编码器与公开影视数据集（MovieLens 子集），可以接着前往 <a href="text-recommendation-lab.html">F.09 文本表示推荐实操</a>。</p>
+</section>
+
+<section class="article-section" id="exercises">
+<h2>练习 · 逐层核对，而不是只记最终列表</h2>
+<div class="quiz">
+<form class="choice-exercise" id="pQ1" data-answer="late" data-explanation="虽然事件发生在时刻 19，但系统直到时刻 31 才可见，超过了总训练截止时刻 30（也超过了表示层截止时刻 20），因此不能加入训练。"><h3>1 · 迟到记录</h3><p>某条记录发生在时刻 19（<code>eventAt = 19</code>），但直到时刻 31（<code>knownAt = 31</code>）才进入系统。它能加入截止时刻为 30 的训练吗？</p><label><input type="radio" name="pQ1" value="yes">可以，只看事件发生时刻</label><label><input type="radio" name="pQ1" value="late">不可以，截止时尚不可见</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+
+<form class="numeric-exercise" id="pQ2" data-answer="3"><h3>2 · 热门计数</h3><label for="pA2">在历史记录中，音频 B 被几个不同用户产生过正交互？<input id="pA2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>U1、U2、U6 各计一次，共 3 位；同一用户-物品对重复出现不会增加二元矩阵中的计数。</details></form>
+
+<form class="numeric-exercise" id="pQ3" data-answer="0.5" data-tolerance="0.00001"><h3>3 · 完整图邻域</h3><label for="pA3">U1 对音频 C 的 ItemCF 分数是多少？<input id="pA3" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>C 的正相似度邻居是 A 和 E，相似度都是 1/√2；U1 只听过 A，所以分子为 1/√2、分母为 2/√2，得到 0.5。误答 1 通常是因为先按用户历史删掉了邻居 E，改变了完整图定义。</details></form>
+
+<form class="numeric-exercise" id="pQ4" data-answer="-0.0002681866844530379" data-tolerance="0.00000001"><h3>4 · 初始点积手算</h3><p>默认初始化下，<code>P(U1) = [-0.016355153080075978, 0.009639778384007513]</code>，<code>Q(A) = [0.022212967090308667, 0.009866387885995209]</code>。</p><label for="pA4">初始未激活分数 logit = P · Q 是多少？<input id="pA4" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>对应两维相乘再相加，约等于 <code>-0.000268186684</code>；注意这里问的是点积 logit，不是经过 sigmoid 后的 <code>0.499932953329</code>。</details></form>
+
+<form class="numeric-exercise" id="pQ5" data-answer="-0.01533203649521931" data-tolerance="0.00000001"><h3>5 · 同步梯度更新</h3><p>默认第 1 步中，<code>P(U1)[0]</code> 旧值为 <code>-0.016355153080075978</code>，全批量梯度为 <code>-0.0020462331697133334</code>，学习率 <code>η = 0.5</code>。</p><label for="pA5">更新后的新参数值是多少？<input id="pA5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>旧值 − 0.5 × 梯度 = <code>-0.01533203649521931</code>；计算 Q 的梯度时仍须使用旧 P，不能先写入新 P。</details></form>
+
+<form class="choice-exercise" id="pQ6" data-answer="different" data-explanation="MF 中的未交互 0 只是低权重建模假设，没有曝光证据；排序训练中的 0 有显式成熟曝光记录，但两者都不能直接等同于用户不喜欢。"><h3>6 · 两种“0”的语义</h3><p>MF 交互矩阵里的未交互 0，与排序训练曝光里的 y = 0，两者的证据含义相同吗？</p><label><input type="radio" name="pQ6" value="same">相同，都证明用户不喜欢</label><label><input type="radio" name="pQ6" value="different">不同，需要区分是否有曝光和成熟窗口</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+
+<form class="numeric-exercise" id="pQ7" data-answer="0.6131471927654584" data-tolerance="0.000001"><h3>7 · 正例丢了，分母不丢</h3><p>Q1 的完整正例是 C 和 E；若召回漏掉了 E，最终列表只命中了排在第 1 位的 C（此时 Recall@3 = 0.5）。</p><label for="pA7">此时的 NDCG@3 是多少？<input id="pA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>实际 DCG = 1，理想 IDCG 仍按完整 2 个正例计算：<code>1 + 1 / log₂ 3</code>，相除得 <code>0.6131471927654584</code>。误答 1 通常是因为把漏召回的正例从 IDCG 里也删掉了。</details></form>
+
+<form class="numeric-exercise" id="pQ8" data-answer="0.06656861691744633" data-tolerance="0.00000001"><h3>8 · 单项特征贡献</h3><p>默认排序器训练完成后的 ItemCF 权重为 <code>0.13313723383489265</code>；假设某条样本的标准化 ItemCF 特征值为 <code>0.5</code>。</p><label for="pA8">这一项对 logit 的贡献是多少？<input id="pA8" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>权重 × 标准化特征 = <code>0.06656861691744633</code>；完整 logit 还要加上截距和另外三项贡献。标准化均值与标准差必须来自训练集，不能用回放集替换。</details></form>
+
+<form class="choice-exercise" id="pQ9" data-answer="F" data-explanation="C 先入选后，A 与 C 同主题会被扣除 1 − λ = 0.2，增量约 0.006428；F 不同主题无惩罚，增量约 0.158553，因此第 2 步选 F。这是列表重排规则的取舍，不是又训练了一步。"><h3>9 · Q3 第二步重排</h3><p>在 Q3 中 C 已先入选。候选 A 的效用为 <code>0.2580346985</code> 且与 C 同主题，候选 F 的效用为 <code>0.1981908233</code> 且不同主题；设 <code>λ = 0.8</code>、<code>cap = 2</code>。下一项应该选谁？</p><label><input type="radio" name="pQ9" value="A">A</label><label><input type="radio" name="pQ9" value="F">F</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+
+<div class="card" id="pQ10"><h3>10 · 为什么训练成功了，整条流水线却输给热门？</h3><label for="pA10">请解释为何两段损失都在下降，主评测 Recall@3 却从热门基线的 0.5 降到了完整链的 0.4，并说明下一次做公平比较应该怎么设计。<textarea id="pA10" rows="4"></textarea></label><button type="button" class="btn" id="pReflection">查看诊断与参考</button><p class="feedback" id="pReflectionFeedback" aria-live="polite"></p><details><summary>参考要点与常见误区（自主核对）</summary><p>两段训练损失下降只说明模型拟合了各自的历史与曝光目标；在评测请求 Q2–Q4 中，真实正例在召回阶段就没进入候选池，排序器和重排器再准确也无法挽回。此外，6 条公开合成请求不足以判断算法普遍优劣。下一次做公平对比时，应先冻结未参与调参的成熟任务、合法候选集和完整分母，分别观察召回覆盖率、排序条件表现与计算开销，并如实保留全部失败样本。</p><p>常见误区：“损失变小就应该上线”忽略了召回漏斗与留出验证；“把失败请求删掉再求平均”偷偷改变了比较分母。</p></details></div>
+</div>
+</section>
+
+<section class="article-section" id="scope">
+<h2>回顾 · 留下一份经得起复核的交付</h2>
+<p>完成这个项目后，你手中得到的不仅是一份推荐列表，而是一整套可复核的交付物：冻结的时间规则与输入数据、两阶段真实训练的参数、每条请求的逐层追踪、完整分母报告、独立消融对照，以及分项工作量统计。</p>
+<p>查看资源统计时，也要把“逻辑载荷”和“真实运行内存”区分开：本项目的 28 个 MF 参数在 Float64 下纯数值载荷为 224 字节，5 个排序权重为 40 字节，8 个标准化统计量为 64 字节，16 个索引浮点数为 128 字节，64 个协同相似度为 512 字节；这些数字不包含 JavaScript 对象头、字符串和进程运行时开销，逻辑操作次数也不等于真实线上延迟。</p>
+<p>本项目聚焦于离线可复现机制，没有涉及近似最近邻（ANN）大规模检索、概率校准或真实线上 A/B 实验。如果想继续深化，可以在同一时间与分母规则下替换成 <a href="two-tower-retrieval.html">C.07 特征双塔</a>，或结合 <a href="recommendation-comparison.html">F.02 比较协议</a> 与 <a href="recommendation-training.html">F.08 训练目标</a> 设计更系统的对比实验；也可以直接进入下一个综合项目 <a href="tiny-language-model-project.html">P.02 一个微型语言模型项目</a>，体验从零训练、断点续训与微调对比在语言模型中的完整落地。</p>
+<ul class="source-list">
+<li>相关课程模块：<a href="recommendation-evaluation.html">C.02 固定评测指标</a>、<a href="collaborative-filtering.html">C.04 完整图 ItemCF</a>、<a href="matrix-factorization.html">C.05 矩阵分解同步更新</a>、<a href="two-tower-retrieval.html">C.07 版本化向量索引</a>、<a href="multi-objective-reranking.html">C.10 约束与 MMR 重排</a>。</li>
+<li><a href="https://doi.org/10.1109/MC.2009.263">Koren, Bell &amp; Volinsky (2009), <em>Matrix Factorization Techniques for Recommender Systems</em></a>：矩阵分解在推荐系统中的经典综述（本项目使用精简的 28 参数加权 BCE 教学配方）。</li>
+<li><a href="https://www.cs.cmu.edu/afs/cs/Web/People/jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf">Carbonell &amp; Goldstein (1998), <em>The Use of MMR, Diversity-Based Reranking for Reordering Documents and Producing Summaries</em></a>：提出用相关性减去冗余度做列表重排的 MMR 框架。</li>
+</ul>
+</section>
+
+<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+</main>
+</div>
+<script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+<script src="assets/lesson.js?v=6410c7dc91fb"></script>
+<script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script>
+<script src="assets/small-recommender-project.js?v=561b9756a724"></script>
+<script src="assets/capstone-projects-evidence.js"></script>
+<script src="assets/capstone-projects.js"></script>
+</body>
+</html>

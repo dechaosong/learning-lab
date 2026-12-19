@@ -1,64 +1,487 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>G.02 RAG：从找到资料到有据可答 · 学习实验室</title><link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/rag.css"><link rel="stylesheet" href="assets/agent-foundations.css"><link rel="stylesheet" href="assets/sequence-state-bridges.css"></head>
-<body data-chapter="G.02"><a class="skip-link" href="#main-content">跳到正文</a><div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside><main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html">学习实验室 / LLM 应用与 Agent</a><span>G.02 · 检索增强生成</span></div>
-<header class="lesson-hero"><p class="eyebrow">G.02 · 让答案沿着证据回来</p><h1>找到资料，<br>还不等于有据可答</h1><p class="lede">青禾书店的运费刚刚调整。助手搜到了“运费”，回答也附上了引用，却仍可能给出旧价格。把文档切开、找回来、排好序、读懂条件、标对出处，是五件需要分别检查的事。</p><ul class="objectives"><li>亲手切块，用词频、点积与余弦计算检索排名。</li><li>区分稀疏检索、稠密表示与重排，看到 Top-k 和版本的作用边界。</li><li>通过四种证据对照，区分召回不足、条件丢失、过期事实和错误引用。</li></ul><div class="lesson-meta"><span>建议 45–60 分钟</span><span>真实本地检索 + 透明规则摘取</span><span>原创知识库 v1 · 2026-10-23</span></div><p class="small muted">青禾书店为虚构场景；各章任务与数据独立，书号、价格和条件以本章公开资料为准。</p></header>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>G.02 RAG：从找到资料到有据可答 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css">
+  <link rel="stylesheet" href="assets/rag.css">
+  <link rel="stylesheet" href="assets/agent-foundations.css">
+  <link rel="stylesheet" href="assets/sequence-state-bridges.css">
+</head>
+<body data-chapter="G.02">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="lesson-shell">
+    <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+    <main class="lesson-main" id="main-content">
+      <div class="topbar">
+        <a href="index.html">学习实验室 / LLM 应用与 Agent</a>
+        <span>G.02 · 检索增强生成</span>
+      </div>
 
-<section class="article-section" id="foundation-route"><h2>进入实验前 · 信息检索不是生成答案</h2><p>先修 <a href="llm-application.html">G.01 三层检查</a>和 <a href="embeddings-representation.html">B.09 点积与余弦</a>；<a href="two-tower-retrieval.html">C.07 双塔</a>只作进阶回补。首次访问运行词频、BM25 与本地微型向量实验；真实模型生成回访在 G.10–G.14 之后进行，不是本章入门门槛。</p><div class="foundation-flow" role="img" aria-label="索引构建与查询的两条路径"><span>离线：来源 ID＋版本＋正文 hash → 分块坐标 → 索引 manifest</span><span>在线：问题 → 初检 Top-k → 重排已有候选 → 受限上下文</span><span>输出：候选答案＋原文引用 → 当前版本与完整条件核对</span></div><p>文档 ID 说明“哪份文件”，版本说明“哪次发布”，hash 绑定“哪些字节”。chunk_id 再绑定字符区间，不能只保存一句脱离条件的答案。索引是由某个语料快照与切块/分词/向量模型配置构建的派生物；原文更新不会自动更新已经保存的向量。</p></section><section class="article-section" id="chunking"><h2>01 · 切下来的，不应只有答案</h2><div class="prose"><p><strong>RAG（Retrieval-Augmented Generation，检索增强生成）</strong>让生成过程使用从外部库中找到的材料。知识库、检索器和生成器是不同组件：更新知识库可以改变本次输入，并不自动更新生成模型的参数。可先看 <a href="llm-application.html">G.01 LLM 应用</a>，或回看 <a href="method-selection.html">E.04 方法选择</a>。</p><p>实际文档往往太长，系统会将它拆成 <strong>chunk（片段）</strong>。切块后至少保留来源 ID、版本、有效日期和原文位置，否则即使命中一段正确文字，也难以回到原文核对。过小的块可能把条件和结论分离；过大的块可能加入大量无关词，占用上下文，并让关键内容难以被使用。</p></div><div class="cards"><div class="card"><h3>完整条款</h3><p>“同城普通现货订单未满99元时，运费为8元。”这里的<strong>地区、订单类型、金额门槛</strong>都限制了 8 元的适用范围。</p></div><div class="card"><h3>失去条件的块</h3><p>只剩“运费为8元”，不能推出所有地区、所有书籍都收 8 元。数值碰巧相同，也不能补回丢失的适用条件。</p></div><div class="card"><h3>重叠不是无限修复</h3><p>相邻块保留部分相同字符，可以减少边界断裂；但会增加索引与上下文重复。如果整个条件句比块长还长，再多重叠也不会让某一块包含完整条件句。</p></div></div><div class="formula">步长 = 块长 − 重叠长度<small>本页按 Unicode 字符切块，区间为 [start, end)，不跨文档；块长不等于 LLM Token 数。块长 16、重叠 4，下一块从第 12 个字符开始。这里演示固定窗口，不代表句子边界、段落边界或结构化切块的最佳配置。</small></div><p>可以把“条件 + 结论”作为切分单元，也可以在检索后补充相邻块。本页故意不自动拼接碎片：这样你能直接看到边界造成的损失，随后再讨论补邻居是否引入无关或冲突材料。</p><details><summary>本章完整知识库：先公开答案来源</summary><p>全部是原创虚构规则，只适用于教学任务。核对日期固定为 2026-10-23；SH1 已过期，SH2 替代同类配送规则。元数据供检索重排使用，正文供摘取器读取，二者分开保存。</p><div class="table-scroll"><table class="rag-source-table"><thead><tr><th>来源</th><th>有效期</th><th>完整原文</th></tr></thead><tbody id="ragSources"></tbody></table></div></details></section>
+      <header class="lesson-hero">
+        <p class="eyebrow">G.02 · 让答案沿着证据回来</p>
+        <h1>找到资料，<br>还不等于有据可答</h1>
+        <p class="lede">青禾书店的运费标准刚刚调整。助手搜到了“运费”，回答也附上了看似正规的引用，却依然可能给出过期的旧价格。把文档切开、找回来、排好序、读懂适用条件、标对出处，是五个必须逐一检查的环节。</p>
+        <ul class="objectives">
+          <li>亲手切分文档片段，用词频、点积与余弦相似度手算检索排名。</li>
+          <li>区分稀疏检索、稠密表示、混合融合与重排，看清 Top-k（最多取回的候选条数）与版本元数据各自的作用边界。</li>
+          <li>通过四种证据对照，把召回不足、条件截断、版本过期和错误引用彻底区分开。</li>
+        </ul>
+        <div class="lesson-meta">
+          <span>建议 45–60 分钟</span>
+          <span>5 篇书店文档 · 本地检索与核验</span>
+          <span>完全离线运行</span>
+        </div>
+        <p class="small muted">青禾书店为串联教学用的虚构书店，本章全部条款文本与核对规则均在本页公开。</p>
+      </header>
 
-<section class="article-section" id="retrieval"><h2>02 · 稀疏与稠密，首先是怎样表示文本</h2><div class="prose"><p><strong>稀疏表示</strong>常把词项作为坐标。多数词没有在一段文字中出现，因此多数坐标为 0。词频 TF 是该词出现的次数；TF-IDF 还考虑词在语料中的普遍程度，BM25 则使用另一种词项权重与长度处理。浏览器切块工作台用<strong>原始词频 + 余弦</strong>。后面的<a href="#foundation-retrievers">检索基线</a>解释 BM25，离线 Python 实操还比较 BM25、稠密检索和混合检索。</p><p>这里先按公开小词典作最长匹配，例如“同城”“运费”；剩余中文按单字、英文和数字按连续串处理，标点不计入。两段文字使用同一个词项空间。词袋忽略词序，所以“可以退货”与“不可以退货”可能仍很相似；匹配分数不是事实蕴含概率。</p></div><div class="formula">q · d = ∑ qᵢdᵢ<br>‖q‖ = √(∑ qᵢ²)<br>cos(q,d) = (q · d) / (‖q‖ ‖d‖)<small>q 为查询向量，d 为片段向量，i 为同一个词项坐标。分量为计数，点积与余弦在本例均无物理单位。余弦去除整体长度倍率；把 d 所有分量乘 2，点积翻倍，余弦不变。零向量没有方向，余弦未定义；检索时本页将其视作无匹配，不把它作为零分候选补进结果。</small></div><div class="cards"><div class="card"><h3>稀疏：词项坐标</h3><p>优点是能检查具体命中的词；“邮资”和“运费”若没有映射到同一词项，可能无法互相召回。数字、专名与否定词仍需谨慎处理。</p></div><div class="card"><h3>稠密向量怎样保留相似性</h3><p>稠密检索常用编码器将查询和文档映射为低维连续向量，再按点积或余弦找邻近项。训练目标、语料与编码器决定哪些相似性被保留；相近不保证事实、时间和适用范围相同。</p></div></div><p>原始 RAG 论文组合了生成模型与外部检索记忆；DPR 以问题与段落为正例配对，训练两个编码器共用一个打分空间。可以先用 <a href="two-tower-retrieval.html#in-batch">C.07 的两行分数矩阵</a>核对哪些段落参与每个问题的训练分母。本页没有这些模型，也没有向量数据库。下面的两个二维向量<strong>由作者手工设定，仅用于算术</strong>，既不是训练出的语义 embedding，也不参与青禾书店的检索。可回看 <a href="text-representations.html">D.04 文本表示</a>。</p>
-<div class="lab"><div class="lab-head"><div><h3>先算清楚一个相似度</h3><p>手工向量 q=(1,2)、d=(2,1)。三次单步依次显示乘积、范数和余弦；任一输入改变会重新开始。允许分量为 0；非零分量绝对值限于 0.000001–1000，过小输入会明确拒绝，以免乘积下溢。很小的非零余弦使用科学计数法显示。</p></div><span class="badge">真实数值计算</span></div><div class="rag-vector-grid"><label for="ragQ1">q₁<input id="ragQ1" type="text" inputmode="decimal" value="1"></label><label for="ragQ2">q₂<input id="ragQ2" type="text" inputmode="decimal" value="2"></label><label for="ragD1">d₁<input id="ragD1" type="text" inputmode="decimal" value="2"></label><label for="ragD2">d₂<input id="ragD2" type="text" inputmode="decimal" value="1"></label></div><div class="toolbar"><button type="button" class="btn primary" id="ragVectorNext">下一步计算</button><button type="button" class="btn" id="ragVectorReset">重置向量</button></div><p class="readout" id="ragVectorResult" aria-live="polite"></p><p class="rag-error" id="ragVectorError" role="status"></p><p class="small">变式：将 d 改为 (4,2)，看点积和余弦是否同样变化；再将 q 改为 (0,0)，检查为什么不能显示一个正常相似度。</p></div></section>
+      <section class="article-section" id="foundation-route">
+        <h2>进入实验前 · 检索资料与生成回答是两件事</h2>
+        <p>学习本章前，建议先掌握 <a href="llm-application.html">G.01 三层检查</a> 和 <a href="embeddings-representation.html">B.09 点积与余弦</a>；如果想进一步了解双塔召回训练，可配合参考 <a href="two-tower-retrieval.html">C.07 双塔检索</a>。本章重点把检索、重排与证据核验链路拆干净，在浏览器里用透明的词频余弦与规则摘取器完成排查；等你学完 G.10–G.14 后，还可以再回来接上真实大语言模型做端到端对比。</p>
+        <div class="foundation-flow" role="img" aria-label="离线索引构建与在线检索问答的两条路径">
+          <span>离线：文档 ID + 版本 + 正文哈希 → 切块坐标 → 索引清单</span>
+          <span>在线：用户问题 → 初检 Top-k → 重排已有候选 → 拼装上下文</span>
+          <span>校验：候选答案 + 原文引用 → 核对当前版本与完整条件</span>
+        </div>
+        <p>在检索系统里，每份材料都需要三项基础元数据：文档 ID 说明“这是哪份文件”，版本号说明“这是哪一次发布”，正文哈希绑定“具体是哪些字节”；切分出来的每个片段（<code>chunk_id</code>）再绑定自己在原文中的字符区间，绝不能只存一句脱离上下文的结论。同时要记住，检索索引是根据特定时刻的语料、切块配置与编码模型构建出来的派生数据——原文一改，旧索引并不会自动刷新。</p>
+      </section>
 
-<section class="article-section" id="foundation-retrievers"><h2>补齐三种检索基线 · 分数来自不同假设</h2><p>TF 余弦用词频向量求角度，不理解同义改写。BM25 仍是词项匹配，但给常见词更低权重，词频收益会饱和，并按文档长度调整。这里固定 k₁=1.2、b=0.75，使用始终非负的 IDF 变体；不同实现有不同 IDF 与查询词频约定，比较时必须记录。</p><div class="formula">IDF(t)=ln(1+(N−df(t)+0.5)/(df(t)+0.5))<br>BM25(q,d)=Σ[t∈unique(q)] IDF(t) · tf(t,d)·(k₁+1) / [tf(t,d)+k₁(1−b+b·|d|/avgdl)]</div><p>N 为块数，df 为含词块数，|d| 为块的词项数。两个等长块“a a”“b b”，查询 a：IDF=ln 2，分数为 ln 2 × 4.4 / 3.2 ≈ 0.9531；查询词重复不重复计分。长度归一化与稀有词权重并不使旧文档变成新政策。</p><p>稠密检索需要真实得到向量。离线 Python 实操在五份合成英文文档上训练 8 维 full-softmax skip-gram：中心词预测窗口内邻词，交叉熵梯度更新输入/输出词向量，再用输入向量的均值表示块。固定 seed=17、窗口半径 2、70 轮，每轮 226 个词对；训练 loss 约 3.7133→1.8914。它确实更新参数，但只是微型共现模型，不能宣称是预训练语义模型、通用句向量或 DPR 复现；词表外查询会得到零向量，需要显式处理。</p><p>混合检索采用 RRF：每条结果累加 1/(60+名次)，从第 1 名开始。它融合名次而非把量纲不同的 BM25 与余弦分数直接相加。两个列表分别 a,b 和 b,a 时，两者均得 1/61+1/62≈0.03252。重排只调整交给它的候选，不会补回初检遗漏的证据。</p><label for="afRagMode">候选集合故障</label><select id="afRagMode"><option value="missing">缺少当前条款</option><option value="present">当前条款已召回但排第二</option></select><button class="btn" type="button" id="afRagReset">恢复遗漏例</button><pre class="foundation-code" id="afRagResult" aria-live="polite"></pre><p>此控件只演示候选集合守恒；下面原工作台仍使用中文词频与公开重排规则，不会因为新增 Python 向量实验而变成语义检索。</p></section><section class="article-section" id="reranking"><h2>03 · 重排只能整理已经找到的候选</h2><div class="prose"><p><strong>初检</strong>从全部片段中找一小组候选，<strong>重排</strong>再花更多信息或计算调整顺序。本页从正余弦候选中先取前 4 块，然后按公开规则加分，最后取 Top-k 进入上下文。Top-k 表示最多使用几个块，不是正确率，也不保证四块互不重复。</p></div><div class="formula">重排分 = 词频余弦 + 0.2 × 当前有效 + 0.1 × 主题匹配<small>“当前有效”来自文档日期；“主题匹配”比较文档公开主题与所选核对任务的主题。两个条件为真取 1，否则取 0。关闭重排时两个加分都为 0。分数可以超过 1，不是概率。相同分数保留初检次序，初检同分按片段 ID 排序。</small></div><p>这是一种原创可审查基线，不是学习到的 cross-encoder。它不读取正确答案、正确来源 ID 或人工证据标注；因此当前有效但不回答问题的“礼盒包装说明”也可能获得加分。若正确块根本不在前 4，重排无从修复；若块内条件被切断，日期加分也补不回正文。</p><aside class="note"><strong>版本与权限应贯穿整条链。</strong>生产系统还需在索引和检索阶段执行访问控制、更新/删除与冲突规则。这里仅演示版本信息，未实现权限系统。文档内容是待核对材料，不具有改写应用指令或获得工具权限的资格。</aside><p>把旧版文档直接删除有时会失去审计或历史问答能力，保留却不区分有效期又可能答错。具体策略取决于任务：当前政策问答与“去年收费多少”不是同一个检索目标。本章的核对日期和三个任务固定为当前规则问答。</p></section>
+      <section class="article-section" id="chunking">
+        <h2>01 · 切下来的，不能只有结论没有条件</h2>
+        <div class="prose">
+          <p><strong>RAG（Retrieval-Augmented Generation，检索增强生成）</strong>的核心思路是：当知识太大或变化太快、无法全部放进提示词或写进模型权重时，先从外部知识库检索相关资料，再把资料放进上下文辅助生成。知识库、检索器和生成器是彼此独立的组件——更新知识库只会改变本次请求看到的上下文，不会修改语言模型自身的参数（可回顾 <a href="llm-application.html">G.01</a> 与 <a href="method-selection.html">E.04 方法选择</a>）。</p>
+          <p>真实业务文档动辄上万字，入库前通常会切分成更短的<strong>片段（chunk）</strong>。切块时至少应保留来源文档 ID、版本号、生效日期和字符起止位置，否则即便命中了正确答案，也没法回原文核对。块切得太小，容易把适用条件和结论硬生生劈成两半；块切得太大，又会夹带大量无关文字，挤占上下文窗口并干扰模型提取关键信息。</p>
+        </div>
+        <div class="cards">
+          <div class="card">
+            <h3>完整条款</h3>
+            <p>“同城普通现货订单未满 99 元时，运费为 8 元。”其中的<strong>地区、订单类型和金额门槛</strong>共同限定了 8 元的适用范围。</p>
+          </div>
+          <div class="card">
+            <h3>失去条件的片段</h3>
+            <p>如果只切出“运费为 8 元”，就无法推出所有地区、所有商品都收 8 元。哪怕数字碰巧一样，也不能替代丢失的适用条件。</p>
+          </div>
+          <div class="card">
+            <h3>重叠不是万能补丁</h3>
+            <p>让相邻两个块保留一段重叠字符，可以减少恰好在边界切断的概率，但会增加索引体积和上下文重复。更重要的是，如果整条规则本来就比块长还长，重叠再多也不可能把整句塞进同一个块里。</p>
+          </div>
+        </div>
+        <div class="formula">步长 = 块长 − 重叠长度<small>本页工作台按 Unicode 字符数切块，坐标采用左闭右开区间 [start, end)，且不跨文档切分（注意字符数不等于大模型的词元数）。例如块长 16、重叠 4 时，第一块为 [0, 16)，第二块从索引 12 开始。这里用定长滑动窗口演示边界效应，工程中常结合段落、标题或语义边界切块。</small></div>
+        <p>在生产系统里，可以尽量把“条件 + 结论”保留在同一语义块里，也可以在检索命中后顺带拉取相邻片段。本章工作台特意不自动拼接相邻块，这样你就能亲眼看到切块边界断裂造成的损失，再进一步评估“补邻块”是否会引入无关或冲突的内容。</p>
+        <details>
+          <summary>展开查看本章完整书店知识库（5 篇文档）</summary>
+          <p>本场景将“当前核对日期”固定为 2026-10-23：旧版配送规则 <code>SH1</code> 已于 2026-09-30 过期，新版 <code>SH2</code> 自 2026-10-01 起生效。文档的日期与主题元数据供重排使用，正文供摘取器读取，二者分开存储。</p>
+          <div class="table-scroll">
+            <table class="rag-source-table">
+              <thead>
+                <tr><th>来源</th><th>有效期</th><th>完整原文</th></tr>
+              </thead>
+              <tbody id="ragSources"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
 
-<section class="article-section" id="evidence"><h2>04 · 引用了，不等于支持了</h2><div class="prose"><p>把检索结果交给生成器之后，仍需核对回答。真实生成模型可能误读、忽略材料或加入自身记忆。本页为隔离链路，使用<strong>公开正则规则摘取器</strong>：只识别三类完整中文条款，选择给定证据中发布日期最新的匹配；同日匹配值冲突则暂缓。它不会联网寻找缺失的新版本，也不会理解任意改写。过期检查由独立评估完成，故“只给旧证据”仍会输出旧值，供你定位失败。</p><p>“忽略条件”故障开关把匹配放宽为答案短语；“错误引用”将引用改成包装说明的 ID。两者是明确注入的程序错误，不是对真实 LLM 幻觉概率的模拟。</p></div><div class="table-scroll"><table><thead><tr><th>本页测什么</th><th>分母与判断</th><th>为何不能替代另一项</th></tr></thead><tbody><tr><td>完整证据召回</td><td>每个核对任务预先标注 1 条当前必要条款；上下文有来自正确来源、含完整条件句的块则为 1/1，否则 0/1</td><td>找到证据后，回答仍可能错用或错引；这不是通用语义相关性评估</td></tr><tr><td>当前条款支持</td><td>本次只有 1 个回答断言；需数值符合公开当前规则、证据包含完整当前条款且无当前冲突；未作答时未定义</td><td>答案成立不代表引用指向那段证据；数值碰巧正确但缺条件仍不通过</td></tr><tr><td>引用支持匹配</td><td>支持断言的实际上下文引用数 / 总引用数；无引用的作答为 0，未作答时未定义</td><td>旧证据可以忠实支持旧值，因此引用匹配 100% 仍可能违反当前规则</td></tr></tbody></table></div><p>四种条件让错误归属更清楚：无检索观察空证据行为；实际检索测整条链；人工正确证据跳过切块与检索，直接给未切断的当前原文；同级冲突证据则检查是否暂缓。人工证据中的答案是<strong>公开诊断标注</strong>，不会用于给实际检索排序。这四格的结果都来自本页摘取器，不能视作真实模型成绩。</p></section>
+      <section class="article-section" id="retrieval">
+        <h2>02 · 稀疏检索与稠密检索，先看文本怎样变成向量</h2>
+        <div class="prose">
+          <p>要把用户问题和知识库片段比出远近，首先得把文字表示成向量。<strong>稀疏表示</strong>把词表中的每个词项当作一个坐标轴：一段短文里绝大多数词都没出现，因此向量绝大部分分量都是 0。最基础的稀疏权重是词频（TF，Term Frequency），即某个词在文档中出现的次数；进阶方法如 TF-IDF（词频-逆文档频率）和 BM25（经典概率检索函数）还会压低常见高频词的权重并修正文档长度差异。本章下方的浏览器工作台先用最透明的<strong>原始词频 + 余弦相似度</strong>，便于你逐词验算；紧接着的下一节会补充 BM25、微型稠密向量与混合检索。</p>
+          <p>在中文分词上，工作台按公开小词典做最长匹配（例如先识别“同城”“运费”），其余汉字按单字、连续英文和数字按完整串切分，标点不计入。查询与文档共享同一词项空间。要注意词袋模型会忽略词序——因此“可以退货”和“不可以退货”的词频向量依然很接近，高相似度绝不自动等于逻辑蕴含。</p>
+        </div>
+        <div class="formula">q · d = ∑ qᵢ dᵢ<br>‖q‖ = √(∑ qᵢ²)<br>cos(q, d) = (q · d) / (‖q‖ ‖d‖)<small>q 为查询向量，d 为片段向量，下标 i 遍历同一词项空间。余弦相似度消除了文档整体重复倍率的影响：把 d 的每个分量都乘以 2，点积会翻倍，但余弦值保持不变。零向量没有方向，余弦未定义；检索时若无共同词项，工作台直接判定为无匹配，不会补入零分候选。</small></div>
+        <div class="cards">
+          <div class="card">
+            <h3>稀疏向量：可逐词解释</h3>
+            <p>优势是透明、精确，能直接查到命中的关键词，对商品编号、条款数字尤其稳健；短板是如果不做同义词扩展，“邮资”和“运费”分属不同坐标，彼此点积为 0，可能召回不到。</p>
+          </div>
+          <div class="card">
+            <h3>稠密向量：用语义空间找近邻</h3>
+            <p>稠密检索通过神经网络编码器把查询和文档映射到低维连续向量空间，再用点积或余弦找近邻，能跨越部分字面差异。但它保留什么相似性完全取决于训练语料和目标——语义相近的条款，适用范围、版本号和有效日期依然可能完全不同。</p>
+          </div>
+        </div>
+        <p>经典论文里，原始 RAG 将参数化生成模型与外部检索记忆结合，而 DPR（Dense Passage Retrieval，稠密段落检索）则通过问题与正例段落配对，训练双编码器共享同一打分空间（参见 <a href="two-tower-retrieval.html#in-batch">C.07 批内负例分数矩阵</a> 与 <a href="text-representations.html">D.04 文本表示</a>）。在进入完整文本检索前，先用下面两个手工设定的二维向量把点积、范数与余弦相似度算透：</p>
+        <div class="lab">
+          <div class="lab-head">
+            <div>
+              <h3>热身计算 · 分步看懂点积与余弦</h3>
+              <p>默认向量 q = (1, 2)、d = (2, 1)。点击三次“下一步计算”，依次展开逐项乘积、向量范数和余弦相似度；改动任意数字会自动重置步骤。允许输入 0，非零分量绝对值限 0.000001–1000（避免极小值乘积下溢）。</p>
+            </div>
+            <span class="badge">确定性数值计算</span>
+          </div>
+          <div class="rag-vector-grid">
+            <label for="ragQ1">q₁<input id="ragQ1" type="text" inputmode="decimal" value="1"></label>
+            <label for="ragQ2">q₂<input id="ragQ2" type="text" inputmode="decimal" value="2"></label>
+            <label for="ragD1">d₁<input id="ragD1" type="text" inputmode="decimal" value="2"></label>
+            <label for="ragD2">d₂<input id="ragD2" type="text" inputmode="decimal" value="1"></label>
+          </div>
+          <div class="toolbar">
+            <button type="button" class="btn primary" id="ragVectorNext">下一步计算</button>
+            <button type="button" class="btn" id="ragVectorReset">重置向量</button>
+          </div>
+          <p class="readout" id="ragVectorResult" aria-live="polite"></p>
+          <p class="rag-error" id="ragVectorError" role="status"></p>
+          <p class="small">动手试试：把 d 改成 (4, 2)，观察点积翻倍而余弦保持不变；再把 q 改成 (0, 0)，看看为什么不能给出有效的余弦值。</p>
+        </div>
+      </section>
 
+      <section class="article-section" id="foundation-retrievers">
+        <h2>稀疏、稠密与混合检索 · 不同打分背后的假设</h2>
+        <p>除了基础的词频余弦，工程上最常用的三类检索基线分别是 <strong>BM25</strong>、<strong>稠密向量检索</strong>和<strong>混合融合（RRF）</strong>。BM25 依然基于词项匹配，但引入了三项关键改进：越常见的词权重（IDF，逆文档频率）越低；同一词在一篇文档里反复出现时收益会逐渐饱和；同时按文档长度与平均文档长度（<code>avgdl</code>）的比值做归一化。下面给出常见且保证 IDF 非负的一种实现形式（固定参数 <code>k₁ = 1.2</code>、<code>b = 0.75</code>；不同检索库对 IDF 与查询词频略有差异，对比实验时须注明实现）：</p>
+        <div class="formula">IDF(t) = ln(1 + (N − df(t) + 0.5) / (df(t) + 0.5))<br>BM25(q, d) = Σ[t ∈ unique(q)] IDF(t) · tf(t, d) · (k₁ + 1) / [tf(t, d) + k₁ (1 − b + b · |d| / avgdl)]</div>
+        <p>其中 <code>N</code> 为总片段数，<code>df(t)</code> 为包含词项 <code>t</code> 的片段数，<code>|d|</code> 为当前片段的词项数。拿一个最小例子手算一下：假设语料只有两个等长片段 <code>"a a"</code> 和 <code>"b b"</code>，查询词为 <code>"a"</code>。那么 <code>N = 2</code>、<code>df(a) = 1</code>，得 <code>IDF(a) = ln(1 + 1.5 / 1.5) = ln 2</code>；对片段 <code>"a a"</code>（<code>tf = 2</code>、<code>|d| / avgdl = 1</code>），分数为 <code>ln 2 × 4.4 / 3.2 ≈ 0.9531</code>（去重查询词不重复计分）。需要提醒的是，BM25 只衡量词项相关性，再精巧的稀有词加权也不会自动把过期条款排到新版后面。</p>
+        <p>至于稠密向量检索，文末配套的本地 Python 练习会在 5 篇小型英文合成文档上从零训练一个 8 维全量 Softmax 跳字模型（skip-gram，用中心词预测窗口内邻词，通过交叉熵更新词向量，再取片段内输入词向量的均值作为片段向量；固定 <code>seed = 17</code>、窗口半径 2、训练 70 轮，每轮 226 个词对，损失由约 3.7133 降至 1.8914）。这个微型共现模型能让你完整看到梯度怎样塑造向量，但它远不是大规模预训练语义编码器，遇到词表外的新词也会退化成零向量，必须显式处理。</p>
+        <p>实际系统常把稀疏检索和稠密检索结合起来做<strong>混合检索</strong>。因为 BM25 分数和余弦相似度量纲不同，不能直接相加，工程上广泛采用<strong>倒数排名融合（RRF，Reciprocal Rank Fusion）</strong>：把每个检索列表里排第 <code>r</code> 名（从 1 开始）的结果记为 <code>1 / (60 + r)</code>，再把各列表得分相加。例如两个列表分别排成 <code>[a, b]</code> 与 <code>[b, a]</code> 时，两者都会得到 <code>1 / 61 + 1 / 62 ≈ 0.03252</code>。无论用哪种融合或重排策略，有一条铁律始终成立：<strong>重排只能调整已有候选的顺序，绝不能凭空变出初检漏掉的证据。</strong></p>
+        <label for="afRagMode">切换候选集合状态</label>
+        <select id="afRagMode">
+          <option value="missing">初检漏掉了当前生效条款</option>
+          <option value="present">当前生效条款已召回，但暂排第二</option>
+        </select>
+        <button class="btn" type="button" id="afRagReset">恢复遗漏示例</button>
+        <pre class="foundation-code" id="afRagResult" aria-live="polite"></pre>
+        <p class="small">上面的小开关直观展示了“候选集合守恒”：如果初检池里压根没有当前条款，再怎么重排也只能拒答或重新检索。</p>
+      </section>
 
-<section class="article-section mechanism-bridge" id="retrieval-objectives"><h2>模型侧桥 · 检索怎样进入生成概率？</h2>
-<p>前面讲应用链：切块、找候选、组织上下文与核查引用。原始 RAG（2020）进一步把文档 z 当作<strong>未直接标注的潜变量</strong>：给定问题 x，模型对多个候选文档下的答案概率做加权混合，再用目标答案的负对数似然训练。区别不只在是否把资料放进上下文，还在于对检索路径定义了什么目标。</p>
-<figure class="mechanism-figure" tabindex="0" aria-label="原始RAG训练路径，可横向滚动"><svg viewBox="0 0 800 295" role="img" aria-labelledby="roArchitectureTitle"><title id="roArchitectureTitle">原始 RAG：查询编码器和生成器可训练，文档编码器与索引保持固定</title><defs><marker id="roArchArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#65788c"/></marker></defs><rect class="m-box" x="20" y="28" width="200" height="72" rx="8"/><text x="120" y="57" text-anchor="middle">x → 查询编码器</text><text class="m-small" x="120" y="82" text-anchor="middle">可训练 q(x)</text><rect class="m-warm" x="20" y="160" width="200" height="72" rx="8"/><text x="120" y="189" text-anchor="middle">文档编码器 + 索引</text><text class="m-small" x="120" y="214" text-anchor="middle">原论文微调时固定</text><path class="m-line" d="M220 64H280" marker-end="url(#roArchArrow)"/><path class="m-line" d="M220 196H250V90H280" marker-end="url(#roArchArrow)"/><rect class="m-box" x="290" y="28" width="205" height="92" rx="8"/><text x="392" y="57" text-anchor="middle">按输入 x 检索 top-k</text><text class="m-small" x="392" y="82" text-anchor="middle">得到文档 z 与 pη(z|x)</text><text class="m-small" x="392" y="105" text-anchor="middle">离散选候选 ≠ 任意可微操作</text><path class="m-line" d="M495 74H545" marker-end="url(#roArchArrow)"/><rect class="m-alt" x="555" y="28" width="225" height="92" rx="8"/><text x="667" y="57" text-anchor="middle">对每个 (x,z) 运行生成器</text><text class="m-small" x="667" y="82" text-anchor="middle">pθ(yₜ|x,z,y&lt;ₜ)</text><text class="m-small" x="667" y="105" text-anchor="middle">可训练 θ</text><path class="m-line" d="M667 120V153" marker-end="url(#roArchArrow)"/><path class="m-line" d="M320 120V155" marker-end="url(#roArchArrow)"/><text class="m-small" x="339" y="148">检索权重 pη(z|x)</text><rect class="m-alt" x="290" y="165" width="490" height="67" rx="8"/><text x="535" y="193" text-anchor="middle">混合候选路径 → −log p(y|x)</text><text class="m-small" x="535" y="218" text-anchor="middle">目标答案监督查询编码器与生成器，不标注唯一正确文档</text><text class="m-small" x="20" y="272">原始实现将 x 与 z 拼接给 BART；“可训练检索器”不代表索引文档编码器也同步更新。</text></svg><figcaption>原论文为避免反复重建文档索引，只微调查询编码器与生成器。应用系统也可以另行训练检索器，但那需要明确新的索引更新与训练合同。</figcaption></figure>
-<p><strong>RAG-Sequence 先在每个文档内连乘整段 token 概率，再跨文档求和；RAG-Token 先在每个位置跨文档求和，再连乘。</strong>Token 版允许每个位置的潜文档不同，但论文中的 top-k 候选和检索先验均由输入 x 得到；不能据此说“每生成一个 token 就重新查询一次数据库”。</p>
-<div class="lab mechanism-lab" id="retrievalObjectivesLab"><div class="lab-head"><h3>看路径 · 两篇文档、两个目标 token</h3><span class="small">固定条件概率 · 无模型加载或训练</span></div><p class="small">给定同一目标 y₁、y₂。A 下两步概率为 0.9、0.1；B 下为 0.1、0.9。第二步都以目标前缀 y₁ 为条件，其余词表概率省略。图中的线表示边缘化求和项，不是先知道答案再选证据。</p>
-<div class="mechanism-controls"><label for="roMode">混合发生在哪里？<select id="roMode"><option value="sequence">Sequence：整段共享文档</option><option value="token">Token：每个位置混合</option></select></label><label for="roPrior">检索先验 p(A|x)<input id="roPrior" type="range" min="0.1" max="0.9" step="0.1" value="0.5"><output id="roPriorValue" for="roPrior"></output></label><button class="btn" id="roReset" type="button">恢复默认</button></div>
-<figure class="mechanism-figure" tabindex="0" aria-label="可横向滚动的文档潜变量路径"><div id="roDiagram"></div><figcaption>蓝线连接相同文档，橙线连接不同文档；线宽随该完整路径对目标概率的贡献增大。所有可用路径都参与相加，没有 oracle 选中某一条。</figcaption></figure><p class="mechanism-result" id="roResult" aria-live="polite"></p><p class="small" id="roCompare"></p>
-<details><summary>核对公式与每条路径的概率贡献</summary><div class="formula">Sequence：Σz r(z) · p(y₁|x,z) · p(y₂|x,z,y₁)<br>Token：[Σz r(z)p(y₁|x,z)] · [Σz r(z)p(y₂|x,z,y₁)]<small>本例只有 A、B 两个候选，r(A)+r(B)=1。真实大语料用 top-k 近似；这里不模拟候选截断与检索误差。</small></div><div class="table-scroll" tabindex="0"><table><thead><tr><th>第一步文档 → 第二步文档</th><th>对完整目标序列的概率贡献</th></tr></thead><tbody id="roPaths"></tbody></table></div><p>默认先验各 0.5。整段共享文档时，0.5 × 0.9 × 0.1 + 0.5 × 0.1 × 0.9 = 0.09。逐位置混合时，两步各为 0.5 × 0.9 + 0.5 × 0.1 = 0.5，连乘得 0.25。切到 Token，深橙色 A→B 线表示概率贡献 0.5 × 0.9 × 0.5 × 0.9 = 0.2025，但其他三条路径也被计算。这不意味着 Token 一定优于 Sequence：目标序列、条件概率与训练后的模型都会影响比较。</p></details><noscript><p>启用 JavaScript 可切换路径；默认手算结果为 Sequence 0.09、Token 0.25。</p></noscript></div>
-<h3>RETRO：把检索片段接进模型内部</h3><p>RETRO（2021 预印本、2022 ICML）沿另一条线把检索加入语言模型：用冻结的 BERT 检索器找邻近片段及其后续片段，由可训练的检索编码器处理，再通过分块 cross-attention 供 Decoder 读取。它不是把全部检索结果当作普通 prompt 前缀；检索对齐和因果约束属于模型结构。</p>
-<figure class="mechanism-figure" tabindex="0" aria-label="RETRO检索与交叉注意力示意，可横向滚动"><svg viewBox="0 0 800 390" role="img" aria-labelledby="roRetroTitle roRetroDesc"><title id="roRetroTitle">RETRO：检索编码器以 Hᵤ 为条件，错位后的 Decoder 查询读取 Eᵤ</title><desc id="roRetroDesc">已完整读取的片段 Cᵤ 经冻结 BERT 检索邻居及后续。可训练编码器同时读取邻居和该片段的 Decoder 表征 Hᵤ；Eᵤ 提供分块交叉注意力的 Key 与 Value，错位的 Hᵤ⁺ 提供 Query。</desc><defs><marker id="roRetroArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#65788c"/></marker></defs>
-<rect class="m-box" x="15" y="25" width="165" height="75" rx="8"/><text x="97" y="55" text-anchor="middle">已完整读入 Cᵤ</text><text class="m-small" x="97" y="81" text-anchor="middle">检索时不读未来目标</text>
-<path class="m-line" d="M180 62H205" marker-end="url(#roRetroArrow)"/><rect class="m-warm" x="215" y="25" width="175" height="75" rx="8"/><text x="302" y="55" text-anchor="middle">冻结 BERT 检索器</text><text class="m-small" x="302" y="81" text-anchor="middle">邻居片段 + 后续片段</text>
-<path class="m-line" d="M390 62H425" marker-end="url(#roRetroArrow)"/><rect class="m-alt" x="435" y="25" width="345" height="95" rx="8"/><text x="607" y="55" text-anchor="middle">可训练的检索片段编码器</text><text class="m-small" x="607" y="81" text-anchor="middle">双向编码邻居，并以 Hᵤ 做 cross-attention</text><text class="m-small" x="607" y="105" text-anchor="middle">输出 Eᵤ：编码后的邻居</text>
-<rect class="m-box" x="15" y="190" width="210" height="85" rx="8"/><text x="120" y="220" text-anchor="middle">因果 Decoder 表征 H</text><text class="m-small" x="120" y="248" text-anchor="middle">输入序列经 self-attention</text>
-<path class="m-line" d="M97 100V180" marker-end="url(#roRetroArrow)"/>
-<path class="m-line" d="M225 213H250V143H535V128" marker-end="url(#roRetroArrow)"/><text class="m-small" x="285" y="133">取 Cᵤ 对应的 Hᵤ 作为编码条件</text>
-<path class="m-line" d="M225 247H260" marker-end="url(#roRetroArrow)"/><rect class="m-box" x="270" y="190" width="200" height="85" rx="8"/><text x="370" y="220" text-anchor="middle">错位读取 Hᵤ⁺</text><text class="m-small" x="370" y="246" text-anchor="middle">Cᵤ 末位 + 下一块前 m−1 位</text>
-<path class="m-line" d="M470 232H515" marker-end="url(#roRetroArrow)"/><text class="m-small" x="484" y="217">Q</text><path class="m-line" d="M685 120V180" marker-end="url(#roRetroArrow)"/><text class="m-small" x="698" y="156">Eᵤ → K,V</text>
-<rect class="m-alt" x="525" y="190" width="255" height="85" rx="8"/><text x="652" y="220" text-anchor="middle">分块 cross-attention</text><text class="m-small" x="652" y="246" text-anchor="middle">Hᵤ⁺ 查询；Eᵤ 提供内容</text>
-<path class="m-line" d="M652 275V305" marker-end="url(#roRetroArrow)"/><rect class="m-alt" x="525" y="315" width="255" height="55" rx="8"/><text x="652" y="349" text-anchor="middle">继续预测下一个 token</text>
-<text class="m-small" x="15" y="327">m 是块长；Eᵤ 不回流到 Cᵤ 更早的位置。</text><text class="m-small" x="15" y="354">隐藏位置 i 用来预测 i+1，保持因果顺序。</text></svg><figcaption>检索编码器读取 Cᵤ 对应的 Hᵤ；Decoder 用 Hᵤ⁺ 作 Query、Eᵤ 作 Key/Value。Hᵤ⁺ 从 Cᵤ 末位开始，覆盖下一块前 m−1 个位置，因此检索结果不会泄露给 Cᵤ 更早的预测。图省略残差、FFN 与首末边界；原论文还过滤训练序列同文档邻居。</figcaption></figure>
-<p class="small">读到这里，能区分应用层拼装、RAG 的潜文档目标与 RETRO 的内部检索接口即可；下方原应用工作台与 CPU 检索记录仍用于检查切块、召回与引用，并不复现上述模型。来源：<a href="https://arxiv.org/abs/2005.11401v4">Lewis et al.，RAG v4，§2.1、2.4</a>；<a href="https://proceedings.mlr.press/v162/borgeaud22a/borgeaud22a.pdf">Borgeaud et al.，RETRO，ICML 2022，§2.2–2.4</a>。本节图与数值为原创。</p></section>
-<section class="article-section" id="workbench"><h2>实验 · 从片段到引用，一步一步核对</h2><p>先保持默认，点击四次“下一步”，依次看切块、初检、重排和四种证据对照。再选“索引漏掉当前版本”“只搜包装”“切块断开条件”或“引用指向包装说明”，找出最先失效的环节。</p><div class="lab"><div class="lab-head"><div><h3>青禾书店 · 证据工作台</h3><p>检索与算术在本地真实执行；回答是规则摘取，没有外部模型。修改参数即让旧结果失效，不会保存查询内容。</p></div><span class="badge">4 步，可重放</span></div>
-<div class="rag-controls"><div class="controls"><label for="ragPreset">实验预设<select id="ragPreset"><option value="normal">完整默认链路</option><option value="stale">索引漏掉当前版本</option><option value="miss">只搜包装，召回偏离问题</option><option value="broken">16 字切块，断开条件</option><option value="loose">小块 + 故障摘取器忽略条件</option><option value="citation">正确答案，引用指向包装说明</option></select></label><label for="ragCase">核对任务<select id="ragCase"><option value="fee">未满门槛的运费</option><option value="dispatch">现货发货时限</option><option value="returns">未拆封退货期限</option></select></label><p class="rag-task" id="ragTask"></p><label for="ragQuery">实际检索词<textarea id="ragQuery" maxlength="160"></textarea></label><p class="small">自由编辑检索词只改变搜索输入，不改变上方核对任务与正确条款标注。若改成无关问题，仍是在测试原任务的召回失败；本页没有任意问题理解器。</p></div>
-<div class="controls"><label for="ragSize">块长：8–160 个字符<input id="ragSize" type="text" inputmode="numeric" value="100"></label><label for="ragOverlap">重叠：0 至块长减 1<input id="ragOverlap" type="text" inputmode="numeric" value="0"></label><label for="ragTopK">最终 Top-k：1–4<input id="ragTopK" type="text" inputmode="numeric" value="1"></label><label class="inline"><input id="ragRerank" type="checkbox" checked>公开日期 + 主题重排</label><label class="inline"><input id="ragHideCurrent" type="checkbox">索引故障：移除任务的当前来源</label><label class="inline"><input id="ragLoose" type="checkbox">摘取故障：忽略完整适用条件</label><label class="inline"><input id="ragWrongCite" type="checkbox">引用故障：改成包装说明 ID</label><p class="small">只检索正文；标题不会偷偷补进被切断的正文。所有故障参数均显示在这里。</p></div></div>
-<div class="toolbar"><button type="button" class="btn primary" id="ragNext">下一步</button><button type="button" class="btn" id="ragRun">运行完整对照</button><button type="button" class="btn" id="ragReset">恢复默认</button></div><p id="ragStage" class="rag-stage" aria-live="polite"></p><p id="ragError" class="rag-error" role="status"></p>
-<div class="rag-panel" id="ragChunkPanel" hidden><h3>1 · 原文切块</h3><p id="ragChunkCount" class="small"></p><div class="rag-chunks" id="ragChunks"></div></div>
-<div class="rag-panel" id="ragScorePanel" hidden><h3>2 · 初检：词项怎样变成排名</h3><p class="small">展示正分候选前 8 项，只有前 4 项进入重排。点击片段 ID 展开所有词项的 TF 与逐项乘积。运行到末步后，再点前四名中的任一片段，在重排和四格对照里找同一段高亮。</p><p id="ragNoResults" class="warning" hidden>没有正分候选；实际上下文为空。更大的 Top-k 也不会补出证据。</p><div class="table-scroll"><table class="rag-table"><thead><tr><th>初检</th><th>片段 / 查看计算</th><th>点积</th><th>查询范数 × 片段范数</th><th>余弦</th><th>候选池</th></tr></thead><tbody id="ragScoreRows"></tbody></table></div><div id="ragTermMath"></div></div>
-<div class="rag-panel" id="ragRerankPanel" hidden><h3>3 · 公开重排与上下文选择</h3><div class="table-scroll"><table class="rag-table"><thead><tr><th>重排</th><th>片段</th><th>余弦</th><th>有效期加分</th><th>主题加分</th><th>总分</th><th>Top-k</th></tr></thead><tbody id="ragRankRows"></tbody></table></div><p id="ragSelected" class="small"></p></div>
-<div class="rag-panel" id="ragComparePanel" hidden><h3>4 · 四种证据条件</h3><p id="ragTracking" aria-live="polite"></p><p class="rag-legend">每格同时显示证据、规则回答与三项检查。未作答的支持/引用指标为未定义，不记成“通过”。冲突格中的额外条款是公开注入的同日期故障材料。</p><div class="rag-comparisons" id="ragComparisons"></div></div></div>
-<details><summary>按这个顺序复现四类失败</summary><ol><li><strong>版本过期：</strong>选“索引漏掉当前版本”。实际证据只剩旧配送规则，回答为 12 元，引用可能匹配，但当前条款不支持。人工正确证据恢复为 8 元。</li><li><strong>条件断开：</strong>选“16 字切块”。8 元附近的字符仍可能被找回，完整条件句却无法装进 16 字块。增加 Top-k 不会让本页摘取器自行拼接。</li><li><strong>召回偏离：</strong>选“只搜包装”。检查排名最高的块为何与原核对任务无关。重排只整理前 4 块，不创造新候选。</li><li><strong>引用错误：</strong>选“正确答案，引用指向包装说明”。应看到完整证据召回和当前条款支持通过，而引用支持匹配失败。</li></ol></details></section>
+      <section class="article-section" id="reranking">
+        <h2>03 · 重排只能整理已经找到的候选</h2>
+        <div class="prose">
+          <p>为了兼顾速度与精度，RAG 检索通常分成两步：<strong>初检</strong>先从全部文档片段中快速召回一小组候选，<strong>重排</strong>再利用额外元数据或更强的打分器调整顺序。在本页工作台里，初检先按词频余弦取前 4 个正分片段，重排再按透明规则加上版本与主题加分，最后取前 <code>Top-k</code> 块送入上下文。注意，<code>Top-k</code> 只表示“最多选几块给生成器”，它不是准确率，也不能保证选出来的片段彼此不重复。</p>
+        </div>
+        <div class="formula">重排分 = 词频余弦 + 0.2 × 当前有效 + 0.1 × 主题匹配<small>“当前有效”依据文档有效期与 2026-10-23 比对得出，“主题匹配”判断文档主题是否与当前任务一致；满足取 1，否则取 0（关闭重排时两项加分均为 0）。总分可能超过 1，它只是排序分而非概率；同分时保留初检次序，初检同分按片段 ID 排序。</small></div>
+        <p>这套公开规则是为了方便你逐项核验而设计的透明基线，不是神经网络交叉编码器（cross-encoder）。它绝不会偷看标准答案或正确文档 ID——正因如此，当前有效但答非所问的《礼盒包装说明》同样会拿到“当前有效”的 0.2 加分。同时再次验证：如果正确片段排在初检前 4 名之外，重排无从补救；如果片段里的适用条件早就被切块切断了，日期加分也补不回丢掉的文字。</p>
+        <aside class="note"><strong>版本、生命周期与权限必须贯穿整条检索链。</strong>在真实生产系统里，索引与检索环节还需严格执行用户访问权限控制（ACL，Access Control List）、文档更新删除同步和冲突裁决。另外，检索回来的文档始终只是待核对的参考资料，绝不能获得改写应用指令或调用外部工具的权限。</aside>
+        <p>处理旧版本文档时，常见有两种取舍：直接物理删除旧版会丧失历史审计与“去年收费标准是多少”这类历史问答能力；保留旧版却不区分生效日期，又容易在回答现行政策时出错。因此必须按任务目标决定检索过滤策略——本章的三个任务固定面向“当前生效规则问答”。</p>
+      </section>
 
-<section class="article-section" id="foundation-local"><h2>本地实操 · 保存索引，再从磁盘查证引用</h2><p><strong>先预测：</strong>英文库旧版运费 5 元、新版 8 元，查询包含 shipping fee。单靠相似度会自动偏向新版吗？把块长降为 25 字符时，含有“8 yuan”的块是否一定保留“境内、未满 99 元”的完整条件？先写假设，再读报告。</p><div class="table-scroll" tabindex="0"><table><caption>实验报告先填语料及版本，再比较运费</caption><thead><tr><th>语料及版本</th><th>旧价 → 新价</th><th>复核条件</th></tr></thead><tbody><tr><td>中文 SH1 v1 → SH2 v2</td><td>12 → 8 元</td><td>同城普通现货订单未满 99 元</td></tr><tr><td>英文 shipping v1 → v2</td><td>5 → 8 元</td><td>境内订单未满 99 元</td></tr></tbody></table></div><details><summary>中文块长 16 时，为什么把 Top-k 拉到 4 仍可能答不出？</summary><p>逐块检查完整条件与运费，任一 16 字块都装不下整句。增加块数只会增加尝试次数，摘取器逐块匹配，无法跨块拼接。再对比移除 SH2 与错引包装，召回、现行支持、引用匹配分别为 0/0/1 和 1/1/0。</p></details><pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g02 --output lab-runs/g02-first
+      <section class="article-section" id="evidence">
+        <h2>04 · 附上了引用，不等于回答真的有依据</h2>
+        <div class="prose">
+          <p>检索到的片段交给生成器之后，系统依然可能出错：真实大语言模型可能误读条款、忽略上下文直接套用旧记忆，或者编造一个指向无关段落的引用编号。为了把不同环节的错误彻底隔离开，本章工作台使用一个<strong>透明的正则规则摘取器</strong>：它只识别三类完整中文条款，在给定证据中选择发布日期最新的匹配，遇到同日条款数值冲突则主动暂缓作答。由于“是否过期”由独立评估模块负责检查，当上下文里只剩下旧版证据时，摘取器仍会老老实实摘出旧价格 12 元，让你清楚看到上游缺失带来的连锁后果。</p>
+          <p>工作台还提供两个刻意注入的程序故障开关：“摘取故障（忽略适用条件）”会把匹配放宽成只盯数字短语；“引用故障”则会把引用编号强行改成包装说明的 ID。它们用来模拟两类高频线上问题，方便你对照下面三项独立指标。</p>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>评测指标</th><th>分母与判定规则</th><th>为什么不能被另一项替代</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>完整证据召回</td><td>每个任务对应 1 条现行必要条款；上下文中若存在来自正确来源且包含完整条件句的片段则计 1/1，否则 0/1</td><td>找回证据后，生成环节仍可能看错数字或标错引用</td></tr>
+              <tr><td>当前条款支持</td><td>针对输出的 1 个回答断言：数值符合现行规则、上下文包含完整现行条款且无同级冲突才通过；未作答时记为未定义</td><td>回答本身成立，不代表它附带的引用真的指向那段证据；数字碰巧对但丢失适用条件同样不通过</td></tr>
+              <tr><td>引用支持匹配</td><td>上下文中确实支持该断言的引用数 ÷ 总引用数；未附引用计 0，未作答时记为未定义</td><td>旧文档可以“忠实地”支持旧价格 12 元，因此引用匹配 100% 依然可能违反现行规则</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>工作台最后一步会并排展示四种证据条件，帮助你把错误归因到具体环节：<strong>无检索</strong>展示空上下文行为；<strong>实际检索</strong>检验完整流水线；<strong>人工正确证据</strong>跳过切块与检索，直接喂给未切断的现行原文，用来判断问题究竟出在检索端还是生成端；<strong>同级冲突证据</strong>则测试系统在面对相互矛盾的现行条款时能否拒绝瞎猜、主动暂缓。</p>
+      </section>
+
+      <section class="article-section mechanism-bridge" id="retrieval-objectives">
+        <h2>原理深化 · 检索怎样直接进入生成概率？</h2>
+        <p>前面四节站在应用工程视角，把切块、检索、重排与核验拆成了清晰的流水线。回头看学术源头，Lewis 等人的原始 RAG 论文（2020）更进一步，把检索到的文档 <code>z</code> 建模为<strong>未直接标注的潜变量</strong>：给定输入问题 <code>x</code>，模型对前 <code>k</code> 篇候选文档各自给出的答案概率做加权混合，再用标准答案的负对数似然做端到端反向传播。这样一来，无需人工标注“每道题到底对应哪一篇唯一正确文档”，梯度就会同时推动生成器与查询编码器更新。</p>
+        <figure class="mechanism-figure" tabindex="0" aria-label="原始 RAG 训练路径，可横向滚动">
+          <svg viewBox="0 0 800 295" role="img" aria-labelledby="roArchitectureTitle">
+            <title id="roArchitectureTitle">原始 RAG：查询编码器和生成器可训练，文档编码器与索引保持固定</title>
+            <defs><marker id="roArchArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#65788c"/></marker></defs>
+            <rect class="m-box" x="20" y="28" width="200" height="72" rx="8"/><text x="120" y="57" text-anchor="middle">x → 查询编码器</text><text class="m-small" x="120" y="82" text-anchor="middle">可训练 q(x)</text>
+            <rect class="m-warm" x="20" y="160" width="200" height="72" rx="8"/><text x="120" y="189" text-anchor="middle">文档编码器 + 索引</text><text class="m-small" x="120" y="214" text-anchor="middle">原论文微调时固定</text>
+            <path class="m-line" d="M220 64H280" marker-end="url(#roArchArrow)"/><path class="m-line" d="M220 196H250V90H280" marker-end="url(#roArchArrow)"/>
+            <rect class="m-box" x="290" y="28" width="205" height="92" rx="8"/><text x="392" y="57" text-anchor="middle">按输入 x 检索 top-k</text><text class="m-small" x="392" y="82" text-anchor="middle">得到文档 z 与 pη(z|x)</text><text class="m-small" x="392" y="105" text-anchor="middle">离散选候选 ≠ 任意可微操作</text>
+            <path class="m-line" d="M495 74H545" marker-end="url(#roArchArrow)"/>
+            <rect class="m-alt" x="555" y="28" width="225" height="92" rx="8"/><text x="667" y="57" text-anchor="middle">对每个 (x,z) 运行生成器</text><text class="m-small" x="667" y="82" text-anchor="middle">pθ(yₜ|x,z,y&lt;ₜ)</text><text class="m-small" x="667" y="105" text-anchor="middle">可训练 θ</text>
+            <path class="m-line" d="M667 120V153" marker-end="url(#roArchArrow)"/><path class="m-line" d="M320 120V155" marker-end="url(#roArchArrow)"/><text class="m-small" x="339" y="148">检索权重 pη(z|x)</text>
+            <rect class="m-alt" x="290" y="165" width="490" height="67" rx="8"/><text x="535" y="193" text-anchor="middle">混合候选路径 → −log p(y|x)</text><text class="m-small" x="535" y="218" text-anchor="middle">目标答案监督查询编码器与生成器，不标注唯一正确文档</text>
+            <text class="m-small" x="20" y="272">原始实现将 x 与 z 拼接给 BART；“可训练检索器”不代表索引文档编码器也同步更新。</text>
+          </svg>
+          <figcaption>为了避免每更新一步参数就重算整库向量索引，原论文在微调时冻结文档编码器与索引，只更新查询编码器与生成器。若业务系统需要联合重训文档编码器，则须配套设计定期重建索引的方案。</figcaption>
+        </figure>
+        <p>原论文提出了两种概率边缘化形式：<strong>RAG-Sequence</strong> 先在每篇文档内部把整段目标词元的概率连乘，再按检索权重跨文档求和；<strong>RAG-Token</strong> 则在生成每一个词元位置时都先跨文档加权求和，再把各位置概率连乘。虽然 RAG-Token 允许相邻两个词元各自依赖不同文档，但候选文档集合与检索权重始终只依据问题 <code>x</code> 算一次，并不是“每生成一个词元就重新查一次数据库”。</p>
+
+        <div class="lab mechanism-lab" id="retrievalObjectivesLab">
+          <div class="lab-head">
+            <h3>互动对比 · 两篇文档、两个目标词元的混合路径</h3>
+            <span class="small">固定条件概率 · 本地精确算术</span>
+          </div>
+          <p class="small">给定目标序列 <code>y₁, y₂</code>：在文档 A 下两步生成概率分别为 0.9 和 0.1，在文档 B 下分别为 0.1 和 0.9（第二步均以 <code>y₁</code> 为条件）。图中的每条连线代表边缘化求和里的一项贡献，所有路径共同相加，并不会预先偷看答案只挑一条。</p>
+          <div class="mechanism-controls">
+            <label for="roMode">混合发生在哪里？
+              <select id="roMode">
+                <option value="sequence">Sequence：整段共享同一文档</option>
+                <option value="token">Token：每个位置分别混合</option>
+              </select>
+            </label>
+            <label for="roPrior">检索先验 p(A | x)
+              <input id="roPrior" type="range" min="0.1" max="0.9" step="0.1" value="0.5">
+              <output id="roPriorValue" for="roPrior"></output>
+            </label>
+            <button class="btn" id="roReset" type="button">恢复默认</button>
+          </div>
+          <figure class="mechanism-figure" tabindex="0" aria-label="可横向滚动的文档潜变量路径">
+            <div id="roDiagram"></div>
+            <figcaption>蓝线代表前后两步停留在同一文档，橙线代表跨文档切换；线宽随该路径对总目标概率的贡献增大。所有合法路径都参与求和，并不依赖人工挑出某一条。</figcaption>
+          </figure>
+          <p class="mechanism-result" id="roResult" aria-live="polite"></p>
+          <p class="small" id="roCompare"></p>
+          <details>
+            <summary>展开核对公式与每条路径的概率贡献</summary>
+            <div class="formula">Sequence：Σz r(z) · p(y₁ | x, z) · p(y₂ | x, z, y₁)<br>Token：[Σz r(z) p(y₁ | x, z)] · [Σz r(z) p(y₂ | x, z, y₁)]<small>本例只有 A、B 两个候选文档，满足 r(A) + r(B) = 1；真实大语料中通常只对 top-k 候选近似求和。</small></div>
+            <div class="table-scroll" tabindex="0">
+              <table>
+                <thead><tr><th>第一步文档 → 第二步文档</th><th>对完整目标序列的概率贡献</th></tr></thead>
+                <tbody id="roPaths"></tbody>
+              </table>
+            </div>
+            <p>默认先验各为 0.5。采用 RAG-Sequence 时，两条同文档路径之和为 0.5 × 0.9 × 0.1 + 0.5 × 0.1 × 0.9 = 0.09；采用 RAG-Token 时，每一步混合概率都是 0.5 × 0.9 + 0.5 × 0.1 = 0.5，两步连乘得 0.25（其中跨文档路径 A → B 贡献 0.5 × 0.9 × 0.5 × 0.9 = 0.2025，其余三条路径也一并计入）。当然，单看这一组设定下的数值大小，并不能推出 Token 版在所有任务上都优于 Sequence 版。</p>
+          </details>
+          <noscript><p>启用 JavaScript 可交互切换路径；默认先验 0.5 下的手算结果为 Sequence = 0.09、Token = 0.25。</p></noscript>
+        </div>
+
+        <h3>RETRO：把检索结果直接接进解码器内部</h3>
+        <p>与“把文档拼进输入前缀”不同，DeepMind 的 <strong>RETRO</strong>（Retrieval-Enhanced Transformer，检索增强 Transformer，ICML 2022）展示了另一条架构路线：它把输入文本分成等长块，用冻结的 BERT 检索器为每个已读完的块找回语料库中的近邻片段及其后续内容，再由可训练的检索编码器编码，最后通过<strong>分块交叉注意力（chunked cross-attention）</strong>供解码器读取。这样检索交互与因果防泄漏约束直接内置在了 Transformer 结构中，即使检索海量外部语料也不会急剧拉长解码器的自注意力长度。</p>
+        <figure class="mechanism-figure" tabindex="0" aria-label="RETRO 检索与交叉注意力示意，可横向滚动">
+          <svg viewBox="0 0 800 390" role="img" aria-labelledby="roRetroTitle roRetroDesc">
+            <title id="roRetroTitle">RETRO：检索编码器以 Hᵤ 为条件，错位后的 Decoder 查询读取 Eᵤ</title>
+            <desc id="roRetroDesc">已完整读取的片段 Cᵤ 经冻结 BERT 检索邻居及后续。可训练编码器同时读取邻居和该片段的 Decoder 表征 Hᵤ；Eᵤ 提供分块交叉注意力的 Key 与 Value，错位的 Hᵤ⁺ 提供 Query。</desc>
+            <defs><marker id="roRetroArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#65788c"/></marker></defs>
+            <rect class="m-box" x="15" y="25" width="165" height="75" rx="8"/><text x="97" y="55" text-anchor="middle">已完整读入 Cᵤ</text><text class="m-small" x="97" y="81" text-anchor="middle">检索时不读未来目标</text>
+            <path class="m-line" d="M180 62H205" marker-end="url(#roRetroArrow)"/><rect class="m-warm" x="215" y="25" width="175" height="75" rx="8"/><text x="302" y="55" text-anchor="middle">冻结 BERT 检索器</text><text class="m-small" x="302" y="81" text-anchor="middle">邻居片段 + 后续片段</text>
+            <path class="m-line" d="M390 62H425" marker-end="url(#roRetroArrow)"/><rect class="m-alt" x="435" y="25" width="345" height="95" rx="8"/><text x="607" y="55" text-anchor="middle">可训练的检索片段编码器</text><text class="m-small" x="607" y="81" text-anchor="middle">双向编码邻居，并以 Hᵤ 做 cross-attention</text><text class="m-small" x="607" y="105" text-anchor="middle">输出 Eᵤ：编码后的邻居</text>
+            <rect class="m-box" x="15" y="190" width="210" height="85" rx="8"/><text x="120" y="220" text-anchor="middle">因果 Decoder 表征 H</text><text class="m-small" x="120" y="248" text-anchor="middle">输入序列经 self-attention</text>
+            <path class="m-line" d="M97 100V180" marker-end="url(#roRetroArrow)"/>
+            <path class="m-line" d="M225 213H250V143H535V128" marker-end="url(#roRetroArrow)"/><text class="m-small" x="285" y="133">取 Cᵤ 对应的 Hᵤ 作为编码条件</text>
+            <path class="m-line" d="M225 247H260" marker-end="url(#roRetroArrow)"/><rect class="m-box" x="270" y="190" width="200" height="85" rx="8"/><text x="370" y="220" text-anchor="middle">错位读取 Hᵤ⁺</text><text class="m-small" x="370" y="246" text-anchor="middle">Cᵤ 末位 + 下一块前 m−1 位</text>
+            <path class="m-line" d="M470 232H515" marker-end="url(#roRetroArrow)"/><text class="m-small" x="484" y="217">Q</text><path class="m-line" d="M685 120V180" marker-end="url(#roRetroArrow)"/><text class="m-small" x="698" y="156">Eᵤ → K,V</text>
+            <rect class="m-alt" x="525" y="190" width="255" height="85" rx="8"/><text x="652" y="220" text-anchor="middle">分块 cross-attention</text><text class="m-small" x="652" y="246" text-anchor="middle">Hᵤ⁺ 查询；Eᵤ 提供内容</text>
+            <path class="m-line" d="M652 275V305" marker-end="url(#roRetroArrow)"/><rect class="m-alt" x="525" y="315" width="255" height="55" rx="8"/><text x="652" y="349" text-anchor="middle">继续预测下一个 token</text>
+            <text class="m-small" x="15" y="327">m 是块长；Eᵤ 不回流到 Cᵤ 更早的位置。</text><text class="m-small" x="15" y="354">隐藏位置 i 用来预测 i+1，保持因果顺序。</text>
+          </svg>
+          <figcaption>检索编码器读取片段 Cᵤ 对应的表征 Hᵤ；解码器用错位切片 Hᵤ⁺ 作为 Query、编码后的邻居 Eᵤ 作为 Key/Value。由于 Hᵤ⁺ 从 Cᵤ 末位开始覆盖下一块前 m − 1 个位置，检索信息不会泄露给 Cᵤ 内部更早位置的预测（图示略去残差连接与前馈层；原论文训练时还会过滤掉同一文档内的邻居）。</figcaption>
+        </figure>
+        <p class="small">读到这里，能分清“应用层提示词拼装”、“RAG 潜变量边缘化”与“RETRO 解码器内部检索”三条路线的区别即可。参考来源：<a href="https://arxiv.org/abs/2005.11401v4">Lewis et al., RAG v4, §2.1 &amp; §2.4</a>；<a href="https://proceedings.mlr.press/v162/borgeaud22a/borgeaud22a.pdf">Borgeaud et al., RETRO, ICML 2022, §2.2–2.4</a>。下面回到青禾书店的交互工作台，动手追踪每一类检索与引用故障。</p>
+      </section>
+
+      <section class="article-section" id="workbench">
+        <h2>05 · 实验：从切块到引用，一步一步排查故障</h2>
+        <p>先保持默认设置，连续点击四次“下一步”，依次观察切块、初检、重排和四种证据对照；随后逐一切换预设中的四类典型故障，看看每个问题最先在哪一步暴露出来。</p>
+        <div class="lab">
+          <div class="lab-head">
+            <div>
+              <h3>青禾书店 · RAG 证据追踪工作台</h3>
+              <p>切块、分词、余弦计算与重排均在浏览器本地实时运行；回答由透明正则规则摘取。任意参数变动会清空旧结果，确保不会错读过期输出。</p>
+            </div>
+            <span class="badge">4 步排查 · 可重放</span>
+          </div>
+          <div class="rag-controls">
+            <div class="controls">
+              <label for="ragPreset">实验预设
+                <select id="ragPreset">
+                  <option value="normal">完整默认链路</option>
+                  <option value="stale">索引漏掉当前版本</option>
+                  <option value="miss">只搜包装，召回偏离问题</option>
+                  <option value="broken">16 字切块，断开条件</option>
+                  <option value="loose">小块 + 故障摘取器忽略条件</option>
+                  <option value="citation">正确答案，引用指向包装说明</option>
+                </select>
+              </label>
+              <label for="ragCase">核对任务
+                <select id="ragCase">
+                  <option value="fee">未满门槛的运费</option>
+                  <option value="dispatch">现货发货时限</option>
+                  <option value="returns">未拆封退货期限</option>
+                </select>
+              </label>
+              <p class="rag-task" id="ragTask"></p>
+              <label for="ragQuery">实际检索词<textarea id="ragQuery" maxlength="160"></textarea></label>
+              <p class="small">修改检索词会直接改变搜索输入，但核对目标仍是上方选定的条款，便于观察“搜偏了”时的召回失败。</p>
+            </div>
+            <div class="controls">
+              <label for="ragSize">块长：8–160 个字符<input id="ragSize" type="text" inputmode="numeric" value="100"></label>
+              <label for="ragOverlap">重叠：0 至块长减 1<input id="ragOverlap" type="text" inputmode="numeric" value="0"></label>
+              <label for="ragTopK">最终 Top-k：1–4<input id="ragTopK" type="text" inputmode="numeric" value="1"></label>
+              <label class="inline"><input id="ragRerank" type="checkbox" checked>公开日期 + 主题重排</label>
+              <label class="inline"><input id="ragHideCurrent" type="checkbox">索引故障：移除任务的当前来源</label>
+              <label class="inline"><input id="ragLoose" type="checkbox">摘取故障：忽略完整适用条件</label>
+              <label class="inline"><input id="ragWrongCite" type="checkbox">引用故障：改成包装说明 ID</label>
+              <p class="small">检索只匹配文档正文，标题不会暗中补进被切断的正文里。</p>
+            </div>
+          </div>
+          <div class="toolbar">
+            <button type="button" class="btn primary" id="ragNext">下一步</button>
+            <button type="button" class="btn" id="ragRun">运行完整对照</button>
+            <button type="button" class="btn" id="ragReset">恢复默认</button>
+          </div>
+          <p id="ragStage" class="rag-stage" aria-live="polite"></p>
+          <p id="ragError" class="rag-error" role="status"></p>
+          <div class="rag-panel" id="ragChunkPanel" hidden>
+            <h3>1 · 原文切块</h3>
+            <p id="ragChunkCount" class="small"></p>
+            <div class="rag-chunks" id="ragChunks"></div>
+          </div>
+          <div class="rag-panel" id="ragScorePanel" hidden>
+            <h3>2 · 初检：词项如何汇总成相似度排名</h3>
+            <p class="small">下方展示正分候选前 8 项，只有前 4 项进入重排池。点击任意片段 ID 可展开逐词项 TF 与乘积；运行到第 4 步后，再点击前四名中的片段，可以在重排表和四格对照中同步高亮追踪它的去向。</p>
+            <p id="ragNoResults" class="warning" hidden>没有正分候选，当前上下文为空；调大 Top-k 也不会补出新证据。</p>
+            <div class="table-scroll">
+              <table class="rag-table">
+                <thead>
+                  <tr><th>初检</th><th>片段 / 查看计算</th><th>点积</th><th>查询范数 × 片段范数</th><th>余弦</th><th>候选池</th></tr>
+                </thead>
+                <tbody id="ragScoreRows"></tbody>
+              </table>
+            </div>
+            <div id="ragTermMath"></div>
+          </div>
+          <div class="rag-panel" id="ragRerankPanel" hidden>
+            <h3>3 · 元数据重排与上下文选择</h3>
+            <div class="table-scroll">
+              <table class="rag-table">
+                <thead>
+                  <tr><th>重排</th><th>片段</th><th>余弦</th><th>有效期加分</th><th>主题加分</th><th>总分</th><th>Top-k</th></tr>
+                </thead>
+                <tbody id="ragRankRows"></tbody>
+              </table>
+            </div>
+            <p id="ragSelected" class="small"></p>
+          </div>
+          <div class="rag-panel" id="ragComparePanel" hidden>
+            <h3>4 · 四种证据条件对照</h3>
+            <p id="ragTracking" aria-live="polite"></p>
+            <p class="rag-legend">每张卡片同时呈现上下文证据、规则摘取回答和三项独立指标。未作答时“当前条款支持”与“引用支持匹配”记为未定义，不记作通过；第四格的冲突条款为人为注入的同日期故障材料。</p>
+            <div class="rag-comparisons" id="ragComparisons"></div>
+          </div>
+        </div>
+        <details>
+          <summary>推荐排查顺序：逐一复现四类典型失败</summary>
+          <ol>
+            <li><strong>版本过期：</strong>选择“索引漏掉当前版本”。此时上下文只剩下旧配送规则，回答给出 12 元——虽然引用匹配为 100%，但“当前条款支持”失败；对照右侧“人工正确证据”则恢复为 8 元。</li>
+            <li><strong>条件断开：</strong>选择“16 字切块”。即便“8 元”附近文字被找回，完整适用条件也装不进 16 个字符的块；把 Top-k 调到 4 依然无法自动跨块拼回条件。</li>
+            <li><strong>召回偏离：</strong>选择“只搜包装”。观察初检前 4 名为何全与运费无关——既然正确条款没进候选池，重排也无力回天。</li>
+            <li><strong>引用错指：</strong>选择“正确答案，引用指向包装说明”。此时完整证据召回与当前条款支持均通过，唯独“引用支持匹配”亮红灯。</li>
+          </ol>
+        </details>
+      </section>
+
+      <section class="article-section" id="foundation-local">
+        <h2>延伸实践 · 在本地构建并持久化检索索引</h2>
+        <p>想进一步亲手对比 <strong>BM25、微型稠密向量和 RRF 混合检索</strong>，可以在本地终端运行本章配套的 Python 脚本（仅用 Python 标准库，在 CPU 上完成切块、skip-gram 词向量训练、持久化建库与跨进程查证）。动手前不妨先预测两个问题：在配套英文语料里，旧版运费 5 元、新版运费 8 元，面对查询 <code>shipping fee</code>，单纯靠字面相似度会自动偏向新版吗？当块长缩到 25 字符时，包含 <code>8 yuan</code> 的片段还能完整留住“境内订单、未满 99 元”这两个前提条件吗？</p>
+        <div class="table-scroll" tabindex="0">
+          <table>
+            <caption>对照两套语料的版本差异，避免把中文与英文实验数字混在一起</caption>
+            <thead><tr><th>语料及版本</th><th>旧价 → 新价</th><th>适用条件</th></tr></thead>
+            <tbody>
+              <tr><td>中文 SH1 v1 → SH2 v2（本页工作台）</td><td>12 → 8 元</td><td>同城普通现货订单未满 99 元</td></tr>
+              <tr><td>英文 shipping v1 → v2（本地 Python 脚本）</td><td>5 → 8 元</td><td>境内订单未满 99 元</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details>
+          <summary>思考：中文块长 16 时，为什么把 Top-k 拉到 4 依然答不出？</summary>
+          <p>因为规则摘取器逐块校验完整条件句与金额，而任何一个 16 字符片段都装不下整句条款，提高 Top-k 只会多看几个同样残缺的碎片。再对照前两项故障：移除 <code>SH2</code> 后“召回 / 现行支持 / 引用匹配”为 0 / 0 / 1，而错引包装说明时为 1 / 1 / 0。</p>
+        </details>
+        <pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g02 --output lab-runs/g02-first
 python3 labs/agent_foundations/retrieval.py --report lab-runs/g02-first/report.json
 python3 labs/agent_foundations/retrieval.py --report lab-runs/g02-first/report.json --mode dense --query "pickup hours"
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_retrieval.py' -v</pre><p><a href="labs/agent_foundations/retrieval.py">完整源码</a>只用 Python 标准库，在 CPU 训练、分块与建立索引；英文合成语料用于使分词可逐项复查，不沿用原中文工作台的成绩。report.json 的 index 保存正文版本/hash、字符起止、词表、训练向量与配置。第二条命令在新进程读取已存索引，检查语料身份与块内容，再检索与引用。第三条换查询只输出真实排名；提取器仅支持冻结运费问题，不伪装成通用问答。</p><div class="foundation-flow" role="img" aria-label="独立失败定位"><span>没有当前完整条款 → retrieval miss</span><span>已经召回但答错金额 → generation failure</span><span>金额正确但引用错位置 → citation failure</span><span>同级现行条款冲突 → refuse / clarify</span></div><p>四种检索方法在这一道冻结问题都把旧条款排在新版之前；Top-2 加当前性重排可答 8 元。这只是单题结果，不能排序方法优劣。独立 oracle 不调用提取器：直接核权威新版完整条件、原文切片与引用范围。故障矩阵包含只见旧版、过短切块、无关资料、错误引文与同级条款冲突；它们保留失败/拒答，没有只汇报正常路径。</p><p>更新实验删去新版构造旧快照，再加入新版：语料 hash 改变，旧索引查询必须报 stale_index；正确流程是重建并绑定新的 manifest，而非仅把 current 标签改成 true。成本报告列实际检索块数、上下文字符数和训练配置；model_tokens 与货币成本为 null，不能用字符数冒充供应商 Token 或价格。</p><details><summary>迁移与回访验收</summary><p>将新版“未满 99 元”改成“未满 129 元”时，旧提取规则与旧 oracle 都不再覆盖新任务。先冻结新条件和独立答案、重建索引，再增加阈值边界题（128/129 元）与无答案题。真实模型回访沿用 G.10 adapter，保存同一检索上下文与实际模型响应；报告证据召回率、逐主张引用支持率、无答案拒答率以及每题调用/Token/成本。分母分别是有答案题、输出主张和无答案题，不能合成一个“可靠率”。当前未执行真实模型或预训练 embedding。</p></details><p>延伸阅读：<a href="https://arxiv.org/abs/1301.3781v3">Mikolov 等：Efficient Estimation of Word Representations in Vector Space（2013，v3）</a>用于理解词向量学习目标，不借用论文成绩；BM25 的词频饱和与长度归一化可继续阅读 <a href="https://nlp.stanford.edu/IR-book/html/htmledition/okapi-bm25-a-non-binary-model-1.html">IR Book：Okapi BM25</a>。本章明确列出实际实现变体与独立手算。</p></section><section class="article-section" id="practice"><h2>练习 · 让每个判断有一个分母</h2>
-<form class="numeric-exercise quiz" id="rag-dot-exercise" data-answer="4" data-explanation="1×2 + 2×1 = 4；点积需要同一个坐标的分量相乘。"><h3>1 · 点积</h3><label for="rag-dot-answer">q=(1,2)，d=(2,1)，q·d 是多少？</label><input id="rag-dot-answer" type="text" inputmode="decimal"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>第一维贡献 2，第二维也贡献 2，加起来为 4。</p></details></form>
-<form class="numeric-exercise quiz" id="rag-cos-exercise" data-answer="0.8" data-explanation="两向量范数都是 √5，余弦 = 4/(√5×√5) = 0.8。"><h3>2 · 余弦</h3><label for="rag-cos-answer">同一组向量的余弦是多少？</label><input id="rag-cos-answer" type="text" inputmode="decimal"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>先各自平方求和，均为 5；分母为 5。将 d 放大两倍后，分子分母同时翻倍。</p></details></form>
-<form class="numeric-exercise quiz" id="rag-stride-exercise" data-answer="12" data-explanation="窗口每次前进 16−4=12 个字符；四个字符会与相邻窗口重复。"><h3>3 · 窗口步长</h3><label for="rag-stride-answer">块长 16，重叠 4。起点为 0 的下一块从哪个字符坐标开始？</label><input id="rag-stride-answer" type="text" inputmode="numeric"><button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary><p>第一块覆盖 [0,16)，下一块从 12 开始，共享 [12,16)。</p></details></form>
-<form class="choice-exercise quiz" id="rag-sparse-exercise" data-answer="no" data-explanation="本页的稀疏词袋没有学到同义词；手工二维向量也不参与检索。"><h3>4 · 没见过的说法</h3><p>把“运费”改成“邮资”却未增加同义词映射，本页是否保证仍找到同一片段？</p><label><input type="radio" name="rag-sparse" value="yes">保证，余弦会自动理解同义词。</label><label><input type="radio" name="rag-sparse" value="no">不保证；表示和分词决定了能比较哪些坐标。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="rag-rerank-exercise" data-answer="candidate" data-explanation="重排输入只有初检前 4 块。应先检查表示、查询、切块或候选池，不能只调后面的排序。"><h3>5 · 重排的边界</h3><p>正确条款排在初检第 7，而候选池固定为前 4。仅提高该条款的重排规则权重，能修复吗？</p><label><input type="radio" name="rag-rerank" value="weight">能，只要加分足够大。</label><label><input type="radio" name="rag-rerank" value="candidate">不能，该块根本没有进入重排输入。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="rag-citation-exercise" data-answer="version" data-explanation="引用可以忠实支持过期的 12 元；还要核对当前版本与适用条件。"><h3>6 · 引用都能点开</h3><p>助手回答 12 元，并正确引用旧版 SH1。引用支持匹配为 100%，能否据此认定当前回答有依据？</p><label><input type="radio" name="rag-citation" value="enough">能，引用可定位就等于回答符合现行规则。</label><label><input type="radio" name="rag-citation" value="version">不能，SH1 已过期，当前条款支持仍失败。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="rag-conflict-exercise" data-answer="abstain" data-explanation="同级条款冲突时不能凭排名或平均值制造新的政策；应暂缓并核实优先级。"><h3>7 · 两份同级资料</h3><p>同日、同适用范围的两份条款分别写 8 元与 10 元，未规定优先级。最合适的处理是什么？</p><label><input type="radio" name="rag-conflict" value="average">取平均 9 元，减少误差。</label><label><input type="radio" name="rag-conflict" value="rank">取排名靠前的一份，把分数当作权威。</label><label><input type="radio" name="rag-conflict" value="abstain">指出冲突，暂缓结论，核实哪份条款有效。</label><button class="btn primary">检查判断</button><p class="feedback" aria-live="polite"></p></form>
-</section>
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_retrieval.py' -v</pre>
+        <p>完整代码位于 <a href="labs/agent_foundations/retrieval.py"><code>labs/agent_foundations/retrieval.py</code></a>。第一条命令会输出 <code>report.json</code>，把语料版本、正文哈希、切块坐标、词表、词向量和配置一起持久化；第二条命令在新进程里重新加载索引，先校验语料哈希是否一致，再执行检索与引用查证；第三条命令则用来测试换用新查询词（如 <code>"pickup hours"</code>）时的稠密检索排序。若语料更新后没有重建索引、仍拿着旧索引去查，脚本会主动报 <code>stale_index</code> 拒绝混用。</p>
+        <div class="foundation-flow" role="img" aria-label="RAG 系统的四类独立失败定位">
+          <span>上下文缺少当前完整条款 → 召回遗漏（retrieval miss）</span>
+          <span>已召回但答错金额 → 生成错误（generation failure）</span>
+          <span>金额正确但引用错位 → 引用错误（citation failure）</span>
+          <span>同级现行条款冲突 → 暂缓或澄清（refuse / clarify）</span>
+        </div>
+        <p>你会发现一个很有启发性的现象：在这道运费题上，BM25、词频余弦、稠密检索与 RRF 四种初检方法全把旧条款排在了新版之前，只有取 Top-2 再配合“当前有效”重排后才稳定答出 8 元（这只是单题观察，用来展示版本重排的价值，而非给检索算法排座次）。报告同时记录了实际检索块数、上下文字符数和训练参数；由于尚未调用外部语言模型，词元消耗与费用字段明确留为 <code>null</code>，不用字符数冒充模型词元。</p>
+        <details>
+          <summary>延伸练习：当包邮门槛从 99 元改成 129 元时，测试集该怎么更新？</summary>
+          <p>如果新版条款把门槛改成了“未满 129 元”，旧的提取规则和标准答案就全部失效了。正确做法是先更新语料并重建索引，补上边界测试用例（如 128 元与 129 元）以及确实无答案的问题；如果进一步接入真实语言模型，应把证据召回率（分母为有答案题）、逐主张引用支持率（分母为输出主张数）、无答案拒答率（分母为无答案题）以及实际词元成本分开汇报，不要强行合成一个含糊的“总可靠率”。</p>
+        </details>
+        <p>延伸阅读：词向量 skip-gram 目标可参考 <a href="https://arxiv.org/abs/1301.3781v3">Mikolov et al. (2013)</a>，BM25 的词频饱和与长度归一化推导可参考 <a href="https://nlp.stanford.edu/IR-book/html/htmledition/okapi-bm25-a-non-binary-model-1.html">Stanford IR Book：Okapi BM25</a>。</p>
+      </section>
 
-<section class="article-section" id="review"><h2>回顾 · 沿着第一处失败往回查</h2><ol class="step-list"><li><strong>先查切块。</strong>条件、答案和来源位置是否一起保留下来？块长与重叠用了什么单位？</li><li><strong>再查候选。</strong>表示能否匹配提问用语？正确材料有没有进入初检池？版本加分是否掩盖了不相关内容？</li><li><strong>分别查回答与引用。</strong>完整当前证据能否支持断言？引用是否确实来自当前上下文且支持该断言？缺失和冲突时是否暂缓？</li><li><strong>最后比较系统。</strong>同一组任务下分别测召回、支持、引用、未作答覆盖和真实成本。这里的规则成绩不能替代真实生成器评估。</li></ol><p>下一章 <a href="tool-calling.html">G.03 工具调用</a>会把“找到资料”扩展为“调用一个有输入输出契约的工具”；<a href="agent-workflows.html">G.04 Agent 工作流</a>继续追踪多步执行中的状态与停止条件。</p><h3>参考来源</h3><ul class="source-list"><li>Lewis et al.，<a href="https://arxiv.org/abs/2005.11401v4">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a>，RAG 原始论文：参数化模型与外部检索记忆的组合。本文的规则摘取器不复现论文模型或实验成绩。</li><li>Karpukhin et al.，<a href="https://arxiv.org/abs/2004.04906v3">Dense Passage Retrieval for Open-Domain Question Answering</a>，通过双编码器学习查询与段落的稠密表示；本页没有训练或使用该编码器。</li><li>Manning、Raghavan、Schütze，<a href="https://www-nlp.stanford.edu/IR-book/html/htmledition/dot-products-1.html">Introduction to Information Retrieval · Dot products</a>，向量空间、词袋与余弦归一化。讲解和数值例子为原创，未复制图表。</li></ul><p class="small muted">来源阅读日期：2026-10-23。全部案例、规则、代码和手算向量用于教学；无需 API、CDN 或付费调用。</p></section>
-<nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>学习实验室 · G.02 · 数值可追踪，结论有范围。</footer>
-</main></div><script src="assets/curriculum.js?v=d825c50e5cce"></script><script src="assets/lesson.js?v=79bae6222f65"></script><script src="assets/rag.js"></script><script src="assets/agent-foundations-rag.js"></script><script src="assets/retrieval-objectives-core.js"></script><script src="assets/retrieval-objectives-ui.js"></script></body></html>
+      <section class="article-section" id="practice">
+        <h2>练习 · 给每一个判断配齐清晰的分母</h2>
+        <form class="numeric-exercise quiz" id="rag-dot-exercise" data-answer="4" data-explanation="1 × 2 + 2 × 1 = 4；点积要求把同一坐标轴上的分量两两相乘后再求和。">
+          <h3>1 · 点积</h3>
+          <label for="rag-dot-answer">已知 q = (1, 2)、d = (2, 1)，点积 q · d 是多少？</label>
+          <input id="rag-dot-answer" type="text" inputmode="decimal">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>第一维乘积为 1 × 2 = 2，第二维乘积为 2 × 1 = 2，相加得 4。</p></details>
+        </form>
+        <form class="numeric-exercise quiz" id="rag-cos-exercise" data-answer="0.8" data-explanation="两个向量的 L2 范数都是 √5，因此余弦相似度为 4 / (√5 × √5) = 0.8。">
+          <h3>2 · 余弦相似度</h3>
+          <label for="rag-cos-answer">同一组向量 q = (1, 2) 与 d = (2, 1) 的余弦相似度是多少？</label>
+          <input id="rag-cos-answer" type="text" inputmode="decimal">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>‖q‖ = √(1² + 2²) = √5，‖d‖ = √(2² + 1²) = √5，分母为 5，因此余弦为 4 / 5 = 0.8。</p></details>
+        </form>
+        <form class="numeric-exercise quiz" id="rag-stride-exercise" data-answer="12" data-explanation="步长 = 块长 − 重叠 = 16 − 4 = 12，相邻两块共享 [12, 16) 这 4 个字符。">
+          <h3>3 · 切块步长</h3>
+          <label for="rag-stride-answer">设定块长 16、重叠 4，第一块从字符坐标 0 开始，那么下一块从哪个字符坐标开始？</label>
+          <input id="rag-stride-answer" type="text" inputmode="numeric">
+          <button class="btn primary">检查答案</button>
+          <p class="feedback" aria-live="polite"></p>
+          <details><summary>逐步提示</summary><p>第一块覆盖 [0, 16)，保留最后 4 个字符作为重叠，因此第二块从 16 − 4 = 12 开始。</p></details>
+        </form>
+        <form class="choice-exercise quiz" id="rag-sparse-exercise" data-answer="no" data-explanation="稀疏词袋只按字面词项建立坐标，不包含同义词映射，“邮资”和“运费”在词项空间里彼此正交。">
+          <h3>4 · 同义改写</h3>
+          <p>用户把“运费”改写成“邮资”，而系统未配置同义词映射。本页的稀疏词袋检索是否保证还能找到同一条配送条款？</p>
+          <label><input type="radio" name="rag-sparse" value="yes">保证，余弦相似度会自动理解中文同义词。</label>
+          <label><input type="radio" name="rag-sparse" value="no">不保证；文本表示与分词方式决定了哪些词项能落在同一坐标上。</label>
+          <button class="btn primary">检查判断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+        <form class="choice-exercise quiz" id="rag-rerank-exercise" data-answer="candidate" data-explanation="重排只接收初检前 4 个片段作为输入；排第 7 的条款根本没进入重排池，调大重排权重也无济于事。">
+          <h3>5 · 重排的边界</h3>
+          <p>正确条款在初检中排在第 7 位，而送入重排的候选池固定只取前 4 名。单纯调大该条款在重排阶段的加分权重，能修复这次遗漏吗？</p>
+          <label><input type="radio" name="rag-rerank" value="weight">能，只要给它加足够大的权重就能顶到第一名。</label>
+          <label><input type="radio" name="rag-rerank" value="candidate">不能，因为它根本没有进入重排输入集合。</label>
+          <button class="btn primary">检查判断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+        <form class="choice-exercise quiz" id="rag-citation-exercise" data-answer="version" data-explanation="引用编号确实指向旧版 SH1 并忠实支持 12 元，但 SH1 已经过期，因此回答并不符合当前生效的运费规则。">
+          <h3>6 · 引用能点开就够了吗？</h3>
+          <p>助手回答运费 12 元，并准确附上了旧版条款 <code>SH1</code> 的引用，“引用支持匹配”达到 100%。能否据此认定这是一次符合现行规定的回答？</p>
+          <label><input type="radio" name="rag-citation" value="enough">能，只要引用可定位且原文写着 12 元就算正确。</label>
+          <label><input type="radio" name="rag-citation" value="version">不能，SH1 已经过期，“当前条款支持”依然失败。</label>
+          <button class="btn primary">检查判断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+        <form class="choice-exercise quiz" id="rag-conflict-exercise" data-answer="abstain" data-explanation="面对同日、同级且没有规定优先级的冲突条款，绝不能擅自取平均或迷信检索分数，应当如实提示冲突并暂缓结论。">
+          <h3>7 · 两份同级冲突资料</h3>
+          <p>上下文里同时出现了两份同日发布、适用范围相同但运费分别写着 8 元与 10 元的条款，且未注明谁优先。最合理的做法是什么？</p>
+          <label><input type="radio" name="rag-conflict" value="average">取折中平均值 9 元，尽量减小误差。</label>
+          <label><input type="radio" name="rag-conflict" value="rank">采用检索排在更前面的那一份，把相似度分数当成权威。</label>
+          <label><input type="radio" name="rag-conflict" value="abstain">如实指出条款冲突、暂缓给出结论，交由人工或上游核实。</label>
+          <button class="btn primary">检查判断</button>
+          <p class="feedback" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="article-section" id="review">
+        <h2>回顾 · 沿着第一处失败往回排查</h2>
+        <ol class="step-list">
+          <li><strong>先查切块：</strong>适用条件、数值结论和原文坐标是否被完整保留在同一个片段里？块长和重叠用的是字符还是词元？</li>
+          <li><strong>再查召回与重排：</strong>向量表示能不能匹配用户用词？正确条款有没有进入重排候选池？元数据加分有没有把答非所问的文档顶到前面？</li>
+          <li><strong>把回答与引用分开核对：</strong>上下文里的现行完整证据是否真的支持答案？引用编号是不是指向那段支持证据？遇到缺口或冲突时有没有暂缓作答？</li>
+          <li><strong>用同一题集评估系统：</strong>在固定分母下分别统计召回率、现行条款支持率、引用匹配率、拒答覆盖率与真实成本。</li>
+        </ol>
+        <p>下一章 <a href="tool-calling.html">G.03 工具调用</a> 会把“查静态文档”推进到“调用带严格输入输出规范的外部工具”；随后的 <a href="agent-workflows.html">G.04 Agent 工作流</a> 将继续追踪多步执行里的状态变化与终止条件。</p>
+        <h3>参考来源</h3>
+        <ul class="source-list">
+          <li>Lewis et al.，<a href="https://arxiv.org/abs/2005.11401v4">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a>（RAG 原始论文：将参数化生成模型与外部检索记忆结合为潜变量模型）。</li>
+          <li>Karpukhin et al.，<a href="https://arxiv.org/abs/2004.04906v3">Dense Passage Retrieval for Open-Domain Question Answering</a>（DPR：用双编码器为问题与段落学习统一稠密向量空间）。</li>
+          <li>Manning、Raghavan、Schütze，<a href="https://www-nlp.stanford.edu/IR-book/html/htmledition/dot-products-1.html">Introduction to Information Retrieval · Dot products</a>（向量空间模型、词袋表示与余弦归一化）。</li>
+        </ul>
+      </section>
+
+      <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+      <footer>学习实验室 · G.02 · 数值可追踪，证据有出处。</footer>
+    </main>
+  </div>
+  <script src="assets/curriculum.js?v=3e2e79d448fa"></script>
+  <script src="assets/lesson.js?v=6410c7dc91fb"></script>
+  <script src="assets/rag.js"></script>
+  <script src="assets/agent-foundations-rag.js"></script>
+  <script src="assets/retrieval-objectives-core.js"></script>
+  <script src="assets/retrieval-objectives-ui.js"></script>
+</body>
+</html>

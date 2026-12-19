@@ -82,17 +82,17 @@
       defaultFault: 6,
       fixedFault: 1,
       sliderUnit: '×',
-      fixTitle: '对齐触达人群构成（按对照权重标准化）',
-      fixActionDesc: '按对照组 80% 高活 / 20% 低活构成做标准化重放，并同步核对每位分流用户的转化次数，组内人群仍可能改变。'
+      fixTitle: '按对照人群构成标准化',
+      fixActionDesc: '按对照组 80% 高活 / 20% 低活构成做标准化重放，并同步核对每位分流用户的平均转化次数（同时注意扩量后层内人群本身也可能已发生变化）。'
     }),
     Object.freeze({
       id: 'timeout_fallback',
       shortLabel: '案件 D · 超时降级与 ITT 陷阱',
-      title: '案件 D · 30% 请求超时回退热门兜底，剔除超时反而造出虚假大涨',
+      title: '案件 D · 30% 请求超时回退默认热门，剔除超时反而造出虚假大涨',
       scene: '深度精排长序列升级 · 未放宽线上 40 ms 超时熔断阈值',
       rootLayer: 'serving',
       metricName: '全分母 ITT 点击率（CTR）',
-      offlineNote: '可重算列表，慢请求的新列表点击未知',
+      offlineNote: '可重算候选排序，慢请求展示新列表后的点击率需靠假设或重测',
       sliderLabel: '模拟超时比例（原记录 30%）',
       sliderMin: 0,
       sliderMax: 50,
@@ -100,8 +100,8 @@
       defaultFault: 30,
       fixedFault: 0,
       sliderUnit: '%',
-      fixTitle: '模型耗时优化 + 消除超时回退降级',
-      fixActionDesc: '同请求重放能检查排序。慢请求的点击率依赖假设，修复超时后需重新随机实验验证净收益。'
+      fixTitle: '优化推理耗时并消除超时降级',
+      fixActionDesc: '同请求重放只能检查排序变化，慢请求的真实点击率仍需在修复超时后通过新的随机实验验证。'
     })
   ]);
 
@@ -422,7 +422,7 @@
     if (!Number.isFinite(timeoutRate) || timeoutRate < 0 || timeoutRate >= 0.90) {
       throw new RangeError('超时降级率须在 [0, 0.90) 内');
     }
-    for (const [label, r] of [['快路径基线 CTR', controlFastCtr], ['慢路径基线 CTR', controlSlowCtr], ['降级兜底 CTR', fallbackCtr]]) {
+    for (const [label, r] of [['快路径基线 CTR', controlFastCtr], ['慢路径基线 CTR', controlSlowCtr], ['降级回退 CTR', fallbackCtr]]) {
       if (!Number.isFinite(r) || r < 0 || r > 1) throw new RangeError(label + '须在 [0, 1] 内');
     }
 
@@ -622,7 +622,7 @@
         '<text x="36" y="78" font-size="13" font-weight="600" fill="#23364b">实时样本流正例率稳定性</text>' +
         '<text x="36" y="102" font-size="12" fill="#176f60">24 小时各窗口回流完整率 99.9%，无延迟空档</text>' +
         '<rect x="398" y="54" width="362" height="72" rx="7" fill="#ffffff" stroke="#cde3dc"/>' +
-        '<text x="414" y="78" font-size="13" font-weight="600" fill="#23364b">训练—推理特征快照 PSI 对齐</text>' +
+        '<text x="414" y="78" font-size="13" font-weight="600" fill="#23364b">训练—推理特征快照 PSI 检验</text>' +
         '<text x="414" y="102" font-size="12" fill="#176f60">核心特征最大 PSI = 0.02（远低于 0.20 警戒线）</text>' +
         '<rect x="20" y="144" width="740" height="52" rx="7" fill="#ffffff" stroke="#dae3ed"/>' +
         '<text x="34" y="167" font-size="12" font-weight="600" fill="#23364b">排查结论：本层已排除</text>' +
@@ -778,7 +778,7 @@
     const badgeColor = isFixed ? '#176f60' : '#9b2c2c';
     const badgeBg = isFixed ? '#eaf6f2' : '#fdf0ee';
     const badgeBorder = isFixed ? '#8ec4bc' : '#e4a8a0';
-    const badgeTxt = isFixed ? '特征时点已对齐：线上 CTR 5.06% (+0.26pp)' : ('命中真因：离线—线上落差 ' + res.offlineOnlineAucGapPp.toFixed(2) + 'pp');
+    const badgeTxt = isFixed ? '特征时点已一致：线上 CTR 5.06% (+0.26pp)' : ('命中真因：离线—线上落差 ' + res.offlineOnlineAucGapPp.toFixed(2) + 'pp');
 
     return '<svg viewBox="0 0 780 302" role="img" aria-label="案件 B 训练推理特征穿越 AUC 落差与 PSI 对照图">' +
       '<rect x="0" y="0" width="780" height="302" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
@@ -992,7 +992,7 @@
         '<tr><td><strong>同构成重放（80%/20%）</strong></td><td>10,000</td><td>17.0%</td><td>10,000</td><td><strong>' + (fixedRes.treatOverallRate * 100).toFixed(1) + '%</strong></td><td><strong>' + esc(fmtSignedPp(fixedRes.deltaPp, 1)) + '（仅调整权重）</strong></td></tr>' +
         '</tbody></table></div>';
     }
-    return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>统计口径</th><th>纳入请求数</th><th>对照组 CTR</th><th>实验组 CTR</th><th>相对差值</th><th>评价</th></tr></thead><tbody>' +
+    return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>统计方式</th><th>纳入请求数</th><th>对照组 CTR</th><th>实验组 CTR</th><th>相对差值</th><th>评价</th></tr></thead><tbody>' +
       '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td><strong>原记录全量 ITT</strong></td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.ittDeltaPp)) + '</strong></td><td>含 ' + Math.round(res.timeoutRate * 100) + '% 超时降级损耗</td></tr>' +
       '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td>错误剔除超时请求（仅算成功子集）</td><td>' + res.successReqs.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.filteredTreatCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.naiveFilteredDeltaPp)) + '</strong></td><td>相对 ITT 虚高 ' + esc(fmtSignedPp(res.biasVsIttPp)) + '（禁止用于决策）</td></tr>' +
       '<tr><td>假设无超时</td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (fixedRes.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (fixedRes.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(fixedRes.ittDeltaPp)) + '</strong></td><td>假设快慢占比与快路径表现固定</td></tr>' +
@@ -1185,7 +1185,7 @@
     $('oedFixAfter').textContent = hFix.treatText + ' (' + fmtSignedPp(hFix.deltaPp) + ')';
     $('oedFixSummary').textContent = foundRoot || isFixed
       ? '修复原理：' + meta.fixActionDesc
-      : '提示：建议先用排查工具锁定故障层，再执行修复重放，体验“证据 → 假设验证 → 单变量修复”的完整闭环。';
+      : '提示：建议先用排查工具锁定故障层，再执行单变量修复重放，走通“看证据 → 验假设 → 做修复”的完整排查流程。';
 
     if (pulse) {
       const panel = $('oedEvidenceCard');

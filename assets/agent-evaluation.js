@@ -166,12 +166,12 @@
     $('aeMatrix').innerHTML='<div class="table-scroll"><table><thead><tr><th>固定任务</th><th>基线：各次试验</th><th>候选：各次试验</th></tr></thead><tbody>'+tasks.map(t=>`<tr><th>${t.id} · ${escape(t.name)}</th>${['baseline','candidate'].map(key=>`<td><div class="ae-cells">${Array.from({length:active.repeats},(_,i)=>{const p=pairs.find(p=>p.taskId===t.id&&p.repeat===i+1),r=p&&p[key];return `<span class="ae-cell ${r?(r.success?'passed':'failed'):''}" title="第 ${i+1} 次：${r?(r.success?'通过':escape(FAILURES[r.failure]||r.failure)):'未运行'}">${i+1} ${r?(r.success?'✓':'×'):'·'}</span>`;}).join('')}</div></td>`).join('')}</tr>`).join('')+'</tbody></table></div>';
     renderRepeatedPass();
     const records=pairs.flatMap(p=>[p.baseline,p.candidate]);
-    $('aeTraceSelect').innerHTML=records.map((r,i)=>`<option value="${i}">${r.taskId} 第${r.repeat}次 · ${escape(POLICIES[r.policy].label)} · ${r.success?'通过':escape(FAILURES[r.failure]||r.failure)}</option>`).join('');
+    $('aeTraceSelect').innerHTML=records.map((r,i)=>`<option value="${i}">${r.taskId} 第 ${r.repeat} 次 · ${escape(POLICIES[r.policy].label)} · ${r.success?'通过':escape(FAILURES[r.failure]||r.failure)}</option>`).join('');
     $('aeTraceSelect').disabled=!records.length;traceIndex=Math.min(traceIndex,Math.max(0,records.length-1));$('aeTraceSelect').value=String(traceIndex);renderTrace();
   }
   function renderTrace(){const records=pairs.flatMap(p=>[p.baseline,p.candidate]),r=records[traceIndex];if(!r){$('aeTrace').innerHTML='<li>执行第一对试验后，可逐步回放真实记录。</li>';$('aeTraceNext').disabled=true;$('aeTraceReset').disabled=true;$('aeTraceResult').textContent='';return;}
     traceStep=Math.min(traceStep,r.trace.length);$('aeTraceNext').disabled=traceStep>=r.trace.length;$('aeTraceReset').disabled=false;
-    $('aeTraceResult').textContent=`${r.taskId} 第 ${r.repeat} 次 · ${POLICIES[r.policy].label}；已揭示 ${traceStep}/${r.trace.length} 条记录。${traceStep===r.trace.length?`最终${r.success?'通过':'未完成'}，${r.calls} 次工具、${r.cost} 成本点、${r.logicalMs} 逻辑毫秒。`:'未展示的最终结果不等于已读过的过程。'}`;
+    $('aeTraceResult').textContent=`${r.taskId} 第 ${r.repeat} 次 · ${POLICIES[r.policy].label}；已揭示 ${traceStep}/${r.trace.length} 条记录。${traceStep===r.trace.length?`最终${r.success?'通过':'未完成'}，${r.calls} 次工具、${r.cost} 成本点、${r.logicalMs} 逻辑毫秒。`:'请继续点击「下一条记录」回放至末尾，查看最终判卷结果。'}`;
     $('aeTrace').innerHTML=traceStep?r.trace.slice(0,traceStep).map((t,i)=>`<li><span class="ae-event">${i+1} · ${escape(t.kind)}</span><p>${escape(t.text)}</p><small>累计：${t.calls} 次工具 · ${t.cost} 点 · ${t.logicalMs} 逻辑毫秒</small>${t.data?`<details><summary>本步记录</summary><pre>${escape(JSON.stringify(t.data,null,2))}</pre></details>`:''}</li>`).join(''):'<li>点击「下一条记录」，先看选择，再看执行、观察与判卷。</li>';
   }
   function reset(c){active=c;queue=jobs(c);pairs=[];traceIndex=0;traceStep=0;$('aeError').textContent='';$('aeAblationResult').innerHTML='';render();}
@@ -183,6 +183,6 @@
   $('aeRepeatSource').addEventListener('change',renderRepeatedPass);
   $('aeK').addEventListener('input',renderRepeatedPass);
   $('aeTraceNext').addEventListener('click',()=>{traceStep++;renderTrace();});$('aeTraceReset').addEventListener('click',()=>{traceStep=0;renderTrace();});
-  $('aeAblation').addEventListener('click',()=>{const rows=ablate(active);$('aeAblationResult').innerHTML='<div class="table-scroll"><table><thead><tr><th>策略</th><th>重试</th><th>换候选</th><th>通过 / 全部</th><th>平均工具</th><th>平均成本点</th><th>逻辑 p95</th></tr></thead><tbody>'+rows.map(r=>`<tr><td>${escape(POLICIES[r.policy].label)}</td><td>${POLICIES[r.policy].retry?'有':'无'}</td><td>${POLICIES[r.policy].fallback?'有':'无'}</td><td>${r.successes}/${r.count}</td><td>${num(r.meanCalls)}</td><td>${num(r.meanCost)}</td><td>${r.p95} ms</td></tr>`).join('')+'</tbody></table></div><p class="small">复用上方已应用协议，四套策略各自重新执行。每次只去掉一个分支的对照用于理解本环境，不推出普遍最优架构。</p>';});
+  $('aeAblation').addEventListener('click',()=>{const rows=ablate(active);$('aeAblationResult').innerHTML='<div class="table-scroll"><table><thead><tr><th>策略</th><th>重试</th><th>换候选</th><th>通过 / 全部</th><th>平均工具</th><th>平均成本点</th><th>逻辑 p95</th></tr></thead><tbody>'+rows.map(r=>`<tr><td>${escape(POLICIES[r.policy].label)}</td><td>${POLICIES[r.policy].retry?'有':'无'}</td><td>${POLICIES[r.policy].fallback?'有':'无'}</td><td>${r.successes}/${r.count}</td><td>${num(r.meanCalls)}</td><td>${num(r.meanCost)}</td><td>${r.p95} ms</td></tr>`).join('')+'</tbody></table></div><p class="small">复用上方已应用设置，四套策略各自从空状态重新执行；每次只拆掉一个分支，用来观察该组件在当前条件下的实际作用。</p>';});
   reset(active);
 })(typeof globalThis!=='undefined'?globalThis:window);

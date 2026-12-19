@@ -205,27 +205,27 @@
       ttftMs = prefill.timeMs + decode.timeMs;
       steadyTpotMs = decode.timeMs;
       spikeTpotMs = decode.timeMs + prefill.timeMs;
-      summary = `混部 Colocated：假设新请求恰在 D2 开始时到达，等老请求完成这一步（${decode.timeMs.toFixed(2)} ms），再预填充 ${promptLength} 词元并发首词，令正在生成的 Decode 队列产生 ${spikeTpotMs.toFixed(1)} ms 的 TPOT 尖刺（平时的 ${(spikeTpotMs / steadyTpotMs).toFixed(1)}×）。`;
+      summary = `混部（Colocated）模式：假设新请求恰在 D2 开始时到达，必须先等老请求完成这一步（${decode.timeMs.toFixed(2)} ms），再执行 ${promptLength} 个词元的预填充并发出首词；这会使正在生成的 Decode 队列出现高达 ${spikeTpotMs.toFixed(1)} ms 的 TPOT 尖刺（约为平稳步时的 ${(spikeTpotMs / steadyTpotMs).toFixed(1)}×）。`;
     } else if (mode === 'chunked') {
       ttftMs = chunks.reduce((sum, row) => sum + row.timeMs, 0);
       steadyTpotMs = decode.timeMs;
       spikeTpotMs = chunkedStep.timeMs;
-      summary = `分块预填充共 ${numChunks} 块，末块 ${chunks.at(-1).count} 词元。各步相加得到新请求首词等待 ${ttftMs.toFixed(2)} ms。老请求最长一步 ${spikeTpotMs.toFixed(2)} ms，整段混部为 ${(decode.timeMs + prefill.timeMs).toFixed(2)} ms。`;
+      summary = `分块预填充模式：将输入切成 ${numChunks} 块（末块 ${chunks.at(-1).count} 个词元）与老请求混批计算。各步累加得到新请求首词等待 ${ttftMs.toFixed(2)} ms；老请求最长单步被压低到 ${spikeTpotMs.toFixed(2)} ms（整段混部为 ${(decode.timeMs + prefill.timeMs).toFixed(2)} ms）。`;
     } else if (mode === 'pd_mooncake') {
       activeTransferMs = kvTransferMs;
       ttftMs = prefill.timeMs + kvTransferMs;
       steadyTpotMs = decode.timeMs;
       spikeTpotMs = decode.timeMs;
-      summary = `PD 分离示例中，P 节点预填充 ${prefill.timeMs.toFixed(1)} ms。随后以 ${netBwGbs} GB/s 搬运 ${(kvPayloadBytes / 1e6).toFixed(1)} MB KV，需 ${kvTransferMs.toFixed(2)} ms。D 节点独立处理老请求，假设步时保持 ${steadyTpotMs.toFixed(2)} ms。`;
+      summary = `PD 分离模式：P 节点耗时 ${prefill.timeMs.toFixed(1)} ms 完成预填充，随后以 ${netBwGbs} GB/s 传输 ${(kvPayloadBytes / 1e6).toFixed(1)} MB KV Cache，耗时 ${kvTransferMs.toFixed(2)} ms。D 节点不受新请求抢占，平稳步时维持在 ${steadyTpotMs.toFixed(2)} ms。`;
     } else {
       ttftMs = prefill.timeMs;
       steadyTpotMs = eagleSpec.effectiveTpotMs;
       spikeTpotMs = eagleSpec.effectiveTpotMs + prefill.timeMs;
       decodeSpeedupVsBaseline = eagleSpec.speedup;
       const satNote = eagleVerify.ai >= ridge
-        ? '树验证已到算力上限。'
-        : '树验证仍受带宽限制。';
-      summary = `EAGLE-3 预填充结束即发首词。后续每轮验证 ${eagleTreeTokens} 候选节点、平均接受 τ=${eagleTau.toFixed(1)} 词（每轮产出 ${(eagleTau + 1).toFixed(1)} 词），验证算术强度从 ${decode.ai.toFixed(1)} 升至 ${eagleVerify.ai.toFixed(1)} FLOPs/B，有效 Decode 速度为基线的 ${decodeSpeedupVsBaseline.toFixed(2)}×（有效 TPOT ${steadyTpotMs.toFixed(2)} ms）。${satNote}`;
+        ? '树验证已跨过拐点进入算力受限区。'
+        : '树验证仍处在显存带宽受限区。';
+      summary = `EAGLE-3 投机解码：预填充结束即发首词，后续每轮并行验证 ${eagleTreeTokens} 个候选节点，平均接受 τ = ${eagleTau.toFixed(1)} 个草稿词（每轮共交付 ${(eagleTau + 1).toFixed(1)} 词）。验证算术强度从 ${decode.ai.toFixed(1)} 提升至 ${eagleVerify.ai.toFixed(1)} FLOPs/B，有效解码速度为基线的 ${decodeSpeedupVsBaseline.toFixed(2)}×（有效 TPOT ${steadyTpotMs.toFixed(2)} ms）。${satNote}`;
     }
 
     return {
@@ -403,12 +403,12 @@
       body += `<rect x="${x0}" y="44" width="${preW}" height="30" rx="5" fill="#3866d9"/>`;
       body += `<text x="${x0 + preW / 2}" y="63" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Prefill (${res.prefill.timeMs.toFixed(1)} ms)</text>`;
       body += `<rect x="${x0 + preW + 6}" y="44" width="${xferW.toFixed(1)}" height="30" rx="5" fill="${res.kvTransferMs > res.prefill.timeMs * 0.8 ? '#b96532' : '#7b4bc4'}"/>`;
-      body += `<text x="${(x0 + preW + 6 + xferW / 2).toFixed(1)}" y="63" text-anchor="middle" font-size="10.5" fill="#fff">KV ${res.kvTransferMs.toFixed(1)}ms</text>`;
+      body += `<text x="${(x0 + preW + 6 + xferW / 2).toFixed(1)}" y="63" text-anchor="middle" font-size="10.5" fill="#fff">KV ${res.kvTransferMs.toFixed(1)} ms</text>`;
       body += `<text x="16" y="112" font-size="12" font-weight="600" fill="#176f60">D 节点</text>`;
       let x = x0;
       for (let i = 1; i <= 6; i++) {
         body += `<rect x="${x}" y="92" width="96" height="30" rx="5" fill="#188778"/>`;
-        body += `<text x="${x + 48}" y="111" text-anchor="middle" font-size="11" fill="#fff">D${i} (${res.steadyTpotMs.toFixed(1)}ms)</text>`;
+        body += `<text x="${x + 48}" y="111" text-anchor="middle" font-size="11" fill="#fff">D${i} (${res.steadyTpotMs.toFixed(1)} ms)</text>`;
         x += 104;
       }
       body += `<text x="${x0}" y="148" font-size="11.5" fill="#176f60">老请求在 D 继续生成，新请求等 KV 到达交付首词 · TTFT = Prefill + KV 传输 = ${res.ttftMs.toFixed(1)} ms（${res.netBwGbs} GB/s 网络）</text>`;

@@ -96,7 +96,7 @@
     ['固定任务','规则 A：任务','规则 B：任务','规则 B：总价分 / 状态'].forEach(t=>hr.append(node('th',t)));head.append(hr);table.append(head);const body=node('tbody');
     a.rows.forEach((r,i)=>{const tr=node('tr'),q=b.rows[i];[r.name,resultWord(r.task),resultWord(q.task),`${q.value.total_fen===null?'null':q.value.total_fen} / ${q.value.status}`].forEach(t=>tr.append(node('td',t)));body.append(tr);});
     table.append(body);wrap.append(table);out.append(wrap);
-    out.append(node('p','这些分数由本页固定规则和人工预先标注答案实际计算。规则 B 直接读取预先标注的书籍编号与数量，不理解任意自然语言；编辑提示不会自动改写它。固定题全部公开，仅用于教学回归，不是独立盲测，更不代表真实 LLM 能力。'));
+    out.append(node('p','上述分数由本页固定规则对照预设答案实时算得。规则 B 直接读取案例预标注的书号与数量，不解析自然语言，编辑提示词不会改变其结果；此外，全部六道题均已公开，仅用于教学回归，不是独立盲测，也不代表真实大语言模型的能力。'));
   }
   function render(){
     const id=$('laCase').value,a=audit($('laOutput').value,id),c=getCase(id);
@@ -109,7 +109,7 @@
     list($('laSyntax'),'② JSON 语法',a.syntaxErrors,a.syntax?'通过：文本可以解析；尚不能判断它是否是所需对象。':'失败：后续检查暂停。');
     list($('laSchema'),'③ 字段 Schema',a.schemaErrors,a.schema===null?'未检查：先修复语法。':a.schema?'通过：字段名、类型与范围合规；尚不能判断金额是否属于这本书。':'失败：先修复字段，任务检查暂停。');
     list($('laTask'),'④ 固定任务正确性',a.taskErrors,a.task===null?'未检查：先通过语法与 Schema。':a.task?'通过：书籍、数量、金额及信息不足行为都与固定答案一致。':'失败：合法结构没有完成这道任务。');
-    if(stage===4){$('laTask').append(node('p','评测答案使用冻结的完整教学目录；移除输入目录会造成信息缺口，不会偷偷改变任务答案。此处 need_info 可能是诚实但未完成的响应，应在任务成功率中计为失败并定位为输入缺口。'));}
+    if(stage===4){$('laTask').append(node('p','任务标准答案始终以完整目录为准；移除输入目录会造成信息缺口，但不会改写标准答案。此时返回 need_info 虽然诚实、没有胡乱猜测，但在端到端任务中仍计为未完成，便于把失败定位到输入缺失。'));}
     $('laComparison').hidden=!comparison;if(comparison)renderComparison();
   }
   function generate(){ $('laOutput').value=candidate($('laCase').value,$('laStrategy').value,$('laCatalog').checked);stage=0;render(); }

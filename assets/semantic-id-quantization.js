@@ -290,20 +290,20 @@ function draw(){
 }
 function render(){
  $('sidResults').hidden=false;const out=$('sidResults');out.replaceChildren();
- $('sidStatus').textContent=model.done?'码本已冻结；下面的目录与误差来自当前训练结果。':'下一操作：第'+(model.level+1)+'级 '+({init:'初始化真实残差中心',assign:'最近码字分配',update:'固定分配更新均值'}[model.phase])+'。';
- out.append(el('p','已接受操作 '+model.steps+'/'+MAX_STEPS+'；训练最近距离计算 '+model.work+' 次（初始化与分配，不含展示重算）。不代表实测延迟。'));
- out.append(table('训练来源：固定A–H，截止40；V与N永不进入拟合',['物品','人工二维特征','角色','事件/可见'],model.config.train.map(r=>[r.id,vec(r.x),r.role,r.at+'/'+r.visible]).concat([[HOLDOUT.id,vec(HOLDOUT.x),'留出，只编码','50/50'],[NEW.id,vec(NEW.x),'新物品，只编码','55/55']])));
- if(model.history.length)out.append(table('真实拟合轨迹：每行是一项已执行操作；SSE为本级固定残差集合',['步','级','操作','码字','本级SSE','空簇/停止'],model.history.map(h=>[h.step,h.level+1,h.action,h.centers.map(vec).join(' / '),h.sse===null?'—':fmt(h.sse),h.empty.length?'保留旧中心 '+h.empty.join(','):(h.reason||'—')])));
- if(model.books.length)out.append(table('已冻结码本：本级之后不回写先前中心',['级','码字index','向量'],model.books.flatMap((b,l)=>b.map((p,k)=>[l+1,k,vec(p)]))));
- if(model.done){mapping=buildMapping(model);out.append(el('p','当前目录版本 '+mapping.version+'；占用 '+mapping.occupied+'/'+mapping.capacity+' 个码；碰撞组 '+mapping.collisions.length+'；训练最终mean平方误差 '+fmt(mapping.meanError)+'。'));
- out.append(el('p','各级完成后的训练SSE：'+model.stageErrors.map(fmt).join(' → ')+'。此轨迹是本次实算结果，不保证任意物品跨级误差单调。'));
- out.append(table('当前目录映射：后缀是同码组按物品ID排序的位置，仅在此版本有效',['物品','离散码','重构','平方误差','组内后缀'],mapping.rows.map(r=>[r.id,r.key,vec(r.reconstruction),fmt(r.error),'~'+mapping.groups[r.key].indexOf(r.id)])));
- out.append(el('p','碰撞组：'+(mapping.collisions.length?mapping.collisions.map(([key,ids])=>key+' → '+ids.join('/')).join('；'):'无')+'。无偏好标签，本章不计算Recall或NDCG。'));
+ $('sidStatus').textContent=model.done?'码本已冻结，下方展示当前训练得到的码本、重构误差与目录映射。':'下一步操作：第 '+(model.level+1)+' 级 · '+({init:'初始化残差中心',assign:'按最近距离分配码字',update:'固定分配并更新均值中心'}[model.phase])+'。';
+ out.append(el('p','已执行操作 '+model.steps+' / '+MAX_STEPS+'；训练期最近距离计算共 '+model.work+' 次（仅计初始化与分配，不含展示重算）。'));
+ out.append(table('训练来源：固定 A–H 八项（截止 t = 40），留出 V 与新物品 N 不参与拟合',['物品','二维特征坐标','角色','事件 / 可见时刻'],model.config.train.map(r=>[r.id,vec(r.x),r.role,r.at+'/'+r.visible]).concat([[HOLDOUT.id,vec(HOLDOUT.x),'留出（仅编码）','50/50'],[NEW.id,vec(NEW.x),'新物品（仅编码）','55/55']])));
+ if(model.history.length)out.append(table('训练轨迹：每行对应一次实际操作，SSE 为本级固定残差集合上的总平方误差',['步','级','操作','当前码字','本级 SSE','空簇 / 停止说明'],model.history.map(h=>[h.step,h.level+1,h.action,h.centers.map(vec).join(' / '),h.sse===null?'—':fmt(h.sse),h.empty.length?'保留旧中心 '+h.empty.join(','):(h.reason||'—')])));
+ if(model.books.length)out.append(table('已冻结码本：完成一级后固定不再回写',['级','码字索引','向量坐标'],model.books.flatMap((b,l)=>b.map((p,k)=>[l+1,k,vec(p)]))));
+ if(model.done){mapping=buildMapping(model);out.append(el('p','当前目录版本 '+mapping.version+'；已占用 '+mapping.occupied+'/'+mapping.capacity+' 个基础码；碰撞组 '+mapping.collisions.length+'；训练集平均平方误差 '+fmt(mapping.meanError)+'。'));
+ out.append(el('p','各级完成后的训练总 SSE：'+model.stageErrors.map(fmt).join(' → ')+'（不保证单个物品跨级误差单调下降）。'));
+ out.append(table('当前目录映射：后缀按同码组内物品 ID 升序分配，仅在当前版本有效',['物品','离散基础码','重构向量','平方误差','组内后缀'],mapping.rows.map(r=>[r.id,r.key,vec(r.reconstruction),fmt(r.error),'~'+mapping.groups[r.key].indexOf(r.id)])));
+ out.append(el('p','碰撞组：'+(mapping.collisions.length?mapping.collisions.map(([key,ids])=>key+' → '+ids.join(' / ')).join('；'):'无')+'。'));
  }
  out.append(draw());buttons();renderAnim();if(animPlayer)animPlayer.sync();
 }
-function probeStep(){try{if(!probe){const which=$('sidProbe').value;const x=which==='holdout'?HOLDOUT.x:which==='new'?NEW.x:[$('sidPX').value,$('sidPY').value];probe=encodingCreate(model,x);probeStage=0;}probe=encodingStep(model,probe);probeStage=probe.trace.length;const output=$('sidProbeResults');output.replaceChildren();output.append(table('逐级只编码：中心固定，没有更新；每按一次执行并揭示一个最近码字选择',['级','输入残差','到各码字平方距','选择','重构和','输出残差','平方误差'],probe.trace.slice(0,probeStage).map(t=>[t.level+1,vec(t.before),t.distances.map(fmt).join(' / '),t.index,vec(t.reconstruction),vec(t.residual),fmt(t.error)])));
- if(probe.done){const resolved=resolve(model,mapping,probe.key);output.append(el('p','最终离散码 '+probe.key+'；平方误差 '+fmt(probe.error)+'；编码距离计算 '+probe.work+' 次。查当前目录：'+resolved.status+' '+resolved.items.join('/')+'。探针未加入目录；命中同码不等于这些物品就是新物品本人。'));}error();const oldFigure=$('sidResults').lastElementChild;if(oldFigure&&oldFigure.querySelector('svg'))oldFigure.replaceWith(draw());buttons();renderAnim();if(animPlayer)animPlayer.sync();}catch(e){clearProbe();error(e);buttons();}}
+function probeStep(){try{if(!probe){const which=$('sidProbe').value;const x=which==='holdout'?HOLDOUT.x:which==='new'?NEW.x:[$('sidPX').value,$('sidPY').value];probe=encodingCreate(model,x);probeStage=0;}probe=encodingStep(model,probe);probeStage=probe.trace.length;const output=$('sidProbeResults');output.replaceChildren();output.append(table('逐级编码过程：码本保持冻结，每次只展开一级最近码字选择',['级','输入残差','到各码字平方距','选中索引','累计重构','剩余残差','平方误差'],probe.trace.slice(0,probeStage).map(t=>[t.level+1,vec(t.before),t.distances.map(fmt).join(' / '),t.index,vec(t.reconstruction),vec(t.residual),fmt(t.error)])));
+ if(probe.done){const resolved=resolve(model,mapping,probe.key);output.append(el('p','最终离散码 '+probe.key+'；平方误差 '+fmt(probe.error)+'；距离计算 '+probe.work+' 次。在当前目录中查询：'+resolved.status+' '+(resolved.items.join(' / ')||'无')+'（注意：探针本身未加入目录，同码命中不代表探针等同于已有物品）。'));}error();const oldFigure=$('sidResults').lastElementChild;if(oldFigure&&oldFigure.querySelector('svg'))oldFigure.replaceWith(draw());buttons();renderAnim();if(animPlayer)animPlayer.sync();}catch(e){clearProbe();error(e);buttons();}}
  $('sidApply').addEventListener('click',apply);
  $('sidStep').addEventListener('click',()=>{try{model=step(model);error();render();}catch(e){error(e);}});
  $('sidRun').addEventListener('click',()=>{try{model=run(model);error();render();}catch(e){error(e);}});
