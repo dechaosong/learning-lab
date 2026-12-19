@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/multi-head-attention.css">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.06">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -89,7 +90,7 @@
         <p>算出每个头的输出后，怎样把它们合回一个向量？第一步是<strong>特征拼接（concatenate）</strong>：对同一个 Query 位置，把各个头的输出按特征维依次排成更长的向量。拼接完整保留了每个头的结果，并不做相加。比如上面两个 1 维头拼起来是 2 维向量 [z<sup>1</sup>, z<sup>2</sup>]；如果直接把两个头相加，就只剩下 1 个数，不仅丢掉了区分不同头的自由度，也改变了网络结构。</p>
         <figure class="course-figure" id="cf-d06-head-concat">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="每头的 Q 和 K 生成三乘三权重 A，A 乘各自的 V 得到三乘二输出；两个头沿特征拼接为三乘四，再经输出投影 Wᴼ。可横向滚动">
-            <img src="assets/course-figures/cf-d06-head-concat.svg" alt="每头的 Q 和 K 生成三乘三权重 A，A 乘各自的 V 得到三乘二输出；两个头沿特征拼接为三乘四，再经输出投影 Wᴼ。" loading="lazy">
+            <img src="assets/course-figures/cf-d06-head-concat.svg" alt="每头的 Q 和 K 生成三乘三权重 A，A 乘各自的 V 得到三乘二输出；两个头沿特征拼接为三乘四，再经输出投影 Wᴼ。" loading="lazy" width="940" height="580">
           </div>
           <figcaption><strong>图：多头的合流方式是先特征拼接，再统一投影。</strong>以 T = 3、模型宽度 4、两个头各宽 2 为例：两条路径使用不同的投影参数，权重 A 也各自独立归一化，拼接后再经 W<sup>O</sup> 混合坐标。<a class="course-figure-open" href="assets/course-figures/cf-d06-head-concat.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -179,7 +180,7 @@
               <option value="reverse">交叉注意力反向：Q 来自 X（3 行），K / V 来自 Y（2 行）</option>
             </select>
           </label>
-          <label for="mhaScale">头 2 参数 W<sub>K</sub> = [0; s]，s = <output id="mhaScaleValue">1</output>
+          <label for="mhaScale"><span>头 2 参数 W<sub>K</sub> = [0; s]，s = <output id="mhaScaleValue">1</output></span>
             <input id="mhaScale" type="range" min="-3" max="3" step="0.25" value="1">
           </label>
           <label class="inline"><input id="mhaDuplicate" type="checkbox">反例演示：让头 2 完全复制头 1 的参数</label>
@@ -303,8 +304,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/multi-head-attention.js"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

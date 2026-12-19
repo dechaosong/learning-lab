@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MHA、MQA 与 GQA · 学习实验室</title>
   <meta name="description" content="把八个 Query 头分别映射到 8、2、1 个 KV 头：逐头手算因果注意力，定位 repeat 与 reshape 实现错误，分别核算投影参数、KV 缓存与计算量，并衔接到 MLA 多头潜变量注意力。">
-  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
+  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
   <link rel="stylesheet" href="assets/grouped-query-attention.css?v=282ceebcf935">
   <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.15">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -40,7 +41,7 @@
           <p>问题随之而来：在标准 MHA 里，8 位读者要各自复印并保管一整套卡片，KV Cache 很快就成为长文本推理的显存与带宽瓶颈。于是人们提出了一个自然的想法——能否让多位读者共用同一套卡片？<strong>MQA（Multi-Query Attention，多查询注意力）</strong>走到了极致，让所有 Query 头共享唯一一套 K/V；<strong>GQA（Grouped-Query Attention，分组查询注意力）</strong>则取二者折中，把 Query 头分成若干组，每组共享一套 K/V。要注意，<strong>共享 K/V 并不意味着共享注意力权重</strong>：每位读者手里的 Query 依然不同，查同一套卡片时算出的关注分布也可以完全不同。</p>
           <figure class="course-figure" id="cf-d15-q-kv-wiring">
             <div class="course-figure-scroll" tabindex="0" role="region" aria-label="并排画出 8 对 8、8 对 2 连续分组、8 对 1 共享映射，左侧 Q 保持 8 个而右侧 KV 节点减少，可横向滚动">
-              <img src="assets/course-figures/cf-d15-q-kv-wiring.svg" alt="并排画出 8 对 8、8 对 2 连续分组、8 对 1 共享映射，左侧 Q 保持 8 个而右侧 KV 节点减少。" loading="lazy">
+              <img src="assets/course-figures/cf-d15-q-kv-wiring.svg" alt="并排画出 8 对 8、8 对 2 连续分组、8 对 1 共享映射，左侧 Q 保持 8 个而右侧 KV 节点减少。" loading="lazy" width="940" height="515">
             </div>
             <figcaption><strong>图：8 个 Query 头与三种 K/V 连线方式。</strong>按连续分组规则，固定其他维度时 KV Cache 大小与 KV 头数成正比；它本身不直接决定最终延迟或模型质量。<a class="course-figure-open" href="assets/course-figures/cf-d15-q-kv-wiring.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
           </figure>
@@ -506,11 +507,12 @@ console.log(O);
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-  <script src="assets/lesson.js?v=b14718e95cc1"></script>
+  <script src="assets/curriculum.js?v=eb285c46b002"></script>
+  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
   <script src="assets/grouped-query-attention-core.js?v=a5ffbbffbdd8"></script>
   <script src="assets/grouped-query-attention.js?v=1486b292901c"></script>
   <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
   <script src="assets/inference-foundations.js?v=786788698106"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

@@ -1,5 +1,17 @@
 # 课程实现约定
 
+## 首页、续读与课堂实验（2026-12-19）
+
+[首页](index.html)和 0.02 沿用 [study-routes.js](assets/study-routes.js) 生成路线起点。[study.js](assets/study.js) 从课程目录和本地词库检索。章节内打开结果会另开标签页，保留当前实验。首页与 0.04 已载入词库，其他页面首次打开搜索时再加载。
+
+浏览器用 `learning-lab-position-v1` 记住路线、基础选项、最近章节、分段和小节。恢复时按现行目录解析链接，已读与练习仍从 `learning-lab-progress-v1` 读取。切换路线标签查看其他内容会保留原路线的阅读位置。更改基础导致起点变化时，优先用新起点。查询术语和数学专题不会覆盖路线进度。H.06 按基础、扩展分别恢复到对应入口。预览模式 `?preview=1` 不读写上述记录。
+
+- 首页和 [A.01](linear-regression.html#slope-lab) 共用 [linear-math.js](assets/linear-math.js) 的样本与计算。首页固定截距 0.70，通过 `slope` 参数把斜率带入第一处手动实验，后面的训练演示仍用原来的起点。
+- [D.13](generation-sampling.html#sampling-lab) 按同一前缀展示原模型概率和解码策略的选择概率。手动预览使用输入值，不消耗随机数。自动采样使用种子，贪心解码直接选择最大分数。
+- [G.01](llm-application.html#laLab) 组装消息后依次检查语法、字段和任务。上层失败后，后续层显示未检查。规则、手动编辑和错误样例分别标明来源。
+
+改动共享文件后运行 `python3 tools/build_catalog.py`。用 `node --test tests/study.test.cjs` 核对数值和路线。装有 Playwright 和 Chromium 时，`node tools/check_study_ui.cjs` 可直接离线检查续读、搜索、三个实验和全站章节导航。首页和课程的多宽度检查仍用下文的浏览器脚本。
+
 ## 0.04 术语速查（2026-12-19）
 
 [首页](index.html)和[导学](ai-glossary.html)共用 [assets/ai-terms.js](assets/ai-terms.js)。在对应分类的 `items` 中添加词条，依次填写英文词名、中文名称、英文全称、解释、示例、易混点、课程编号（可带锚点）、相关词条 ID 和可选别名。别名用空格分隔，短语内部用连字符。词名生成的 ID 用于网址片段和收藏，改名时要保留既有链接。搜索只在本地进行，收藏单独保存词条 ID。预览模式不读写收藏，关闭本地存储时仅保留本页选择。

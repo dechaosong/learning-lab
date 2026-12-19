@@ -212,12 +212,25 @@
     toggle.addEventListener('click', () => {
       const expanded = toggle.getAttribute('aria-expanded') !== 'true';
       toggle.setAttribute('aria-expanded', String(expanded)); nav.dataset.expanded = String(expanded);
+      if (expanded) revealActive(nav.querySelector('.lesson-toc a.active'));
     });
     nav.querySelectorAll('.lesson-toc a').forEach(a => a.addEventListener('click', () => { toggle.setAttribute('aria-expanded','false'); nav.dataset.expanded='false'; }));
   }
+  const pagination = document.getElementById('chapterPagination');
+  const hasFullDom = typeof document.createElement === 'function' && typeof document.querySelector === 'function';
+  let finish, finishButton;
+  if (hasFullDom && pagination && current) {
+    finish = document.createElement('div');
+    finish.className = 'lesson-finish';
+    finish.innerHTML = '<span role="status"></span><button type="button" id="finishRead"></button>';
+    finishButton = finish.querySelector('button');
+    const basicEnd = stepPart === 'basic' && document.getElementById('basic-end');
+    if (basicEnd) basicEnd.append(finish);
+    else pagination.before(finish);
+  }
   const markReadButton = document.getElementById('markRead');
-  if (markReadButton && typeof markReadButton.addEventListener === 'function') {
-    markReadButton.addEventListener('click', () => record('read', '', !markedRead(memory[chapter] || {})));
+  for (const button of [markReadButton, finishButton]) {
+    button?.addEventListener?.('click', () => record('read', '', !markedRead(memory[chapter] || {})));
   }
   function updateProgressLabel() {
     const state = memory[chapter] || {};
@@ -225,12 +238,15 @@
     const label = document.getElementById('lessonProgress');
     const read = markedRead(state);
     if (label) label.textContent = `${stepPart ? partTitle+' · ' : ''}${read ? '已标记阅读' : '尚未标记阅读'} · ${stepPart ? '本章累计 ' : ''}${count} 项练习已通过`;
-    const button = document.getElementById('markRead');
-    if (button) button.textContent = read ? '撤销已阅读标记' : `标记${stepPart ? partTitle : '本章'}已阅读`;
+    if (finish) finish.querySelector('span').textContent = label.textContent + (preview ? ' · 预览不会保存' : '');
+    for (const button of [markReadButton, finishButton]) {
+      if (!button) continue;
+      button.textContent = read ? '撤销已阅读标记' : '标记' + (stepPart ? partTitle : '本章') + '已阅读';
+      button.setAttribute?.('aria-pressed', String(read));
+    }
   }
   updateProgressLabel();
   addEventListener('storage', event => { if (!preview && (event.key === KEY || event.key === null)) { memory = readProgress(); updateProgressLabel(); } });
-  const pagination = document.getElementById('chapterPagination');
   if (pagination && current) {
     // Enter a cross-module route explicitly; ordinary chapter links stay in their module.
     const inRoute = routeIndex >= 0 && Boolean(activeRouteSpec);
@@ -287,7 +303,6 @@
       }
     }
   }
-  const hasFullDom = typeof document.createElement === 'function' && typeof document.querySelector === 'function';
   if (hasFullDom && pagination && current) {
     const studies = course.studyLinks?.[chapter] || [];
     const more = document.createElement('aside');
@@ -328,6 +343,10 @@
       heading.className = 'prereq-label';
       heading.textContent = '先修建议';
       bar.append(heading);
+      // Keep authored explanations intact. Only add prerequisites not already linked there.
+      const explained = new Set([...document.querySelectorAll('main p, .reading-shell p')]
+        .filter(p => /^(建议|推荐)?先修[：:]/.test(p.textContent.trim()))
+        .flatMap(p => [...p.querySelectorAll('a[href]')].map(a => a.getAttribute('href').split(/[?#]/)[0])));
       for (const rawItem of current.prerequisites) {
         const item = String(rawItem).trim();
         if (!item) continue;
@@ -336,6 +355,7 @@
         if (matches.length === 1 && matches[0].index === 0) {
           const code = matches[0][1];
           const target = byCode.get(code);
+          if (target && explained.has(target.href)) continue;
           const rest = item.slice(code.length).trim();
           const pill = document.createElement(target?.href ? 'a' : 'span');
           pill.className = 'prereq-pill' + (isOptional ? ' optional' : '');
@@ -353,7 +373,7 @@
           bar.append(span);
         }
       }
-      hero.append(bar);
+      if (bar.childElementCount > 1) hero.append(bar);
     }
   }
   // Whitelisted progressive-disclosure folding for post-patched CPU / SmolLM2实操 appendices.
@@ -466,13 +486,24 @@
       });
     }
   }
-  let scheduled = false;
+  function revealActive(link) {
+    if (!link) return;
+    const list = link.parentElement;
+    const {top, bottom} = link.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    if (top < box.top) list.scrollTop += top - box.top;
+    else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom;
+  }
+  let scheduled = false, previousSection = -1;
   function reading() {
     scheduled = false;
     if (!sections.length) return;
     let index = 0;
     sections.forEach((section,i) => { if (section.getBoundingClientRect().top < innerHeight * .4) index = i; });
+    if (index === previousSection) return;
+    previousSection = index;
     const links = nav ? [...nav.querySelectorAll('.lesson-toc a')] : [];
+    revealActive(links[index]);
     links.forEach((a,i) => { a.classList.toggle('active',i === index); if(i === index)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current'); });
     const label = document.getElementById('readingLabel'), bar = document.getElementById('readingBar');
     if(label)label.textContent=`阅读位置 · ${index+1} / ${sections.length}`;

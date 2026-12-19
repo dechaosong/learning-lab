@@ -59,6 +59,8 @@ html{scroll-behavior:smooth;scroll-padding-top:85px}body{background:#f6f8fc;font
 @media(max-width:800px){html{scroll-padding-top:85px}.course-shell{display:block}.course-nav{height:auto;position:sticky;top:0;display:flex;flex-direction:row;align-items:center;overflow:visible;padding:0}.course-nav .brand,.course-nav .nav-caption,.course-nav .chapter-name,.course-nav .nav-foot{display:none}.course-back{flex-shrink:0;font-size:10px;white-space:nowrap;margin:0;padding:12px 11px;border-right:1px solid var(--line)}.course-nav nav{flex:1;min-width:0;display:flex;overflow-x:auto;padding:9px 7px}.course-nav nav a{flex-shrink:0}.reading-shell{max-width:none;padding:0 22px 26px}.course-top{min-height:51px;font-size:10px;gap:9px;padding:10px 0}.course-breadcrumb{gap:6px}.course-quicklinks{gap:12px}.chapter-links{font-size:11px}.reading-shell .mini-svg{max-width:100%}}
 @media(max-width:420px){.reading-shell{padding-left:16px;padding-right:16px}.course-top{align-items:flex-start}.course-breadcrumb{font-size:9px}.course-quicklinks{font-size:9px}.course-quicklinks a:first-child{display:none}.course-back{font-size:10px;padding-left:9px;padding-right:9px}.chapter-hero h1{font-size:29px}}
 </style>
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<style>#slopeChange{background:#e7f6f2;color:#126558;padding:10px 12px;border-radius:6px;font-weight:550;font-size:14px;font-variant-numeric:tabular-nums}#slope-lab{scroll-margin-top:28px}</style>
 </head>
 <body data-chapter="A.01">
 <div class="course-shell">
@@ -70,7 +72,7 @@ html{scroll-behavior:smooth;scroll-padding-top:85px}body{background:#f6f8fc;font
     <section class="chapter-hero"><div class="eyebrow">A.01 · 线性回归与梯度下降</div><h1>一条直线，<br>是怎样学会预测的？</h1><p class="lead">“学习”究竟改变了什么？从五个数据点出发，我们一起搭建一个模型、定义它的错误，再让它沿着梯度，一步一步做得更好。</p><div class="chapter-meta"><span>只需四则运算与坐标系基础</span><span>微积分概念随用随讲</span><span>4 个交互实验 · 4 道自测题</span></div><div class="intro-route"><div class="route-stop"><b>ŷ</b> 做出预测<small>直线如何表示一个模型</small></div><div class="route-stop"><b>L</b> 衡量错误<small>把“猜得不好”变成数字</small></div><div class="route-stop"><b>∇</b> 找到方向<small>参数往哪里调更合适</small></div><div class="route-stop"><b>η</b> 迈出一步<small>让计算不断重复</small></div></div></section>
     <section class="lesson" id="problem" data-lesson><div class="reading"><p id="ml-prerequisites">先修：<a href="ai-task-map.html">0.01 AI、模型与学习任务地图</a>、<a href="math-notation.html">M.01 函数、下标、求和、指数与对数</a>。</p><div class="lesson-label">01 / THE QUESTION</div><h2>我们到底想让机器做什么？</h2><p>假设你有一些成对的数据：给定一个输入 <strong>x</strong>，就能观察到对应的答案 <strong>y</strong>。现在出现了一个没有答案的新输入，我们想根据过去的例子，估计它的 y。这就是一个预测问题。</p><p>因为训练时给出了正确答案，这种学习方式叫<button class="term" data-term="supervised">监督学习</button>；当要预测的是一个连续数值时，称为<button class="term" data-term="regression">回归</button>。本章先研究最简单的情形：只有一个输入特征，用一条直线做预测。</p><div class="example-strip" aria-label="本章五个合成样本"><div class="sample-tile"><small>样本 P1</small>x = −2<span>y = −1.8</span></div><div class="sample-tile"><small>样本 P2</small>x = −1<span>y = −0.6</span></div><div class="sample-tile"><small>样本 P3</small>x = 0<span>y = 0.7</span></div><div class="sample-tile"><small>样本 P4</small>x = 1<span>y = 1.9</span></div><div class="sample-tile"><small>样本 P5</small>x = 2<span>y = 3.3</span></div></div><p>每一对 (x, y) 是一个<button class="term" data-term="sample">样本</button>。x 是模型使用的<button class="term" data-term="feature">特征</button>，y 是已知的<button class="term" data-term="label">标签</button>。为了方便手算，这 5 对数据是专门构造的小示例，让我们专注看清“预测—求误差—调参数”的完整过程。</p><div class="takeaway"><strong>先记住这个区别：</strong>y 是数据给出的答案；ŷ（读作“y hat”）是模型算出的预测。训练的目标，是让这两个数尽可能接近。</div><h3 class="reading-heading">学完这一章，你应该能够</h3><ul class="outcomes"><li>说清特征、标签、参数、损失和学习率各自做什么。</li><li>独立计算一个样本的预测，以及一次参数更新。</li><li>解释为什么合适的学习率能降低损失，过大的学习率却可能发散。</li></ul><p class="term-hint">带蓝色虚线的名词可以点击，随时查看解释。</p></div><a class="go-next" href="#model">接下来：先亲手调整模型 <span>↓</span></a></section>
     <section class="lesson" id="model" data-lesson><div class="reading"><div class="lesson-label">02 / THE MODEL</div><h2>把一条直线，看成一个预测规则</h2><p><button class="term" data-term="model">模型</button>可以先理解为“输入一个 x，输出一个 ŷ 的计算规则”。我们选择的规则是熟悉的直线方程：</p><div class="equation-block"><div class="equation-big">ŷ = <span class="w-color">w</span> · x + <span class="b-color">b</span></div><div class="equation-key"><span><strong>x</strong>：输入特征</span><span><strong>ŷ</strong>：预测值</span><span class="w-color"><strong>w</strong>：斜率 / 权重</span><span class="b-color"><strong>b</strong>：截距 / 偏置</span></div></div><p><strong>w 控制直线有多倾斜。</strong>x 每增加 1，预测值就改变 w。<strong>b 控制直线的上下位置。</strong>当 x = 0 时，预测值恰好等于 b。在机器学习中，w 常叫<button class="term" data-term="weight">权重</button>，b 常叫<button class="term" data-term="bias">偏置</button>。</p><p>w 和 b 都是可以调整的<button class="term" data-term="parameter">参数</button>。一旦给它们赋值，就确定了一条直线。<strong>本章只有一个特征 x，却有两个参数 w、b。</strong>“两参数”并不是“两特征”。</p></div>
-      <div class="mini-lab"><div class="mini-top"><strong>动手 ① · 先当一回调参的人</strong><span>先只动一个滑块，观察变化</span></div><div class="mini-body"><div><svg class="mini-svg" id="manualChart" viewBox="0 0 500 290" role="img" aria-label="手动调节斜率和截距的拟合直线"></svg><div class="micro-note">黑点是已知样本，蓝线是当前模型的预测。</div></div><div class="mini-controls"><label for="manualW"><span class="w-color">斜率 w</span><output id="manualWValue">−0.60</output></label><input class="range" id="manualW" type="range" min="-2" max="3" step="0.05" value="-.6"><label for="manualB"><span class="b-color">截距 b</span><output id="manualBValue">2.80</output></label><input class="range b-slider" id="manualB" type="range" min="-2" max="4" step="0.05" value="2.8"><p><strong>先预测：</strong>保持 w 不变，把 b 增大 1，所有预测值会怎样变化？拖动后验证你的想法。</p><div class="mini-actions"><button class="btn" id="manualReset">回到起点</button><button class="btn" id="manualFlat">试试 w = 0</button></div></div></div><div class="observation" id="manualObservation"></div></div>
+      <div class="mini-lab" id="slope-lab"><div class="mini-top"><strong>动手 ① · 先当一回调参的人</strong><span>先只动一个滑块，观察变化</span></div><div class="mini-body"><div><svg class="mini-svg" id="manualChart" viewBox="0 0 500 290" role="img" aria-label="手动调节斜率和截距的拟合直线"></svg><div class="micro-note">黑点是已知样本，蓝线是当前模型的预测。</div></div><div class="mini-controls"><label for="manualW"><span class="w-color">斜率 w</span><output id="manualWValue">−0.60</output></label><input class="range" id="manualW" type="range" min="-2" max="3" step="0.01" value="-.6"><label for="manualB"><span class="b-color">截距 b</span><output id="manualBValue">2.80</output></label><input class="range b-slider" id="manualB" type="range" min="-2" max="4" step="0.05" value="2.8"><p><strong>先预测：</strong>保持 w 不变，把 b 增大 1，所有预测值会怎样变化？拖动后验证你的想法。</p><p id="slopeChange" aria-live="polite"></p><div class="mini-actions"><button class="btn" id="manualReset">回到起点</button><button class="btn" id="manualFlat">试试 w = 0</button></div></div></div><div class="observation" id="manualObservation"></div></div>
       <div class="reading"><p>例如，当 w = 1、b = 0.6 时，输入 x = 1，模型输出 ŷ = 1.6。但 P4 的真实答案是 1.9，所以这个预测还差一点。<strong>训练，就是用数据寻找更合适的 w 和 b。</strong>训练结束后，固定参数、输入新的 x 来算 ŷ，叫<button class="term" data-term="inference">推理</button>。</p><p class="section-bridge">用眼睛可以大致判断直线好不好，但计算机需要一个明确的数字。接下来，我们把“差一点”写成公式。</p></div><a class="go-next" href="#loss">接下来：给错误打一个分数 <span>↓</span></a>
     </section>
     <section class="lesson" id="loss" data-lesson><div class="reading"><div class="lesson-label">03 / THE LOSS</div><h2>预测错了多少，应该怎么算？</h2><p>对第 i 个样本，先用预测值减去真实值，得到<button class="term" data-term="residual">残差</button>：<strong>eᵢ = ŷᵢ − yᵢ</strong>。本章固定使用这个符号约定。eᵢ 为正表示预测偏高，为负表示预测偏低；下标 i 只是样本编号。</p><p>一个残差只描述一个样本。要比较两条直线，我们需要把所有样本的误差汇总为一个数，这个数叫<button class="term" data-term="loss">损失</button>。但直接平均残差会遇到一个问题：</p><div class="cancellation"><strong>如果两次预测分别高了 2、低了 2……</strong><div class="switcher" aria-label="误差聚合方式"><button id="rawError" aria-pressed="true">直接平均残差</button><button id="squaredError" aria-pressed="false">先平方，再平均</button></div><div class="equation-big" id="cancelEquation">(2 + (−2)) / 2 = 0</div><p id="cancelExplanation">平均值为 0，但两个预测都错了。正负误差抵消，掩盖了预测偏离真实值的程度。</p></div><p>本章采用<button class="term" data-term="mse">均方误差（MSE）</button>：先把每个残差平方，再求平均。平方让正负误差都贡献非负数，也让大误差付出更大的代价。它是一种常用选择，平均绝对误差等其他定义也有各自用途。</p><div class="equation-block"><div class="equation-big">L(w, b) = <span style="font-size:.8em">1/N</span> ∑ (wxᵢ + b − yᵢ)²</div><div class="equation-key"><span><strong>N = 5</strong>：样本总数</span><span><strong>∑</strong>：把 i = 1 到 N 的各项相加</span><span><strong>L(w, b)</strong>：这一组参数的损失</span></div></div></div>
@@ -153,20 +155,7 @@ print(f&quot;w={w:.4f}, b={b:.4f}, MSE={final_loss:.6f}&quot;)</code></pre><p>�
 </div>
 <dialog class="term-dialog" id="termDialog" aria-labelledby="termTitle"><h2 id="termTitle"></h2><div class="english" id="termEnglish"></div><p id="termDefinition"></p><button class="btn" id="closeTerm">明白了，继续阅读</button></dialog>
 <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
-<script id="math-core">
-const LinearMath = (() => {
-  const data = Object.freeze([-2,-1,0,1,2].map((x,i) => Object.freeze({x,y:[-1.8,-0.6,0.7,1.9,3.3][i]})));
-  function evaluate(w,b) {
-    const rows=data.map(({x,y})=>{const prediction=w*x+b,error=prediction-y;return {x,y,prediction,error,squared:error*error,weighted:error*x};});
-    return {w,b,rows,loss:rows.reduce((s,r)=>s+r.squared,0)/data.length,dw:2*rows.reduce((s,r)=>s+r.weighted,0)/data.length,db:2*rows.reduce((s,r)=>s+r.error,0)/data.length};
-  }
-  function next(w,b,eta) {const before=evaluate(w,b);return {before,after:evaluate(w-eta*before.dw,b-eta*before.db),eta};}
-  const meanX=data.reduce((s,p)=>s+p.x,0)/data.length,meanY=data.reduce((s,p)=>s+p.y,0)/data.length;
-  const optimumW=data.reduce((s,p)=>s+(p.x-meanX)*(p.y-meanY),0)/data.reduce((s,p)=>s+(p.x-meanX)**2,0);
-  const optimum=evaluate(optimumW,meanY-optimumW*meanX);
-  return Object.freeze({data,evaluate,next,optimum});
-})();
-</script>
+<script src="assets/linear-math.js?v=3d86e3e27ea5"></script>
 <script id="lab-ui">
 (() => {
   'use strict';
@@ -356,8 +345,20 @@ const LinearMath = (() => {
   const line=(x1,y1,x2,y2,color,width=1,extra='')=>'<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="'+width+'" '+extra+'/>';
   const text=(x,y,t,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="10" fill="#65788c" '+extra+'>'+t+'</text>';
   let selected=2;
+  const homeSlope = new URLSearchParams(location.search).get('slope');
+  const fromDemo = homeSlope !== null && /^-?\d\.\d{2}$/.test(homeSlope) && Math.abs(Number(homeSlope)) <= 1.8;
+  const startW = fromDemo ? Number(homeSlope) : -.6, startB = fromDemo ? .7 : 2.8;
+  const startLoss = LinearMath.evaluate(startW,startB).loss;
+  if (fromDemo) {
+    $('manualW').value=startW;
+    $('manualB').value=startB;
+    $('manualReset').textContent='回到首页参数';
+    document.querySelector('#slope-lab .mini-top span').textContent='已带入首页的斜率和截距';
+  }
   function renderManual(){
     const w=Number($('manualW').value),b=Number($('manualB').value),e=LinearMath.evaluate(w,b);
+    const delta=e.loss-startLoss;
+    $('slopeChange').textContent='五个样本的均方误差 '+fmt(e.loss,4)+(Math.abs(delta)<1e-10?'（与起点相同）':'，比起点'+(delta>0?'增加 ':'减少 ')+fmt(Math.abs(delta),4))+'。';
     $('manualWValue').textContent=fmt(w,2);$('manualBValue').textContent=fmt(b,2);
     let s='<defs><clipPath id="manualClip"><rect x="45" y="25" width="430" height="220" rx="5"/></clipPath></defs><rect x="45" y="25" width="430" height="220" rx="5" fill="#f8faff"/>';
     for(let x=-2;x<=2;x++)s+=line(X(x),25,X(x),245,'#e0e8f4')+text(X(x),264,x,'text-anchor="middle"');
@@ -374,7 +375,7 @@ const LinearMath = (() => {
     $('manualMSE').textContent='MSE = '+fmt(e.loss,4);$('lossSum').textContent='平方误差总和 '+fmt(e.loss*5,4)+' / 5 = '+fmt(e.loss,4)+'。';
   }
   $('manualW').addEventListener('input',renderManual);$('manualB').addEventListener('input',renderManual);
-  $('manualReset').addEventListener('click',()=>{$('manualW').value=-.6;$('manualB').value=2.8;renderManual();});
+  $('manualReset').addEventListener('click',()=>{$('manualW').value=startW;$('manualB').value=startB;renderManual();});
   $('manualFlat').addEventListener('click',()=>{$('manualW').value=0;renderManual();});
   $('lossBars').addEventListener('click',e=>{const b=e.target.closest('[data-loss-sample]');if(b){selected=Number(b.dataset.lossSample);renderManual();$('lossBars').querySelector('[data-loss-sample="'+selected+'"]').focus();}});
   function cancellation(square){$('rawError').setAttribute('aria-pressed',String(!square));$('squaredError').setAttribute('aria-pressed',String(square));$('cancelEquation').textContent=square?'(2² + (−2)²) / 2 = 4':'(2 + (−2)) / 2 = 0';$('cancelExplanation').textContent=square?'两个误差平方后都等于 4，均方误差也是 4。符号不再抵消，预测偏离真实值的程度被保留下来。':'平均值为 0，但两个预测都错了。正负误差抵消，掩盖了预测偏离真实值的程度。';}
@@ -407,7 +408,8 @@ const LinearMath = (() => {
   renderManual();renderSlope();position();
 })();
 </script>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script><script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script><script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script id="chapter-link-preview">if(new URLSearchParams(location.search).get("preview")==="1"){document.querySelectorAll(".chapter-links a[href$=\".html\"]").forEach(a=>{a.href+="?preview=1";});}</script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="以 PyTorch FSDP2 双进程实测为基础，拆解 ZeRO 与全分片数据并行中参数收集、释放、梯度汇总分片与分布式检查点恢复。">
   <title>I.08 分片训练：权重何时完整，峰值何时出现？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
+  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
   <link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
   <style>.shard-mode-pick{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#4a6074;margin-left:auto}.shard-mode-pick select{min-height:36px;padding:4px 10px;font-size:13px}.shard-anim-panel{margin:14px 0 18px;padding:16px 18px;border:1px solid #c9d9ee;border-radius:10px;background:#f8fbff}.shard-rank-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,.85fr) minmax(0,1fr);gap:12px;margin-top:12px;align-items:stretch}.shard-rank-card{background:#fff;border:1px solid #d5e2f0;border-radius:9px;padding:12px 13px;font-size:12.5px;min-width:0}.shard-rank-card h5{margin:0 0 8px;font-size:13px;color:#213d61;display:flex;justify-content:space-between;align-items:center}.shard-layer-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;border:1px solid #dce6f3;background:#f7faff;margin:5px 0;font:11.5px/1.4 var(--mono)}.shard-layer-row.full{border-color:#188778;background:#e6f6f2;color:#115d52;font-weight:600}.shard-layer-row.opt-active{border-color:#3866d9;background:#e8f0ff;color:#1e4299;font-weight:600}.shard-stack-track{display:flex;height:14px;border-radius:999px;background:#e8eff7;overflow:hidden;margin:8px 0 4px}.shard-seg-p{background:#3866d9;transition:width .3s ease}.shard-seg-g{background:#c9733c;transition:width .3s ease}.shard-seg-o{background:#188778;transition:width .3s ease}.shard-bus{background:#fff;border:1px dashed #9cb5dc;border-radius:9px;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:8px;font-size:12.5px;color:#2b476b}.shard-bus.gather{background:#eef4ff;border-style:solid;border-color:#3866d9}.shard-bus.reduce{background:#fff5eb;border-style:solid;border-color:#c9733c;color:#874118}.shard-bus.local{background:#eaf6f2;border-style:solid;border-color:#188778;color:#115d52}.shard-packet{display:inline-block;padding:4px 10px;border-radius:999px;background:#3866d9;color:#fff;font:600 11.5px/1.4 var(--mono)}.shard-bus.reduce .shard-packet{background:#c9733c}.shard-bus.local .shard-packet{background:#188778}.shard-ledger-box{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid #d5e2f0;border-radius:9px}.shard-ledger-box h5{margin:0 0 8px;font-size:13px;color:#213d61}.shard-ledger-row{display:grid;grid-template-columns:76px minmax(0,1fr) 74px;align-items:center;gap:8px;margin:5px 0;padding:3px 6px;border-radius:6px;font:12px/1.5 var(--mono)}.shard-ledger-row.active{background:#eef4ff;font-weight:700}.shard-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:#546a82;margin-top:6px}.shard-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}@media(max-width:860px){.shard-rank-grid{grid-template-columns:1fr}.shard-mode-pick{margin-left:0}}#shardLab .shard-mode-pick{min-width:0;flex-wrap:wrap}#shardLab select{max-width:100%;min-width:0}#shardLab{overflow-wrap:anywhere}</style>
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="I.08">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -129,7 +130,7 @@
 
         <figure class="course-figure" id="cf-i08-reduce-scatter">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="归约和分片是两件事，可横向滚动">
-            <img src="assets/course-figures/cf-i08-reduce-scatter.svg" alt="两个 rank 将四项梯度逐项加为 [11, 22, 33, 44]。Reduce-Scatter 让 rank 0 保留前两项、rank 1 保留后两项。" loading="lazy">
+            <img src="assets/course-figures/cf-i08-reduce-scatter.svg" alt="两个 rank 将四项梯度逐项加为 [11, 22, 33, 44]。Reduce-Scatter 让 rank 0 保留前两项、rank 1 保留后两项。" loading="lazy" width="1000" height="565">
           </div>
           <figcaption><strong>图：汇总梯度与切分归属是两件事。</strong>颜色追踪梯度来自哪份数据，位置追踪参数归哪个进程负责。中间画出的完整数组只是为了直观展示数学等价结果，实际通信库会分段流水完成，无需先在单卡拼出完整副本。 <a class="course-figure-open" href="assets/course-figures/cf-i08-reduce-scatter.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -252,10 +253,11 @@
       <footer>学习实验室 · I.08 分片训练（ZeRO 与 FSDP2）</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-  <script src="assets/lesson.js?v=b14718e95cc1"></script>
+  <script src="assets/curriculum.js?v=eb285c46b002"></script>
+  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
   <script src="assets/sharded-training-evidence.js?v=3b723d23d0a6"></script>
   <script src="assets/sharded-training.js?v=416a40809f4b"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

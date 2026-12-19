@@ -71,38 +71,74 @@ function intervalGraph(r){
  const end=r.interval+r.samplingProbability;
  return `<svg width="150" height="20" viewBox="0 0 150 20" role="img" aria-label="区间内抽样"><rect width="150" height="20" fill="#e4eaf2"/><rect x="${150*r.interval}" width="${150*r.samplingProbability}" height="20" fill="#50ac99"/><path d="M${150*r.u} 0v20" stroke="#263957" stroke-width="2"/></svg><br>[${fmt(r.interval)}, ${fmt(end)})`;
 }
-function drawTable(dist){let sum=0;return '<table class="matrix-table"><caption>下一 Token：词表顺序固定为 ID 0–5；抽样区间左闭右开</caption><thead><tr><th>Token</th><th>原始概率</th><th>温度后</th><th>Top-k 后</th><th>最终概率</th><th>u 区间</th></tr></thead><tbody>'+dist.final.map((p,i)=>{const start=sum;sum+=p;return '<tr'+(p===0?' class="removed"':'')+'><th scope="row">'+i+' · '+word(i)+'</th><td>'+fmt(dist.base[i])+'</td><td>'+fmt(dist.tempered[i])+'</td><td>'+fmt(dist.afterK[i])+'</td><td>'+fmt(p)+'</td><td>'+(p?'['+fmt(start)+', '+fmt(sum)+')':'不入选')+'</td></tr>';}).join('')+'</tbody></table>';}
+function drawTable(dist){let sum=0;return '<table class="matrix-table"><caption>下一 Token：词表顺序固定为 ID 0–5；抽样区间左闭右开</caption><thead><tr><th>Token</th><th>原始概率</th><th>温度后</th><th>Top-k 后</th><th>最终概率</th><th>u 区间</th></tr></thead><tbody>'+dist.final.map((p,i)=>{const start=sum;sum+=p;return '<tr'+(p===0?' class="removed"':'')+'><th scope="row">'+i+' · '+word(i)+'</th><td>'+fmt(dist.base[i])+'</td><td>'+(dist.greedy?'—':fmt(dist.tempered[i]))+'</td><td>'+(dist.greedy?'—':fmt(dist.afterK[i]))+'</td><td>'+fmt(p)+'</td><td>'+(dist.greedy?'—':p?'['+fmt(start)+', '+fmt(sum)+')':'不入选')+'</td></tr>';}).join('')+'</tbody></table>';}
+function manualValue(){
+ const raw=$('genU').value.trim();
+ if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)||!Number.isFinite(Number(raw))||Number(raw)>=1)throw Error('请填入 0 ≤ u < 1 的十进制数。');
+ return Number(raw);
+}
+function renderDistribution(dist){
+ const bars=$('genBars'), hint=$('genPreview');
+ $('genU').disabled=!dist||dist.greedy;
+ $('genManual').disabled=$('genU').disabled;
+ $('genManual').classList.toggle('primary',Boolean(dist&&!dist.greedy));
+ $('genNext').classList.toggle('primary',Boolean(dist&&dist.greedy));
+ if(!dist){
+  bars.textContent=reason?'生成已停止。重开后可再次比较候选词。':'修正参数后再查看分布。';
+  hint.textContent='';
+  return;
+ }
+ let selected;
+ if(dist.greedy){
+  selected=dist.chosen;
+  const mode=active.mode==='greedy'?'贪心直接选择':'T = 0，按贪心选择';
+  hint.textContent=mode+'「'+word(selected)+'」，不使用 u。';
+ }else{
+  try{
+   const u=manualValue();
+   selected=sample(dist.final,u);
+   hint.textContent='手动预览选「'+word(selected)+'」。自动生成使用种子。';
+  }catch(err){hint.textContent=err.message;$('genManual').disabled=true;}
+ }
+ const percent=p=>p===0?'0%':p===1?'100%':p<0.001?'&lt;0.1%':p>0.999?'&gt;99.9%':(p*100).toFixed(1)+'%';
+ const heading='<div class="gen-row gen-key"><span>词元</span><span>原模型</span><span>选择概率</span></div>';
+ bars.innerHTML=heading+dist.final.map((v,i)=>
+  '<div class="gen-row'+(i===selected?' picked':'')+'"><b>'+word(i)+'</b><span>'+percent(dist.base[i])+
+  '</span><span><i aria-hidden="true" style="width:'+100*v+'%"></i><b>'+percent(v)+'</b></span></div>'
+ ).join('');
+}
 function render(){
  $('genTValue').textContent=$('genTemperature').value;$('genPValue').textContent=$('genTopP').value;
  $('genTokens').innerHTML='<span class="token">提示：'+($('genScenario').value==='loop'?'重复':'看')+'</span>'+tokens.map(id=>'<span class="token'+(id===EOS?' active':'')+'">'+word(id)+'</span>').join('');
  const disabled=!active||Boolean(reason);['genNext','genRun','genManual'].forEach(id=>{$(id).disabled=disabled;});$('genCompare').disabled=!active;
  $('genManual').disabled=disabled||(active&&(active.mode==='greedy'||active.temperature===0));
  $('genTemperature').disabled=$('genMode').value==='greedy';$('genTopK').disabled=$('genMode').value==='greedy'||Number($('genTemperature').value)===0;$('genTopP').disabled=$('genTopK').disabled;
- if(!active){$('genDistribution').innerHTML='';$('genPolicy').textContent='先修正参数。';$('genStatus').textContent='参数无效，生成未开始。';return;}
- $('genStatus').textContent=reason?'已停止：'+(reason==='EOS'?'抽到了 EOS（序列结束符）':'达到 max_new_tokens 上限；本轨迹没有自然结束')+'。共生成 '+tokens.length+' 个 Token（含 EOS，不含提示）。':'已生成 '+tokens.length+' / '+active.maxNewTokens+' 个 Token。下一次读取前缀：'+prefixText(tokens)+'。';
- if(!reason){const d=policy(conditional(tokens,active.scenario).logits,active);$('genDistribution').innerHTML=drawTable(d);$('genPolicy').textContent=d.greedy?'当前为贪心（greedy）模式：直接取最大 logit，不除以 0、不抽随机数；分数并列时选较小 Token ID。':'计算顺序：温度缩放 → Top-k 截断 → 归一化 → Top-p 截断 → 归一化。Top-k 阶段保留概率和 '+fmt(d.kMass)+'；Top-p 阶段保留概率和 '+fmt(d.pMass)+'；最终概率之和 '+fmt(d.final.reduce((s,x)=>s+x,0))+'。';}
- else{$('genDistribution').innerHTML='<p class="note">当前轨迹已结束，不再计算下一步分布。下方保留了完整的逐步抽样记录；点击“按当前参数重开”可重新生成。</p>';$('genPolicy').textContent='停止后不再消耗随机数。若同一步同时满足 EOS 与长度上限，优先将停止原因记为 EOS。';}
- $('genTrace').innerHTML='<table class="matrix-table"><caption>已发生的选择（每步概率均按当时的前缀实时计算）</caption><thead><tr><th>步</th><th>旧前缀</th><th>实际 u / 来源</th><th>选中区间（0 到 1）</th><th>选择</th><th>原模型 p</th><th>策略 q</th></tr></thead><tbody>'+trace.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+prefixText(r.prefix)+'</td><td>'+(r.u===null?'— / greedy':r.u.toFixed(9)+' / '+r.source+(r.source==='种子'?' #'+trace.slice(0,i+1).filter(x=>x.source==='种子').length:''))+'</td><td>'+intervalGraph(r)+'</td><td>'+word(r.id)+'</td><td>'+fmt(r.baseProbability)+'</td><td>'+fmt(r.samplingProbability)+'</td></tr>').join('')+'</tbody></table>';
- $('genLast').textContent=trace.length?(()=>{const r=trace[trace.length-1];return '刚完成第 '+trace.length+' 步：'+(r.u===null?'直接取最高分':('u = '+r.u.toFixed(9)+' 落入该词的累计区间'))+'，选出「'+word(r.id)+'」并追加到前缀。';})():'尚未开始抽样。你可以用固定种子逐步生成，也可以在下方手动指定一个 u。';
+ if(!active){renderDistribution(null);$('genDistribution').innerHTML='';$('genPolicy').textContent='先修正参数。';$('genStatus').textContent='参数无效，生成未开始。';return;}
+ $('genStatus').textContent=reason?'已停止：'+(reason==='EOS'?'选中了 EOS（序列结束符）':'达到 max_new_tokens 上限；本轨迹没有自然结束')+'。共生成 '+tokens.length+' 个 Token（含 EOS，不含提示）。':'已生成 '+tokens.length+' / '+active.maxNewTokens+' 个 Token。下一次读取前缀：'+prefixText(tokens)+'。';
+ if(!reason){const d=policy(conditional(tokens,active.scenario).logits,active);renderDistribution(d);$('genDistribution').innerHTML=drawTable(d);$('genPolicy').textContent=d.greedy?'当前为贪心（greedy）模式：直接取最大 logit，不除以 0、不抽随机数；分数并列时选较小 Token ID。':'计算顺序：温度缩放 → Top-k 截断 → 归一化 → Top-p 截断 → 归一化。Top-k 阶段保留概率和 '+fmt(d.kMass)+'；Top-p 阶段保留概率和 '+fmt(d.pMass)+'；最终概率之和 '+fmt(d.final.reduce((s,x)=>s+x,0))+'。';}
+ else{renderDistribution(null);$('genDistribution').innerHTML='<p class="note">当前轨迹已结束，不再计算下一步分布。下方保留了完整的逐步抽样记录；点击“按当前参数重开”可重新生成。</p>';$('genPolicy').textContent='停止后不再消耗随机数。若同一步同时满足 EOS 与长度上限，优先将停止原因记为 EOS。';}
+ $('genTrace').innerHTML='<table class="matrix-table"><caption>已发生的选择（每步概率均按当时的前缀实时计算）</caption><thead><tr><th>步</th><th>旧前缀</th><th>实际 u / 来源</th><th>选中区间（0 到 1）</th><th>选择</th><th>原模型 p</th><th>策略 q</th></tr></thead><tbody>'+trace.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+prefixText(r.prefix)+'</td><td>'+(r.u===null?'— / greedy':String(r.u)+' / '+r.source+(r.source==='种子'?' #'+trace.slice(0,i+1).filter(x=>x.source==='种子').length:''))+'</td><td>'+intervalGraph(r)+'</td><td>'+word(r.id)+'</td><td>'+fmt(r.baseProbability)+'</td><td>'+fmt(r.samplingProbability)+'</td></tr>').join('')+'</tbody></table>';
+ $('genLast').textContent=trace.length?(()=>{const r=trace[trace.length-1];return '刚完成第 '+trace.length+' 步：'+(r.u===null?'直接取最高分':(r.source+' u = '+r.u+' 落入该词的累计区间'))+'，选出「'+word(r.id)+'」并追加到前缀。';})():active.mode==='greedy'||active.temperature===0?'每一步都选择分数最高的词元。':'用手动值验证绿色标出的词，或点“自动生成一步”观察种子产生的抽样结果。';
  if(trace.length){const lp=trace.reduce((s,r)=>s+Math.log(r.baseProbability),0),lq=trace.reduce((s,r)=>s+Math.log(r.samplingProbability),0);$('genPath').textContent='已生成序列的原模型概率乘积 = '+Math.exp(lp).toPrecision(6)+'，log P = '+fmt(lp)+'；采样策略下的概率乘积 = '+Math.exp(lq).toPrecision(6)+'，log Q = '+fmt(lq)+'。'+(trace.some(r=>r.source==='手动')?'（含手动指定 u：Q 表示策略分布赋给这条路径的理论概率，不是手动实验的发生频率。）':'注意：路径概率高低并不等于事实正确率。');}else $('genPath').textContent='尚未生成；空续写的概率乘积约定为 1。';
 }
 function restart(message='已按当前参数重开；随机数状态回到种子起点。'){
  tokens=[];trace=[];reason=null;$('genError').textContent='';$('genRepeats').innerHTML='';
- try{const o=readOptions();validateRun(o);active=o;rng=seededRandom(o.seed);$('genNotice').textContent=message;}catch(e){active=null;rng=null;$('genError').textContent=e.message;$('genTrace').innerHTML='';$('genLast').textContent='';$('genPath').textContent='';}
+ try{const o=readOptions();validateRun(o);active=o;rng=seededRandom(o.seed);$('genNotice').textContent=message;}catch(e){active=null;rng=null;$('genError').textContent=e.message;$('genNotice').textContent='';$('genTrace').innerHTML='';$('genLast').textContent='';$('genPath').textContent='';}
  render();
 }
 function step(manual=false){
  if(!active||reason)return;
  try{const d=policy(conditional(tokens,active.scenario).logits,active);let u=null,source='greedy';
- if(!d.greedy){if(manual){const raw=$('genU').value.trim();if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error('请填写 0≤u<1 的有限十进制数');u=Number(raw);if(!Number.isFinite(u)||u<0||u>=1)throw Error('抽样值 u 必须满足 0≤u<1');source='手动';}else{u=rng();source='种子';}}
+ if(!d.greedy){if(manual){u=manualValue();source='手动';}else{u=rng();source='种子';}}
  const id=d.greedy?d.chosen:sample(d.final,u);trace.push({prefix:tokens.slice(),id,u,source,interval:d.final.slice(0,id).reduce((a,b)=>a+b,0),baseProbability:d.base[id],samplingProbability:d.final[id]});tokens.push(id);reason=id===EOS?'EOS':tokens.length>=active.maxNewTokens?'max_new_tokens':null;$('genError').textContent='';render();
  }catch(e){$('genError').textContent=e.message;}
 }
-function parametersChanged(){restart('参数已改变，旧轨迹已清空；现在从同一提示和新参数重新开始。');}
+$('genU').addEventListener('input',()=>{if(active&&!reason)renderDistribution(policy(conditional(tokens,active.scenario).logits,active));});
+function parametersChanged(){restart('参数已改变，轨迹已重置。');}
 ['genSeed','genMax','genTemperature','genTopP'].forEach(id=>$(id).addEventListener('input',parametersChanged));
 ['genMode','genTopK','genScenario'].forEach(id=>$(id).addEventListener('change',parametersChanged));
  $('genNext').addEventListener('click',()=>step());$('genManual').addEventListener('click',()=>step(true));$('genRun').addEventListener('click',()=>{while(active&&!reason)step();});$('genRestart').addEventListener('click',()=>restart());
- $('genReset').addEventListener('click',()=>{$('genMode').value='sample';$('genTemperature').value='1';$('genTopK').value='0';$('genTopP').value='1';$('genSeed').value='42';$('genMax').value='6';$('genScenario').value='normal';$('genU').value='0.72';restart('已恢复所有默认值。');});
+ $('genReset').addEventListener('click',()=>{$('genMode').value='sample';$('genTemperature').value='1';$('genTopK').value='0';$('genTopP').value='1';$('genSeed').value='42';$('genMax').value='6';$('genScenario').value='normal';$('genU').value='0.5';restart('已恢复所有默认值。');});
  $('genCompare').addEventListener('click',()=>{if(!active)return;const list=Array.from({length:5},(_,i)=>{const seed=(active.seed+i)>>>0,r=generate({...active,seed});return {seed,...r};});$('genRepeats').innerHTML='<table class="matrix-table"><caption>同策略、同上限下连续 5 个种子的独立轨迹（不影响主轨迹的随机状态）</caption><thead><tr><th>种子</th><th>续写结果</th><th>停止原因</th></tr></thead><tbody>'+list.map(r=>'<tr><td>'+r.seed+'</td><td>'+r.tokens.map(word).join(' / ')+'</td><td>'+r.reason+'</td></tr>').join('')+'</tbody></table><p class="small">词表较小时，不同种子很可能抽出相同的句子；这 5 条轨迹仅用于直观观察随机波动，不足以评判真实模型质量。</p>';});
  $('genBeam').addEventListener('change',()=>{const r=beamExample(Number($('genBeam').value));$('genBeamResult').textContent='第 1 层保留：'+r.first.map(x=>x.path.join('')+' ('+fmt(x.probability)+')').join('、')+'。第 2 层展开候选：'+r.expanded.map(x=>x.path.join(' → ')+' = '+fmt(x.probability)).join('；')+'。最终保留：'+r.survivors.map(x=>x.path.join(' → ')).join('、')+'。';});
  $('genBeam').dispatchEvent(new Event('change'));restart('默认配置：采样模式，T = 1，k = 0（不截断），p = 1，种子 42，最多生成 6 个新 Token。');

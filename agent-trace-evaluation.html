@@ -12,6 +12,7 @@
 #ruleLab label,#ruleLab select{min-width:0;width:100%;box-sizing:border-box}
 #traceEvents{max-height:24rem}#traceEvents mark{white-space:pre-wrap}
 #traceEvents .first-trace-failure{background:#ffd2b1}</style>
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="G.14">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -50,7 +51,7 @@
   <p>把它和 G.12 的业务标识对照看就一目了然：<code>operation_id</code> 和幂等键 <code>idempotency_key</code> 对应的是同一笔业务意图，重试时保持不变；而 <code>call_id</code> 每次重试都会递增变化。这样一来，两次不同的调用尝试（<code>call-1</code> 与 <code>call-2</code>）就能清晰地汇合到同一笔业务效果上。</p>
 
 <!-- cf-g14-trace-identities -->
-<figure class="course-figure" id="cf-g14-trace-identities"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="多个调用尝试可以归于同一笔业务，可横向滚动"><img src="assets/course-figures/cf-g14-trace-identities.svg" alt="一个业务任务包含一次持久运行，其中两次调用尝试共享同一个操作 ID 与幂等键，最终只产生一笔业务效果。" loading="lazy"></div><figcaption><strong>图：多个调用尝试可以归于同一笔业务。</strong>一个 <code>task_id</code> 对应一次持久的 <code>run_id</code>，恢复时沿用原 <code>run_id</code> 和同一个 <code>operation_id</code>，但每次重试会分配新的 <code>call_id</code>。 <a class="course-figure-open" href="assets/course-figures/cf-g14-trace-identities.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure" id="cf-g14-trace-identities"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="多个调用尝试可以归于同一笔业务，可横向滚动"><img src="assets/course-figures/cf-g14-trace-identities.svg" alt="一个业务任务包含一次持久运行，其中两次调用尝试共享同一个操作 ID 与幂等键，最终只产生一笔业务效果。" loading="lazy" width="960" height="575"></div><figcaption><strong>图：多个调用尝试可以归于同一笔业务。</strong>一个 <code>task_id</code> 对应一次持久的 <code>run_id</code>，恢复时沿用原 <code>run_id</code> 和同一个 <code>operation_id</code>，但每次重试会分配新的 <code>call_id</code>。 <a class="course-figure-open" href="assets/course-figures/cf-g14-trace-identities.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <!-- /cf-g14-trace-identities -->
 
   <pre class="boundary-output">{"schema": "harness-event-v2", "seq": 4,
@@ -288,8 +289,9 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/agent-trace-evaluation.js"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

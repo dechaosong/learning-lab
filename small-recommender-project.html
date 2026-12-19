@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="assets/small-recommender-project.css?v=e38c4f711594">
 <link rel="stylesheet" href="assets/capstone-projects.css">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="P.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -65,7 +66,7 @@
 <p>在此基础上，我们引入第一路个性化召回——<strong>基于物品的协同过滤（ItemCF，Item-based Collaborative Filtering）</strong>。它在完整的 8 个物品图上，用 6 位用户的二元列向量计算两两余弦相似度，为每个物品找出最相似的至多 3 个正相似度邻居，再用当前用户的历史交互做加权平均。注意：邻居是在完整物品图上统一确定的，而不是先在“用户听过的子集”里筛邻居。</p>
 
 <!-- cf-p01-recommender-components -->
-<figure class="course-figure" id="cf-p01-recommender-components"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="小型推荐系统的训练与在线服务架构，可横向滚动"><img src="assets/course-figures/cf-p01-recommender-components.svg" alt="上层离线训练产出表示向量、精确索引与排序器并冻结版本，下层在线请求依次经过召回去重、逻辑回归排序与 MMR 重排，独立评测不回流未来标签。" loading="lazy"></div><figcaption><strong>图：小型推荐系统的训练与在线服务架构。</strong>上层离线训练产出表示向量、精确索引与排序器并冻结版本，下层在线请求依次经过召回去重、逻辑回归排序与 MMR 重排，独立评测不回流未来标签。 <a class="course-figure-open" href="assets/course-figures/cf-p01-recommender-components.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure" id="cf-p01-recommender-components"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="小型推荐系统的训练与在线服务架构，可横向滚动"><img src="assets/course-figures/cf-p01-recommender-components.svg" alt="上层离线训练产出表示向量、精确索引与排序器并冻结版本，下层在线请求依次经过召回去重、逻辑回归排序与 MMR 重排，独立评测不回流未来标签。" loading="lazy" width="960" height="580"></div><figcaption><strong>图：小型推荐系统的训练与在线服务架构。</strong>上层离线训练产出表示向量、精确索引与排序器并冻结版本，下层在线请求依次经过召回去重、逻辑回归排序与 MMR 重排，独立评测不回流未来标签。 <a class="course-figure-open" href="assets/course-figures/cf-p01-recommender-components.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <!-- /cf-p01-recommender-components -->
 
 <div class="formula" tabindex="0" role="region" aria-label="ItemCF 打分公式，可用键盘横向滚动">CF(u, i) = Σ<sub>j ∈ N₃(i)</sub> sim(i, j) · R<sub>uj</sub> / Σ<sub>j ∈ N₃(i)</sub> sim(i, j)<br>例：U1 对 C 打分——C 的正相似度邻居只有 A 与 E，相似度均为 1/√2；R<sub>U1,A</sub> = 1、R<sub>U1,E</sub> = 0 → CF(U1, C) = 0.5<small>计算邻居时排除物品自身，只保留大于 0 且有定义的余弦相似度；若某物品没有可用邻居或向量范数为 0，结果保持 <code>null</code>（未定义），不能偷偷补 0。</small></div>
@@ -281,11 +282,12 @@ node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resum
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script>
 <script src="assets/small-recommender-project.js?v=561b9756a724"></script>
 <script src="assets/capstone-projects-evidence.js"></script>
 <script src="assets/capstone-projects.js"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

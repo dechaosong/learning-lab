@@ -5,7 +5,8 @@
 <meta name="description" content="亲手把 SFT 示范转换为 messages、原创对话模板与固定词表 Token ID；逐格修复角色、重复边界、截断与 packing 错误。">
 <title>E.05 SFT 的样本、角色与对话模板 · Learning Lab</title>
 <link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/sft-samples.css">
-<link rel="stylesheet" href="assets/sft-contracts.css"><link rel="stylesheet" href="assets/course-figures.css"></head>
+<link rel="stylesheet" href="assets/sft-contracts.css"><link rel="stylesheet" href="assets/course-figures.css"><link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+</head>
 <body data-chapter="E.05">
 <a class="skip-link" href="#main-content">跳到正文</a>
 <div class="lesson-shell"><aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
@@ -52,7 +53,7 @@
 </section>
 <section class="article-section" id="templates">
 <h2>03 · 对话模板是协议，Token ID 才是最终交付</h2>
-<div class="prose"><p><strong>对话模板（Chat Template）</strong>负责把结构化的 <code>messages</code> 列表展平为一条带边界标记的序列，在恰当位置插入角色开头符、消息结束符和序列起止符。模型最终读到的只是一串整数 Token ID，而不是 JSON 对象。因此，模板必须与该模型对应的分词器和训练协议严丝合缝：同一段文字换用另一套边界 ID，哪怕分词器能顺利编码，对模型而言也可能已经是完全陌生的格式。</p><figure class="course-figure" id="cf-e05-message-boundaries"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="三条消息各自展开为角色、正文与结束标记，红色截断线穿过序列尾部，提示截断可删除完整回答边界。可横向滚动"><img src="assets/course-figures/cf-e05-message-boundaries.svg" alt="三条消息各自展开为角色、正文与结束标记，红色截断线穿过序列尾部，提示截断可删除完整回答边界。" loading="lazy"></div><figcaption><strong>图：消息对象排成一条序列后，角色与结束边界仍须完整保留。</strong>为了便于阅读，图中将三条消息分行排布，实际输入给模型时它们会首尾相连成一条一维序列；方格宽度仅示意结构，不对应真实 Token 个数。<a class="course-figure-open" href="assets/course-figures/cf-e05-message-boundaries.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<div class="prose"><p><strong>对话模板（Chat Template）</strong>负责把结构化的 <code>messages</code> 列表展平为一条带边界标记的序列，在恰当位置插入角色开头符、消息结束符和序列起止符。模型最终读到的只是一串整数 Token ID，而不是 JSON 对象。因此，模板必须与该模型对应的分词器和训练协议严丝合缝：同一段文字换用另一套边界 ID，哪怕分词器能顺利编码，对模型而言也可能已经是完全陌生的格式。</p><figure class="course-figure" id="cf-e05-message-boundaries"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="三条消息各自展开为角色、正文与结束标记，红色截断线穿过序列尾部，提示截断可删除完整回答边界。可横向滚动"><img src="assets/course-figures/cf-e05-message-boundaries.svg" alt="三条消息各自展开为角色、正文与结束标记，红色截断线穿过序列尾部，提示截断可删除完整回答边界。" loading="lazy" width="940" height="485"></div><figcaption><strong>图：消息对象排成一条序列后，角色与结束边界仍须完整保留。</strong>为了便于阅读，图中将三条消息分行排布，实际输入给模型时它们会首尾相连成一条一维序列；方格宽度仅示意结构，不对应真实 Token 个数。<a class="course-figure-open" href="assets/course-figures/cf-e05-message-boundaries.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <p>为了让你能亲手把每个字节和每个特殊符号都算清楚，工作台内置了两套结构相同、仅控制标记与 ID 不同的简化教学协议（协议 A 与协议 B），方便直观看清“换错模板”会如何改变整条 ID 序列。</p></div>
 <div class="table-scroll"><table><thead><tr><th>边界含义</th><th>协议 A（标记 / ID）</th><th>协议 B（标记 / ID）</th></tr></thead><tbody><tr><td>序列开始 BOS</td><td><code>&lt;BOS&gt;</code> / 0</td><td><code>&lt;START&gt;</code> / 6</td></tr><tr><td>system 消息开头</td><td><code>&lt;SYS&gt;</code> / 1</td><td><code>&lt;S&gt;</code> / 7</td></tr><tr><td>user 消息开头</td><td><code>&lt;USR&gt;</code> / 2</td><td><code>&lt;U&gt;</code> / 8</td></tr><tr><td>assistant 消息开头</td><td><code>&lt;AST&gt;</code> / 3</td><td><code>&lt;A&gt;</code> / 9</td></tr><tr><td>单条消息结束 EOT</td><td><code>&lt;EOT&gt;</code> / 4</td><td><code>&lt;TURN&gt;</code> / 10</td></tr><tr><td>完整训练序列结束 EOS</td><td><code>&lt;EOS&gt;</code> / 5</td><td><code>&lt;END&gt;</code> / 11</td></tr></tbody></table></div>
 <div class="prose"><p>这里特意区分了两个容易混淆的结束符号：<strong>EOT（End of Turn / Message）</strong>只标志当前这条消息说完了，后面依然可以接着下一轮；而 <strong>EOS（End of Sequence）</strong>标志整条训练样本彻底结束。真实开源模型有的会把两者合二为一，有的则分别指定消息结束符、助手停顿符和序列结束符，推理时的停止条件也由生成配置单独决定——因此看到配置里叫 <code>eos_token</code> 的字段，务必先查清它到底对应哪一个控制符。</p><p>本节训练模板可以简洁地写成下面的拼接公式（⊕ 表示顺序拼接，rᵢ 是第 i 条消息的角色，cᵢ 是其正文，m 是消息总数；不额外自动插入空格或换行）：</p></div>
@@ -139,5 +140,6 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 <footer>Learning Lab · E.05 · SFT 的样本、角色与对话模板</footer>
 </main></div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script><script src="assets/lesson.js?v=b14718e95cc1"></script><script src="assets/sft-samples.js?v=db3cc7541c32"></script>
-<script src="assets/sft-contracts-evidence.js"></script><script src="assets/sft-contracts.js"></script></body></html>
+<script src="assets/curriculum.js?v=eb285c46b002"></script><script src="assets/lesson.js?v=eabfb5db6d07"></script><script src="assets/sft-samples.js?v=db3cc7541c32"></script>
+<script src="assets/sft-contracts-evidence.js"></script><script src="assets/sft-contracts.js"></script><script src="assets/study.js?v=b97545e78f81"></script>
+</body></html>

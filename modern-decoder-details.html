@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="从真实模型配置读懂现代 Decoder 的结构细节：逐项手算 RMSNorm、LayerNorm、GELU、SiLU 与 SwiGLU，并在可复算的残差子块中核对张量形状、参数量与计算量。">
   <title>D.11 现代 Decoder 的结构细节 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
+  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
   <link rel="stylesheet" href="assets/modern-decoder-details.css?v=5295772bb27f">
   <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -103,7 +104,7 @@
       <p>前馈网络（FFN）把同一组权重矩阵逐行应用到每个 Token 位置上，专门负责混合同一位置内部的特征（不跨位置交换信息）。在这一步，初学者很容易把<strong>换激活函数</strong>和<strong>改门控结构</strong>混为一谈：<strong>GELU（Gaussian Error Linear Unit，高斯误差线性单元）</strong>和 <strong>SiLU（Sigmoid Linear Unit，即 β = 1 的 Swish）</strong>都是逐元素作用的标量函数，把 ReLU 换成它们并不会改变矩阵数量与形状；而 <strong>SwiGLU（Swish-Gated Linear Unit，Swish 门控线性单元）</strong>额外增加了一条线性投影支路，再将两条支路逐元素相乘，它直接改变了网络拓扑与参数预算。</p>
       <figure class="course-figure" id="cf-d11-swiglu-branches">
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="输入分别经过 gate 和 up 投影，gate 经过 SiLU 后与 up 逐元素相乘，再由 down 投影回原宽度，可横向滚动">
-          <img src="assets/course-figures/cf-d11-swiglu-branches.svg" alt="输入分别经过 gate 和 up 投影，gate 经过 SiLU 后与 up 逐元素相乘，再由 down 投影回原宽度。" loading="lazy">
+          <img src="assets/course-figures/cf-d11-swiglu-branches.svg" alt="输入分别经过 gate 和 up 投影，gate 经过 SiLU 后与 up 逐元素相乘，再由 down 投影回原宽度。" loading="lazy" width="940" height="480">
         </div>
         <figcaption><strong>图：SwiGLU 多出来的是一条独立投影支路。</strong>按本页行向量约定，当 d = 4、h = 8 时，无偏置普通 FFN 有 64 个矩阵参数，SwiGLU 则有 96 个（此处仅比较 FFN 投影矩阵，不含模型其余层）。<a class="course-figure-open" href="assets/course-figures/cf-d11-swiglu-branches.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
       </figure>
@@ -361,11 +362,12 @@ console.log(JSON.stringify(example,null,2));</code></pre>
     <footer>Learning Lab · D.11 · 现代 Decoder 的结构细节</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/modern-decoder-details-core.js?v=89a14c0e75d5"></script>
 <script src="assets/modern-decoder-details.js?v=eb51138a4a40"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>
 <script src="assets/text-foundations.js?v=5754e1a77908"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

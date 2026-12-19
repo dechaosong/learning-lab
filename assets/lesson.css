@@ -58,3 +58,40 @@ details.eval-advanced-drawer{margin:26px 0}
 @media(max-width:800px) {
   .lesson-nav .glossary-link { position:absolute; right:106px; top:10px; margin:0; line-height:30px; font-size:12px; }
 }
+
+/* The chapter outline scrolls independently from the reading controls. */
+.lesson-toc { min-height:0; align-content:start; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.lesson-toc a { font-size:13px; padding:8px 10px; color:#4d6480; line-height:1.6; }
+.lesson-toc a.active { color:#204ead; box-shadow:inset 3px 0 #3263d7; }
+.lesson-toc a span { color:#617999; }
+.lesson-nav .nav-bottom { border-top:1px solid #d3dfed; padding-top:12px; gap:7px; font-size:12px; }
+.lesson-nav .progress-summary { color:#47607c; font-size:12px; }
+.lesson-nav #markRead[aria-pressed=true] { background:#e6f6f0; color:#125c50; border-color:#8dc3b4; }
+@media(min-width:801px) {
+  .lesson-nav { padding:21px 16px 16px; gap:12px; overflow:hidden; }
+  .lesson-nav > :not(.lesson-toc) { flex-shrink:0; }
+  .lesson-nav .brand { margin:0 6px 4px; }
+  .lesson-nav .glossary-link { margin:0; position:absolute; top:27px; right:17px; font-size:12px; }
+  .lesson-nav .nav-chapter { padding:2px 6px; line-height:1.55; }
+  .lesson-nav .nav-chapter b { margin-top:4px; }
+  .lesson-nav .lesson-toc { flex:1; }
+}
+@media(min-width:801px) and (max-width:1100px) {
+  .lesson-nav { padding:16px 10px; }
+  .lesson-nav .brand { gap:6px; font-size:12px; }
+  .lesson-nav .glossary-link { top:23px; right:12px; }
+  .lesson-nav .find-study { padding:8px; font-size:12px; gap:5px; }
+  .lesson-nav .find-study kbd { font-size:11px; }
+}
+@media(min-width:801px) and (max-height:610px) {
+  .lesson-nav { padding-block:12px; gap:8px; overflow-y:auto; }
+  .lesson-nav .lesson-toc { min-height:86px; }
+  .lesson-nav .nav-chapter, .lesson-nav .nav-bottom>span:last-child { display:none; }
+  .lesson-nav .glossary-link { top:18px; }
+}
+@media(max-width:800px) {
+  .lesson-nav[data-expanded=true] { max-height:90dvh; }
+  .lesson-nav[data-expanded=true] .lesson-toc { max-height:min(50dvh,calc(90dvh - 265px)); min-height:70px; }
+  .lesson-nav .nav-bottom { margin-top:10px; }
+  .lesson-nav .nav-bottom>span:last-child { display:none; }
+}

@@ -6,7 +6,7 @@ test('publication validates files, preserves all existing units and generates st
  const repo=path.resolve(__dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'learning-lab-project-catalog-'));
  try{
   for(const name of ['CURRICULUM_PLAN.md','LLM_CURRICULUM.md','assets/lesson.js','tools/build_catalog.py','docs/curriculum-v2/outline.json','bookstore.html','papers.html',
-    'assets/lesson.css','assets/workshops.css','assets/bookstore.js','assets/papers.js',
+    'assets/lesson.css','assets/study.css','assets/study.js','assets/workshops.css','assets/bookstore.js','assets/papers.js',
     'assets/end-to-end-generative-rec.js','assets/sequence-recommendation.js']){
    const target=path.join(temp,name);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(path.join(repo,name),target);
   }

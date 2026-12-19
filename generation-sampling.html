@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="逐 Token 体验自回归生成，手算温度缩放、Top-k 与 Top-p 截断及归一化，观察固定种子随机数、EOS 与长度预算如何决定最终输出。">
   <title>D.13 模型怎样一句一句生成 · Learning Lab</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
-  <link rel="stylesheet" href="assets/generation-sampling.css?v=da6e7ef002f4">
+  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/generation-sampling.css?v=3763032b16d9">
   <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.13">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -89,7 +90,7 @@
         <p>即使经过温度调节，一个动辄数万词的词表里仍然存在成千上万个极小概率的长尾词，它们加起来的总概率不容忽视，一旦抽中就容易说出离题内容。<strong>Top-k</strong> 的做法很干脆：只保留概率最高的 k 个候选词，把其余词的概率直接清零，再把保留下来的 k 个词除以它们的概率之和（重新归一化）。例如默认第一步设 k = 2，留下猫（0.40）和狗（0.30），概率之和为 0.70，归一化后变成 <code>[4/7, 3/7] ≈ [0.571429, 0.428571]</code>。</p>
         <figure class="course-figure" id="cf-d13-sampling-intervals">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="六项原始分布的累计区间与 Top-k 等于 2 后的区间并列，同一个随机数 0.5 从狗的区间落到了猫的区间，可横向滚动">
-            <img src="assets/course-figures/cf-d13-sampling-intervals.svg" alt="六项原始分布的累计区间与 Top-k 等于 2 后的区间并列，同一个随机数 0.5 从狗的区间落到了猫的区间。" loading="lazy">
+            <img src="assets/course-figures/cf-d13-sampling-intervals.svg" alt="六项原始分布的累计区间与 Top-k 等于 2 后的区间并列，同一个随机数 0.5 从狗的区间落到了猫的区间。" loading="lazy" width="940" height="495">
           </div>
           <figcaption><strong>图：采样本质上是看随机数落在哪一段累计区间。</strong>图中对比了默认首步原始分布（T = 1）与 Top-k（k = 2）截断后的区间划分：候选池收窄并重新归一化后，同一个 u = 0.5 选出的词就从“狗”变成了“猫”。<a class="course-figure-open" href="assets/course-figures/cf-d13-sampling-intervals.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -154,57 +155,77 @@
         </div>
         <p>表中概率通过 zᵢ = ln pᵢ 转为 logits，因此在 T = 1 时经 Softmax 恰好还原原表。一旦选出 EOS 即停止，不再查表。</p>
       </details>
-      <div class="lab generation-lab">
+      <div class="lab generation-lab" id="sampling-lab">
         <div class="lab-head">
           <h3>逐 Token 生成工作台</h3>
           <span class="small">实时计算分布变换与伪随机抽样</span>
         </div>
-        <div class="controls">
-          <label for="genScenario">教学场景<select id="genScenario"><option value="normal">提示“看”：按最后 Token 查条件表</option><option value="loop">提示“重复”：反例，每步“睡”都占 0.8</option></select></label>
-          <label for="genMode">选择方式<select id="genMode"><option value="sample">采样：温度缩放与截断后抽取</option><option value="greedy">Greedy：直接取最大 logit</option></select></label>
-          <label for="genTemperature">温度 T = <output id="genTValue">1</output><input id="genTemperature" type="range" min="0" max="2.5" step="0.25" value="1"></label>
-          <label for="genTopK">Top-k（0 表示不截断）<select id="genTopK"><option value="0">0 · 不截断</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6 · 全部词表</option></select></label>
-          <label for="genTopP">Top-p = <output id="genPValue">1</output><input id="genTopP" type="range" min="0.05" max="1" step="0.05" value="1"></label>
-          <label for="genSeed">固定种子（0–4294967295）<input id="genSeed" type="number" min="0" max="4294967295" step="1" value="42"></label>
-          <label for="genMax">max_new_tokens（1–12）<input id="genMax" type="number" min="1" max="12" step="1" value="6"></label>
+        <p class="gen-guide">从默认设置开始，保持手动值 u = 0.5，把 Top-k 从 0 改成 2。绿色标出的词变了吗？</p>
+        <div class="gen-grid">
+          <div class="gen-left">
+            <div class="controls">
+              <label for="genMode">选择方式<select id="genMode"><option value="sample">按概率采样</option><option value="greedy">贪心 · 取最高分</option></select></label>
+              <label for="genTopK">Top-k<select id="genTopK"><option value="0">0 · 不截断</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6 · 全部词表</option></select></label>
+              <label for="genTemperature"><span>温度 T = <output id="genTValue">1</output></span><input id="genTemperature" type="range" min="0" max="2.5" step="0.25" value="1"></label>
+              <label for="genTopP"><span>Top-p = <output id="genPValue">1</output></span><input id="genTopP" type="range" min="0.05" max="1" step="0.05" value="1"></label>
+            </div>
+            <details id="genOptions">
+              <summary>场景、随机种子和长度上限</summary>
+              <div class="controls">
+                <label for="genScenario">教学场景<select id="genScenario"><option value="normal">提示“看”：按最后 Token 查条件表</option><option value="loop">提示“重复”：反例，每步“睡”都占 0.8</option></select></label>
+                <label for="genSeed">固定种子（0–4294967295）<input id="genSeed" type="number" min="0" max="4294967295" step="1" value="42"></label>
+                <label for="genMax">max_new_tokens（1–12）<input id="genMax" type="number" min="1" max="12" step="1" value="6"></label>
+              </div>
+            </details>
+          </div>
+          <div class="gen-view">
+            <div class="token-strip" id="genTokens"></div>
+            <div id="genBars" aria-label="下一个词元的概率"></div>
+            <div class="gen-manual">
+              <label for="genU">手动值 u</label>
+              <input id="genU" type="text" inputmode="decimal" value="0.5" aria-describedby="genPreview">
+              <button class="btn primary" id="genManual" type="button">用这个 u 生成一步</button>
+            </div>
+            <p id="genPreview" role="status"></p>
+          </div>
         </div>
-        <p class="gen-notice" id="genNotice" aria-live="polite"></p>
         <p id="genError" class="error-text" role="alert"></p>
-        <div class="token-strip" id="genTokens"></div>
-        <p id="genStatus" class="readout" aria-live="polite"></p>
         <div class="toolbar">
-          <button class="btn primary" id="genNext" type="button">生成下一个 Token</button>
-          <button class="btn" id="genRun" type="button">继续到停止</button>
+          <button class="btn" id="genNext" type="button">自动生成一步</button>
+          <button class="btn" id="genRun" type="button">自动生成到停止</button>
           <button class="btn" id="genRestart" type="button">按当前参数重开</button>
           <button class="btn" id="genReset" type="button">恢复默认</button>
         </div>
-        <h3>下一步使用的候选分布</h3>
-        <p id="genPolicy" class="small"></p>
+        <div class="gen-feedback">
+          <p id="genLast" aria-live="polite"></p>
+          <p id="genStatus" class="small"></p>
+          <p class="gen-notice" id="genNotice"></p>
+        </div>
+        <details>
+          <summary>查看下一步的概率表与抽样区间</summary>
+          <p id="genPolicy" class="small"></p>
+          <div class="table-scroll" id="genDistribution"></div>
+          <p class="small">区间按词表顺序排列，包含左端点，不含右端点。显示值经四舍五入，选择时使用完整精度。手动输入 u 不推进随机种子状态。</p>
+        </details>
         <details>
           <summary>思考：在“看”之后固定 u = 0.5，对比不截断与 k = 2；生成“猫”后谁排第一？</summary>
-          <p>在 T = 1、p = 1 时，加上 k = 2 会把“猫”的右边界从 0.40 拉宽到 4/7 ≈ 0.5714，于是同一个 u = 0.5 选出的词从“狗”变成“猫”。生成“猫”之后，下一步按概率从高到低依次为睡（0.60）、跑、。、EOS、猫、狗；而在抽样刻度尺上仍按词表 ID 顺序（猫、狗、睡、跑、。、EOS）排列。</p>
+          <p>在 T = 1、p = 1 时，加上 k = 2 会把“猫”的右边界从 0.40 拉宽到 4/7 ≈ 0.5714，于是同一个 u = 0.5 选出的词从“狗”变成“猫”。生成“猫”之后，原模型给“睡”的概率最高，为 0.60，其次是“跑”，为 0.25。保留 k = 2 时，“睡”的选择概率为 0.60 ÷ (0.60 + 0.25) ≈ 70.6%。抽样区间仍按词表 ID 排列。</p>
         </details>
-        <div class="table-scroll" id="genDistribution"></div>
-        <div class="gen-manual">
-          <label for="genU">手动指定 u（0 ≤ u &lt; 1）</label>
-          <input id="genU" type="text" inputmode="decimal" value="0.72">
-          <button class="btn" id="genManual" type="button">用这个 u 生成一步</button>
-        </div>
-        <p class="small">手动输入 u 用来定位累计区间，不会推进随机种子状态。</p>
-        <h3>已生成的轨迹记录</h3>
-        <p id="genLast" class="readout" aria-live="polite"></p>
-        <div id="genTrace" class="table-scroll"></div>
-        <p id="genPath" class="readout"></p>
+        <details>
+          <summary>查看已生成的轨迹和路径概率</summary>
+          <div id="genTrace" class="table-scroll"></div>
+          <p id="genPath" class="readout"></p>
+        </details>
         <h3>同一组参数，换几个随机种子看看</h3>
         <button class="btn" id="genCompare" type="button">比较连续 5 个种子的新轨迹</button>
         <div id="genRepeats" class="table-scroll"></div>
       </div>
       <ol>
-        <li><strong>体验确定复现：</strong>保持默认设置连点四次“生成下一个 Token”，得到“猫 → 睡 → 。 → EOS”。记下四个 u，再点“按当前参数重开”重新生成，核对序列与随机数是否逐位一致。</li>
-        <li><strong>手算验证截断顺序：</strong>恢复默认，设 k = 2、p = 1，确认最终分布只剩猫（4/7）与狗（3/7）；输入 u = 0.72 手动生成一步，应选中“狗”。再把 p 调成 0.5，观察候选池收缩到只剩“猫”。</li>
-        <li><strong>区分 EOS 与长度上限：</strong>恢复默认并把 <code>max_new_tokens</code> 改成 2，运行到停止，观察停止原因为 <code>max_new_tokens</code>（句子被半路截断）；改回 6 时会在第 4 步抽到 EOS 自然停止。</li>
-        <li><strong>观察贪心死循环：</strong>切换到“重复”场景和 Greedy 模式运行到停止，程序会不停输出“睡”直到预算耗尽；改用 T = 0 或 k = 1 同样无法摆脱循环。</li>
-        <li><strong>观察多次抽样：</strong>切回默认场景并点击“比较连续 5 个种子”，感受随机性下的轨迹波动。</li>
+        <li><strong>体验确定复现：</strong>保持默认设置连点四次“自动生成一步”，得到“猫 → 睡 → 。 → EOS”。展开“查看已生成的轨迹和路径概率”，记下四个 u，再点“按当前参数重开”重新生成，核对序列与随机数是否逐位一致。</li>
+        <li><strong>手算验证截断顺序：</strong>恢复默认，设 k = 2、p = 1，确认最终分布只剩猫（4/7）与狗（3/7）；输入 u = 0.72 手动生成一步，应选中“狗”。再把 p 调成 0.5。改动参数会回到第一步，此时只剩“猫”可选。</li>
+        <li><strong>区分 EOS 与长度上限：</strong>恢复默认，展开“场景、随机种子和长度上限”，把 <code>max_new_tokens</code> 改成 2，点“自动生成到停止”，观察停止原因为 <code>max_new_tokens</code>（句子被半路截断）；改回 6 时会在第 4 步抽到 EOS 自然停止。</li>
+        <li><strong>观察贪心死循环：</strong>切换到“重复”场景和贪心模式，点“自动生成到停止”。程序会重复输出“睡”直到达到长度上限。切回按概率采样，分别试试 T = 0 和默认温度下 k = 1，会看到相同的重复。</li>
+        <li><strong>观察多次抽样：</strong>点“恢复默认”，再点“比较连续 5 个种子的新轨迹”。看看哪一步出现了不同的选择。若保持贪心模式，换种子不会改变结果。</li>
       </ol>
     </section>
 
@@ -333,10 +354,11 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
-<script src="assets/generation-sampling.js?v=8ee203e73ecb"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/generation-sampling.js?v=c354f09319bc"></script>
 <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
 <script src="assets/inference-foundations.js?v=786788698106"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

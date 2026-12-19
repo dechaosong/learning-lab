@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/sequence-recommendation.css?v=4080d27665ae">
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="C.09">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -79,7 +80,7 @@
       <h2>04 · 序列状态：每个位置只能使用当时可见的历史</h2>
       <p>如果我们不仅想总结过去，还想让模型顺着时间线学会“看完这本之后，下一本通常会看什么”，就会走向 <strong>SASRec（Self-Attentive Sequential Recommendation，基于自注意力的序列推荐）</strong> 的思路：用<strong>因果自注意力（causal self-attention）</strong>编码行为序列，在每一个时间步，只利用已经发生的前缀历史来预测下一件物品。与上一节不同，这里的 Query 来自历史序列自身，候选书是在序列隐状态生成之后才参与点积打分的。</p>
       <!-- cf-c09-causal-shift -->
-      <figure class="course-figure" id="cf-c09-causal-shift"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="下一物品监督与因果三角，可横向滚动"><img src="assets/course-figures/cf-c09-causal-shift.svg" alt="左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。" loading="lazy"></div><figcaption><strong>图：下一物品监督与因果三角。</strong>左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。 <a class="course-figure-open" href="assets/course-figures/cf-c09-causal-shift.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+      <figure class="course-figure" id="cf-c09-causal-shift"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="下一物品监督与因果三角，可横向滚动"><img src="assets/course-figures/cf-c09-causal-shift.svg" alt="左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。" loading="lazy" width="960" height="525"></div><figcaption><strong>图：下一物品监督与因果三角。</strong>左侧下三角表示 A、B、C 各位置能读到的历史；右侧目标分别向前错一位成为 B、C、E。 <a class="course-figure-open" href="assets/course-figures/cf-c09-causal-shift.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
       <!-- /cf-c09-causal-shift -->
       <p>完整的 SASRec 包含可学习的嵌入层、位置编码、残差连接、层归一化（LayerNorm）和前馈网络（FFN）。为了先让你用笔算看清信息流向，下面先看一个极简的二维单层因果自注意力算子：</p>
       <div class="formula">pⱼ = [0.2(j − 1), −0.1(j − 1)]，xⱼ = eⱼ + pⱼ<br>Q = K = V = X ∈ ℝⁿˣ²（恒等投影）<br>ℓₜⱼ = xₜᵀxⱼ / √2，βₜⱼ = softmaxⱼ(ℓₜⱼ + Mₜⱼ)<br>Mₜⱼ = 0（当 j ≤ t 且有效）；否则 Mₜⱼ = −∞<br>hₜ = Σⱼ βₜⱼ xⱼ；候选分数 sₜ(q) = hₜᵀq<small>j 按有效行为从 1 开始编号；PAD 不分配位置向量，对应的 Query 输出清零。这样在左侧增删 PAD 不会改变有效行为的位置编码。关闭位置开关时令 pⱼ = 0。</small></div>
@@ -288,8 +289,9 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/sequence-recommendation.js?v=e5d151ba23dc"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

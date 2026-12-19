@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="assets/training-memory-engineering.css?v=29436d43db64">
   <link rel="stylesheet" href="assets/preference-training.css">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="E.14">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -172,7 +173,7 @@
       <p>既然长序列、大批量下激活值往往是显存大头，能不能前向算完就先扔掉？<strong>激活检查点（Activation Checkpointing，也称梯度检查点）</strong>正是这个思路：前向传播时只保留若干分段边界的输入张量，把段内可以重新算出来的中间激活全部丢弃；等到反向传播退回这一段时，再从边界输入重跑一次前向，把需要的中间值现场重建出来。这是典型的<strong>用计算换显存</strong>——它既不是零成本的“免费显存”，也不会减少模型权重和优化器状态。如果段内包含 Dropout 等随机层，重算时必须保存并恢复相同的随机数状态，才能保证前后两次前向一致。</p>
       <figure class="course-figure" id="cf-e14-checkpoint-recompute">
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一四层链上方保存所有激活，下方只保留 a0、a2、a4，在反向传播时重新计算两段内部激活。可横向滚动">
-          <img src="assets/course-figures/cf-e14-checkpoint-recompute.svg" alt="同一四层链上方保存所有激活，下方只保留 a0、a2、a4，在反向传播时重新计算两段内部激活。" loading="lazy">
+          <img src="assets/course-figures/cf-e14-checkpoint-recompute.svg" alt="同一四层链上方保存所有激活，下方只保留 a0、a2、a4，在反向传播时重新计算两段内部激活。" loading="lazy" width="940" height="535">
         </div>
         <figcaption><strong>图：Activation Checkpointing：保留边界，用重算换显存。</strong>上图展示了分段重算的原理；真实框架具体保留哪些张量取决于自动微分规则和算子实现。<a class="course-figure-open" href="assets/course-figures/cf-e14-checkpoint-recompute.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
       </figure>
@@ -608,11 +609,12 @@ console.log({continuous:state.theta, restored:full.theta,
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/training-memory-engineering-core.js?v=6801d194919a"></script>
 <script src="assets/training-memory-engineering.js?v=d26217301a4f"></script>
 <script src="assets/preference-training-evidence.js"></script>
 <script src="assets/preference-training.js"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

@@ -73,9 +73,14 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
     assert(await page.locator('#termMatches').isHidden());
     assert(await page.locator('#extraRows a[href="numerical-stability.html"]').isVisible());
     await page.click('#clearSearch');
-    await page.click('[data-filter="ready"]');
-    assert.equal(await page.locator('#catalogList .chapter-row:visible, #extraRows .chapter-row:visible').count(), published.length);
-    await page.click('[data-filter="all"]');
+    const allReady = published.length === Object.keys(status).length;
+    assert.equal(await page.locator('.status-filter').isHidden(),allReady);
+    if (!allReady) await page.click('[data-filter="ready"]');
+    else await page.click('#expandAll');
+    const readySelector = allReady ? '#catalogList .chapter-row:visible, #module-guides b a:visible, #mathCards h3 a:visible, #projectCards h3 a:visible'
+      : '#catalogList .chapter-row:visible, #extraRows .chapter-row:visible';
+    assert.equal(await page.locator(readySelector).count(), published.length);
+    if (!allReady) await page.click('[data-filter="all"]');
     await page.fill('#courseSearch', 'FlashAttention');
     assert(await page.locator('#catalogList a[href="flash-attention-paper.html"]').isVisible());
     await page.click('#clearSearch');
@@ -99,16 +104,16 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       assert(await page.locator('#catalogList a[href="'+file+'"]').isVisible());
       await page.click('#clearSearch');
     }
-    await page.click('[data-filter="planned"]');
-    assert(await page.locator('#catalogEmpty').isVisible());
+    assert.equal(await page.locator('[data-filter="planned"]').isVisible(), !allReady);
     await page.fill('#courseSearch', 'no-matching-topic');
+    assert(await page.locator('#catalogEmpty').isVisible());
     await page.locator('.map-node[href="#module-architecture"]').click();
     assert.equal(await page.locator('#courseSearch').inputValue(), '');
     assert.equal(await page.locator('#module-architecture').evaluate(e => e.open), true);
     assert.equal(await page.locator('[data-filter="all"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.evaluate(() => localStorage.getItem('learning-lab-progress-v1')), null);
     report.controls = [published.length+' published entries match status exactly', '9-node map including architecture',
-      'paper and historical/theory topic search', 'empty planned filter', 'map clears filters and opens target', 'preview makes no learning writes'];
+      'paper and historical/theory topic search', 'publication filter reflects availability', 'map clears filters and opens target', 'preview makes no learning writes'];
     // Follow actual anchors through both visits to H.06, not a synthetic route lookup.
     const steps=await page.evaluate(()=>COURSE.routes.llmSteps);
     const cards=await page.locator('#llmStart .llm-stages a').evaluateAll(es=>es.map(e=>({href:e.href,id:e.id})));
@@ -175,7 +180,13 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       const visit=part=>tab.goto(new URL('llm-evaluation.html?route=llm&part='+part,base).href);
       const mark=()=>tab.locator('#markRead').click();
       const label=()=>tab.locator('#lessonProgress').innerText();
-      const homeMark=async position=>(await tab.locator('#core-step-'+position).innerText()).includes('已标记阅读');
+      const homeMark=async position=>{
+        const link=tab.locator('#core-step-'+position);
+        const phase=tab.locator('#llmStart .phase').filter({has:link});
+        if (!await phase.evaluate(d=>d.open)) await phase.locator('summary').click();
+        assert(await link.isVisible());
+        return (await link.innerText()).includes('已标记阅读');
+      };
       const firstVisit = steps.findIndex(step => step.part === 'basic') + 1;
       const revisit = steps.findIndex(step => step.part === 'extended') + 1;
       assert(firstVisit > 0 && revisit > firstVisit);
@@ -184,6 +195,8 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
       await visit('extended');
       assert.match(await label(),/评估扩展 · 尚未标记阅读/);
       await tab.goto(new URL('index.html',base).href);
+      assert.equal(await tab.locator('#primaryStart').getAttribute('href').then(h=>new URL(h,base).hash),'#extended');
+      assert(await tab.locator('#core-step-'+revisit).isVisible());
       assert(await homeMark(firstVisit));assert.equal(await homeMark(revisit),false);
       const review = tab.locator('#llmStart .review-questions');
       await review.locator('summary').click();

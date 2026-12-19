@@ -4311,7 +4311,7 @@ globalThis.COURSE = {
         "shortLabel": "Agent 路线",
         "stepsKey": "agentSteps",
         "panelId": "agentStart",
-        "summary": "先看一次书店报价要核对什么，再学模型怎样生成回答。执行任务时，分别核对工具回执和最终状态。"
+        "summary": "从生成文字到调用工具，逐步核对书店报价、工具回执和最终状态。"
       },
       {
         "key": "systems",

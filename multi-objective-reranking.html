@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/multi-objective-reranking.css?v=0fe9b2c768f6">
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="C.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -68,7 +69,7 @@
       <h2>02 · 单条效用，无法独自表达“别全都一样”</h2>
       <p>如果只按单条基分 u 从高到低挑出前 3 本，结果依然是清一色的科普书 A、B、C。原因很简单：多样性不是单本书的固有属性，而是<strong>候选与已选内容之间的关系</strong>。当书架第一位已经摆了 A《星空观察》时，紧接着再放同主题、同出版社的 B《星空图鉴》，给读者带来的新意十分有限；但如果前面先放的是文学类 D，B 的冗余度就会低得多。这种依赖已选集合的边际价值，必须放在列表层面动态计算。</p>
       <!-- cf-c10-greedy-prefix -->
-      <figure class="course-figure" id="cf-c10-greedy-prefix"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="重排不是把固定分数再排一次，可横向滚动"><img src="assets/course-figures/cf-c10-greedy-prefix.svg" alt="已选前缀与每个剩余候选共同决定冗余项，过滤硬约束后选最大增量，再更新前缀循环。" loading="lazy"></div><figcaption><strong>图：重排不是把固定分数再排一次。</strong>已选前缀与每个剩余候选共同决定冗余项，过滤硬约束后选最大增量，再更新前缀循环。 <a class="course-figure-open" href="assets/course-figures/cf-c10-greedy-prefix.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+      <figure class="course-figure" id="cf-c10-greedy-prefix"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="重排不是把固定分数再排一次，可横向滚动"><img src="assets/course-figures/cf-c10-greedy-prefix.svg" alt="已选前缀与每个剩余候选共同决定冗余项，过滤硬约束后选最大增量，再更新前缀循环。" loading="lazy" width="960" height="555"></div><figcaption><strong>图：重排不是把固定分数再排一次。</strong>已选前缀与每个剩余候选共同决定冗余项，过滤硬约束后选最大增量，再更新前缀循环。 <a class="course-figure-open" href="assets/course-figures/cf-c10-greedy-prefix.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
       <!-- /cf-c10-greedy-prefix -->
       <p>最经典的打散方法之一是 <strong>MMR（Maximal Marginal Relevance，最大边际相关性）</strong>。它把每一步的边际得分写成“单条效用”减去“与已选集合的最大相似度”。这里我们用多目标基分 u 替换原始相关性，并在每一轮叠加硬约束过滤：</p>
       <div class="formula">sim(i, j) = 0.8 × 1[同主题] + 0.2 × 1[同出版社]<br>ρ(i, S) = maxⱼ∈S sim(i, j)，当 S = ∅ 时 ρ(i, ∅) = 0<br>Δ(i | S) = λ uᵢ − (1 − λ) ρ(i, S)，λ ∈ [0, 1]<small>S 表示当前已经选好的前缀列表。相似度 sim ∈ [0, 1]，越大说明越重复：例如 sim(A, B) = 1，sim(A, C) = 0.8，sim(C, F) = 0.2，sim(A, D) = 0。Δ 是当前轮的边际选择分，并非概率。</small></div>
@@ -312,8 +313,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/multi-objective-reranking.js?v=5db6924a6fdf"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

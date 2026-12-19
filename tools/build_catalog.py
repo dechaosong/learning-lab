@@ -222,7 +222,7 @@ route_meta = [
     dict(key='llmrec', label='LLM4Rec', shortLabel='LLM4Rec 路线', stepsKey='llmrecSteps', panelId='llmrecStart',
          summary='以推荐下一本书为例。学完 F.01–F.03 后，按目标选表示、重排或生成。每个分支都可以单独展开。'),
     dict(key='agent', label='Agent 工程', shortLabel='Agent 路线', stepsKey='agentSteps', panelId='agentStart',
-         summary='先看一次书店报价要核对什么，再学模型怎样生成回答。执行任务时，分别核对工具回执和最终状态。'),
+         summary='从生成文字到调用工具，逐步核对书店报价、工具回执和最终状态。'),
     dict(key='systems', label='LLM 系统架构', shortLabel='系统架构路线', stepsKey='systemsSteps', panelId='systemsStart',
          summary='第一次读配置只跟踪序列长度和层数。看懂缓存后再比较模型架构，按需深入显存、分布式训练和服务调度。'),
 ]

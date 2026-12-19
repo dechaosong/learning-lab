@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="assets/lesson.css">
 <link rel="stylesheet" href="assets/adaptive-optimizers.css?v=d98b2e234dbc">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="B.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -51,7 +52,7 @@
 <p id="ao-version-contract" class="small muted"><strong>与本地 PyTorch 验证脚本的参数对应：</strong>配套脚本在 PyTorch（CPU <code>float64</code>）下使用 <code>AdaGrad(initial_accumulator_value=0, lr_decay=0, eps=1e-8)</code> 与 <code>RMSprop(alpha=0.9, centered=False, momentum=0, eps=1e-8)</code>。完整参考表见 <a href="labs/optimizers/README.md">本地优化器实操指南</a>；核对数值前请先将本页工作台控件调成与脚本一致的超参数。</p>
 </section>
 
-<figure class="course-figure" id="cf-b11-squared-history"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一串梯度平方：累计与遗忘不是一回事，可横向滚动"><img src="assets/course-figures/cf-b11-squared-history.svg" alt="在共用纵轴刻度下比较 AdaGrad 累积平方与 RMSProp 指数移动平均在前三步的状态值。" loading="lazy"></div><figcaption><strong>图：同一串梯度平方，累加与遗忘保存的状态完全不同。</strong>三个柱高均按正文梯度与 <code>β₂ = 0.9</code> 实算。注意实际分母还要开根号再加 <code>ε</code>，状态数值较小并不直接意味着实际位移更大或损失更低。 <a class="course-figure-open" href="assets/course-figures/cf-b11-squared-history.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+<figure class="course-figure" id="cf-b11-squared-history"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="同一串梯度平方：累计与遗忘不是一回事，可横向滚动"><img src="assets/course-figures/cf-b11-squared-history.svg" alt="在共用纵轴刻度下比较 AdaGrad 累积平方与 RMSProp 指数移动平均在前三步的状态值。" loading="lazy" width="960" height="530"></div><figcaption><strong>图：同一串梯度平方，累加与遗忘保存的状态完全不同。</strong>三个柱高均按正文梯度与 <code>β₂ = 0.9</code> 实算。注意实际分母还要开根号再加 <code>ε</code>，状态数值较小并不直接意味着实际位移更大或损失更低。 <a class="course-figure-open" href="assets/course-figures/cf-b11-squared-history.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 
 <div class="note">
 <p><strong>一键回放手算例题：</strong>用同一组梯度 <code>(1, −2)</code>、<code>(0.5, 1)</code>、<code>(−1, 0.5)</code> 从零历史跑三步。先看 RMSProp（<code>β₂ = 0.9</code>），第一坐标的 <code>v</code> 依次为 <code>0.1</code>、<code>0.115</code>、<code>0.2035</code>，第三步分母为 <code>√0.2035 + ε</code>；再切到 Adam（<code>β₂ = 0.99</code>），第三步 <code>v = 0.022276</code>，分母为 <code>√(0.022276 / (1 − 0.99³)) + ε</code>。由于下方工作台各方法共用同一个 <code>β₂</code> 输入框，切换时会自动从头重算。</p>
@@ -174,10 +175,11 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
 <script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
 <script src="assets/adaptive-optimizers.js?v=4b5458bd1b17"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

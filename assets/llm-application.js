@@ -59,7 +59,7 @@
     if(!result.schema)return result;
     const expected=c.expected;
     if(value.book_id!==expected.book_id)result.taskErrors.push(`书籍绑定错误：用户指定 ${expected.book_id}，候选写成 ${value.book_id}。`);
-    if(value.quantity!==expected.quantity)result.taskErrors.push(`数量不一致：应为 ${expected.quantity===null?'null（尚未提供）':expected.quantity}，不能自动补成 1。`);
+    if(value.quantity!==expected.quantity)result.taskErrors.push(`数量不一致：应为 ${expected.quantity===null?'null（尚未提供）':expected.quantity}，候选给出 ${value.quantity}。`);
     if(value.status!==expected.status)result.taskErrors.push(expected.status==='need_info'?'资料不足：应为 need_info，不能编造完整报价。':'固定任务资料完整：应为 quoted；一律拒答也不能完成任务。');
     if(value.total_fen!==expected.total_fen)result.taskErrors.push(expected.total_fen===null?'缺价格、目录条目或数量时 total_fen 应为 null，不能写成 0 或猜测金额。':`独立答案为 ${expected.total_fen} 分；应绑定指定书籍的单价 × 指定数量。`);
     result.task=result.taskErrors.length===0;return result;
@@ -102,17 +102,49 @@
     const id=$('laCase').value,a=audit($('laOutput').value,id),c=getCase(id);
     $('laQuestion').textContent=c.question;
     $('laMessages').textContent=JSON.stringify(buildMessages({caseId:id,includeCatalog:$('laCatalog').checked,instruction:$('laInstruction').value}),null,2);
-    $('laStage').textContent=`${stage}/4 · ${['尚未检查','消息已组装','JSON 语法','字段 Schema','任务正确性'][stage]}`;
-    $('laNext').disabled=stage===4;$('laBack').disabled=stage===0;
-    $('laSteps').querySelectorAll('li').forEach((el,i)=>{el.classList.toggle('active',stage===i+1);el.dataset.done=String(stage>=i+1);});
+    const layers = ['消息','语法','字段','任务'];
+    const checks = [true, a.syntax, a.schema, a.task];
+    const failure = checks.findIndex((v,i) => i < stage && v === false);
+    $('laStage').textContent = stage===0 ? '先猜猜看，这份报价能通过哪几层？' :
+      failure>=0 ? '第 '+failure+' 层未通过。'+(failure<3?'后续检查暂停。':'') :
+      stage===1 ? '消息已组装，下一步检查 JSON 语法。' : '三层校验已通过 '+(stage-1)+' 层。';
+    $('laNext').disabled=stage===4 || failure>=0;
+    $('laNext').textContent=failure>=0?'检查已停止':['组装消息','检查语法','检查字段','检查任务','检查完成'][stage];
+    $('laBack').disabled=stage===0;
+    $('laSteps').querySelectorAll('li').forEach((el,i)=>{
+      const value = i < stage ? checks[i] : null;
+      el.dataset.result = value === null ? 'pending' : value ? 'pass' : 'fail';
+      el.textContent = layers[i]+' · '+(i===0 ? (stage ? '已组装' : '待组装') : resultWord(value));
+    });
+    const outcome=$('laOutcome');
+    outcome.dataset.result=failure>=0?'fail':stage===4?'pass':'pending';
+    if (failure>=0) {
+      const errors=[[],a.syntaxErrors,a.schemaErrors,a.taskErrors][failure];
+      outcome.textContent=layers[failure]+'检查失败。'+errors[0];
+    } else if(stage===4) {
+      outcome.textContent = '三层检查通过。'+(c.expected.status==='quoted'
+        ? '这道题的应付书款为 '+c.expected.total_fen+' 分。'
+        : '资料不足，保留已知字段，总价为 null。');
+    } else {
+      outcome.textContent=['可以直接检查全部，也可以逐步查看。','输入已组装，尚未校验候选。','语法通过。还要核对字段和任务。','字段通过。最后核对书号、数量、状态和金额。'][stage];
+    }
+    $('laMessagePanel').open=stage===1;
     ['laMessagePanel','laSyntax','laSchema','laTask'].forEach((name,i)=>{$(name).hidden=stage<i+1;});
-    list($('laSyntax'),'② JSON 语法',a.syntaxErrors,a.syntax?'通过：文本可以解析；尚不能判断它是否是所需对象。':'失败：后续检查暂停。');
-    list($('laSchema'),'③ 字段 Schema',a.schemaErrors,a.schema===null?'未检查：先修复语法。':a.schema?'通过：字段名、类型与范围合规；尚不能判断金额是否属于这本书。':'失败：先修复字段，任务检查暂停。');
-    list($('laTask'),'④ 固定任务正确性',a.taskErrors,a.task===null?'未检查：先通过语法与 Schema。':a.task?'通过：书籍、数量、金额及信息不足行为都与固定答案一致。':'失败：合法结构没有完成这道任务。');
-    if(stage===4){$('laTask').append(node('p','任务标准答案始终以完整目录为准；移除输入目录会造成信息缺口，但不会改写标准答案。此时返回 need_info 虽然诚实、没有胡乱猜测，但在端到端任务中仍计为未完成，便于把失败定位到输入缺失。'));}
+    list($('laSyntax'),'第 1 层 · JSON 语法',a.syntaxErrors,a.syntax?'通过：文本可以解析；尚不能判断它是否是所需对象。':'失败：后续检查暂停。');
+    list($('laSchema'),'第 2 层 · 字段 Schema',a.schemaErrors,a.schema===null?'未检查：先修复语法。':a.schema?'通过：字段名、类型与范围合规；尚不能判断金额是否属于这本书。':'失败：先修复字段，任务检查暂停。');
+    list($('laTask'),'第 3 层 · 固定任务正确性',a.taskErrors,a.task===null?'未检查：先通过语法与 Schema。':a.task?'通过：书籍、数量、金额及信息不足行为都与固定答案一致。':'失败：合法结构没有完成这道任务。');
+    if(stage===4 && !$('laCatalog').checked && a.task!==null){
+      $('laTask').append(node('p',c.expected.status==='quoted' ?
+        '这道题按完整目录可以报价。即使输入缺了目录，验证器仍按原题检查，返回 need_info 无法完成原任务。' :
+        '这道题即使查到完整目录也无法报价。核对是否保留了已知的书号和数量，并正确标出资料不足。'));
+    }
     $('laComparison').hidden=!comparison;if(comparison)renderComparison();
   }
-  function generate(){ $('laOutput').value=candidate($('laCase').value,$('laStrategy').value,$('laCatalog').checked);stage=0;render(); }
+  function generate(){
+    $('laSource').textContent = $('laStrategy').value==='first'?'规则 A':'规则 B';
+    $('laOutput').value=candidate($('laCase').value,$('laStrategy').value,$('laCatalog').checked);
+    stage=0;render();
+  }
   function reset(){ $('laCase').value='two';$('laStrategy').value='first';$('laCatalog').checked=true;$('laInstruction').value=INSTRUCTION;$('laFault').value='binding';comparison=false;generate(); }
   $('laNext').addEventListener('click',()=>{stage=stageNext(stage);render();});
   $('laBack').addEventListener('click',()=>{stage=Math.max(0,stage-1);render();});
@@ -120,9 +152,9 @@
   $('laGenerate').addEventListener('click',generate);
   $('laReset').addEventListener('click',reset);
   $('laCompare').addEventListener('click',()=>{comparison=!comparison;render();});
-  $('laLoadFault').addEventListener('click',()=>{$('laOutput').value=fault($('laCase').value,$('laFault').value);stage=0;render();});
+  $('laLoadFault').addEventListener('click',()=>{$('laSource').textContent='错误样例';$('laOutput').value=fault($('laCase').value,$('laFault').value);stage=0;render();});
   $('laCase').addEventListener('change',generate);$('laCatalog').addEventListener('change',generate);
-  $('laOutput').addEventListener('input',()=>{stage=0;render();});
+  $('laOutput').addEventListener('input',()=>{$('laSource').textContent='手动编辑';stage=0;render();});
   $('laInstruction').addEventListener('input',()=>{stage=0;render();});
   $('laStrategy').addEventListener('change',generate);
   reset();

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/attention-masks.css">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.07">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -116,7 +117,7 @@
         <p>初学时很容易把两种掩码混为一谈：<strong>Attention mask（注意力掩码）</strong>控制“谁能读谁”，概念上是二维的 Query × Key 矩阵（形状 T<sub>q</sub> × T<sub>k</sub>）；<strong>loss mask（损失掩码）</strong>控制“哪些预测位置计入训练损失”，是一维的位置开关（形状 T）。实际代码里为了效率可能会广播或压缩维度，但在理解机制时一定要分清它们各自作用在什么地方。</p>
         <figure class="course-figure" id="cf-d07-mask-axes">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="左侧四乘四因果可见矩阵，右侧四个下一 Token 目标及其 loss mask，提示末位置预测第一个回答目标。可横向滚动">
-            <img src="assets/course-figures/cf-d07-mask-axes.svg" alt="左侧四乘四因果可见矩阵，右侧四个下一 Token 目标及其 loss mask，提示末位置预测第一个回答目标。" loading="lazy">
+            <img src="assets/course-figures/cf-d07-mask-axes.svg" alt="左侧四乘四因果可见矩阵，右侧四个下一 Token 目标及其 loss mask，提示末位置预测第一个回答目标。" loading="lazy" width="940" height="460">
           </div>
           <figcaption><strong>图：两张完全不同的掩码——二维信息连接与一维损失监督。</strong>本图不含 padding，<code>EOS</code>（结束符）是最后一个有效监督目标；如果句尾还有 padding，需要额外在左侧屏蔽无效 Key，并在右侧排除对应损失。<a class="course-figure-open" href="assets/course-figures/cf-d07-mask-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -318,8 +319,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/attention-masks.js"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

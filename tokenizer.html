@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="从字符、字节到子词，亲手训练一个透明的 BPE 分词器，追踪合并、词表、ID 与编码解码。">
   <title>D.03 Tokenizer 工坊 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
+  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
   <link rel="stylesheet" href="assets/tokenizer.css?v=aa663e20bf17">
-<link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403"><link rel="stylesheet" href="assets/course-figures.css"></head>
+<link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403"><link rel="stylesheet" href="assets/course-figures.css"><link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+</head>
 <body data-chapter="D.03">
 <a class="skip-link" href="#main-content">跳到正文</a>
 <div class="lesson-shell">
@@ -43,7 +44,7 @@
 
     <section class="article-section prose" id="bpe-principle">
       <h2>02 / BPE：把高频相邻片段合并成子词</h2>
-      <p>为了在“纯字符（词表小但序列太长）”与“纯整词（序列短但词表过大且容易遇到生词）”之间找到平衡，现代大模型广泛采用子词分词，其中最经典的就是 <strong>BPE（Byte Pair Encoding，字节对编码）</strong>。它的核心想法非常朴素：先用最小单位表示整份语料，每轮统计所有相邻 Token 对的出现次数，把最高频的那一对合并成一个新 Token；不断重复这一过程，高频常见词会逐渐合并成整块，而低频生僻词则自动保留为可复用的子词片段。名字里虽然带有 Byte，但算法本身既可以从字节起步，也可以从字符起步。</p><figure class="course-figure" id="cf-d03-bpe-merges"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留，可横向滚动"><img src="assets/course-figures/cf-d03-bpe-merges.svg" alt="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留。" loading="lazy"></div><figcaption><strong>图：BPE 的两轮合并——哪些片段真正合到了一起？</strong>顺着连线从上往下核对 9 → 5 → 3 的变化；本图用码点级 BPE 演示，实际工程中也常从 UTF-8 字节起步。<a class="course-figure-open" href="assets/course-figures/cf-d03-bpe-merges.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+      <p>为了在“纯字符（词表小但序列太长）”与“纯整词（序列短但词表过大且容易遇到生词）”之间找到平衡，现代大模型广泛采用子词分词，其中最经典的就是 <strong>BPE（Byte Pair Encoding，字节对编码）</strong>。它的核心想法非常朴素：先用最小单位表示整份语料，每轮统计所有相邻 Token 对的出现次数，把最高频的那一对合并成一个新 Token；不断重复这一过程，高频常见词会逐渐合并成整块，而低频生僻词则自动保留为可复用的子词片段。名字里虽然带有 Byte，但算法本身既可以从字节起步，也可以从字符起步。</p><figure class="course-figure" id="cf-d03-bpe-merges"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留，可横向滚动"><img src="assets/course-figures/cf-d03-bpe-merges.svg" alt="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留。" loading="lazy" width="940" height="500"></div><figcaption><strong>图：BPE 的两轮合并——哪些片段真正合到了一起？</strong>顺着连线从上往下核对 9 → 5 → 3 的变化；本图用码点级 BPE 演示，实际工程中也常从 UTF-8 字节起步。<a class="course-figure-open" href="assets/course-figures/cf-d03-bpe-merges.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 
       <p>要特别区分两个阶段：<strong>训练分词器</strong>是从语料统计频次、建立词表并记录合并规则；<strong>调用分词器</strong>则是用已经固定的词表和规则去编码新文本。整个过程完全发生在语言模型之前——此时还没有词向量查表（Embedding）、注意力机制（Attention）或反向传播。</p>
       <div class="formula">相邻对计数 C(a, b) = 当前 Token 序列中，a 后面紧跟 b 的位置数</div>
@@ -203,8 +204,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/tokenizer.js?v=a7bab1001b80"></script>
-<script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script><script src="assets/text-foundations.js?v=5754e1a77908"></script></body>
+<script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script><script src="assets/text-foundations.js?v=5754e1a77908"></script><script src="assets/study.js?v=b97545e78f81"></script>
+</body>
 </html>

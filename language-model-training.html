@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/language-model-training.css">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.12">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -110,7 +111,7 @@
         <p>算完平均损失之后，怎样反推出每个参数该往哪边调？在微型 Decoder 的末端，<strong>LM head（输出头）</strong>把每个位置的 4 维隐藏状态 <code>h ∈ ℝ⁴</code> 乘以权重矩阵 <code>W</code>（形状 4 × 6，无偏置，也不与词嵌入共享权重），映射到 6 个词表项的 logits：<code>z = h W</code>。本章冻结前面 188 个底座参数，只更新这 24 个输出头参数，好让你把每一格梯度都算明白。</p>
         <figure class="course-figure" id="cf-d12-head-gradient">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="固定底座产生 N 乘 4 的隐藏表示，4 乘 6 的输出头生成 logits，交叉熵梯度经 H 转置回到 24 参数的输出头，可横向滚动">
-            <img src="assets/course-figures/cf-d12-head-gradient.svg" alt="固定底座产生 N 乘 4 的隐藏表示，4 乘 6 的输出头生成 logits，交叉熵梯度经 H 转置回到 24 参数的输出头。" loading="lazy">
+            <img src="assets/course-figures/cf-d12-head-gradient.svg" alt="固定底座产生 N 乘 4 的隐藏表示，4 乘 6 的输出头生成 logits，交叉熵梯度经 H 转置回到 24 参数的输出头。" loading="lazy" width="940" height="510">
           </div>
           <figcaption><strong>图：本章的一次更新，精准落在哪 24 个参数上？</strong>图中将本批次的 N 个有效目标位置收集为矩阵 H [N, 4]；这里冻结底座只更新输出头，方便逐项核对梯度，而非完整 Transformer 预训练。<a class="course-figure-open" href="assets/course-figures/cf-d12-head-gradient.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -276,9 +277,10 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/decoder-core.js"></script>
 <script src="assets/language-model-training.js?v=b845dfc2da8c"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

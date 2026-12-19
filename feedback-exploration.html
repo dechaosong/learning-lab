@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/feedback-exploration.css?v=d37125ec00c8">
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="C.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -54,7 +55,7 @@
       <h2>02 · 只推荐已经占优的内容，会学到什么</h2>
       <p>顺着 <a href="multi-objective-reranking.html">C.10</a> 的决策视角继续想：曝光机会是稀缺的，你今天选择展示什么，直接决定了明天能收集到谁的反馈。为了把这条反馈回路看得一清二楚，我们把场景简化成一个每轮只挑 1 本书展示的<strong>两臂多臂老虎机（two-arm Bandit）</strong>：书 A 的真实点击概率是 0.35，新上架的书 B 实际更受欢迎（真实点击概率 0.60）。但推荐策略看不到这两个隐藏真值，每一轮只能得知“自己选出的那本书有没有被点”，永远不知道落选的那本书本轮表现会如何。</p>
       <!-- cf-c11-exposure-loop -->
-      <figure class="course-figure" id="cf-c11-exposure-loop"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="策略决定曝光，曝光又塑造策略，可横向滚动"><img src="assets/course-figures/cf-c11-exposure-loop.svg" alt="回路对应本页单物品 Bandit：策略只用已曝光点击更新。下方按物品每次展示计算点击概率，位置偏差是独立算例，没有混入这个 Bandit 的反馈生成器。" loading="lazy"></div><figcaption><strong>图：策略决定曝光，曝光又塑造策略。</strong>策略只从已曝光的物品中获得反馈并更新估计；未曝光物品的结果在本轮不可观察。 <a class="course-figure-open" href="assets/course-figures/cf-c11-exposure-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+      <figure class="course-figure" id="cf-c11-exposure-loop"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="策略决定曝光，曝光又塑造策略，可横向滚动"><img src="assets/course-figures/cf-c11-exposure-loop.svg" alt="回路对应本页单物品 Bandit：策略只用已曝光点击更新。下方按物品每次展示计算点击概率，位置偏差是独立算例，没有混入这个 Bandit 的反馈生成器。" loading="lazy" width="960" height="545"></div><figcaption><strong>图：策略决定曝光，曝光又塑造策略。</strong>策略只从已曝光的物品中获得反馈并更新估计；未曝光物品的结果在本轮不可观察。 <a class="course-figure-open" href="assets/course-figures/cf-c11-exposure-loop.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
       <!-- /cf-c11-exposure-loop -->
       <p>为了模拟“老书先入为主”的冷启动困境，我们在开始前放一组初始伪计数：A 有 1 次点击 / 1 次曝光（初始估计 1.0），B 有 0 次点击 / 1 次曝光（初始估计 0.0）。需要注意，<strong>伪计数只用来构造初始印象，绝不计入后续的真实曝光、真实点击率或 IPS 分母</strong>。每一轮，策略把“伪计数 + 已观察到的真实计数”相加算出经验均值，均值更高者称为贪心项（平分时优先选 A），再按经典的 <strong>ε-greedy（ε-贪心）</strong> 策略抽样：</p>
       <div class="formula">πₜ(a) = (1 − ε) · 1[a 是贪心项] + ε / 2<small>探索率 ε ∈ [0, 1]：以 1 − ε 的概率利用当前最优估计，以 ε 的概率在两个动作间均匀探索。注意均匀探索本身也有一半机会再次抽到贪心项，因此 ε = 0.2 时，贪心项与非贪心项的真实选择概率分别是 0.9 和 0.1，而不是 0.8 和 0.2。</small></div>
@@ -336,8 +337,9 @@ clipped = ips_estimate(logs, clip=10)
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/feedback-exploration.js?v=3bde00595765"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

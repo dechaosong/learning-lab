@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="assets/transformer-decoder.css">
   <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
   <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="D.09">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -97,7 +98,7 @@
         <p>拿到输入 X 后，信号就踏上了一条贯穿全层的“高速公路”——<strong>残差连接（residual connection）</strong>。每次经过子层（注意力或前馈网络），我们都把子层的输出直接加回到原表示上：比如原表示是 [1, 2]，子层输出改变量 [0.1, −0.3]，相加后得到 [1.1, 1.7]。这种结构让每一层只需学习“在原有表示上微调什么”，也为反向传播提供了顺畅的梯度直通路径（要求相加两端的形状完全一致）。</p>
         <figure class="course-figure" id="cf-d09-prenorm-residual">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。可横向滚动">
-            <img src="assets/course-figures/cf-d09-prenorm-residual.svg" alt="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。" loading="lazy">
+            <img src="assets/course-figures/cf-d09-prenorm-residual.svg" alt="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。" loading="lazy" width="940" height="650">
           </div>
           <figcaption><strong>图：沿残差主路看清一个 Pre-Norm Decoder 块。</strong>顺着左侧的残差旁路核对两次相加的张量形状：进入与离开每个子层时，主路宽度始终保持为 [T, 4]，直到最后经 LM head 才映射到 6 维词表 logits。<a class="course-figure-open" href="assets/course-figures/cf-d09-prenorm-residual.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -313,10 +314,11 @@
     <footer>Learning Lab · D.09 · 拼起完整 Transformer Decoder</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-<script src="assets/lesson.js?v=b14718e95cc1"></script>
+<script src="assets/curriculum.js?v=eb285c46b002"></script>
+<script src="assets/lesson.js?v=eabfb5db6d07"></script>
 <script src="assets/decoder-core.js"></script>
 <script src="assets/transformer-decoder.js"></script>
 <script src="assets/transformer-bridge.js"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>

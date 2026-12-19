@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="系统梳理张量并行（TP）、流水线并行（PP）、上下文并行（CP / Ring Attention）、专家并行（EP）与数据并行（DP）的切分维度、通信路径与进程组组合。">
   <title>I.09 混合并行：矩阵、层、序列和专家各切哪里？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=acc33bf562ba">
+  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
   <link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
   <style>#parallelOutputSummary td.micro-zero{background:#c6e9dc;color:#144638;font-weight:700}</style>
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="I.09">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -273,7 +274,7 @@
 
         <figure class="course-figure" id="cf-i09-expert-groups">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="两种组不能混用，可横向滚动">
-            <img src="assets/course-figures/cf-i09-expert-groups.svg" alt="横向的 rank 0、1 与 rank 2、3 分别组成专家派发组。纵向的 0、2 同步 E0，1、3 同步 E1。" loading="lazy">
+            <img src="assets/course-figures/cf-i09-expert-groups.svg" alt="横向的 rank 0、1 与 rank 2、3 分别组成专家派发组。纵向的 0、2 同步 E0，1、3 同步 E1。" loading="lazy" width="1000" height="615">
           </div>
           <figcaption><strong>图：两种进程组不能混用。</strong>先沿横向实线看某个 token 能路由到哪些专家，再沿纵向虚线找该专家参数在另一数据副本上的梯度同步伙伴；路由器的同步组需另行列出。 <a class="course-figure-open" href="assets/course-figures/cf-i09-expert-groups.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
@@ -354,9 +355,10 @@
       <footer>学习实验室 · I.09 混合并行（TP / PP / CP / EP / DP）</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=82aea5d3f5fe"></script>
-  <script src="assets/lesson.js?v=b14718e95cc1"></script>
+  <script src="assets/curriculum.js?v=eb285c46b002"></script>
+  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
   <script src="assets/hybrid-parallelism.js?v=2840abb21bd3"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
+<script src="assets/study.js?v=b97545e78f81"></script>
 </body>
 </html>
