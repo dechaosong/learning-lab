@@ -104,6 +104,7 @@
         <h3>把最终分布变成一把刻度尺</h3>
         <p>拿到归一化后的最终分布（比如猫 4/7、狗 3/7），程序把区间 [0, 1) 按<strong>词表 ID 顺序</strong>切分成两段：猫占 [0, 4/7)，狗占 [4/7, 1)（被截断的词区间长度为 0，不可能被抽中）。接着从均匀分布抽一个随机数 u：若 u = 0.72，它大于 4/7 ≈ 0.5714，就落进狗的区间，于是本步选出“狗”。注意区分两种排序：截断时按<strong>概率从高到低</strong>挑选集合，画抽样刻度尺时按<strong>词表 ID</strong> 顺次排布区间。</p>
       </div>
+      <div class="note"><strong>常见推理接口的进阶参数：Min-p 采样与 Frequency / Presence Penalty。</strong>在高温度（如 T &gt; 1）下，Top-p 往往仍会把大量极低概率的长尾词拉进候选池；<strong>Min-p</strong>（Nguyen et al., 2024）改为以当前最高概率 p<sub>max</sub> 为基准动态设定下限 <code>p_threshold = p_min · p_max</code>，只保留 <code>pᵢ ≥ p_threshold</code> 的词——当模型非常笃定（p<sub>max</sub> = 0.9）时自动收紧阈值，当多个候选旗鼓相当（p<sub>max</sub> = 0.2）时则允许保留更多合理分支。此外，除按比例缩放的 repetition penalty 外，许多 API 还提供线性减分项：<strong>Presence Penalty</strong> 对已出现过的词施加固定一次性扣分（鼓励引入新话题），<strong>Frequency Penalty</strong> 则按出现次数线性累加扣分（强力抑制反复念叨同一词）。</div>
     </section>
 
     <section class="article-section" id="randomness">
@@ -354,11 +355,11 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/generation-sampling.js?v=c354f09319bc"></script>
 <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
 <script src="assets/inference-foundations.js?v=786788698106"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

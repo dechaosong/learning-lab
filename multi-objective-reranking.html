@@ -47,7 +47,7 @@
       <p>现实业务很少只追求单一的相关性，书店往往还关心内容质量和商业收益。这里给每本书加上两个属性：编辑评定的质量星级（1–5 星）和售出一本的毛利（0–20 元）。如果直接把“0.95 相关性 + 10 元毛利”相加，只要把毛利单位从“元”换成“分”，10 元就变成 1000 分，相关性立刻被彻底淹没。因此，<strong>脱离量纲谈权重没有任何意义</strong>——必须先把不同目标映射到可比的固定区间。</p>
       <div class="formula">qᵢ = (starsᵢ − 1) / 4，mᵢ = marginᵢ / 20<br>ā = a / (a + b + c)，b̄ = b / (a + b + c)，c̄ = c / (a + b + c)<br>uᵢ = ā rᵢ + b̄ qᵢ + c̄ mᵢ ∈ [0, 1]<small>r ∈ [0, 1] 为上游给出的相关性分数；stars ∈ [1, 5] 为星级；margin ∈ [0, 20] 元为单本毛利。非负权重 a、b、c 至少有一个大于 0，归一化后三者之和为 1。</small></div>
       <p>这里刻意采用<strong>事先约定的固定上下界</strong>，而不是按当前这批候选的最小值与最大值做动态 min–max 缩放。这样做的好处是单品得分稳定：书 A 的 10 元毛利永远映射到 0.5，不会因为同批候选里删掉了一本高价书就突然跳变。若日后商品毛利突破 20 元，则需要显式修订上限与权重配置。同时也要清醒地看到：统一到 [0, 1] 只是消除了单位差异，既不表示 0.1 的相关性与 0.1 的毛利拥有同等业务价值，也不能修正上游预估本身的偏差。</p>
-      <p>在真实工业推荐系统中，这一步对应着精排下游的<strong>多目标融合（multi-task fusion）</strong>：上游多任务模型往往同时输出点击率（CTR，Click-Through Rate）、转化率（CVR，Conversion Rate）、完播率或停留时长等预估值。不同任务的量级和概率分布差异很大，因此线上通常会先做我们在 <a href="ranking-feature-interactions.html#calibration-esmm">C.08</a> 讨论过的<strong>概率校准（calibration）</strong>（确保预估概率贴近真实发生率，避免某一路预估系统性偏高），再按业务期望价值设计线性加权或幂次融合公式，最后才把合成后的单条效用 uᵢ 送进重排阶段。除了 C.08 介绍的串联漏斗模型 ESMM 外，当业务需要同时优化点击、时长、点赞、收藏等非串联目标时，如何用多门混合专家（MMoE）、渐进分层提取（PLE）等网络缓解多任务冲突，我们将在 <a href="industrial-rec-scaling.html">C.12 工业推荐模型如何扩大规模</a> 中系统展开。</p>
+      <p>在真实工业推荐系统中，这一步对应着精排下游的<strong>多目标融合（multi-task fusion）</strong>：上游多任务模型往往同时输出点击率（CTR，Click-Through Rate）、转化率（CVR，Conversion Rate）、完播率或停留时长等预估值。不同任务的量级和概率分布差异很大，因此线上通常会先做我们在 <a href="ranking-feature-interactions.html#calibration-esmm">C.08</a> 讨论过的<strong>概率校准（calibration）</strong>（确保预估概率贴近真实发生率，避免某一路预估系统性偏高），再按业务期望价值设计线性加权或幂次融合公式，最后才把合成后的单条效用 uᵢ 送进重排阶段。除了 C.08 介绍的串联漏斗模型 ESMM 外，当业务需要同时优化点击、时长、点赞、收藏等非串联目标时，多门混合专家（MMoE）、渐进分层提取（PLE）等网络架构的思路可在 <a href="industrial-rec-scaling.html">C.12 工业推荐模型如何扩大规模</a> 中对照了解。</p>
       <div class="table-scroll">
         <table class="matrix-table">
           <thead><tr><th>候选</th><th>主题 / 出版社</th><th>相关性 r</th><th>星级 → q</th><th>毛利（元）→ m</th><th>默认基分 u</th></tr></thead>
@@ -85,6 +85,7 @@
         <summary>为什么惩罚项用最大相似度 maxSim，而不是与已选项的相似度总和？</summary>
         <p>取最大值（maxSim）重点盯防“高度撞车”——只要列表里已经有一本非常相似的书，新候选就会受到足够大的惩罚；而如果改用相似度总和，多个弱相关的书累积起来也可能把原本不错的候选拉下去，且惩罚项会随列表长度线性膨胀。此外，后文用来评估列表的“平均两两多样性”与这里的逐步 maxSim 惩罚并非同一个函数，因此 MMR 目标分更高，并不自动保证平均两两多样性更高。</p>
       </details>
+      <aside class="note"><strong>工业重排的两类进阶方法：</strong>① <strong>DPP（行列式点过程，Determinantal Point Process）</strong>把候选集合的质量与特征相似度编码进半正定核矩阵 L，通过最大化子集行列式 det(L<sub>S</sub>)（几何上对应向量张成的体积）同时兼顾个体相关性与全局集合多样性，避免了 MMR 只看“两两最大相似度”的局部视野；② <strong>列表级神经重排（如 PRM / SetRank）</strong>用自注意力在整批候选之间做跨项上下文交互，直接捕捉“相邻商品价格对比、题材连贯性与视觉疲劳”等精细的列表效应。</aside>
     </section>
 
     <section class="article-section" id="metrics">
@@ -313,9 +314,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/multi-objective-reranking.js?v=5db6924a6fdf"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

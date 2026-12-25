@@ -124,8 +124,9 @@
 <ol>
 <li><strong>曲率发散界</strong>：在窄谷地形里，普通 SGD 在纵坐标上的误差每步乘以 <code>(1 − 16η)</code>，因此只有 <code>0 &lt; η &lt; 1/8 = 0.125</code> 时才会收敛，<code>η = 0.125</code> 会等幅来回震荡，点击“载入发散大步长”即可看到失控并在数值超限时保留最后完整状态；注意这个阈值不能直接照搬到动量法或非凸地形。</li>
 <li><strong>非凸鞍点停滞</strong>：切换到“非凸双井”，将初始 <code>(x, y)</code> 设为 <code>(0, 0)</code> 后单步更新，此时梯度恰好是 <code>[0, 0]</code>，三种确定性方法都会停在鞍点一动不动；把初始 <code>x</code> 稍微挪到 <code>0.01</code> 再试，就能看到参数顺着不稳定方向滑入井底。</li>
-<li><strong>核对坐标与速度</strong>：如果保持初始 <code>y = 2</code>、只把 <code>x</code> 改成 <code>0</code>，梯度为 <code>[0, 2]</code>，在 <code>η = 0.05</code> 下第一步 <code>y</code> 会落到 <code>1.9</code>（留意符号：速度 <code>v</code> 与纵坐标 <code>y</code> 是两个量）。</li>
+<li><strong>核对坐标与速度</strong>：继续保持“非凸双井”地形，将初始坐标设为 <code>(0, 2)</code>，梯度为 <code>[0, 2]</code>，在 <code>η = 0.05</code> 下第一步 <code>y</code> 会落到 <code>1.9</code>（留意符号：速度 <code>v</code> 与纵坐标 <code>y</code> 是两个量）。</li>
 </ol>
+<p class="small">理论直觉：在条件数为 <code>κ = λ<sub>max</sub> / λ<sub>min</sub></code>（见 <a href="curvature-hessian.html">M.11 曲率与 Hessian</a>）的二次狭谷上，普通 SGD 的收敛步数随 <code>O(κ)</code> 线性恶化，而 Polyak 重球动量与 Nesterov 加速在最优参数附近可把迭代复杂度压低到 <code>O(√κ)</code>。</p>
 </div>
 </section>
 
@@ -152,11 +153,11 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
 <script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
 <script src="assets/momentum-nesterov.js?v=9242afdcc957"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

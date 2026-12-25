@@ -105,7 +105,8 @@
       <p>在下方 A/B 模拟面板里，我们设定了一个经典的“短期涨、长期跌”场景：对照组首日点击率 0.20、7 日回访率 0.40；实验组首日点击率升到 0.26，但 7 日回访率降到 0.35（比如标题党提升了即刻点击，却伤害了复访意愿）。在独立用户的二元结果上，我们可以用未合并方差的正态近似计算 95% 置信区间：</p>
       <div class="formula">Δ̂ = p̂<sub>B</sub> − p̂<sub>A</sub><br>SE = √[p̂<sub>A</sub>(1 − p̂<sub>A</sub>) / n<sub>A</sub> + p̂<sub>B</sub>(1 − p̂<sub>B</sub>) / n<sub>B</sub>]<br>近似 95% 置信区间 = Δ̂ ± 1.96 × SE<small>SE 为标准误（Standard Error）。通常要求每组的成功数与失败数均不少于 5，才适用这一大样本正态近似；遇到极稀疏比例或组内聚类数据时，需要改用精确区间或按随机化单位聚类计算方差（如用于比率指标的 Delta 方法，Delta Method）。</small></div>
       <p>举个手算例子：若对照组 40 / 200（20%）、实验组 52 / 200（26%），两者的<strong>绝对差</strong>是 0.26 − 0.20 = 0.06，即 <strong>6 个百分点</strong>；而<strong>相对提升</strong>是 0.06 / 0.20 = 30%。两者完全不同，写报告时切忌把“提升 6 个百分点”说成“提升 6%”。如果算出的 95% 置信区间跨过了 0，说明当前样本量下还不足以排除“真实差异为 0”的可能——但也绝不意味着已经证明两策略完全等效（证明等效需要预先设定可接受的非劣边界并做专门检验）。</p>
-      <p>下方交互实验还特意设置了一个反面操作：把每名用户的同一条结果复制 4 次，再错误地按独立样本套公式。你会看到，点估计纹丝不动，但算出来的标准误 SE 却凭空减半（变成 1 / √4 = 0.5 倍），置信区间瞬间变窄一半！画面看起来仿佛“统计显著”了，实际上独立证据连半条都没增加。这就是按用户分流却按请求（曝光行）算方差的致命错觉。更深入的线上实验异常排查（如分流比例失衡 SRM、方差缩减 CUPED、多重检验等），我们将在 <a href="online-experiment-diagnostics.html">C.15 线上实验诊断与统计陷阱</a> 中专门拆解。</p>
+      <p>下方交互实验还特意设置了一个反面操作：把每名用户的同一条结果复制 4 次，再错误地按独立样本套公式。你会看到，点估计纹丝不动，但算出来的标准误 SE 却凭空减半（变成 1 / √4 = 0.5 倍），置信区间瞬间变窄一半！画面看起来仿佛“统计显著”了，实际上独立证据连半条都没增加。这就是按用户分流却按请求（曝光行）算方差的致命错觉。关于方差缩减 <strong>CUPED</strong> 与分流比例失衡检验 <strong>SRM</strong>，详见 <a href="industrial-rec-scaling.html#ab-guardrails">C.12 线上实验统计学底座</a>；而更深入的线上实验异常排查（流式延迟、特征穿越、辛普森悖论、超时降级与偷看/多重检验陷阱），将在 <a href="online-experiment-diagnostics.html">C.15 在线流式训练与线上实验故障侦探</a> 中逐案拆解。</p>
+      <details><summary>延伸方法 · 上下文老虎机（UCB / Thompson Sampling）与交叉评测（Interleaving）</summary><p><strong>从 ε-greedy 到智能探索：</strong>固定比例 ε-greedy 会持续给明显较差的臂分配均匀探索流量；生产系统常改用 <strong>UCB1 / LinUCB</strong>（按“均值 + 不确定性上界”优先探索高潜力且样本少的臂）或 <strong>Thompson Sampling</strong>（从每臂的后验分布如 Beta 分布采样决策，自动随不确定性收敛减少无效试错）。</p><p><strong>Team Draft Interleaving（交替混排评测）：</strong>比较两个排序模型时，与其让不同用户分别看到 A 或 B（承受巨大的用户间方差），不如把 A、B 的榜单按轮流抽取规则混排进同一位用户的同一次列表，只比较来自 A 和 B 的结果谁赢得更多点击——在排序迭代阶段常能以 1/10–1/100 的流量快速筛出优劣，再用完整 A/B 检验衡量最终业务收益。</p></details>
       <aside class="note">这里的 95% 置信区间针对的是“预先固定终点、只检验单个主指标”的情形。如果实验跑到一半每天偷看一次、一看到显著就提前叫停，或者同时盯 20 个指标专挑显著的报喜，真实误报率会远高于 5%。同样，短期点击上涨而 7 日回访下降时，需要结合预先设定的护栏指标审慎权衡，不能单凭首日点击放量。</aside>
     </section>
 
@@ -337,9 +338,9 @@ clipped = ips_estimate(logs, clip=10)
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/feedback-exploration.js?v=3bde00595765"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -208,6 +208,7 @@ function compare() {
   } catch(e) { $('clComparison').hidden=true;$('clError').textContent=e.message; }
 }
 ['clPoints','clK','clScaleX','clScaleY','clInit','clSeed','clMax'].forEach(id=>$(id).addEventListener('input',invalidate));
+['clK','clInit'].forEach(id=>$(id).addEventListener('change',invalidate));
 $('clPreset').addEventListener('change',()=>setPreset($('clPreset').value));
 $('clNext').addEventListener('click',()=>advance(false));$('clAll').addEventListener('click',()=>advance(true));
 $('clReset').addEventListener('click',()=>{setPreset('books');$('clProbeX').value='4';$('clProbeY').value='4';});

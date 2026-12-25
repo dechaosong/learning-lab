@@ -162,6 +162,7 @@
         <figcaption>DDP 会把参数梯度打包成一个个连续的通信桶（Bucket），边做前面层的反向计算、边同步后面层的梯度，从而争取把通信时间隐藏在计算背后。实际能重叠多少，取决于模型结构、Bucket 大小与网络硬件。</figcaption>
       </figure>
       <p>在分布式通信里，需要通信组内所有进程共同参与的原语称为<strong>集合通信（Collective）</strong>，All-Reduce 是其中最常见的一种。实际运行时，底层的通信原语（例如日志中能看到的 <code>c10d::allreduce_</code> 和 <code>gloo:all_reduce</code>）做的往往只是元素级求和（SUM），而 DDP 在此之上再除以 <code>world_size</code> 完成平均。不要把“调用了一次 All-Reduce”简单等同于“已经算对了全局平均梯度”，真正的分母永远取决于你的损失定义。</p>
+      <div class="note"><strong>集合通信代价直觉：Ring All-Reduce 与 Tree All-Reduce。</strong>设梯度总字节数为 <code>Φ</code>、进程数为 <code>W</code>、单次消息启动延迟为 <code>α</code>、单链路带宽为 <code>β</code>。经典 <strong>Ring All-Reduce</strong> 分成 1 次 Reduce-Scatter 与 1 次 All-Gather，每张卡总共发送（以及接收）的数据量为 <code>2 · (W − 1) / W · Φ</code>，带宽项与卡数 <code>W</code> 几乎无关（大 <code>W</code> 时趋近 <code>2Φ / β</code>），但延迟步数为 <code>2(W − 1)α</code>，卡数很大时小张量会被延迟拖慢；<strong>Tree All-Reduce</strong> 则把延迟步数压到 <code>O(log W)</code>。NCCL 会按张量大小与集群规模动态选择 Ring 或 Tree，这也是 DDP 要把大量小参数梯度打包进连续 <strong>Bucket</strong> 再发通信的根本原因——把许多小延迟合并成少量大带宽传输。</div>
       <p>再看<strong>梯度累积（Gradient Accumulation）</strong>。教科书常把有效全局 Batch 写成 <code>每 Rank 微批大小 × Rank 数 × 累积步数</code>，但请记住，这个乘法只在每个微批都完整、等长且没有重复样本时才精确成立；对于变长文本，更稳妥的做法是直接统计每一步更新实际涵盖的有效 token 总数。如果两份等目标数的微批各求了本地均值，必须在反向前把每次的 <code>loss</code> 除以累积步数 2，漏除会把最终梯度白白放大 2 倍。</p>
       <p>在多进程 DDP 中配合梯度累积时，可以用 <code>model.no_sync()</code> 上下文管理器跳过前几次微批的中间通信，只在最后一次微批触发梯度同步（注意整个前向和反向都应放在 <code>no_sync()</code> 内部，以免破坏同步钩子）。此外，梯度裁剪必须放在全部微批累积并同步完成之后执行；如果启用了 <strong>AMP（Automatic Mixed Precision，自动混合精度训练）</strong>，还要先通过 <code>scaler.unscale_()</code> 还原梯度缩放比例，再做裁剪。</p>
     </section>
@@ -229,11 +230,11 @@
     <footer>学习实验室 · I.07 分布式数据并行（DDP）</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/training-systems-evidence.js"></script>
 <script src="assets/training-systems.js"></script>
 <script src="assets/distributed-data-parallel.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

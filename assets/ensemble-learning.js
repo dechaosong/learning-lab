@@ -63,7 +63,7 @@ function renderRound(){
  $('elNoRound').hidden=Boolean(event);$('elRoundResults').hidden=!event;
  if(!event)return;
  const method=$('elMethod').value,item=method==='boost'?state.boost.trees[i]:state[method][i];
- $('elSampleNote').textContent='查看第 '+event.round+' 轮：Bagging 与随机森林共用本轮 '+event.sampleIds.length+' 次有放回抽样，袋外样本：'+(event.oobIds.join('、')||'无')+'；Boosting 则在全部 16 条当前残差上拟合。切换查看轮次不会改写当前集成。';
+ $('elSampleNote').textContent='查看第 '+event.round+' 轮：'+(state.config.bootstrap?'Bagging 与随机森林共用本轮 '+event.sampleIds.length+' 次有放回抽样，袋外样本：'+(event.oobIds.join('、')||'无'):'已关闭重抽样，Bagging 与随机森林共用全部 '+event.sampleIds.length+' 条原训练样本（无袋外样本）')+'；Boosting 则在全部 16 条当前残差上拟合。切换查看轮次不会改写当前集成。';
  const boost=state.boost.trees[i],first=event.residuals[0];
  const leaf=M.leafList(boost.tree).find(n=>n.sourceIds.includes(first.id));
  $('elTraceOne').textContent='样本 T1 → Boosting 叶 '+leaf.path+'（'+leaf.n+' 条） → '+fmt(first.before)+' + '+fmt(state.config.eta)+' × ('+fmt(first.h)+') = '+fmt(first.after)+'；本轮验证 MSE = '+fmt(state.history[i].boost.validationMSE);

@@ -372,6 +372,22 @@
               <li>把上下文长度从 256 拖到 2048，对比下方两条柱形背后的准确数值：旧结构按 12 × (L<sub>ctx</sub> + 64) 计算，轻量结构按 0.08 × L<sub>ctx</sub> + 12 × 64 计算（注意横条长度会随当前最大值动态缩放，比较时请直接读数值）。</li>
             </ul>
           </details>
+          <details>
+            <summary>工程对照 · 生成式解码 vs 传统双塔 + ANN 漏斗的在线延迟与成本权衡</summary>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr><th>对比维度</th><th>传统双塔 + ANN + 精排漏斗</th><th>端到端生成式推荐（SID + Beam Search）</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>在线计算形态</strong></td><td>多服务串行 RPC + CPU/内存 ANN 检索 + GPU 精排打分，通信与特征拼接开销大</td><td>统一 GPU Prefill + 串行自回归解码（受束宽 B × 码长 L 驱动），MFU 显著更高</td></tr>
+                  <tr><td><strong>主要延迟瓶颈</strong></td><td>多阶段网络往返（RPC）、特征拉取长尾与粗精排排队</td><td>串行生成步数（每条物品 L 步解码）与大束宽下的 KV Cache 显存带宽</td></tr>
+                  <tr><td><strong>目录更新 / 实时过滤</strong></td><td>增量写倒排或图索引即可生效，易于接入实时库存、频控与强业务规则</td><td>需同步更新前缀树 Trie；强实时黑名单/频控或需在束展开后二次过滤补位</td></tr>
+                  <tr><td><strong>典型落地策略</strong></td><td>高实时强约束业务（如本地生活库存、电商大促）仍具优势</td><td>常先替代或并行融合召回+粗排，或在全量 GPU 集群上以单模型端到端承接主流量</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -458,9 +474,9 @@
       <footer>学习实验室 · F.11 · 从多阶段漏斗到端到端生成式推荐 · 离线可复算教学模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/end-to-end-generative-rec.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -72,6 +72,7 @@
         </div>
         <div class="formula">步长 = 块长 − 重叠长度<small>本页工作台按 Unicode 字符数切块，坐标采用左闭右开区间 [start, end)，且不跨文档切分（注意字符数不等于大模型的词元数）。例如块长 16、重叠 4 时，第一块为 [0, 16)，第二块从索引 12 开始。这里用定长滑动窗口演示边界效应，工程中常结合段落、标题或语义边界切块。</small></div>
         <p>在生产系统里，可以尽量把“条件 + 结论”保留在同一语义块里，也可以在检索命中后顺带拉取相邻片段。本章工作台特意不自动拼接相邻块，这样你就能亲眼看到切块边界断裂造成的损失，再进一步评估“补邻块”是否会引入无关或冲突的内容。</p>
+        <aside class="note"><strong>缓解“切块丢语境”的两种主流工程模式：</strong>① <strong>父子分块（Parent-Child / Small-to-Big Chunking）</strong>：用较小的子块做向量索引以提高召回精度，命中后按父子映射把包含完整条件与上下文的父块送入生成器；② <strong>上下文检索（Contextual Retrieval）</strong>：建库入索引前，先为每个片段前置一小段说明文档出处、章节标题、版本号与适用范围的语境前缀，再同时做 BM25 与向量索引，避免孤立片段因缺少主语或版本而漏召回。</aside>
         <details>
           <summary>展开查看本章完整书店知识库（5 篇文档）</summary>
           <p>本场景将“当前核对日期”固定为 2026-10-23：旧版配送规则 <code>SH1</code> 已于 2026-09-30 过期，新版 <code>SH2</code> 自 2026-10-01 起生效。文档的日期与主题元数据供重排使用，正文供摘取器读取，二者分开存储。</p>
@@ -152,6 +153,7 @@
         </div>
         <div class="formula">重排分 = 词频余弦 + 0.2 × 当前有效 + 0.1 × 主题匹配<small>“当前有效”依据文档有效期与 2026-10-23 比对得出，“主题匹配”判断文档主题是否与当前任务一致；满足取 1，否则取 0（关闭重排时两项加分均为 0）。总分可能超过 1，它只是排序分而非概率；同分时保留初检次序，初检同分按片段 ID 排序。</small></div>
         <p>这套公开规则是为了方便你逐项核验而设计的透明基线，不是神经网络交叉编码器（cross-encoder）。它绝不会偷看标准答案或正确文档 ID——正因如此，当前有效但答非所问的《礼盒包装说明》同样会拿到“当前有效”的 0.2 加分。同时再次验证：如果正确片段排在初检前 4 名之外，重排无从补救；如果片段里的适用条件早就被切块切断了，日期加分也补不回丢掉的文字。</p>
+        <p><strong>Bi-Encoder 召回 vs. Cross-Encoder 精排：</strong>生产 RAG 的两阶段检索之所以拆分，源于算力与精度的权衡——初检常用<strong>双编码器（Bi-Encoder）</strong>，分别把文档离线编码进向量库、在线只编码一次查询向量，借助近似最近邻（ANN）在毫秒级扫过百万片段；但查询和文档彼此独立编码，无法做细粒度逐词交互。重排阶段则常用<strong>交叉编码器（Cross-Encoder）</strong>，把查询与候选片段拼接在一起做全词元双向自注意力打分，能精准识别否定词、数值门槛和条件限定，但无法预计算索引，因此只对初检返回的 Top-20～Top-100 候选执行精排。</p>
         <aside class="note"><strong>版本、生命周期与权限必须贯穿整条检索链。</strong>在真实生产系统里，索引与检索环节还需严格执行用户访问权限控制（ACL，Access Control List）、文档更新删除同步和冲突裁决。另外，检索回来的文档始终只是待核对的参考资料，绝不能获得改写应用指令或调用外部工具的权限。</aside>
         <p>处理旧版本文档时，常见有两种取舍：直接物理删除旧版会丧失历史审计与“去年收费标准是多少”这类历史问答能力；保留旧版却不区分生效日期，又容易在回答现行政策时出错。因此必须按任务目标决定检索过滤策略——本章的三个任务固定面向“当前生效规则问答”。</p>
       </section>
@@ -190,7 +192,7 @@
             <rect class="m-box" x="290" y="28" width="205" height="92" rx="8"/><text x="392" y="57" text-anchor="middle">按输入 x 检索 top-k</text><text class="m-small" x="392" y="82" text-anchor="middle">得到文档 z 与 pη(z|x)</text><text class="m-small" x="392" y="105" text-anchor="middle">离散选候选 ≠ 任意可微操作</text>
             <path class="m-line" d="M495 74H545" marker-end="url(#roArchArrow)"/>
             <rect class="m-alt" x="555" y="28" width="225" height="92" rx="8"/><text x="667" y="57" text-anchor="middle">对每个 (x,z) 运行生成器</text><text class="m-small" x="667" y="82" text-anchor="middle">pθ(yₜ|x,z,y&lt;ₜ)</text><text class="m-small" x="667" y="105" text-anchor="middle">可训练 θ</text>
-            <path class="m-line" d="M667 120V153" marker-end="url(#roArchArrow)"/><path class="m-line" d="M320 120V155" marker-end="url(#roArchArrow)"/><text class="m-small" x="339" y="148">检索权重 pη(z|x)</text>
+            <path class="m-line" d="M667 120V162" marker-end="url(#roArchArrow)"/><path class="m-line" d="M320 120V162" marker-end="url(#roArchArrow)"/><text class="m-small" x="339" y="148">检索权重 pη(z|x)</text>
             <rect class="m-alt" x="290" y="165" width="490" height="67" rx="8"/><text x="535" y="193" text-anchor="middle">混合候选路径 → −log p(y|x)</text><text class="m-small" x="535" y="218" text-anchor="middle">目标答案监督查询编码器与生成器，不标注唯一正确文档</text>
             <text class="m-small" x="20" y="272">原始实现将 x 与 z 拼接给 BART；“可训练检索器”不代表索引文档编码器也同步更新。</text>
           </svg>
@@ -528,7 +530,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
           <li>李博杰《深入理解 AI Agent：设计原理与工程实践》v2.0，§3.3.4–3.3.5（书内第 93–96 页）。书店条款、改写与停止规则为本章教学示例。</li>
           <li>Lewis et al.，<a href="https://arxiv.org/abs/2005.11401v4">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a>（RAG 原始论文：将参数化生成模型与外部检索记忆结合为潜变量模型）。</li>
           <li>Karpukhin et al.，<a href="https://arxiv.org/abs/2004.04906v3">Dense Passage Retrieval for Open-Domain Question Answering</a>（DPR：用双编码器为问题与段落学习统一稠密向量空间）。</li>
-          <li>Manning、Raghavan、Schütze，<a href="https://www-nlp.stanford.edu/IR-book/html/htmledition/dot-products-1.html">Introduction to Information Retrieval · Dot products</a>（向量空间模型、词袋表示与余弦归一化）。</li>
+          <li>Manning、Raghavan、Schütze，<a href="https://nlp.stanford.edu/IR-book/html/htmledition/dot-products-1.html">Introduction to Information Retrieval · Dot products</a>（向量空间模型、词袋表示与余弦归一化）。</li>
         </ul>
       </section>
 
@@ -536,13 +538,13 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <footer>学习实验室 · G.02 · 数值可追踪，证据有出处。</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/rag.js"></script>
   <script src="assets/agent-foundations-rag.js"></script>
   <script src="assets/retrieval-objectives-core.js"></script>
   <script src="assets/retrieval-objectives-ui.js"></script>
 <script src="assets/agent-knowledge.js?v=b81cc0b4e31f"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

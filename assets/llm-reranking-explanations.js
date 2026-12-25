@@ -81,7 +81,7 @@ function read(){return {mode:$('rrMode').value,pool:$('rrPool').value,k:$('rrK')
 function fill(){const c=state.config;for(const [key,id]of Object.entries({mode:'rrMode',pool:'rrPool',k:'rrK',order:'rrOrder',descriptions:'rrDescriptions'}))$(id).value=c[key];$('rrOutput').value=state.output===null?'':state.output;}
 function render(){
  $('rrStage').textContent=state.stage+'/5 · '+['准备：先预测哪些呈现改动会改变排序','固定候选信息、偏好与购买目标','构造提示词并逐项打分','生成或手动编辑 JSON 输出','分层校验语法、结构与候选 ID','分别评估排序指标与解释证据'][state.stage];
- for(let i=1;i<=5;i++)$('rrPanel'+i).hidden=state.stage<i;$('rrNext').disabled=state.stage===5;$('rrCompareResult').hidden=!state.comparison;
+ for(let i=1;i<=5;i++)$('rrPanel'+i).hidden=state.stage<i;$('rrNext').disabled=$('rrRun').disabled||state.stage===5;$('rrCompareResult').hidden=!state.comparison;
  if(state.comparison){$('rrCompareTable').innerHTML=table(['对比规则反例','实际排序','Recall@K','NDCG@K','事实成立 / 总引用'],state.comparison.map(x=>[x.name,x.order.join(' → ')||'空',fmt(x.metrics.recall),fmt(x.metrics.ndcg),x.evidence.supported+'/'+x.evidence.total]));}
  const r=state.result;if(!r)return;const p=r.presentation,a=r.audit;
  $('rrContract').textContent='请求 q0（用户 u0 @ t = 40）：历史收藏 A / F 沿用 F.03，本章新增入门难度与 ≤ 60 分钟的显式偏好，所有资料的事件与可见时间均不晚于 40。购买窗口 (40, 50] 观察到 t = 50，完整正例为 C / D，Recall 分母固定为 2；当前候选池：'+(p.items.map(i=>i.id).join(' / ')||'空')+'。';

@@ -81,7 +81,7 @@
     <section id="adafactor" class="article-section">
       <h2>04 · Adafactor：用行均值和列均值压缩二阶统计</h2>
       <p>在 AdamW 里，每个 <code>n × m</code> 矩阵都要存一张同样大小的二阶矩表 <code>v</code>（共 <code>nm</code> 个数）。<strong>Adafactor</strong> 的核心巧思是：能不能不存整张 <code>n × m</code> 表，而是只记每一行的平方梯度均值 <code>Rᵢ</code>（<code>n</code> 个数）和每一列的平方梯度均值 <code>Cⱼ</code>（<code>m</code> 个数），需要缩放梯度时再临时拼出秩 1 近似 <code>Ṽᵢⱼ = Rᵢ Cⱼ / mean(R)</code>？这样持久状态就从 <code>O(nm)</code> 骤降到 <code>O(n + m)</code>（一维参数本身已经很小，仍保留完整逐元素二阶统计，不做行列压缩）。</p>
-      <p>以本实验运行的 PyTorch 2.9 Adafactor 为例，衰减系数随步数变化 <code>β₂,ₜ = 1 − t⁻⁰·⁸</code>（第 1 步 <code>β₂ = 0</code>），行统计按 <code>Rₜ = β₂ Rₜ₋₁ + (1 − β₂) · mean<sub>列</sub>(G²)</code> 更新，列统计 <code>Cₜ</code> 同理。相对步长上限取 <code>ρₜ = min(lrₜ, 1 / √t)</code>，再乘以参数自身的均方根尺度得到有效步长 <code>αₜ = max(0.001, RMS(θ)) · ρₜ</code>。归一化梯度先算 <code>U = G / max(√Ṽ, ε₁)</code>，再做更新 RMS 裁剪 <code>U / max(1, RMS(U) / d)</code>（默认 <code>d = 1, ε₁ = 10⁻⁸</code>），最后乘以 <code>αₜ</code> 更新权重。</p>
+      <p>以本实验运行的 PyTorch 2.9 Adafactor 为例，衰减系数随步数变化 <code>β₂,ₜ = 1 − t⁻⁰·⁸</code>（第 1 步 <code>β₂ = 0</code>），行统计按 <code>Rₜ = β₂ Rₜ₋₁ + (1 − β₂) · mean<sub>列</sub>(G²)</code> 更新，列统计 <code>Cₜ</code> 同理。相对步长上限取 <code>ρₜ = min(lrₜ, 1 / √t)</code>，再乘以参数自身的均方根尺度得到有效步长 <code>αₜ = max(0.001, RMS(θ)) · ρₜ</code>。归一化梯度先算 <code>U = G / max(√Ṽ, ε₁)</code>，再做更新 RMS 裁剪 <code>U / max(1, RMS(U) / d)</code>（本实验设 <code>d = 1, ε₁ = 10⁻⁸</code>；PyTorch 默认 <code>ε₁ = None</code>，自动取当前浮点精度 <code>eps</code>），最后乘以 <code>αₜ</code> 更新权重。</p>
       <p>由此可见，Adafactor 里的 <code>lr</code> 是<strong>相对步长上限</strong>，不能和 AdamW 的学习率直接拿来比大小；同时 Adafactor 内部的更新 RMS 裁剪与外层的全局梯度范数裁剪也是两道不同的保护。</p>
 
       <figure class="lr-figure">
@@ -264,10 +264,10 @@
     <footer>学习实验室 · E.18 LLM 优化器与训练配方</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/llm-optimizer-evidence.js"></script>
 <script src="assets/llm-optimizer-recipes.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

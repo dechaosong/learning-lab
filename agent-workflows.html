@@ -200,6 +200,22 @@
         </table>
       </div>
       <div class="warning"><strong>不要过度解读对照结果：</strong>这里的对比只针对这两套具体策略，并不是在证明“Agent 天生强于工作流”。如果给固定工作流也写上“超时重试 1 次”和“缺货换下一本”的分支，它在这些任务上会得到完全一样的结果。引入模型能带来开放场景下的灵活性，但同时也会引入额外成本与不确定性，需要结合任务权衡。</div>
+      <details>
+        <summary>工业模式图谱：五类常见工作流编排与自主 Agent 的分工（Anthropic 分类）</summary>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>编排模式</th><th>控制结构</th><th>典型适用场景</th></tr></thead>
+            <tbody>
+              <tr><td><strong>提示链（Prompt Chaining）</strong></td><td>固定多步串行，每步间可插程序门控（gate）校验</td><td>任务可拆成稳定子步骤（如先抽大纲、校对约束、再扩写正文）</td></tr>
+              <tr><td><strong>路由（Routing）</strong></td><td>先分类，再分发给专属提示词、工具或不同规模的模型</td><td>客服分流（退货 / 报价 / 技术故障）、简单题走小模型省成本</td></tr>
+              <tr><td><strong>并行化（Parallelization）</strong></td><td>分片并行（Sectioning）或同题多票聚合（Voting）</td><td>独立审查安全/格式/事实多个维度，或对高风险判定多路径复核</td></tr>
+              <tr><td><strong>编排者-执行者（Orchestrator-Workers）</strong></td><td>由主模型动态拆解子任务、派发子执行器并汇总结果</td><td>子任务数量与修改文件集合事先未知（如跨文件代码改造）</td></tr>
+              <tr><td><strong>评估者-优化者（Evaluator-Optimizer）</strong></td><td>生成器产出与评估器反馈构成有界迭代回路</td><td>存在清晰验收标准且单次生成难以一次到位的翻译、检索或代码修复</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">只有当任务步骤数、所需工具与分支路径无法事先写死时，才升级为完全开放的自主 Agent 循环；且哪怕使用自主循环，预算上限、权限白名单与最终验收仍应由宿主代码强制执行。</p>
+      </details>
       <p>从数学形式上看，控制器可以写成一个函数 <code>aₜ = π(g, o₁, …, oₜ, bₜ)</code>：其中 <code>g</code> 是固定不变的任务目标，<code>o₁, …, oₜ</code> 是目前已经接纳的观察记录，<code>bₜ</code> 是剩余工具调用预算，<code>π</code> 是决策策略，输出下一步动作 <code>aₜ</code>。关键原则在于<strong>信息隔离</strong>——在新观察真正返回之前，控制器绝不能提前偷看环境里的隐藏库存。</p>
       <details>
         <summary>展开观察驱动规则的决策逻辑</summary>
@@ -561,11 +577,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/agent-workflows.js"></script>
 <script src="assets/agent-foundations-workflow.js"></script>
 <script src="assets/agent-orchestration.js?v=1601f2fa847f"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

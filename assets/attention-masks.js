@@ -100,7 +100,7 @@
     if(typeof document.querySelectorAll==='function'){
       document.querySelectorAll('[data-mask-step]').forEach(el=>{el.hidden=Number(el.dataset.maskStep)>step;});
     }
-    $('maskNext').disabled=step===3;
+    $('maskNext').disabled=animStage===4;
     const lossMask=losses.map((_,i)=>$('lossKeep'+i).checked),l=maskedMeanLoss(losses,lossMask);
     $('maskLoss').textContent=l.count?'计入 '+l.count+' 个监督位置，平均 NLL = '+fmt(l.mean)+' nat。':'没有选中任何监督位置：平均损失未定义，应跳过更新，不能当作 loss = 0。';
     $('maskLossWarning').textContent=pad&&lossMask[3]?'提醒：若第 4 个目标位置同样是 PAD，还需在这里手动取消第 4 项勾选——输入列屏蔽与损失位置监督是两件独立的事。':'这里的勾选只影响上方预设损失的平均值，不会改变前向注意力权重或输出。';
@@ -134,7 +134,7 @@
   $('maskFuture').addEventListener('click',()=>{if(player)player.stop();changed=!changed;step=3;animStage=Math.max(animStage,3);render(true);});
   $('maskEmptyRow').addEventListener('click',()=>{if(player)player.stop();mask[0]=Array(4).fill(false);$('maskMode').value='custom';step=Math.max(step,2);animStage=Math.max(animStage,2);render(true);});
   $('maskRepair').addEventListener('click',()=>{if(player)player.stop();mask=visibility(4,4,'causal');$('maskMode').value='causal';render(true);});
-  $('maskNext').addEventListener('click',()=>{if(player)player.stop();step=Math.min(3,step+1);animStage=step;render(true);});
+  $('maskNext').addEventListener('click',()=>{if(player)player.stop();animStage=Math.min(4,animStage+1);step=Math.min(3,animStage);render(true);});
   $('maskAll').addEventListener('click',()=>{if(player)player.stop();step=3;animStage=4;render(true);});
   $('maskReset').addEventListener('click',()=>{if(player)player.stop();step=0;animStage=0;changed=false;mask=visibility(4,4,'causal');$('maskMode').value='causal';$('maskPadding').checked=false;$('maskClearQuery').checked=true;losses.forEach((_,i)=>{$('lossKeep'+i).checked=true;});render(false);});
   losses.forEach((_,i)=>$('lossKeep'+i).addEventListener('change',()=>{if(player)player.stop();render(false);}));

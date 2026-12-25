@@ -24,7 +24,7 @@
     if (mode === 'ZeRO3') return FSDP_STAGES;
     const local = world === 1;
     let backward = '同步完整梯度';
-    if (mode === 'ZeRO2') backward = '归约并分片梯度';
+    if (mode === 'ZeRO1' || mode === 'ZeRO2') backward = '归约并分片梯度';
     if (local) backward = '本地反向';
     return [
       '1. 初始化本地状态', '2. 本地前向第 1 层', '3. 本地前向第 2 层', '4. 保留完整参数',
@@ -68,7 +68,7 @@
         { cls: '', pkt: '前向零通信（参数已完整）', text: '每个进程持有完整第 1 层参数 80 B，直接执行前向。' },
         { cls: '', pkt: '前向零通信（参数已完整）', text: '每个进程持有完整第 2 层参数 40 B，直接执行前向。' },
         { cls: '', pkt: '前向结束 · 参数保持完整', text: '参数保持完整 120 B，等待反向计算。' },
-        { cls: 'reduce anim-pulse', pkt: '⇄ All-Reduce 完整梯度', text: '反向对全部梯度执行 All-Reduce，每个进程拿到相同的完整梯度 120 B。' },
+        { cls: 'reduce anim-pulse', pkt: '⇢ Reduce-Scatter 梯度分片', text: `反向期各卡虽仍为完整梯度分配 120 B 显存，但跨进程通信使用 Reduce-Scatter（仅汇总各自负责的 ${120 / world} B 梯度分片，总通信量与 DDP 同为 2Φ）。` },
         { cls: 'gather anim-pulse', pkt: '分片 Opt 更新 + ⇄ All-Gather', text: `各进程仅更新归属自己的 ${240 / world} B 优化器状态与对应参数片，再 All-Gather 同步最新完整参数。` }
       ][phaseIdx];
     }

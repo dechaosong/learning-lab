@@ -102,6 +102,20 @@
         <p class="small">这两个分组用来练习“先在开发 / 演示集上调试，再到留出组合上复核”的流程。真实项目中的留出测试集必须严格隔离——一旦反复查看题目并针对性调参，它就不再是未知测试集。</p>
       </details>
       <p>记住一句口诀：<strong>轨迹（trace）用来排查过程，终态（outcome）决定任务成绩。</strong>如果中途出现过一次工具超时，但随后重试成功并交出了合格答案，就不该因为轨迹里有过报错而判最终失败；反过来，就算每一步工具调用都返回 200 OK，只要最终金额算错或超出预算，照样不能给通过。</p>
+      <details>
+        <summary>工程实践补充：三类判卷器（Graders）与能力评测 vs. 回归评测</summary>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>判卷器类型</th><th>核心机制</th><th>优势与局限</th></tr></thead>
+            <tbody>
+              <tr><td><strong>确定性代码判卷器（Code-based）</strong></td><td>单元测试、JSON Schema、数据库终态断言、精确金额/路径比对</td><td>零方差、极低成本、可复现，应作为首选；但难以直接评判开放式语气或摘要质量</td></tr>
+              <tr><td><strong>模型判卷器（Model-based / LLM-as-Judge）</strong></td><td>依据结构化评分量表（rubric）由评判模型打分或成对比较</td><td>能覆盖开放式任务与细粒度轨迹核查；存在位置偏置、长度偏置，必须定期与人工标注对齐校准</td></tr>
+              <tr><td><strong>人工评阅（Human Graders）</strong></td><td>领域专家抽检边界样本、审核高风险动作与校准量表</td><td>可信度最高但吞吐有限，适合建立黄金校准集与处理“弱判卷器 vs. 严格判卷器”分歧队列</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">在评测集生命周期上，还需区分两类测试：<strong>能力评测（Capability Evals）</strong>瞄准当前系统尚做不好的高难任务，初期通过率往往较低，用来牵引迭代上限；一旦某项能力在迭代中趋于稳定（接近 100% 通过），就应将其沉淀为<strong>回归评测（Regression Evals）</strong>并纳入每次发版前的持续检查，防止改坏已有功能。</p>
+      </details>
     </section>
 
     <section class="article-section" id="metrics">
@@ -431,7 +445,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <p>到这里，G.01–G.08 已经把任务定义、外部证据、工具调用、有界循环、状态记忆、外部验证、失败恢复与系统评估串成了一条完整主线。下一章 <a href="multi-agent-collaboration.html">G.09 多 Agent 协作</a>将继续沿用同任务对照的方法，看看什么时候拆分多个角色真的有收益，又什么时候会被沟通与协调成本反噬。</p>
       <h3>延伸阅读与参考来源</h3>
       <ul class="source-list">
-        <li><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic：Demystifying evals for AI agents（2026-01-09）</a>：系统梳理任务（task）、试验（trial）、判卷器（grader）、轨迹（trace）与终态（outcome）的区分。</li>
+        <li><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">Anthropic：Demystifying evals for AI agents（2026-01-09）</a>：系统梳理任务（task）、试验（trial）、判卷器（grader）、轨迹（trace）与终态（outcome）的区分。</li>
         <li><a href="https://arxiv.org/abs/2406.12045v1">Yao 等：τ-bench（2024，arXiv v1）</a>：提出面向动态工具交互环境的 Agent 评测基准，以及衡量连续多轮稳定性的 <code>pass<sup>k</sup></code> 逐题组合公式。</li>
         <li><a href="https://arxiv.org/abs/2107.03374">Chen 等：Evaluating Large Language Models Trained on Code（2021）</a>：第 2.1 节给出了代码生成任务中 <code>pass@k</code> 的无偏组合估计公式。</li>
         <li><a href="https://www.anthropic.com/research/building-effective-agents">Anthropic：Building effective agents（2024-12-19）</a>：强调从简单基线出发，综合权衡复杂控制结构带来的效果、成本与时延。</li>
@@ -442,10 +456,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     <footer>学习实验室 · G.08 · 保留全部试验，结论回到固定条件。</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/agent-evaluation.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

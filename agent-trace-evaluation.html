@@ -74,6 +74,21 @@
     <figcaption>完整证据链把配置、过程事件与最终结果串在一起：最早出现的异常信号可能已经被后续重试成功恢复，因此既要看首次异常，也要追查最终结果。</figcaption>
   </figure>
   <p>配套工具里的 <code>first_failure</code> 函数会扫描整条事件流，找出最早出现的 <code>rejected</code>、<code>tool_rejected</code>、<code>unknown</code>、<code>stopped</code> 或核验失败事件。需要注意，它帮你定位的是<strong>“系统首次观测到异常的位置”</strong>，而不是一步到位的根因结论——比如同样是收到 <code>HTTP 503</code>，究竟发生在服务端事务提交前还是提交后，仍须去查服务端业务记录才能确认。</p>
+  <details>
+    <summary>工程对接参考：OpenTelemetry GenAI 语义约定（<code>gen_ai.*</code>）与本章字段映射</summary>
+    <p>生产可观测系统通常采用 <strong>OpenTelemetry（OTel）</strong> 的分布式追踪模型来统一串联模型调用、工具执行与下游微服务，避免各团队各写一套无法互通的私有日志格式：</p>
+    <div class="table-scroll">
+      <table class="boundary-table">
+        <thead><tr><th>本章教学概念</th><th>OpenTelemetry Trace / Span 映射</th><th>典型 <code>gen_ai.*</code> 语义属性</th></tr></thead>
+        <tbody>
+          <tr><td><code>run_id</code>（一次持久化运行）</td><td>顶层 <code>trace_id</code> / 根 Agent Span</td><td><code>gen_ai.operation.name = "invoke_agent"</code>、<code>gen_ai.agent.id</code></td></tr>
+          <tr><td>单次模型推理调用</td><td>子 Span（父为 Agent Span）</td><td><code>gen_ai.request.model</code>、<code>gen_ai.usage.input_tokens</code>、<code>gen_ai.usage.output_tokens</code></td></tr>
+          <tr><td><code>call_id</code>（单次工具执行尝试）</td><td>子 Span（与模型决策 Span 关联）</td><td><code>gen_ai.operation.name = "execute_tool"</code>、<code>gen_ai.tool.name</code>、<code>gen_ai.tool.call.id</code></td></tr>
+          <tr><td>异常与重试事件（<code>seq</code>）</td><td>Span Event / <code>error.type</code> 状态</td><td>保留原始故障码与重试关联键，敏感输入输出按隐私策略脱敏或独立受控存储</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
 </section>
 
 <section class="article-section" id="replay">
@@ -351,10 +366,10 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/agent-trace-evaluation.js"></script>
 <script src="assets/agent-regression.js?v=cd24433c1d64"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

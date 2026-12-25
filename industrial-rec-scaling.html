@@ -154,7 +154,7 @@
           <article class="card">
             <h3>多任务平衡：MMoE 与 PLE（缓解跷跷板效应）</h3>
             <p>真实推荐需要同时预测“点不点（CTR）”“看多久（完播时长）”“买不买或点不点赞（CVR）”。如果把所有任务硬塞进同一个共享底层，不同任务的梯度方向常常打架，就会出现<strong>跷跷板效应</strong>——点击率涨了，完播时长或转化率却掉了。</p>
-            <p><strong>MMoE（Multi-gate Mixture-of-Experts，多门控混合专家）</strong>准备多组共享专家子网，为每个任务配一个独立门控动态分配专家权重；<strong>PLE（Progressive Layered Extraction，渐进式分层提取）</strong>进一步把专家显式拆分为“任务专属专家 + 共享专家”并逐层隔离提取，更彻底地抑制了任务间的负迁移。</p>
+            <p><strong>MMoE（Multi-gate Mixture-of-Experts，多门控混合专家）</strong>准备 M 个共享专家子网 f<sub>i</sub>(x)，为每个任务 k 配一个独立门控 g<sub>k</sub>(x) = softmax(W<sub>gk</sub>x) 动态组合专家输出：<code>y<sub>k</sub> = h<sub>k</sub>(Σ<sub>i=1…M</sub> g<sub>k</sub>(x)<sub>i</sub> f<sub>i</sub>(x))</code>；<strong>PLE（Progressive Layered Extraction，渐进式分层提取）</strong>进一步把专家显式拆分为“任务专属专家 + 共享专家”并逐层隔离提取，更彻底地抑制了任务间的负迁移。</p>
           </article>
           <article class="card">
             <h3>去偏与校准：ESMM 与多目标融分</h3>
@@ -164,7 +164,7 @@
           <article class="card">
             <h3>超长序列两阶段检索：SIM 与 TWIN</h3>
             <p>活跃用户过去一年可能累积上万条观看历史，在精排里直接对 10,000 条行为做候选条件注意力必然超时。<strong>SIM（Search-based Interest Model，基于检索的兴趣模型）</strong>把超长序列拆成两步：</p>
-            <p>① <strong>GSU（General Search Unit，通用粗检索单元）</strong>先按类目或轻量向量，在毫秒级从万级历史里筛出与当前候选最相关的 Top-K（如 50–200 条）；② <strong>ESU（Exact Search Unit，精确注意力单元）</strong>再在这小段子序列上做精细注意力。<strong>TWIN（TWo-stage Interest Network，两阶段一致兴趣网络）</strong>进一步统一了 GSU 与 ESU 的相似度度量，防止粗筛漏掉精排真正看重的历史。</p>
+            <p>① <strong>GSU（General Search Unit，通用粗检索单元）</strong>先按类目（Hard Search）或轻量向量（Soft Search），在毫秒级从万级历史里筛出与当前候选最相关的 Top-K（如 50–200 条）；② <strong>ESU（Exact Search Unit，精确注意力单元）</strong>再在这小段子序列上做精细注意力。由于 SIM 两阶段使用不同打分函数容易出现“粗筛漏掉高注意力历史”，<strong>TWIN（TWo-stage Interest Network，两阶段一致兴趣网络）</strong>让 GSU 与 ESU 共享同一套目标注意力相似度度量（并在 GSU 侧对行为固有特征做高效压缩缓存），从而对齐两阶段排序一致性。</p>
           </article>
         </div>
 
@@ -388,7 +388,7 @@
               <div class="irs-stat"><small>中间张量形状校验</small><strong id="irsTraceShape">[6,4,4] → [6,2,8] ✅</strong></div>
               <div class="irs-stat"><small>双用户 Top-1 排序命中</small><strong id="irsTraceTop1">2 / 2 命中</strong></div>
               <div class="irs-stat"><small>六行对 x₀ 的梯度范数</small><strong id="irsTraceGradNorm">0.5004</strong></div>
-              <div class="irs-stat"><small>逐行调整 x₀ 前后平均主损失</small><strong id="irsTraceLossStep">0.0783 → 0.0714</strong></div>
+              <div class="irs-stat"><small>逐行调整 x₀ 前后平均主损失</small><strong id="irsTraceLossStep">0.0783 → 0.0715</strong></div>
             </div>
 
             <div id="irsTraceSteps" class="c12-trace-steps" aria-live="polite"></div>
@@ -645,9 +645,9 @@
       <footer>学习实验室 · C.12 · 工业推荐模型规模扩展与在线实验护栏</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
-  <script src="assets/industrial-rec-scaling.js?v=cf13f6b0d71a"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/industrial-rec-scaling.js?v=dc223d00278f"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

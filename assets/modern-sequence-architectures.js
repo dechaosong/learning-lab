@@ -105,6 +105,7 @@
         distractor: b === distractor,
         hasNeedle: needlePos >= start && needlePos < end,
         inWindow: end > winStart,
+        windowOverlap: Math.max(0, Math.min(end, seqLen) - Math.max(start, winStart)),
         cmpScore,
         selected: false
       });
@@ -285,8 +286,13 @@
         slcRects.push('<text x="' + (x + bw / 2).toFixed(1) + '" y="103" text-anchor="middle" font-size="11" font-weight="700" fill="' + (b.selected ? '#ffffff' : '#9b2c2c') + '">' + (b.hasNeedle ? '★' : '干') + '</text>');
       }
 
-      const winFill = b.inWindow ? '#188778' : '#eef2f7';
-      winRects.push('<rect x="' + x.toFixed(1) + '" y="128" width="' + bw.toFixed(1) + '" height="22" rx="4" fill="' + winFill + '"/>');
+      winRects.push('<rect x="' + x.toFixed(1) + '" y="128" width="' + bw.toFixed(1) + '" height="22" rx="4" fill="#eef2f7"/>');
+      if (b.windowOverlap > 0) {
+        const frac = b.windowOverlap / b.len;
+        const fillW = Math.max(2, bw * frac);
+        const fillX = x + (bw - fillW);
+        winRects.push('<rect x="' + fillX.toFixed(1) + '" y="128" width="' + fillW.toFixed(1) + '" height="22" rx="4" fill="#188778"/>');
+      }
 
       if (n <= 16 || i % 2 === 0 || i === n - 1 || b.hasNeedle) {
         labels.push('<text x="' + (x + bw / 2).toFixed(1) + '" y="168" text-anchor="middle" font-size="10" fill="' + (b.hasNeedle ? '#b96532' : '#65788c') + '">B' + b.index + '</text>');

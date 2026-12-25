@@ -160,6 +160,7 @@
       <p>做系统优化时，先写下明确且可被证伪的假设——例如：“开启激活重计算能降低内存峰值，代价是反向耗时增加。”然后严格控制模型初值、批数据与预热状态，在关闭 Profiler 的前提下交替运行多轮基线与重计算，把模型重建和状态拷贝彻底排除在计时窗口之外。</p>
       <p>在本章的 9 组交替 CPU 计时中，普通训练的单步中位数耗时为 <strong>0.6965 ms</strong>，开启激活重计算后变为 <strong>1.217875 ms</strong>（慢了约 75%），同时两者追踪到的整体内存峰值完全一样（1,239,508 bytes）。这个“反直觉”的结果很有教学价值：当模型很小、批大小和序列长度都很短时，激活显存原本就不占大头，强行开启重计算反而白白付出了重算时间，却没换来峰值下降；只有当序列很长、批很大、激活显存成为绝对主导时，激活重计算的收益才会真正显现。</p>
       <p>如果把这套测量方法迁移到真实 GPU 环境，还需要额外守住三条工程纪律：① GPU 核函数提交是异步的，计时前后必须调用 <code>torch.cuda.synchronize()</code> 或使用 CUDA Event（GPU 事件计时器）框定准确边界；② 在进入被测窗口前调用 <code>torch.cuda.reset_peak_memory_stats()</code>，避免把上一轮或热身阶段的高水位混进本次读数；③ 清晰注明是否包含数据加载与主机到显存的拷贝耗时。</p>
+      <div class="note"><strong>真实 GPU 训练里的另外两个核心杠杆：算子融合与选择性重计算。</strong>① <strong><code>torch.compile</code> 与算子融合（Operator Fusion）</strong>：逐元素操作（如 RMSNorm、残差相加、SwiGLU 门控）算术强度极低，若逐个启动独立 kernel，每次都要把完整激活往返 HBM 读写一遍；编译器把相邻逐元素算子融合成单个 kernel 后，中间结果留在片上寄存器/SRAM，显著减少 HBM 流量与 CPU 下发开销。② <strong>选择性激活重计算（Selective Activation Checkpointing）</strong>：对整个 Transformer 层做全量重计算约增加 33% 额外算力；而 Softmax、LayerNorm、Dropout、GeLU 等算子<strong>显存占比大但 FLOPs 极小</strong>，只选择性地重算这些高显存低算力算子、保留昂贵的大 GEMM 线性投影激活，往往能以极小的计算开销换取可观的显存压缩。</div>
       <div class="warning"><strong>四个经典排错陷阱：</strong>① 仅看硬盘上的权重文件大小就断定单卡能装下训练；② 把 <code>reserved − allocated</code> 误判成显存泄漏；③ 只测一次包含冷启动编译开销的步长就宣布加速或变慢；④ 使用自动混合精度（AMP，Automatic Mixed Precision）并开启梯度缩放（GradScaler）时，忘记先做 <code>unscale</code> 就直接裁剪梯度。</div>
     </section>
 
@@ -208,11 +209,11 @@
     <footer>学习实验室 · I.06 单设备训练剖析与内存测量</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/training-systems-evidence.js"></script>
 <script src="assets/training-systems.js"></script>
 <script src="assets/single-device-training.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

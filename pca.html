@@ -36,7 +36,7 @@
           <span>公开合成数据集</span>
         </div>
         <p class="small muted">本章承接 <a href="clustering.html">A.11 聚类与无标签结构</a>，从“给样本分一个离散簇号”走向“给样本算一个连续低维坐标”。浏览器实验中的坐标 (x, y) 均为无监督输入特征，y 不是预测标签。</p>
-        <p id="mg-prerequisites"><strong>阅读与二维几何实验先修：</strong>建议先掌握 <a href="vectors-geometry.html">M.02 向量、点积与投影</a>、<a href="matrix-shapes.html">M.03 矩阵形状</a> 和 <a href="random-variables-moments.html">M.07 方差与协方差</a>。二维几何实验直接通过 2 × 2 对称矩阵求解主轴，不必先学奇异值分解（SVD）；做完 <a href="#lab">几何实验台</a> 后可再衔接 <a href="low-rank-svd.html">M.10 秩与 SVD</a>。</p>
+        <p id="mg-prerequisites"><strong>阅读与二维几何实验先修：</strong>建议先掌握 <a href="clustering.html">A.11 聚类与无标签结构</a>、<a href="vectors-geometry.html">M.02 向量、点积与投影</a>、<a href="matrix-shapes.html">M.03 矩阵形状</a> 和 <a href="random-variables-moments.html">M.07 方差与协方差</a>。二维几何实验直接通过 2 × 2 对称矩阵求解主轴，不必先学奇异值分解（SVD）；做完 <a href="#lab">几何实验台</a> 后可再衔接 <a href="low-rank-svd.html">M.10 秩与 SVD</a>。</p>
         <p id="pca-practice-route"><strong>进入多维 SVD 代码练习时：</strong>建议先完成 <a href="environment-setup.html">0.03 实验环境准备</a> 与 <a href="low-rank-svd.html#ms-m10-rectangular">M.10 紧致 SVD 的形状与截断</a>，再对照 <a href="#mg-a12-svd">8 × 3 矩阵的 SVD 接口与反例</a> 动手运行本地 Python 脚本。</p>
       </header>
 
@@ -82,7 +82,7 @@
           <li><strong>全部点相同（零能量）：</strong>中心化后全为 0，虽然重构误差为 0，但解释方差比例未定义、方向也完全任意。</li>
           <li><strong>加入远点（离群值）：</strong>因为方差按平方累加，仅仅多加一个远离主体的点，就足以把均值和主轴角度明显拽偏。</li>
         </ul>
-        <p>保留维数也有两端边界：保留 0 维时所有点都只还原成训练均值（未中心化时还原为原点），丢失全部能量；保留满维（2 维）时无损还原输入，却失去了压缩的意义。只盯着训练重构误差挑维数只会一路选到满维；真正选维数要综合压缩率、存储/推理成本以及下游验证集的表现。</p>
+        <p>保留维数也有两端边界：保留 0 维时所有点都只还原成训练均值（未中心化时还原为原点），丢失全部能量；保留满维（2 维）时无损还原输入，却失去了压缩的意义。只盯着训练重构误差挑维数只会一路选到满维；实践中常先借助<strong>碎石图（Scree Plot）</strong>与<strong>累计解释方差曲线</strong>（例如观察前 k 个主成分何时覆盖 90%–95% 方差，以及单个特征值是否出现陡降拐点）缩小候选范围，再综合压缩率、存储/推理成本以及下游验证集的表现做最终选择。</p>
       </section>
 
       <section class="article-section" id="implementation">
@@ -337,10 +337,10 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/pca-core.js?v=5c04062d29a9"></script>
-  <script src="assets/pca.js?v=b71cc4c110ba"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+  <script src="assets/pca.js?v=bec183eca6cb"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

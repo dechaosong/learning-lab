@@ -248,6 +248,11 @@
         </table>
       </div>
       <p><strong>延伸推导（原论文定理 2）：</strong>设片上 SRAM 最多可容纳 <code>Mₛ</code> 个标量元素，序列长度为 <code>N</code>、单头维度为 <code>d</code>，并满足 <code>d ≤ Mₛ ≤ N d</code>。在论文的 IO 模型下，朴素注意力的 HBM 访问次数为 <code>Θ(N d + N²)</code>，而分块融合后的 FlashAttention 把它压到了 <code>Θ(N² d² / Mₛ)</code>。只要 <code>Mₛ ≫ d²</code>（例如常见 <code>d = 64</code> 或 <code>128</code>，SRAM 足以放下几万个浮点数），分块版本的显存读写量就会比 <code>N²</code> 小一个数量级。需要注意，这里的 <code>Mₛ</code> 单位是“标量个数”而非字节数。</p>
+      <details>
+        <summary>进阶展开：IO 复杂度下界边界，以及 FlashAttention-2 为何交换内外循环？</summary>
+        <p><strong>① IO 下界与适用前提：</strong>任何精确注意力算法至少要把 <code>Q, K, V</code> 读一遍并写出 <code>O</code>，因此存在不可突破的 <code>Ω(N d)</code> 下界；原论文证明在所有满足 <code>Mₛ = Ω(d)</code> 的算法中，<code>Θ(N² d² / Mₛ)</code> 在渐近意义上达到了最优，并在 <code>Mₛ = Θ(N d)</code> 时退化到 <code>Θ(N d)</code>。反过来，若 <code>Mₛ</code> 远小于 <code>d²</code>（例如超大的单头维度或极小的片上缓存），<code>N² d² / Mₛ</code> 反而不再优于朴素路径的 <code>N²</code>——这也是实际模型把单头维度 <code>d</code> 控制在 64 或 128 的硬件原因之一。</p>
+        <p><strong>② FlashAttention-2 的外层 Q / 内层 KV 循环交换：</strong>初代 FlashAttention 外层遍历 <code>K, V</code> 块、内层遍历 <code>Q</code> 块，导致每个 <code>Q</code> 块对应的部分输出 <code>Oᵢ</code> 每轮都要从 HBM 读回、重标定后再写回 HBM，且长序列小批量时只能在 batch × head 维并行、GPU 计算核心（SM）吃不满。FlashAttention-2 改为<strong>外层遍历 <code>Q</code> 块、内层遍历 <code>K, V</code> 块</strong>：一块 <code>Oᵢ</code> 全程驻留在片上寄存器里累完最后才写回 HBM 一次，同时可直接沿序列长度 <code>N</code> 切分线程块并行执行，并延后最终除以 <code>l</code> 的操作以减少非矩阵乘（non-matmul）缩放开销。</p>
+      </details>
       <p>再顺手理清几个相近的系统名词：<strong>FlashAttention-2</strong> 在初代基础上进一步优化了序列维度的线程并行与工作划分，减少了非矩阵乘法开销；<strong>FlashAttention-3</strong> 则面向 Hopper 等新一代 GPU 的异步搬运与低精度硬件特性深度调优。而常被一起提起的 <strong>PagedAttention</strong>（分页注意力）解决的是另一个层面的问题——它面向推理服务阶段，把不断增长的 <strong>KV Cache（键值缓存）</strong>像操作系统内存页一样分块管理与共享，消除显存碎片，与在线 Softmax 并非同一层面的算法，实际推理引擎通常会把两者结合使用（相关内容见 <a href="kv-cache.html">H.01 KV Cache</a>、<a href="inference-throughput.html">H.02 推理吞吐</a> 与后续的 <a href="inference-service-architecture.html">I.10 推理服务架构</a>、<a href="inference-performance.html">I.11 推理性能</a>）。</p>
     </section>
 
@@ -321,9 +326,9 @@
     <footer>学习实验室 · I.P1 FlashAttention 论文导读与实验</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/flash-attention-paper.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

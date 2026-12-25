@@ -7,7 +7,8 @@
   <meta name="description" content="从 Yann LeCun 的世界模型设想到 I-JEPA、V-JEPA、LeJEPA、SADL 和 JEPA4Rec，亲手推演表示空间预测、表示坍塌与下游可用性检验。">
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/jepa.css?v=a4dd7e9e7e58">
-<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+  <link rel="stylesheet" href="assets/course-figures.css">
+  <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body data-chapter="H.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -28,6 +29,7 @@
         <li>亲手算清一次权重更新，再构造出“预测误差为零却完全丢掉位置”的表示坍塌反例。</li>
         <li>面对一篇 JEPA 相关论文时，能区分它究竟验证了表示学习、动作预测还是多步规划。</li>
       </ul>
+      <p class="small">先修：<a href="backpropagation.html">B.02 反向传播</a>、<a href="multimodal.html">H.08 多模态第一步</a>（按需回看 <a href="exponential-moving-average.html">M.13 指数移动平均</a>）。</p>
     </header>
 
     <section class="article-section" id="question">
@@ -53,6 +55,12 @@
         <span class="flow-arrow" aria-hidden="true">→</span>
         <div class="card"><strong>取出目标两行</strong><p>按相同位置索引 m 抽出对应的 2 × 4 向量作为监督目标 t。</p></div>
       </div>
+      <figure class="course-figure" id="cf-h10-jepa-branches">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="JEPA 双分支架构图，展示在线编码器、预测器、EMA 目标编码器、stopgrad 梯度阻断与 EMA 同步路径，可横向滚动">
+          <img src="assets/course-figures/cf-h10-jepa-branches.svg" alt="JEPA 双分支架构图：上方上下文路径经 f 与预测器 g 得 ŷ，下方目标路径经 EMA 编码器 f̄ 与 stopgrad 得 t，反向梯度仅更新 g 与 f。" loading="lazy" width="960" height="470">
+        </div>
+        <figcaption><strong>图：JEPA 双分支数据流、反向梯度边界与 EMA 同步。</strong>损失只回传给预测器 <code>g</code> 和在线编码器 <code>f</code>，目标分支被 <code>stopgrad</code> 截断并经 EMA 缓慢跟随。<a class="course-figure-open" href="assets/course-figures/cf-h10-jepa-branches.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      </figure>
       <div class="formula">
         ŷ = g(f(x), m)　　t = f̄(y)[m]<br>
         L = ‖ŷ − stopgrad(t)‖²
@@ -136,7 +144,8 @@
 
     <section class="article-section" id="evidence">
       <h2>04 · 从图像、视频到推荐系统：怎样验收每一步进展？</h2>
-      <p><strong>从图像到视频与动作规划。</strong>I-JEPA 验证了在单张图像内部预测被遮挡区域表示的可行性；随后的 <strong>V-JEPA（Video-based JEPA，视频联合嵌入预测架构）</strong>把掩码和预测目标扩展到了视频的时空块上，通过冻结视觉主干、训练轻量的动作分类读出头来检验视频表征质量。到了 <strong>V-JEPA 2</strong>，研究团队先在海量无动作标注的图像和视频上做通用预训练，再引入机器人交互轨迹训练出带动作条件的版本 <strong>V-JEPA 2-AC（Action-Conditioned）</strong>——推理规划时，它可以滚动预测多组候选动作序列在表示空间里的落点，挑选距离目标画面表示最近的那条动作路径去执行，执行后再观测真实反馈继续调整。<a href="https://arxiv.org/abs/2404.08471">V-JEPA</a> · <a href="https://arxiv.org/abs/2506.09985">V-JEPA 2</a></p>
+      <p><strong>从图像到视频与动作规划。</strong>I-JEPA 验证了在单张图像内部预测被遮挡区域表示的可行性；随后的 <strong>V-JEPA（Video-based JEPA，视频联合嵌入预测架构）</strong>把掩码和预测目标扩展到了视频的时空块上，通过冻结视觉主干、训练轻量的动作分类读出头来检验视频表征质量。到了 <strong>V-JEPA 2</strong>，研究团队先在海量无动作标注的图像和视频上做通用预训练，再引入机器人交互轨迹训练出带动作条件的版本 <strong>V-JEPA 2-AC（Action-Conditioned）</strong>——推理规划时，它在表示空间中用交叉熵方法（CEM）或模型预测控制（MPC）求解最优动作序列：<code>a*<sub>1:H</sub> = argmin<sub>a<sub>1:H</sub></sub> ‖g(f(x₀), a<sub>1:H</sub>) − f(x<sub>goal</sub>)‖</code>（需注意多步自回归滚推会累积预测误差，因此采用滚动重规划：执行一步后重新观测并重算）。<a href="https://arxiv.org/abs/2404.08471">V-JEPA</a> · <a href="https://arxiv.org/abs/2506.09985">V-JEPA 2</a></p>
+      <div class="table-scroll"><table><caption>自监督表示学习的三大防坍塌路线对照</caption><thead><tr><th>防坍塌机制</th><th>代表方法</th><th>核心原理</th><th>主要权衡</th></tr></thead><tbody><tr><td><strong>对比负样本（Contrastive）</strong></td><td>SimCLR / MoCo / CLIP</td><td>用 InfoNCE 把不配对样本在表示空间里推远</td><td>需要大批量或记忆队列构造高质量负例，受假负例影响</td></tr><tr><td><strong>非对称架构（EMA + StopGrad）</strong></td><td>BYOL / I-JEPA / V-JEPA</td><td>截断目标支路梯度，并用慢速 EMA 打破双支路共谋</td><td>无需负例，但超参敏感、仍可能出现隐性低秩退化</td></tr><tr><td><strong>显式分布/协方差正则</strong></td><td>VICReg / LeJEPA (SIGReg)</td><td>直接惩罚特征方差过小与维间冗余，迫使表示撑满各向同性分布</td><td>有清晰几何理论约束，但需权衡正则权重与预测精度</td></tr></tbody></table></div>
       <p><strong>读图像消融表时要留神算力公平性。</strong>在 I-JEPA 原论文表 7 的对比中，作者固定使用同一个 <strong>ViT-L/16（Vision Transformer Large / 16 × 16，将图像切成 16 × 16 像素块的大型视觉 Transformer 骨干）</strong>，并只用 1% 的 ImageNet-1K 标注样本训练线性分类器：在表示空间预测目标编码器输出的模型预训练 500 轮，准确率达到 66.9%；而改为直接预测原始像素的模型预训练了 800 轮，准确率只有 40.7%。不过在解读这类数据时也要保持严谨——两种目标每一轮的显存与计算开销并不相同，如果要严格判断“同样花一份算力谁更划算”，还需要记录每轮实际耗时，在相同的总计算量预算下做公平比较。<a href="https://arxiv.org/pdf/2301.08243#page=8">I-JEPA 表 7</a></p>
 
       <h3>只盯着最后一层输出，能抓出表示坍塌吗？</h3>
@@ -186,11 +195,12 @@
     </section>
 
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+    <footer>Learning Lab · H.10 · JEPA 怎样预测表示</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/jepa.js?v=5aaf832f0f02"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

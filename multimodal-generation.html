@@ -55,7 +55,7 @@
       <h2>03 · 连续潜变量路线：潜在扩散、Flow Matching 与 DiT</h2>
       <p>把图像硬生生离散化成有限编号，往往会在压缩时丢失精细纹理，而且高分辨率图像的图码序列动辄数千格，逐格生成步骤很长。因此，另一条路线选择保留图像的<strong>连续潜变量（Continuous Latent）</strong>表示，让整张画布在每一步里并行演进。</p>
       <p>直接对百万级原始像素去噪太耗算力，现代模型（如 <strong>Latent Diffusion，潜在扩散模型</strong>）通常会先用一个预训练的 <strong>VAE（Variational Autoencoder，变分自编码器）</strong>，把高维像素图像压缩成空间尺寸小得多的连续潜变量 <code>x₁</code>。生成阶段的所有计算都在这个紧凑的潜空间里完成，只有走到终点后，才由 VAE 解码器一次性把最终潜变量还原回像素图像。</p>
-      <p>在潜空间里，过去经典的扩散模型（如 DDPM，去噪扩散概率模型）是沿着一条弯弯曲曲的加噪与去噪轨迹逐步前进的，推理时常常需要几十甚至上百步才能把噪声擦干净。近年来成为主流的 <strong>Flow Matching（流匹配，也常称 Rectified Flow / 直通流）</strong>给出了更直接的思路：既然起点是纯高斯噪声 <code>x₀</code>、终点是目标图像潜变量 <code>x₁</code>，不如直接用一条直线把它们连起来，并训练模型学习从噪声指向数据分布的<strong>直线速度场</strong>。</p>
+      <p>在潜空间里，过去经典的扩散模型（如 DDPM，去噪扩散概率模型）是沿着一条弯弯曲曲的加噪与去噪轨迹逐步前进的，推理时常常需要几十甚至上百步才能把噪声擦干净。近年来成为主流的 <strong>Flow Matching（流匹配，Lipman 等 2023）</strong>给出了更直接的模拟无关训练框架，而 <strong>Rectified Flow（直通流，Liu 等 2023）</strong>则是其中最具代表性的直线插值与迭代拉直实例：既然起点是纯高斯噪声 <code>x₀</code>、终点是目标图像潜变量 <code>x₁</code>，不如直接用一条直线把它们连起来，并训练模型学习从噪声指向数据分布的<strong>直线速度场</strong>。</p>
       <p>具体到训练一步：我们先独立采样一份噪声 <code>x₀</code> 和一个时间步 <code>t ∈ [0, 1]</code>，按线性插值构造中间状态 <code>zₜ</code>，然后让模型读入 <code>zₜ</code>、时间 <code>t</code> 和文字条件 <code>c</code>，去拟合这条直线的恒定方向 <code>x₁ − x₀</code>：</p>
       <div class="formula">
         直线插值状态：zₜ = (1 − t) x₀ + t x₁，其中 0 ≤ t ≤ 1<br>
@@ -66,6 +66,11 @@
       <p>那么，预测速度场 <code>v(zₜ, t, c)</code> 的神经网络本身长什么样呢？早期的扩散模型普遍采用基于卷积的 <strong>U-Net</strong> 作为去噪骨干，但卷积的局部感受野和手工下采样结构在模型做大时扩展性受限。<strong>DiT（Diffusion Transformer，扩散 Transformer）</strong>彻底改变了这一格局：它用标准的 <strong>Transformer 块</strong>替代了传统的 U-Net 去噪骨干。</p>
       <p>具体做法是把二维潜变量网格切成小块（Patch）映射成连续词元，通过自适应层归一化（adaLN，用条件信息动态调节层归一化的缩放与偏移）或交叉注意力把时间步 <code>t</code> 与文字条件 <code>c</code> 注入每一层，让全局自注意力直接协调画面各处的空间关系，最后再把每个小块的输出向量线性还原并拼回同样大小的二维速度场网格。这种设计与语言模型共用同一种可扩展的 Transformer 积木，如今已成为 Stable Diffusion 3、Flux、Sora 等现代图像与视频生成器的标准骨干。</p>
       <p>沿着同一思路，<strong>JanusFlow</strong> 更进一步把 Flow Matching 接进了自回归大语言模型的主干：推理的每一步中，一个轻量的生成编码器先把当前连续潜变量 <code>zₜ</code> 转成主干能读取的表示，经共享 Transformer 结合文字条件 <code>c</code> 和时间 <code>t</code> 处理后，再由生成解码器把输出映射回同形状的速度场 <code>v</code>。每步推进整张画布，抵达终点 <code>t = 1</code> 后，再交由 VAE 解码器还原为像素。</p>
+      <details>
+        <summary>进阶机制 · 无分类器引导（CFG）如何放大文字控制力？</summary>
+        <p>训练时以一定概率（常见 10%）随机丢弃文字条件（用空条件 <code>∅</code> 替代），让同一个网络同时学会无条件速度场 <code>v(zₜ, t, ∅)</code> 和有条件速度场 <code>v(zₜ, t, c)</code>。推理时每步各前向一次，再按引导尺度 <code>w</code> 外推：</p>
+        <div class="formula">v<sub>cfg</sub>(zₜ, t, c) = v(zₜ, t, ∅) + w · [v(zₜ, t, c) − v(zₜ, t, ∅)]<small>w = 1 退化为标准条件生成；增大 w（如 3–7）会显著强化图文贴合度，但过大则导致色彩过饱和与样本多样性下降，同时使每步前向计算量翻倍（2× NFE）。现代模型（如 FLUX.1-dev）常通过<strong>引导蒸馏（Guidance Distillation）</strong>把 w 直接作为网络输入，在单次前向内近似 CFG 效果。</small></div>
+      </details>
     </section>
 
     <section class="article-section" id="workbench">
@@ -170,7 +175,7 @@
       <h2>论文与延伸阅读</h2>
       <ul class="source-list">
         <li><a href="https://arxiv.org/abs/2212.09748">DiT（Scalable Diffusion Models with Transformers，Peebles &amp; Xie, 2023）</a>：用标准 Transformer 块替代传统卷积 U-Net 去噪骨干的奠基论文。</li>
-        <li><a href="https://arxiv.org/abs/2210.02747">Flow Matching for Generative Modeling（Lipman et al., 2023）</a>：系统推导流匹配与直线概率路径速度场的理论框架。</li>
+        <li><a href="https://arxiv.org/abs/2210.02747">Flow Matching for Generative Modeling（Lipman et al., 2023）</a> · <a href="https://arxiv.org/abs/2209.03003">Flow Straight and Fast: Rectified Flow（Liu et al., ICLR 2023）</a>：前者系统推导流匹配框架，后者提出直线路径与迭代拉直（Reflow）。</li>
         <li><a href="https://arxiv.org/html/2410.13848v1">Janus</a>：重点看图 2 与 §3，分辨理解编码器、离散图码适配器与两个输出头的分工。</li>
         <li><a href="https://arxiv.org/html/2411.07975v2">JanusFlow</a>：对照 §3.2 的流采样循环与 §3.4 的速度匹配训练目标。</li>
         <li><a href="https://www.nature.com/articles/s41586-025-10041-x">Emu3（Nature）</a> · <a href="https://arxiv.org/abs/2609.40362">Multimodal Flow</a>：前者是全离散多模态建模的代表，后者进一步在连续嵌入空间探索统一流匹配。</li>
@@ -183,9 +188,9 @@
     <footer>Learning Lab · H.09 多模态生成</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
-<script src="assets/multimodal-generation.js?v=7812f5506aed"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/multimodal-generation.js?v=0c4ed0890498"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -162,6 +162,11 @@
         <pre><code>{"book_id":"QH02","quantity":2,"total_fen":7800,"status":"quoted"}</code></pre>
         <p>看看上面这条候选输出：JSON 语法完全正确，四个字段的名称、类型和取值范围也全部符合 Schema，但它依然没有完成“QH01 两本”的任务——书号错写成了 <code>QH02</code>，金额却沿用了 <code>QH01</code> 的单价。因此，独立验证器必须同时比对书号、数量、状态和金额，不能只看格式合法就放行。</p>
         <aside class="warning"><strong>结构化输出约束 ≠ 任务正确。</strong>受限解码或 JSON 模式能显著降低第一、二层的格式错误，但无法保证事实、算术与业务语义正确。本章这六道固定题有明确的标准答案可以直接程序比对；面对开放式问答时，则需要额外设计证据核验或人工评审，不能用字段相等检查冒充语义理解。</aside>
+        <details>
+          <summary>工程延伸：文法约束解码（Grammar-Constrained Decoding）与“先推理后给结论”</summary>
+          <p><strong>① 文法约束解码怎样保证 JSON 不出错？</strong>主流接口的 <em>Structured Outputs / JSON Schema</em> 模式会把 Schema 编译成有限状态机（FSM）或上下文无关文法（CFG），在每一步采样前把违反语法与字段类型的词元 logits 直接屏蔽为 <code>−∞</code>，从而在推理层几乎消除第一、二层格式报错（原理见 <a href="valid-item-generation.html">F.07 合法物品生成与约束解码</a>）。</p>
+          <p><strong>② 为什么字段顺序会影响判断准确率（Reason-Before-Label）？</strong>由于自回归模型是逐词从左到右生成的，如果 Schema 把结论字段（如 <code>status</code> 或 <code>total_fen</code>）排在最前面，模型必须在尚未展开中间核对之前就把答案定死；在包含复杂分类或核对的任务中，让模型先输出简短的核对依据字段（如 <code>reasoning</code> / <code>evidence</code>），再输出最终标签或数值字段，往往能在不改变下游解析契约的前提下明显提升第三层任务准确率。</p>
+        </details>
       </section>
 
       <section class="article-section" id="laboratory">
@@ -384,10 +389,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/llm-application.js?v=72cb0c9564f7"></script>
   <script src="assets/agent-foundations-application.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

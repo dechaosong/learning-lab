@@ -91,6 +91,7 @@ with torch.no_grad():                 # 与 eval() 是两个独立开关
 <h3 id="fd-b04-leaves">在 PyTorch 中：参数叶子、临时计算图与持久梯度缓冲</h3>
 <p>切换到 PyTorch 后，这 7 个参数通常放在 <code>nn.Parameter</code> 叶张量里。每次前向都会动态生成新的计算图，<code>loss.backward()</code> 把新梯度加进 <code>param.grad</code>，随后释放不再需要的中间激活缓存；如果想查看某个中间张量的梯度，需要显式调用 <code>retain_grad()</code> 或注册钩子（hook）。平时写训练循环时应按 <code>zero_grad(set_to_none=True)</code> → <code>forward</code> → <code>loss</code> → <code>backward</code> → <code>step</code> 执行，而不是为了省事反复开启 <code>retain_graph=True</code>。</p>
 <p>值得一提的是，<code>zero_grad(set_to_none=True)</code> 与置零（<code>set_to_none=False</code>）并不完全等价：前者表示“当前不存在梯度张量”，后者表示“存在一个全零的梯度张量”。在使用带动量或权重衰减的优化器时，参数如果本轮没有参与计算，这两种清空方式的行为可能会有细微差别。</p>
+<aside class="warning"><strong>高频显存泄漏陷阱：记录日志时务必写 <code>loss.item()</code> 或 <code>loss.detach()</code>。</strong>在 PyTorch 中，<code>loss</code> 是一个挂接着整张前向计算图的张量；如果你在训练循环里直接写 <code>total_loss += loss</code> 或 <code>history.append(loss)</code>，Python 列表就会一直持有每一批的完整计算图与中间激活，导致显存随步数一路暴涨直至 OOM。把标量转成普通 Python 浮点数（<code>loss.item()</code>）或切断计算图（<code>loss.detach()</code>）才能让每步的临时图被正常回收。</aside>
 <figure style="overflow-x:auto">
 <svg viewBox="0 0 720 155" style="width:100%;min-width:650px;height:auto" role="img" aria-label="PyTorch 单步训练的状态边界">
 <rect x="2" y="2" width="716" height="151" rx="12" fill="#eef4fc"/>
@@ -400,7 +401,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <ul class="source-list">
 <li><a href="https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html" target="_blank" rel="noopener noreferrer">PyTorch 官方教程：Automatic Differentiation with torch.autograd</a>——讲解动态计算图、叶子梯度与 <code>torch.no_grad()</code>。</li>
 <li><a href="https://docs.pytorch.org/tutorials/beginner/basics/optimization_tutorial.html" target="_blank" rel="noopener noreferrer">PyTorch 官方教程：Optimizing Model Parameters</a>——标准训练循环与测试循环中 <code>zero_grad</code>、<code>backward</code>、<code>step</code> 的分工。</li>
-<li><a href="https://docs.pytorch.org/docs/2.14/notes/autograd.html" target="_blank" rel="noopener noreferrer">PyTorch 文档：Autograd mechanics</a>——深入解析梯度记录机制与评估模式的独立性。</li>
+<li><a href="https://docs.pytorch.org/docs/stable/notes/autograd.html" target="_blank" rel="noopener noreferrer">PyTorch 文档：Autograd mechanics</a>——深入解析梯度记录机制与评估模式的独立性。</li>
 </ul>
 <p class="small muted">打通训练循环后，下一章 <a href="optimizers-learning-rate.html">B.05 优化器与学习率</a> 将聚焦第 4 阶段 <code>step</code>：看看动量、自适应步长和学习率调度如何让同一个梯度走出截然不同的轨迹。</p>
 </section>
@@ -408,9 +409,9 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/training-loop.js?v=1b5ca2849bfe"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

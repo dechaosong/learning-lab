@@ -604,6 +604,7 @@
   let activeMode = 'exact'; // 'exact' | 'hnsw' | 'vq'
   let hnswStepIdx = 0;
   let vqStageIdx = 4; // default show full online two-stage serving
+  let playCursor = 0;
   let player = null;
   let selectedHypothesis = null;
   let revealedEvidenceCount = 0;
@@ -1189,7 +1190,7 @@
   renderDetective();
 
   // Attach shared playback controller cleanly (handles HNSW step-by-step OR VQ 5-stage lifecycle)
-  let playCursor = 0;
+  playCursor = 0;
   function getPlayTotal() {
     if (activeMode === 'hnsw') {
       return runHnswSearch({ efSearch: Number($('c13EfSearch').value), k: 2 }).steps.length;

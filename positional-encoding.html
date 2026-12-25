@@ -189,6 +189,14 @@
         <p>此外，标准 RoPE 只旋转投影后的 Q 和 K，并不旋转 V，也不在输入端叠加位置向量。不同开源模型在频率基数（如从 10000 增大到 500000）和坐标配对方式上各有设定，加载权重时必须严格遵循该模型自身的配置。</p>
       </div>
       <div class="warning"><strong>常见误区：距离越远，点积并不必然越小。</strong>在单频率下，Δ 每转满 2π，点积就会回到原值；即便在多频率组合下，也只存在整体衰减的统计趋势，并不是“任意两个词相隔越远、分数就单调下降”的数学定理。同样地，RoPE 公式能算出第 100000 个位置的旋转角，绝不代表模型未经专门训练或频率调整就能可靠处理 10 万长度的上下文。</div>
+      <details>
+        <summary>延伸对照 · RoPE 长上下文外推（PI / NTK-aware / YaRN）与 ALiBi / NoPE</summary>
+        <ul>
+          <li><strong>线性位置插值（PI）</strong>：将位置索引整体除以扩展倍率 s（m → m/s），把长序列压回训练时的角度范围，但会一并压缩高频维度，削弱近距离分辨率。</li>
+          <li><strong>NTK-aware 缩放与 YaRN</strong>：既然高频维度在训练期内早已转过多个周期、只需插值低频维度，<strong>NTK-aware</strong> 通过增大 RoPE 频率基数 θ<sub>base</sub>（如 10,000 → 500,000）优先拉长低频波长；<strong>YaRN</strong> 更进一步按波长将维度分为“不插值的高频段、线性过渡的中频段、插值的低频段”，并配以注意力温度缩放，配合少量继续训练即可高效外推。</li>
+          <li><strong>ALiBi 与 NoPE</strong>：<strong>ALiBi</strong> 不旋转 Q/K，而是在注意力分数上直接减去与距离成正比的线性斜率偏置 −m<sub>h</sub>|i − j|；<strong>NoPE</strong> 则干脆省略显式位置编码，仅依靠因果 Mask 造成的下三角不对称性隐式恢复位置信息（在部分现代混合架构中与局部 RoPE 交替使用，详见 <a href="long-context.html">H.05 长上下文</a>）。</li>
+        </ul>
+      </details>
     </section>
 
     <section class="article-section" id="af-framework">
@@ -250,9 +258,9 @@
     <footer>Learning Lab · D.08 · 位置编码与 RoPE</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/positional-encoding.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

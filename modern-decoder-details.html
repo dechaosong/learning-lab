@@ -142,6 +142,22 @@
       <p>再来看参数预算。先只统计无偏置的 FFN 矩阵（暂不计 Attention、词嵌入和语言模型输出头）：普通两矩阵 FFN 共有 <code>2 d h</code> 个参数，而 SwiGLU 三矩阵 FFN 共有 <code>3 d h</code> 个参数。如果保持中间宽度 h 不变，SwiGLU 的参数量就会膨胀到 1.5 倍；因此要做公平的参数对比，通常会把 SwiGLU 的中间宽度缩减为普通 FFN 的 <strong>2/3</strong>（在真实工程里再向上取整到 64 或 256 等硬件友好倍数，比如 LLaMA-7B 的 11008）。</p>
       <div class="formula">d = 4 时：普通 FFN（h = 12）→ 4 × 12 + 12 × 4 = 96 个矩阵参数。<br>SwiGLU（h = 8）→ 4 × 8 + 4 × 8 + 8 × 4 = 96 个矩阵参数。<br>加上单个 RMSNorm 的 d = 4 个 γ 参数 → 共 100 个标量；若换为含 γ、β 的 LN → 共 104 个标量。<br>按 FP32（32 位单精度浮点数，每标量 4 B）估算：100 × 4 = 400 B（仅计纯权重存储，不含运行开销）。<br>T = 2 行的矩阵乘法工作量：MAC（乘加次数）= T × 矩阵参数数 = 2 × 96 = 192；每次乘加计 2 FLOP（浮点运算），共 384 FLOP。</div>
       <p><strong>层数多并不等于模型更大。</strong>举一个反例：仅统计普通 FFN 矩阵参数时，2 层、d = 4、h = 12 的模型共有 2 × 96 = 192 个参数；而只有 1 层、d = 8、h = 24 的模型却有 2 × 8 × 24 = 384 个参数——层数少了一半，参数反而翻倍。估算完整大模型时，还要逐一加上注意力投影矩阵、每层与最终归一化层、词表嵌入矩阵（以及是否共享输出头）；部署与训练显存还涉及梯度、优化器状态、中间激活和推理阶段的 KV 缓存，不能直接拿权重字节数或理论 FLOP 当成实际显存与运行速度。</p>
+      <details>
+        <summary>前沿延伸（2024–2026）· QK-Norm、Peri-LN / Sandwich-LN 与 Logit Soft-Capping</summary>
+        <p>随着模型扩展到数十层乃至上百层、且训练普遍采用低精度 BF16/FP8，标准 Pre-Norm 仍可能出现深层残差范数持续膨胀或注意力 logits 骤增（引发 loss spike）。近年开源主力模型常见三类额外稳定机制：</p>
+        <div class="table-scroll">
+          <table class="matrix-table">
+            <thead>
+              <tr><th>结构细节</th><th>核心做法</th><th>解决的数值痛点与代表模型</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>QK-Norm</strong></td><td>对投影后的每个头 <code>Q</code> 与 <code>K</code> 分别做 RMSNorm/LayerNorm，再算点积</td><td>防止 QK 点积幅度失控引发注意力熵坍缩或 BF16 溢出（如 Qwen3、Gemma-3、OLMo-2）</td></tr>
+              <tr><td><strong>Peri-LN / Sandwich-LN</strong></td><td>在子层入口与出口均加归一化（或改在子层输出端归一化后再加回残差）</td><td>抑制纯 Pre-Norm 在超深层中残差分支范数无界增长（如 Gemma-2/3、OLMo-2）</td></tr>
+              <tr><td><strong>Logit Soft-Capping</strong></td><td>用 <code>c · tanh(z / c)</code> 平滑封顶注意力打分或最终词表 logits</td><td>把极端 logits 限制在 (−c, c) 内，降低训练后期梯度尖刺（如 Gemma-2）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
     </section>
 
     <section class="article-section" id="lab">
@@ -362,12 +378,12 @@ console.log(JSON.stringify(example,null,2));</code></pre>
     <footer>Learning Lab · D.11 · 现代 Decoder 的结构细节</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/modern-decoder-details-core.js?v=89a14c0e75d5"></script>
 <script src="assets/modern-decoder-details.js?v=eb51138a4a40"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>
-<script src="assets/text-foundations.js?v=5754e1a77908"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/text-foundations.js?v=e70c00307d35"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

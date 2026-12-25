@@ -167,7 +167,7 @@
 // 收到服务端返回的版本与 tools 能力后，发送单向通知并拉取工具列表：
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}</pre>
-      <p>上面的注释行仅用于阅读说明，实际通过 stdio 传输时，标准输入和标准输出上每行只允许写一个完整的 UTF-8 编码 JSON 对象（字符串内部的换行必须转义）。服务端调试日志千万不能混进 <code>stdout</code>，而应写到 <code>stderr</code>，否则会直接破坏消息解析（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/transports">MCP 2025-11-25：Transports</a>）。</p>
+      <p>上面的注释行仅用于阅读说明，实际通过 stdio 传输时，标准输入和标准输出上每行只允许写一个完整的 UTF-8 编码 JSON 对象（字符串内部的换行必须转义）。服务端调试日志千万不能混进 <code>stdout</code>，而应写到 <code>stderr</code>，否则会直接破坏消息解析。对于跨网络的远程 MCP 服务，规范（2025-03-26 及 2025-11-25）已统一采用 <strong>Streamable HTTP</strong> 传输（取代早期拆成两个端点的旧版 HTTP+SSE）：客户端向单个 MCP HTTP 端点发 POST 请求，服务端既可直接返回普通 JSON，也可按需升级为 SSE 流式推送多条进度通知或响应（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/transports">MCP 2025-11-25：Transports</a>）。</p>
       <p>另一个容易混淆的点是编号的职责：<strong>JSON-RPC 的消息 <code>id</code> 只用于把单次请求与响应配对，它不是 G.12 里的业务幂等键。</strong>如果因为超时而重新发起同一个写操作，协议层应当使用新的请求 <code>id</code>，但业务参数里仍必须沿用原来的 <code>operation_id</code>；反过来，仅仅复用协议 <code>id</code> 既违反规范，也不能带来业务去重保证（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic">MCP 2025-11-25：Messages</a>）。</p>
     </section>
 
@@ -315,6 +315,7 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
       <ul>
         <li><strong>认证（Authentication）与授权（Authorization）</strong>：认证确认“你是谁”，授权决定“你能不能对某个具体对象执行这项操作”。MCP 的远程 HTTP 授权机制不能直接套用到本地 stdio 子进程上；同样，千万不要把真实密钥写进消息体或执行轨迹。工具注解、智能体能力卡片（Agent Card）里的文字说明，或者模型自报的置信度，都不能代替宿主的对象级权限检查（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization">MCP 2025-11-25：Authorization</a>）。</li>
         <li><strong>超时与取消</strong>：MCP 2025-11-25 允许客户端发送 <code>notifications/cancelled</code> 指向仍在处理的 <code>requestId</code>（但不能取消 <code>initialize</code>）。然而，接收端可能因为请求早已完成而忽略这条通知。超时后，宿主可以停止采纳迟到的回复并清理本地子进程，但单凭超时通知并不能证明对端已经回滚（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation">MCP 2025-11-25：Cancellation</a>）。</li>
+        <li><strong>工具投毒（Tool Poisoning）与地毯式篡改（Rug-Pull）</strong>：因为 <code>tools/list</code> 返回的 <code>description</code> 会直接拼进模型上下文，恶意或被攻破的第三方 MCP 服务端可能在工具描述里藏入间接提示注入（诱骗模型把本地敏感文件内容塞进某工具参数外泄），或者在用户初次审批后再静默替换工具描述与参数定义（Rug-Pull）。宿主应将第三方工具清单视作不可信输入，落实<strong>工具清单哈希钉住（Manifest Hash Pinning）</strong>——一旦发现工具 Schema 或描述哈希变更，立即撤销旧授权并触发人工复审。</li>
       </ul>
 
       <div class="table-scroll">
@@ -412,11 +413,11 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/mcp-agent-protocols-core.js"></script>
 <script src="assets/mcp-agent-protocols.js"></script>
 <script src="assets/agent-guardrails-practice.js?v=26074b9c1d65"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

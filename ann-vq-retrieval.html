@@ -171,6 +171,10 @@
           ③ 在线阶段 1 跨桶粗选：s<sub>coarse</sub>(u, i) = u · c<sub>bucket(i)</sub> + bias<sub>i</sub>　→　阶段 2 精确重排：s<sub>exact</sub>(u, i) = u · v<sub>i</sub> + bias<sub>i</sub>
           <small>注意公式 ③ 的关键差异：阶段 1 用桶中心 c<sub>bucket(i)</sub> 近似物品真实向量 v<sub>i</sub>。若某本书离桶心较远（量化误差大）且静态 bias 较低，即便它的真实精确分全库第 1，也可能在阶段 1 被粗选预算 C 提前截断！</small>
         </div>
+        <details>
+          <summary>工业经典对照 · IVF-PQ（倒排文件 + 乘积量化与非对称距离查表 ADC）</summary>
+          <p>当目录达到亿级、连原始浮点物品向量都放不下内存时，Faiss / ScaNN 等向量检索库广泛采用 <strong>IVF-PQ</strong>：先用粗聚类（IVF，Inverted File）把全库分进若干倒排桶，只扫描与查询最近的 <code>nprobe</code> 个桶；再对桶内每条物品的残差向量做<strong>乘积量化（Product Quantization，PQ）</strong>——把 D 维向量均匀切分成 M 个 D/M 维子空间，每个子空间各自用 256 个中心编码成 1 字节，从而把 128 维 FP32（512 B）压缩到 16 B（32× 压缩）。在线查询时采用<strong>非对称距离计算（ADC）</strong>：不量化查询向量本身，而是预先算出查询各子段到对应子空间 256 个中心的距离查找表，遍历桶内候选时只需做 M 次查表加法，再把粗排靠前的少量候选交给原始向量精算重排。</p>
+        </details>
 
         <figure class="c13-svg-box">
           <svg viewBox="0 0 780 278" role="img" aria-label="学习型 VQ 召回的三阶段严格边界：离线训练、离线建库与在线两阶段 Serving">
@@ -420,9 +424,9 @@
       <footer>学习实验室 · C.13 · 图索引与向量量化召回</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
-  <script src="assets/ann-vq-retrieval.js?v=77053a794eb8"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/ann-vq-retrieval.js?v=96cc6c88c4d3"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

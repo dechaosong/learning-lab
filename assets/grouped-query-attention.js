@@ -15,10 +15,11 @@ function render(){
  const r=s.result,h=Math.min(7,Math.max(0,Number($('gqaHead').value)||0)),t=Math.min(r.input.length-1,Math.max(0,Number($('gqaToken').value)||0)),g=r.map[h],a=r.heads[h],p=C.projectionLedger(r.kvHeads);
  $('gqaStatus').textContent='第 '+s.phase+'/4 阶段 · 位置 '+t+' / Q头 '+h+' → KV头 '+g+' · '+(r.fault==='none'?'正确连续分组':r.fault==='repeat'?'故障路径：交错 repeat':'故障路径：reshape 漏转置');
  $('gqaMapping').innerHTML=r.map.map((g,i)=>'<span class="gqa-route'+(h===i?' selected':'')+'">Q'+i+' → KV'+g+'</span>').join('');
- const original=Math.floor(r.kvHeads/8);
- const sourceTime=Math.floor((r.map[1]*r.input.length+t)/r.kvHeads);
- $('gqaWiring').textContent=`连续分组下，每 ${8/r.kvHeads} 个 Q 头共享 1 组 K/V。标准 Q1 → KV${original} ｜ 当前 Q1 → KV${r.map[1]}`+
-   (r.fault==='reshape'?`。由于未转置，位置 ${t} 实际错读了原 KV 的时间下标 ${sourceTime}。`:'');
+ const original=Math.floor((h*r.kvHeads)/8);
+ const sourceTimeKV=Math.floor((g*r.input.length+t)/r.kvHeads);
+ const sourceTimeQ=Math.floor((h*r.input.length+t)/8);
+ $('gqaWiring').textContent=`连续分组下，每 ${8/r.kvHeads} 个 Q 头共享 1 组 K/V。标准 Q${h} → KV${original} ｜ 当前 Q${h} → KV${g}`+
+   (r.fault==='reshape'?`。由于未转置，位置 ${t} 上 Q${h} 实际错读了原 Q 时间下标 ${sourceTimeQ}、原 KV${g} 时间下标 ${sourceTimeKV}。`:'');
  $('gqaShapes').textContent='张量形状：Q [1, 8, '+r.input.length+', 2]；K/V [1, '+r.kvHeads+', '+r.input.length+', 2]；完整分数矩阵 [1, 8, '+r.input.length+', '+r.input.length+']，因果下三角共 '+r.scoreElements+' 个有效分数；输出 ['+r.input.length+', 4]。';
  $('gqaProjected').innerHTML=table(['位置','输入 X','Q（当前头）','K（对应 KV）','V（对应 KV）'],r.input.map((x,i)=>[i,pairs([x]),pairs([r.q[h][i]]),pairs([r.k[g][i]]),pairs([r.v[g][i]])]),'当前头的投影数值（若开启轴故障，这里显示错误重排后的结果）');
  $('gqaExpanded').innerHTML=table(['Query 头','对应 KV','实际复制的K行','实际复制的 V 行'],r.map.map((g,i)=>[i,g,pairs([r.expandedK[i][t]]),pairs([r.expandedV[i][t]])]),'当前位置按 8 个 Q 头展开后的复制对照');
