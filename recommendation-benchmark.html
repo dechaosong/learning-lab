@@ -98,7 +98,7 @@
       <h3>就算彻底排除抽签运气，结论依然会被扭曲</h3>
       <p>从 5 本负例里选 2 本共有 <code>C(5, 2) = 5 × 4 / 2 = 10</code> 种组合，其中恰好避开那 1 本“挡路书”的组合有 <code>C(4, 2) = 4 × 3 / 2 = 6</code> 种。由于乙在 4 道题里全排第 2 名，每一题都有 6 / 10 的概率“捡漏”升到第 1 名，4 题合起来命中 24 / 40 = 60%！反观甲，虽然前两题稳稳排第 1（20 / 20 命中），但后两题分别排第 5 和第 6，排在目标后面的书最多只有 1 本，抽 2 本负例时必定会抽进至少一个更强对手，因此后两题永远 0 命中，总分停留在 20 / 40 = 50%：</p>
       <div class="formula">全库 Recall@1：甲 2 / 4 = 50%　vs　乙 0 / 4 = 0%（甲大幅领先）<br>抽 2 本负例：甲 20 / 40 = 50%　vs　乙 24 / 40 = 60%（乙反超夺冠！）</div>
-      <p>请注意两件事：第一，这 40 次判分全都来自同一批 4 位读者，绝不能当成 40 位独立样本去算显著性检验；第二，即便我们穷举了全部 10 种组合、彻底消除了随机抽签的方差，<strong>负采样本身依然系统性地改变了原题的评分函数</strong>（Steffen Rendle 在 2020 年的论文中系统证明了采样指标与全库指标不具备保序一致性）。不妨在上方把负例数滑到 3 本，看甲如何重新反超；滑到 5 本（全库），两种评法便逐项完全重合。</p>
+      <p>请注意两件事：第一，这 40 次判分全都来自同一批 4 位读者，绝不能当成 40 位独立样本去算显著性检验；第二，即便我们穷举了全部 10 种组合、彻底消除了随机抽签的方差，<strong>负采样本身依然系统性地改变了原题的评分函数</strong>（Krichene 与 Rendle 在 KDD 2020 论文中系统证明了采样指标与全库指标不具备保序一致性）。不妨在上方把负例数滑到 3 本，看甲如何重新反超；滑到 5 本（全库），两种评法便逐项完全重合。</p>
       <details>
         <summary>推广到任意目录大小 N 与任意名次 r，如何手算采样期望？</summary>
         <p>当目录共有 N 本书且目标书真实排在第 r 名时，排在它后面的书有 <code>N − r</code> 本。若等概率、无放回地抽取 m 本负例，目标书要想在子集里排到第 1 名，这 m 本负例必须全部落在那 <code>N − r</code> 本更弱的书里。因此，采样后 Recall@1 的精确期望为 <code>C(N − r, m) / C(N − 1, m)</code>（其中 <code>C(n, m)</code> 为组合数，当 <code>n &lt; m</code> 时取 0）。如果评测改用按热门度加权抽样，则须按真实抽样概率重新加权，且对热门模型与长尾模型的影响会更不对称。</p>
@@ -160,9 +160,9 @@
     <section class="article-section" id="sources">
       <h2>05 · 小结与参考来源</h2>
       <p>下次复述或评审任何推荐榜单结果时，请至少把四个前提补全：<strong>给谁排（样本与切片）、从哪些候选里选（全库还是采样）、展示几位（K 与位置折扣）、以及失败和漏召回算不算进分母</strong>。只有把这些条件写透，才能判断榜上的领先到底能不能转化为真实产品收益。</p>
-      <p class="note"><strong>推荐系统模块收束：</strong>到这里，你已经走完了推荐系统从数据反馈（C.01）、实验协议（C.02）、召回排序重排与闭环探索（C.03–C.11），到工业级规模扩展、图索引量化、时机决策、线上排障与基准评测（C.12–C.16）的完整主线。接下来可以按顺序进入 <a href="llm-introduction.html">D.01 从 NLP 到语言模型</a> 打牢语言模型基础，或前往 <a href="llm-recommendation-map.html">F.01 LLM4Rec 路线地图</a> 看看大语言模型与生成式检索如何融入推荐系统。</p>
+      <p class="note"><strong>推荐系统模块收束：</strong>到这里，你已经走完了推荐系统从数据反馈（C.01）、实验协议（C.02）、召回排序重排与闭环探索（C.03–C.11），到工业级规模扩展、图索引量化、时机决策、线上排障与基准评测（C.12–C.16）的完整主线。接下来可以先在综合项目 <a href="small-recommender-project.html">P.01 可复现的小型推荐系统</a> 里把整条链路亲手串起来，再按顺序进入 <a href="llm-introduction.html">D.01 从 NLP 到语言模型</a> 打牢语言模型基础，或前往 <a href="llm-recommendation-map.html">F.01 LLM4Rec 路线地图</a> 看看大语言模型与生成式检索如何融入推荐系统。</p>
       <ul class="source-list">
-        <li><strong>负采样评测为何会颠倒排名：</strong><a href="https://arxiv.org/abs/1912.02263" target="_blank" rel="noopener">Steffen Rendle (KDD 2020), Evaluation Metrics for Item Recommendation under Sampling</a></li>
+        <li><strong>负采样评测为何会颠倒排名：</strong><a href="https://arxiv.org/abs/1912.02263" target="_blank" rel="noopener">Walid Krichene &amp; Steffen Rendle (KDD 2020), On Sampled Metrics for Item Recommendation</a></li>
         <li><strong>从单一预测走向多任务推荐指令基准：</strong><a href="https://arxiv.org/html/2512.24762v1#S3" target="_blank" rel="noopener">OpenOneRec §3, RecIF-Bench</a></li>
         <li><strong>按场景与多维指标审阅语言模型：</strong><a href="https://arxiv.org/abs/2211.09110" target="_blank" rel="noopener">Liang et al., Holistic Evaluation of Language Models (HELM)</a></li>
       </ul>
@@ -171,10 +171,10 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/recommendation-comparison.js?v=035fde03f9ff"></script>
 <script src="assets/recommendation-benchmark.js?v=03dbbc3151c1"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -37,7 +37,7 @@
     </header>
 
     <div class="note" id="transformer-learning-route">
-      <strong>从原论文走到可手算的 Decoder：</strong>上一章 <a href="transformer-paper.html">D.P1 精读原始 Transformer</a> 沿着原论文走清了 Encoder–Decoder 架构、三处掩码与训练移位；这一章我们聚焦纯解码器（Decoder-only），把所有模块连成一条完整的 212 参数前向链路。读完原理后，可以到下方的 <a href="#walkthrough">逐节点计算台</a> 选中“位置 2”，查看最后一个位置给词表里 6 个候选词分别打出的概率。下一章 <a href="language-model-training.html">D.12 语言模型训练</a> 将拿着真实的下一个词来检查这一行概率并更新参数。
+      <strong>从原论文走到可手算的 Decoder：</strong>上一章 <a href="transformer-paper.html">D.P1 精读原始 Transformer</a> 沿着原论文走清了 Encoder–Decoder 架构、三处掩码与训练移位；这一章我们聚焦纯解码器（Decoder-only），把所有模块连成一条完整的 212 参数前向链路。读完原理后，可以到下方的 <a href="#walkthrough">逐节点计算台</a> 选中“位置 2”，查看最后一个位置给词表里 6 个候选词分别打出的概率。核心路线下一站 <a href="language-model-training.html">D.12 语言模型训练</a> 将拿着真实的下一个词来检查这一行概率并更新参数；如果想先了解 BERT / T5 / GPT 三类模型家族或现代 Decoder 细节，也可顺路选读 <a href="model-families.html">D.10</a> 与 <a href="modern-decoder-details.html">D.11</a>。
     </div>
 
     <section class="article-section" id="paper-to-decoder">
@@ -96,6 +96,7 @@
       <h2>02 · 一个 Decoder 块：先归一化，再算子层，再加回主路</h2>
       <div class="prose">
         <p>拿到输入 X 后，信号就踏上了一条贯穿全层的“高速公路”——<strong>残差连接（residual connection）</strong>。每次经过子层（注意力或前馈网络），我们都把子层的输出直接加回到原表示上：比如原表示是 [1, 2]，子层输出改变量 [0.1, −0.3]，相加后得到 [1.1, 1.7]。这种结构让每一层只需学习“在原有表示上微调什么”，也为反向传播提供了顺畅的梯度直通路径（要求相加两端的形状完全一致）。</p>
+        <p>用“<strong>残差流（Residual Stream）</strong>”视角来理解多层 Decoder 会更通透：把每个位置沿深度延伸的 d 维向量看作一条共享信息总线，词嵌入与位置编码负责写入初始内容；每一层的 Attention 头和 FFN 子层并不直接串联覆盖旧表示，而是各自从总线读出归一化后的副本、计算增量并叠加写回总线，最终输出头再从总线末端读取特征映射到词表。</p>
         <figure class="course-figure" id="cf-d09-prenorm-residual">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。可横向滚动">
             <img src="assets/course-figures/cf-d09-prenorm-residual.svg" alt="两个子层入口先做 LayerNorm，Attention 和 FFN 输出分别与主通路相加，最后归一化并投影为六项词表 logits。" loading="lazy" width="940" height="650">
@@ -228,7 +229,11 @@
           <label id="decoderColumnLabel">核对词表候选列
             <select id="decoderColumn">
               <option value="0">ID 0 · &lt;BOS&gt;</option>
+              <option value="1">ID 1 · 我</option>
+              <option value="2">ID 2 · 喜欢</option>
               <option value="3">ID 3 · 猫</option>
+              <option value="4">ID 4 · 狗</option>
+              <option value="5">ID 5 · &lt;EOS&gt;</option>
             </select>
           </label>
           <p class="decoder-cell-detail" id="decoderCellDetail"></p>
@@ -300,7 +305,7 @@
       <div class="prose">
         <p>把全章串成一条清晰的数据流：<code>Token ID → Embedding + 位置编码 → Pre-Norm + 因果 Attention → 残差 → Pre-Norm + FFN → 残差 → 最终 LN → LM head → Softmax 概率</code>。在这整条链路里，参数始终保持不变，不断流转和更新的是随输入变化的中间激活矩阵。</p>
         <p>检验一份 Transformer 实现是否可靠，至少要做三层核对：<strong>形状检查</strong>（各步矩阵能否正确相乘）、<strong>数值检查</strong>（能否用独立手算复现任意一格的结果）以及<strong>因果性检查</strong>（修改未来词元时，前面位置的输出是否严格不变）。代码跑通没有报错、页面吐出了一组概率，远远不足以证明实现正确。</p>
-        <p>现在你手里已经有了一个能真正算出词表概率的小型语言模型。下一章 <a href="language-model-training.html">D.12 语言模型训练</a> 会直接复用这份 212 参数模型：拿着最后一行预测概率，先找出真实下一个词对应的那一格、计算交叉熵损失，再亲眼看看梯度更新之后，正确词的概率是如何上升的。</p>
+        <p>现在你手里已经有了一个能真正算出词表概率的小型语言模型。核心路线下一站 <a href="language-model-training.html">D.12 语言模型训练</a> 会直接复用这份 212 参数模型：拿着最后一行预测概率，先找出真实下一个词对应的那一格、计算交叉熵损失，再亲眼看看梯度更新之后，正确词的概率是如何上升的（若想先横向比较编码器、编解码器与解码器家族，可先选读 <a href="model-families.html">D.10 BERT、T5、GPT</a>）。</p>
       </div>
       <ul class="source-list">
         <li><a href="https://arxiv.org/html/1706.03762v7#S3">Vaswani 等，Attention Is All You Need，§3</a>：注意力机制、正弦位置编码、逐位置前馈网络与输出投影（原论文为 Encoder–Decoder + Post-Norm）。</li>
@@ -314,11 +319,11 @@
     <footer>Learning Lab · D.09 · 拼起完整 Transformer Decoder</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/decoder-core.js"></script>
 <script src="assets/transformer-decoder.js"></script>
 <script src="assets/transformer-bridge.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

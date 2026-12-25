@@ -141,6 +141,7 @@
         <li><strong>正确做法二——先查回执：</strong>也可以拿着 <code>intent-001</code> 发起一次只读的 <code>receipt</code> 查询，直接取回 <code>reservation-1</code>，同样只生效 1 笔。（注：在异步或最终一致的生产系统里，“暂时查不到”仍需结合延迟窗口进一步核实，本沙箱按同步一致演示。）</li>
       </ol>
       <div class="formula">同键幂等重试：2 次写尝试 → 1 笔业务生效 → 预留 2 本<br>盲目换键重试：2 次写尝试 → 2 笔业务生效 → 预留 4 本<small>注意：幂等键只是“识别同一件事”的凭证，不能代替权限校验或人工确认。真实分布式系统还需要将幂等记录与业务扣减放进同一个数据库事务里持久化，并设计键的作用域与过期时间；单线程内存沙箱演示的是逻辑语义，不等于分布式“恰好执行一次（exactly-once）”的工程证明。</small></div>
+      <aside class="note"><strong>跨多个外部服务的写入恢复：Saga 补偿事务与事务性发件箱（Transactional Outbox）。</strong>单步工具写入可以靠幂等键去重，但如果一个 Agent 工作流依次调用了“扣库存 → 扣款 → 发物流通知”三个独立服务，第 3 步失败时数据库无法把前两步一键回滚。工程上常用两种互补模式：① <strong>Saga 补偿动作（Compensating Actions）</strong>：为每个可逆写入预先配好显式的业务逆操作（如释放预留、发起退款），而不是假装前两步没发生；对不可逆动作（如已发出的邮件）则必须靠前置人工确认拦截。② <strong>事务性发件箱（Transactional Outbox）</strong>：先把本地业务变更与“待发外部动作意图”写进同一个本地数据库事务，再由后台中继进程按幂等键投递，避免出现“本地落盘了却没发出去”或“发出去了却没留记录”的双写割裂。</aside>
     </section>
 
     <section class="article-section" id="foundation-unknown">
@@ -457,11 +458,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/agent-recovery.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
 <script src="assets/agent-guardrails-practice.js?v=26074b9c1d65"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

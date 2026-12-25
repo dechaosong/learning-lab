@@ -66,6 +66,7 @@
           <li>为保证浏览器交互流畅，训练语料上限设为 600 个码点、最多 40 轮合并；单次自动播放最多推进 6 步，随时可暂停。</li>
         </ul>
       </details>
+      <div class="note"><strong>生产分词器的关键前置步骤：正则预分词（Regex Pre-tokenization）与常见怪象。</strong>实际大模型（如 GPT-4 的 <code>cl100k_base</code>/<code>o200k_base</code>、Llama-3）在运行 BPE 之前，会先用正则表达式把文本按“空白+词”“标点”“数字（常按 1–3 位切分）”拆成互不跨越的片段，防止标点或换行和正文粘连成冗余词条。这也带来几类工程中常见的“分词怪象”：① <code>"apple"</code> 与 <code>" apple"</code>（带前导空格）往往对应完全不同的 ID，因此提示词末尾多一个尾随空格就可能改变下一个词的分布；② 多位数或拼写题（如数 <code>strawberry</code> 里有几个 <code>r</code>）在被合并成整块子词后，模型并不能直接“看见”单个字母；③ 多语言与代码在不同词表下的压缩率（字符/Token 比）差异显著，直接影响上下文有效容量与推理费用。</div>
     </section>
 
     <section class="article-section" id="workshop">
@@ -204,9 +205,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/tokenizer.js?v=a7bab1001b80"></script>
-<script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script><script src="assets/text-foundations.js?v=5754e1a77908"></script><script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script><script src="assets/text-foundations.js?v=e70c00307d35"></script><script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -330,6 +330,7 @@
         btn.textContent = s.stepLabel;
         btn.setAttribute('aria-pressed', String(idx === activeStage));
         btn.addEventListener('click', () => {
+          if (player) player.stop();
           activeStage = idx;
           playCursor = idx + 1;
           renderLab(true);
@@ -391,9 +392,16 @@
     const v09 = rank ? '第 ' + rank + ' 名' : funnel.statusById.V09;
     const cost = activeStage === 2 ? ' 等层近似下，编码阶段占 ' + (ledger.v1EncShare * 100).toFixed(1) + '%。'
       : activeStage === 3 ? ' 独立成本估算中，总计算量降低 ' + (ledger.computeReductionRatio * 100).toFixed(1) + '%。' : '';
-    $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。前四名 ' +
-      order.slice(0, 4).map(item => item.id).join(' → ') + '，命中 ' + metrics.hits + '/' + metrics.relevantTotal + '。' + cost;
-    $('e2eRecall').textContent = (metrics.recallAtK * 100).toFixed(0) + '% (' + metrics.hits + '/' + metrics.relevantTotal + ')';
+    if (stage.id === 'funnel-retrieval') {
+      const poolHits = funnel.retrievalPass.filter(item => item.trueRel >= 2).length;
+      $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。6 条召回池共保留高价值 ' + poolHits + '/' + metrics.relevantTotal +
+        '（前四位 ' + order.slice(0, 4).map(item => item.id).join(' → ') + ' 含 ' + metrics.hits + '/' + metrics.relevantTotal + '）。';
+      $('e2eRecall').textContent = (poolHits / metrics.relevantTotal * 100).toFixed(0) + '% 召回池 (' + poolHits + '/' + metrics.relevantTotal + '；前4位 ' + metrics.hits + '/' + metrics.relevantTotal + ')';
+    } else {
+      $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。前四名 ' +
+        order.slice(0, 4).map(item => item.id).join(' → ') + '，命中 ' + metrics.hits + '/' + metrics.relevantTotal + '。' + cost;
+      $('e2eRecall').textContent = (metrics.recallAtK * 100).toFixed(0) + '% (' + metrics.hits + '/' + metrics.relevantTotal + ')';
+    }
     $('e2eNdcg').textContent = metrics.ndcgAtK.toFixed(4);
     $('e2eDurationReward').textContent = metrics.totalDurationReward.toFixed(2) + '（预计观看 ' + metrics.totalWatchSec + 's）';
     $('e2eComputeMetric').textContent = stage.id === 'onerec-v1'

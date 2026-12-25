@@ -122,7 +122,7 @@
       dialog = document.createElement('dialog');
       dialog.className = 'study-finder';
       dialog.setAttribute('aria-label', '搜索课程与术语');
-      dialog.innerHTML = '<div><input autofocus type="search" aria-label="输入章节或术语" placeholder="搜书号、D.13、梯度或 CLI" autocomplete="off"><button type="button">关闭</button></div><nav aria-label="搜索结果"></nav><small></small>';
+      dialog.innerHTML = '<div><input autofocus type="search" aria-label="输入章节或术语" placeholder="搜 SFT、D.13、梯度或 CLI" autocomplete="off"><button type="button">关闭</button></div><nav aria-label="搜索结果"></nav><small></small>';
       document.body.append(dialog);
       input = dialog.querySelector('input');
       results = dialog.querySelector('nav');

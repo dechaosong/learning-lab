@@ -103,8 +103,9 @@
         '，待用 u=' + fmt([firstDraw,...laterDraws][count]) + '。' : '四枚 ID 已齐，按码本可还原整张灰度图。';
       el('mgReadout').textContent = history + next;
       const second = brightProbability(pattern, [firstDraw < 0.8 ? 1 : 0]);
-      el('mgCompare').innerHTML = `<p>${last ? '↶ 刚抽到 ID ' + last.code + '，加入前缀 [' + frame.codes.join(', ') + ']' : '先预测第二格'}
-        </p><p>按当前首格抽样点，第二格亮的条件概率为 <mark>${fmt(second)}</mark>。把首格抽样点换成 ${firstDraw < 0.8 ? '0.9' : '0.2'}，再走一步核对。</p>`;
+      el('mgCompare').innerHTML = count === 0
+        ? `<p>先预测第二格：若第一格抽到亮码（u₁ &lt; 0.8）与暗码（u₁ ≥ 0.8），第二格亮的条件概率会如何变化？点“抽出下一枚图码”核对。</p>`
+        : `<p>↶ 刚抽到 ID ${last.code}，加入前缀 [${frame.codes.join(', ')}]</p><p>按当前首格结果，第二格亮的条件概率为 <mark>${fmt(second)}</mark>。把首格抽样点换成 ${firstDraw < 0.8 ? '0.9' : '0.2'}，再走一步核对。</p>`;
     } else {
       const frame = flowFrame(pattern, limit, count);
       el('mgCompare').innerHTML = frame.next ? '' : '<table><caption>终点潜变量与解析精确值对照</caption><thead><tr><th>位置</th><th>欧拉近似值</th><th>解析精确值</th><th>绝对误差</th></tr></thead><tbody>' +

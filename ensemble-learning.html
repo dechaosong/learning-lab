@@ -110,6 +110,7 @@ for (let m = 0; m &lt; B; m++) {
           <li><strong>直方图分桶加速（Histogram-based Splitting）与生长策略：</strong>当数据达到百万行、数百列特征时，像本章这样在每个节点对连续特征排序并枚举全部中点开销极高。LightGBM（以及现代 XGBoost 的 <code>hist</code> 模式）先把连续特征离散成固定数量（例如 256 个）的分桶直方图，建树时只需累加每个桶内的梯度和 Σgᵢ、Σhᵢ，就能把寻找分裂点的复杂度从“样本数级”降到“分桶数级”，同时大幅节省内存。在此基础上，LightGBM 还引入了<strong>按叶生长（leaf-wise）</strong>——优先分裂全局增益最大的那片叶子（配合最大深度约束防止过拟合），并与列采样、行采样及缺失值自动路由相结合，成为表格任务中兼顾精度与速度的主力工具。</li>
         </ul>
         <p>理解了本章的一阶平方残差树，你已经掌握了 GBDT 的全部核心直觉；当你下次在项目里调 XGBoost 的 <code>reg_lambda</code>、<code>gamma</code> 或 LightGBM 的 <code>max_bin</code>、<code>num_leaves</code> 时，就能立刻把这些超参数和上面三条原理一一对应起来。</p>
+        <aside class="note"><strong>补充两处高频实战细节：</strong>① <strong>分类 GBDT 拟合的不是原始 0/1 残差，而是对数几率（logit）上的负梯度</strong>——在二元交叉熵损失下，设当前概率预测 pᵢ = σ(F<sub>m−1</sub>(xᵢ))，一阶负梯度恰好是 <code>−gᵢ = yᵢ − pᵢ</code>、二阶曲率是 <code>hᵢ = pᵢ(1 − pᵢ)</code>，结构与回归完全统一。② <strong>特征重要性陷阱</strong>：树模型默认的分裂不纯度下降（MDI / Gain）偏向取值基数高的连续特征或共线特征，且在训练集上统计；更稳妥的做法是在<strong>独立验证集</strong>上使用<strong>排列重要性（Permutation Importance）</strong>，测量打乱单个特征列后验证误差的上升幅度。</aside>
       </section>
 
       <figure class="course-figure" id="cf-a10-aggregate">
@@ -372,10 +373,10 @@ for (let m = 0; m &lt; B; m++) {
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/ensemble-learning-core.js?v=7d03d3eb78b2"></script>
-  <script src="assets/ensemble-learning.js?v=6538da7dafa0"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+  <script src="assets/ensemble-learning.js?v=abcaf7ca1907"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

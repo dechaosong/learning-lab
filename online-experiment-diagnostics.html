@@ -397,6 +397,14 @@
             <p>① 故障首次出现的精确时间窗与受影响切片；② 同请求重排结果、未观测点击的假设和分群权重；③ 修复单一根因后重新开启的新独立 A/B 实验全分母 ITT 验收结果。</p>
           </div>
         </div>
+        <details>
+          <summary>线上实验的另外三类高频统计陷阱 · 序贯偷看（Peeking）、多重检验（FDR）与新奇/首因效应</summary>
+          <ul>
+            <li><strong>序贯偷看（Sequential Peeking）</strong>：固定样本量 t 检验假定只在预定周期结束时看一次 p 值；如果每天刷新看板、一看到 <code>p &lt; 0.05</code> 就提前停实验报喜，实际第一类错误（假阳性率）会从 5% 飙升至 20%–30% 以上。需要随时监控早停时，必须采用 <strong>mSPRT / 始终有效 p 值（Always-Valid p-value）</strong> 或成组序贯边界（Group Sequential Testing）。</li>
+            <li><strong>多重检验与错误发现率（FDR）</strong>：同时盯 20 个核心与护栏指标、再切 10 个子人群时，即使策略完全无效，也大概率偶然冒出几个 <code>p &lt; 0.05</code> 的绿灯。事先锁定唯一的 <strong>OEC（总体评估准则）</strong>，并对次要指标采用 <strong>Benjamini–Hochberg（FDR）</strong> 或 Bonferroni 校正，才能避免把噪声当收益。</li>
+            <li><strong>新奇效应与首因效应（Novelty / Primacy Effects）</strong>：界面改版或推荐风格突变初期，用户可能出于好奇狂点（新奇效应，几天后回落），或因老习惯被打乱短期掉分（首因效应，适应后回升）。识别方法是拆出“仅含新用户”与“按进组天数（Day 1…Day 14）走势”的曲线，并保证实验至少跑满 1–2 个完整自然周以覆盖周内周期性。</li>
+          </ul>
+        </details>
       </section>
 
       <section class="article-section" id="exercises">
@@ -478,9 +486,9 @@
       <footer>学习实验室 · C.15 · 在线流式训练与线上实验故障侦探</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
-  <script src="assets/online-experiment-diagnostics.js?v=cff4ec20f75f"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/online-experiment-diagnostics.js?v=300134a54745"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

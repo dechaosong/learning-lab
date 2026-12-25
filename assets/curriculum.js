@@ -1835,8 +1835,8 @@ globalThis.COURSE = {
           "prerequisites": [
             "D.12",
             "E.01",
-            "B.04",
-            "B.05"
+            "B.04（回补）",
+            "B.05（回补）"
           ],
           "practicePrerequisites": [],
           "kind": "chapter",
@@ -2085,8 +2085,7 @@ globalThis.COURSE = {
             "E.05",
             "E.06",
             "E.07",
-            "H.06",
-            "E.08（量化选修）"
+            "H.06"
           ],
           "practicePrerequisites": [],
           "tags": "选择并固定公开底座、Tokenizer和资源上限 真实chat template、样本质量与监督审计 全参数SFT与内部层LoRA的同任务设置 学习率搜索预算、训练日志与保持集 adapter保存、底座绑定、merge及重新加载 质量/退化/成本报告与可选QLoRA分支",

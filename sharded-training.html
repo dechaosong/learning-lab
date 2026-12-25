@@ -125,6 +125,7 @@
           <li><strong>ZeRO-1 / ZeRO-2</strong> 用 1 次梯度 Reduce-Scatter（<code>Φ</code>）加 1 次更新后参数的 All-Gather（<code>Φ</code>），总通信量仍约为 <code>2Φ</code>，<strong>与 DDP 持平</strong>；</li>
           <li><strong>ZeRO-3 / FSDP2（开启 <code>reshard_after_forward=True</code>）</strong> 在前向 All-Gather（<code>Φ</code>）、反向再次 All-Gather（<code>Φ</code>）和反向梯度 Reduce-Scatter（<code>Φ</code>）三处通信，总通信量约为 <code>3Φ</code>，相当于用 <strong>1.5 倍通信量</strong> 换取参数本身也能分片。如果把 <code>reshard_after_forward</code> 设为 <code>False</code>，前向结束后会保留完整参数直到反向结束，省去反向那次 All-Gather（通信量回落到 <code>2Φ</code>），代价是参数占用持续更久。</li>
         </ul>
+        <div class="note"><strong>精确因子说明：</strong>上面的 <code>2Φ</code> 与 <code>3Φ</code> 是大集群下的渐近写法。在环形算法里，每次 All-Gather 或 Reduce-Scatter 每张卡实际收发的精确字节数为 <code>((W − 1) / W) · Φ</code>：因此 DDP 的精确单卡通信量是 <code>2 · ((W − 1) / W) · Φ</code>（当 <code>W = 2</code> 时恰好等于 <code>Φ</code>，当 <code>W → ∞</code> 时趋近 <code>2Φ</code>），ZeRO-3 的精确单卡通信量是 <code>3 · ((W − 1) / W) · Φ</code>（趋近 <code>3Φ</code>）。无论 <code>W</code> 取何值，两者的比值始终保持精确的 <strong>1.5 倍</strong>。</div>
         <p>在代码实现上，PyTorch FSDP2 用 <strong>DTensor（Distributed Tensor，分布式张量）</strong> 表达分片状态，默认沿参数张量的第 0 维切分。包装模块时必须自底向上：先对两层 <code>Linear</code> 分别调用 <code>fully_shard</code>，最后再包装根模块，确保每个参数归属清晰。由于 PyTorch 2.9 对根模块和子模块的默认重分片策略不同，本例显式对所有包装层设置 <code>reshard_after_forward=True</code>，以便清晰观察每次收集与释放。</p>
         <p>对照本例的精确字节数，动态起伏一目了然：第 1 层有 20 个参数（80 B），第 2 层有 10 个参数（40 B），双进程稳态下每进程各持有 15 个元素（60 B）。当程序进入第 1 层前向时，第 1 层被临时拼成完整 80 B，第 2 层仍保持 20 B 分片，模型暴露出的参数总存储涨到 <strong>100 B</strong>；切到第 2 层前向时，第 1 层释放回 40 B、第 2 层拼成完整 40 B，暴露参数变为 <strong>80 B</strong>；前向结束后再次回到 <strong>60 B</strong>。</p>
 
@@ -180,7 +181,7 @@
             <div id="shardRankVisual" aria-live="polite"></div>
           </div>
           <h4>固定实测 · FSDP2，W = 2，Rank 0</h4>
-          <p>下表回放预热 1 步后的完整训练步：Rank 0 共记录到 4 次 All-Gather、2 次 Reduce-Scatter，整步 CPU 追踪峰值 516 B。你可以先切到单进程 DDP，预测反向结束后哪一项状态比这份双进程记录正好多了 60 B。</p>
+          <p>下表回放预热 1 步后的完整训练步：Rank 0 共记录到 4 次 All-Gather、2 次 Reduce-Scatter，整步 CPU 追踪峰值 516 B。你可以先切到单进程 DDP，预测反向结束后哪两项状态比这份双进程记录各正好多了 60 B。</p>
           <div id="shardOutputSummary" aria-live="polite"></div>
           <details><summary>查看原始记录</summary><pre class="architecture-output" id="shardOutput"></pre></details>
           <h4>按进程数 W 估算各方案的每进程持久状态</h4>
@@ -253,11 +254,11 @@
       <footer>学习实验室 · I.08 分片训练（ZeRO 与 FSDP2）</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/sharded-training-evidence.js?v=3b723d23d0a6"></script>
-  <script src="assets/sharded-training.js?v=416a40809f4b"></script>
+  <script src="assets/sharded-training.js?v=b742d3742a63"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

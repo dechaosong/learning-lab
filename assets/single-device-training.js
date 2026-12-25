@@ -12,10 +12,15 @@
     comparison.textContent = estimate;
     if (document.getElementById('parameterDtype').value === '2') {
       const parameterBytes = evidence.profile.baseline.after_update.parameter_bytes / 2;
-      const [before, after] = estimate.split(String(parameterBytes));
-      const changed = document.createElement('mark');
-      changed.textContent = parameterBytes;
-      comparison.replaceChildren(before, changed, after);
+      const needle = '"weights":' + parameterBytes;
+      const idx = estimate.indexOf(needle);
+      if (idx >= 0) {
+        const valStart = idx + '"weights":'.length;
+        const valEnd = valStart + String(parameterBytes).length;
+        const changed = document.createElement('mark');
+        changed.textContent = String(parameterBytes);
+        comparison.replaceChildren(estimate.slice(0, valStart), changed, estimate.slice(valEnd));
+      }
     }
     const interval = document.createElement('div');
     interval.style.border = '2px dashed #50768e';

@@ -302,7 +302,7 @@
     } else if (algo === 'grpo') {
       diagnosis = `Vanilla GRPO：对称上界 1 + ε = ${(1 + epsHigh).toFixed(2)} ${r1.exploreTokenClipped ? '截断了 R1 的探索 Token（ρ = 1.24 梯度归零）' : '放行了 R1 的探索 Token'}；R2 的 MoE 路由尖刺（ρ = ${moeSpike.toFixed(2)}）在单 Token 层剧烈偏移；样本均值使 R4 冗长错误的单 Token 惩罚仅占 R1 的 ${(r4.perTokenWeight / r1.perTokenWeight * 100).toFixed(0)}%。`;
     } else if (algo === 'dapo') {
-      diagnosis = `DAPO 四项改进：Clip-Higher（上界 ${(1 + epsHigh).toFixed(2)}）${r1.exploreTokenClipped ? '仍截断 R1 探索 Token（可调高 ε_high）' : '保留了 R1 低概率探索 Token 的上升梯度'}；Token-level 损失让全体 50 个 Token 等权（每个 2.00%，R4 占 32.0%）；Overlong 软惩罚给 R3 扣 ${Math.abs(r3.overlongPenalty).toFixed(2)} 分，温和抑制冗余。`;
+      diagnosis = `DAPO 四项改进：Clip-Higher（上界 ${(1 + epsHigh).toFixed(2)}）${r1.exploreTokenClipped ? '仍截断 R1 探索 Token（可调高 ε_high）' : '保留了 R1 低概率探索 Token 的上升梯度'}；Token-level 损失让全体 50 个 Token 等权（每个 2.00%，R4 占 32.0%）；Overlong 软惩罚给超软边界（> 15 tok）的 R3（18 tok）扣 ${Math.abs(r3.overlongPenalty).toFixed(2)} 分、R4（16 tok）扣 ${Math.abs(r4.overlongPenalty).toFixed(2)} 分，温和抑制冗余。`;
     } else {
       diagnosis = `GSPO 序列级裁剪：R2 虽然第 3 个 Token 因 MoE 路由抖动飙到 ρ = ${moeSpike.toFixed(2)}，但 12 个 Token 的序列几何平均比率 s₂ = ${r2.seqRatio.toFixed(6)}（${r2.seqClipped ? '触发序列级裁剪' : '平稳落在裁剪区间内'}），把路由噪声平滑在序列粒度，与序列奖励保持同一粒度。`;
     }
@@ -451,7 +451,8 @@
     const branchPts = [];
     for (let dt = 0; dt <= 160; dt += 20) {
       const p = dt / 160;
-      const lr = cfg.minLr + (cfg.maxLr - cfg.minLr) * (1 - p);
+      const factor = cfg.decayType === 'cosine' ? 0.5 * (1 + Math.cos(Math.PI * p)) : (1 - p);
+      const lr = cfg.minLr + (cfg.maxLr - cfg.minLr) * factor;
       branchPts.push(`${xOf(500 + dt).toFixed(1)},${yOf(lr).toFixed(1)}`);
     }
 

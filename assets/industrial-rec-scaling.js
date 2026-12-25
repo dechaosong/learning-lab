@@ -944,7 +944,7 @@
       const m = allModes[mid];
       const y = 44 + idx * 36;
       const isAct = mid === cur.mode;
-      const d = m.deltaLossA;
+      const d = m.totalDelta;
       const w = Math.min(130, Math.max(4, Math.abs(d) * barScale));
       const x = d <= 0 ? (zeroX - w) : zeroX;
       const fill = d > 0 ? '#c44b3b' : (isAct ? '#188778' : '#8ec4bc');
@@ -963,7 +963,7 @@
       arrowLine(cur.gradA, '#3866d9', 'g_A 主域', -58, -10) +
       arrowLine(cur.gradB, '#b96532', 'g_B 辅域', 8, -6) +
       arrowLine(cur.updateGrad, '#188778', 'g_upd 实际', cur.updateGrad[0] < 0 ? -42 : 8, 18) +
-      '<text x="322" y="24" font-size="13" font-weight="700" fill="#23364b">四方案一步更新 ΔL_A 对比（越向左负值越大越好）</text>' +
+      '<text x="322" y="24" font-size="13" font-weight="700" fill="#23364b">四方案相对初始基准 ΔL_A（越向左负值越大越好）</text>' +
       '<line x1="' + zeroX + '" y1="34" x2="' + zeroX + '" y2="184" stroke="#8a9eb5" stroke-dasharray="3 3"/>' +
       bars + '</svg>';
   }

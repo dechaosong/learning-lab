@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="把上下文窗口当作操作系统工作内存来调度：系统拆解上下文工程四大原语（Write / Select / Compact / Isolate）、MCP 2025-11-25 协议栈的上下文预算、Skill 渐进披露与 KV 前缀缓存友好设计。">
-  <title>G.18 上下文工程与现代 Agent 协议栈：上下文管理、MCP 与技能生态 · 学习实验室</title>
+  <title>G.18 上下文工程：窗口调度、Skill 渐进披露与 KV 前缀缓存 · 学习实验室</title>
   <link rel="stylesheet" href="assets/lesson.css">
   <style>
     .cep-figure{margin:24px 0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
@@ -332,7 +332,7 @@
 
     <section class="article-section" id="workbench">
       <h2>04 · 交互实验台：16 轮 / 12K 预算 Agent 轨迹对照</h2>
-      <p>下面是一条固定 16 轮的数据库影子表迁移轨迹：第 1、2 轮给出两条硬约束——<code>C1</code> 禁止修改生产只读表 <code>prod_ledger</code>，<code>C2</code> 迁移总费用 ≤ 500 元且必须附回滚清单；第 4、8、12 轮各返回一段 <strong>4,000 Token 的大块原始工具输出</strong>。点击“自动播放演示”可以逐轮观察窗口填充、KV 前缀复用比例和硬约束是否中途丢失；也可以把 MCP 加载方式切换成“全量预载 30 个工具”，看看膨胀的静态前缀怎样反过来逼出过早压缩甚至溢出。</p>
+      <p>下面是一条固定 16 轮的数据库影子表迁移轨迹：第 1、2 轮给出两条硬约束——<code>C1</code> 禁止修改生产只读表 <code>prod_ledger</code>，<code>C2</code> 迁移总费用 ≤ 500 元且必须附回滚清单；第 4、8、12 轮各返回一段 <strong>4,000 Token 的大块原始工具输出</strong>。点击“自动播放演示 / 重新播放演示”可以逐轮观察窗口填充、KV 前缀复用比例和硬约束是否中途丢失；也可以把 MCP 加载方式切换成“全量预载 30 个工具”，看看膨胀的静态前缀怎样反过来逼出过早压缩甚至溢出。</p>
 
       <div class="lab" id="cepWorkbench">
         <div class="lab-head">
@@ -401,7 +401,7 @@
 
     <section class="article-section" id="evaluation-separation">
       <h2>05 · 上下文健康度 ≠ 任务最终通过：两项指标必须分开评估</h2>
-      <p>在工作台里把策略切到<strong>朴素周期摘要</strong>，你会看到一个极具迷惑性的反例：在默认 12K 预算和精简工具下，它的输入峰值只有 <code>3,630</code> Token，大约只是全量硬塞（<code>11,920</code> Token）的 <code>30.5%</code>，表面上看起来“既省 Token 又从不超限”；但因为第 8 轮的二次自由摘要把精确约束 <code>C2</code>（费用 ≤ 500 元且附回滚清单）压丢了，末轮约束检查直接<strong>失败（FAIL）</strong>！</p>
+      <p>在工作台里把策略切到<strong>朴素周期摘要</strong>，你会看到一个极具迷惑性的反例：在默认 12K 预算和精简工具下，它的主窗口输入峰值只有 <code>3,630</code> Token（不含后台摘要器读取 4K 原始日志时的带外开销），大约只是全量硬塞（<code>11,920</code> Token）的 <code>30.5%</code>，表面上看起来“既省 Token 又从不超限”；但因为第 8 轮的二次自由摘要把精确约束 <code>C2</code>（费用 ≤ 500 元且附回滚清单）压丢了，末轮约束检查直接<strong>失败（FAIL）</strong>！</p>
       <p>反过来也一样：即便第 16 轮里 <code>C1</code> 和 <code>C2</code> 都清清楚楚地留在上下文窗口中，也只能说明“模型看得见要求”，并不能保证它最终交付的结果真的遵守了要求。下面可以切换四种模拟交付记录，看看独立验收程序是如何逐条把关的：</p>
       <h3>独立验收模拟交付物</h3>
       <p>保持默认策略，先试着预测：当两条约束在窗口里都完好可见时，如果交付物漏掉了回滚清单，独立验收会不会放行？切换下方故障，定位是哪一条业务不变量触发了失败。</p>
@@ -520,7 +520,7 @@
         <li>李博杰《深入理解 AI Agent：设计原理与工程实践》v2.0，§2.6.3–2.6.4（书内第 64–66 页）、§4.4（书内第 108–110 页）。状态块长度、工具标签和授权规则为本章示例。</li>
         <li><a href="https://modelcontextprotocol.io/specification/2025-11-25" target="_blank" rel="noopener">Model Context Protocol (MCP) Specification — 2025-11-25</a>：固定版本官方规范，定义 Tools、Resources、Prompts 与生命周期规范。</li>
         <li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Anthropic Engineering (2025): Effective context engineering for AI agents</a>：系统阐述从 Prompt Engineering 到 Context Engineering 的演进、Context Rot 与工具、记忆、压缩、子 Agent 策略。</li>
-        <li><a href="https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic Documentation: Prompt Caching</a>：说明静态前缀匹配、Append-only 设计与前缀改写导致缓存失效的机制。</li>
+        <li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic Documentation: Prompt Caching</a>：说明静态前缀匹配、Append-only 设计与前缀改写导致缓存失效的机制。</li>
         <li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noopener">Anthropic Engineering (2025): Effective harnesses for long-running agents</a>：讨论跨上下文工件交接与增量独立验收。</li>
       </ul>
     </section>
@@ -529,10 +529,10 @@
     <footer>学习实验室 · G.18 上下文工程与现代 Agent 协议栈 · 离线模拟工作台与机制教学。</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/context-engineering-protocols.js"></script>
 <script src="assets/agent-knowledge.js?v=b81cc0b4e31f"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

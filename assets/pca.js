@@ -50,8 +50,10 @@ function curve(proj){
  for(let i=0;i<=4;i++){const v=max*i/4;s+='<path d="M70 '+y(v)+'H680" stroke="#e7edf5"/><text x="5" y="'+(y(v)+4)+'">'+axis(v)+'</text>';}
  for(const a of [0,45,90,135,180])s+='<text text-anchor="middle" x="'+x(a)+'" y="261">'+a+'°</text>';
  s+='<polyline points="'+samples.map(p=>x(p.angle)+','+y(p.sse)).join(' ')+'" fill="none" stroke="#3866d9" stroke-width="2"/>';
- s+='<circle cx="'+x(45)+'" cy="'+y(samples[9].sse)+'" r="8" stroke="#326b9d" fill="none"/>';
- s+='<circle cx="'+x(proj.angle)+'" cy="'+y(proj.sse)+'" r="5" fill="#b87747"/><text x="70" y="27">一维重构SSE / 轴角度；橙点为当前角度 · 45° SSE='+fmt(samples[9].sse)+'</text><text x="70" y="292">同一训练变换与输入，逐5°计算；表中保留当前角度的实际值</text>';
+ const hasBest=!state.eigen.zeroSpread&&state.eigen.unique;
+ const bestAngle=state.eigen.angle,bestSse=hasBest?M.project(state,bestAngle,1).sse:null;
+ if(hasBest)s+='<circle cx="'+x(bestAngle)+'" cy="'+y(bestSse)+'" r="8" stroke="#326b9d" fill="none"/>';
+ s+='<circle cx="'+x(proj.angle)+'" cy="'+y(proj.sse)+'" r="5" fill="#b87747"/><text x="70" y="27">一维重构SSE / 轴角度；橙点为当前角度'+(hasBest?' · 第一主轴 '+fmt(bestAngle)+'° SSE='+fmt(bestSse):'')+'</text><text x="70" y="292">同一训练变换与输入，逐5°计算；表中保留当前角度的实际值</text>';
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 310" role="img" aria-label="旋转一维单位轴的实际重构误差">'+s+'</svg>';
 }
 function view(){

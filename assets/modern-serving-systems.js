@@ -220,7 +220,7 @@
     } else {
       ttftMs = prefill.timeMs;
       steadyTpotMs = eagleSpec.effectiveTpotMs;
-      spikeTpotMs = eagleSpec.effectiveTpotMs + prefill.timeMs;
+      spikeTpotMs = eagleSpec.effectiveTpotMs;
       decodeSpeedupVsBaseline = eagleSpec.speedup;
       const satNote = eagleVerify.ai >= ridge
         ? '树验证已跨过拐点进入算力受限区。'

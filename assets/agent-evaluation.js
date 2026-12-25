@@ -141,8 +141,12 @@
     const rows=source.value==='example'?handRows:TASKS.filter(t=>t.split===active.split).map(t=>({
       task:t.id,n:active.repeats,c:pairs.filter(p=>p.taskId===t.id&&p[source.value].success).length
     }));
-    slider.max=String(Math.min(...rows.map(row=>row.n)));
-    const k=Number(slider.value),result=repeatedPass(rows,k);
+    const maxK=Math.min(...rows.map(row=>row.n));
+    slider.max=String(maxK);
+    const k=Math.min(Number(slider.value)||1,maxK);
+    slider.value=String(k);
+    slider.disabled=maxK<=1;
+    const result=repeatedPass(rows,k);
     $('aeKValue').textContent=String(k);
     $('aeAnyBar').value=result.any;$('aeAnyPercent').textContent=pct(result.any);
     $('aeAllBar').value=result.all;$('aeAllPercent').textContent=pct(result.all);

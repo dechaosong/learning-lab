@@ -130,6 +130,7 @@
           <small>当 p = 2, m = 4 时，总历时 10 u，利用率 4 / 5 = 80%，气泡占 20%。若 m = 1，利用率降到 50%；增大到 m = 8 时，利用率升至 8 / 9 ≈ 88.9%。</small>
         </div>
         <p>但增大 <code>m</code> 并非没有代价：在 GPipe 中，第 0 阶段必须把全部 <code>m</code> 个微批的前向激活都留到反向开始后才能释放，激活显存随 <code>m</code> 线性增长。工程上常用的 <strong>1F1B（One Forward, One Backward）</strong> 调度在稳态阶段交替执行一次前向和一次反向，虽然气泡比例公式仍为 <code>(p − 1) / (m + p − 1)</code>，却把同时驻留的激活数量上限从 <code>O(m)</code> 压低到了 <code>O(p)</code>（只与阶段数有关，不再随微批数无限膨胀）。若进一步结合交错虚拟阶段（Interleaved 1F1B）或零气泡流水线，还能把气泡继续缩小。另外，所有微批必须累积完梯度后再统一更新一次权重，这样数学上才等价于完整的全局大批量训练。</p>
+        <div class="note"><strong>前沿流水线如何继续压扁气泡：Zero-Bubble PP 与 DualPipe。</strong>① <strong>Zero-Bubble 流水线</strong>观察到一次反向其实包含两件互不阻塞的事：先算对输入激活的梯度 <code>B<sub>x</sub></code>（必须尽早传给上游阶段，解除阻塞），再算对本层权重的梯度 <code>B<sub>w</sub></code>（只用于本层更新，不阻塞上游）；把 <code>B<sub>w</sub></code> 延后填进原本的空闲气泡格里，就能把气泡率压到接近零。② <strong>DualPipe（DeepSeek-V3）</strong> 则从流水线两端同时双向送入微批，把一对反向对称的前向/反向块与跨机 MoE All-to-All 通信直接配对重叠，在大幅缩减气泡的同时隐藏了专家通信开销（代价是每个阶段需要保留两份模型权重分片）。</div>
       </section>
 
       <section class="article-section" id="context-parallelism">
@@ -195,6 +196,16 @@
         </figure>
 
         <p><strong>CP 什么时候与其他维度组合？</strong>在实际的大模型集群部署里，经验顺序通常是：先在单机高速互联（如 NVLink）内开 <strong>TP</strong>（一般不超过 8 卡）；模型权重仍放不下时沿层开 <strong>PP</strong> 或在数据并行组里开 <strong>FSDP</strong>；只有当超长上下文导致“即使微批降到 1，激活显存仍装不下”时，再引入 <strong>CP</strong> 沿序列长度切分（并可与 DP、TP、PP、EP 叠加构成 5D 并行）。记住一条核心规则：<strong>CP 把同一条长样本拆给多张卡合作处理，因此和 TP、PP 一样，CP 不增加全局批大小（global batch size）</strong>；并且同一组 CP 进程持有相同的模型权重，反向传播时需要和 DP 维度一起汇总梯度（总梯度同步组覆盖 <code>DP × CP</code>）。</p>
+        <div class="table-scroll" tabindex="0">
+          <table>
+            <thead><tr><th>序列切分方式</th><th>切哪些层 / 通信模式</th><th>典型适用条件与限制</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Megatron 序列并行（SP）</strong></td><td>复用已有 <code>TP</code> 组，只切 LayerNorm / Dropout 激活；用 Reduce-Scatter + All-Gather 替代原 TP 的 All-Reduce（总通信量不变）</td><td>几乎零额外通信即可省掉 TP 区域外的重复激活显存，但<strong>不切分注意力计算本身</strong>，并行度受限于 TP 大小</td></tr>
+              <tr><td><strong>Ring Attention（CP）</strong></td><td>独立 <code>CP</code> 轴切分所有层；注意力通过异步 P2P 环传 <code>(K, V)</code> + 在线 Softmax 累加，常配 Zig-Zag 切分平衡因果负载</td><td>不受注意力头数限制，长序列下计算盖住通信；短序列或块长 <code>T / cp</code> 过小时环传难以被隐藏</td></tr>
+              <tr><td><strong>DeepSpeed Ulysses（CP）</strong></td><td>独立 <code>CP</code> 轴沿序列切分输入，进入注意力前用 <strong>All-to-All</strong> 转置为“完整序列 × 部分注意力头”，算完再转回</td><td>单次 All-to-All 延迟低、可直接复用标准 FlashAttention 内核；但并行度受限于 KV 头数（GQA 下 <code>cp ≤ n<sub>kv</sub></code>，超出时需复制 KV 或与 Ring 混合）</td></tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="article-section" id="topology">
@@ -355,10 +366,10 @@
       <footer>学习实验室 · I.09 混合并行（TP / PP / CP / EP / DP）</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/hybrid-parallelism.js?v=2840abb21bd3"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

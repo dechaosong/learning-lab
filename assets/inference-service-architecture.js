@@ -55,6 +55,8 @@
     slider.max = t.events.length - 1;
     const v = view(t, slider.value);
     slider.value = v.index;
+    const nextBtn = document.getElementById('serviceNext');
+    if (nextBtn) nextBtn.disabled = v.index >= v.total - 1;
     showReferences(t, v.index);
     document.getElementById('serviceTraceOutput').textContent =
       `已保存的真实 CPU 执行记录；事件 ${v.index + 1}/${v.total}\n` +

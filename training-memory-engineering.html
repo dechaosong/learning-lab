@@ -44,7 +44,7 @@
     <section class="article-section" id="memory">
       <h2>01 · 训练时，除了模型权重还有什么在占显存？</h2>
       <p>估算训练所需显存时，千万不要只看下载下来的模型文件大小。训练过程中，至少有五类常驻数值会长期留在显存里：<strong>模型权重</strong>用于前向计算；<strong>梯度</strong>保存本轮损失对每个参数的导数；常用的 Adam 优化器还会为每个参数额外维护一阶矩 <code>m</code>（梯度的指数移动平均）和二阶原始矩 <code>v</code>（梯度平方的指数移动平均）。如果采用混合精度训练，通常还要保留一份 FP32（32 位单精度浮点）<strong>主权重（Master Weights）</strong>，避免极小的参数更新在 16 位精度下被舍入掉。此外，前向传播产生、反向传播求导时必须用到的中间结果称为<strong>激活值（Activations）</strong>，它会随微批次大小（microbatch）和序列长度迅速膨胀。</p>
-      <p>为了让每一步手算都透明可复核，本章采用一套明确的教学存储方案。在 <strong>FP32 模式</strong>下，权重、梯度和 Adam 的两个矩各占 4 字节，不需要额外主权重，合计 <strong>16 字节 / 参数</strong>；在 <strong>FP16（半精度浮点）或 BF16（Brain Floating Point 16）混合精度模式</strong>下，低精度工作权重占 2 字节，FP32 梯度、FP32 主权重与两个 FP32 矩各占 4 字节，合计 <strong>18 字节 / 参数</strong>，激活值则按所选精度分别取 4 字节或 2 字节。</p>
+      <p>为了让每一步手算都透明可复核，本章采用一套明确的教学存储方案。在 <strong>FP32 模式</strong>下，权重、梯度和 Adam 的两个矩各占 4 字节，不需要额外主权重，合计 <strong>16 字节 / 参数</strong>；在 <strong>FP16（半精度浮点）或 BF16（Brain Floating Point 16）混合精度模式</strong>下，低精度工作权重占 2 字节，FP32 梯度、FP32 主权重与两个 FP32 矩各占 4 字节，合计 <strong>18 字节 / 参数</strong>（注：原 ZeRO 论文与部分全半精度梯度实现采用 2 字节 FP16/BF16 梯度，对应 <code>2 + 2 + 12 = 16 字节 / 参数</code>；本章采用工业界常见的 FP32 梯度累积口径，比其多出 2 字节 / 参数），激活值则按所选精度分别取 4 字节或 2 字节。</p>
       <p>需要注意的是，这只是便于拆解的教学标准配置，并不是所有框架的唯一默认值：例如 PyTorch 的自动混合精度（AMP，Automatic Mixed Precision）并不会把全部参数永久改成 16 位，不同优化器与分布式框架的具体副本数量也会有所不同。</p>
       <div class="table-scroll">
         <table>
@@ -129,7 +129,7 @@
 
     <section class="article-section" id="precision">
       <h2>02 · 混合精度、梯度累积与梯度裁剪，各自改了什么？</h2>
-      <p>FP32 是 32 位浮点，FP16 和 BF16 都是 16 位浮点，但两者的数值特性差异很大：FP16 指数位较少，容易溢出或下溢；BF16 保留了与 FP32 相同的指数范围，不易溢出，但尾数精度更粗。它们同样占 2 字节，却不代表相同的舍入误差、硬件支持或计算速度。为了防止微小梯度在 FP16 下变成 0，工程上常用动态损失缩放（Dynamic Loss Scaling）；BF16 虽然省去了大多数缩放麻烦，也依然可能遇到非有限数（NaN / Inf）。本章实验台只按选定精度核算字节数，不模拟硬件底层舍入或梯度缩放器（GradScaler）。</p>
+      <p>FP32 是 32 位浮点，FP16 和 BF16 都是 16 位浮点，但两者的数值特性差异很大：FP16 指数位较少，容易溢出或下溢；BF16 保留了与 FP32 相同的指数范围，不易溢出，但尾数精度更粗。它们同样占 2 字节，却不代表相同的舍入误差、硬件支持或计算速度。为了防止微小梯度在 FP16 下变成 0，工程上常用动态损失缩放（Dynamic Loss Scaling）；BF16 虽然省去了大多数缩放麻烦，也依然可能遇到非有限数（NaN / Inf）。在 Hopper/Blackwell 等新一代 GPU 上，还广泛应用 <strong>FP8 混合精度训练</strong>（前向激活与权重常采用高精度尾数的 <code>E4M3</code>，反向梯度采用宽动态范围的 <code>E5M2</code>），并配合逐块/逐张量缩放因子（如 DeepSeek-V3 的细粒度分块缩放）维持数值稳定，同时仍以 FP32 累积主权重与优化器状态。本章实验台只按选定精度核算字节数，不模拟硬件底层舍入或梯度缩放器（GradScaler）。</p>
       <p>当显卡放不下一个大批量（batch）的激活值时，最直接的办法是<strong>梯度累积（Gradient Accumulation）</strong>：把一个大批量拆成多个小微批次（microbatch），每跑完一个微批次的前向和反向就立刻释放它的计算图，只把梯度累加到同一块缓冲里，等全部微批次跑完后再统一更新一次参数。这样做能显著减少<strong>同时留在显存里</strong>的激活值，但不会减少权重和 Adam 状态本身。反过来说，如果你把所有微批次的前向图全都攒着不放、等最后再一起反向，激活值依然会堆满显存——后面第 4 节里的 GPipe 调度正是这种情形。</p>
       <div class="te-derivation">
         固定同一组参数 θ 和标量损失目标，假设第 k 个 microbatch 包含 nₖ 个有效监督项：<br>
@@ -178,7 +178,7 @@
         <figcaption><strong>图：Activation Checkpointing：保留边界，用重算换显存。</strong>上图展示了分段重算的原理；真实框架具体保留哪些张量取决于自动微分规则和算子实现。<a class="course-figure-open" href="assets/course-figures/cf-e14-checkpoint-recompute.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
       </figure>
       <p>用一条最简单的计算链来看清代价：设 <code>a = 3θ</code>，<code>f = a²</code>。常规路径前向时把 <code>a</code> 存下来，反向直接算 <code>df/dθ = 2a × 3</code>；重算路径前向时丢弃 <code>a</code>，只留住 <code>θ</code> 和常量 3，反向需要 <code>a</code> 时再算一遍 <code>3θ</code>，接着套用同一个导数公式。在 <code>θ = 1</code> 时，两条路径算出的梯度都是 18，但重算路径多做了一次乘法。上面第 2 节的小实验已经同时运行了这两条路径。</p>
-      <p class="note">下方主实验台假定标准注意力显式保存 <code>S²</code> 大小的分数矩阵、TP 均匀切分激活、PP 均衡分层；GPipe 调度同时保留全部 <code>M</code> 个微批次的前向激活，而 <code>serial</code> 调度同一时刻只保留 1 个。如果改用 FlashAttention 这类不显式保存整张 <code>S²</code> 矩阵的融合算子，激活显存会进一步大幅下降。</p>
+      <p class="note">下方主实验台假定标准注意力显式保存 <code>S²</code> 大小的分数矩阵、TP 均匀切分激活、PP 均衡分层；GPipe 调度同时保留全部 <code>M</code> 个微批次的前向激活，而 <code>serial</code> 调度同一时刻只保留 1 个（生产流水线常用的 <strong>1F1B 调度</strong>则在填满流水线后交替执行 1 次前向与 1 次反向，使同时在途的激活上界从 <code>O(M)</code> 降为 <code>O(PP)</code>，详见 <a href="hybrid-parallelism.html">I.09 混合并行</a>）。如果改用 FlashAttention 这类不显式保存整张 <code>S²</code> 矩阵的融合算子，激活显存会进一步大幅下降。</p>
       <details>
         <summary>选读推导：常规激活保存与逐层重算的字节公式</summary>
         <div class="te-derivation">
@@ -609,12 +609,12 @@ console.log({continuous:state.theta, restored:full.theta,
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/training-memory-engineering-core.js?v=6801d194919a"></script>
-<script src="assets/training-memory-engineering.js?v=d26217301a4f"></script>
+<script src="assets/training-memory-engineering.js?v=e0daa8719af6"></script>
 <script src="assets/preference-training-evidence.js"></script>
 <script src="assets/preference-training.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

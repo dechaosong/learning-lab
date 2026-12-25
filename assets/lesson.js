@@ -345,7 +345,7 @@
       bar.append(heading);
       // Keep authored explanations intact. Only add prerequisites not already linked there.
       const explained = new Set([...document.querySelectorAll('main p, .reading-shell p')]
-        .filter(p => /^(建议|推荐)?先修[：:]/.test(p.textContent.trim()))
+        .filter(p => /^(建议|推荐)?先修[：:]/.test(p.textContent.trim()) || /-prerequisites$/.test(p.id || ''))
         .flatMap(p => [...p.querySelectorAll('a[href]')].map(a => a.getAttribute('href').split(/[?#]/)[0])));
       for (const rawItem of current.prerequisites) {
         const item = String(rawItem).trim();

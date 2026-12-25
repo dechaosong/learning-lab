@@ -919,7 +919,7 @@
       '<text x="748" y="174" text-anchor="end" font-size="13" font-weight="700" fill="' + (res.ittDeltaPp < 0 ? '#c44536' : '#176f60') + '">' + esc(fmtSignedPp(res.ittDeltaPp)) + '</text>' +
       '<rect x="490" y="194" width="258" height="56" rx="6" fill="#fff5e9" stroke="#e2be94"/>' +
       '<text x="502" y="216" font-size="11.5" font-weight="700" fill="#8a5522">错剔超时相对 ITT 高估：' + esc(fmtSignedPp(res.biasVsIttPp)) + '</text>' +
-      '<text x="502" y="236" font-size="11" fill="#8a5522">少算了 30,000 条降级请求</text>' +
+      '<text x="502" y="236" font-size="11" fill="#8a5522">少算了 ' + res.totalTimeoutReqs.toLocaleString('en-US') + ' 条降级请求</text>' +
 
       '<text x="20" y="288" font-size="12" fill="#405a76">实验组 P99 耗时：' + res.p99LatencyMs + ' ms（熔断红线 40 ms） · 失败回退请求：' + res.totalTimeoutReqs.toLocaleString('en-US') + ' / ' + res.totalRequests.toLocaleString('en-US') + '</text>' +
       '</svg>';
@@ -1052,7 +1052,7 @@
     const slowCtr = Number($('oedSlowCtr').value) / 100;
     const res = evaluateCase(currentCaseId, faultValue, slowCtr);
     const fixedRes = evaluateCase(currentCaseId, meta.fixedFault, slowCtr);
-    const defaultRes = evaluateCase(currentCaseId, meta.defaultFault);
+    const defaultRes = evaluateCase(currentCaseId, meta.defaultFault, slowCtr);
     const isFixed = Number(faultValue) === meta.fixedFault;
     const h = getHeadlineMetrics(currentCaseId, res);
     const hDef = getHeadlineMetrics(currentCaseId, defaultRes);

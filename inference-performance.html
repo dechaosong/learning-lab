@@ -38,7 +38,7 @@
         存档 E2E = 进入清理时刻 end_ns − 提交时刻 arrival_ns<br>
         完成请求吞吐 = 成功完成请求的全部输出 token 数 / 整个观测窗口秒数
       </div>
-      <p>解读这些指标时，有两条红线绝不能踩：第一，平均 TPOT 掩盖了每次实际间隔（ITL）的波动，更不能拿它冒充尾延迟（如 P95）；第二，中途被取消或到截止时刻仍未完成的请求，它们吐出的半截内容可以记进“全部已发 token”统计，但绝不能混进“完成请求吞吐”，更不能把慢请求从样本里删掉后再汇报整体延迟。</p>
+      <p>解读这些指标时，有两条红线绝不能踩：第一，平均 TPOT 掩盖了每次实际间隔（ITL）的波动，更不能拿它冒充尾延迟（如 P95）；第二，中途被取消或到截止时刻仍未完成的请求，它们吐出的半截内容可以记进“全部已发 token”统计，但绝不能混进“完成请求吞吐”，更不能把慢请求从样本里删掉后再汇报整体延迟。在线服务容量规划时，工程上更常用<strong>有效吞吐（Goodput）</strong>——只统计<strong>同时满足 TTFT 与 TPOT 服务水平目标（SLO）</strong>的请求吞吐，避免出现“总 token/s 很高，但半数用户都在忍受超时卡顿”的假繁荣。</p>
 
       <figure class="course-figure" id="cf-i11-request-clocks">
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="三个性能指标各量哪一段，可横向滚动">
@@ -160,6 +160,7 @@
         <li><strong>连续批处理（Continuous Batching）：</strong>静态批处理必须傻等批里最长的那条请求结束，连续批处理则允许在每个解码步结束时立刻把新请求补进空位，但它也带来了不同长度拼接、KV 块碎片和显存容量调度的复杂度。</li>
         <li><strong>权重量化与 KV 量化：</strong>把权重压缩到更低精度能减少显存读写，却可能引入反量化计算和量化参数元数据开销；只有配合专用的低精度算子与硬件支持，体积缩小才能真正兑现成速度提升，且必须同步守住生成质量底线。</li>
         <li><strong>推测解码（Speculative Decoding）与 PD 分离（Prefill / Decode Disaggregation）：</strong>前者引入了草稿模型前向和批量验证开销，一旦接受率偏低反而可能拖慢速度；后者虽然隔离了长输入对流式吐字的干扰，却把跨节点 KV 传输塞进了首词延迟。</li>
+        <li><strong>CUDA Graphs 与 <code>torch.compile</code>：</strong>在小批量 Decode 阶段，单步 GPU 计算时间极短，CPU 逐个向 GPU 下发数百个小 kernel 的<strong>启动开销（launch overhead）</strong>甚至可能超过计算本身。CUDA Graphs 把一整步解码的 kernel 序列预先录制成一张执行图，运行时只需一次轻量提交即可重放；代价是要求输入张量形状和内存地址固定（推理引擎通常按常见批大小如 1、2、4、8、16… 分桶捕获多张图，并在需要时补零对齐）。</li>
       </ul>
       <figure class="architecture-figure" tabindex="0">
         <svg viewBox="0 0 820 315" role="img" aria-label="先算清额外开销，再评估优化收益">
@@ -228,11 +229,11 @@
     <footer>学习实验室 · I.11 推理性能分析</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
 <script src="assets/inference-performance.js?v=326d774cfe23"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

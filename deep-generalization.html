@@ -43,6 +43,7 @@
 <h3 id="dg-estimand-depth">先想清楚：你到底在检验机制，还是在评估方案？</h3>
 <p>在阅读正则化实验时，容易混淆两类完全不同的对照。如果固定同一组参数 <code>θ</code>，只切换 Dropout 或 <code>train</code> / <code>eval</code> 模式，这属于<strong>机制探针</strong>，用来看单次前向如何变化；如果从相同起点分别完整训练两套配置，再在独立数据上比较表现，这才是<strong>训练方案对照</strong>。即便后者出现了改善，结论也只适用于当前的数据切分、候选配置、随机种子与计算预算。</p>
 <p>真实实验应当先冻结样本划分、允许搜索的配置范围以及验证集评估规则，最后再查看测试集结果；切忌在反复查看测试分数、不断微调之后，仍把这份数据当作未见过的独立留出集。</p>
+<div class="note"><strong>延伸视角 · 现代深度网络的泛化不止“缩小模型”：</strong>除了本章重点拆解的 Dropout、权重衰减与早停，实际深度学习里还常配合两类重要正则化——<strong>数据增强（Data Augmentation）</strong>通过保持标签语义不变的变换（如图像裁剪翻转、音频加噪）扩充有效训练分布，<strong>标签平滑（Label Smoothing）</strong>把独热目标 1 软化为 <code>1 − ε</code>、把余量 <code>ε</code> 分摊到其余类别，抑制模型在 logits 上过度自信。此外，现代过参数化网络常表现出<strong>双下降（Double Descent）</strong>现象：模型容量穿过刚好插值训练集的临界点后，测试误差先升后降——隐式正则化（如 SGD/Adam 优化路径偏好平滑解）与显式正则化共同决定了过参数化大模型的泛化能力。</div>
 </section>
 
 <section class="article-section" id="dropout">
@@ -266,9 +267,9 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 <ul class="source-list">
 <li><a href="https://jmlr.org/papers/v15/srivastava14a.html" target="_blank" rel="noreferrer">Srivastava et al. (2014) · Dropout: A Simple Way to Prevent Neural Networks from Overfitting</a>：提出训练期随机失活与评估期近似集成的原始论文；本章采用现代框架通用的训练期放大（Inverted Dropout）写法。</li>
 <li><a href="https://arxiv.org/abs/1711.05101" target="_blank" rel="noreferrer">Loshchilov &amp; Hutter · Decoupled Weight Decay Regularization（ICLR 2019）</a>：系统阐述了自适应优化器中 L2 正则与解耦权重衰减（AdamW）的区别。</li>
-<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.Dropout.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.nn.Dropout</a>：明确 <code>p</code> 为丢弃概率，<code>train</code> 模式乘以 <code>1/(1−p)</code>，<code>eval</code> 模式为恒等映射。</li>
-<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.Adam.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.optim.Adam</a>：L2 惩罚项并入梯度后再参与 <code>m</code>、<code>v</code> 与偏差修正。</li>
-<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.optim.AdamW.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.optim.AdamW</a>：权重衰减不进入一二阶矩估计，直接作用在旧参数上。</li>
+<li><a href="https://docs.pytorch.org/docs/stable/generated/torch.nn.Dropout.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.nn.Dropout</a>：明确 <code>p</code> 为丢弃概率，<code>train</code> 模式乘以 <code>1/(1−p)</code>，<code>eval</code> 模式为恒等映射。</li>
+<li><a href="https://docs.pytorch.org/docs/stable/generated/torch.optim.Adam.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.optim.Adam</a>：L2 惩罚项并入梯度后再参与 <code>m</code>、<code>v</code> 与偏差修正。</li>
+<li><a href="https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html" target="_blank" rel="noreferrer">PyTorch 文档 · torch.optim.AdamW</a>：权重衰减不进入一二阶矩估计，直接作用在旧参数上。</li>
 </ul>
 </section>
 
@@ -282,10 +283,10 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/deep-generalization-core.js?v=b9c040bbc57a"></script>
 <script src="assets/deep-generalization.js?v=e8f8dc59d73e"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

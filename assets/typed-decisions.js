@@ -9,7 +9,7 @@ function showComparison(){
  comparison.replaceChildren(...['test','shift'].map(split=>{
   const metrics=C.evaluate(D.rows.filter(row=>row.split===split),D.labels,locked);
   const card=document.createElement('p');
-  card.textContent=`${split==='test'?'测试组':'偏移组'} · 接纳 ${metrics.accepted}/${metrics.total} · 风险 ${metrics.errors}/${metrics.accepted}`;
+  card.textContent=`${split==='test'?'测试组':'偏移组'} · 接纳 ${metrics.accepted}/${metrics.total} · 风险 ${metrics.accepted?metrics.errors+'/'+metrics.accepted:'未定义'}`;
   return card;
  }));
 }

@@ -208,11 +208,16 @@
         </svg>
         <figcaption><strong>图 3：为什么 GSPO 更适合稀疏 MoE 模型的强化学习。</strong>单点路由切换在 Token 级会变成刺眼尖刺，而在序列几何均值下则被平滑吸收，并与序列级奖励保持同一粒度。</figcaption>
       </figure>
+      <details>
+        <summary>延伸对照 · Dr. GRPO 去偏与结果奖励（ORM）vs 过程奖励（PRM）</summary>
+        <p><strong>Dr. GRPO（Liu 等 2025）</strong>指出标准 GRPO 存在两重隐蔽偏差：① 除以回答长度 <code>1/|oᵢ|</code> 会让正确但简短的回答权重变大、错误且冗长的回答受罚反而变轻（诱导“答错越写越长”）；② 除以组内标准差 <code>σ</code> 会过度放大过简单或过难问题的梯度。因此 Dr. GRPO 同时去掉长度分母与标准差归一化，直接用中心化奖励 <code>rᵢ − mean(r)</code> 与固定常数归一。</p>
+        <p><strong>ORM（结果奖励）vs PRM（过程奖励）：</strong>DeepSeek-R1 等大规模 RLVR 实践发现，在开放推理任务里按每一步打分的 PRM 很难准确界定步骤边界，且极易被策略钻空子（Reward Hacking）；相比之下，基于编译器/数学判题器的可验证结果奖励（ORM）虽然稀疏，却更难被刷分，配合长上下文探索反而能自发涌现反思与纠错行为。</p>
+      </details>
     </section>
 
     <section class="article-section" id="workbench">
       <h2>04 · 交互实验台：同一批候选回答对照 GRPO、DAPO 与 GSPO</h2>
-      <p>下面这组公开、确定性的 4 条采样候选回答（Rollout，长度分别为 <code>4、12、18、16</code>，总计 <code>50</code> 个 Token）刻意放进了四个典型场景：<strong>R1</strong> 含一个低概率探索词（<code>ρ = 1.24</code>）；<strong>R2</strong> 在第 3 个词出现 MoE 路由尖刺（默认 <code>ρ = 2.60</code>，对应序列几何均值 <code>1.090904</code>；拉到 <code>3.40</code> 时也仅约 <code>1.115566</code>）；<strong>R3</strong> 答案正确但长达 18 词、落入超长缓冲带 <code>(15, 20]</code>；<strong>R4</strong> 冗长 16 词且答错。点击“播放”可以连贯走完 4 幕对比，也可以手动切换“全对”或“全错”分组（留意 DAPO 动态采样按基础奖励判定方差为 0，即使加了长度扣分依然整组过滤），实时核对每条回答的权重和裁剪状态。</p>
+      <p>下面这组公开、确定性的 4 条采样候选回答（Rollout，长度分别为 <code>4、12、18、16</code>，总计 <code>50</code> 个 Token）刻意放进了四个典型场景：<strong>R1</strong> 含一个低概率探索词（<code>ρ = 1.24</code>）；<strong>R2</strong> 在第 3 个词出现 MoE 路由尖刺（默认 <code>ρ = 2.60</code>，对应序列几何均值 <code>1.090904</code>；拉到 <code>3.40</code> 时也仅约 <code>1.115566</code>）；<strong>R3</strong> 答案正确但长达 18 词、落入超长缓冲带 <code>(15, 20]</code>（默认扣 0.60 分）；<strong>R4</strong> 冗长 16 词且答错，同样落入 <code>(15, 20]</code>（开启超长软罚时也会再扣 0.20 分）。点击“播放”可以连贯走完 4 幕对比，也可以手动切换“全对”或“全错”分组（留意 DAPO 动态采样按基础奖励判定方差为 0，即使加了长度扣分依然整组过滤），实时核对每条回答的权重和裁剪状态。</p>
 
       <div class="lab" id="ptfWorkbench">
         <div class="lab-head">
@@ -262,7 +267,7 @@
             <label for="ptfLCache"><span>Overlong 软惩罚缓冲带 L<sub>cache</sub>（L<sub>max</sub> = 20）</span>
               <select id="ptfLCache">
                 <option value="0">0（关闭超长软惩罚）</option>
-                <option value="5" selected>5（缓冲带 15–20，R3 扣 0.60 分）</option>
+                <option value="5" selected>5（缓冲带 15–20，R3 扣 0.60、R4 扣 0.20）</option>
               </select>
             </label>
             <button type="button" class="btn" id="ptfReset">恢复 DAPO 默认对照</button>
@@ -437,9 +442,9 @@
     <footer>学习实验室 · E.19 现代后训练与强化学习前沿</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/post-training-frontiers.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -116,7 +116,7 @@
         <h2>03 · 前缀命中、请求取消与调度截止，都必须有收尾路径</h2>
         <p>真实推理服务里，请求并不总是“顺利生成完然后离开”。下面三种常见分支，每一种都关系到内存会不会泄漏以及指标会不会算错：</p>
         <ul>
-          <li><strong>前缀缓存命中（Prefix Caching）</strong>：本实验的前缀缓存池最多保存 2 条完整提示词对应的 logits 和克隆 KV。当后续请求的提示词完全一致时，直接取出缓存跳过提示前向。注意前缀缓存池独立于 16 块的活跃请求预留池。在生产环境中，前缀缓存键（cache key）必须同时绑定模型版本、LoRA 适配器、分词器与位置语义，不能只拿原始字符串做比对。</li>
+          <li><strong>前缀缓存命中（Prefix Caching）</strong>：本实验的前缀缓存池最多保存 2 条完整提示词对应的 logits 和克隆 KV。当后续请求的提示词完全一致时，直接取出缓存跳过提示前向。注意前缀缓存池独立于 16 块的活跃请求预留池。在生产环境中，前缀缓存键（cache key）必须同时绑定模型版本、LoRA 适配器、分词器与位置语义，不能只拿原始字符串做比对。主流推理引擎的两种代表实现是 <strong>vLLM Automatic Prefix Caching</strong>（将每个完整物理 KV 块的 token 序列连同前序块哈希映射为唯一键值，命中即直接复用物理页）与 <strong>SGLang RadixAttention</strong>（用基数树 / Radix Tree 统一索引多轮对话、系统提示与 Few-shot 样本的共享前缀，并按 LRU 策略自动淘汰冷分支）。</li>
           <li><strong>中途取消与入口拒绝</strong>：客户端中途取消的请求已经消耗了算力和时间，统计完成率时<strong>绝不能把取消和拒绝的请求从总提交数（<code>offered</code>）里删掉</strong>。在“命中、取消和拒绝”记录里，共提交 7 条请求：<code>R2</code> 生成 2 个 token 后被取消，非法输入请求在入口被拒绝，最终完成 5 条。</li>
           <li><strong>调度截止与抢占恢复</strong>：如果达到最大调度步数限制，仍在队列或执行中的请求会被标记为 <code>unfinished</code>（截止未完成），保留已生成的部分输出，并立刻归还所有预留块与活跃 KV。它们既不算成功完成，也不能拿截止时刻冒充端到端完成延迟。当生产集群遭遇显存压力需要抢占（preemption）时，常见做法有两种：直接驱逐低优先级请求的 KV、等有空位再重算 Prefill（省带宽但多算力），或者把 KV 换出到主机内存（省重算但占 PCIe 带宽）；分布式迁移时还必须同步每层 KV、绝对位置与请求版本号，防止重复释放或错位写入。</li>
         </ul>
@@ -194,11 +194,11 @@
       <footer>学习实验室 · I.10 推理服务架构与请求生命周期</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
-  <script src="assets/inference-service-architecture.js?v=ed79c2346ab1"></script>
+  <script src="assets/inference-service-architecture.js?v=bbde3ded274b"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

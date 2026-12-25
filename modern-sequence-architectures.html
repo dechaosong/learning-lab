@@ -171,7 +171,7 @@
         <div class="formula">
           o<sub>t</sub>* = g<sub>t</sub><sup>cmp</sup> · Attn(q<sub>t</sub>, K̃<sub>cmp</sub>, Ṽ<sub>cmp</sub>) + g<sub>t</sub><sup>slc</sup> · Attn(q<sub>t</sub>, K̃<sub>slc</sub>, Ṽ<sub>slc</sub>) + g<sub>t</sub><sup>win</sup> · Attn(q<sub>t</sub>, K<sub>win</sub>, V<sub>win</sub>)<br>
           不重叠切块时的单步扫描总条目数 = ⌈L / B⌉ + k · B + w
-          <small>注意显存开销的两面性：为了支持精选分支随时按块回查原文，NSA 在显存中仍保留完整历史 KV，但它把每步实际计算量与显存读取带宽大幅压缩到 ⌈L / B⌉ + k · B + w（例如 L = 128、B = 8、k = 1、w = 8 时仅需扫描 16 + 8 + 8 = 32 项，仅为全注意力的 1/4）。固定 B、k、w 时，L / B 仍随 L 线性增长，只是常数因子缩小了 B 倍；若三条分支读到重叠块，对应读取成本也需计入。</small>
+          <small>注意显存开销的两面性：为了支持精选分支随时按块回查原文，NSA 在显存中仍保留完整历史 KV，但它把每步实际计算量与显存读取带宽大幅压缩到 ⌈L / B⌉ + k · B + w（例如 L = 128、B = 8、k = 1、w = 8 时仅需扫描 16 + 8 + 8 = 32 项，仅为全注意力的 1/4）。原论文的压缩分支支持重叠步长（stride d &lt; B），此时压缩项数约为 ⌊(L − B) / d⌋ + 1，本页教学模型以不重叠切块（d = B）简化核算。固定 B、k、w 时，L / B 仍随 L 线性增长，只是常数因子缩小了 B 倍；若三条分支读到重叠块，对应读取成本也需计入。</small>
         </div>
       </section>
 
@@ -185,7 +185,7 @@
           </article>
           <article class="card">
             <h3>Gated DeltaNet（带遗忘门控的增量覆写）</h3>
-            <p>最简单的线性注意力只是不断把新键值外积累加进同一块矩阵（S<sub>t</sub> = S<sub>t−1</sub> + v<sub>t</sub> k<sub>t</sub><sup>⊤</sup>），时间久了旧记录容易互相污染。<strong>Gated DeltaNet</strong>（ICLR 2025，<a href="https://arxiv.org/abs/2412.06464">arXiv:2412.06464</a>）结合了全局衰减门 α<sub>t</sub> 与精准擦写的 Delta 规则：S<sub>t</sub> = α<sub>t</sub> S<sub>t−1</sub>(I − β<sub>t</sub> k<sub>t</sub> k<sub>t</sub><sup>⊤</sup>) + β<sub>t</sub> v<sub>t</sub> k<sub>t</sub><sup>⊤</sup>——先衰减旧记忆，再沿着新键方向精准擦除旧值、写入新值，显著减轻了键冲突带来的串扰。</p>
+            <p>最简单的线性注意力只是不断把新键值外积累加进同一块矩阵（S<sub>t</sub> = S<sub>t−1</sub> + v<sub>t</sub> k<sub>t</sub><sup>⊤</sup>），时间久了旧记录容易互相污染。<strong>Gated DeltaNet</strong>（ICLR 2025，<a href="https://arxiv.org/abs/2412.06464">arXiv:2412.06464</a>）结合了全局衰减门 α<sub>t</sub> ∈ (0, 1) 与精准擦写的 Delta 规则：在键向量先做 L2 归一化（‖k<sub>t</sub>‖<sub>2</sub> = 1）且步长 β<sub>t</sub> ∈ (0, 1) 的前提下，执行 S<sub>t</sub> = α<sub>t</sub> S<sub>t−1</sub>(I − β<sub>t</sub> k<sub>t</sub> k<sub>t</sub><sup>⊤</sup>) + β<sub>t</sub> v<sub>t</sub> k<sub>t</sub><sup>⊤</sup>——先衰减旧记忆，再以收缩投影（I − β<sub>t</sub> k<sub>t</sub> k<sub>t</sub><sup>⊤</sup>）沿新键方向稳定擦除旧值、写入新值，既防止状态范数发散，又显著减轻了键冲突带来的串扰。</p>
           </article>
         </div>
 
@@ -377,9 +377,9 @@
       <footer>学习实验室 · D.18 · 现代序列架构的记忆与计算</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/modern-sequence-architectures.js"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

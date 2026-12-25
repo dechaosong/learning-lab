@@ -21,8 +21,8 @@ function handRun(all){try{if(!handResult)handResult=C.hand($('ddHandT').value,[0
 ['ddHandT','ddHandZ0','ddHandZ1','ddHandZ2','ddHandUnit'].forEach(id=>['input','change'].forEach(event=>$(id).addEventListener(event,invalidateHand)));
 $('ddHandNext').addEventListener('click',()=>handRun(false));$('ddHandAll').addEventListener('click',()=>handRun(true));
 $('ddHandReset').addEventListener('click',()=>{$('ddHandT').value='2';$('ddHandUnit').value='nats';[0,1,2].forEach(i=>$('ddHandZ'+i).value='0');invalidateHand();handRun(true);});
-$('ddHandExtreme').addEventListener('click',()=>{$('ddHandT').value='2';[1000,0,-1000].forEach((x,i)=>$('ddHandZ'+i).value=String(x));invalidateHand();handRun(true);});
-$('ddHandNear').addEventListener('click',()=>{$('ddHandT').value='2';[0,Math.log(4)+1e-10,0].forEach((x,i)=>$('ddHandZ'+i).value=String(x));invalidateHand();handRun(true);});
+$('ddHandExtreme').addEventListener('click',()=>{$('ddHandT').value='2';$('ddHandUnit').value='nats';[1000,0,-1000].forEach((x,i)=>$('ddHandZ'+i).value=String(x));invalidateHand();handRun(true);});
+$('ddHandNear').addEventListener('click',()=>{$('ddHandT').value='2';$('ddHandUnit').value='nats';[0,Math.log(4)+1e-10,0].forEach((x,i)=>$('ddHandZ'+i).value=String(x));invalidateHand();handRun(true);});
 const fields={teacher:'ddTeacher',coverage:'ddCoverage',capacity:'ddCapacity',mode:'ddMode',term:'ddTerm',temperature:'ddT',alpha:'ddAlpha',rate:'ddRate',unit:'ddUnit'};
 let state=null,dirty=false;
 function getConfig(){return C.config(Object.fromEntries(Object.entries(fields).map(([k,id])=>[k,$(id).value])));}
@@ -45,7 +45,7 @@ $('ddApply').addEventListener('click',apply);$('ddStep').addEventListener('click
 $('ddReset').addEventListener('click',()=>{for(const [k,id] of Object.entries(fields))$(id).value=String(C.DEFAULT[k]);$('ddInitial').value='0,0;0,0;0,0';apply();});
 $('ddCompare').addEventListener('click',()=>{if(dirty||!state)return;try{const rows=C.compare(state.config,20,state.initial);$('ddCompareOutput').textContent=rows.map(r=>{const s=r.state;return r.mode+'：0→20步损失 '+f(s.history[0].train.loss)+' → '+f(s.current.train.loss)+' '+unit(s.config)+'，留出准确率 '+pct(s.current.holdout.accuracy)+'，留出 KL (T=1) '+kl(s.current.holdout.kl1);}).join('；')+'。三组共用同一初始权重、数据与步数；不同损失函数基准不同，请对比同一定义下的留出准确率与 KL。此对照不影响上方主训练状态。';}catch(e){error('ddTrainError',e);}});
 $('ddBadTeacher').addEventListener('click',()=>{$('ddTeacher').value='biased';$('ddCoverage').value='full';$('ddMode').value='soft';$('ddTerm').value='kl';$('ddCapacity').value='linear';$('ddInitial').value='0,0;0,0;0,0';$('ddT').value='2';$('ddRate').value='.15';$('ddUnit').value='nats';apply();});
-$('ddNarrow').addEventListener('click',()=>{$('ddCoverage').value='left';invalidate();apply();});
+$('ddNarrow').addEventListener('click',()=>{for(const [k,id] of Object.entries(fields))$(id).value=String(C.DEFAULT[k]);$('ddInitial').value='0,0;0,0;0,0';$('ddCoverage').value='left';invalidate();apply();});
 $('ddProbeX').addEventListener('input',()=>{$('ddProbeOutput').textContent='探针已编辑，点击计算；训练状态未改变。';});
 $('ddProbe').addEventListener('click',()=>{try{if(dirty||!state)throw Error('请先应用有效训练配置');const r=C.probe($('ddProbeX').value,state).details[0];$('ddProbeOutput').textContent='单点探针 x = '+f(r.x)+'，真实标签 = '+['A','B','C'][r.y]+'；教师 logits = '+vec(r.teacherZ)+'，学生 logits = '+vec(r.z)+'；p_T = '+vec(r.calc.p.p)+'，q_T = '+vec(r.calc.q.p)+'；KL(T) = '+kl(r.calc.soft.kl)+' '+unit(state.config)+'（仅前向查看，不追加训练也不改动留出集）。';}catch(e){$('ddProbeOutput').textContent=e.message;}});
 invalidateHand();$('ddHandStatus').textContent='默认手算已就绪，点击“揭示下一步”从 logits 算出两个概率分布。';apply();

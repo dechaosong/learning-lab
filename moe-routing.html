@@ -483,7 +483,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
         <p>特别是关于前面留下的梯度悬念——为什么 top-1 在集合内归一化时主任务门控梯度为 0，而 Switch 保留原 Softmax 概率后梯度立刻恢复非零——<a href="moe-paper.html#gradient">D.P2 第 3 节的同输入解析对照</a>会用三行公式和交互图把它讲得一清二楚。</p>
         <details>
           <summary>思考：为什么不能单凭“辅助损失变小”就宣布路由策略更好？</summary>
-          <p>评估路由健康度需要同时看四项指标：各专家的硬请求计数、平均门值分布、容量溢出丢弃比例，以及最终的任务损失。正如本章反例所示，4 个 token 概率全为 [0.5, 0.5] 且并列全选 E0 时，Switch 辅助标量与完全均衡时同为 α；而在 D.P2 中你还会看到一个无并列、硬负载 3:1 但辅助标量反而小于 α 的反例。</p>
+          <p>评估路由健康度需要同时看四项指标：各专家的硬请求计数、平均门值分布、容量溢出丢弃比例，以及最终的任务损失。正如本章反例所示，在 4 专家情形下 4 个 token 概率全为 [0.25, 0.25, 0.25, 0.25] 且并列全选 E0 时（以及 D.P2 中 2 专家 [0.5, 0.5] 并列全选时），Switch 辅助标量与完全均衡时同为 α；而在 D.P2 中你还会看到一个无并列、硬负载 3:1 但辅助标量反而小于 α 的反例。</p>
         </details>
       </section>
 
@@ -503,12 +503,12 @@ console.log(JSON.stringify(example,null,2));</code></pre>
       <footer>学习实验室 · D.16 · MoE 路由与容量机制</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=57f23ba874d5"></script>
-  <script src="assets/lesson.js?v=eabfb5db6d07"></script>
+  <script src="assets/curriculum.js?v=447d93cd8888"></script>
+  <script src="assets/lesson.js?v=218786944f3a"></script>
   <script src="assets/moe-routing-core.js?v=074e1f893955"></script>
   <script src="assets/moe-routing.js?v=b3464a03a04c"></script>
   <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
   <script src="assets/inference-foundations.js?v=786788698106"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

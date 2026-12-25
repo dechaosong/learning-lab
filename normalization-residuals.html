@@ -94,15 +94,15 @@ BN 推理前向：y = γ · (x − running_mean) / √(running_var + ε) + β。
 RMS(x) = √( (1 / d) Σₖ₌₁ᵈ xₖ² + ε )； yⱼ = γⱼ · xⱼ / RMS(x)。</div>
 <p>拿本章第一行 <code>x = [1, 3]</code>、<code>γ = [1, 1]</code>、<code>ε = 1</code> 手算一遍对比：LN 先减均值 2，输出 <code>[−0.707107, +0.707107]</code>；而 RMSNorm 直接算均方 <code>(1² + 3²) / 2 = 5</code>，分母 <code>RMS(x) = √(5 + 1) = √6 ≈ 2.449490</code>，输出 <code>[1/√6, 3/√6] ≈ [0.408248, 1.224745]</code>——保留了正负方向，把整体幅值拉回到单位尺度，且计算只需一次归约，在 GPU 访存受限时明显更快。</p>
 
-<div class="table-scroll" tabindex="0" aria-label="BatchNorm、LayerNorm 与 RMSNorm 对比表">
+<div class="table-scroll" tabindex="0" aria-label="BatchNorm、GroupNorm、LayerNorm 与 RMSNorm 对比表">
 <table class="matrix-table">
-<thead><tr><th>维度</th><th>BatchNorm (BN)</th><th>LayerNorm (LN)</th><th>RMSNorm</th></tr></thead>
+<thead><tr><th>维度</th><th>BatchNorm (BN)</th><th>GroupNorm (GN)</th><th>LayerNorm (LN)</th><th>RMSNorm</th></tr></thead>
 <tbody>
-<tr><td><strong>统计范围</strong></td><td>跨样本，沿 batch 轴（同通道）</td><td>单样本 / 单 token 内，沿特征轴 D</td><td>单样本 / 单 token 内，沿特征轴 D</td></tr>
-<tr><td><strong>核心公式</strong></td><td>(x − μ_B) / √(v_B + ε) · γ + β</td><td>(x − μ_D) / √(v_D + ε) · γ + β</td><td>x / √(mean(x²) + ε) · γ</td></tr>
-<tr><td><strong>减均值 &amp; 偏置 β</strong></td><td>减均值；有 γ 和 β</td><td>减均值；有 γ 和 β</td><td><strong>不减均值</strong>；通常只有 γ、无 β</td></tr>
-<tr><td><strong>train / eval 差异</strong></td><td>有差异（维护 running 缓冲，训练怕 B = 1）</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td></tr>
-<tr><td><strong>典型适用场景</strong></td><td>计算机视觉 CNN、固定大批量训练</td><td>早期 Transformer（如 BERT、GPT-2）</td><td><strong>现代大语言模型主流</strong>（算得更快、显存带宽更省）</td></tr>
+<tr><td><strong>统计范围</strong></td><td>跨样本，沿 batch 轴（同通道）</td><td>单样本内，将通道分成 G 组，每组沿组内通道与空间维统计</td><td>单样本 / 单 token 内，沿特征轴 D</td><td>单样本 / 单 token 内，沿特征轴 D</td></tr>
+<tr><td><strong>核心公式</strong></td><td>(x − μ_B) / √(v_B + ε) · γ + β</td><td>(x − μ_G) / √(v_G + ε) · γ + β</td><td>(x − μ_D) / √(v_D + ε) · γ + β</td><td>x / √(mean(x²) + ε) · γ</td></tr>
+<tr><td><strong>减均值 &amp; 偏置 β</strong></td><td>减均值；有 γ 和 β</td><td>减均值；有 γ 和 β</td><td>减均值；有 γ 和 β</td><td><strong>不减均值</strong>；通常只有 γ、无 β</td></tr>
+<tr><td><strong>train / eval 差异</strong></td><td>有差异（维护 running 缓冲，训练怕 B = 1）</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td></tr>
+<tr><td><strong>典型适用场景</strong></td><td>计算机视觉 CNN、固定大批量训练</td><td>小批量视觉检测 / 分割、扩散模型 UNet</td><td>早期 Transformer（如 BERT、GPT-2）</td><td><strong>现代大语言模型主流</strong>（算得更快、显存带宽更省）</td></tr>
 </tbody>
 </table>
 </div>
@@ -457,8 +457,8 @@ console.log(residualExample);</code></pre>
 <li><a href="https://arxiv.org/abs/1607.06450">Ba, Kiros &amp; Hinton (2016) · Layer Normalization</a>：提出单样本层内归一化，消除对批大小与滑动统计的依赖。</li>
 <li><a href="https://arxiv.org/abs/1910.07467">Zhang &amp; Sennrich (2019) · Root Mean Square Layer Normalization</a>：提出 RMSNorm，分析去中心化后的稳定性与计算效率优势。</li>
 <li><a href="https://arxiv.org/abs/1512.03385">He et al. (2015) · Deep Residual Learning for Image Recognition</a>：提出残差学习框架及恒等 / 投影跳跃连接。</li>
-<li><a href="https://docs.pytorch.org/docs/2.14/generated/torch.nn.BatchNorm1d.html">PyTorch 2.14 · BatchNorm1d</a>：训练总体方差、无偏滑动方差与 <code>momentum</code> 权重方向说明。</li>
-<li><a href="https://docs.pytorch.org/docs/main/generated/torch.nn.LayerNorm.html">PyTorch · LayerNorm</a>：对最后若干维做归一化与训练/推理一致性说明。</li>
+<li><a href="https://docs.pytorch.org/docs/stable/generated/torch.nn.BatchNorm1d.html">PyTorch · BatchNorm1d</a>：训练总体方差、无偏滑动方差与 <code>momentum</code> 权重方向说明。</li>
+<li><a href="https://docs.pytorch.org/docs/stable/generated/torch.nn.LayerNorm.html">PyTorch · LayerNorm</a>：对最后若干维做归一化与训练/推理一致性说明。</li>
 <li><a href="https://github.com/pytorch/pytorch/blob/main/torch/nn/functional.py">PyTorch 源码 · functional.batch_norm / _verify_batch_size</a>：训练模式下单样本每通道单元素被拒绝的检查逻辑。</li>
 </ul>
 </section>
@@ -466,10 +466,10 @@ console.log(residualExample);</code></pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=57f23ba874d5"></script>
-<script src="assets/lesson.js?v=eabfb5db6d07"></script>
+<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/lesson.js?v=218786944f3a"></script>
 <script src="assets/normalization-residuals-core.js?v=094bb031dc8a"></script>
 <script src="assets/normalization-residuals.js?v=28890046738b"></script>
-<script src="assets/study.js?v=b97545e78f81"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

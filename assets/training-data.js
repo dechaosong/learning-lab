@@ -53,7 +53,7 @@ function render(){try{run=pipeline($('dataCorpus').value,readConfig());$('dataEr
  $('dataTokens').innerHTML=stage>=5?run.frequencies.map(([token,count])=>'<span class="token">'+esc(token)+'<small>'+count+' 次</small></span>').join(''):'';
  $('dataRisk').textContent=stage>=5?'验证记录共 '+run.valid.length+' 条；训练池内污染 '+run.contaminated.length+' / '+run.valid.length+'（'+percent(run.contaminationRate)+'）；本轮实际抽取暴露 '+run.exposed.length+' / '+run.valid.length+'（'+percent(run.exposureRate)+'）。受污染验证 ID：'+(run.contaminated.join('、')||'无')+'；超过截止日的训练记录：'+(run.future.join('、')||'无')+'。连通分组在清洗后建立，后续去重不会抹去同源关联。':'';
  if(stage>=1){
-   const matches=run.valid.flatMap(v=>run.cleaned.filter(t=>t.split==='train'&&t.text===v.text).map(t=>v.id+' ↔ '+t.id));
+   const matches=run.valid.flatMap(v=>run.cleaned.filter(t=>t.split==='train'&&normalize(t.text)===normalize(v.text)).map(t=>v.id+' ↔ '+t.id));
    if(matches.length)$('dataSummary').textContent+=' 正文相同的验证与训练记录：'+matches.join('、');
  }
  $('dataAudit').innerHTML=stage>=5?table(['分层抽检记录','实际正文','人工核查要点'],run.audit.map(d=>[d.source+' / '+d.id,d.text,'正文是否完整？是否误删格式？主题与训练目标是否匹配？'])):'';
