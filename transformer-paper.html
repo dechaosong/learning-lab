@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="D.P1">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -43,7 +44,14 @@
       <div class="prose" id="residual-reading">
         <h3>读图之前，先走通一条 Add → LayerNorm 支路</h3>
         <p>原论文每个子层外都套着一层“Add &amp; Norm”：<strong>Add（残差连接）</strong>把子层算出的改变量加回原输入，<strong>LayerNorm（LN，层归一化）</strong>则对相加后的单个词元向量沿特征维做标准化。来看一个具体手算例子（关闭 Dropout）：假设当前某个词元的 2 维输入是 x = [1, 5]，子层算出的改变量是 [3, 1]。先逐坐标相加得到 [4, 6]；再在同一行内求均值 μ = 5，减去均值得到 [−1, 1]；两项平方的均值是方差 σ² = 1，最后除以 √(σ² + ε) 完成归一化。</p>
+    <figure class="visual-pair" id="cf-dp1-residual">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-dp1-residual-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-dp1-residual-1.svg" alt="Add · 两条支路按坐标相加。原输入经过子层得到改变量，另一条残差支路直接保留原输入。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-dp1-residual-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-dp1-residual-2.svg" alt="LayerNorm · 再做行内标准化。同一行两个特征的均值为 5，减去均值后得到负 1 和正 1。" width="380" height="216" loading="lazy"></a>
       </div>
+      <figcaption><strong>Add &amp; Norm 里，哪一步用到了原输入？</strong>把原输入 [1, 5] 和子层输出 [3, 1] 相加，再对同一个词元的两个特征做归一化。这里关闭 Dropout，取 γ = 1、β = 0。方差为 1，最后除以 √(1 + ε)。</figcaption>
+    </figure>
+    </div>
       <div class="lab">
         <label for="paperResidualInput">固定子层改变量 [3, 1]，切换原输入 x</label>
         <select id="paperResidualInput">
@@ -390,7 +398,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/transformer-paper.js?v=e7614db11fa7"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

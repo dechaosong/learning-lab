@@ -18,7 +18,14 @@
 <section class="article-section" id="mass"><h2>02 · 被拒绝的概率质量，应该补到哪里？</h2>
 <p>先拆解单个位置的采样。假设草稿模型以概率 q(x) 提议符号 x，目标模型给出的真实概率是 p(x)。推测解码以接受概率 <code>min(1, p(x) / q(x))</code> 决定是否保留它：如果草稿比目标更保守（q(x) ≤ p(x)），就 100% 接受；如果草稿过于乐观（q(x) &gt; p(x)），则只按比例 <code>p(x) / q(x)</code> 接受。如此一来，符号 x 通过“直接接受”最终被输出的概率恰好是 <code>q(x) × min(1, p(x) / q(x)) = min(q(x), p(x))</code>。</p>
 <p>这说明，草稿给多出来的概率质量已经被准确截掉，每个符号直接接受的概率都不超过 p(x)，但那些被草稿低估的符号还留着缺口。发生拒绝时，我们要把整块被拒掉的概率质量精准地补回这些缺口里。</p>
-<div class="spec-lab lab" aria-labelledby="specMassTitle"><h3 id="specMassTitle">把输出概率拼回目标分布</h3>
+    <figure class="visual-pair" id="cf-hp1-residual">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-hp1-residual-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-hp1-residual-1.svg" alt="草稿 q · 橙色部分待移除。A 的概率从 60% 减到 20%，释放 40 个百分点。B 和 C 的草稿概率都保留。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-hp1-residual-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-hp1-residual-2.svg" alt="目标 p · 绿色部分补足缺口。A 不再补抽，B 和 C 各增加 20 个百分点。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>拒绝掉的 40% 概率质量，应该补给谁？</strong>蓝色是直接接受的部分。与目标相比，草稿给 A 的概率多了 40 个百分点，给 B 和 C 的概率各少了 20 个百分点。因此已知被拒绝后，补抽 B 和 C 的条件概率各为 1/2。</figcaption>
+    </figure>
+    <div class="spec-lab lab" aria-labelledby="specMassTitle"><h3 id="specMassTitle">把输出概率拼回目标分布</h3>
 <p>从符号 A 的三条同尺度横条开始读。在“最终输出”一行中，实心绿色代表直接接受的概率质量，斜纹代表拒绝后补抽回来的概率质量。试着把规则切换为“直接从目标 p 重抽”，对比 A 和 C 的最终概率会怎样偏离目标。</p>
 <div class="spec-controls"><label>草稿与目标<select id="specPreset"><option value="mixed">部分重叠</option><option value="equal">完全一致</option><option value="disjoint">互不重叠</option></select></label>
 <label>拒绝后的规则<select id="specRule"><option value="residual">按缺口补抽</option><option value="target">直接从目标 p 重抽</option></select></label></div>
@@ -52,5 +59,5 @@
 <p><strong>延伸思考：</strong>把第 02 节的预设切换为“互不重叠”。只看当前前缀，草稿第一位必然提出哪个符号？目标最终可能输出哪些符号？试着用残差分布公式解释为什么此时第一轮必定在首位就被拒绝，却依然能准确还原目标分布 (0%, 70%, 30%)。</p></section>
 <section class="article-section" id="sources"><h2>论文与延伸阅读</h2><ul class="source-list"><li><strong>Leviathan, Kalman &amp; Matias (ICML 2023)</strong>，重点阅读算法 1、§3 与附录 A.1，分别对应并行核验流程、加速比公式与分布无偏证明。<a href="https://proceedings.mlr.press/v202/leviathan23a.html">Fast Inference from Transformers via Speculative Decoding</a></li><li><strong>Chen et al. (2023)</strong>，同期独立提出的推测采样论文，可对照两篇论文的记号与实验分析。<a href="https://arxiv.org/abs/2302.01318">Accelerating Large Language Model Decoding with Speculative Sampling</a></li></ul></section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav><footer>Learning Lab · H.P1 · 精确推测解码</footer>
-</main></div><script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=f9063b6ce6c9"></script><script src="assets/speculative-decoding.js?v=6b2bc9d0ec62"></script><script src="assets/study.js?v=52f1afed62d1"></script>
+</main></div><script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=3132333bcbae"></script><script src="assets/speculative-decoding.js?v=6b2bc9d0ec62"></script><script src="assets/study.js?v=52f1afed62d1"></script>
 </body></html>

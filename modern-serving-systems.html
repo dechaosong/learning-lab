@@ -16,6 +16,7 @@
     .mss-range-row strong{color:var(--ink);font-family:var(--mono)}
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="I.13">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -104,7 +105,14 @@
     <section class="article-section" id="pd-mooncake">
       <h2>02 · PD 分离与 KV Cache 池化（Mooncake，FAST 2025）</h2>
       <p>假设同一组 GPU 上有 32 条老请求，每 8 ms 各发一个词。若在两步解码之间插入一段独占 130 ms 的预填充，下一词就得等 130 + 8 = <strong>138 ms</strong>。这是一次相邻词间隔（ITL）。如果其余 9 个间隔仍各为 8 ms，10 个间隔的平均值（TPOT）只有 (138 + 9 × 8) / 10 = 21 ms。</p>
-      <div class="cards">
+    <figure class="visual-pair" id="cf-i13-pause">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-i13-pause-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-i13-pause-1.svg" alt="一次长等待。长预填充独占计算资源，使这一轮解码晚了 130 毫秒。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-i13-pause-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-i13-pause-2.svg" alt="十个间隔的平均值。高柱为 138 毫秒，其余 9 根各为 8 毫秒，横轴是间隔编号。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>平均间隔只有 21 ms，为什么还会有一次明显停顿？</strong>先放大看一次词间隔，再把它放回连续十个间隔中。虚线是平均值，不能直接读出最长等待时间。这里沿用本节假设的时长。</figcaption>
+    </figure>
+    <div class="cards">
         <div class="card">
           <h3>过渡方案：Chunked Prefill（分块预填充）</h3>
           <p>把长 Prefill 切成 512 Token 一段的小块，与正在执行的 Decode 请求拼成同一个 Batch 一起算。这样既把原本闲置的 Decode 算力利用起来，也减少了每步插入的预填充工作。单步仍要算整批解码和历史注意力。但在超长上下文突发或严苛的 TTFT + TPOT 双重服务目标（<strong>SLO，Service Level Objective</strong>）下，P 与 D 仍共享同一块显存与调度队列。</p>
@@ -398,7 +406,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/modern-serving-systems.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

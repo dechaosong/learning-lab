@@ -59,7 +59,14 @@
         中心差分：D<sub>c</sub>(h) = [f(x + h) − f(x − h)] / (2h)
       </div>
       <p>对于 f(x) = x³ − 2x + 1，把多项式直接展开就能看清为什么中心差分往往更准：D₊ = 3x² − 2 + 3xh + h²，D₋ = 3x² − 2 − 3xh + h²，而中心差分 D<sub>c</sub> = 3x² − 2 + h²，恰好把正负相反的一阶误差项 3xh 抵消掉了！代入 x = 1、h = 0.5，后向差分是 −0.25，中心差分是 1.25；把 h 缩小到 0.1 后，前向差分是 1.31，中心差分已经逼近到 1.01，非常接近精确导数 1。</p>
-      <p>一般地，对足够光滑的函数在精确算术下，前向差分的截断误差大致与 h 成正比（记作一阶误差 O(h)），中心差分的截断误差大致与 h² 成正比（记作二阶误差 O(h²)）。也就是说 h 缩小为原来的 1/10 时，中心差分的截断误差大约缩小到原来的 1/100。同时要分清：有限差分是通过多次对函数求值来估算导数，而深度学习框架里的自动微分是沿着计算图按求导规则精确推导，二者原理完全不同。</p>
+    <figure class="visual-pair" id="cf-m04-secant">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-m04-secant-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m04-secant-1.svg" alt="两边各走 0.5。取 x 为 0.5 和 1.5，两点横向间隔为 1。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-m04-secant-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m04-secant-2.svg" alt="两边各走 0.1。取 x 为 0.9 和 1.1，两点间距为 0.2，橙色割线更贴近绿色切线。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>缩短两点间距，割线怎样靠近切线？</strong>两图都在 x = 1 附近观察 f(x) = x³ − 2x + 1，坐标尺度相同。中心差分的斜率为 1 + h²，和切线斜率 1 的差从 0.25 缩到 0.01。<a href="#scalar-lab">把 h 改为 0.1，核对右图的斜率</a>。</figcaption>
+    </figure>
+    <p>一般地，对足够光滑的函数在精确算术下，前向差分的截断误差大致与 h 成正比（记作一阶误差 O(h)），中心差分的截断误差大致与 h² 成正比（记作二阶误差 O(h²)）。也就是说 h 缩小为原来的 1/10 时，中心差分的截断误差大约缩小到原来的 1/100。同时要分清：有限差分是通过多次对函数求值来估算导数，而深度学习框架里的自动微分是沿着计算图按求导规则精确推导，二者原理完全不同。</p>
       <aside class="note">是不是 h 越小越好？在真实计算机里恰恰相反！浮点数精度有限，当 h 极小时，f(x + h) 和 f(x − h) 非常接近，两数相减会丢失大量有效数字（相消误差），再除以极小的 h 会把舍入误差急剧放大；小到一定程度，x + h 在浮点里甚至会直接舍入回 x 本身，差分结果彻底失真。下方实验会真实扫描 h 从 1 到 10⁻¹⁶ 的误差变化，让你亲眼看到“截断误差”与“舍入误差”的拉锯。</aside>
     </section>
 
@@ -341,7 +348,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/derivatives-gradients.js?v=5a0379bce62e"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

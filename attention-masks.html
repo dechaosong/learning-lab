@@ -39,7 +39,14 @@
       <h2>01 · 可见范围，为什么必须写进运算？</h2>
       <div class="prose">
         <p>训练“下一词元预测”（next-token prediction）时，为了充分利用并行计算，我们通常会把一整条完整句子一次性送入模型。例如输入是“我 / 喜欢 / 小 / 猫”：位置 1 根据“我”预测“喜欢”，位置 2 根据“我、喜欢”预测“小”。但如果位置 1 在计算注意力时可以直接读到位置 2 的“喜欢”，就相当于在训练时提前偷看了标准答案；而到了实际生成阶段，未来的词还不存在，训练与推理的条件就会彻底脱节。</p>
-        <p><strong>因果掩码（causal mask）</strong>就是为此设立的：它规定第 i 个 Query 只能读取满足 j ≤ i 的位置，也就是当前位置和它之前的历史位置。有的读者会疑惑：“能看自己算不算偷看？”不算，因为输入与预测目标错开了一格——位置 i 读入的是 x<sub>i</sub>，要预测的是下一个词元 x<sub>i+1</sub>，并不是看着 x<sub>i</sub> 再去猜 x<sub>i</sub>。下文矩阵的行列编号均从 1 开始：</p>
+    <figure class="visual-pair" id="cf-d07-causal">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-d07-causal-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-d07-causal-1.svg" alt="第 1 行 · 只看到了“我”。我这一行只能读取第 1 列，喜欢、小、猫都被挡住。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-d07-causal-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-d07-causal-2.svg" alt="第 2 行 · 多看到“喜欢”。第二行可读取前两列，不能读取第三列和第四列。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>先读到哪里，再预测哪一个词？</strong>读一行时，横向查看绿色格子。右边蓝字是这一行要预测的目标，目标所在的列在这一行仍被遮住。沿对角线向下一步，刚才的答案才变成输入。</figcaption>
+    </figure>
+    <p><strong>因果掩码（causal mask）</strong>就是为此设立的：它规定第 i 个 Query 只能读取满足 j ≤ i 的位置，也就是当前位置和它之前的历史位置。有的读者会疑惑：“能看自己算不算偷看？”不算，因为输入与预测目标错开了一格——位置 i 读入的是 x<sub>i</sub>，要预测的是下一个词元 x<sub>i+1</sub>，并不是看着 x<sub>i</sub> 再去猜 x<sub>i</sub>。下文矩阵的行列编号均从 1 开始：</p>
       </div>
       <div class="formula">
         可见性 C<sub>ij</sub> = 1（当 j ≤ i 时允许读取），否则为 0<br>
@@ -320,7 +327,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/attention-masks.js?v=6818bb30e1fb"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

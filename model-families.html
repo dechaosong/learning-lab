@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>D.10 BERT、T5、GPT：三类架构怎样选 · Learning Lab</title>
   <meta name="description" content="用同一句话对照 BERT、T5、GPT 的输入、注意力可见范围与训练目标，亲手体验掩码填空、片段去噪与因果续写。">
-  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
   <link rel="stylesheet" href="assets/model-families.css?v=ffc2bf02a978">
   <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/nlp-history-bridges.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="D.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -130,7 +131,14 @@
         <p><strong>Encoder–Decoder（编码器—解码器）</strong>把“理解来源”和“生成目标”拆成两条独立的序列。编码器用双向自注意力通读整个来源序列；解码器先用因果自注意力读取已经写出的目标前缀，再通过 <strong>Cross-Attention（交叉注意力）</strong>去查询编码器的输出表示。在交叉注意力中，Query 来自解码器、Key 和 Value 来自编码器，因此注意力矩阵通常是“输出长度 × 输入长度”的长方形。</p>
         <p>以 T5 风格的<strong>连续片段去噪（Span Corruption）</strong>为例：如果隐藏的“学习、语言”彼此相邻，T5 不会放两个 <code>[MASK]</code>，而是把整段连续缺失替换成一个专用哨兵占位符 <code>&lt;extra_id_0&gt;</code>。于是编码器收到的来源序列是“我 / 喜欢 / &lt;extra_id_0&gt; / 模型 / &lt;/s&gt;”，而解码器需要预测的目标序列是“&lt;extra_id_0&gt; / 学习 / 语言 / &lt;extra_id_1&gt; / &lt;/s&gt;”。这里的哨兵 Token 用来标明每个缺口和对应答案片段的起止边界，末尾的 <code>&lt;/s&gt;</code> 则是 <strong>EOS（End of Sequence，序列结束符）</strong>。</p>
         <p>训练时，解码器的输入是把目标序列整体右移一格，并在最前面补上起始符：“&lt;start&gt; / &lt;extra_id_0&gt; / 学习 / 语言 / &lt;extra_id_1&gt;”。因此，当解码器在对应位置预测“语言”时，它已经看到了真实的前缀“学习”，也能借助交叉注意力通览整个编码器来源，却不能通过解码器自注意力偷看排在后面的目标词。这种在训练阶段直接向解码器喂入真实目标前缀的做法，叫作 <strong>teacher forcing（教师强制）</strong>。</p>
+    <figure class="visual-pair" id="cf-d10-span">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-d10-span-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-d10-span-1.svg" alt="编码器 · 压成一处缺口。原句为我喜欢学习语言模型。编码器收到我、喜欢、S₀、模型和结束符。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-d10-span-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-d10-span-2.svg" alt="解码器 · 预测缺失片段。解码器输入从起始符开始，对应目标依次是 S₀、学习、语言、S₁、结束符。" width="380" height="216" loading="lazy"></a>
       </div>
+      <figcaption><strong>连续两个词丢了，为什么只有一个缺口？</strong>S₀ 和 S₁ 分别简写两个哨兵，EOS 表示结束。编码器用一个哨兵替代整段。解码器上排是右移后的输入，下排是每个位置要预测的目标，箭头表示对齐关系。</figcaption>
+    </figure>
+    </div>
       <div class="formula">p(目标 y | 来源 x) = ∏<sub>t</sub> p(yₜ | y<sub>&lt;t</sub>, Encoder(x))<small>y<sub>&lt;t</sub> 表示目标序列中排在位置 t 之前的所有 Token；每一步生成都以编码器对来源 x 的表示为条件。</small></div>
       <div class="prose">
         <p>如果选中的两个词并不相邻（例如“喜欢”和“语言”），它们就会拆成两段独立的缺口：来源序列中会出现两个哨兵，目标序列则按顺序依次吐出两段缺失内容。正因为如此，片段去噪的输出长度不必与输入相同，也不必把未改动的部分重抄一遍。同一套“文本到文本”的编码器—解码器框架，也能自然承接翻译、摘要乃至生成分类标签，当然最终效果仍取决于训练数据与微调质量。</p>
@@ -353,7 +361,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/model-families.js?v=624c302795d7"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>
 <script src="assets/text-foundations.js?v=e70c00307d35"></script>

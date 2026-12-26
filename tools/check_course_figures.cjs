@@ -19,7 +19,7 @@ const prefix = option('--prefix', '').split(',').filter(Boolean);
 const ids = option('--ids', '').split(',').filter(Boolean);
 const all = Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'chapter-status.json'))));
 const pages = all.map(([id, row]) => ({id, file:row.href, text:fs.readFileSync(path.join(root, row.href), 'utf8')}))
-  .filter(row => /<figure\b[^>]*class="course-figure(?:\s|")/.test(row.text) && (!prefix.length || prefix.some(p => row.id.startsWith(p))) && (!ids.length || ids.includes(row.id)));
+  .filter(row => /<figure\b[^>]*class="(?:course-figure|visual-pair)(?:\s|")/.test(row.text) && (!prefix.length || prefix.some(p => row.id.startsWith(p))) && (!ids.length || ids.includes(row.id)));
 const assets = [...new Set(pages.flatMap(row => [...row.text.matchAll(/<img[^>]+src="(assets\/[^"?#]+\.svg)"/g)].map(m=>m[1])))];
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
 (async()=>{
@@ -31,7 +31,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
  async function openLesson(url) {
    await page.goto(url);
    // Exercise hints can contain lazy-loaded images. Reveal their containers before decoding.
-   await page.locator('details:has(.course-figure)').evaluateAll(panels => {
+   await page.locator('details:has(.course-figure, .visual-pair)').evaluateAll(panels => {
      for (const panel of panels) panel.open = true;
    });
    await page.evaluate(() => document.fonts.ready);
@@ -55,7 +55,35 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
    const checks=[];
    for(const width of [390,1280]){
     await page.setViewportSize({width,height:960});await openLesson(new URL(row.file+'?preview=1',base).href);
-    const figs=page.locator('.course-figure');assert(await figs.count()>0);
+    const figs=page.locator('.course-figure');
+    const pairs=page.locator('.visual-pair');
+    assert(await figs.count() + await pairs.count() > 0, row.file);
+    for (const pair of await pairs.all()) {
+      await pair.scrollIntoViewIfNeeded();
+      const pictures = pair.locator('img');
+      assert.equal(await pictures.count(), 2, row.file);
+      await pictures.evaluateAll(images => Promise.all(images.map(img => img.decode())));
+      const result = await pair.evaluate(fig => ({
+        id:fig.id, caption:fig.querySelector('figcaption')?.innerText,
+        bodyWidth:document.documentElement.scrollWidth,
+        images:Array.from(fig.querySelectorAll('img'), img => {
+          const {x,y,width,height} = img.getBoundingClientRect();
+          return {x,y,width,height,alt:img.alt,src:img.getAttribute('src'),
+            link:img.closest('a')?.getAttribute('href'),loaded:img.complete && img.naturalWidth > 0};
+        })
+      }));
+      assert(result.id && result.caption && result.bodyWidth <= width+1, row.file);
+      const [a,b] = result.images;
+      for (const img of result.images) {
+        assert(img.loaded && img.alt && img.width > 0 && img.height > 0, result.id);
+        assert.equal(img.link, img.src, result.id);
+      }
+      assert.notEqual(a.src, b.src, result.id);
+      assert(Math.abs(a.width-b.width) <= 1, result.id + ': inconsistent scales');
+      if (width === 390) assert(Math.abs(a.x-b.x) <= 1 && a.y+a.height <= b.y, result.id + ': expected stacked images');
+      else assert(Math.abs(a.y-b.y) <= 1 && a.x+a.width <= b.x, result.id + ': expected side by side');
+      checks.push({width,...result});
+    }
     for(let i=0;i<await figs.count();i++){
      const fig=figs.nth(i);await fig.scrollIntoViewIfNeeded();const img=fig.locator('img');await img.evaluate(e=>e.decode());
      const result=await fig.evaluate(e=>{const image=e.querySelector('img'),scroller=e.querySelector('.course-figure-scroll'),a=e.querySelector('.course-figure-open');return {id:e.id || image.getAttribute("src"),alt:image.alt,width:image.naturalWidth,loaded:image.complete&&image.naturalWidth>0,tabindex:scroller?.tabIndex,link:a?.getAttribute('href'),src:image.getAttribute('src'),caption:e.querySelector('figcaption')?.textContent,bodyWidth:document.documentElement.scrollWidth,viewport:innerWidth};});
@@ -74,7 +102,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
     }
    }
    await openLesson(pathToFileURL(path.join(root,row.file)).href+'?preview=1');
-   const localImages=page.locator('.course-figure img');for(let i=0;i<await localImages.count();i++){await localImages.nth(i).scrollIntoViewIfNeeded();await localImages.nth(i).evaluate(e=>e.decode());}
+   const localImages=page.locator('.course-figure img, .visual-pair img');for(let i=0;i<await localImages.count();i++){await localImages.nth(i).scrollIntoViewIfNeeded();await localImages.nth(i).evaluate(e=>e.decode());}
    report.pages.push({id:row.id,file:row.file,sha256:hash(row.file),localFileImages:await localImages.count(),checks});
   }
   // A local gallery renders original SVGs at 940 CSS px for visual inspection.

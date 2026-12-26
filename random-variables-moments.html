@@ -146,7 +146,14 @@
     <section class="article-section" id="covariance">
       <h2>03 · 协方差看共同偏离，相关系数去掉单位</h2>
       <p>想衡量两个随机变量 X 和 Y 是“同升同降”还是“此消彼长”，就需要把两者的中心化偏差乘在一起再取期望。在默认分布里，E[Y] = (0 + 4 + 1 + 12) / 8 = 17 / 8 = 2.125 件，E[XY] = (0 + 4 + 2 + 36) / 8 = 42 / 8 = 5.25 积分·件。如果某个结果中 X 和 Y 同时高于（或同时低于）各自均值，乘积 (X − μ<sub>X</sub>)(Y − μ<sub>Y</sub>) 就是正的；反向偏离则是负的。按联合概率加权平均，就得到<strong>协方差</strong> Cov(X, Y) = E[(X − μ<sub>X</sub>)(Y − μ<sub>Y</sub>)]，本例等于 5.25 − 2 × 2.125 = 1 积分·件。注意，它不是两个方差的乘积。</p>
-      <div class="formula">
+    <figure class="visual-pair" id="cf-m07-covariance">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-m07-covariance-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m07-covariance-1.svg" alt="四种订单在均值线的哪一侧？。横轴为积分，纵轴为额外件数。点为 (0,0)、(1,2)、(2,1)、(3,3)，权重依次为 1、2、1、4。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-m07-covariance-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m07-covariance-2.svg" alt="每种情形对协方差的贡献。加权贡献依次为 0.53125、0.03125、0、0.4375。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>离中心远，还是出现得多？</strong>点的面积表示概率。将每个点的两项偏差相乘，再乘该点的概率。① 的出现概率仅为 1/8，贡献却超过一半。③ 的 X 正好等于均值，贡献为 0。</figcaption>
+    </figure>
+    <div class="formula">
         Cov(X, Y) = E[XY] − E[X]E[Y]（展开偏差乘积并利用期望线性性即可推出）<br>
         若每件折合 k 积分，令 Z = X + kY，则 Var(Z) = Var(X) + k² Var(Y) + 2k Cov(X, Y)<br>
         <small>逐项核对单位：积分²、(积分 / 件)² × 件²、(积分 / 件) × 积分 × 件，三项统一为积分²。当 X、Y 单位原本相同（k = 1）时，才直接写作 Var(X + Y) = Var(X) + Var(Y) + 2 Cov(X, Y)。</small><br>
@@ -375,7 +382,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/random-variables-moments.js?v=cced03545fea"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

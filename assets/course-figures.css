@@ -1,10 +1,28 @@
 /* Explanatory diagrams supplement the existing lesson experiments. */
-.course-figure{margin:28px 0;padding:18px;border:1px solid #c8d8e4;border-radius:12px;background:#fff;max-width:100%;min-width:0}
+.course-figure{margin:28px 0;padding:18px;border:1px solid #c8d8e4;border-radius:12px;background:#fff;max-width:100%;min-width:0;container-type:inline-size}
 .course-figure-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;border-radius:7px}
 .course-figure-scroll img{display:block;width:100%;min-width:var(--cf-min-width,860px);max-width:none;height:auto}
 .course-figure-scroll:focus-visible{outline:3px solid #387cac;outline-offset:3px}
-.course-figure figcaption{padding-top:14px;line-height:1.85;font-size:14px;color:#415d73;max-width:90ch;overflow-wrap:anywhere}
+.course-figure figcaption{padding-top:14px;line-height:1.85;font-size:14px;color:#415d73;overflow-wrap:anywhere}
 .course-figure figcaption strong{color:#274b64}
 .course-figure .course-figure-open{display:inline-block;margin-left:.5em;font-size:12px;text-decoration:underline;text-underline-offset:3px}
-@media(max-width:1100px){.course-figure-scroll::before{content:"← 左右滑动查看完整图 →";display:block;position:sticky;left:0;width:max-content;max-width:100%;box-sizing:border-box;padding:5px 9px;margin-bottom:8px;background:#eff5fa;border-radius:5px;color:#48677f;font-size:12px;line-height:1.8}}
+@container (width < 860px){.course-figure-scroll::before{content:"← 左右滑动查看完整图 →";display:block;position:sticky;left:0;width:max-content;max-width:100%;box-sizing:border-box;padding:5px 9px;margin-bottom:8px;background:#eff5fa;border-radius:5px;color:#48677f;font-size:12px;line-height:1.8}}
 @media(max-width:600px){.course-figure{padding:12px;margin:22px 0}.course-figure figcaption{font-size:13px}}
+
+/* Paired drawings retain the same scale when they stack inside a narrow lesson. */
+.visual-pair { margin:26px 0; border:1px solid #cfdaea; background:white; border-radius:12px; container-type:inline-size; }
+.visual-pair .pair-art { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; }
+.pair-art > a { display:block; padding:10px; min-width:0; border-radius:10px; }
+.pair-art > a:hover { background:#f5f8fd; }
+.pair-art > a:focus-visible { outline-offset:-3px; }
+.visual-pair img { display:block; margin:auto; width:100%; max-width:556px; height:auto; }
+.pair-art > a+a { border-left:1px solid #dce5ef; border-radius:0 10px 10px 0; }
+.visual-pair figcaption { margin:0; padding:14px 22px; border-top:1px solid #dce5ef; line-height:1.85; font-size:15px; color:#415d73; }
+.visual-pair figcaption a { text-decoration:underline; text-underline-offset:3px; }
+.visual-pair strong { color:#213f5d; margin-inline-end:.6em; }
+@container (width < 700px) {
+  .visual-pair .pair-art { grid-template-columns:minmax(0,1fr); }
+  .pair-art > a { padding:5px; }
+  .pair-art > a+a { border:0; border-top:1px solid #dce5ef; border-radius:0; }
+  .visual-pair figcaption { font-size:14px; padding:12px 15px; }
+}

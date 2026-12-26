@@ -220,12 +220,15 @@
   const chapters = course ? [...course.modules.flatMap(m => m.chapters.map(c => ({...c, moduleId:m.id, moduleTitle:m.title}))), ...(course.guides || []).map(c=>({...c,moduleId:'guides',moduleTitle:'学习导学'})), ...(course.mathematicsPages || []).map(c=>({...c,moduleId:'mathematics',moduleTitle:'数学工具箱'})), ...(course.projects || []).map(c=>({...c,moduleId:'projects',moduleTitle:'综合项目'}))] : [];
   const current = chapters.find(c => c.code === chapter);
   const sections = [...document.querySelectorAll('.article-section[id]')].filter(s => s.querySelector('h2'));
-  function sectionTitle(section) { return section.querySelector('h2').textContent.replace(/^\s*\d{1,2}\s*[·.、/]\s*/, ''); }
+  // An unnumbered preface, lab or appendix must not renumber the author's sections.
+  const sectionPrefix = /^\s*(\d{1,2})\s*[·.、/]\s*/;
+  function sectionTitle(section) { return section.querySelector('h2').textContent.replace(sectionPrefix, '').trim(); }
+  function sectionNumber(section) { return section.querySelector('h2').textContent.match(sectionPrefix)?.[1] || ''; }
   const nav = document.getElementById('lessonNav');
   if (nav) {
     const homeHref = preview ? 'index.html?preview=1' : 'index.html';
     const moduleHref = `${homeHref}#module-${escape(current ? current.moduleId : 'llm')}`;
-    nav.innerHTML = `<a class="brand" href="${homeHref}"><span class="brandmark" aria-hidden="true">∂</span><span>学习实验室</span></a><button class="btn nav-mobile-toggle" type="button" aria-expanded="false" aria-controls="lessonToc">本章目录</button><div class="nav-chapter">${escape(chapter || '')} · ${escape(current ? current.moduleTitle : '交互式教程')}<b>${escape(current ? current.title : document.title)}</b></div><nav class="lesson-toc" id="lessonToc" aria-label="本章内容">${sections.map((s,i) => `<a href="#${escape(s.id)}"><span>${String(i+1).padStart(2,'0')}</span>${escape(sectionTitle(s))}</a>`).join('')}</nav><div class="nav-bottom"><span id="readingLabel">阅读位置</span><div class="reading-track" aria-hidden="true"><i id="readingBar"></i></div><span class="progress-summary" id="lessonProgress"></span><button class="btn" id="markRead" type="button">标记本章已阅读</button><a href="${moduleHref}">← 返回课程总目录</a><span>${preview?'预览模式：练习不会写入学习记录。':'练习记录仅保存在此浏览器。'}</span></div>`;
+    nav.innerHTML = `<a class="brand" href="${homeHref}"><span class="brandmark" aria-hidden="true">∂</span><span>学习实验室</span></a><button class="btn nav-mobile-toggle" type="button" aria-expanded="false" aria-controls="lessonToc">本章目录</button><div class="nav-chapter">${escape(chapter || '')} · ${escape(current ? current.moduleTitle : '交互式教程')}<b>${escape(current ? current.title : document.title)}</b></div><nav class="lesson-toc" id="lessonToc" aria-label="本章内容">${sections.map(s => `<a href="#${escape(s.id)}"><span>${sectionNumber(s)}</span>${escape(sectionTitle(s))}</a>`).join('')}</nav><div class="nav-bottom"><span id="readingLabel">阅读位置</span><div class="reading-track" aria-hidden="true"><i id="readingBar"></i></div><span class="progress-summary" id="lessonProgress"></span><button class="btn" id="markRead" type="button">标记本章已阅读</button><a href="${moduleHref}">← 返回课程总目录</a><span>${preview?'预览模式：练习不会写入学习记录。':'练习记录仅保存在此浏览器。'}</span></div>`;
     const glossary = chapters.find(c => c.code === '0.04');
     if (glossary?.href && chapter !== glossary.code) {
       const link = document.createElement('a');
@@ -445,7 +448,7 @@
       sec.appendChild(details);
       sec.classList.add('has-appendix-drawer');
       collapsedDrawers.set(id, details);
-      details.addEventListener('toggle', () => { if (!scheduled) { scheduled = true; requestAnimationFrame(reading); } });
+      details.addEventListener('toggle', scheduleReading);
     }
     // H.06 ?part=basic focus mode: show Evaluation Basics + 3 basic exercises cleanly, collapse extended sections.
     if (chapter === 'H.06' && stepPart === 'basic') {
@@ -489,7 +492,7 @@
         extendedEls[0].parentNode.insertBefore(drawer, extendedEls[0]);
         for (const el of extendedEls) wrap.appendChild(el);
         drawer.append(sum, wrap);
-        drawer.addEventListener('toggle', () => { if (!scheduled) { scheduled = true; requestAnimationFrame(reading); } });
+        drawer.addEventListener('toggle', scheduleReading);
       }
     }
     function openAncestorDrawers(targetId) {
@@ -515,6 +518,22 @@
       });
     }
   }
+  // Unmarked tables and code samples only need a tab stop while they scroll.
+  if (hasFullDom && typeof root.ResizeObserver === 'function') {
+    const observer = new root.ResizeObserver(entries => {
+      for (const {target} of entries) {
+        const overflow = target.clientWidth > 0 && target.scrollWidth > target.clientWidth + 1;
+        if (target.matches('.lesson-wide-plot')) target.classList.toggle('has-overflow', overflow);
+        else if (overflow) target.tabIndex = 0;
+        else target.removeAttribute('tabindex');
+      }
+    });
+    // Some lesson scripts build their matrix tables during page initialization.
+    addEventListener('load', () => {
+      document.querySelectorAll('main :is(.table-scroll, .formula, pre):not([tabindex]), main .lesson-wide-plot')
+        .forEach(region => observer.observe(region));
+    }, {once:true});
+  }
   function revealActive(link) {
     if (!link) return;
     const list = link.parentElement;
@@ -523,21 +542,29 @@
     if (top < box.top) list.scrollTop += top - box.top;
     else if (bottom > box.bottom) list.scrollTop += bottom - box.bottom;
   }
-  let scheduled = false, previousSection = -1;
+  let scheduled = false, previousSection = -1, previousCount = 0;
   function reading() {
     scheduled = false;
     if (!sections.length) return;
-    let index = 0;
-    sections.forEach((section,i) => { if (section.getBoundingClientRect().top < innerHeight * .4) index = i; });
-    if (index === previousSection) return;
+    const visible = sections.filter(section => !section.closest('details:not([open])'));
+    if (!visible.length) return;
+    const active = visible.filter(section => section.getBoundingClientRect().top <= innerHeight * .4).at(-1) || visible[0];
+    const index = sections.indexOf(active);
+    if (index === previousSection && visible.length === previousCount) return;
     previousSection = index;
+    previousCount = visible.length;
     const links = nav ? [...nav.querySelectorAll('.lesson-toc a')] : [];
     revealActive(links[index]);
     links.forEach((a,i) => { a.classList.toggle('active',i === index); if(i === index)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current'); });
     const label = document.getElementById('readingLabel'), bar = document.getElementById('readingBar');
-    if(label)label.textContent=`阅读位置 · ${index+1} / ${sections.length}`;
-    if(bar)bar.style.width=`${(index+1)/sections.length*100}%`;
+    const position = visible.indexOf(active) + 1;
+    if (label) label.textContent = '目录位置 · ' + position + ' / ' + visible.length;
+    if (bar) bar.style.width = position / visible.length * 100 + '%';
   }
-  addEventListener('scroll', () => { if(!scheduled){scheduled=true;requestAnimationFrame(reading);} }, {passive:true});
+  function scheduleReading() {
+    if (!scheduled) { scheduled = true; requestAnimationFrame(reading); }
+  }
+  addEventListener('scroll', scheduleReading, {passive:true});
+  addEventListener('resize', scheduleReading);
   reading();
 })(typeof globalThis !== 'undefined' ? globalThis : window);

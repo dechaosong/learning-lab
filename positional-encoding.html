@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/positional-encoding.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="D.08">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -106,7 +107,14 @@
       <div class="prose">
         <p><strong>RoPE（Rotary Position Embedding，旋转位置编码）</strong>换了一条思路：不在输入端叠加位置向量，而是先像往常一样算出内容投影 q 和 k，再按照它们各自的位置编号 m 和 n 分别旋转一个角度：Q<sub>m</sub> = R(mω)q，K<sub>n</sub> = R(nω)k。这里的 ω 是固定的角频率，表示“位置每往后挪 1 步，向量多旋转多少弧度”。旋转完成后，照常计算点积 Q<sub>m</sub> · K<sub>n</sub> 作为注意力匹配分数（本节实验先聚焦单对向量的未缩放点积，完整注意力还会继续做缩放、Mask、Softmax 与加权汇总 V）。</p>
         <p>来手算一个立刻见效的例子：设 q = [1, 0]、k = [1, 1]，角频率 ω = π / 2（每步转 90°），位置 m = 0、n = 1。这里只算掩码前的点积。若采用因果自注意力，位置 0 不能读取位置 1。旋转后 Q<sub>0</sub> = [1, 0]，K<sub>1</sub> = [−1, 1]，点积等于 −1。现在把两个位置同时往后平移 1 步，变成 m = 1、n = 2：此时 Q<sub>1</sub> = [0, 1]，K<sub>2</sub> = [−1, −1]，再算点积仍然是 −1！原因非常直观：两个向量一起转过相同的角度，它们之间的夹角和各自长度全都没有变，点积自然分毫不差。</p>
+    <figure class="visual-pair" id="cf-d08-rotate">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-d08-rotate-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-d08-rotate-1.svg" alt="位置 m = 0，n = 1。查询向右，键向左上。两位置相差 1。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-d08-rotate-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-d08-rotate-2.svg" alt="位置 m = 1，n = 2。查询向上，键向左下。夹角仍为 135 度。" width="380" height="216" loading="lazy"></a>
       </div>
+      <figcaption><strong>两支箭一起旋转，点积会变吗？</strong>取本节的二维例子，角频率为 π/2。两个位置同时加 1，向量都逆时针旋转 90°。长度和夹角不变。这里画的是掩码前的几何关系，因果掩码仍会挡住未来的键。</figcaption>
+    </figure>
+    </div>
       <div class="lab" id="ropeLab">
         <div class="lab-head">
           <div>
@@ -259,7 +267,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/positional-encoding.js?v=b3b3cc06b6c6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

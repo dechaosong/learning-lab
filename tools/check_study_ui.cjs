@@ -162,6 +162,53 @@ const lessons = Object.values(status).filter(item => item.status === 'ready');
     }
     console.log('Route selection, resume, preview, keyboard search, A.01, D.13 and G.01 passed.');
 
+    await page.setViewportSize({width:1770,height:950});
+    await go('rl-foundations.html?preview=1#policy-gradient');
+    const prose = await page.locator('#policy-gradient > p').first().boundingBox();
+    const lab = await page.locator('#rlMainLab').boundingBox();
+    assert(Math.abs(prose.x-lab.x)<1 && Math.abs(prose.width-lab.width)<1, 'E.11 prose and lab should share both edges');
+    assert.equal(await text('.lesson-toc a[href="#policy-gradient"] span'), '05');
+    assert.equal(await text('.lesson-toc a:first-child span'), '');
+    await page.click('#policy-gradient .visual-pair figcaption a');
+    assert.equal(new URL(page.url()).hash, '#rlFailure');
+    await page.click('#rlFailure');
+    assert.deepEqual(await page.locator('#rlHistory tbody tr:first-child td').allTextContents(),
+      ['1','3.20000000','2.50000000','1.69937655','-0.80062345']);
+    await page.click('#rlReset');
+    assert.equal(await page.inputValue('#rlN'),'8');
+
+    await go('learning-guide.html?preview=1#route-lab');
+    for (const width of [1450,320]) {
+      await page.setViewportSize({width,height:900});
+      await settle();
+      const goal = await page.locator('#guideGoal').boundingBox();
+      const depth = await page.locator('#guideDepth').boundingBox();
+      assert(Math.abs(goal.width-depth.width)<1);
+      if (width === 1450) assert(Math.abs(goal.y-depth.y)<1 && goal.x+goal.width<depth.x);
+      else assert(Math.abs(goal.x-depth.x)<1 && goal.y+goal.height<depth.y);
+      await page.selectOption('#guideDepth','implementation');
+      await page.click('#guideRecommend');
+      assert(await page.isVisible('#guidePlan'));
+      await page.click('#guideReset');
+      assert(await page.isHidden('#guidePlan'));
+      assert.equal(await page.inputValue('#guideDepth'),'concept');
+    }
+
+    for (const [chapter,selector] of [['A.01','#manualW, #manualB, #slopeW'], ['B.10','#opMu'],
+                                      ['M.13','#emaBeta'], ['M.14','#numH']]) {
+      await go(status[chapter].href+'?preview=1');
+      const controls = page.locator(selector);
+      assert.equal(await controls.count(), selector.split(',').length, chapter);
+      for (const control of await controls.all()) {
+        assert(await control.evaluate(el => {
+          const box = el.getBoundingClientRect();
+          const frame = el.closest('.mini-lab, .lab').getBoundingClientRect();
+          return box.width > 0 && box.left >= frame.left && box.right <= frame.right;
+        }), chapter + ': control clipped at 320px');
+      }
+    }
+    console.log('Reading width, section numbers, guide layout, guide reset and narrow controls passed.');
+
     for (const {href} of lessons) {
       await page.setViewportSize({width:1366,height:768});
       await go(href+'?preview=1');
@@ -184,6 +231,13 @@ const lessons = Object.values(status).filter(item => item.status === 'ready');
           const frame=rect(active.parentElement);
           if(rect(active).top<frame.top-1||rect(active).bottom>frame.bottom+1)errors.push('active row');
         }
+        for (const a of document.querySelectorAll('.lesson-toc a')) {
+          const heading = document.getElementById(a.hash.slice(1))?.querySelector('h2');
+          if (!heading || !a.querySelector('span')) errors.push('broken toc link ' + a.hash);
+          else if (a.querySelector('span').textContent !== (heading.textContent.trim().match(/^(\d{1,2})\s*[·.、/]/)?.[1] || '')) {
+            errors.push('incorrect section number ' + a.hash);
+          }
+        }
         const authored=[...document.querySelectorAll('p')].filter(p=>/^(建议|推荐)?先修[：:]/.test(p.textContent.trim()));
         const refs=authored.flatMap(p=>[...p.querySelectorAll('a')].map(a=>a.pathname));
         if([...document.querySelectorAll('#lessonPrereqBar a')].some(a=>refs.includes(a.pathname)))errors.push('duplicate prerequisites');
@@ -204,6 +258,12 @@ const lessons = Object.values(status).filter(item => item.status === 'ready');
       const split=await page.evaluate(()=>[...document.querySelectorAll('label>sub,label>sup')].filter(el=>
         el.getClientRects().length && getComputedStyle(el.parentElement).display==='grid').length);
       assert.equal(split,0,href);
+      const distorted = await page.locator('main label input:is([type=radio],[type=checkbox])')
+        .evaluateAll(controls => controls.filter(input => {
+          const {width,height} = input.getBoundingClientRect();
+          return height > 0 && (width < height / 1.5 || width > height * 1.5);
+        }).map(input => input.id || input.name));
+      assert.deepEqual(distorted,[],href + ': radio or checkbox distorted by its layout');
     }
     assert.deepEqual(errors,[]);
     console.log(lessons.length+' lessons passed desktop and mobile navigation, prerequisite and label checks.');
