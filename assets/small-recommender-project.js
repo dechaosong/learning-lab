@@ -36,6 +36,8 @@ function render(){
   }
  }
  text('coldAlternative',s.route?.cold?'假设对当前热门池也执行上限 '+s.config.cap+'，逐项检查 '+decisions.join(' → ')+'。结果 '+list(picked)+'。':'选择 Qcold 并回放排序后，可在这里比较两种上限规则。');
+ $('pFindDifference').disabled=!s.report||s.config.observed!==50||!s.source.valid;
+ if(!s.report)text('pDifference','');
  text('pReportInfo',s.report?reportText(s.report.final):s.config.observed===49?'观察时刻 49：完整评测窗口尚未成熟，允许回放模型，但暂停打分与消融比较。':'完成重排后可生成 6 请求完整报告；未生成前不展示旧成绩。');table('pReportTable',['请求 / 冷启动','完整正例数','热门列表','热门 Recall / NDCG','完整链列表','完整链 Recall / NDCG','召回 Recall / 状态'],s.report?s.report.final.rows.map((r,i)=>{const b=s.report.popular.rows[i],m=r.metric;return [r.request+(r.cold?' / 冷启动':''),m?m.positives:'未成熟',list(b.order),m?fmt(b.metric.recall)+' / '+fmt(b.metric.ndcg):'暂停',list(r.order),m?fmt(m.recall)+' / '+fmt(m.ndcg):'暂停',fmt(r.retrieval)+' / '+(r.valid?'有效':'无效（仅作诊断）')];}):[],true);
  table('pCompareTable',['对比方案','总数 / 可评 / 零正例 / 冷启动','有效宏 Recall / NDCG','诊断 Recall / NDCG','回放工作量：点积 / CF 边 / 特征行 / 排序行 / 主题对'],s.comparison?s.comparison.methods.map(r=>[names[r.method],[r.summary.total,r.summary.scored,r.summary.zeroPositive,r.summary.cold].join(' / '),fmt(r.summary.macro.recall)+' / '+fmt(r.summary.macro.ndcg),fmt(r.summary.diagnostic.recall)+' / '+fmt(r.summary.diagnostic.ndcg),costInline(r.cost)+'；热门读取 '+(r.cost.popularityReads||0)+' 条']):[],true);text('pAblationInfo',s.comparison?'去内容排序器从零权重独立重训 200 步：梯度项 '+s.comparison.ablation.gradientTerms+'，监控项 '+s.comparison.ablation.monitorTerms+'，特征构造 48 行；内容均值 / 标准差 = 0 / 0，权重 W = '+vec(s.comparison.ablation.W)+'。主模型与当前重排不受影响。':'所有方案共享同一合法候选全集、完整正例分母与训练预算；消融内容特征时必须重新训练排序器，不能只把现有权重归零。');
  const costs=[];if(s.source)costs.push(['协同图构建','8 × 8 物品对，每对 6 维','64 次列点积 ＋ '+s.source.displayCF.edges+' 条 U1 诊断邻边','离线建图诊断，不等同于单次在线延迟']);if(s.mf)costs.push(['MF 梯度训练','48 项 / 步 × '+s.mf.steps,s.mf.gradientTerms+' 项','28 参数同步写入 '+s.mf.steps*28+' 次'],['MF 监控前向','初始化 48 ＋ 每步更新后 48',s.mf.monitorTerms+' 项','曲线逐点实算，本身也有计算开销']);if(s.ranker)costs.push(['排序器梯度训练','48 曝光 / 步 × '+s.ranker.steps,s.ranker.gradientTerms+' 项','5 参数同步写入 '+s.ranker.steps*5+' 次'],['排序器监控前向','初始化 48 ＋ 每步更新后 48',s.ranker.monitorTerms+' 项','独立于梯度训练统计'],['训练特征与标准化','48 行 × 4 特征',s.ranker.featureRows+' 行','仅在训练集拟合均值与标准差']);costs.push(['交互服务累计（可重复）','点积 / CF 边 / 特征行 / 排序行 / 主题对',costInline(s.serviceCost)+'；热门读取 '+(s.serviceCost.popularityReads||0)+' 条','每次在线回放累加，重建图后清零']);if(s.report)costs.push(['报告：热门基线','仅读取热门计数',s.report.popular.cost.popularityReads+' 项','报告单独回放，不与训练混淆'],['报告：完整流水线','点积 / CF 边 / 特征行 / 排序行 / 主题对',costInline(s.report.final.cost)+'；热门读取 '+(s.report.final.cost.popularityReads||0)+' 条','6 条请求全部真实回放']);if(s.comparison)costs.push(['去内容消融重训','200 步 × 48',s.comparison.ablation.gradientTerms+' 梯度项 / '+s.comparison.ablation.monitorTerms+' 监控项','另计 48 行训练特征，不混入主训练预算']);table('pCost',['阶段','统计方式','实际数量','说明'],costs,true);text('pJSON',JSON.stringify(c.artifact(s),null,2));
@@ -51,8 +53,32 @@ bind('pReset',s=>{const n=c.reset(s);state=n;fill();return n;});$('pRecipe').add
 if($('pDataDisclosure'))$('pDataDisclosure').addEventListener('toggle',()=>{if($('pDataDisclosure').open)act(c.markSeen);});
 $('pCopy').addEventListener('click',async()=>{const value=JSON.stringify(c.artifact(state),null,2);try{if(!root.navigator||!root.navigator.clipboard)throw Error('当前环境没有剪贴板权限');await root.navigator.clipboard.writeText(value);text('pError','');if($('pCopyStatus'))text('pCopyStatus','JSON已复制到本机剪贴板。');}catch(_){if($('pCopyStatus'))text('pCopyStatus','');text('pError','剪贴板不可用；展开第8阶段的结果JSON后手动复制。');}});
 $('pReflection').addEventListener('click',()=>{const raw=$('pA10').value.trim();text('pReflectionFeedback',raw?'请展开参考，逐项核对：训练拟合、召回遗漏、固定评价与业务验证。开放解释不自动判掌握，也不写“通过”记录。':'请先写出你的解释；可展开参考要点再自主核对。');});
+$('pFindDifference').addEventListener('click',()=>{
+ const {popular,final}=state.report;
+ const gaps=final.rows.map((row,i)=>({row,base:popular.rows[i]}))
+   .filter(x=>x.row.metric.recall!==null)
+   .map(x=>({...x,delta:x.row.metric.recall-x.base.metric.recall}))
+   .sort((a,b)=>a.delta-b.delta);
+ const {row,base,delta}=gaps[0];
+ const q=c.REQUESTS.find(x=>x.id===row.request);
+ const describe=r=>'候选 '+list(r.pool)+'，交付 '+list(r.order)+'，命中 '+r.metric.hits+'/'+q.positive.length;
+ text('pDifference',(delta<0?'最大损失（并列取首条）':'没有损失，最小差值')+' · '+q.id+'，相关项 '+list(q.positive)+'。热门'+describe(base)+'。完整链'+describe(row)+'。对宏 Recall@3 差值贡献 '+fmt(delta)+' / '+gaps.length+' = '+fmt(delta/gaps.length)+'。');
+});
+const logQuestion=c.REQUESTS.find(q=>q.id==='Q2');
+function showLog(reveal){
+ $('pShowLabels').setAttribute('aria-expanded',String(reveal));
+ text('pShowLabels',reveal?'重新遮住未展示项':'揭开未展示项标签');
+ text('pLogLabels',c.IDS.map(id=>short(id)+' = '+(reveal||BUDGET_POPULAR_TOP3.includes(id)?Number(logQuestion.positive.includes(id)):'？')).join(' · '));
+}
 staticData();fill();render();
 const BUDGET_POPULAR_TOP3=c.freeze(['P01-B','P01-A','P01-D']);
+let labelsVisible=false;
+showLog(false);
+$('pShowLabels').addEventListener('click',()=>{
+ labelsVisible=!labelsVisible;
+ showLog(labelsVisible);
+ act(c.markSeen);
+});
 const BUDGET_K_RANK=4,BUDGET_K_DELIVER=3;
 const BUDGET_STRATEGIES=c.freeze({
  global:'① 统一按粗排分截断（Top 4 进精排）',
@@ -93,7 +119,7 @@ const BUDGET_REQUESTS=c.freeze([
   fine:{'P01-F':.90,'P01-C':.88,'P01-A':.71,'P01-B':.66,'P01-D':.60,'P01-H':.55,'P01-G':.46,'P01-E':.34}}
 ]);
 function scoreSort(ids,map){return ids.slice().sort((a,b)=>Math.round(map[b]*1e12)-Math.round(map[a]*1e12)||a.localeCompare(b,'en'));}
-function evaluateBudgetSlate(strategy='global',timeoutEnabled=false){
+function evaluateBudgetSlate(strategy='global',timeoutEnabled=false,fineFailure=false){
  if(!BUDGET_STRATEGIES[strategy])throw Error('未知粗排策略：'+String(strategy));
  const degradedFlag=Boolean(timeoutEnabled);
  const reasonBuckets={入选交付:[],召回未进:[],粗排截断:[],超时降级:[],精排落选:[]};
@@ -110,7 +136,8 @@ function evaluateBudgetSlate(strategy='global',timeoutEnabled=false){
   }else{
    preSelected=coarseOrdered.slice(0,BUDGET_K_RANK);
   }
-  const normalFineOrder=scoreSort(preSelected,req.fine);
+  const fine=fineFailure&&req.id==='R2'?{...req.fine,'P01-F':.40}:req.fine;
+  const normalFineOrder=scoreSort(preSelected,fine);
   const normalDelivered=normalFineOrder.slice(0,BUDGET_K_DELIVER);
   const degraded=degradedFlag&&req.timeoutTarget;
   const delivered=degraded?BUDGET_POPULAR_TOP3.slice():normalDelivered.slice();
@@ -132,7 +159,7 @@ function evaluateBudgetSlate(strategy='global',timeoutEnabled=false){
     const bucketKey=deliveredRank>0?'入选交付':reason;
     reasonBuckets[bucketKey].push(req.id+'-'+short(id));
    }
-   return {id,title:item.title,positive,channel,channelLabel:BUDGET_CHANNEL_LABEL[channel],inRecall,coarseScore,coarseRank,inPreRank,fineScore:req.fine[id],fineRank,deliveredRank,reason};
+   return {id,title:item.title,positive,channel,channelLabel:BUDGET_CHANNEL_LABEL[channel],inRecall,coarseScore,coarseRank,inPreRank,fineScore:fine[id],fineRank,deliveredRank,reason};
   });
   const lostSummary=candidates.filter(row=>row.positive&&row.deliveredRank===0).map(row=>short(row.id)+':'+row.reason).join('；')||'无正例流失';
   return {id:req.id,label:req.label,positives:req.positives,timeoutTarget:req.timeoutTarget,degraded,preSelected,normalDelivered,delivered,metric,normalMetric,lostSummary,candidates};
@@ -147,7 +174,7 @@ function evaluateBudgetSlate(strategy='global',timeoutEnabled=false){
  return c.freeze({strategy,strategyLabel:BUDGET_STRATEGIES[strategy],timeoutEnabled:degradedFlag,kRank:BUDGET_K_RANK,kDeliver:BUDGET_K_DELIVER,macroRecall,macroNdcg,normalMacroRecall,normalMacroNdcg,timeoutRecallDrop:macroRecall-normalMacroRecall,totalHits,totalPositives,degradedCount,reasonBuckets,requests});
 }
 if($('pBudgetLab')){
- const stratEl=$('pBudgetStrategy'),reqEl=$('pBudgetRequest'),timeoutEl=$('pBudgetTimeout'),guessEl=$('pBudgetGuess'),detailsEl=$('pBudgetReplayDetails');
+ const stratEl=$('pBudgetStrategy'),reqEl=$('pBudgetRequest'),timeoutEl=$('pBudgetTimeout'),fineEl=$('pBudgetFine'),guessEl=$('pBudgetGuess'),detailsEl=$('pBudgetReplayDetails');
  const bState={strategy:'global',request:'R1',timeout:false,revealed:false};
  stratEl.value=bState.strategy;reqEl.value=bState.request;timeoutEl.checked=bState.timeout;guessEl.value='';detailsEl.open=false;
  function formatBucket(arr){return arr.length?arr.length+'（'+arr.join('、')+'）':'0';}
@@ -167,7 +194,7 @@ if($('pBudgetLab')){
   const reqId=BUDGET_REQUESTS.some(r=>r.id===reqEl.value)?reqEl.value:'R1';
   const timeout=Boolean(timeoutEl.checked);
   bState.strategy=strategy;bState.request=reqId;bState.timeout=timeout;
-  const res=evaluateBudgetSlate(strategy,timeout);
+  const res=evaluateBudgetSlate(strategy,timeout,fineEl.checked);
   const b=res.reasonBuckets;
   text('pBudgetStatus',res.strategyLabel+' · 超时降级 '+(timeout?'开启（2/6 请求回退热门）':'关闭')+' · 6 请求宏 Recall@3 = '+res.macroRecall.toFixed(4)+'（'+res.totalHits+'/'+res.totalPositives+'）· 宏 NDCG@3 = '+res.macroNdcg.toFixed(4));
   const missing=res.totalPositives-res.totalHits;
@@ -184,17 +211,18 @@ if($('pBudgetLab')){
  reqEl.addEventListener('change',renderBudget);
  guessEl.addEventListener('change',renderBudget);
  timeoutEl.addEventListener('change',renderBudget);
+ fineEl.addEventListener('change',()=>{if(fineEl.checked)reqEl.value='R2';renderBudget();});
  detailsEl.addEventListener('toggle',renderBudget);
  $('pBudgetReveal').addEventListener('click',()=>{
   bState.revealed=true;
-  if(bState.strategy==='learned'&&!bState.timeout)reqEl.value='R6';
+  if(!fineEl.checked&&bState.strategy==='learned'&&!bState.timeout)reqEl.value='R6';
   detailsEl.open=true;
-  const res=evaluateBudgetSlate(bState.strategy,bState.timeout);
+  const res=evaluateBudgetSlate(bState.strategy,bState.timeout,fineEl.checked);
   text('pBudgetGuessFeedback',budgetFeedback(res,guessEl.value));
   renderBudget();
  });
  $('pBudgetReset').addEventListener('click',()=>{
-  stratEl.value='global';reqEl.value='R1';timeoutEl.checked=false;guessEl.value='';
+  stratEl.value='global';reqEl.value='R1';timeoutEl.checked=false;fineEl.checked=false;guessEl.value='';
   bState.revealed=false;detailsEl.open=false;
   text('pBudgetGuessFeedback','');
   renderBudget();

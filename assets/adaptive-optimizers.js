@@ -1,9 +1,39 @@
 if(typeof document!=='undefined'){
+  // Restore the complete preset before the panel runs its eight-step failure case.
+  document.getElementById('opFailure').addEventListener('click',()=>document.getElementById('opDefault').click());
   OptimizerPanels.mount('adaptive');
   const $=id=>document.getElementById(id);
 
+  function showAdamState(){
+    const m=Number($('aoMoment').value),skip=$('aoData').value==='none';
+    const start=OptimizerCore.initial([2,0]);
+    start.t=$('aoLostStep').checked?0:2;
+    start.m[0]=m;
+    start.v[0]=1;
+    const cfg={eta:.1,decay:.2,beta1:.9,beta2:.999,eps:1e-8};
+    const {fmt,table}=OptimizerPanels;
+    const rows=[['adam','Adam'],['adam-l2','Adam + L2'],['adamw','AdamW']].map(([method,name])=>{
+      const next=OptimizerCore.step(method,start,skip?null:[0,0],cfg);
+      const adaptive=skip?0:-cfg.eta*next.last.direction[0];
+      const decay=!skip&&method==='adamw'?-cfg.eta*cfg.decay*start.theta[0]:0;
+      return [name,start.t+' → '+next.t,skip?'跳过':fmt(next.last.g[0]),
+        fmt(next.m[0]),fmt(next.v[0]),fmt(adaptive),fmt(decay),fmt(next.theta[0])];
+    });
+    table($('aoStateTable'),['方法','t → t′','q','m′','v′','自适应位移','独立衰减位移','θ′'],rows);
+    $('aoStateNote').textContent=skip?'None 跳过整项，计数和两个矩都保持起始值。':
+      m===0?'看 AdamW 一行。v′ 仍为 0.999，但 m′ 为零，只有 −0.04 的衰减位移。':
+      'm′ 仍非零。AdamW 在 Adam 的自适应位移之外，另扣 0.04。';
+  }
+  for(const id of ['aoMoment','aoData','aoLostStep'])$(id).addEventListener('change',showAdamState);
+  $('aoStateReset').addEventListener('click',()=>{
+    $('aoMoment').value='0';$('aoData').value='zero';$('aoLostStep').checked=false;
+    showAdamState();
+  });
+  showAdamState();
+
   function replay(method,beta2){
     $('opDefault').click();
+    $('opEta').value='0.1';
     $('opSource').value='three';
     $('opBeta2').value=String(beta2);
     $('opVectorMethod').value=method;

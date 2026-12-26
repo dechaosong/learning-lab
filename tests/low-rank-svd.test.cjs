@@ -29,4 +29,15 @@ test('zero and repeated presets never invent a unique direction or divide by zer
 test('independent projection UI steps, compare, valid direction, failure and reset do not alter main lab',()=>{const n=mount();n.lrAll.fire('click');const main=n.lrReconstruction.textContent;n.lrPNext.fire('click');assert(!n.lrPPanel1.hidden);assert(n.lrPPanel2.hidden);n.lrPAll.fire('click');assert.match(n.lrPResult.textContent,/误差=5/);assert.match(n.lrFactorResult.textContent,/数值秩=2/);n.lrPCompare.fire('click');assert(!n.lrPComparison.hidden);n.lrQ0.value='2';n.lrQ1.value='1';n.lrQ0.fire('input');assert(n.lrPPanel1.hidden&&n.lrPComparison.hidden);n.lrPApply.fire('click');n.lrPAll.fire('click');assert.match(n.lrPResult.textContent,/误差=\d(?:\.\d+)?e-\d+/);assert.equal(n.lrReconstruction.textContent,main);n.lrQ0.value='0';n.lrQ1.value='0';n.lrQ0.fire('input');n.lrPApply.fire('click');assert(n.lrPAll.disabled);assert(n.lrPPanel1.hidden);assert.match(n.lrPError.textContent,/零向量/);n.lrPReset.fire('click');assert(!n.lrPAll.disabled);assert(n.lrPPanel3.hidden);n.lrPAll.fire('click');assert.match(n.lrPResult.textContent,/误差=5/);assert.equal(n.lrReconstruction.textContent,main);});
 test('factor UI accepts full legal scale and zero update without stale main changes',()=>{const n=mount();for(const value of ['100','1e-100','0']){for(const id of ['lrB0','lrB1','lrF0','lrF1']){n[id].value=value;n[id].fire('input');}n.lrPApply.fire('click');assert.equal(n.lrPError.textContent,'');n.lrPAll.fire('click');assert(!n.lrPPanel3.hidden);assert.match(n.lrFactorResult.textContent,value==='0'?/数值秩 0≤1/:/数值秩 1≤1/);}});
 test('completed reveal stages disable both advance actions and reset re-enables them',()=>{const n=mount();n.lrAll.fire('click');assert(n.lrNext.disabled&&n.lrAll.disabled);n.lrPAll.fire('click');assert(n.lrPNext.disabled&&n.lrPAll.disabled);n.lrReset.fire('click');assert(!n.lrNext.disabled&&!n.lrAll.disabled);n.lrPReset.fire('click');assert(!n.lrPNext.disabled&&!n.lrPAll.disabled);});
+test('exact axis vectors preserve a tiny diagonal and zero maps have one label',()=>{
+ const d=S.analyze([[1e-100,0],[0,1]]),p=S.probe(d,[1,0]);
+ assert.deepEqual(p.direct,[1e-100,0]);assert.deepEqual(p.result,p.direct);
+ assert.equal(d.approximations[1].squaredError,1e-200);
+ assert.equal(d.approximations[1].tailSquared,1e-200);
+ const n=mount();n.lrPreset.value='zero';n.lrPreset.fire('change');n.lrApply.fire('click');n.lrAll.fire('click');
+ assert.match(n.lrDrawing.textContent,/Av₁=Av₂=0/);
+ n.lrPreset.value='rank1';n.lrPreset.fire('change');n.lrApply.fire('click');n.lrAll.fire('click');
+ assert.match(n.lrUniqueness.textContent,/独立选择/);
+});
+
 console.log(checks+' low rank SVD core and UI checks passed.');

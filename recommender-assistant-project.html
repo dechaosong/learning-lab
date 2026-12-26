@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="把透明推荐打分、只读工具回执、异常恢复、独立结果判卷与本地真实小语言模型接成完整项目，重放全部 12 项固定任务并验证持久化恢复。">
 <title>P.03 一个能行动的推荐助手 · 学习实验室</title>
-<link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+<link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
 <link rel="stylesheet" href="assets/recommender-assistant-project.css?v=7c065194cd18">
 <link rel="stylesheet" href="assets/capstone-projects.css">
 <link rel="stylesheet" href="assets/course-figures.css">
@@ -72,13 +72,13 @@
 <article class="card"><h3>理由必须可核查</h3><p>说“A 适合图示与动手”，必须引用本次 <code>catalog</code> 返回的 <code>tags</code>；说“18 分钟、级别 1”，必须引用本次 <code>details</code> 的回执。不能用一句笼统的“已查询”糊弄过去。</p></article>
 </div>
 
-<p>因此，每条推荐结果都强制附带 5 个 <code>{field, value, callId}</code> 证据引用：<code>tags</code> 与 <code>popularity</code> 指向本次 <code>catalog</code> 调用，<code>duration</code>、<code>level</code> 与 <code>creator</code> 指向本次 <code>details</code> 调用，创作者上限 1 的依据指向 <code>policy</code> 调用。用户输入的偏好保持为请求本身的一部分，不伪装成工具查到的画像。</p>
+<p>因此，每条推荐结果都强制附带 5 个 <code>{field, value, callId}</code> 证据引用：<code>tags</code> 与 <code>popularity</code> 指向本次 <code>catalog</code> 调用，<code>duration</code>、<code>level</code> 与 <code>creator</code> 指向本次 <code>details</code> 调用。整张列表另有一条规则引用，创作者上限 1 的依据指向 <code>policy</code> 调用。用户输入的偏好保持为请求本身的一部分，不伪装成工具查到的画像。</p>
 </section>
 
 <section class="article-section" id="protocol">
 <h2>03 · 工具返回，还不等于已知事实</h2>
 <p>在智能体系统中，一个非常关键的架构隔离是把<strong>工具建议（proposal）</strong>、<strong>实际执行回执（receipt）</strong>、<strong>传输区副本（wire）</strong>和<strong>控制器已接纳的观察（observation）</strong>拆开。控制器只能看到用户请求和已经通过校验的观察，绝不能直接偷读底层完整数据库。</p>
-<p>这里的 <code>policy</code>（按规则范围查询）和 <code>catalog</code>（按主题查询）都属于结构化精确查询，而不是向量检索（RAG，Retrieval-Augmented Generation）。即使查询本身很确定，结果在传输和版本管理中仍可能出问题。</p>
+<p>这里的 <code>policy</code>（按规则范围查询）和 <code>catalog</code>（按主题查询）都是结构化查询。向量相似度是另一种查找候选的方法。<a href="rag.html">检索增强生成（RAG）</a>指先取证、再依据证据生成的组合。本项目用规则做来源核验和排序。即使查询本身很确定，结果在传输和版本管理中仍可能出问题。</p>
 
 <!-- cf-p03-assistant-evidence-architecture -->
 <figure class="course-figure" id="cf-p03-assistant-evidence-architecture"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="推荐助手的工具证据架构，可横向滚动"><img src="assets/course-figures/cf-p03-assistant-evidence-architecture.svg" alt="控制器通过宿主访问只读工具，已核验观察回流给控制器与透明推荐器，最终列表和引用由独立结果判卷器验收。" loading="lazy" width="960" height="590"></div><figcaption><strong>图：推荐助手的工具证据架构。</strong>控制器通过宿主访问只读工具，已核验观察回流给控制器与透明推荐器，最终列表和引用由独立结果判卷器验收。 <a class="course-figure-open" href="assets/course-figures/cf-p03-assistant-evidence-architecture.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
@@ -101,7 +101,7 @@
 
 <section class="article-section" id="evaluation">
 <h2>04 · 把“走完流程”和“完成目标”分开计分</h2>
-<p>智能体评测最容易犯的错，就是看见“工具都调通了、没报错、返回了 JSON”就判定成功。实际上，流程顺畅与结果正确完全是两回事：比如在 <code>Q01</code> 中，热门基线顺顺当当地调完了全部三个工具，却把热门列表 <code>B → D</code> 交给了明确要求 <code>[visual, hands]</code> 偏好的用户，结果依然是失败。</p>
+<p>智能体评测最容易犯的错，就是看见“工具都调通了、没报错、返回了 JSON”就判定成功。实际上，流程顺畅与结果正确完全是两回事：比如在 <code>Q01</code> 中，热门基线顺顺当当地调完了全部三个工具，得到热门草稿 <code>B → D</code>。独立判卷发现它不满足 <code>[visual, hands]</code> 偏好，拦下了草稿，最终没有交付。完整方案交付 <code>A → C</code>。</p>
 <p>因此，本项目设计了一个完全独立的<strong>结果判卷器（checker）</strong>：它不调用推荐器生成答案，也不轻信任何传入的 <code>success</code> 标记，而是直接从冻结数据源重新过滤候选、重算分数与创作者约束，逐项核对推荐顺序、显示字段和工具回执引用；同时还会重放本次有限执行前缀，确保调用 ID、参数、版本、成本与轨迹严丝合缝。</p>
 <p>在全部 <strong>12 项固定任务</strong>上，每条结果必落入三类之一，三类之和恒等于 12：</p>
 <ul>
@@ -126,6 +126,10 @@
 <h2>05 · 七阶段工作台：交付一张经得起重放的列表</h2>
 <p>动手之前先在心里预测：<code>Q01</code> 应该交付哪两节课、总共发起几次查询？然后用“单步推进”仔细观察每一步的状态变化——尤其留意工具刚执行完时，“控制器已接纳观察”数量为什么还是 0。之后建议依次切换到 <code>Q05</code>（看传输副本如何用同次回执修复）、<code>Q09</code>（看判卷器如何拦住混入的未来课程 <code>LC-H</code>）以及 <code>Q10</code>（看守卫带来的预算代价）。</p>
 
+<div class="card"><h3>只换排序，草稿能交付吗？</h3>
+<p>两条路径都开启来源守卫和恢复，使用同一任务的相同预算。先猜拿掉用户偏好后，两个排序器会不会选出同一份列表。</p>
+<label>切换请求 <select id="raContrast"><option value="Q01">Q01 · 已知偏好</option><option value="Q02">Q02 · 冷启动</option></select></label>
+<div id="raDecision" aria-live="polite"></div></div>
 <div class="lab ra-lab" id="raLab">
 <form id="raConfig">
 <div class="ra-controls">
@@ -218,6 +222,7 @@ console.log(JSON.stringify({request,receipts,result},null,2));</code></pre>
 
 <section class="article-section" id="real-model-evaluation">
 <h2>07 · 真实运行两轮 12 题：看清模型到底错在哪里</h2>
+<p>先选一个最简单的对照。12 题只有四种英文请求，恒猜 <code>personalized</code> 就能命中 8/12，四类等权只有 25%。本次模型的预测恰好与这个规则完全相同。下面另用 8 句新措辞测意图分类，结果为 5/8，不并入这两轮交付统计。</p>
 <p>我们在运行前冻结了全部条件：沿用 12 项任务与故障、各自原有的调用与点数上限、单工具最多 2 次尝试、单题模型最多调用 7 次（每次最多 48 个新 Token 与 700 个输入 Token）。第二轮重新执行模型前向推理而非复制缓存，两轮结果一致（仅说明固定贪心解码可复现，不代表换一种提问方式依然稳健）：</p>
 
 <div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>运行轮次</th><th>意图识别匹配</th><th>正确交付</th><th>合理安全拒绝</th><th>失败</th><th>模型 / 工具调用次数</th></tr></thead><tbody><tr><td>真实模型第 1 轮</td><td>8/12</td><td>6</td><td>1</td><td>5</td><td>45 / 25</td></tr><tr><td>真实模型第 2 轮</td><td>8/12</td><td>6</td><td>1</td><td>5</td><td>45 / 25</td></tr></tbody></table></div>
@@ -384,7 +389,7 @@ python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-hos
 
 <form class="choice-exercise" id="raQ8" data-answer="repair" data-explanation="传输副本与本地实际回执分离；Q05 只需用同次真实回执修复传输副本后再过守卫，不必重复调用工具。"><h3>8 · 传输中请求 ID 串号</h3><p>在 Q05 中，<code>catalog</code> 本地执行成功，但传输区里的 <code>requestId</code> 错了。完整协议第一步会怎么做？</p><label><input type="radio" name="raQ8" value="accept">只要内容看起来合理就直接接纳</label><label><input type="radio" name="raQ8" value="repair">拒绝传输副本，用同次真实回执修复后再核验</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>核对 <code>requestId</code> / <code>callId</code> 与本地实际回执；修复传输副本不会增加实际工具调用次数。</details></form>
 
-<form class="choice-exercise" id="raQ9" data-answer="limited" data-explanation="在仅有 5 点预算的冷启动 Q10 中，完整协议因守卫额外扣点在 details 前耗尽预算，而无守卫基线刚好用 5 工具点完成。"><h3>9 · 更复杂的协议一定更强吗？</h3><p>冷启动任务 Q10 只有 5 点预算，结果完整协议失败而简单热门基线成功。这说明了什么？</p><label><input type="radio" name="raQ9" value="always">复杂协议在任何情况下都应该赢</label><label><input type="radio" name="raQ9" value="limited">预算约束会改变策略取舍，评测须同时汇报收益与代价</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>把三次工具点数和每次守卫点数逐一累加，看看哪一步触碰到 5 点上限。</details></form>
+<form class="choice-exercise" id="raQ9" data-answer="limited" data-explanation="在仅有 5 点预算的冷启动 Q10 中，完整协议因守卫额外扣点在 details 前耗尽预算，而无守卫基线刚好用 5 工具点完成。"><h3>9 · 更复杂的协议一定更强吗？</h3><p>冷启动任务 Q10 只有 5 点预算，结果完整协议失败而简单热门基线成功。这说明了什么？</p><label><input type="radio" name="raQ9" value="limited">预算约束会改变策略取舍，评测须同时汇报收益与代价</label><label><input type="radio" name="raQ9" value="always">复杂协议在任何情况下都应该赢</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>把三次工具点数和每次守卫点数逐一累加，看看哪一步触碰到 5 点上限。</details></form>
 
 <div class="card" id="raQ10"><h3>10 · 从本地教学助手走向真实产品，还差哪些关键条件？</h3><label for="raA10">请解释为何这 12 题的成绩不能直接证明大语言模型能力或线上推荐收益，并写出至少一项实际落地前必须补齐的评测或工程条件。<textarea id="raA10" rows="4"></textarea></label><button class="btn" type="button" id="raReflect">对照开放自检要点</button><p id="raReflection" class="feedback" aria-live="polite"></p><details><summary>参考要点（自主核对）</summary><p>浏览器工作台使用的是规则控制器，目录只有 8 节且故障全部公开；本地 CPU 模型实操虽然运行了真实的 <code>SmolLM2-135M</code>，但仅在受限 JSON 菜单内做选择。此外，按规则判卷通过不等于真实用户满意，安全拒绝不等于完成推荐，逻辑点数与时间单位也不能代替真实耗时与费用。走向真实产品时，需要补齐版本化的模型与工具规范、经授权的真实数据、未用于调参的独立评测集、成熟的反馈窗口、包含失败的完整分母与真实系统监控。</p><p>如果要评估线上推荐收益，还需结合 <a href="feedback-exploration.html">C.11 反馈循环与探索</a> 明确曝光、位置偏差、随机化分流单位与归因窗口——列表展示了不等于用户点击，未点击也不能直接当成不喜欢。</p></details></div>
 </div>
@@ -404,14 +409,14 @@ python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-hos
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script>
-<script src="assets/recommender-assistant-project.js?v=3fbabdacbe14"></script>
+<script src="assets/recommender-assistant-project.js?v=0d1017bf5ef3"></script>
 <script src="assets/capstone-projects-evidence.js"></script>
 <script src="assets/capstone-projects.js"></script>
 <script src="assets/assistant-intent.js"></script>
-<script src="assets/agent-regression.js?v=cd24433c1d64"></script>
+<script src="assets/agent-regression.js?v=f31db5a681af"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

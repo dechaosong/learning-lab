@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="逐 Token 体验自回归生成，手算温度缩放、Top-k 与 Top-p 截断及归一化，观察固定种子随机数、EOS 与长度预算如何决定最终输出。">
   <title>D.13 模型怎样一句一句生成 · Learning Lab</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/generation-sampling.css?v=3763032b16d9">
   <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -206,7 +206,7 @@
           <summary>查看下一步的概率表与抽样区间</summary>
           <p id="genPolicy" class="small"></p>
           <div class="table-scroll" id="genDistribution"></div>
-          <p class="small">区间按词表顺序排列，包含左端点，不含右端点。显示值经四舍五入，选择时使用完整精度。手动输入 u 不推进随机种子状态。</p>
+          <p class="small">区间按词表顺序排列，包含左端点，不含右端点。显示值经四舍五入，选择时使用完整精度。手动输入 u 不推进随机种子状态。恢复默认，填 0 并手动生成一次“猫”，再填 0.02。在本例的 Chromium 实测中，预览仍选猫，因为首项实际累计值是 0.020000000000000007，略大于 0.02。把预览中显示的完整右端点填入，就会落到“狗”。不同数学库的末位舍入可能略有差异。</p>
         </details>
         <details>
           <summary>思考：在“看”之后固定 u = 0.5，对比不截断与 k = 2；生成“猫”后谁排第一？</summary>
@@ -230,7 +230,8 @@
       </ol>
     </section>
 
-    <section class="article-section" id="practice">
+    <aside class="note"><a href="language-model-training.html#token-journey">D.12 跨章实验 · 从词元到梯度和输出</a>　即使下一词都猜对，预算不够时也不会生成 EOS。把预算从 1 调到 2 试试。</aside>
+<section class="article-section" id="practice">
       <h2>练习 · 从概率分布走到一次具体选词</h2>
       <div class="quiz">
         <form class="numeric-exercise" id="gen-temperature-exercise" data-answer="0.9411764705882353" data-tolerance="0.001">
@@ -266,8 +267,8 @@
         <form class="choice-exercise" id="gen-stop-exercise" data-answer="budget" data-explanation="max_new_tokens 只是生成步数上限，触发它只说明预算耗尽，并不能说明回答已经完整。">
           <p>4. 当生成达到 <code>max_new_tokens = 2</code> 却尚未出现 EOS 时，说明什么？</p>
           <label><input type="radio" name="gen-stop" value="complete">模型已经确认回答完整。</label>
-          <label><input type="radio" name="gen-stop" value="budget">程序的生成步数预算用完了，回答可能在中途被截断。</label>
           <label><input type="radio" name="gen-stop" value="sentence">模型一定已经输出了句号。</label>
+          <label><input type="radio" name="gen-stop" value="budget">程序的生成步数预算用完了，回答可能在中途被截断。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -292,7 +293,7 @@
 
     <section class="article-section tf-bridge" id="if-foundation">
       <h2>延伸实践 · 在真实小型 Decoder 上追踪采样与停止</h2>
-      <p>上面用手工概率表帮你算清了每一步变换；接下来看看把同一套采样规则接到一个真正训练出来的微型 Decoder 上会发生什么。这份本地实验训练了一个 18,240 参数的微型 Decoder（隐藏维度 32、4 个注意力头、2 层、FFN 宽度 64、词表大小 13），在模 8 等差数列任务上训练了 200 步。评测时固定 3 条留出数列模板（以前 3 个 Token 为提示，每次最多生成 6 个新 Token），用 3 个采样随机种子（3、11、29）分别运行贪心解码与采样解码，各记录 9 次完整轨迹。</p>
+      <p>上面用手工概率表帮你算清了每一步变换；接下来看看把同一套采样规则接到一个真正训练出来的微型 Decoder 上会发生什么。这份本地实验训练了一个 18,240 参数的微型 Decoder（隐藏维度 32、4 个注意力头、2 层、FFN 宽度 64、词表大小 13），在模 8 等差数列任务上训练了 200 步。评测时固定 3 条留出数列模板（以前 3 个 Token 为提示，每次最多生成 6 个新 Token），用 3 个采样随机种子（3、11、29）分别运行贪心解码与采样解码，各记录 9 次轨迹。先看 6 步记录，再用下面的 8 步对照检查停止时机。</p>
       <figure class="tf-figure" tabindex="0">
         <svg viewBox="0 0 820 290" role="img" aria-label="从同一个微型 Decoder 取 logits，再按选定解码策略逐词生成">
           <title>从同一个微型 Decoder 取 logits，再按选定解码策略逐词生成</title>
@@ -330,7 +331,23 @@
         <div id="ifSummary" aria-live="polite"></div>
         <details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details>
       </div>
-      <p>在真实模型的生成循环里，首次分布来自处理完整提示的<strong>预填充阶段（prefill）</strong>；随后每选出一个新 Token，都要把它送回模型执行一次新的前向计算（选出第 n 个新 Token 时，KV 缓存里的已有长度正好是“提示长度 + n − 1”，即 <code>prompt_len + n − 1</code>）。上方记录同时保存了逐 Token 的数列真值核对与停止原因——可以看到，在这个欠拟合的小模型上，无论是贪心还是采样都会产出不少错误 Token 甚至因未生成 EOS 而耗尽 6 步预算。把所有失败案例留在完整分母里统计，才能看清策略的真实表现。</p>
+      <p>预填充处理完整提示，选第 n 个新词元时，缓存已有“提示长度 + n − 1”项。只有还要计算下一个分布，才需把刚选的词元送回模型。原始记录中贪心直接取 logits 最大项，<code>processed_prob</code> 仅供对照采样分布。</p>
+      <div class="lab" id="budget-comparison">
+        <h3>只多给两步，能分清答错和没写完吗？</h3>
+        <p>每条真值含 BOS、步长、8 个数字和 EOS。提示占前三项，还需 7 个数字和第 8 步的 EOS（ID 1）。同一权重、模板和种子在 CPU 上分别跑 6 步与 8 步，两次前六步完全一致。这里离线回放，策略沿用上方选择。</p>
+        <label>新词元预算 <select id="budgetLimit"><option value="6">6 步</option><option value="8">8 步</option></select></label>
+        <p id="budgetCounts" class="readout" aria-live="polite"></p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="逐步对照，窄屏可横向滚动">
+          <table class="matrix-table"><caption>✓ 与该步真值相同，✗ 不同，— 未生成。横向滚动查看完整参考。</caption>
+            <thead><tr><th>模板 / 种子</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>停止</th><th>完整参考 ID</th></tr></thead>
+            <tbody id="budgetRows"></tbody>
+          </table>
+        </div>
+        <p>切到采样，追踪 start2-step1 / 3。六项全对仍被截断，6 步的整句匹配必为零，无法判断模型能否按时停。预算放到 8 步，两种策略共 18 次都按时停，只有这一次整句正确。贪心重复三次走相同路径。提前指第 8 步前就选到 EOS，到期未停指给足 8 步仍没选到 EOS。</p>
+        <label>模拟停止错误（独立于上表） <select id="budgetFault"><option value="none">原样</option><option value="early">强制第 5 步为 EOS</option><option value="late">把第 8 步改为数字</option></select></label>
+        <p class="readout" id="budgetExample" aria-live="polite"></p>
+        <p class="small">在项目环境运行 <code>.venv/bin/python -m labs.inference_foundations.generation_budget</code> 可复算两档并输出<a href="assets/generation-budget-data.js?v=5ddd57b41992">回放数据</a>。</p>
+      </div>
       <p><strong>动手核验建议：</strong>展开上方原始记录，挑一条采样轨迹的第 1 步，拿出记录的 <code>u</code>，亲手累加“最终概率”验证程序选出的 Token ID；再对比模型、提示、预算全都不变而只换种子时的轨迹差异。如果你想在自己电脑的 CPU 上直接运行脚本，可先参考 <a href="environment-setup.html">0.03 本地环境搭建</a>，再按 <a href="labs/inference_foundations/README.md">本地推理实验指南</a> 执行代码（无需 GPU）。更多框架生成策略可对照 <a href="https://huggingface.co/docs/transformers/v4.57.1/en/generation_strategies">Transformers v4.57.1 生成策略文档</a>。</p>
     </section>
 
@@ -355,11 +372,13 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/generation-sampling.js?v=c354f09319bc"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/generation-sampling.js?v=8d5336552e6c"></script>
 <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
 <script src="assets/inference-foundations.js?v=786788698106"></script>
+<script src="assets/generation-budget-data.js?v=5ddd57b41992"></script>
+<script src="assets/generation-budget.js?v=2db58e94e4fd"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

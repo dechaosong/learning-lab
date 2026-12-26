@@ -107,7 +107,7 @@
       </div>
       <div class="formula">
         μ = (Σ<sub>j</sub> x<sub>j</sub>) / d，　σ² = (Σ<sub>j</sub> (x<sub>j</sub> − μ)²) / d<br>
-        LN(x)<sub>j</sub> = γ<sub>j</sub> · (x<sub>j</sub> − μ) / √(σ² + ε) + β<sub>j</sub><small>公式中方差采用总体方差（除以 d，而非 d − 1）。因为分母加了 ε，标准化后的方差略小于 1；训练后 γ 与 β 也会进一步调整每维尺度。</small>
+        LN(x)<sub>j</sub> = γ<sub>j</sub> · (x<sub>j</sub> − μ) / √(σ² + ε) + β<sub>j</sub><small>公式中方差采用总体方差（除以 d，而非 d − 1）。记输入方差为 v = σ²。减均值后除以 √(v + ε)，仿射变换前的方差为 v / (v + ε)。常量行的结果是 0，只有 v 远大于 ε 时才略小于 1。随后 γ 和 β 分别缩放、平移各坐标。</small>
       </div>
       <div class="prose">
         <p>本模型采用现代大模型主流的 <strong>Pre-Norm</strong> 顺序：在进入 Attention 和 FFN 之前先做 LayerNorm，再把子层输出加回未归一化的主路；离开最后一个块之后，再做一次最终的 <code>LN<sub>final</sub></code>，交给词表输出头（LM head）。下式中的 U、Y、H 都是前向过程中的中间激活值，不是模型参数：</p>
@@ -141,7 +141,7 @@
         (n × 4)(4 × 8) → n × 8 → (n × 8)(8 × 4) → n × 4<small>偏置 b<sub>1</sub> 有 8 个参数、b<sub>2</sub> 有 4 个参数；它们会广播加到序列的每一行上，与序列长度无关。</small>
       </div>
       <div class="prose">
-        <p>为什么中间必须夹一个非线性的 ReLU？因为如果没有非线性，连续两次矩阵乘法 W<sub>1</sub>W<sub>2</sub> 会坍缩成一次 4 × 4 的线性变换，先扩到 8 维再缩回 4 维就白费功夫了。还要注意：虽然 FFN 本身逐行独立计算、不跨位置读取其他词，但它接收到的 U 已经过注意力子层的信息融合，所以不要把“逐位置计算”误解为“FFN 处理的向量里不含上下文”。</p>
+        <p>为什么要引入非线性，例如 ReLU？去掉激活后，两个矩阵可合并为一个 4 × 4 矩阵，带偏置的整个 FFN 就是一层仿射映射 <code>z(W₁W₂) + (b₁W₂ + b₂)</code>。代入 z = 0，仍有 b₁W₂ + b₂，一般不为零。还要注意：虽然 FFN 本身逐行独立计算、不跨位置读取其他词，但它接收到的 U 已经过注意力子层的信息融合，所以不要把“逐位置计算”误解为“FFN 处理的向量里不含上下文”。</p>
       </div>
       <details>
         <summary>小回顾：矩阵乘法里的某一个元素到底是怎么算出来的？</summary>
@@ -259,7 +259,7 @@
       <ol class="step-list">
         <li><strong>核对输入相加与层归一化：</strong>保持默认输入 <code>[0, 1, 2]</code>，把高亮切到“位置 0”，点击“下一步”走到节点 03，确认位置 0 的输入为 [0.2, 0.9, 0.3, 1.1]；再进到节点 04，逐项核对均值 μ、方差 σ² 和归一化结果。</li>
         <li><strong>核对因果权重与 FFN 形状：</strong>走到节点 06（Mask 与权重），确认第 0 行只有第 0 列为 1（其余列为 0），第 1 行的第 2 列为 0（屏蔽未来位置）。再切换到节点 10（两层 FFN），核对中间矩阵确实经历了 4 → 8 → 4 的变换。</li>
-        <li><strong>读懂词表概率分布：</strong>切回高亮“位置 2”，点击“直接查看概率”。可以看到位置 2 预测 ID 0 的概率约为 0.283355、预测“猫”（ID 3）的概率约为 0.074671——这就是未训练模型的原始预测，也是 D.12 开始训练前的起点。</li>
+        <li><strong>读懂词表概率分布：</strong>沿 14 个节点走到输出头，先算它的参数占多少。每个词元有 4 个权重，6 个词元共 24 个，余下 212 − 24 = 188 个在底座。切回高亮“位置 2”，点击“直接查看概率”。未过滤的输出词表也包含 BOS（ID 0）。实际生成策略可以禁选某些控制符。这里位置 2 预测 ID 0 的概率约为 0.283355、预测“猫”（ID 3）的概率约为 0.074671。表格保留五位小数，分别显示 0.28336 和 0.07467。这就是未训练模型的原始预测，也是 D.12 开始训练前的起点。</li>
         <li><strong>运行因果泄漏反例：</strong>在下方对照区勾选“移除因果 Mask”。所有矩阵形状依然完全合法，代码不会报任何错，但把末尾的“猫”换成“狗”却改变了前面第 0、1 行的隐藏状态——单靠检查形状绝抓不到这种语义 bug。</li>
       </ol>
     </section>
@@ -319,8 +319,8 @@
     <footer>Learning Lab · D.09 · 拼起完整 Transformer Decoder</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/decoder-core.js"></script>
 <script src="assets/transformer-decoder.js"></script>
 <script src="assets/transformer-bridge.js"></script>

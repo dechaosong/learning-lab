@@ -13,7 +13,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ContractError('redirect_refused')
 
 
-def request_json(url, payload=None, headers=None, timeout=5):
+def request_json(url, payload=None, headers=None, timeout=5, *, include_request_id=False):
     req = urllib.request.Request(url, data=None if payload is None else canonical(payload).encode(),
                                  headers={'Content-Type': 'application/json', **(headers or {})})
     # Ignore ambient proxy/credential configuration. Tools connect only to loopback.
@@ -23,7 +23,10 @@ def request_json(url, payload=None, headers=None, timeout=5):
         if len(raw) > 1048576:
             raise ContractError('response_too_large')
         try:
-            return parse_json(raw.decode('utf-8'))
+            body = parse_json(raw.decode('utf-8'))
+            if include_request_id:
+                return body, response.headers.get('x-request-id')
+            return body
         except UnicodeDecodeError as exc:
             raise ContractError('response_not_utf8') from exc
 
@@ -92,7 +95,7 @@ class HTTPModel:
                    'response_format': {'type': 'json_object'}}
         headers = {'Authorization': 'Bearer ' + self.key} if self.key else {}
         try:
-            result = request_json(self.endpoint, payload, headers, timeout=30)
+            result, request_id = request_json(self.endpoint, payload, headers, timeout=30, include_request_id=True)
         except urllib.error.HTTPError as exc:
             raise ContractError('model_http_' + str(exc.code)) from exc
         except (OSError, TimeoutError, http.client.IncompleteRead) as exc:
@@ -104,6 +107,6 @@ class HTTPModel:
             raw = choice['message']['content']
         except (KeyError, IndexError, TypeError) as exc:
             raise ContractError('model_response_schema') from exc
-        return raw, {'model': result.get('model', self.model), 'requested_model': self.model,
+        return raw, {'model': result.get('model'), 'requested_model': self.model,
                      'sampling': {'temperature': 0, 'stream': False}, 'tokens': result.get('usage'),
-                     'request_id': result.get('id')}
+                     'response_id': result.get('id'), 'request_id': request_id}

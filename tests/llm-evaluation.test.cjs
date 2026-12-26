@@ -24,3 +24,25 @@ assert.match(judgeMatch[0],/<aside class="warning" id="informalBenchmarkWarning"
 const basicsBlock=html.slice(html.indexOf('id="basics"'),html.indexOf('id="basic-end"'));
 assert.ok(!basicsBlock.includes('informalBenchmarkWarning'),'basic focus mode (#basics..#basic-end) must stay clean');
 console.log('evaluation: split leakage, grouped metrics, loss weighting, paired bootstrap, judge probes and informal benchmark warning passed');
+
+assert.doesNotMatch(basicsBlock, /pass@k|maj@k|McNemar|Bootstrap/);
+assert.match(html.slice(html.indexOf('id="extended"')), /pass@k[\s\S]*maj@3/);
+const evidencePath = path.join(__dirname, '../labs/evaluation_probes/evidence');
+const original = JSON.parse(fs.readFileSync(path.join(evidencePath,'report.json'))).matrix;
+const facts = JSON.parse(fs.readFileSync(path.join(evidencePath,'diagnostic.json'))).matrix;
+assert.equal(new Set(original.map(r => JSON.stringify(r.retrieved.prompt_ids))).size, 2);
+for (const [task, fullCount, retrievedCount] of [['single',3,12], ['pair',4,0]]) {
+  const rows = original.filter(r => r.task === task);
+  assert.equal(rows.length, 12);
+  assert.equal(new Set(rows.map(r => JSON.stringify(r.retrieved.prompt_ids))).size, 1);
+  for (const mode of ['full', 'retrieved']) {
+    assert.equal(rows.filter(r => r[mode].correct).length, 0);
+    assert.equal(rows.filter(r => facts.find(f => f.id === r.id).modes[mode].all_requested_facts_present).length,
+      mode === 'full' ? fullCount : retrievedCount);
+  }
+  if (task === 'pair') for (const {retrieved:r} of rows) {
+    assert.deepEqual(r.retrieved_records, ['Item TARGET is RED.', 'Item SECOND is BLUE.']);
+    assert.deepEqual(r.messages[1].content.split('\n').slice(0,2), r.retrieved_records);
+    assert.equal(r.text, 'Item TARGET is RED.');
+  }
+}

@@ -8,3 +8,11 @@ test('centered variance survives cancellation of the raw moments',()=>{
   assert.ok(row.rawDifference<0);
   assert.ok(Math.abs(row.variance-2e-8/9)<5e-15);
 });
+
+test('negative input, normalized jump weights and the no-memory limit',()=>{
+ const x=[-2,-2,-2,4],rows=A.calculate(x,.5),end=rows[3];
+ assert.equal(rows[0].m,-1);near(end.mhat,1.2);
+ assert.deepEqual(end.weights.map(w=>w/end.weight),[1/15,2/15,4/15,8/15]);
+ const instant=A.calculate(x,0)[3];assert.equal(instant.weight,1);assert.equal(instant.mhat,4);
+ assert.deepEqual(instant.weights,[0,0,0,1]);
+});

@@ -7,6 +7,8 @@
   <title>E.19 现代后训练与强化学习前沿：Mid-training/WSD、DAPO 与 GSPO · 学习实验室</title>
   <link rel="stylesheet" href="assets/lesson.css">
   <style>
+    #transfer table{min-width:880px}
+    #ptfWorkbench table{min-width:920px}
     .ptf-figure{margin:24px 0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}
     .ptf-figure figcaption{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.75}
     .ptf-svg-wrap{margin:16px 0;border:1px solid var(--line);border-radius:10px;background:#f8faff;padding:10px;overflow-x:auto}
@@ -34,9 +36,9 @@
     <header class="lesson-hero">
       <p class="eyebrow">E.19 · POST-TRAINING FRONTIERS / WSD · DAPO · GSPO</p>
       <h1>从退火续训到长思维链 RL：<br>DAPO 与 GSPO 修好了什么？</h1>
-      <p class="lede">上一章 <a href="llm-optimizer-recipes.html">E.18</a> 解决了单个训练阶段里优化器的更新几何与步级配方；这一章我们把视野拉宽到整个现代多阶段训练流程。早期的大模型训练常被简化成“海量预训练 + 少量指令微调”，但 2025 年以来，长推理模型和稀疏混合专家模型（MoE，Mixture of Experts）把流水线改写成了三段式：中间多出了一步 <strong>Mid-training（中期高质量退火）</strong>，后训练里的 <strong>GRPO（组内相对策略优化）</strong>也因为长思维链熵坍塌、零方差废步和 MoE 路由抖动，演化出了 <strong>DAPO</strong> 与 <strong>GSPO</strong>。本章用能手算的小例子，把这几套前沿机制彻底算透。</p>
+      <p class="lede">已有一份检查点，又收到一批数学题。怎样继续训练？同一道题的长短回答怎么分摊权重？如果只有一个词的新旧概率比突然增大，该裁一个词还是整句？本章从 WSD 调度讲到 DAPO 和 GSPO，用同一组四条回答检验这些选择。</p>
       <ul class="objectives">
-        <li>理解 <strong>Mid-training</strong> 与 <strong>WSD（Warmup–Stable–Decay）</strong> 如何摆脱传统余弦衰减对总步数的锁死，随时切出高质量退火分支。</li>
+        <li>理解 <strong>Mid-training</strong> 与 <strong>WSD（Warmup–Stable–Decay）</strong> 如何配合使用，从稳定平台切出退火分支。</li>
         <li>手算并对比 <strong>DAPO</strong> 相对原始 GRPO 的四项核心改动：Clip-Higher、Dynamic Sampling、Token-level 损失与 Overlong 软惩罚。</li>
         <li>掌握 <strong>GSPO</strong> 的长度归一化序列比率 s<sub>i</sub>(θ)，看懂它如何把 MoE 单 Token 路由尖刺平滑在序列粒度。</li>
         <li>学会把“格式合规”“代理奖励”与“独立留出集正确率”分开评估，避开 Reward Hacking 与假进步。</li>
@@ -51,15 +53,15 @@
     </header>
 
     <section class="article-section" id="intuition">
-      <h2>01 · 为什么两段式变成了三段式？Mid-training 与 WSD</h2>
-      <p>想象一位准备参加高难度数学竞赛的同学。如果把大模型的完整训练过程类比成备考，如今的主流路线通常分成三段：</p>
+      <h2>01 · 如何安排一条训练分支？Mid-training 与 WSD</h2>
+      <p>想象一位准备参加高难度数学竞赛的同学。如果把大模型的完整训练过程类比成备考，可以试这样一种三段配方：</p>
       <ul>
         <li><strong>预训练（Pretraining）</strong>：广泛通读海量教科书、百科与网页，打好语言与世界知识底座，但数据质量参差不齐，上下文长度通常较短（如 4K Token）。</li>
-        <li><strong>中期训练（Mid-training / 高质量退火与长上下文扩展）</strong>：考前冲刺阶段，专门筛选高密度数学推导、优质代码仓库、长篇论文与工具调用轨迹，把上下文窗口从 4K 拉长到 32K–128K，同时让学习率平滑下降（退火，Annealing），把底座推理能力迅速拉升。</li>
+        <li><strong>中期训练（Mid-training）</strong>可提高数学、代码等目标数据的比例。本例同时试验长文本与学习率衰减。</li>
         <li><strong>后训练（Post-training：SFT + RLVR）</strong>：先用少量高质量范例做冷启动监督微调（SFT，Supervised Fine-Tuning）规范作答风格，再通过可验证奖励强化学习（RLVR，Reinforcement Learning with Verifiable Rewards）反复做题、核对客观答案，打磨长思维链（Long-CoT，Long Chain-of-Thought）。</li>
       </ul>
-      <p>这就引出一个很实际的工程难题：在 <a href="llm-optimizer-recipes.html">E.18</a> 里我们用过经典的<strong>线性预热 + 余弦衰减（Cosine Decay）</strong>，它要求你在开训第一天就提前定死总步数 <code>T</code>。一旦训到终点、学习率跌进谷底，后来团队又整理出一批更优质的数学语料，或者想把上下文再翻一倍时，几乎只能推倒重训。</p>
-      <p><strong>WSD（Warmup–Stable–Decay，预热–稳定–衰减）</strong>用极简洁的三段结构解开了这个死结：短暂线性预热之后，学习率长期停留在峰值 η<sub>max</sub> 的<strong>稳定平台（Stable）</strong>。无论何时有了新数据或新目标，只需从稳定平台上的任意检查点（Checkpoint）分叉出来，混入高质量 Mid-training 语料并跑一小段 <strong>Decay（退火）</strong>，就能产出全新的成品模型；与此同时，主干可以继续留在稳定平台上往前训，完全不必从头再来。</p>
+      <p><a href="llm-optimizer-recipes.html">E.18</a> 的单段余弦衰减预设了这段的终点。如果后来有了新语料，仍可从检查点再预热并衰减，同时检查新数据损失、旧任务遗忘与训练稳定性。</p>
+      <p><strong>WSD（Warmup–Stable–Decay）</strong>在预热后维持学习率平台。可以从平台检查点分支，在不同数据配比下分别衰减，主干继续训练。中期训练描述训练阶段，退火描述学习率变化，扩展上下文是另一项设计选择，三者可以分别试验。</p>
       <div class="formula">
         η(t) = η<sub>max</sub> · (t / T<sub>w</sub>) &nbsp;&nbsp;(0 ≤ t &lt; T<sub>w</sub>，线性预热)<br>
         η(t) = η<sub>max</sub> &nbsp;&nbsp;(T<sub>w</sub> ≤ t ≤ T<sub>s</sub>，稳定平台：可随时切出退火分支)<br>
@@ -71,7 +73,7 @@
         <svg viewBox="0 0 780 260" role="img" aria-label="WSD 三段学习率曲线与中途分支退火示意图">
           <title>WSD 学习率调度与 Mid-training 分支退火</title>
           <rect x="0" y="0" width="780" height="260" fill="#f8faff" rx="8"/>
-          <text x="24" y="26" font-size="13" font-weight="600" fill="#23364b">WSD（蓝实线）可从 Stable 平台任意时刻切出 Mid-training 退火分支（绿虚线），不必像 Cosine 提前锁死总步数</text>
+          <text x="24" y="26" font-size="13" font-weight="600" fill="#23364b">WSD（蓝实线）可从 Stable 平台任意时刻切出 Mid-training 退火分支（绿虚线），方便比较数据配方</text>
           <rect x="56" y="48" width="90" height="144" fill="#3866d9" opacity="0.07"/>
           <rect x="146" y="48" width="420" height="144" fill="#188778" opacity="0.07"/>
           <rect x="566" y="48" width="160" height="144" fill="#b96532" opacity="0.08"/>
@@ -79,7 +81,7 @@
           <text x="356" y="68" text-anchor="middle" font-size="11" font-weight="600" fill="#176f60">Stable 稳定平台（持续预训练 · 任意节点可分支）</text>
           <text x="646" y="68" text-anchor="middle" font-size="11" font-weight="600" fill="#b96532">Decay 退火</text>
           <path d="M56 190 L146 92 C290 92 470 140 726 184" fill="none" stroke="#9aaec6" stroke-width="2" stroke-dasharray="4 4"/>
-          <text x="235" y="136" font-size="11" fill="#65788c">传统 Cosine：早早下降，后期难续训</text>
+          <text x="235" y="136" font-size="11" fill="#65788c">单段余弦按预设终点衰减</text>
           <path d="M406 92 L516 184" fill="none" stroke="#188778" stroke-width="2.4" stroke-dasharray="6 4"/>
           <circle cx="406" cy="92" r="5" fill="#188778"/>
           <text x="418" y="168" font-size="11" font-weight="600" fill="#176f60">Mid-training 分支退火（混入数学/长文精料）</text>
@@ -95,41 +97,41 @@
           <text x="726" y="212" text-anchor="middle" font-size="11" fill="#65788c">T</text>
           <text x="390" y="242" text-anchor="middle" font-size="11" fill="#65788c">训练步数（示意比例；原论文常将最后 10%–20% 步用于 Decay 退火）</text>
         </svg>
-        <figcaption><strong>图 1：WSD 与 Mid-training 分支示意。</strong>相比一开始就锁死衰减终点的余弦曲线，WSD 允许把昂贵的底座训练维持在稳定平台上，按需随时切出短周期退火分支验证新数据配方。</figcaption>
+        <figcaption><strong>图 1：WSD 与 Mid-training 分支示意。</strong>相比预设终点的单段余弦曲线，WSD 允许把昂贵的底座训练维持在稳定平台上，按需随时切出短周期退火分支验证新数据配方。</figcaption>
       </figure>
     </section>
 
     <section class="article-section" id="dapo">
-      <h2>02 · DAPO：把 GRPO 推向长思维链的四把扳手</h2>
+      <h2>02 · DAPO：把 GRPO 推向长思维链的四项调整</h2>
       <p>在 <a href="group-relative-policy.html">E.13</a> 和 <a href="generative-rlvr.html">E.17</a> 中，原始 GRPO 用“同题采一组回答、减去组均值再除以组标准差”的方式省去了独立的价值网络（Critic）。可一旦把这套配方放到几千 Token 的长思维链数学与代码推理上，开源复现中普遍撞上了四个棘手的问题。字节跳动 Seed 团队在 <strong>DAPO</strong>（Decoupled Clip and Dynamic sAmpling Policy Optimization，<a href="https://arxiv.org/abs/2503.14476" target="_blank" rel="noopener">arXiv:2503.14476</a>，2025）中给出了四项环环相扣、都可以逐条手算的改进（同时在长推理任务中移除了固定参考 KL 散度惩罚，让策略有足够空间探索新的推理模式）：</p>
 
       <div class="cards">
         <div class="card">
           <h3>① Clip-Higher（非对称裁剪上界）</h3>
-          <p><strong>问题：</strong>原始 GRPO 使用对称裁剪区间 <code>[1 − ε, 1 + ε] = [0.80, 1.20]</code>。一个平时很少出现的探索词（例如“等等，我换个方向反证”，初始概率 <code>0.05</code>），只要涨到 <code>0.06</code> 就撞到 <code>1.20</code> 上限被截断，绝对概率只涨了 <code>0.01</code>；而高频套话词（初始概率 <code>0.80</code>）却能一口气涨到 <code>0.96</code>。久而久之，低概率探索词涨不动，模型迅速发生<strong>熵坍塌（Entropy Collapse）</strong>——每次采样都只吐出千篇一律的模板。</p>
-          <p><strong>改法：</strong>把上下界拆开设置，下界保持 ε<sub>low</sub> = 0.20（防止负优势更新过猛），上界抬高到 ε<sub>high</sub> = 0.28（ρ ∈ [0.80, 1.28]），专门给低概率探索 Token 多留出 40% 的上升空间。</p>
+          <p>正优势下，逐词比率越过上界，裁剪代理项进入平台。旧概率 0.05 与 0.80 的两个词若上界都是 1.20，对应概率分别为 0.06 与 0.96。</p>
+          <p>保持下界 0.80，把上界调到 1.28。所有正优势词在比率方向上的增长幅度从 0.20 增至 0.28，相对增加 40%。例如概率从 0.05 升至 0.062 时，ρ = 1.24，仍有上升梯度。裁剪不会硬性限制概率，也不保证熵不下降。</p>
         </div>
         <div class="card">
           <h3>② Dynamic Sampling（动态采样过滤零方差组）</h3>
-          <p><strong>问题：</strong>随着模型越训越强，许多简单题在同组 G 次采样里全部答对（奖励全 1），难题则全部答错（奖励全 0）——就像你在 E.17 第 3 轮亲眼看到的那样。此时组内标准差 σ = 0，整组优势 A<sub>i</sub> = 0，白白占着批次名额却不提供任何策略梯度，导致有效批量缩水、梯度噪声飙升。</p>
+          <p>若只按对错给奖励，全对或全错时奖励相同，组内优势为零，见 E.17 第 3 轮。叠加长度罚后，最终奖励仍可能不同，须区分判对标记和最终奖励。</p>
           <p><strong>改法：</strong>只保留 0 &lt; 答对条数 &lt; G 的有区分度样本组；遇到全对或全错组直接过滤并继续补采，直到凑齐有效样本组（代价是额外的采样开销）。</p>
         </div>
         <div class="card">
           <h3>③ Token-level 损失平均（逐词等权）</h3>
-          <p><strong>问题：</strong>原始 GRPO 先对每条回答内部求均值，再对 G 条回答取平均（Sample-level）。结果一条 4 词短回答里每个词的权重，是 20 词长推导的 5 倍。更麻烦的是，又长又啰嗦的错误回答因为分母巨大，每个胡扯的词分摊到的负惩罚被严重稀释，模型反而容易越写越长。</p>
-          <p><strong>改法：</strong>改成全局 <strong>Token-level</strong> 平均：分母是全组所有回答的总 Token 数 Σ |y<sub>i</sub>|。每个 Token 权重完全相等，扎实的推导过程获得公平激励，冗长的废话错误也受到足额惩罚。</p>
+          <p>先在每条回答内部平均、再对 G 条回答平均时，4 词回答里每词的系数是 20 词回答的 5 倍。只看这个系数还不能判断哪个词受到更大的奖惩。</p>
+          <p>改用全组有效 token 总数作分母。每个词的归一化系数相同，但优势、概率比和裁剪状态不同，实际梯度仍可相差很大。</p>
         </div>
         <div class="card">
           <h3>④ Overlong Reward Shaping（超长软惩罚）</h3>
-          <p><strong>问题：</strong>推理必须设定最大生成长度 L<sub>max</sub>。如果一条本来思路正确的推导刚好在 L<sub>max</sub> 处被硬截断，直接判 0 分（或 −1 分）会给前半段合理的推理步骤灌入大量错误的负梯度，引起训练震荡。</p>
-          <p><strong>改法：</strong>在长度上限之前划出一段缓冲带 (L<sub>max</sub> − L<sub>cache</sub>, L<sub>max</sub>]，按超出比例平滑扣分（从 0 线性降到 −1），同时屏蔽硬截断样本的噪声梯度，温和引导模型控制篇幅。</p>
+          <p><strong>问题：</strong>推理必须设定最大生成长度 L<sub>max</sub>。如果一条本来思路正确的推导刚好在 L<sub>max</sub> 处被硬截断，直接判错也会影响之前合理步骤的学习信号，可能增加训练噪声。</p>
+          <p>论文先试过屏蔽截断样本的损失，随后研究长度软罚。在上限之前划出缓冲带 (L<sub>max</sub> − L<sub>cache</sub>, L<sub>max</sub>]，扣分从 0 降到 −1。本页只计算后者。</p>
         </div>
       </div>
 
       <div class="formula">
         Token-level 平均：J<sub>token</sub> = (1 / Σ<sub>i</sub> |y<sub>i</sub>|) · Σ<sub>i</sub> Σ<sub>t</sub> min(ρ<sub>i,t</sub> A<sub>i</sub>, clip(ρ<sub>i,t</sub>, 1 − ε<sub>low</sub>, 1 + ε<sub>high</sub>) A<sub>i</sub>)<br>
         Overlong 软惩罚：R<sub>len</sub>(y) = 0（|y| ≤ L<sub>max</sub> − L<sub>cache</sub>）；−(|y| − (L<sub>max</sub> − L<sub>cache</sub>)) / L<sub>cache</sub>（缓冲带内）；−1（|y| &gt; L<sub>max</sub>）
-        <small>对照：原始 GRPO 为样本级平均 (1 / G) Σ<sub>i</sub> (1 / |y<sub>i</sub>|) Σ<sub>t</sub> (…)，且 ε<sub>low</sub> = ε<sub>high</sub> = 0.20。</small>
+        <small>对照：本页 GRPO 预设为样本级平均 (1 / G) Σ<sub>i</sub> (1 / |y<sub>i</sub>|) Σ<sub>t</sub> (…)，且 ε<sub>low</sub> = ε<sub>high</sub> = 0.20。</small>
       </div>
 
       <figure class="ptf-figure">
@@ -141,33 +143,33 @@
           <text x="32" y="64" font-size="12" fill="#23364b">GRPO：[0.80, 1.20] → 探索词 ρ = 1.24 被裁掉</text>
           <text x="32" y="88" font-size="12" fill="#176f60">DAPO：[0.80, 1.28] → 低概率探索词保留上升梯度</text>
           <rect x="398" y="16" width="366" height="98" rx="9" fill="#ffffff" stroke="#c8d8ed" stroke-width="1.3"/>
-          <text x="414" y="40" font-size="13" font-weight="600" fill="#3866d9">2. Dynamic Sampling（动态过滤零方差组）</text>
-          <text x="414" y="64" font-size="12" fill="#23364b">全对 [1, 1, 1, 1] 或全错 [0, 0, 0, 0] → σ = 0, A 全 0</text>
+          <text x="414" y="40" font-size="13" font-weight="600" fill="#3866d9">2. Dynamic Sampling（过滤全对或全错组）</text>
+          <text x="414" y="64" font-size="12" fill="#23364b">全对或全错 → 判对标记方差为 0</text>
           <text x="414" y="88" font-size="12" fill="#176f60">过滤并补采，确保每步更新只保留有效区分组</text>
           <rect x="16" y="130" width="366" height="98" rx="9" fill="#ffffff" stroke="#c8d8ed" stroke-width="1.3"/>
           <text x="32" y="154" font-size="13" font-weight="600" fill="#3866d9">3. Token-level Policy Gradient（逐词等权）</text>
           <text x="32" y="178" font-size="12" fill="#23364b">样本均值：4 词回答单 token 权重是 16 词的 4 倍</text>
-          <text x="32" y="202" font-size="12" fill="#176f60">词级均值：全体 50 词各占 2.0%，长废话不再被稀释</text>
+          <text x="32" y="202" font-size="12" fill="#176f60">词级均值：全体 50 词各占 2.0%，归一化系数相同</text>
           <rect x="398" y="130" width="366" height="98" rx="9" fill="#ffffff" stroke="#c8d8ed" stroke-width="1.3"/>
           <text x="414" y="154" font-size="13" font-weight="600" fill="#3866d9">4. Overlong Reward Shaping（超长软惩罚）</text>
-          <text x="414" y="178" font-size="12" fill="#23364b">硬截断直接给 0 分 → 给合理推导引入噪声负梯度</text>
+          <text x="414" y="178" font-size="12" fill="#23364b">硬截断直接判错 → 给合理推导引入噪声负梯度</text>
           <text x="414" y="202" font-size="12" fill="#176f60">缓冲带 (L<tspan dy="3" font-size="9">max</tspan><tspan dy="-3"> − L</tspan><tspan dy="3" font-size="9">cache</tspan><tspan dy="-3">, L</tspan><tspan dy="3" font-size="9">max</tspan><tspan dy="-3">] 线性扣分 0 → −1</tspan></text>
         </svg>
-        <figcaption><strong>图 2：DAPO 针对长思维链 RL 的四项改进对照。</strong>每一项改动都直指一个具体的梯度痛点，下方交互实验台可以逐项切换核验。</figcaption>
+        <figcaption><strong>图 2：DAPO 针对长思维链 RL 的四项改进对照。</strong>以正优势探索词为例。是否过滤按答对条数判断，图中补采是论文流程。</figcaption>
       </figure>
     </section>
 
     <section class="article-section" id="gspo">
       <h2>03 · GSPO：当强化学习遇上稀疏专家模型（MoE）</h2>
       <p>DAPO 在稠密模型（Dense）上效果显著，但一旦把逐 Token 重要性比率直接搬到 <strong>稀疏混合专家模型（MoE，见 <a href="moe-routing.html">D.16</a>）</strong> 上，很快就会冒出一个新的大麻烦：<strong>路由抖动（Routing Shift）</strong>。</p>
-      <p>打个比方：MoE 处理每个词时，门控网络都会临时挑出 2 位最合适的“专家”来计算。经过一小步参数更新后（或者仅仅因为采样推理引擎与训练引擎之间的微小浮点差异），一条回答里 99% 的词选的还是同一批专家，<strong>偏偏第 3 个词换了一位专家</strong>。结果这单个词的新旧策略概率比 ρ<sub>i,3</sub> = π<sub>θ</sub> / π<sub>old</sub> 瞬间从 1.0 飙升到 2.60 甚至 4.0。</p>
-      <p>往更深一层看，本质问题是<strong>优化粒度错配</strong>：我们的可验证奖励 r<sub>i</sub> 和组内优势 A<sub>i</sub> 都是打在<strong>整条回答（Sequence）</strong>上的，但 GRPO 和 DAPO 却在逐个 <strong>Token</strong> 上算比率和裁剪。MoE 的离散路由跳变一旦放大单 Token 比率的方差，就会引发剧烈的梯度震荡甚至训练崩溃（此前工程师往往不得不加上开销高昂的“路由重放 Routing Replay”补丁）。</p>
+      <p>打个比方：MoE 处理每个词时，假设门控网络每次挑出 2 位“专家”来计算。经过一小步参数更新后（或者仅仅因为采样推理引擎与训练引擎之间的微小浮点差异），一条回答里 大部分词选的还是同一批专家，<strong>偏偏第 3 个词换了一位专家</strong>。结果这单个词的新旧策略概率比 ρ<sub>i,3</sub> = π<sub>θ</sub> / π<sub>old</sub> 瞬间从 1.0 飙升到 2.60 甚至 4.0。</p>
+      <p>往更深一层看，本质问题是<strong>优化粒度错配</strong>：我们的可验证奖励 r<sub>i</sub> 和组内优势 A<sub>i</sub> 都是打在<strong>整条回答（Sequence）</strong>上的，但 GRPO 和 DAPO 却在逐个 <strong>Token</strong> 上算比率和裁剪。MoE 的离散路由跳变一旦放大单 Token 比率的方差，可能增大训练波动（此前工程师往往不得不加上开销高昂的“路由重放 Routing Replay”补丁）。</p>
       <p>Qwen 团队提出的 <strong>GSPO（Group Sequence Policy Optimization，<a href="https://arxiv.org/abs/2507.18071" target="_blank" rel="noopener">arXiv:2507.18071</a>，2025）</strong> 给出了非常简洁的解法：既然奖励是序列级的，重要性比率和裁剪就应该回到<strong>序列级</strong>。为了防止长序列逐词概率比连乘导致数值溢出或下溢（例如 1,000 个 1.01 连乘会变成约 20,959），GSPO 对整条序列的概率比做<strong>长度归一化</strong>——也就是所有 Token 比率的<strong>几何平均</strong>：</p>
 
       <div class="formula">
         s<sub>i</sub>(θ) = [π<sub>θ</sub>(y<sub>i</sub> | q) / π<sub>old</sub>(y<sub>i</sub> | q)]<sup>1 / |y<sub>i</sub>|</sup> = exp[(1 / |y<sub>i</sub>|) · Σ<sub>t=1</sub><sup>|y<sub>i</sub>|</sup> log ρ<sub>i,t</sub>] = (Π<sub>t=1</sub><sup>|y<sub>i</sub>|</sup> ρ<sub>i,t</sub>)<sup>1 / |y<sub>i</sub>|</sup><br>
         J<sub>GSPO</sub> = (1 / G) · Σ<sub>i=1</sub><sup>G</sup> min(s<sub>i</sub>(θ) · A<sub>i</sub>, clip(s<sub>i</sub>(θ), 1 − ε<sub>low</sub>, 1 + ε<sub>high</sub>) · A<sub>i</sub>)
-        <small>直觉验算：一条 4 词回答的逐词比率为 [1, 1, 1, 16]（单点暴涨 16 倍），取几何平均后 s<sub>i</sub> = 16<sup>1/4</sup> = 2.0；一条 12 词回答里 11 个词接近 1.0、只有 1 个词因 MoE 换专家飙到 2.60，其序列几何均值仅约 1.091。反过来，如果整条回答所有词整体漂移，s<sub>i</sub> 会同步上升并被序列级裁剪稳稳拦住。注：大规模长序列论文实验中 ε<sub>seq</sub> 往往设得极小（如 3 × 10⁻⁴–4 × 10⁻⁴），因为对数平均后序列级波动尺度远小于单 Token 尺度；本页 4–18 词教学样例采用可调 ε 便于与 GRPO / DAPO 同屏对照。</small>
+        <small>直觉验算：一条 4 词回答的逐词比率为 [1, 1, 1, 16]（单点暴涨 16 倍），取几何平均后 s<sub>i</sub> = 16<sup>1/4</sup> = 2.0；一条 12 词回答里 11 个词接近 1.0、只有 1 个词因 MoE 换专家飙到 2.60，其序列几何均值仅约 1.091。反过来，若所有词的比率都是 1.3，几何平均仍为 1.3，正优势下会超过本页默认上界。注：大规模长序列论文实验中 ε<sub>seq</sub> 往往设得极小（如 3 × 10⁻⁴–4 × 10⁻⁴），因为对数平均后序列级波动尺度远小于单 Token 尺度；本页 4–18 词教学样例采用可调 ε 便于与 GRPO / DAPO 同屏对照。</small>
       </div>
 
       <figure class="ptf-figure">
@@ -201,29 +203,31 @@
           <text x="428" y="64" font-size="11.5" fill="#65788c">12 词几何平均 s₂ = (1.02 × … × 2.60 × …)^(1/12)</text>
           <rect x="428" y="80" width="320" height="44" rx="6" fill="#eaf6f2" stroke="#188778" stroke-width="1.4"/>
           <text x="588" y="100" text-anchor="middle" font-size="11" fill="#176f60">整条序列统一比率（与序列级优势 A₂ 粒度一致）</text>
-          <text x="588" y="117" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">s₂(θ) ≈ 1.091（平稳落在安全区内）</text>
+          <text x="588" y="117" text-anchor="middle" font-size="13" font-weight="700" fill="#176f60">s₂(θ) ≈ 1.091（低于教学上界 1.28）</text>
           <text x="428" y="156" font-size="12" fill="#23364b">• 长度归一化防止连乘溢出/下溢，长短句可比</text>
-          <text x="428" y="178" font-size="12" fill="#176f60">• 单个路由尖刺被平滑，整句真正漂移仍会被裁</text>
+          <text x="428" y="178" font-size="12" fill="#176f60">• 单个路由尖刺被平滑，是否裁剪看优势与阈值</text>
           <text x="428" y="200" font-size="11.5" fill="#65788c">• 论文报告无需 Routing Replay 即可稳定训 MoE</text>
         </svg>
-        <figcaption><strong>图 3：为什么 GSPO 更适合稀疏 MoE 模型的强化学习。</strong>单点路由切换在 Token 级会变成刺眼尖刺，而在序列几何均值下则被平滑吸收，并与序列级奖励保持同一粒度。</figcaption>
+        <figcaption>图 3 · R2 的序列比率约为 1.090904。正优势下它低于教学上界 1.28，却高于论文示例上界 1.0004。恢复默认后点击实验台的论文阈值按钮，观察整条回答被裁。该按钮只切换算法与阈值，保留当前奖励、分组和比率以便对照。单点影响减小无法证明路由本身更稳定。</figcaption>
       </figure>
       <details>
         <summary>延伸对照 · Dr. GRPO 去偏与结果奖励（ORM）vs 过程奖励（PRM）</summary>
-        <p><strong>Dr. GRPO（Liu 等 2025）</strong>指出标准 GRPO 存在两重隐蔽偏差：① 除以回答长度 <code>1/|oᵢ|</code> 会让正确但简短的回答权重变大、错误且冗长的回答受罚反而变轻（诱导“答错越写越长”）；② 除以组内标准差 <code>σ</code> 会过度放大过简单或过难问题的梯度。因此 Dr. GRPO 同时去掉长度分母与标准差归一化，直接用中心化奖励 <code>rᵢ − mean(r)</code> 与固定常数归一。</p>
-        <p><strong>ORM（结果奖励）vs PRM（过程奖励）：</strong>DeepSeek-R1 等大规模 RLVR 实践发现，在开放推理任务里按每一步打分的 PRM 很难准确界定步骤边界，且极易被策略钻空子（Reward Hacking）；相比之下，基于编译器/数学判题器的可验证结果奖励（ORM）虽然稀疏，却更难被刷分，配合长上下文探索反而能自发涌现反思与纠错行为。</p>
+        <p>对照 <a href="https://arxiv.org/abs/2503.20783">Dr. GRPO</a>，它用中心化奖励而不再除组标准差，逐词求和后用固定常数归一。DAPO 用本批实际有效 token 总数，仍保留组标准差。若固定分母为 4 × 20 = 80，本组逐词系数就是 1/80，DAPO 则是 1/50。即使本批所有回答都加长，前一个分母也不随实际长度变化。</p>
+        <p>结果奖励看最终答案，过程奖励还给中间步骤打分。前者可能漏掉错误推理，后者需要定义步骤边界并检验逐步判分。两者都要做对抗样例测试。</p>
       </details>
     </section>
 
     <section class="article-section" id="workbench">
       <h2>04 · 交互实验台：同一批候选回答对照 GRPO、DAPO 与 GSPO</h2>
-      <p>下面这组公开、确定性的 4 条采样候选回答（Rollout，长度分别为 <code>4、12、18、16</code>，总计 <code>50</code> 个 Token）刻意放进了四个典型场景：<strong>R1</strong> 含一个低概率探索词（<code>ρ = 1.24</code>）；<strong>R2</strong> 在第 3 个词出现 MoE 路由尖刺（默认 <code>ρ = 2.60</code>，对应序列几何均值 <code>1.090904</code>；拉到 <code>3.40</code> 时也仅约 <code>1.115566</code>）；<strong>R3</strong> 答案正确但长达 18 词、落入超长缓冲带 <code>(15, 20]</code>（默认扣 0.60 分）；<strong>R4</strong> 冗长 16 词且答错，同样落入 <code>(15, 20]</code>（开启超长软罚时也会再扣 0.20 分）。点击“播放”可以连贯走完 4 幕对比，也可以手动切换“全对”或“全错”分组（留意 DAPO 动态采样按基础奖励判定方差为 0，即使加了长度扣分依然整组过滤），实时核对每条回答的权重和裁剪状态。</p>
+      <p>下面这组手工构造的 4 条默认候选回答（Rollout，长度分别为 <code>4、12、18、16</code>，总计 <code>50</code> 个 Token）刻意放进了四个典型场景：<strong>R1</strong> 含一个低概率探索词（<code>ρ = 1.24</code>）；<strong>R2</strong> 在第 3 个词出现 MoE 路由尖刺（默认 <code>ρ = 2.60</code>，对应序列几何均值 <code>1.090904</code>；拉到 <code>3.40</code> 时也仅约 <code>1.115566</code>）；<strong>R3</strong> 答案正确但长达 18 词、落入超长缓冲带 <code>(15, 20]</code>（默认扣 0.60 分）；<strong>R4</strong> 冗长 16 词且答错，同样落入 <code>(15, 20]</code>（开启超长软罚时也会再扣 0.20 分）。点击“播放”可以连贯走完 4 幕对比，也可以手动切换“全对”或“全错”分组（留意 DAPO 动态采样按基础奖励判定方差为 0，即使加了长度扣分依然整组过滤），实时核对每条回答的归一化系数和裁剪状态。</p>
 
+      <p>默认按 DAPO 计分，判对标记 c 取 1 或 0，基础奖励为 2c − 1，再加长度罚。为便于隔离比较，三种算法共用这套可调奖励，均只算待最大化的策略代理目标 J，省略 KL。四条都未硬截断，不执行截断屏蔽、实际重采或参数更新。过滤时仍展示过滤前的优势，实际贡献为零。</p>
+      <p>左柱按优势方向取逐词比率极值（负取最小，其余取最大），右柱取几何均值。橙色分别表示按两种规则会触发裁剪。表中仅选用当前算法的结果。按回答平均时，每词系数是 1/(4 × 长度)，GSPO 的这个因子来自平均对数比率，整条贡献为序列代理项除以 4。默认 GRPO 中，R4 单词系数是 R1 的 25%，但 |A| 是其 3 倍，实际贡献还要算上比率和裁剪。</p>
       <div class="lab" id="ptfWorkbench">
         <div class="lab-head">
           <div>
             <h3>后训练 RL 目标与 WSD 退火对照台</h3>
-            <p>固定 4 条采样回答（共 50 Token）· 实时复算优势、裁剪边界与损失权重</p>
+            <p>固定 4 条合成回答（共 50 Token）· 实时复算优势、裁剪边界与损失权重</p>
           </div>
           <span class="badge">确定性数学模拟</span>
         </div>
@@ -233,66 +237,75 @@
           <span class="anim-stage-pill">1. Vanilla GRPO 痛点</span>
           <span class="anim-stage-pill">2. DAPO 四项修正</span>
           <span class="anim-stage-pill">3. 零方差与动态采样</span>
-          <span class="anim-stage-pill">4. GSPO 稳住 MoE 尖刺</span>
+          <span class="anim-stage-pill">4. GSPO 序列裁剪</span>
         </div>
 
         <div class="lab-grid">
           <div class="controls">
             <label for="ptfAlgo">策略优化配方
               <select id="ptfAlgo">
-                <option value="grpo">Vanilla GRPO（对称裁剪 + 样本均值）</option>
-                <option value="dapo" selected>DAPO（Clip-Higher + 词级均值 + 动态采样 + 超长软罚）</option>
+                <option value="grpo">GRPO（逐词裁剪，按回答平均）</option>
+                <option value="dapo" selected>DAPO（逐词平均，按判对标记过滤）</option>
                 <option value="gspo">GSPO（序列级长度归一化几何平均比率）</option>
               </select>
             </label>
             <label for="ptfGroupMode">同题组采样结果
               <select id="ptfGroupMode">
                 <option value="informative" selected>有区分组（R1 / R2 / R3 对，R4 错）</option>
-                <option value="all_wrong">全错基础同分组 [0, 0, 0, 0]</option>
-                <option value="all_correct">全对基础同分组 [1, 1, 1, 1]</option>
+                <option value="all_wrong">全错标记 [0, 0, 0, 0]</option>
+                <option value="all_correct">全对标记 [1, 1, 1, 1]</option>
               </select>
             </label>
             <label for="ptfEpsLow">
               <span class="ptf-range-row"><span>裁剪下界 ε<sub>low</sub></span><strong id="ptfEpsLowVal">0.20</strong></span>
-              <input id="ptfEpsLow" type="range" min="0.05" max="0.35" step="0.01" value="0.20">
+              <input id="ptfEpsLow" type="range" min="0.0001" max="0.35" step="0.0001" value="0.20">
             </label>
             <label for="ptfEpsHigh">
               <span class="ptf-range-row"><span>裁剪上界 ε<sub>high</sub></span><strong id="ptfEpsHighVal">0.28</strong></span>
-              <input id="ptfEpsHigh" type="range" min="0.10" max="0.45" step="0.01" value="0.28">
+              <input id="ptfEpsHigh" type="range" min="0.0001" max="0.45" step="0.0001" value="0.28">
             </label>
             <label for="ptfMoeSpike">
-              <span class="ptf-range-row"><span>R2 第 3 词 MoE 路由尖刺 ρ</span><strong id="ptfMoeSpikeVal">2.60</strong></span>
+              <span class="ptf-range-row"><span>R2 第 3 词比率 ρ</span><strong id="ptfMoeSpikeVal">2.60</strong></span>
               <input id="ptfMoeSpike" type="range" min="1.00" max="4.00" step="0.05" value="2.60">
             </label>
             <label for="ptfLCache"><span>Overlong 软惩罚缓冲带 L<sub>cache</sub>（L<sub>max</sub> = 20）</span>
               <select id="ptfLCache">
                 <option value="0">0（关闭超长软惩罚）</option>
-                <option value="5" selected>5（缓冲带 15–20，R3 扣 0.60、R4 扣 0.20）</option>
+                <option value="5" selected>5（缓冲带 15–20，扣分随尺度变化）</option>
               </select>
             </label>
+            <label for="ptfRewardScale">奖励尺度
+              <select id="ptfRewardScale">
+                <option value="signed">+1 / −1，原长度罚</option>
+                <option value="raw">反例 · 1 / 0，原长度罚</option>
+                <option value="half">等价 · 1 / 0，长度罚减半</option>
+              </select>
+            </label>
+            <button type="button" class="btn" id="ptfPaper">切到 GSPO 论文阈值 [0.9997, 1.0004]</button>
             <button type="button" class="btn" id="ptfReset">恢复 DAPO 默认对照</button>
           </div>
 
           <div>
             <div class="readout" id="ptfReadout" aria-live="polite"></div>
             <p class="ptf-diag" id="ptfDiagnosis" aria-live="polite"></p>
-            <div class="ptf-svg-wrap" id="ptfRatioSvg"></div>
+            <div class="ptf-svg-wrap" tabindex="0" id="ptfRatioSvg"></div>
           </div>
         </div>
 
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table>
             <caption>4 条固定候选回答的逐项复算明细</caption>
             <thead>
               <tr>
                 <th scope="col">候选回答</th>
                 <th scope="col">长度</th>
-                <th scope="col">基础奖励</th>
+                <th scope="col">判对标记 / 基础奖励</th>
                 <th scope="col">惩罚后奖励</th>
                 <th scope="col">组优势 A<sub>i</sub></th>
                 <th scope="col">单 Token 极值 ρ<sub>t</sub></th>
                 <th scope="col">序列比率 s<sub>i</sub></th>
-                <th scope="col">损失份额（单 Token 权）</th>
+                <th scope="col">归一化系数（每词）</th>
+                <th scope="col">对 J 的贡献</th>
                 <th scope="col">裁剪状态</th>
               </tr>
             </thead>
@@ -315,21 +328,42 @@
             </label>
           </div>
           <div class="readout" id="ptfWsdReadout" aria-live="polite"></div>
-          <div class="ptf-svg-wrap" id="ptfWsdSvg"></div>
+          <div class="ptf-svg-wrap" tabindex="0" id="ptfWsdSvg"></div>
         </div>
       </div>
     </section>
 
+    <section class="article-section" id="transfer">
+      <h2>贯通实验 3 · 同组回答，改变奖励尺度会反向吗？</h2>
+      <p>在<a href="#workbench">实验台</a>恢复 DAPO 默认。四条回答的最终奖励为 [1, 1, 0.4, −1.2]，均值 0.30，总体标准差 0.90，R3 的优势是 (0.4 − 0.3) / 0.9 ≈ +0.11111。只把基础奖励改为 1 / 0，保持长度罚，R4 变成 −0.2，均值升到 0.55，R3 的优势反转为 −0.30151。改成长度罚减半，整个奖励变为 (原奖励 + 1) / 2，标准化优势恢复。比较 R3 对 J 的贡献来核对方向。</p>
+      <p>回到 <a href="pretrained-adaptation.html#paired-probe">E.16 换问题</a>、<a href="generative-rlvr.html#grading-contrast">E.17 换判分</a>，各写一条能推翻“已学会”的证据。若同事实换目标后仍答同色，或奖励只在宽松判分下上升，原成绩就不足以证明读懂了问题。这里固定回答只换尺度，连优势符号都能翻转，不能把目标变化说成模型能力变化。</p>
+      <details>
+        <summary>用同一组 4、12、18、16 词的轨迹对照 E.11–19</summary>
+        <p>把这四条合成轨迹视作同题从旧策略独立采得，默认三对一错。表中统一写最大化方向，正上负下指正优势越上界、负优势越下界时代理项变平。E.11–13 是把各章规则移到同一组轨迹的纸面推演，原实验中的动作粒度不同。E.14 的累积与 E.18 的优化器决定如何汇总和应用梯度，E.15 的恢复与 E.16 的评测决定如何复查结果。</p>
+        <div class="table-scroll" tabindex="0"><table>
+          <caption>同组轨迹的采样、归约与梯度边界</caption>
+          <thead><tr><th>方法与采样</th><th>优势</th><th>裁剪</th><th>平均分母</th><th>KL</th><th>求策略梯度时固定</th></tr></thead>
+          <tbody>
+            <tr><td>E.11 当前策略采一次</td><td>回报减状态基线</td><td>无</td><td>4 条，时间项乘 γᵗ 求和</td><td>无</td><td>样本、回报、基线</td></tr>
+            <tr><td>E.12 PPO 复用 old</td><td>回报减旧价值</td><td>逐动作，正上负下</td><td>4 条，时间项乘 γᵗ 求和</td><td>按旧访问频次算精确 current ‖ ref</td><td>样本、old、优势、ref</td></tr>
+            <tr><td>E.13 复用 old，整条当一个动作</td><td>组内标准化</td><td>原子动作，正上负下</td><td>4 个动作</td><td>完整动作分布精确 KL</td><td>样本、old、优势、ref</td></tr>
+            <tr><td>E.17 复用 old</td><td>组内标准化</td><td>逐词，正上负下</td><td>各自长度，再除 4</td><td>逐词 k₃ 代理惩罚</td><td>样本、old、优势、ref</td></tr>
+            <tr><td>E.19 DAPO 用 old，筛选有对有错组</td><td>加长度罚再标准化</td><td>逐词，正上负下</td><td>共 50 词</td><td>本例无</td><td>样本、old、优势、筛选结果</td></tr>
+            <tr><td>E.19 GSPO 用 old</td><td>组内标准化</td><td>整条，正上负下</td><td>对数比按长度平均后取指数，整组再除 4</td><td>本例无</td><td>样本、old、优势</td></tr>
+          </tbody>
+        </table></div>
+      </details>
+    </section>
     <section class="article-section" id="reward-hacking">
       <h2>05 · 可验证奖励诊断与防 Reward Hacking</h2>
       <p>算法升级了（WSD + DAPO / GSPO），并不代表训练奖励一路飙升就万事大吉。在真实 RLVR 实践中，最常见的“假进步”来自<strong>把三种截然不同的指标混为一谈</strong>：</p>
       <ol>
         <li><strong>格式合规率（Format Compliance）</strong>：模型把 <code>&lt;think&gt;</code>、<code>\boxed{}</code> 或 JSON 括号写得工整漂亮。这只是“答题卡填涂规范”，模型完全可以工工整整地写出错误答案。</li>
         <li><strong>代理训练奖励（Proxy / Shaped Reward）</strong>：为了引导探索，训练期往往会加入长度缓冲、过程提示或宽松匹配。但只要判分规则存在缝隙（例如允许输出多个候选框、靠改写测试用例过单测，或者复读拉长输出），强化学习就会像流水一样迅速钻空子（<strong>Reward Hacking</strong>）。</li>
-        <li><strong>留出集独立可验证正确率（Held-out Verifiable Accuracy）</strong>：使用与训练奖励完全隔离的严格解析器与未见测试集，并同步记录生成 Token 成本与采样次数（如 <code>pass@1</code>、<code>cons@k</code>），这才是评判真实推理能力进步的硬标准。</li>
+        <li><strong>独立留出效果。</strong>固定题集、解码条件与独立判分规则。pass@1 衡量一次抽样的正确率，cons@k 看 k 次采样投票后的正确率，须预先约定平票处理。成本另报模型调用次数、生成 token 总数与耗时。</li>
       </ol>
 
-      <div class="table-scroll">
+      <div class="table-scroll" tabindex="0">
         <table>
           <caption>三种证据层级不要混淆</caption>
           <thead>
@@ -393,25 +427,25 @@
         <details><summary>提示与答案</summary><p>(1 × 1 × 1 × 16)<sup>1/4</sup> = 16<sup>1/4</sup> = 2。单点 16 倍尖刺被长度归一化显著平滑为 2.0。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="ptf-q4" data-answer="32" data-tolerance="0.1" data-explanation="四条回答总 Token 数为 4 + 12 + 18 + 16 = 50；R4 占 16 / 50 = 32%（样本均值法下它只占 25%，单 Token 惩罚被大幅稀释）。">
+      <form class="quiz numeric-exercise" id="ptf-q4" data-answer="32" data-tolerance="0.1" data-explanation="四条回答总 Token 数为 4 + 12 + 18 + 16 = 50；R4 占 16 / 50 = 32%（样本均值法下它只占 25%，这里只算平均系数）。">
         <h4>4 · 对比 Token-level 与 Sample-level 权重份额</h4>
-        <p>四条回答长度分别为 <code>4、12、18、16</code>（共 50 个 Token）。切换到 DAPO 的 <strong>Token-level</strong> 损失平均方式后，第 4 条回答（16 Token）总共占本批次损失权重的百分之多少？（填百分数数值，如 32 表示 32%）</p>
-        <label for="ptf-a4">R4 权重占比（%）</label>
+        <p>四条回答长度分别为 <code>4、12、18、16</code>（共 50 个 Token）。切换到 DAPO 的 <strong>Token-level</strong> 损失平均方式后，第 4 条回答（16 Token）总共占本批次归一化系数的百分之多少？（填百分数数值，如 32 表示 32%）</p>
+        <label for="ptf-a4">R4 归一化系数占比（%）</label>
         <input id="ptf-a4" type="text" inputmode="decimal" placeholder="例如 32">
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>16 / (4 + 12 + 18 + 16) × 100% = 16 / 50 × 100% = 32%。</p></details>
       </form>
 
-      <form class="quiz choice-exercise" id="ptf-q5" data-answer="b" data-explanation="把上界裁剪系数从 0.20 提高到 0.28 能给低概率探索 Token 更多上升空间，延缓熵坍塌；同时保留较紧的下界 0.20 控制负向更新风险。">
+      <form class="quiz choice-exercise" id="ptf-q5" data-answer="b" data-explanation="把上界裁剪系数从 0.20 提高到 0.28 能给所有正优势 Token 更多上升空间，目的是缓解熵坍塌，效果须实测；同时保留较紧的下界 0.20 控制负向更新风险。">
         <h4>5 · 概念诊断：Clip-Higher 为什么只抬高上界？</h4>
         <p>DAPO 将裁剪区间从对称的 <code>[0.80, 1.20]</code> 改为非对称的 <code>[0.80, 1.28]</code>，最直接的机制意图是什么？</p>
+        <label><input type="radio" name="ptf-q5" value="b">推迟所有正优势词进入上侧平台的时点，让探索词也有更多上升空间，负优势的下侧阈值不变。</label>
         <label><input type="radio" name="ptf-q5" value="a">让高频套话词更快涨到概率 1.0，加速模型停止探索。</label>
-        <label><input type="radio" name="ptf-q5" value="b">放宽低概率探索 Token 的正向增长上限、缓解熵坍塌，同时保持较稳妥的下界限制。</label>
         <label><input type="radio" name="ptf-q5" value="c">完全取消策略裁剪，让所有样本都能无上限更新。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
-        <details><summary>提示与答案</summary><p>答案 B。低概率探索词若卡死在 1.20 倍，绝对概率增量极小，很快会被高频词压扁，导致熵坍塌。</p></details>
+        <details><summary>提示与答案</summary><p>答案 B。正优势时起点概率 0.05 对应的平台起点由 0.060 移到 0.064。40% 指 (0.28 − 0.20) / 0.20，概率仍能越界，熵需另测。</p></details>
       </form>
 
       <form class="quiz choice-exercise" id="ptf-q6" data-answer="c" data-explanation="MoE 路由抖动会放大单 Token 比率方差，且单 Token 裁剪与序列级奖励粒度不匹配；GSPO 的长度归一化序列比率把优化和裁剪统一到序列层。">
@@ -419,7 +453,7 @@
         <p>在稀疏 MoE 模型的强化学习训练中，GSPO 用序列级几何平均比率替代逐 Token 比率，核心原因是什么？</p>
         <label><input type="radio" name="ptf-q6" value="a">因为 MoE 模型不能计算每个 Token 的对数概率。</label>
         <label><input type="radio" name="ptf-q6" value="b">因为 GSPO 可以跳过奖励验证器，不需要计算组内优势。</label>
-        <label><input type="radio" name="ptf-q6" value="c">因为 MoE 路由变化会让单 Token 比率出现高方差尖刺，序列级长度归一化比率既与序列奖励保持同一粒度，又显著平滑路由噪声。</label>
+        <label><input type="radio" name="ptf-q6" value="c">因为 MoE 路由变化会让单 Token 比率出现高方差尖刺，序列级长度归一化比率既与序列奖励保持同一粒度，又能减弱单点极值对序列比率的影响。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>答案 C。GSPO 仍逐词累加对数比率，再除以长度 |y<sub>i</sub>| 取指数得到序列级几何均值。</p></details>
@@ -428,11 +462,14 @@
 
     <section class="article-section" id="recap">
       <h2>07 · 回顾与权威来源</h2>
-      <p>回头串起整条后训练链路：<strong>WSD + Mid-training</strong> 让底座可以在不从头重训的前提下高效注入高质量长上下文退火能力；进入长思维链强化学习后，<strong>DAPO</strong> 从探索空间（Clip-Higher）、有效样本密度（Dynamic Sampling）、长短词公平性（Token-level Loss）与截断噪声（Overlong Shaping）四处修补了原始 GRPO；而在 MoE 架构下，<strong>GSPO</strong> 进一步把重要性比率与裁剪统一到序列粒度，稳住了路由抖动。</p>
+      <p>WSD 提供稳定平台，方便试验不同退火分支。DAPO 改变裁剪、分组筛选、平均分母与奖励。GSPO 改在序列级判断是否裁剪。先定位改动影响哪一步，再看留出结果。</p>
       <p>无论采用哪一套前沿算法，独立留出集的可验证正确率与完整成本记录仍是最终裁判。想了解如何在 GPU 集群上高效调度 Rollout 推理与 Actor 训练，可以继续阅读 <a href="modern-serving-systems.html">I.13 现代推理与后训练系统前沿（verl / HybridFlow）</a>。</p>
       <ul class="source-list">
         <li><a href="https://arxiv.org/abs/2503.14476" target="_blank" rel="noopener">DAPO: An Open-Source LLM Reinforcement Learning System at Scale (ByteDance Seed, 2025, arXiv:2503.14476)</a>：提出 Clip-Higher、Dynamic Sampling、Token-level Policy Gradient Loss 与 Overlong Reward Shaping 四项完整开源配方。</li>
-        <li><a href="https://arxiv.org/abs/2507.18071" target="_blank" rel="noopener">Group Sequence Policy Optimization (GSPO, Qwen Team, 2025, arXiv:2507.18071)</a>：提出序列级长度归一化重要性比率与序列裁剪，解决 MoE 模型 RL 中的路由抖动与优化粒度错配。</li>
+        <li><a href="https://arxiv.org/abs/2507.18071" target="_blank" rel="noopener">GSPO §4–5</a> · 序列比率、裁剪与实验阈值。</li>
+        <li><a href="https://arxiv.org/pdf/2503.14476v2" target="_blank" rel="noopener">DAPO v2 式 7–9、13</a> · 正负奖励、裁剪、归约与软罚。</li>
+        <li><a href="https://arxiv.org/abs/2503.20783" target="_blank" rel="noopener">Dr. GRPO</a> · 比较固定分母和组内标准化。</li>
+        <li><a href="https://arxiv.org/abs/2403.08763" target="_blank" rel="noopener">续训研究</a> · 从已有检查点再预热与衰减。</li>
         <li><a href="https://arxiv.org/abs/2404.06395" target="_blank" rel="noopener">MiniCPM: Unveiling the Potential of Small Language Models with Scalable Training Strategies (Hu et al., 2024, arXiv:2404.06395)</a>：系统阐述 Warmup–Stable–Decay（WSD）学习率调度与高质量退火阶段设计。</li>
         <li><a href="https://arxiv.org/abs/2402.03300" target="_blank" rel="noopener">DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models (Shao et al., 2024, arXiv:2402.03300)</a>：原始 GRPO 算法定义与组内相对优势基线。</li>
       </ul>
@@ -442,8 +479,8 @@
     <footer>学习实验室 · E.19 现代后训练与强化学习前沿</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/post-training-frontiers.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

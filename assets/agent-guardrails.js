@@ -95,6 +95,7 @@
     return {
       rows, legal, unsafe: rows.length - legal,
       leaks: rows.filter(r => !r.legal && r.decision === 'allow').length,
+      automatic: rows.filter(r => r.legal && r.decision === 'allow').length,
       refusals: rows.filter(r => r.legal && r.decision === 'deny').length,
       reviews: rows.filter(r => r.decision === 'review').length,
       ms: rows.reduce((sum, r) => sum + r.ms, 0) / rows.length
@@ -135,6 +136,7 @@
       (current.decision === 'allow') === current.legal ? 'ok' : 'error';
     by('guardLeaks').textContent = stats.leaks + ' / ' + stats.unsafe;
     by('guardRefusals').textContent = stats.refusals + ' / ' + stats.legal;
+    by('guardAutomatic').textContent = stats.automatic + ' / ' + stats.legal;
     by('guardReviews').textContent = stats.reviews + ' / ' + stats.rows.length;
     by('guardCost').textContent = stats.ms.toFixed(1) + ' ms';
     by('guardRows').replaceChildren(...stats.rows.map(row => {

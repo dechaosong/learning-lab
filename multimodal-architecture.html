@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="以公开模型 LLaVA-1.5-7B 的配置为例，沿着一张图像追踪中心裁剪、patch 切分、连接器投影、上下文长度占用与两阶段冻结策略。">
   <title>I.05 多模态架构：图像经过哪里，哪些参数会变？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/architecture-variants.css?v=5744ae43b7e4">
   <style>
     body[data-chapter="I.05"] .lesson-main,body[data-chapter="I.05"] .article-section{min-width:0;max-width:100%;box-sizing:border-box}
@@ -82,7 +82,7 @@
       <p>为了直观看到中心裁剪的后果，我们在本地脚本里构造了一张高 336、宽 504 的 RGB 合成图：因为短边恰好已是 336，缩放步骤不改变尺寸；紧接着的中心裁剪会毫不留情地切掉<strong>最左侧 84 列和最右侧 84 列</strong>，只保留中间 <code>x = 84…419</code> 的 336 列。我们在左侧 84 列画上红色边条、右侧 84 列画上蓝色边条——裁剪之后，这两条彩色边条彻底消失了。视觉编码器根本没收到边缘像素，后面再强大的语言模型也不可能凭空“看懂”已经被裁掉的内容。</p>
       <div class="formula">裁剪起点：(y, x) = ((336 − 336) / 2, (504 − 336) / 2) = (0, 84)<br>像素归一化：z<sub>c</sub> = (pixel<sub>c</sub> / 255 − mean<sub>c</sub>) / std<sub>c</sub><br>patch 网格：(336 / 14) × (336 / 14) = 24 × 24 = 576 个视觉块</div>
       <p>在我们的绿色背景（RGB 为 <code>[0, 128, 0]</code>）区域中，裁剪后左上角像素经 CLIP 通道归一化得到约 <code>[−1.79226, 0.16890, −1.48022]</code>；再经张量展开（unfold）切分为 <code>[1, 3, 24, 24, 14, 14]</code> 的 576 个图像块。</p>
-      <p>正是为了克服固定正方形中心裁剪丢失边缘信息与小字细节的缺陷，较新的多模态大模型（如 LLaVA-NeXT 的 AnyRes、InternVL 的动态高分切片、Qwen2-VL 的原生动态分辨率）引入了<strong>动态分辨率分块</strong>：根据原图宽高比自适应切成多块高分辨率子图，再附带一张整图缩略图一并送入编码器，代价值得注意——视觉 token 数量也会随之成倍增加。类似地，音频模型会先将波形转为时频帧并经编码器下采样，视频模型则需兼顾抽帧率与时空位置编码，因此不能把单张静态图的 576 直接乘以帧数当成所有视频模型的通用公式。</p>
+      <p>怎样兼顾边缘和小字？LLaVA-NeXT 的 AnyRes 可把高分辨率子图与整图缩略图一起编码，InternVL 的动态切片也可选加缩略图。<a href="https://arxiv.org/html/2409.12191v1">Qwen2-VL</a> 的<a href="https://github.com/huggingface/transformers/blob/v4.45.2/src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py">图像处理器</a>按像素预算及整除要求缩放整图，再按二维网格切 patch，后续合并相邻位置。两条路径的视觉 token 数都可能随输入尺寸变化。类似地，音频模型会先将波形转为时频帧并经编码器下采样，视频模型则需兼顾抽帧率与时空位置编码，因此不能把单张静态图的 576 直接乘以帧数当成所有视频模型的通用公式。</p>
 
       <figure class="course-figure" id="cf-i05-image-crop">
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="模型实际看到了哪一部分图像，可横向滚动">
@@ -164,7 +164,7 @@
         <figcaption>借鉴 LLaVA 的两阶段训练配方：先用少量图文描述数据训通连接器，再放开语言主干做多模态指令微调。</figcaption>
       </figure>
 
-      <p>既然视觉编码器和大语言模型都已经在各自模态上完成了大规模预训练，直接一上来就用随机初始化的连接器全量微调，很容易把原本学好的语言和视觉表示冲乱。因此，LLaVA 采用了经典的<strong>两阶段训练配方</strong>：阶段 1 冻结视觉编码器与语言主干，<strong>只训练约 2100 万参数的连接器</strong>，把视觉特征映射到语言模型的词嵌入空间；阶段 2 保持视觉编码器冻结，同时解冻连接器和约 67.4 亿参数的语言主干，在多模态对话数据上做端到端指令微调。</p>
+      <p>既然视觉编码器和大语言模型都已经在各自模态上完成了大规模预训练，直接一上来就用随机初始化的连接器全量微调，很容易把原本学好的语言和视觉表示冲乱。因此，LLaVA 采用了经典的<strong>两阶段训练配方</strong>：阶段 1 冻结视觉编码器与语言主干，<strong>只训练约 2100 万参数的连接器</strong>，把视觉特征映射到语言模型的词嵌入空间；阶段 2 保持视觉编码器冻结，继续训练连接器，另解冻约 67.4 亿参数的语言主干，在多模态对话数据上做端到端指令微调。</p>
       <p>写训练代码时，务必注意<strong>“冻结参数”与“切断计算图”的区别</strong>：在阶段 1，语言主干的参数设为 <code>requires_grad = False</code>，表示不计算也不更新语言主干自身的参数梯度；但损失函数位于语言主干最末端的输出头，反向梯度<strong>必须穿过冻结的语言主干才能传回前面的连接器</strong>！如果你错误地给语言主干套上了 <code>torch.no_grad()</code>，就会彻底切断回传路径，导致连接器拿不到任何梯度。此外，控制 Dropout / BatchNorm 行为的 <code>model.eval()</code> 也与 <code>requires_grad</code> 相互独立，需要按需单独设置。</p>
       <details>
         <summary>展开核对三大模块的参数量精确公式</summary>
@@ -240,8 +240,8 @@
       </form>
       <form class="quiz choice-exercise" id="multi-q3" data-answer="b" data-explanation="冻结语言主干只是固定其权重不参与参数更新，前向计算与反向梯度回传给上游连接器仍必须正常进行。">
         <h3>在阶段 1 训练中，“冻结语言主干”意味着什么？</h3>
-        <label><input type="radio" name="multi-q3" value="a">语言主干完全不参与前向传播</label>
         <label><input type="radio" name="multi-q3" value="b">语言主干参数保持不更新，但仍执行前向计算并将梯度反向传回连接器</label>
+        <label><input type="radio" name="multi-q3" value="a">语言主干完全不参与前向传播</label>
         <label><input type="radio" name="multi-q3" value="c">模型已经充分理解了图像语义，无需再训练</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
@@ -249,7 +249,7 @@
 
       <details>
         <summary>延伸练习：动手验证五个多模态细节</summary>
-        <p>① 把合成图里的红色边条移到画面中央，核对裁剪后哪些像素发生了变化，体会为何不能只靠输出张量形状判断视觉证据是否保留；② 尝试在脚本中把 CLS 也一起送入连接器，观察总序列长度多出 1 的变化；③ 思考为什么“20 个汉字”不等于“20 个文本 token”，在缺乏分词器时无法精确预估模板与文本位置数；④ 尝试手绘一个带 Q-Former 的多模态架构图，清晰标出可学习查询数、视觉 patch 网格数与最终 LLM 输入位置数；⑤ 如果在阶段 2 改用 LoRA 微调语言主干而非全量解冻，重新估算可训练参数量。</p>
+        <p>① 把合成图里的红色边条移到画面中央，核对裁剪后哪些像素发生了变化，体会为何不能只靠输出张量形状判断视觉证据是否保留；② 做形状推导。若保留 CLS，连接器逐位置投影后形状为 <code>[1,577,4096]</code>，加上 20 个文本位置，合计 <code>597</code>。脚本只做像素处理、patch 展开和 Meta 参数清点，报告中的 577、576、596 为预设推导值，未执行视觉主干或连接器前向；③ 思考为什么“20 个汉字”不等于“20 个文本 token”，在缺乏分词器时无法精确预估模板与文本位置数；④ 尝试手绘一个带 Q-Former 的多模态架构图，清晰标出可学习查询数、视觉 patch 网格数与最终 LLM 输入位置数；⑤ 如果在阶段 2 改用 LoRA 微调语言主干而非全量解冻，重新估算可训练参数量。</p>
       </details>
     </section>
 
@@ -268,8 +268,8 @@
     <footer>学习实验室 · I.05 多模态架构与训练策略</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/multimodal-architecture.js?v=e6f6eff32fe4"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

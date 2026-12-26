@@ -49,7 +49,7 @@
 </div>
 
 <h3 id="ol-estimator-depth">从批平均走到随机估计：哪些前提条件不能省？</h3>
-<p>如需补习数学前置，可参考 <a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a> 与 <a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>（文末本地复现可先配置 <a href="environment-setup.html">0.03 实验环境</a>）。当我们在固定参数 θ 下从 n 个样本中均匀独立、有放回地抽取 b 个样本求批平均梯度时，它的条件期望恰好等于全量梯度，方差缩小为单样本的 1 / b。若是无放回抽样则带有限总体修正；而固定顺序读取或非均匀采样并不满足这条无偏性质。</p>
+<p>如需补习数学前置，可参考 <a href="derivatives-gradients.html">M.04 导数、偏导与梯度</a> 与 <a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>（文末本地复现可先配置 <a href="environment-setup.html">0.03 实验环境</a>）。当我们在固定参数 θ 下从 n 个样本中均匀独立、有放回地抽取 b 个样本求批平均梯度时，它的条件期望恰好等于全量梯度，方差缩小为单样本的 1 / b。若是无放回抽样则带有限总体修正；而固定顺序读取或未经校正的非均匀采样通常不保证这条无偏性质。</p>
 <div class="formula">全量梯度 g = (1 / n) Σ gᵢ； 批平均梯度 ĝ = (1 / b) Σ gᵢⱼ。<br>
 合并两个大小分别为 n₁、n₂ 的微批时：ĝ = (n₁ ĝ₁ + n₂ ĝ₂) / (n₁ + n₂)。</div>
 <p>举个具体例子：1 个样本的梯度是 4，另外 3 个样本的平均梯度是 0，完整 4 个样本的平均梯度是 1；如果直接把两个微批均值 (4 + 0) / 2 算成 2，就犯了分母错误，换什么优化器都救不回来。后续 <a href="training-diagnostics.html">B.14</a> 会用真实自动微分专门排查这类微批汇总问题（若含 Dropout 等随机层，两次调用间还需保持掩码一致）。</p>
@@ -67,18 +67,18 @@
 <div class="prose">
 <div class="formula">SGD：θₜ = θₜ₋₁ − ηₜ gₜ。<br>
 Momentum（动量法）：b₀ = [0, 0]； bₜ = μ bₜ₋₁ + gₜ； θₜ = θₜ₋₁ − ηₜ bₜ。</div>
-<p>这里 η 是学习率，μ ∈ [0, 1) 是历史动量的保留比例，缓冲向量 b 与梯度同形状。本章采用与 PyTorch <code>torch.optim.SGD</code> 默认设置一致的写法：无阻尼（dampening = 0）、无 Nesterov 前瞻、学习率乘在动量缓冲之外。需要注意，有些教材会把动量写成指数移动平均 <code>eₜ = μ eₜ₋₁ + (1 − μ) gₜ</code>，在同一个 η 下两者的步长相差 <code>1 / (1 − μ)</code> 倍，手算时切勿混用。</p>
+<p>这里 η 是学习率，μ ∈ [0, 1) 是历史动量的保留比例，缓冲向量 b 与梯度同形状。本章采用与 PyTorch <code>torch.optim.SGD</code> 默认设置一致的写法：无阻尼（dampening = 0）、无 Nesterov 前瞻、学习率乘在动量缓冲之外。需要注意，有些教材会把动量写成指数移动平均 <code>eₜ = μ eₜ₋₁ + (1 − μ) gₜ</code>，两者从零起步、μ 固定、输入同一串梯度时，在同一个 η 下步长相差 <code>1 / (1 − μ)</code> 倍，手算时切勿混用。</p>
 <p>让我们亲手算前两步。取默认起点 θ₀ = [−2, 2]、尺度 s = 4、批大小 2，第一批读入 T1 和 T2：</p>
 <ul>
 <li><strong>第 1 步（读 T1、T2）：</strong>T1 残差为 −2 − 0.8 = −2.8，贡献 [−2.8, 0]；T2 预测为 4 × 2 = 8、残差为 8 − (−4.8) = 12.8，贡献 [0, 51.2]。两样本平均得 <strong>g₁ = [−1.4, 25.6]</strong>。取 η = 0.08，由于 Momentum 的初始缓冲 b₀ = [0, 0]，第一步 SGD 与 Momentum 完全重合，都更新到 [−1.888, −0.048]，训练损失从 38.42 骤降至 5.880352。</li>
 <li><strong>第 2 步（读 T3、T4）：</strong>必须在新参数 [−1.888, −0.048] 上重新求梯度，得到 g₂ = [−1.544, 6.016]。此时取 μ = 0.8，Momentum 把上一步的惯性叠进来：b₂ = 0.8 [−1.4, 25.6] + [−1.544, 6.016] = [−2.664, 26.496]，一步跨到 [−1.67488, −2.16768]。</li>
 </ul>
 <p>注意看第 2 步发生了什么：在平缓的 u 方向，连续同向的梯度叠加帮它走得更快；但在陡峭的 v 方向，上一步留下的巨大动量让它直接冲过了最小点 v = −1 跑到了 −2.17！这正是动量的双面性——<strong>惯性既能加速一致方向，也能在陡坡上造成过冲</strong>。</p>
-<p>顺便看一眼稳定性边界：在本章全批、s = 4 的二次目标上，普通梯度下降每步会把 v 方向的误差乘上 (1 − 8η)。因此只有当 <strong>0 &lt; η &lt; 0.25</strong> 时才会收敛；当 η = 0.25 时会在最小点两侧等幅来回跳动；一旦 η &gt; 0.25 就会迅速发散。当然，这个精确边界只属于当前二次函数，复杂神经网络需要结合实验来选步长。</p>
+<p>顺便看一眼稳定性边界：在本章全批、s = 4 的二次目标上，普通梯度下降每步会把 v 方向的误差乘上 (1 − 8η)。因此只有当 <strong>0 &lt; η &lt; 0.25</strong> 时才能保证从任意起点收敛。若初始 v = −1，这个方向始终没有误差。若初始 v ≠ −1，当 η = 0.25 时会在最小点两侧等幅来回跳动；一旦 η &gt; 0.25 就会迅速发散。当然，这个精确边界只属于当前二次函数，复杂神经网络需要结合实验来选步长。</p>
 </div>
 
 <h3 id="ol-velocity-depth">历史缓冲 ≠ 参数位移</h3>
-<p>细看单位可以避免很多公式混淆：缓冲 b 保留的是梯度的量纲，乘上学习率后的 Δθ = −η b 才是真正的参数位移。在学习率 η 恒定时，令速度 v = −η b 可以等价改写成 <code>vₜ = μ vₜ₋₁ − η gₜ</code>；但一旦学习率随训练步变化，把 η 放在缓冲里面还是外面就会产生不同轨迹。同理，如果改用指数平均版 <code>eₜ = μ eₜ₋₁ + (1 − μ) gₜ</code>，从零初始化出发始终有 e = (1 − μ) b，要产生同样大的步幅就必须把学习率放大到 1 / (1 − μ) 倍。</p>
+<p>细看单位可以避免很多公式混淆：缓冲 b 保留的是梯度的量纲，乘上学习率后的 Δθ = −η b 才是真正的参数位移。在学习率 η 恒定时，令速度 v = −η b 可以等价改写成 <code>vₜ = μ vₜ₋₁ − η gₜ</code>；但一旦学习率随训练步变化，把 η 放在缓冲里面还是外面就会产生不同轨迹。同理，如果改用指数平均版 <code>eₜ = μ eₜ₋₁ + (1 − μ) gₜ</code>，两种缓冲从零开始、μ 固定且接收同一串梯度时有 e = (1 − μ) b，要产生同样大的步幅就必须把学习率放大到 1 / (1 − μ) 倍。若保持相同 η 各自训练，第一步的位移就可能不同，从第二步起连输入梯度也可能不同。</p>
 <figure class="note" style="overflow-x:auto">
 <svg viewBox="0 0 680 190" role="img" aria-label="梯度、动量缓冲与参数位移是三个不同对象" style="width:100%;min-width:620px;height:auto">
 <path d="M340 45V70H155V95 M340 70H525V95 M155 135V160H525V135" fill="none" stroke="#3866d9" stroke-width="2"/>
@@ -86,11 +86,11 @@ Momentum（动量法）：b₀ = [0, 0]； bₜ = μ bₜ₋₁ + gₜ； θₜ 
 <rect x="20" y="95" width="270" height="40" rx="8" fill="#e5eefb"/>
 <rect x="390" y="95" width="270" height="40" rx="8" fill="#e6f3ef"/>
 <text x="340" y="34" text-anchor="middle" font-size="14">同一批次：在各自当前 θ 处求梯度 g</text>
-<text x="155" y="120" text-anchor="middle" font-size="13">SGD：直接沿 g 迈步</text>
-<text x="525" y="120" text-anchor="middle" font-size="13">Momentum：先更新缓冲 μ bₜ₋₁ + gₜ</text>
-<text x="340" y="183" text-anchor="middle" font-size="13">最后统一执行 θₜ = θₜ₋₁ − η × 更新方向</text>
+<text x="155" y="120" text-anchor="middle" font-size="13">SGD 取 dₜ = gₜ</text>
+<text x="525" y="120" text-anchor="middle" font-size="13">Momentum 取 dₜ = bₜ = μ bₜ₋₁ + gₜ</text>
+<text x="340" y="183" text-anchor="middle" font-size="13">两路的参数位移都是 Δθₜ = −η dₜ</text>
 </svg>
-<figcaption>梯度、动量缓冲与最终参数位移是三个不同量；两路只展示更新结构，不预设谁在同学习率下更优。</figcaption>
+<figcaption>以 SGD 为例，θ = 2、g = 3、η = 0.1 时，位移是 −0.3，新值是 1.7。两路只展示更新结构，不预设谁在同学习率下更优。</figcaption>
 </figure>
 </section>
 
@@ -129,7 +129,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <div class="lab">
 <div class="lab-head">
 <h3>三路优化器同步对比工作台</h3>
-<p>SGD、Momentum 与 Adam 并排读取完全相同的样本流。推荐先点“单步”核对首批手算值，再尝试“各执行最多 8 轮”或“连续运行”。修改任意超参数会自动停止运行并隐藏旧图，点击“应用配置”即可从起点重新对比。</p>
+<p>SGD、Momentum 与 Adam 并排读取完全相同的样本流。推荐先点“单步”核对首批手算值，再尝试“每路最多 8 批”或“连续运行”。修改任意超参数会自动停止运行并隐藏旧图，点击“应用配置”即可从起点重新对比。</p>
 </div>
 <div class="ol-controls">
 <label for="olBatch">批大小 batch<select id="olBatch"><option value="1">1 · 单样本</option><option value="2" selected>2 · mini-batch</option><option value="4">4 · 全批</option></select></label>
@@ -146,7 +146,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <div class="toolbar">
 <button class="btn primary" id="olApply">应用配置，从起点比较</button>
 <button class="btn" id="olStep">单步 · 各读一批</button>
-<button class="btn" id="olMany">各执行最多 8 轮</button>
+<button class="btn" id="olMany">每路最多 8 批</button>
 <button class="btn" id="olRun">连续运行 / 继续</button>
 <button class="btn" id="olPause">暂停</button>
 <button class="btn" id="olRestore">恢复有效配置与模型</button>
@@ -189,7 +189,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 </div>
 
 <h3 id="ol-protocol-depth">从机制演示走向真实选型：先定好公平比较规则</h3>
-<p>工作台让三种方法共用同一个 η₀，非常适合看清算法机制；但在真实项目里比较优化器时，不同方法适合的学习率范围截然不同（例如 SGD 常用 10⁻¹ 量级，Adam 常用 10⁻³ 量级），应当给每种方法分配<strong>相同数量的超参数候选、配对的随机种子以及统一的主预算</strong>，并在选型结束后只在独立测试集上报告一次最终成绩。绝不能只挑某个随机种子里最漂亮的一条曲线宣布赢家。</p>
+<p>工作台让三种方法共用同一个 η₀，非常适合看清算法机制；但在真实项目里比较优化器时，不同方法适合的学习率范围截然不同（例如 SGD 常用 10⁻¹ 量级，Adam 常用 10⁻³ 量级），应当给每种方法分配<strong>相同数量的超参数候选、配对的随机种子以及统一的主预算</strong>，并在选型结束后对每个入选模型只做一次独立测试。绝不能只挑某个随机种子里最漂亮的一条曲线宣布赢家。</p>
 <div class="table-scroll" tabindex="0">
 <table class="matrix-table">
 <thead><tr><th>比较维度</th><th>本章网页工作台</th><th>本地 PyTorch 实操</th></tr></thead>
@@ -197,23 +197,23 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <tr><td>主预算</td><td>每路样本梯度读取数 R</td><td>每候选 / 种子固定 42 次有效更新</td></tr>
 <tr><td>辅助记录</td><td>尝试步数、接受更新、额外评估前向</td><td>尝试 / 有效更新、样本读取数、耗时、状态字节</td></tr>
 <tr><td>选型依据</td><td>不自动判胜负，专注机制对照</td><td>3 个配对种子的验证集平均 BCE</td></tr>
-<tr><td>独立测试</td><td>仅设固定验证集用于观察</td><td>选定唯一配置后仅在测试集评估一次</td></tr>
+<tr><td>独立测试</td><td>仅设固定验证集用于观察</td><td>每种方法冻结一个合格配置，每个入选种子模型只测一次</td></tr>
 </tbody>
 </table>
 </div>
 <p>实际工程里还要留意 <strong>AMP（自动混合精度）</strong>与调度器的配合：如果某一步因梯度溢出被跳过，调度器必须跟随“实际生效的参数更新”而不是“尝试次数”推进。此外，所有发散失败的候选也应保留在实验记录里，绝不能事后删掉失败样本只报成功种子的平均值。</p>
 <figure class="note" style="overflow-x:auto">
-<svg viewBox="0 0 680 190" role="img" aria-label="验证集用于选出配置，测试集只在定案后做一次独立报告" style="width:100%;min-width:620px;height:auto">
+<svg viewBox="0 0 680 190" role="img" aria-label="各方法按验证均值选配置，冻结后每个入选模型单独测试一次" style="width:100%;min-width:620px;height:auto">
 <path d="M340 45V70H155V95 M340 70H525V95 M155 135V160H525V135" fill="none" stroke="#3866d9" stroke-width="2"/>
 <rect x="190" y="8" width="300" height="42" rx="8" fill="#edf2f8"/>
 <rect x="20" y="95" width="270" height="40" rx="8" fill="#e5eefb"/>
 <rect x="390" y="95" width="270" height="40" rx="8" fill="#e6f3ef"/>
 <text x="340" y="34" text-anchor="middle" font-size="14">训练：每方法 2 组候选 × 3 个配对种子</text>
-<text x="155" y="120" text-anchor="middle" font-size="13">按验证均值选出唯一配置</text>
-<text x="525" y="120" text-anchor="middle" font-size="13">冻结配置后：测试集只评一次</text>
+<text x="155" y="120" text-anchor="middle" font-size="13">每方法按验证均值选一个配置</text>
+<text x="525" y="120" text-anchor="middle" font-size="13">冻结后每个入选模型测试一次</text>
 <text x="340" y="183" text-anchor="middle" font-size="13">完整记录所有候选与失败，不挑最漂亮的一条</text>
 </svg>
-<figcaption>验证集负责选配置，测试集只在最终冻结后给出一次独立评估结果。</figcaption>
+<figcaption>Momentum、Adam、AdamW 各按三个种子的验证集平均损失选配置，只有三个种子都成功的候选才合格。所有搜索结束后才测试。若每种方法都有入选配置，共 3 种方法 × 3 个种子 = 9 条测试记录。</figcaption>
 </figure>
 </section>
 
@@ -341,6 +341,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <div class="prose">
 <p>想把每类优化器的数学细节吃透，可以沿着延伸专题继续读 <a href="momentum-nesterov.html">B.10 SGD、Momentum 与 NAG（Nesterov 加速梯度）</a>，核对动量前瞻位置；再进入 <a href="adaptive-optimizers.html">B.11 AdaGrad、RMSProp、Adam 与 AdamW</a> 对比各类自适应步长与解耦权重衰减。</p>
 <p>如果想在本地用 PyTorch 跑一套带配对种子、公平候选预算和断点恢复的完整小 MLP 对照实验，可按 <a href="labs/optimizers/README.md">本地优化器实操指南</a> 运行脚本并核对输出配置与记录表（注意本地脚本与本页教学小例的超参数不同，核对时请先确认配置一致）。</p>
+<p class="small">重跑本地实验会覆盖同名输出。要保留原报告，请为 <code>--output</code> 指定新路径。</p>
 </div>
 </section>
 
@@ -357,9 +358,9 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/optimizers-learning-rate.js?v=69a47efa3ece"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/optimizers-learning-rate.js?v=a0ab2fa51256"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

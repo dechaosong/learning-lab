@@ -89,7 +89,7 @@
       <p>为了让循环可执行、可复现，环境接口需要定义得很克制。本页的本地模拟环境参考原论文 §3 的思路，提供了三个精简动作：</p>
       <ul>
         <li><code>search</code>：按标题打开对应文档，并返回该文档的概述句，同时把段内查找游标归零。</li>
-        <li><code>lookup</code>：在当前打开的文档里，从游标位置往后查找下一条包含指定关键词的句子；连续调用会继续往后翻，而不会反复停在第一句。若尚未打开任何文档，则返回错误。</li>
+        <li><code>lookup</code>：在当前打开的文档里，每个关键词分别维护游标，从该词上次命中的下一句继续查找；连续调用会继续往后翻，而不会反复停在第一句。若尚未打开任何文档，则返回错误。</li>
         <li><code>finish</code>：向独立检查器提交最终答案，结束本次任务。</li>
       </ul>
 
@@ -104,8 +104,10 @@
 
       <pre class="react-output">{"tool":"search","argument":"青港馆"}
 {"tool":"lookup","argument":"设计者"}
-// 根据这一步实际观察到的设计者姓名，再决定下一次 search 的参数
+{"tool":"search","argument":"林禾"}
+{"tool":"lookup","argument":"出生地"}
 {"tool":"finish","argument":"白石"}</pre>
+      <p>默认资料、无故障时，每行是一个可单独粘贴的动作。<code>call-1</code> 打开青港馆，<code>call-2</code> 返回“设计者：林禾。”，据此让 <code>call-3</code> 打开林禾的资料，<code>call-4</code> 返回“出生地：白石。”。若第二次调用后直接提交白石，虽然城市猜对，仍会得到 <code>missing_evidence_chain</code>。迁移题的第二条回执改为周岚，所以第三步要搜周岚，第四条回执指向南湾，最后提交南湾。</p>
       <p>原论文的问答环境对接的是维基百科（Wikipedia）检索，<code>search</code> 会返回词条开头五句话或相近词条建议；本页为了便于离线观察，只返回自定义文档的概述句，保留了相同的交互思想（见<a href="https://arxiv.org/html/2210.03629v3">原论文 §3</a>）。</p>
       <figure>
         <div class="react-flow">
@@ -114,7 +116,7 @@
           <span>观察（observe）<br>核对编号与版本后接纳</span><b aria-hidden="true">→</b>
           <span>下一轮提议<br>只读已接纳观察</span>
         </div>
-        <figcaption>每轮动作拆成 3 次单步推进。本实验约定 <code>finish</code> 不调用外部环境，因此不扣工具预算，预算只计 <code>search</code> 与 <code>lookup</code>。</figcaption>
+        <figcaption><code>search</code> 与 <code>lookup</code> 各推进 3 次，依次提议、执行和接纳观察，各扣 1 次调用。<code>finish</code> 只推进 2 次，先提议、再判卷，不扣调用。上例共推进 14 次，调用 4 次。</figcaption>
       </figure>
       <p>还要留意一点：工具报错本身也是一条观察，而“收到一条返回”并不自动等于“拿到了可信事实”。在下面的实验里，宿主会单独保存真实回执，核对调用编号和数据版本，拒绝过期、篡改或重复塞入的回执。这层核验是面向工程落地的补充设计，原论文并未涵盖完整的持久化与防篡改机制。</p>
     </section>
@@ -181,7 +183,7 @@
         <pre class="react-output" id="reactCompareResult"></pre>
       </div>
 
-      <p><strong>光猜对答案还不够：</strong>独立检查器会直接从当前文档重建“展馆 → 设计者 → 出生地”的关系，不仅核对最终答案，还要求观察记录里确实包含这两条 <code>lookup</code> 证据。它不限制你必须按固定顺序查找——你可以用手动输入先查“周岚”，再回头查“青港馆”补足关系证据，照样能够通过。相反，直接猜中“白石”却没有查证轨迹，仍会被判失败。</p>
+      <p><strong>光猜对答案还不够：</strong>独立检查器会直接从当前文档重建“展馆 → 设计者 → 出生地”的关系，不仅核对最终答案，还要求观察记录里确实包含这两条 <code>lookup</code> 证据。它不限制你必须按固定顺序查找——在设计者改为周岚的迁移题中，你可以用手动输入先查“周岚”，再回头查“青港馆”补足关系证据，照样能够通过。相反，直接猜中“白石”却没有查证轨迹，仍会被判失败。</p>
       <p>当资料缺失时，观察驱动规则会提交 <code>UNKNOWN</code> 并记为弃权（<code>abstained</code>），表示“因缺少资料而诚实停止”，而不是把没有答案算作成功。遇到首次搜索临时失败时，重试会额外消耗 1 次调用：原本需要 4 次成功查询的任务，在预算 4 下就会因额度用尽而失败，放到预算 6 下则能恢复成功。而携带旧版本的回执会在接纳阶段被宿主直接拦截，不会混入当前事实。</p>
       <aside class="react-source-note">本实验中的控制器只按固定前缀解析文档，旨在清晰展示“观察驱动”与“证据检查”的机制；它不具备通用自然语言理解能力，三个对照结果也不能用来推断真实大语言模型的可靠性。</aside>
     </section>
@@ -217,14 +219,15 @@
           </tbody>
         </table>
       </div>
-      <p>仔细看这组数字，会发现一个非常值得警醒的事实：在单次采样下，ReAct 在需要外部查证的 FEVER 上领先 CoT，但在 HotpotQA 上反而比 CoT 低了 2.0 个百分点。这说明<strong>并不是“加上工具循环就一定全面胜出”</strong>，收益高度取决于任务特点、工具质量和检索成本。原论文后面还测试了把 ReAct 与多次采样投票（自洽性，Self-Consistency）结合的混合策略，虽然分数更高，但也消耗了多倍的采样计算，不能当作同成本下的直接提升（见<a href="https://arxiv.org/html/2210.03629v3">论文 Table 1 与实验设置</a>）。</p>
+      <p>按<a href="https://arxiv.org/pdf/2210.03629v3#page=4">论文 §3.1–3.2</a>，测试时只提供问题或主张，不附支持段落。作者从 HotpotQA、FEVER 训练集分别抽取 6、3 个示例，手写 ReAct 轨迹用于提示。表 1 评的是最终答案或标签。本页还要查到两段关系证据，两种通过率不可直接比较。</p>
+      <p>仔细看这组数字，会发现一个非常值得警醒的事实：在单次采样下，ReAct 在需要外部查证的 FEVER 上领先 CoT，但在 HotpotQA 上反而比 CoT 低了 2.0 个百分点。这说明<strong>并不是“加上工具循环就一定全面胜出”</strong>，收益高度取决于任务特点、工具质量和检索成本。另一个基线 CoT-SC 才以温度 0.7 采样 21 条思维链并投票。混合策略按条件切换，例如 ReAct 在规定步数内未作答时再启用 CoT-SC，反向策略则在最高票答案不足半数时转用 ReAct。比较分数时还要比较实际采样和检索成本（见<a href="https://arxiv.org/html/2210.03629v3">论文 Table 1 与实验设置</a>）。</p>
       <p>阅读 Agent 相关论文的实验表时，建议养成核对五要素的习惯：任务与数据集划分、模型与提示词、工具接口能力、采样与调用预算、评分标准。对于论文里展示的典型案例或人工抽样错误分析，也要注意它的抽样分母——几条漂亮的成功轨迹能帮你理解机制，但不能替代整个测试集上的统计表现。</p>
       <div class="quiz">
         <form class="choice-exercise" id="react-delta" data-answer="b" data-explanation="HotpotQA：27.4 − 29.4 = −2.0 个百分点；FEVER：60.9 − 56.3 = +4.6 个百分点。两项任务和指标定义不同，不应直接平均后宣称普遍更可靠。">
           <fieldset>
             <legend>手算 · 上表中 ReAct 相对 CoT 的指标变化是多少？</legend>
-            <label><input type="radio" name="react-delta" value="a">两个任务都明显提高，说明 ReAct 普遍比 CoT 更可靠。</label>
             <label><input type="radio" name="react-delta" value="b">HotpotQA 为 −2.0 个百分点，FEVER 为 +4.6 个百分点。</label>
+            <label><input type="radio" name="react-delta" value="a">两个任务都明显提高，说明 ReAct 普遍比 CoT 更可靠。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -281,8 +284,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/react-paper-core.js"></script>
 <script src="assets/react-paper.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

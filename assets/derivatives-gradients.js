@@ -37,13 +37,13 @@ function table(id,heads,rows){const t=el('table'),h=el('thead'),tr=el('tr'),b=el
 function svg(id,view,label){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg');s.setAttribute('viewBox',view);s.setAttribute('role','img');s.setAttribute('aria-label',label);$(id).replaceChildren(s);return (tag,attrs,text)=>{const n=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));if(text!==undefined)n.textContent=text;s.append(n);return n;};}
 function drawScalar(r){
  const span=Math.max(.75,2*r.h),xs=Array.from({length:81},(_,i)=>r.x-span+2*span*i/80),f=fn.bind(null,r.kind),series=[{color:'#3866d9',points:xs.map(x=>[x,f(x)])}];
- if(stage>=2)series.push({color:'#ad4f23',points:[[r.x-span,r.values[1]-r.forward*span],[r.x+span,r.values[1]+r.forward*span]]});
- if(stage>=3)series.push({color:'#188778',points:[[r.x-span,r.values[0]+r.central*(r.x-span-r.left)],[r.x+span,r.values[0]+r.central*(r.x+span-r.left)]]});
+ if(stage>=2&&r.right!==r.x)series.push({color:'#ad4f23',points:[[r.x-span,r.values[1]-r.forward*span],[r.x+span,r.values[1]+r.forward*span]]});
+ if(stage>=3&&!r.coincident)series.push({color:'#188778',points:[[r.x-span,r.values[0]+r.central*(r.x-span-r.left)],[r.x+span,r.values[0]+r.central*(r.x+span-r.left)]]});
  if(stage>=4&&r.exact!==null)series.push({color:'#7e49a4',points:[[r.x-span,r.values[1]-r.exact*span],[r.x+span,r.values[1]+r.exact*span]]});
  const ys=series.flatMap(s=>s.points.map(p=>p[1]));let low=Math.min(...ys),high=Math.max(...ys);if(low===high){low--;high++;}const pad=(high-low)*.08;low-=pad;high+=pad;
- const px=x=>70+500*(x-(r.x-span))/(2*span),py=y=>265-210*(y-low)/(high-low),add=svg('dgCurve','0 0 640 325','函数、前向割线、中心割线与解析切线，分别按步骤揭示');
+ const px=x=>70+500*(x-(r.x-span))/(2*span),py=y=>265-210*(y-low)/(high-low),legend=['蓝：函数',stage>=2&&r.right!==r.x&&'棕：前向割线',stage>=3&&!r.coincident&&'绿：中心割线',stage>=4&&!r.kink&&'紫：解析切线'].filter(Boolean).join('；'),add=svg('dgCurve','0 0 640 325',legend+(r.kink?'，尖点没有切线':''));
  for(let i=0;i<=4;i++){const x=r.x-span+2*span*i/4,y=low+(high-low)*i/4;add('line',{x1:px(x),y1:55,x2:px(x),y2:265,stroke:'#e0e7f1'});add('text',{x:px(x),y:287,'text-anchor':'middle'},tick(x));add('text',{x:62,y:py(y)+4,'text-anchor':'end'},tick(y));}
- add('text',{x:72,y:24},'蓝：函数；棕：前向割线；绿：中心割线；紫：解析切线');add('text',{x:310,y:315,'text-anchor':'middle'},'输入 x');
+ add('text',{x:72,y:24},legend);add('text',{x:310,y:315,'text-anchor':'middle'},'输入 x');
  series.forEach(s=>add('polyline',{points:s.points.map(p=>px(p[0])+','+py(p[1])).join(' '),fill:'none',stroke:s.color,'stroke-width':2.4}));
  if(stage>=2&&r.kink){
    [r.left,r.right].forEach((x,i)=>add('line',{x1:px(x),y1:py(Math.abs(x)),x2:px(0),y2:py(0),stroke:i?'#ad4f23':'#7e49a4','stroke-width':5}));
@@ -55,7 +55,7 @@ function invalidateS(message='输入已改变，旧割线/切线和扫描已隐�
 function renderS(){const r=scalar;$('dgSResult').hidden=false;for(let i=1;i<=4;i++)$('dgS'+i).hidden=i>stage;$('dgNext').disabled=stage===4;$('dgSStatus').textContent=stage+'/4 · 同一函数、观察点和间隔的计算。';
  table('dgValues',['输入','实际浮点坐标','函数值'],[['x−h',String(r.left),fmt(r.values[0])],['x',String(r.x),fmt(r.values[1])],['x+h',String(r.right),fmt(r.values[2])]]);
  $('dgForward').textContent='前向差分 = [f(x+h)−f(x)]/h = '+fmt(r.forward)+'；后向差分 = [f(x)−f(x−h)]/h = '+fmt(r.backward)+'。';
- $('dgCentral').textContent='中心差分 = [f(x+h)−f(x−h)]/(2h) = '+fmt(r.central)+'。这是区间上的割线斜率，不是凭对称就证明导数存在。';
+ $('dgCentral').textContent='中心差分 = [f(x+h)−f(x−h)]/(2h) = '+fmt(r.central)+(r.coincident?'。坐标重合，保留差分计算值，隐藏受影响的割线。':'。仅凭对称不能证明导数存在。');
  $('dgAnalytic').textContent=r.exact===null?'|x| 在 x = 0 的左右导数分别为 −1 和 1，导数不存在；中心差分 0 不能当作该点导数。':'解析导数公式值='+fmt(r.exact)+'；前向绝对误差='+fmt(r.forwardError)+'；中心绝对误差='+fmt(r.centralError)+'。误差是对照解析导数算出的，这里演示的是数值差分而非自动微分。';
  $('dgRoundoff').textContent=r.coincident?'浮点提醒：x−h或x+h已与x重合。再缩小h不能保证更准确，差分0也不能证明解析导数0。':'有限h带来近似误差；过小h还会放大相减舍入。观察扫描表，不能把最小h自动当作最佳结果。';drawScalar(r);
 }
@@ -88,6 +88,7 @@ function readG(){return {p:[$('dgU').value,$('dgV').value],d:[$('dgD1').value,$(
 function renderG(){const r=grad;$('dgGResult').hidden=false;for(let i=1;i<=4;i++)$('dgG'+i).hidden=i>gStage;$('dgGNext').disabled=gStage===4;$('dgApply').disabled=gStage<4||!r.canApply;$('dgGStatus').textContent=gStage+'/4 · 当前点和下一候选分开报告。';
  $('dgQ').textContent='当前点='+pair(r.p)+'；q=2u²+uv+v²='+fmt(r.before)+'。偏导中另一坐标固定，不能沿任意方向一起改。';
  table('dgPartials',['分量','解析公式','公式值','中心差分 h = 0.0001'],[['∂q/∂u','4u+v',fmt(r.g[0]),fmt(r.partials[0])],['∂q/∂v','u+2v',fmt(r.g[1]),fmt(r.partials[1])]]);
+ if(gStage>=2&&r.partials.some((v,i)=>v===0&&r.g[i]!==0))$('dgQ').textContent+=' 注意：非零偏导的差分算成了 0。固定间隔与坐标尺度不匹配，两个函数值舍入后相同。';
  $('dgDirection').textContent='梯度='+pair(r.g)+'；‖梯度‖₂='+fmt(r.norm)+'。自选d='+pair(r.d)+'，沿路径p+t·d的变化率∇q·d='+fmt(r.rawDirectional)+'；单位方向='+pair(r.unit)+'，对应变化率='+fmt(r.unitDirectional)+'。'+(r.norm?'单位方向中最陡下降值为−‖∇q‖='+fmt(r.steepestUnit)+'。':'此点梯度为0，单位负梯度方向未定义；一般驻点仍须另查是否极小。');
  $('dgStep').textContent='候选p新=p−η∇q='+pair(r.next)+'；η='+fmt(r.eta)+'；实际移动长度η‖∇q‖₂='+fmt(r.stepLength)+'。真实q新='+fmt(r.after)+'；真实变化='+fmt(r.change)+'；只用一阶项预测的变化=−η‖∇q‖²='+fmt(r.localPrediction)+'，二次项 +'+fmt(r.eta**2*q(r.g))+(r.norm?'，橙圈回到原等高线时 η='+fmt(r.norm**2/q(r.g)):'')+'。'+(r.after>r.before?'这一有限步使函数上升：局部方向不保证任意步长都下降。':r.after===r.before?'本步函数值未下降，检查η和是否驻点。':'本例本步下降，不代表所有目标/步长都安全。')+(r.canApply?'':'候选超出可应用坐标范围，保留当前点；仍报告该候选的实际数值。');drawGradient(r);
 }

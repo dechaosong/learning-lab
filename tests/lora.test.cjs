@@ -15,6 +15,12 @@ function reference(s,samples,mode='lora'){
  let sum=0;
  for(const d of samples){const z=[];for(let i=0;i<6;i++){let yi=0;for(let j=0;j<4;j++){let weight=mode==='head'?s.head[i][j]:s.W[i][j];if(mode==='lora')for(let k=0;k<s.config.rank;k++)weight+=s.config.alpha/s.config.rank*s.B[i][k]*s.A[k][j];yi+=weight*d.x[j];}z.push(yi);}const m=Math.max(...z);sum+=m+Math.log(z.reduce((a,v)=>a+Math.exp(v-m),0))-z[d.target];}return sum/samples.length;
 }
+test('trainable factors and elements actually changed by each SGD step are distinct',()=>{
+ const first=L.step(L.make()),second=L.step(first.state);
+ assert.deepEqual(first.changed,{A:0,B:6,head:24});
+ assert.equal(second.changed.A,4);
+ for(const c of [{alpha:0},{init:'zero'}])assert.deepEqual(L.step(L.make(c)).changed,{A:0,B:0,head:24});
+});
 test('column-vector head equals the actual pretrained decoder logits',()=>{const s=L.make();for(const d of [...L.TRAIN,...L.VALID]){const f=C.forward(d.ids,S.model),x=L.features([d])[0].x;assert.deepEqual(x,f.hidden.at(-1));L.logits(s,x).forEach((v,i)=>near(v,f.logits.at(-1)[i],1e-12));}assert.equal(C.parameterCount(S.model),212);assert.equal(L.BASE.pretrainSteps,60);});
 test('finite differences independently check every A, B and full-head gradient',()=>{const s=L.make({rank:2,alpha:1.7});s.B=s.B.map((row,i)=>row.map((_,k)=>0.09*Math.cos(i+2*k)));for(const mode of ['lora','head']){const g=L.gradients(s,data,mode);near(g.loss,reference(s,data,mode));for(const [key,gkey] of mode==='lora'?[['A','dA'],['B','dB']]:[['head','dW']])for(let i=0;i<s[key].length;i++)for(let j=0;j<s[key][i].length;j++){const p=copy(s),m=copy(s),h=1e-5;p[key][i][j]+=h;m[key][i][j]-=h;near(g[gkey][i][j],(reference(p,data,mode)-reference(m,data,mode))/(2*h),2e-8);}}});
 test('input gradients flow through a frozen base and match independent differences',()=>{const s=L.step(L.make()).state;for(const mode of ['frozen','head','lora']){const g=L.gradients(s,data,mode);assert.ok(L.norm(g.dx)>0);for(let n=0;n<data.length;n++)for(let j=0;j<4;j++){const p=copy(data),m=copy(data),h=1e-5;p[n].x[j]+=h;m[n].x[j]-=h;near(g.dx[n][j],(reference(s,p,mode)-reference(s,m,mode))/(2*h),2e-8);}}});

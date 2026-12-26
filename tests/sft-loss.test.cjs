@@ -4,6 +4,16 @@ const S=require('../assets/sft-loss.js'),C=require('../assets/decoder-core.js'),
 const m=S.base(),initial=P.weights(m),batch=S.build();
 assert.deepEqual(batch.targets,[[null,null,3,5,null,null,null],[null,null,1,3,5,null,null]]);
 assert.equal(S.evaluate(m,batch).count,5);
+{
+ const masked=S.build(S.TRAIN,{fault:'prompt'});
+ assert.deepEqual(masked.targets,batch.targets);
+ assert.notDeepEqual(masked.keyMasks,batch.keyMasks);
+ const embeddingNorm=b=>Math.hypot(...S.gradient(m,b).gradient.filter((_,i)=>P.paths[i][0]==='embedding'&&P.paths[i][1]===2));
+ assert.ok(Math.abs(embeddingNorm(batch)-.06823047714628)<1e-12);
+ assert.ok(Math.abs(embeddingNorm(masked)-.05040757596420)<1e-12);
+ const direct=S.evaluate(m,batch).rows.filter(row=>row.sample===0&&row.nll!==null);
+ assert.deepEqual(direct.map(row=>[row.t,row.targetPos,row.target]),[[2,3,3],[3,4,5]]);
+}
 assert.equal(S.evaluate(m,S.build(S.TRAIN,{eos:false})).count,3);
 assert.equal(S.evaluate(m,S.build(S.TRAIN,{mode:'full'})).count,9);
 assert.deepEqual(S.build(S.TRAIN,{owner:'model'}).targets,S.build(S.TRAIN,{owner:'dataset'}).targets);

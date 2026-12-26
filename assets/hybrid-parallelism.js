@@ -49,8 +49,74 @@
     };
   }
 
-  if (typeof module !== 'undefined') module.exports = { schedule, hand, groups };
+  function splitContext(layout, local = false) {
+    const placements = {
+      contiguous: [[0,1,2,3], [4,5,6,7]],
+      zigzag: [[0,1,6,7], [2,3,4,5]],
+      striped: [[0,2,4,6], [1,3,5,7]]
+    };
+    const blocks = placements[layout];
+    if (!Array.isArray(blocks)) throw new RangeError('未知切分方式');
+    const rows = [];
+    blocks.forEach((block, rank) => block.forEach((original, slot) => {
+      const position = local ? slot : original;
+      rows[original] = { original, rank, position, x: Math.cos(position), y: Math.sin(position) };
+    }));
+    let extra = 0, missing = 0, changed = 0;
+    for (const q of rows) {
+      q.keys = [];
+      q.scores = [];
+      for (const k of rows) {
+        const expected = k.original <= q.original;
+        if (k.position > q.position) {
+          if (expected) missing++;
+          continue;
+        }
+        if (!expected) extra++;
+        const dot = q.x * k.x + q.y * k.y;
+        if (expected && Math.abs(dot - Math.cos(q.original - k.original)) > 1e-12) changed++;
+        q.keys.push(k.original);
+        q.scores.push(dot);
+      }
+    }
+    const ranks = blocks.map((block, rank) => {
+      const keys = block.flatMap(i => rows[i].keys);
+      const remote = keys.filter(k => rows[k].rank !== rank).length;
+      const blockBytes = block.length * 2 * 2 * 4;
+      return { block, positions: block.map(i => rows[i].position), edges: keys.length, remote,
+        readBytes: (remote ? 2 : 1) * blockBytes, sentBytes: blockBytes };
+    });
+    return { rows, ranks, extra, missing, changed };
+  }
+
+  if (typeof module !== 'undefined') module.exports = { schedule, hand, groups, splitContext };
   if (typeof document === 'undefined') return;
+
+  const layout = document.getElementById('cpLayout');
+  const positions = document.getElementById('cpPositions');
+  const query = document.getElementById('cpQuery');
+  function renderContext() {
+    const result = splitContext(layout.value, positions.value === 'local');
+    const q = result.rows[Number(query.value)];
+    document.getElementById('cpProbe').textContent =
+      `q${q.original} 在卡 ${q.rank}，使用编号 ${q.position}。可见键（原位置）[${q.keys.join(', ')}]，应为 [0…${q.original}]。` +
+      `与 k0 的点积为 ${q.scores[0].toFixed(3)}，原序列为 ${Math.cos(q.original).toFixed(3)}。`;
+    document.getElementById('cpRanks').innerHTML = result.ranks.map((r, i) =>
+      `<tr><th>${i}</th><td>${r.block.join(', ')}</td><td>${r.positions.join(', ')}</td>` +
+      `<td>${r.edges - r.remote} + ${r.remote} = ${r.edges}</td><td>${r.readBytes} B</td><td>${r.sentBytes} B</td></tr>`).join('');
+    document.getElementById('cpErrors').textContent =
+      `共 ${result.ranks[0].edges + result.ranks[1].edges} 条可见边。误看未来 ${result.extra} 条，漏看 ${result.missing} 条，仍可见但点积变化 ${result.changed} 条。`;
+  }
+  layout.addEventListener('change', renderContext);
+  positions.addEventListener('change', renderContext);
+  query.addEventListener('input', renderContext);
+  document.getElementById('cpReset').addEventListener('click', () => {
+    layout.value = 'contiguous';
+    positions.value = 'original';
+    query.value = '4';
+    renderContext();
+  });
+  renderContext();
 
   const out = document.getElementById('parallelOutput');
   if (!out) return;

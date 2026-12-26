@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>D.10 BERT、T5、GPT：三类架构怎样选 · Learning Lab</title>
   <meta name="description" content="用同一句话对照 BERT、T5、GPT 的输入、注意力可见范围与训练目标，亲手体验掩码填空、片段去噪与因果续写。">
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/model-families.css?v=ffc2bf02a978">
   <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/nlp-history-bridges.css">
@@ -36,10 +36,10 @@
         <p>进入三类架构之前，先明确三个基础概念：<strong>Token</strong> 是分词后的基本计算单元；<strong>Attention（注意力）</strong>矩阵的每一行，决定当前位置的查询向量（Query）可以读取哪些位置的键与值；<strong>监督标签</strong>则是训练时用来核对模型预测并计算损失的标准答案。不妨先想一个问题：在句子“我 / 喜欢 / 猫”中，如果要用“喜欢”所在位置预测下一个词“猫”，这个位置能提前看到“猫”吗？</p>
         <details>
           <summary>先想一想，再看解析</summary>
-          <p>做“预测下一个 Token”任务时绝不能提前看到“猫”。在“喜欢”这一行，模型只能读取“我”和“喜欢”，而“猫”仅作为计算交叉熵损失的监督标签，不能进入当前行的可见输入。反过来，如果任务改成完形填空，我们可以把原句替换成“我 / 喜欢 / [MASK]”，让最后一个位置同时读取左右上下文——可见信息由任务规则决定，不同任务允许读到的范围并不相同。</p>
+          <p>做“预测下一个 Token”任务时绝不能提前看到“猫”。在“喜欢”这一行，模型只能读取“我”和“喜欢”，而“猫”仅作为计算交叉熵损失的监督标签，不能进入当前行的可见输入。反过来，如果任务改成完形填空，我们可以把原句替换成“我 / [MASK] / 猫”，让中间的位置同时读取左边的“我”和右边的“猫”——可见信息由任务规则决定，不同任务允许读到的范围并不相同。</p>
         </details>
         <p>讨论大模型时，初学者最容易把三个层次混为一谈：<strong>架构</strong>规定神经网络模块如何连接；<strong>训练目标</strong>规定在哪些位置输出词表概率分布，并用交叉熵损失衡量它与标准答案的差距；<strong>下游任务</strong>则决定用户最终希望模型完成什么工作。三者常有固定搭配，却并非一回事。</p>
-        <p>如果你刚学完 D.09、尚未接触 <a href="language-model-training.html">D.12 语言模型训练</a>，只需先把握三种核心训练目标的直观差别：在每个受监督的位置上，模型都会输出整个词表的概率分布，训练的目标就是让正确词的概率尽量高。<strong>掩码语言建模（MLM，Masked Language Modeling）</strong>像完形填空，只对被遮住的几个位置算损失；<strong>连续片段去噪（Span Corruption）</strong>把原文里挖掉的连续词段压缩成占位符，让解码器按顺序把缺失片段重新写出来，并对写出的目标序列算损失；<strong>因果语言建模（Causal LM）</strong>则像逐词续写，让序列中的每个位置只看前文、预测紧随其后的下一个词，并对每个有效位置算损失。</p>
+        <p>如果你刚学完 D.09、尚未接触 <a href="language-model-training.html">D.12 语言模型训练</a>，只需先把握三种核心训练目标的直观差别：在每个受监督的位置上，模型都会输出整个词表的概率分布，训练的目标就是让正确词的概率尽量高。<strong>掩码语言建模（MLM，Masked Language Modeling）</strong>像完形填空，只对抽中监督的位置算 MLM 损失，即使其中一部分保留了原词；<strong>连续片段去噪（Span Corruption）</strong>把原文里挖掉的连续词段压缩成占位符，让解码器按顺序把缺失片段重新写出来，并对写出的目标序列算损失；<strong>因果语言建模（Causal LM）</strong>则像逐词续写，让序列中的每个位置只看前文、预测紧随其后的下一个词，并对每个有效位置算损失。</p>
         <p>接下来，为了便于手算核对，我们统一把中文例句切分成五个词——“我 / 喜欢 / 学习 / 语言 / 模型”（不模拟真实子词分词器），从同一句话出发，对比三类架构怎样组织输入、限制注意力可见范围和指定监督标签。</p>
       </div>
       <div class="cards">
@@ -158,7 +158,7 @@
 
     <section class="article-section" id="workbench">
       <h2>实验 · 三张卡，逐步展开同一句话</h2>
-      <p>下面的交互实验会根据你的勾选实时生成输入序列、可见性矩阵和监督标签。矩阵里的 ● 只代表架构规则允许读取，不代表训练后的注意力权重。勾选位置会同步改变 BERT 的空格和 T5 的连续片段；GPT 始终保持完整的下一 Token 预测目标，方便你并排对照。</p>
+      <p>先在纸上给同一句话标出 BERT、T5 和 GPT 各能读哪些词、在哪些位置预测、目标是什么。再用下方三步对照。这里为便于观察，BERT 把所有抽中位置都替换成 [MASK]。矩阵里的 ● 只代表架构规则允许读取，不代表训练后的注意力权重。勾选位置会同步改变 BERT 的空格和 T5 的连续片段；GPT 始终保持完整的下一 Token 预测目标，方便你并排对照。</p>
       <div class="lab">
         <div class="lab-head">
           <h3>三类架构结构对照台</h3>
@@ -258,8 +258,8 @@
       <div class="quiz">
         <form class="choice-exercise" id="family-task" data-answer="compare" data-explanation="两种方案在结构上都可行，实际选择应综合比较标注数据、输出格式约束、推理延迟和固定评测集上的效果。">
           <p><strong>方案选择：</strong>要做一个邮件三分类系统，更合理的评估思路是什么？</p>
-          <label><input type="radio" name="family-task" value="only" data-feedback="仅编码器接分类头确实常见，但这并非唯一可行方案，仅解码器同样可以通过生成类别词完成分类。">只能选用 BERT，因为 GPT 不能做分类。</label>
           <label><input type="radio" name="family-task" value="compare">把“编码器接分类头”与“解码器输出类别词”纳入对比，综合评测效果与成本。</label>
+          <label><input type="radio" name="family-task" value="only" data-feedback="仅编码器接分类头确实常见，但这并非唯一可行方案，仅解码器同样可以通过生成类别词完成分类。">只能选用 BERT，因为 GPT 不能做分类。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -308,7 +308,7 @@
       <h3>三条接口的移位规则绝不能混用</h3>
       <p><strong>BERT</strong> 在同一位置上预测被遮住的原词，未选中的位置把 <code>labels</code> 设为 <code>-100</code>（交叉熵损失中的忽略标记），不做任何因果移位。这里只构造了替换为 <code>[MASK]</code> 的分支，方便直观核对（实际预训练中的 10% 原词保留分支也是 MLM 目标的一部分，不可误解为因果模型允许偷看未来）。</p>
       <p><strong>T5</strong> 的编码器源输入是 <code>[5, 6, 30, 9, 1]</code>，目标标签是 <code>[30, 7, 8, 31, 1]</code>。调用 <code>T5ForConditionalGeneration</code> 时，框架会自动从 <code>labels</code> 右移构造出解码器输入 <code>[0, 30, 7, 8, 31]</code>，让解码器在因果自注意的同时交叉关注整个编码器源序列。因为框架已经完成了一次移位，调用方切忌再手动把 <code>labels</code> 右移第二次。</p>
-      <p><strong>GPT 类模型</strong>接收完全相同的 <code>input_ids</code> 和 <code>labels</code>，由框架内部将 <code>logits[:-1]</code> 与 <code>labels[1:]</code> 一一配对，本例产生 6 个有效监督目标。对比 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a> 可以看到另一套常见写法：如果在构造批次（batch）时就已经在外部手动切出 <code>X = s[:-1]</code> 和 <code>Y = s[1:]</code>，那么模型前向和交叉熵损失就不再移位。无论采用哪种接口约定，整条链路只能移位恰好一次，绝不能盲目照搬切片代码。</p>
+      <p>本例给 <strong>GPT 类模型</strong>传入两份相同的 [B,T] 序列，分别作为 <code>input_ids</code> 和 <code>labels</code>。前向得到 [B,T,V] 的 <code>logits</code> 后，框架在内部沿时间轴对齐，用 <code>logits[:, :-1, :]</code> 与 <code>labels[:, 1:]</code> 一一配对，本例产生 6 个有效监督目标。对比 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a> 可以看到另一套常见写法：<a href="labs/transformer/decoder_lab.py">batch(rows)</a> 把序列堆成 [B,T] 的张量 s，再切出 <code>X = s[:, :-1]</code> 和 <code>Y = s[:, 1:]</code>，随后模型前向和交叉熵损失就不再移位。无论采用哪种接口约定，整条链路只能移位恰好一次，绝不能盲目照搬切片代码。</p>
       <p>在上方展开的原始记录中，还可以看到逐层张量形状与真实注意力权重：BERT 每行都允许读取全部位置；GPT 的上三角注意力权重严格为 0；T5 编码器双向、解码器因果，而交叉注意力张量形状 <code>[1, 3, 5, 5]</code> 正好把 5 个解码位置连接到 5 个编码来源。仅仅检查张量形状一致并不足以证明掩码和标签正确，还必须核对被禁止位置的权重是否为 0 以及有效目标数是否吻合。</p>
       <h3>做架构选型时，多问一层评测维度</h3>
       <div class="tf-scroll">
@@ -352,8 +352,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/model-families.js?v=624c302795d7"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>
 <script src="assets/text-foundations.js?v=e70c00307d35"></script>

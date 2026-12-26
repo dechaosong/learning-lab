@@ -15,7 +15,7 @@
     .c14-controls label{display:grid;gap:6px;min-width:0}
     .c14-controls output{font-family:var(--mono);color:var(--blue);font-weight:600}
     .c14-svg-box{margin:20px 0;padding:12px;background:#fff;border:1px solid var(--line);border-radius:10px;overflow-x:auto}
-    .c14-svg-box svg{display:block;width:100%;height:auto;min-width:560px}
+    .c14-svg-box svg{display:block;width:100%;height:auto;min-width:760px}
     .c14-svg-box figcaption{margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7}
     .c14-panel{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:18px;margin:14px 0;min-width:0}
     #c14StageNote{white-space:pre-line}
@@ -37,7 +37,7 @@
     .c14-step-box{background:#fff;border:1px solid var(--line);border-top:3px solid var(--teal);border-radius:8px;padding:16px;font-size:14px}
     .c14-step-box h4{margin:0 0 8px;font-size:15px}
     .c14-step-box p:last-child{margin:0}
-    @media(max-width:600px){.c14-svg-box svg{min-width:480px}}
+
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
@@ -81,7 +81,7 @@
             <p>假设一款阅读与资讯 App 一天划分<strong>早晨（t=1）、中午（t=2）、晚间（t=3）</strong>三个触达窗口。为防止打扰过度引起关闭通知或卸载流失，系统规定<strong>每天最多只触达用户 1 次（额度 B = 1）</strong>。早晨发出去，中午和晚间就没额度了——此刻决策必须把<strong>“眼前收益”</strong>与<strong>“留着额度等后续机会的期望收益”</strong>放在同一把尺子上比较。</p>
           </article>
         </div>
-        <p>如果沿用传统贪心思维（“只要眼前内容分数大于 0.25 就发”），系统很容易在早晨就把一天唯一的额度浪费在一条平平无奇的快讯上，等到晚间用户真正有空读深度好文时，却已经没有额度可发了。</p>
+        <p>如果沿用传统贪心思维（“只要眼前内容分数 ≥ 0.25 就发”），系统很容易在早晨就把一天唯一的额度浪费在一条平平无奇的快讯上，等到晚间用户真正有空读深度好文时，却已经没有额度可发了。</p>
       </section>
 
       <section class="article-section" id="single-step-wait">
@@ -164,11 +164,11 @@
         <div class="c14-three-col">
           <div class="c14-step-box">
             <h4>① 机会预测模型（含缺失观测掩码）</h4>
-            <p>用历史特征预测两件事：用户在未来时段 t 是否活跃可触达的<strong>到达概率 <code>p<sub>t</sub></code></strong>，以及到达并发送内容 c 后的<strong>条件价值 <code>E[r | arrive, c]</code></strong>。<strong>关键细节</strong>：若某用户在某时段根本没收到发送或没打开 App，日志里缺失条件反馈——训练条件价值头时必须用<strong>观测掩码（Mask）</strong>屏蔽该损失，绝不能把“未观测”当成“0 分拒绝”硬塞进去！</p>
+            <p>先定义发送前就能观察的机会，例如设备进入可触达状态。到达头用每个完整观察时段预测机会出现概率 pₜ。只有随后决定发出内容 c，才可能观察它送达后的打开与点击，进而估计条件价值 E[r | 到达，发送 c]。</p><p>未发时，对应的发送反馈未知。以送达后打开为目标，送达已确认、窗口成熟、日志完整且未打开就是 0；若只预测打开后的点击率，未打开则不进该条件分母。用观测掩码跳过缺失标签，不能把真实的 0 一并删掉。掩码本身也无法校正历史策略选择了哪些用户，参见 <a href="feedback-exploration.html#policy-value">C.11 覆盖检查</a>。</p>
           </div>
           <div class="c14-step-box">
             <h4>② Bellman 在线规划器（只吃当前可见分布）</h4>
-            <p>在真实请求时刻 t，规划器<strong>只能读取</strong>当前候选打分、剩余额度、冷却状态，以及预测模型给出的未来条件分布 <code>(p<sub>t+1..T</sub>, E[r<sub>t+1..T</sub>])</code>，倒推求出最优动作（不发或发哪条内容）。严禁在离线回放或训练特征中混入未来时段的真实到达标签。</p>
+            <p>在真实请求时刻 t，规划器<strong>只能读取</strong>当前候选打分、剩余额度、冷却状态，以及预测模型给出的未来到达概率与条件期望 <code>(p<sub>t+1..T</sub>, E[r<sub>t+1..T</sub>])</code>，倒推求出最优动作（不发或发哪条内容）。严禁在离线回放或训练特征中混入未来时段的真实到达标签。</p>
           </div>
           <div class="c14-step-box">
             <h4>③ 随机对照线上 A/B 实验</h4>
@@ -184,7 +184,7 @@
             <rect x="18" y="44" width="234" height="192" rx="8" fill="#ffffff" stroke="#9cb6e9"/>
             <rect x="18" y="44" width="234" height="32" rx="8" fill="#edf2ff"/>
             <text x="135" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="#2c52a8">1 · 机会预测模型</text>
-            <text x="32" y="98" font-size="12" font-weight="600" fill="#23364b">输出两项未来概率分布：</text>
+            <text x="32" y="98" font-size="12" font-weight="600" fill="#23364b">估计到达概率与条件价值：</text>
             <text x="32" y="120" font-size="11" fill="#405a76">• 未来到达概率 p_t = P(arrive_t=1)</text>
             <text x="32" y="140" font-size="11" fill="#405a76">• 条件价值 E[r(t, c) | arrive_t=1]</text>
             <rect x="32" y="156" width="206" height="66" rx="6" fill="#fff5e9" stroke="#e2be94"/>
@@ -218,7 +218,7 @@
             <text x="554" y="194" font-size="11" fill="#405a76">离线看不到“改策略后用户明后天</text>
             <text x="554" y="211" font-size="11" fill="#405a76">是否更愿留存或直接关掉推送”</text>
           </svg>
-          <figcaption><strong>图 2：</strong>预测模型负责对不确定的未来给出无偏概率分布，Bellman 规划器在给定分布和预算约束下求最优动作，线上 A/B 实验则用于验证真实的长期净增量。</figcaption>
+          <figcaption><strong>图 2：</strong>预测模型负责对不确定的未来估计到达概率和条件期望，两者都要核验，Bellman 规划器在给定分布和预算约束下求最优动作，线上 A/B 实验则用于验证真实的长期净增量。</figcaption>
         </figure>
 
         <aside class="warning"><strong>从 3 时段小例到真实触达系统：</strong>有限期 Bellman 最优方程与最优停时问题是运筹学与强化学习的经典框架（Bellman 1957；Sutton &amp; Barto）；下方交互实验台将它浓缩为 3 时段、1–2 额度、2 候选内容的小规模模型，方便手算推演。在真实业务中，用户疲劳度还会跨多天累积并受外部事件影响，策略最终能否提效仍需通过多日用户级 A/B 实验检验。</aside>
@@ -226,8 +226,12 @@
 
       <section class="article-section" id="interactive-lab">
         <h2>05 · 交互实验台：Bellman 倒推填表动画 + 未来泄漏侦探排查</h2>
-        <p>拖动下方滑块自由改变早晨当前价值 <code>r<sub>1</sub></code>、未来到达概率 <code>p</code>、晚间优质机会 <code>r<sub>3</sub></code>、每日额度 <code>B ∈ {1, 2}</code> 与连续触达冷却惩罚 <code>κ</code>，实时观察动态规划决策图与完整 <code>V(t, b, cool)</code> 表格如何翻转。点击<strong>“自动播放演示”</strong>可逐步回放 <code>t=3 → t=2 → t=1</code> 的 Bellman 倒推过程。</p>
+        <p>在下面的范围内，早晨和中午始终 C1 更高，晚间始终 C2 更高。发任一种内容都扣同样额度、进入相同冷却，因此可先取当期较高价值再比较发送与等待。若不同内容引起的冷却不同，就需分别计算两种动作的后续价值。</p><p>拖动下方滑块自由改变早晨当前价值 <code>r<sub>1</sub></code>、未来到达概率 <code>p</code>、晚间优质机会 <code>r<sub>3</sub></code>、每日额度 <code>B ∈ {1, 2}</code> 与连续触达冷却惩罚 <code>κ</code>，实时观察动态规划决策图与完整 <code>V(t, b, cool)</code> 表格如何翻转。点击<strong>“自动播放演示”</strong>可逐步回放 <code>t=3 → t=2 → t=1</code> 的 Bellman 倒推过程。</p>
 
+        <details><summary>独立变式 · 中午明明 C1 分更高，为什么会改发 C2？</summary>
+          <p>设中午已到达、尚未发送、还剩两次额度。C1 即时价值 0.50，C2 为 0.42。晚间到达概率 0.50，最佳内容原值 0.80。先算两种内容都让晚间扣 0.25 时的价值，再只把 C2 引起的冷却降为 0。</p>
+          <details><summary>核对两次决策</summary><p>同样冷却时，发 C1 得 0.50 + 0.50 × 0.55 = 0.775，发 C2 得 0.695，等待得 0.40。若改成只有 C2 不会造成冷却，它的总价值升为 0.42 + 0.50 × 0.80 = 0.82，超过 C1。下方主实验仍用相同的冷却规则。</p></details>
+        </details>
         <div class="lab" id="timingLab">
           <div class="lab-head">
             <div>
@@ -306,7 +310,7 @@
               <li><strong>翻转 1（到达率下降）</strong>：保持 <code>B = 1, r<sub>1</sub> = 0.30, r<sub>3</sub> = 0.80</code>，把未来到达概率 <code>p</code> 从 <code>0.50</code> 往左拖到 <code>0.25</code>：等待期望 <code>V(2, 1)</code> 跌到 <code>0.275 &lt; 0.30</code>，早晨最优动作立刻从“等待”翻转为“立刻发 C1”！</li>
               <li><strong>翻转 2（预算放宽）</strong>：恢复默认参数，把每日额度从 <code>B = 1</code> 切换到 <code>B = 2</code>：早晨立刻从“等待”翻转为“发 C1”，全天期望收益从 <code>0.450</code> 升至 <code>0.700</code>。</li>
               <li><strong>边界验证（高到达率与同分优先等待）</strong>：先心算再调滑块——设 <code>B = 2, p = 0.95, r<sub>3</sub> = 0.80, κ = 0.25</code>。中午仅剩 1 次额度时，无论是否冷却，发送的净收益（0.50 或 0.25）都不如等晚间的 0.76，两行都会选择等待；再把晚间收益 <code>r<sub>3</sub></code> 和冷却惩罚 <code>κ</code> 都设为 <code>0.30</code>，晚间冷却中发送净收益为 0，与等待打平，按规则仍选择等待。</li>
-              <li><strong>翻转 3（冷却惩罚拉开触达间隔）</strong>：在 <code>B = 2</code> 下，把冷却惩罚 <code>κ</code> 从 <code>0.25</code> 降到 <code>0.00</code>，看中午冷却行 <code>(t=2, b=1, 冷却中)</code> 从“不发等待”变成“继续连发 C1”；再拉回 <code>0.25</code>，冷却惩罚自动把第 2 次触达推到晚间！</li>
+              <li><strong>翻转 3（冷却惩罚拉开触达间隔）</strong>：先恢复默认，再设 <code>B = 2</code>，把冷却惩罚 <code>κ</code> 从 <code>0.25</code> 降到 <code>0.00</code>，看中午冷却行 <code>(t=2, b=1, 冷却中)</code> 从“不发等待”变成“继续连发 C1”；再拉回 <code>0.25</code>，冷却惩罚自动把第 2 次触达推到晚间！</li>
             </ul>
           </details>
         </div>
@@ -367,7 +371,7 @@
         </form>
 
         <form class="quiz choice-exercise" id="c14-q5" data-answer="b" data-explanation="未发送或未到达时并不知道用户“若收到会给几分”，不能伪造 0 分负样本；必须用观测掩码屏蔽条件价值头的缺失损失，把到达概率与条件价值分开建模。">
-          <h3>5 · 训练机会预测模型时，若某用户在中午既未收到触达也未打开 App，缺失的点击/价值标签应如何处理？</h3>
+          <h3>5 · 训练机会预测模型时，若某用户在中午有触达机会但没有发送，缺失的点击/价值标签应如何处理？</h3>
           <label><input type="radio" name="c14-a5" value="a">直接把缺失的条件价值标签填成 0，当成用户收到后明确拒绝来训练</label>
           <label><input type="radio" name="c14-a5" value="b">用观测掩码（Mask）屏蔽该样本在条件价值头上的损失，只用真实发生观测的样本监督条件价值，同时独立训练到达概率头</label>
           <label><input type="radio" name="c14-a5" value="c">把所有没在中午打开 App 的用户全天历史记录彻底删除</label>
@@ -378,8 +382,8 @@
 
         <form class="quiz choice-exercise" id="c14-q6" data-answer="b" data-explanation="在时刻 t 利用 t+1..T 的真实到达结果违反了时间因果性，这样的回放指标属于线上不可能复现的 Oracle 事后上界，只能衡量理想预测空间，不能当作可上线收益。">
           <h3>6 · 策略 X 每天早晨读取当天中午、晚间实际到达结果，再选收益最高的时段。即使 D1 与在线策略动作相同，能据此判断什么？</h3>
-          <label><input type="radio" name="c14-a6" value="a">该策略突破了 Bellman 最优方程的数学极限，可以直接全量发布到线上</label>
           <label><input type="radio" name="c14-a6" value="b">该策略在离线回放中发生了未来信息泄漏，实质是线上无法实现的事后先知上界（Oracle），只能作理论天花板参考</label>
+          <label><input type="radio" name="c14-a6" value="a">该策略突破了 Bellman 最优方程的数学极限，可以直接全量发布到线上</label>
           <label><input type="radio" name="c14-a6" value="c">说明只要离线指标足够高，就不再需要线上随机对照 A/B 实验</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -403,8 +407,8 @@
       <footer>学习实验室 · C.14 · 时机与内容联合决策</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/timing-budget-decisions.js?v=ae3e671410cf"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

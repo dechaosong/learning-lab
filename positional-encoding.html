@@ -105,7 +105,7 @@
       <h2>04 · RoPE：按各自的位置旋转 Q 和 K</h2>
       <div class="prose">
         <p><strong>RoPE（Rotary Position Embedding，旋转位置编码）</strong>换了一条思路：不在输入端叠加位置向量，而是先像往常一样算出内容投影 q 和 k，再按照它们各自的位置编号 m 和 n 分别旋转一个角度：Q<sub>m</sub> = R(mω)q，K<sub>n</sub> = R(nω)k。这里的 ω 是固定的角频率，表示“位置每往后挪 1 步，向量多旋转多少弧度”。旋转完成后，照常计算点积 Q<sub>m</sub> · K<sub>n</sub> 作为注意力匹配分数（本节实验先聚焦单对向量的未缩放点积，完整注意力还会继续做缩放、Mask、Softmax 与加权汇总 V）。</p>
-        <p>来手算一个立刻见效的例子：设 q = [1, 0]、k = [1, 1]，角频率 ω = π / 2（每步转 90°），位置 m = 0、n = 1。旋转后 Q<sub>0</sub> = [1, 0]，K<sub>1</sub> = [−1, 1]，点积等于 −1。现在把两个位置同时往后平移 1 步，变成 m = 1、n = 2：此时 Q<sub>1</sub> = [0, 1]，K<sub>2</sub> = [−1, −1]，再算点积仍然是 −1！原因非常直观：两个向量一起转过相同的角度，它们之间的夹角和各自长度全都没有变，点积自然分毫不差。</p>
+        <p>来手算一个立刻见效的例子：设 q = [1, 0]、k = [1, 1]，角频率 ω = π / 2（每步转 90°），位置 m = 0、n = 1。这里只算掩码前的点积。若采用因果自注意力，位置 0 不能读取位置 1。旋转后 Q<sub>0</sub> = [1, 0]，K<sub>1</sub> = [−1, 1]，点积等于 −1。现在把两个位置同时往后平移 1 步，变成 m = 1、n = 2：此时 Q<sub>1</sub> = [0, 1]，K<sub>2</sub> = [−1, −1]，再算点积仍然是 −1！原因非常直观：两个向量一起转过相同的角度，它们之间的夹角和各自长度全都没有变，点积自然分毫不差。</p>
       </div>
       <div class="lab" id="ropeLab">
         <div class="lab-head">
@@ -166,10 +166,10 @@
       </div>
       <ol class="step-list">
         <li><strong>对照手算结果：</strong>先不要调整滑块，连续点击三次“下一步”，依次看 Q 旋转、K 旋转和点积结果，核对输出是否为 −1。图中橙色虚线表示 K 在 Q 方向上的投影，空心圆标记了上一次操作时 K 的端点位置。</li>
-        <li><strong>验证共同平移不变性：</strong>连续点击“m、n 同时 +1”。你会看到 Q 和 K 同步绕原点转动，但点积始终保持不变；下方结果栏也同步验证了将 m、n 同时 +3 的点积。</li>
+        <li><strong>验证共同平移不变性：</strong>连续点击“m、n 同时 +1”。你会看到 Q 和 K 同步绕原点转动，但点积始终保持不变；下方结果栏也同步验证了将 m、n 同时 +3 的点积。现在只把 n 拖回与 m 相等，点积从 −1 变成 1。若缓存中的 K 沿用旧编号而新 Q 从零起算，也会改变相对位移。</li>
         <li><strong>观察周期重复与多频率切换：</strong>点击重置，固定 m = 0，把 n 依次调到 0、1、2、3，记录点积依次为 1、−1、−1、1——这说明不同相对位移也可能得到相同的点积。接着把角频率切换到 ω = 1 rad，再体验一次共同平移。</li>
       </ol>
-      <div class="warning"><strong>适用前提：</strong>上述“共同平移点积不变”要求旋转前的内容向量 q、k 相同且两端使用同一套频率。在完整的多层网络里，换了上下文后 q、k 自身可能会变，因此不能把单层恒等式夸大成“整段文本平移后模型所有输出绝对不变”。</div>
+      <div class="warning"><strong>适用前提：</strong>上述“共同平移点积不变”要求平移前后 q、k 各自保持不变，两端使用同一套频率，无需 q = k。在完整的多层网络里，换了上下文后 q、k 自身可能会变，因此不能把单层恒等式夸大成“整段文本平移后模型所有输出绝对不变”。</div>
     </section>
 
     <section class="article-section" id="relative">
@@ -188,12 +188,12 @@
         <p>在工程代码里，除了把相邻维 (2i, 2i + 1) 配对，也常见把前半维与后半维 (i, i + d / 2) 配对的写法（如 Hugging Face Transformers 中的 <code>rotate_half</code>）；只要线性投影权重的排列与配对方式保持一致，两者在数学上是完全等价的。</p>
         <p>此外，标准 RoPE 只旋转投影后的 Q 和 K，并不旋转 V，也不在输入端叠加位置向量。不同开源模型在频率基数（如从 10000 增大到 500000）和坐标配对方式上各有设定，加载权重时必须严格遵循该模型自身的配置。</p>
       </div>
-      <div class="warning"><strong>常见误区：距离越远，点积并不必然越小。</strong>在单频率下，Δ 每转满 2π，点积就会回到原值；即便在多频率组合下，也只存在整体衰减的统计趋势，并不是“任意两个词相隔越远、分数就单调下降”的数学定理。同样地，RoPE 公式能算出第 100000 个位置的旋转角，绝不代表模型未经专门训练或频率调整就能可靠处理 10 万长度的上下文。</div>
+      <div class="warning"><strong>常见误区：距离越远，点积并不必然越小。</strong>在单频率下，Δ 每转满 2π，点积就会回到原值；即便在多频率组合下，不同频率的贡献也可能相互抵消或加强，不能保证远处的分数更低。同样地，RoPE 公式能算出第 100000 个位置的旋转角，绝不代表模型未经专门训练或频率调整就能可靠处理 10 万长度的上下文。</div>
       <details>
         <summary>延伸对照 · RoPE 长上下文外推（PI / NTK-aware / YaRN）与 ALiBi / NoPE</summary>
         <ul>
           <li><strong>线性位置插值（PI）</strong>：将位置索引整体除以扩展倍率 s（m → m/s），把长序列压回训练时的角度范围，但会一并压缩高频维度，削弱近距离分辨率。</li>
-          <li><strong>NTK-aware 缩放与 YaRN</strong>：既然高频维度在训练期内早已转过多个周期、只需插值低频维度，<strong>NTK-aware</strong> 通过增大 RoPE 频率基数 θ<sub>base</sub>（如 10,000 → 500,000）优先拉长低频波长；<strong>YaRN</strong> 更进一步按波长将维度分为“不插值的高频段、线性过渡的中频段、插值的低频段”，并配以注意力温度缩放，配合少量继续训练即可高效外推。</li>
+          <li><strong>NTK-aware 缩放与 YaRN</strong>：为了尽量保留近处的位置差异，同时扩大可表达的距离，<strong>NTK-aware</strong> 通过增大 RoPE 频率基数 θ<sub>base</sub>（如 10,000 → 500,000）优先拉长低频波长；<strong>YaRN</strong> 更进一步按波长将维度分为“不插值的高频段、线性过渡的中频段、插值的低频段”，并配以注意力温度缩放，详见 <a href="https://arxiv.org/pdf/2309.00071">YaRN §3</a>。这些是频率设计的动机，实际效果还要按模型、训练长度和任务验证，单独插值低频也不能保证外推成功。</li>
           <li><strong>ALiBi 与 NoPE</strong>：<strong>ALiBi</strong> 不旋转 Q/K，而是在注意力分数上直接减去与距离成正比的线性斜率偏置 −m<sub>h</sub>|i − j|；<strong>NoPE</strong> 则干脆省略显式位置编码，仅依靠因果 Mask 造成的下三角不对称性隐式恢复位置信息（在部分现代混合架构中与局部 RoPE 交替使用，详见 <a href="long-context.html">H.05 长上下文</a>）。</li>
         </ul>
       </details>
@@ -216,8 +216,8 @@
       </figure>
       <div class="prose">
         <p>再看 KV Cache（键值缓存）中的位置延续。假设总长 5 个词元的序列分两步解码：先缓存前 3 个词元（位置 0、1、2），再追加后 2 个词元。如果新增块正确延续绝对位置 3、4，结果与一次性跑完 5 个词元的完整因果前向完全一致（最大误差仅 <code>1.11 × 10⁻¹⁶</code>）。但即便你的因果 Mask 写得完全正确，只要忘了加上前缀偏移量、把新增块的 Q 和 K 位置重新从 0 和 1 开始旋转，最终输出就会出现 <code>0.254526</code> 的明显偏差。这种隐蔽错误只测单个块、或只检查范数根本测不出来，必须对比“完整前向”与“缓存追加”的一致性才能抓到。</p>
-        <p>完成 <a href="environment-setup.html">0.03 环境准备</a> 后，可以在终端运行配套脚本复现以上全部实验，并对照 <a href="labs/attention_foundations/README.md">D.08 实验说明</a> 与 <a href="labs/attention_foundations/evidence/report.json">完整数值记录</a> 核对输出：</p>
-        <p><code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code></p>
+        <p>对照 <a href="labs/attention_foundations/README.md">D.08 实验说明</a> 与 <a href="labs/attention_foundations/evidence/report.json">完整数值记录</a> 核对输出。</p>
+        <p>已在 <a href="attention.html#af-framework">D.05</a> 运行过实验的读者，直接打开 <code style="overflow-wrap:anywhere">lab-runs/my-attention-foundations/report.json</code>，找到顶层的 <code>D08</code>。首次运行请按 D.05 的命令一次生成四章结果。重跑时指定新的输出子目录，脚本会拒绝已有目录。</p>
         <p>延伸练习：保持 Q、K、V 数值不变，把缓存前缀长度改成其他值，先手写出每个新词元的绝对位置再跑一遍“完整前向 vs 缓存追加”对照，并尝试故意把相邻配对和 half-split 混用观察误差。原始论文见 <a href="https://arxiv.org/abs/2104.09864v5" target="_blank" rel="noopener noreferrer">RoFormer（Su 等，v5）</a>。记住：“公式能算出大位置”、“缓存实现无误”以及“模型真能在长上下文里准确检索”是三件不同的事，最后一项我们会在 <a href="long-context.html">H.05 长上下文</a> 通过专门任务进一步检验。</p>
       </div>
     </section>
@@ -241,7 +241,7 @@
         <output class="feedback" aria-live="polite"></output>
         <details>
           <summary>提示与边界</summary>
-          <p>(5 + 7) − (2 + 7) = 3。只要旋转前的内容向量 q、k 和角频率组保持不变，RoPE 点积就完全不变；但如果平移的同时改变了词内容，点积当然会随之变化。</p>
+          <p>(5 + 7) − (2 + 7) = 3。只要旋转前的内容向量 q、k 和角频率组保持不变，RoPE 点积就完全不变；若内容也变了，点积就不再保证相等。例如 m = n，q = [1, 0]，把 k 从 [1, 1] 改成 [1, 2]，点积仍为 1。</p>
         </details>
       </form>
 
@@ -258,9 +258,9 @@
     <footer>Learning Lab · D.08 · 位置编码与 RoPE</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/positional-encoding.js"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/positional-encoding.js?v=b3b3cc06b6c6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

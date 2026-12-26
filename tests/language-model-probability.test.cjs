@@ -3,6 +3,15 @@ const {train, score, distribution, DEFAULT, BOS, EOS, UNK} = require('../assets/
 const close = (a,b) => assert.ok(Math.abs(a-b)<1e-12, `${a} != ${b}`);
 const m = train(DEFAULT);
 assert.equal(m.vocab.length, 7); assert.equal(m.total, 12);
+const withBird=train(DEFAULT+'\n我 喜欢 鸟');
+assert.equal(withBird.vocab.length,8);
+assert.deepEqual(withBird.vocab.filter(t=>!m.vocab.includes(t)),['鸟']);
+for(const [model,denominator] of [[m,9],[withBird,11]]) {
+  const row=distribution(model,'我',2,1).find(x=>x.token==='猫');
+  assert.equal(row.numerator,1);
+  assert.equal(row.denominator,denominator);
+  close(row.probability,1/denominator);
+}
 const s = score(m, '我 喜欢 猫');
 assert.equal(s.n, 4); close(s.probability, 4/9); close(s.nll, Math.log(9/4)/4); close(s.ppl, Math.sqrt(3/2));
 assert.deepEqual(s.steps.map(x=>x.p), [2/3,1,2/3,1]);

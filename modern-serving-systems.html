@@ -33,9 +33,9 @@
       <p class="lede">一块顶级 GPU 标称近千 TFLOPS（每秒万亿次浮点运算）算力，为什么单个请求逐字生成（Decode）时，算力利用率连 1% 都不到？为什么把预填充（Prefill）和解码（Decode）混在同一张卡上，新来一段长输入就会让在线流式输出明显卡顿？本章用最直白的 <strong>Roofline 屋顶线</strong> 算清硬件开销，再拆解 2025 年最具代表性的三大系统架构：<strong>Mooncake（PD 分离）</strong>、<strong>EAGLE-3（特征级投机解码）</strong>与 <strong>verl（HybridFlow 强化学习后训练引擎）</strong>。</p>
       <ul class="objectives">
         <li>手算<strong>算术强度（AI）</strong>与<strong>硬件拐点（Ridge Point）</strong>，用 Roofline 判定 Prefill 与不同 Batch 下的 Decode 究竟卡在算力还是显存带宽。</li>
-        <li>拆解混部抢占造成的逐词间隔（TPOT）尖刺，定量比较分块预填充（Chunked Prefill）与 <strong>Mooncake 式 PD 分离 + KV 池化</strong>的网络带宽门槛。</li>
+        <li>拆解混部抢占造成的单次词间延迟（ITL）尖刺，定量比较分块预填充（Chunked Prefill）与 <strong>Mooncake 式 PD 分离 + KV 池化</strong>的网络带宽门槛。</li>
         <li>理解 <strong>EAGLE-3</strong> 为什么能在低 Batch 显存带宽受限区“把闲置算力变成数倍加速”，以及为何在大 Batch 算力饱和后加速比会自然收窄。</li>
-        <li>读懂 <strong>HybridFlow / verl</strong> 的控制器解耦与 <strong>3D-HybridEngine</strong> 同卡权重重分片，解释它如何消掉强化学习（RL）集群里的 GPU 空转气泡。</li>
+        <li>读懂 <strong>HybridFlow / verl</strong> 的控制器解耦与 <strong>3D-HybridEngine</strong> 同卡权重重分片，解释它如何减少强化学习（RL）集群里的 GPU 空转气泡。</li>
       </ul>
       <div class="lesson-meta">
         <span>建议 70–90 分钟</span>
@@ -95,7 +95,7 @@
           <text x="668" y="97" text-anchor="middle" font-size="11" fill="#fff5e9">矩阵 × 向量（GEMV）</text>
           <text x="418" y="136" font-size="12" fill="#23364b">• 算术强度 AI ≈ 1.06 FLOPs/B ≪ 拐点 295</text>
           <text x="418" y="160" font-size="12" fill="#975528">• <tspan font-weight="700">显存带宽受限（Memory-bound）</tspan>：利用率上限 &lt; 1%</text>
-          <text x="418" y="184" font-size="11.5" fill="#65788c">• 主要决定 TPOT（每字间隔），要靠 Batch 或投机破局</text>
+          <text x="418" y="184" font-size="11.5" fill="#65788c">• 主要决定 TPOT（平均间隔），要靠 Batch 或投机破局</text>
         </svg>
         <figcaption><strong>图 1 · 7B 模型、上下文长度 L = 2048、批大小 B = 1 时的对比。</strong>Prefill 通过矩阵乘矩阵（GEMM）在单次权重读取上摊销上千个词元，算力充分吃满；而单请求 Decode 退化为矩阵乘向量（GEMV），绝大部分时间都花在搬运权重上。</figcaption>
       </figure>
@@ -103,15 +103,15 @@
 
     <section class="article-section" id="pd-mooncake">
       <h2>02 · PD 分离与 KV Cache 池化（Mooncake，FAST 2025）</h2>
-      <p>既然 Prefill 贪吃算力、Decode 贪吃显存带宽，把它们混在同一张 GPU 上（<strong>Colocated 混部</strong>）就会立刻打架：假设有 32 个老请求正在平滑吐字（每字 8 ms），突然闯进来一个 8K Token 的长文档请求做 Prefill（耗时 130 ms）。同一张卡上所有老请求只能集体停顿 130 ms，用户肉眼可见“突然卡了一下”——这就是严重的 <strong>TPOT（Time Per Output Token）尖刺</strong>。</p>
+      <p>假设同一组 GPU 上有 32 条老请求，每 8 ms 各发一个词。若在两步解码之间插入一段独占 130 ms 的预填充，下一词就得等 130 + 8 = <strong>138 ms</strong>。这是一次相邻词间隔（ITL）。如果其余 9 个间隔仍各为 8 ms，10 个间隔的平均值（TPOT）只有 (138 + 9 × 8) / 10 = 21 ms。</p>
       <div class="cards">
         <div class="card">
           <h3>过渡方案：Chunked Prefill（分块预填充）</h3>
-          <p>把长 Prefill 切成 512 Token 一段的小块，与正在执行的 Decode 请求拼成同一个 Batch 一起算。这样既把原本闲置的 Decode 算力利用起来，又把单步最大延迟限制在一个小块以内。但在超长上下文突发或严苛的 TTFT + TPOT 双重服务目标（<strong>SLO，Service Level Objective</strong>）下，P 与 D 仍共享同一块显存与调度队列。</p>
+          <p>把长 Prefill 切成 512 Token 一段的小块，与正在执行的 Decode 请求拼成同一个 Batch 一起算。这样既把原本闲置的 Decode 算力利用起来，也减少了每步插入的预填充工作。单步仍要算整批解码和历史注意力。但在超长上下文突发或严苛的 TTFT + TPOT 双重服务目标（<strong>SLO，Service Level Objective</strong>）下，P 与 D 仍共享同一块显存与调度队列。</p>
         </div>
         <div class="card">
           <h3>前沿架构：Mooncake 式 PD 分离 + KV 池化</h3>
-          <p><strong>Mooncake</strong>（Kimi / 清华团队，<a href="https://arxiv.org/abs/2407.00079" target="_blank" rel="noopener">arXiv:2407.00079</a>，FAST 2025）把集群拆成专门跑计算密集型 Prefill 的 <strong>P 节点</strong> 与专门跑显存带宽/容量密集型 Decode 的 <strong>D 节点</strong>，并围绕 <strong>全局 KV Cache 池（利用闲置 CPU 内存与固态硬盘 SSD，配合 RDMA 远程直接内存访问高速直连）</strong>做统一调度：公共前缀直接从池里命中复用，新算出的 KV Cache 经高速 RDMA 传给 D 节点，彻底消灭 D 节点的 Prefill 抢占尖刺。</p>
+          <p><strong>Mooncake</strong>（Kimi / 清华团队，<a href="https://arxiv.org/abs/2407.00079" target="_blank" rel="noopener">arXiv:2407.00079</a>，FAST 2025）把集群拆成专门跑计算密集型 Prefill 的 <strong>P 节点</strong> 与专门跑显存带宽/容量密集型 Decode 的 <strong>D 节点</strong>，并围绕 <strong>全局 KV Cache 池（利用闲置 CPU 内存与固态硬盘 SSD，配合 RDMA 远程直接内存访问高速直连）</strong>做统一调度：公共前缀直接从池里命中复用，新算出的 KV Cache 经高速 RDMA 传给 D 节点，减少 D 节点上预填充对解码的直接干扰。共享网络、传输队列和缓存不足仍可能引起等待。</p>
         </div>
       </div>
       <div class="formula">
@@ -131,7 +131,7 @@
       </ul>
       <div class="formula">
         投机解码有效加速比：Speedup = ((τ + 1) × t<sub>base</sub>) / (t<sub>draft</sub> + t<sub>verify</sub>(k<sub>tree</sub>))
-        <small>其中 τ 是每轮平均接受的草稿词元数。下方工作台假设验证 6 个候选节点时共享历史 KV Cache（忽略树内新增 KV 读写与分支管理开销），取 τ = 3、草稿耗时为 0.1 × 普通解码步时 + 0.30 ms。随着批大小 B 增大，树验证一旦跨过拐点撞上算力天花板，验证耗时就会明显上升，加速比也随之收窄。</small>
+        <small>本页的 τ 只数平均接受的草稿词元，未提前终止时每轮另交付一个修正或额外词元。读 EAGLE-3 论文时先核对分母与计数范围，若 τ 已指每轮生成的总长度，就直接代入分子替代 (τ + 1)，不能再加 1。下方工作台假设验证 6 个候选节点时共享历史 KV Cache（忽略树内新增 KV 读写与分支管理开销），取 τ = 3、草稿耗时为 0.1 × 普通解码步时 + 0.30 ms。随着批大小 B 增大，树验证一旦跨过拐点撞上算力天花板，验证耗时就会明显上升，加速比也随之收窄。</small>
       </div>
     </section>
 
@@ -145,7 +145,7 @@
       <p>如果每轮严格串行，又把集群硬切两半（一半卡永远跑推理、一半卡永远跑训练），那么做 Rollout 时训练卡集体干等，做训练时推理卡集体干等，还要在两套集群里各自存一份模型权重。字节跳动 Seed 与香港大学团队提出的 <strong>HybridFlow / verl</strong>（<a href="https://arxiv.org/abs/2409.19256" target="_blank" rel="noopener">arXiv:2409.19256</a>，EuroSys 2025）用两招解开了这个系统死结：</p>
       <ul>
         <li><strong>单控制器 + 多控制器混合编程模型</strong>：顶层用直观的单控制器脚本编排整个 RL 数据流（采样生成 Rollout → 奖励校验 → 计算优势 Advantage → 策略更新 Actor Update），底层每个角色依然交给各自最擅长的多控制器分布式引擎（vLLM / SGLang 与 FSDP / Megatron）高速并行执行，切换算法不必重写底层通信代码。</li>
-        <li><strong>3D-HybridEngine（同卡零冗余权重重分片 Resharding）</strong>：让 Actor 训练与 Rollout 推理<strong>共享同一池 GPU</strong>。训练完一步后，通过高速 <strong>AllGather（全局聚集通信）</strong>把分布式切分的训练权重原地重排成推理布局立刻生成 Rollout；生成完毕马上释放 KV Cache 切回训练布局，大幅压缩切换耗时与集群空转气泡。</li>
+        <li><strong>3D-HybridEngine（同卡权重重分片 Resharding）</strong>：让 Actor 训练与 Rollout 推理<strong>共享同一池 GPU</strong>。训练完一步后，通过高速 <strong>AllGather（全局聚集通信）</strong>把分布式切分的训练权重原地重排成推理布局立刻生成 Rollout；生成完毕马上释放 KV Cache 切回训练布局，大幅压缩切换耗时与集群空转气泡。</li>
       </ul>
 
       <figure class="mss-figure">
@@ -173,7 +173,7 @@
           <line x1="20" y1="122" x2="760" y2="122" stroke="#dae3ed" stroke-dasharray="4 4"/>
 
           <!-- Bottom: verl 3D-HybridEngine -->
-          <text x="20" y="148" font-size="13" font-weight="600" fill="#176f60">HybridFlow / verl（3D-HybridEngine）：全体 GPU 共享，原地重分片消除静态空转</text>
+          <text x="20" y="148" font-size="13" font-weight="600" fill="#176f60">HybridFlow / verl（3D-HybridEngine）：全体 GPU 共享，原地重分片减少静态空转</text>
           <text x="20" y="182" font-size="11.5" fill="#176f60">全体共享 GPU</text>
           <rect x="106" y="162" width="170" height="34" rx="6" fill="#3866d9"/>
           <text x="191" y="183" text-anchor="middle" font-size="11" font-weight="600" fill="#ffffff">全卡 Rollout 生成</text>
@@ -196,12 +196,15 @@
     <section class="article-section" id="workbench">
       <h2>05 · 交互实验台：Roofline 屋顶线 + 推理调度工作台</h2>
       <p>拖动批大小 <code>B</code> 和序列长度 <code>L</code>，切换模型规模、参考 GPU、调度模式与互联带宽，即可实时观察各个工作点在双对数 <strong>Roofline 屋顶线</strong>上的迁移以及请求时间线的变化。点击“自动播放演示”可以连贯走完从 <code>B = 1</code> 带宽瓶颈到 <code>B = 128, L = 1024</code> 树验证触顶的 5 个典型阶段：特别留意第 5 幕，此时橙色普通解码的算术强度为 59.7 FLOPs/B，仍在拐点左侧受显存带宽限制，而紫色树验证跃升到 358.1 FLOPs/B，跨过 295.2 拐点撞上了算力天花板（蓝色点始终表示整段预填充）。</p>
-      <p>关于各模式的首词交付规则：混部模式假设新请求恰在老请求执行 <code>D2</code> 时到达，需等这一步结束后整段预填充并发出首词；分块预填充从第一个混批开始计时，在最后一块结束时发出首词；PD 分离需等 P 节点算完并把 KV Cache 传到 D 节点后交付首词；EAGLE-3 在预填充结束发出首词，随后进入树状投机验证。时间线横向长度仅示意先后关系，算力利用率为理想上限。</p>
+      <p>关于各模式的首词交付规则：混部模式假设新请求恰在老请求执行 <code>D2</code> 时到达，需等这一步结束后整段预填充并发出首词；分块预填充从第一个混批开始计时，在最后一块结束时发出首词；本页 PD 分离约定 D 收齐 KV 后才交付首词（若由 P 先发首词，传输等待可能落入第一、二词的间隔）；EAGLE-3 在预填充结束发出首词，随后进入树状投机验证。时间线横向长度仅示意先后关系，算力利用率为理想上限。各模式起计条件和资源配置不同，不能当作等资源的端到端测速。</p>
+      <p><strong>先看能否放下。</strong>假设权重和 KV 常驻、不共享前缀、张量并行均匀分片，B 条长度 L 的解码请求每卡至少需要 <code>(权重字节 + B × L × 每词 KV 字节) / 每组卡数</code>。混部和分块另计一条新提示的 KV。PD 分离用两组卡，P、D 各存权重，按 D 接收时旧请求仍在算。投机模式看 B 条请求本身。以上均未计此后生成的 KV、临时张量、碎片和运行时开销。显存容量与每步读写量是两项不同的约束。</p>
+      <p>选 H100 SXM，把 B 调到 128、L 调到 8192。7B 单卡仅原请求和权重就需 151.439 GB，70B 四卡均分也要每卡 120.899 GB。两者均超过 80 GB，下面仍保留理论工作点供分析，不能据此报告可运行的速度。另两种参考卡没有给出显存容量。</p>
+      <p><strong>再看时间。</strong>混部、分块和 PD 分离的最长间隔只看示意窗口里老请求的相邻发词。为隔离预填充影响，背景解码始终按 B 条、每条 L 个缓存位置估算，不模拟新请求后续加入解码或历史增长。第一幕 34.36 ms 是一次延长的间隔。第二幕投机解码一轮约 4.985 ms，平均交付 4 词，摊销 1.246 ms/词。若成批发出，轮间可能接近 4.985 ms。没有逐词发射时间，无法估计最长间隔。</p>
       <div class="lab" id="mssWorkbench">
         <div class="lab-head">
           <div>
             <h3>Roofline 屋顶线与现代推理调度工作台</h3>
-            <p>统一 SI 单位（1 GB = 10⁹ B, 1 TB = 10¹² B）· 实时求解 AI、硬件拐点、TTFT、TPOT 与加速比</p>
+            <p>统一 SI 单位（1 GB = 10⁹ B, 1 TB = 10¹² B）· 实时求解 AI、硬件拐点、TTFT、平稳平均每词耗时、最长单次间隔与加速比</p>
           </div>
           <span class="badge">解析物理模型 · 非真实 GPU 实测</span>
         </div>
@@ -219,15 +222,15 @@
           <div class="controls">
             <label for="mssModel">模型规模（BF16）
               <select id="mssModel">
-                <option value="7b" selected>7B Dense（32 层 · GQA-8 · 单卡）</option>
+                <option value="7b" selected>7B Dense（32 层 · GQA-8 · 每组 1 卡）</option>
                 <option value="70b">70B Dense（80 层 · GQA-8 · 4 卡 TP 理想聚合）</option>
               </select>
             </label>
             <label for="mssHardware">参考 GPU 硬件规格
               <select id="mssHardware">
-                <option value="h100" selected>H100 SXM 参考（989 TFLOPS, 3.35 TB/s）</option>
+                <option value="h100" selected>H100 SXM（80 GB，989 TFLOPS，3.35 TB/s）</option>
                 <option value="teaching">教学整洁卡（300 TFLOPS, 2.0 TB/s → 拐点 150）</option>
-                <option value="workstation">单卡工作站参考（165 TFLOPS, 1.0 TB/s）</option>
+                <option value="workstation">工作站每卡参考（165 TFLOPS, 1.0 TB/s）</option>
               </select>
             </label>
             <label for="mssBatch">
@@ -242,7 +245,7 @@
               <select id="mssMode">
                 <option value="colocated" selected>混部 Colocated（Prefill 直接抢占）</option>
                 <option value="chunked">分块预填充 Chunked Prefill（512 tok/块）</option>
-                <option value="pd_mooncake">PD 分离 + KV 池化（Mooncake 架构）</option>
+                <option value="pd_mooncake">PD 分离（两组卡，传整段 KV）</option>
                 <option value="eagle3">EAGLE-3 特征级投机解码（6 节点树 · τ = 3.0）</option>
               </select>
             </label>
@@ -270,9 +273,9 @@
           <p id="mssChunkTotal"></p>
           <div class="table-scroll" tabindex="0"><table><thead><tr><th>块</th><th>历史</th><th>新增</th><th>因果对</th><th>注意力 FLOPs</th><th>混批 ms</th></tr></thead><tbody id="mssChunkRows"></tbody></table></div>
         </details>
-        <div class="table-scroll">
+        <div class="table-scroll" tabindex="0">
           <table>
-            <caption>当前硬件与负载下，五种系统路径的一阶 Roofline 对比明细</caption>
+            <caption id="mssCaption">当前硬件与负载下，五种系统路径的一阶 Roofline 对比明细</caption>
             <thead>
               <tr>
                 <th scope="col">阶段 / 路径</th>
@@ -313,7 +316,7 @@
             </tr>
             <tr>
               <td><strong>上线后需要另测</strong><br><span class="small muted">压测与灰度观测</span></td>
-              <td>端到端 HTTP/RPC 排队、分词、同步设备时钟、P95/P99 TTFT 与 TPOT、全部超时和拒绝请求与输出等价核验。<a href="inference-performance.html">I.11</a> 提供本地 CPU 计时示例。</td>
+              <td>端到端 HTTP/RPC 排队、分词、同步设备时钟、P95/P99 TTFT、TPOT 与单次 ITL、全部超时和拒绝请求与输出等价核验。<a href="inference-performance.html#arrival-lab">I.11 到达实验</a>可比较突发与分时提交，模拟结果不能用来估算线上容量。</td>
               <td>禁止只挑最快一次或删掉超时慢请求后报告延迟。</td>
             </tr>
           </tbody>
@@ -365,12 +368,12 @@
         <details><summary>提示与答案</summary><p>答案 A。正是这片闲置算力，给了增大 Batch、Chunked Prefill 和 EAGLE-3 投机验证施展空间。</p></details>
       </form>
 
-      <form class="quiz choice-exercise" id="mss-q5" data-answer="c" data-explanation="3D-HybridEngine 让 Actor 训练与 Rollout 推理复用同一组 GPU，并在阶段切换时原地重分片权重，避免了静态拆分双集群时的互等空转与双份显存冗余。">
+      <form class="quiz choice-exercise" id="mss-q5" data-answer="c" data-explanation="3D-HybridEngine 让 Actor 训练与 Rollout 推理复用同一组 GPU，并在阶段切换时原地重分片权重，减少静态拆分双集群时的互等空转与显存冗余。">
         <h4>5 · 架构理解：verl 的 3D-HybridEngine 怎样压低 RL 训练集群气泡？</h4>
         <p>在 GRPO / DAPO 等强化学习后训练中，HybridFlow（verl）的 3D-HybridEngine 解决的核心问题是？</p>
         <label><input type="radio" name="mss-q5" value="a">取消 Rollout 采样阶段，直接把强化学习改回监督微调。</label>
         <label><input type="radio" name="mss-q5" value="b">把推理和训练永久隔离在两套互不通信的集群里，并永久复制两份权重。</label>
-        <label><input type="radio" name="mss-q5" value="c">让 Actor 训练与 Rollout 推理共用同一池 GPU，通过高速原地权重重分片切换并行布局，大幅消除静态空转气泡与冗余显存。</label>
+        <label><input type="radio" name="mss-q5" value="c">让 Actor 训练与 Rollout 推理共用同一池 GPU，通过高速原地权重重分片切换并行布局，减少静态空转和冗余显存。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>答案 C。同时上层单控制器与底层多控制器引擎解耦，使得算法迭代不必反复重写底层通信。</p></details>
@@ -379,9 +382,10 @@
 
     <section class="article-section" id="recap">
       <h2>08 · 回顾与权威来源</h2>
-      <p>诊断任何一套现代大模型推理或强化学习后训练系统，都可以顺着同一套顺序拆解：先算<strong>算术强度</strong>并与硬件拐点对比，分清系统究竟卡在算力还是显存带宽；再顺着时间线查等待来自哪里——混部抢占看长预填充、分块混批看单步上限、PD 分离看 KV 传输耗时、投机解码看每轮净交付词数，而强化学习训练与采样共享集群时，则要把权重重分片开销和空转气泡算清楚。最后，一切纸面模型都要回到相同负载下的首词延迟、逐词间隔与完成吞吐实测中接受检验。</p>
+      <p>诊断任何一套现代大模型推理或强化学习后训练系统，都可以顺着同一套顺序拆解：先核对每卡最低驻留量，再算<strong>算术强度</strong>并与硬件拐点对比，分清系统究竟卡在算力还是显存带宽；再顺着时间线查等待来自哪里——混部抢占看长预填充、分块混批看单步上限、PD 分离看 KV 传输耗时、投机解码看每轮净交付词数，而强化学习训练与采样共享集群时，则要把权重重分片开销和空转气泡算清楚。最后，一切纸面模型都要回到相同负载下的首词延迟、逐词间隔与完成吞吐实测中接受检验。</p>
       <p>至此，I 篇（LLM 架构与运行系统）完成了从模型配置与多模态 / MoE 结构（<a href="llm-architecture-overview.html">I.01</a>–<a href="multimodal-architecture.html">I.05</a>），到单卡剖析与多维并行训练（<a href="single-device-training.html">I.06</a>–<a href="hybrid-parallelism.html">I.09</a>），再到在线推理服务、端到端交付与 2025 前沿 GPU 系统（<a href="inference-service-architecture.html">I.10</a>–I.13）的完整学习主线。</p>
       <ul class="source-list">
+        <li><a href="https://www.nvidia.com/en-us/data-center/h100/" target="_blank" rel="noopener">NVIDIA H100 SXM</a> 的显存规格。对照 <a href="hybrid-parallelism.html#cp-lab">I.09 八词实验</a>和 <a href="flash-attention-paper.html#cost">I.P1 读写量分析</a>，分别指出每卡驻留量、每步读写量和跨卡发送量的单位与范围。</li>
         <li><a href="https://dl.acm.org/doi/10.1145/1498765.1498785" target="_blank" rel="noopener">Williams, Waterman &amp; Patterson (2009): Roofline: An Insightful Visual Performance Model for Multicore Architectures (CACM)</a>：Roofline 屋顶线、算术强度与硬件拐点的奠基论文。</li>
         <li><a href="https://arxiv.org/abs/2407.00079" target="_blank" rel="noopener">Mooncake: A KVCache-centric Disaggregated Architecture for LLM Serving (Qin et al., FAST 2025, arXiv:2407.00079)</a>：以 KV Cache 池为核心的 Prefill–Decode 分离推理架构与过载保护调度。</li>
         <li><a href="https://arxiv.org/abs/2503.01840" target="_blank" rel="noopener">EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test (Li et al., 2025, arXiv:2503.01840)</a>：多层特征融合、直接 Token 分布预测与树状并行验证的无损投机解码。</li>
@@ -393,8 +397,8 @@
     <footer>学习实验室 · I.13 现代推理与后训练系统前沿</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/modern-serving-systems.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

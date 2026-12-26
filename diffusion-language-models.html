@@ -29,7 +29,7 @@
 
       <section class="article-section" id="setup">
         <h2>01 · 遮住词以后，模型到底在学什么？</h2>
-        <p>在 <a href="model-families.html#bert">D.10</a> 中我们见过 BERT 的标准 <strong>MLM（Masked Language Modeling，掩码语言建模）</strong>：它只随机遮住约 15% 的词，让模型根据上下文把空缺补回来，因此擅长做理解与表征，却没学过怎么从一片空白里凭空生成整段话。<strong>掩码扩散语言模型</strong>（如 <strong>LLaDA</strong>，Large Language Diffusion with mAsking）把这件事推进一步：在训练时让遮挡比例在 (0, 1) 之间大范围变化——从几乎完整的句子一直覆盖到几乎全空——并定义了一套从全掩码状态逐步去噪生成文本的反向过程。</p>
+        <p>在 <a href="model-families.html#bert">D.10</a> 中我们见过 BERT 的标准 <strong>MLM（Masked Language Modeling，掩码语言建模）</strong>：按 <a href="https://arxiv.org/pdf/1810.04805">BERT §3.1</a>，随机选约 15% 的词元作为预测目标，其中 80% 换成 [MASK]、10% 换成随机词元、10% 保留原词。显式换成 [MASK] 的约占全体 12%。这项训练没有定义从全空白生成整段话的过程。<strong>掩码扩散语言模型</strong>（如 <strong>LLaDA</strong>，Large Language Diffusion with mAsking）把这件事推进一步：在训练时让遮挡比例在 (0, 1) 之间大范围变化——从几乎完整的句子一直覆盖到几乎全空——并定义了一套从全掩码状态逐步去噪生成文本的反向过程。</p>
         <p>阅读这一类模型时，请先分清两种完全不同的“掩码”：输入序列里的特殊词元 <code>[MASK]</code> 表示“这个位置的内容被遮住了，等待预测”；而注意力层的掩码决定“某个位置能看见哪些上下文”。LLaDA 的掩码预测器去掉了单向因果掩码，因此每个空位都可以同时读取当前画布左右两侧所有已经可见的词。</p>
         <p>下面这 100 张虚构的天气卡片就是本章的“数据分布”，每张卡有两个词元：左边是天气，右边是动作。我们直接用这 100 张卡的精确频次充当完美预测器——只要筛选出与当前可见格子相符的所有卡片，就能算出另一格的条件概率。真实的扩散语言模型则是用同一套双向 Transformer 参数去拟合所有可能遮挡组合下的条件分布。</p>
         <div class="dm-card-grid" aria-label="100 张教学卡的四种组合">
@@ -44,7 +44,7 @@
       <section class="article-section" id="training">
         <h2>02 · 训练时，哪些位置参与算损失、给梯度？</h2>
         <p>训练一步的流程非常直白：取一条干净文本 x₀，从区间 (0, 1) 均匀抽取一个遮挡率 t；接着对每个位置独立抛一枚正面概率为 t 的硬币，决定是否把它替换成 <code>[MASK]</code>，得到加噪后的输入 xₜ。预测器只能看到 xₜ，干净原词留在损失函数一侧充当监督标签。</p>
-        <p>计算损失时，<strong>只有被遮住的位置直接计算交叉熵</strong>（未被遮住的位置虽然损失项为 0，但它们作为上下文参与了双向注意力，依然会沿着注意力通路收到梯度）。在指令微调（SFT）等条件生成任务中，LLaDA 会保持提示词（Prompt）全程不遮挡，只对目标回答部分按概率 t 随机加掩码。下面把卡片“晴 · 收伞”送入这个过程，动手拖动遮挡率观察变化：</p>
+        <p>计算损失时，<strong>只有被遮住的位置直接计算交叉熵</strong>（未遮住的位置可能作为上下文影响损失，间接收到梯度。试把 t 调到 0.1，两组固定阈值都没有遮住任何位置，这次损失及其梯度都为零）。在指令微调（SFT）等条件生成任务中，LLaDA 会保持提示词（Prompt）全程不遮挡，只对目标回答部分按概率 t 随机加掩码。下面把卡片“晴 · 收伞”送入这个过程，动手拖动遮挡率观察变化：</p>
 
         <div class="dm-lab lab" aria-labelledby="dmTrainTitle">
           <h3 id="dmTrainTitle">改变遮挡率 t，追踪输入画布与加权监督</h3>
@@ -106,7 +106,7 @@
           </div>
           <details>
             <summary>为什么“一轮写回两格”总是生成“晴 · 撑伞”，这和 33% 有什么关系？</summary>
-            <p>为了便于观察，本演示每格固定取概率最大的词（贪心选择），所以两格并行写回必定得到“晴 · 撑伞”。如果在全空画布上改成按边缘分布独立随机抽样，抽到“晴 · 撑伞”的概率是 0.60 × 0.55 = 33%，远高于真实卡堆里仅占的 20/100（20%）；反观如果先写下“撑伞”，下一轮重算左格时“雨”的概率是 35/55 ≈ 63.6%，就会自然转成“雨 · 撑伞”。</p>
+            <p>为了便于观察，本演示每格固定取概率最大的词（贪心选择），所以两格并行写回必定得到“晴 · 撑伞”。如果在全空画布上改成按边缘分布独立随机抽样，抽到“晴 · 撑伞”的概率是 0.60 × 0.55 = 33%，远高于真实卡堆里仅占的 20/100（20%）；反观如果先写下“撑伞”，下一轮重算左格时“雨”的概率是 35/55 ≈ 63.6%，此时切回贪心就得到“雨 · 撑伞”。若继续随机抽样，仍有 20/55 的概率得到“晴 · 撑伞”。</p>
           </details>
           <p id="dmDecodeReadout" aria-live="polite"></p>
         </div>
@@ -121,14 +121,14 @@
 
       <section class="article-section" id="blocks">
         <h2>04 · 块内并行去噪时，哪些 KV Cache 能够跨轮复用？</h2>
-        <p>掩码扩散模型还有一个绕不开的工程挑战：<strong>KV Cache（键值缓存）怎么复用？</strong>在全序列双向注意力中，哪怕前面某个位置已经填好了词且不再改动，只要后面空位新填了词，双向注意力就会让前面位置在深层的隐藏表示跟着变化——历史 K 和 V 全部失效，每一轮去噪都得把整条序列重算一遍。</p>
-        <p>为了打破这个瓶颈，<strong>块扩散（Block Diffusion）</strong>架构把“跨块顺序”与“块内并行”结合起来：先把文本切成固定大小的块，对已经完成的<strong>历史前缀块采用因果编码</strong>，使其 K、V 完全不依赖后面正在变化的活动块；而在当前活动块内部，则保留双向注意力做多轮去噪，并持续读取已经固化好的历史 KV Cache。等当前块彻底去噪定稿后，再把它做一次因果编码追加进历史缓存，然后推进到下一块。</p>
+        <p><strong>为什么不能保证整套 KV Cache 逐轮精确复用？</strong>若词元、位置和输入表示不变，没有额外时间输入，第一层注意力混合之前的 K/V 只由该位置投影得到，别处从 [MASK] 变成词并不会改变它们。但双向注意力会混入其他位置的信息，深层表示和对应的 K/V 就可能变化。<a href="https://github.com/ML-GSAI/LLaDA/blob/main/generate.py#L141-L145">LLaDA 参考实现</a>每轮调用全序列前向，这是该实现的选择。</p>
+        <p>块扩散（Block Diffusion）复用历史的关键是<strong>已提交的位置不读后续活动块</strong>，同一干净块内可以双向可见。下图采用 DiffusionGemma §3 的具体设计，先把文本切成固定大小的块，对已经完成的<strong>历史前缀块采用因果编码</strong>，使其 K、V 完全不依赖后面正在变化的活动块；而在当前活动块内部，则保留双向注意力做多轮去噪，并持续读取已经固化好的历史 KV Cache。等当前块彻底去噪定稿后，再把它做一次因果编码追加进历史缓存，然后推进到下一块。</p>
 
         <figure class="course-figure dm-architecture">
           <div class="course-figure-scroll" role="region" tabindex="0" aria-label="DiffusionGemma 分块推理图，可横向滚动">
             <img src="assets/diffusion-block-cache.svg" alt="提示词先经因果编码得到历史 KV。活动块做双向去噪并读取历史 KV，只有最终干净块再经因果编码后才追加到历史。">
           </div>
-          <figcaption><strong>图：分块扩散推理与 KV Cache 追加流程。</strong>上排先用因果编码建立提示词的历史缓存；中排活动块在读取历史 KV 的同时反复做双向去噪（图中示例从均匀随机词元起步）；整块定稿后，才经底部绿色通路追加进历史缓存。据 DiffusionGemma 技术报告图 4 重绘。<a class="course-figure-open" href="assets/diffusion-block-cache.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+          <figcaption><strong>图：DiffusionGemma §3 的分块推理与 KV Cache 追加流程。</strong>上排先用因果编码建立提示词的历史缓存；中排活动块在读取历史 KV 的同时反复做双向去噪（图中示例从均匀随机词元起步）；整块定稿后，才经底部绿色通路追加进历史缓存。据 DiffusionGemma 技术报告图 4 重绘。<a class="course-figure-open" href="assets/diffusion-block-cache.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
         </figure>
 
         <p>对比不同扩散语言模型时，记住抓住三个问题即可：第一，它采用什么噪声起点（LLaDA 从全 <code>[MASK]</code> 起步，DiffusionGemma 则从均匀随机词元起步并利用上一轮预测）？第二，哪些位置允许相互可见（全双向还是块间因果 + 块内双向）？第三，已经写出的词在后续轮次里是否还允许被改写？</p>
@@ -158,8 +158,8 @@
           <details><summary>核对推导</summary><p>第一轮右格按边缘分布选“撑伞”（55%）。第二轮在 55 张撑伞卡中，35 张为“雨”、20 张为“晴”，于是左格改选“雨”，最终组合“雨 · 撑伞”共 35 张。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="dm-q3" data-answer="b" data-explanation="历史前缀经因果编码产生，只依赖已提交的更早位置，因此不会受后面活动块反复去噪的影响。">
-          <h3>3. 在分块扩散推理中，当前活动块里的词还在反复修改，为什么前面已经提交的历史 KV Cache 可以直接复用？</h3>
+        <form class="quiz choice-exercise" id="dm-q3" data-answer="b" data-explanation="图示采用 DiffusionGemma §3。历史前缀经因果编码产生，只依赖本位置和更早的已提交位置，因此不会受后面活动块反复去噪的影响。">
+          <h3>3. 在图示的 DiffusionGemma 推理中，当前活动块里的词还在反复修改，为什么前面已经提交的历史 KV Cache 可以直接复用？</h3>
           <label><input type="radio" name="dm-q3" value="a">因为历史块与当前块共用同一个词表</label>
           <label><input type="radio" name="dm-q3" value="b">因为历史前缀采用因果编码，它的 K 和 V 不依赖后面尚在变化的活动块</label>
           <label><input type="radio" name="dm-q3" value="c">因为模型每一轮固定只能修改一个位置</label>
@@ -183,8 +183,8 @@
       <footer>学习实验室 · D.17 · 掩码扩散语言模型</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/diffusion-language-models.js?v=f504126c1cb1"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

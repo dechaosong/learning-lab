@@ -87,7 +87,7 @@
       <ol class="step-list">
         <li><strong>融合内容与位置：</strong>对默认序列 A、B、C 加上位置偏移后，依次得到 x₁ = [1, 0]、x₂ = [0.2, 0.9]、x₃ = [1.4, 0.8]。位置向量相当于给不同时间步贴上“座位号”，让模型能区分先来后到。</li>
         <li><strong>先屏蔽，再归一化：</strong>第 1 行只能看到 A，权重为 [1, 0, 0]，因此 h₁ = [1, 0]。第 2 行只能看到 A 和 B，缩放点积为 [0.2/√2, 0.85/√2]，随后只在这两项上做 Softmax。切记必须先在 Softmax 前加 −∞ 掩码，而不能先对全行归一化再把未来项清零——后者会把一部分概率质量白白丢掉，导致剩余权重之和小于 1。</li>
-        <li><strong>右移一位构造下一项监督：</strong>假设完整事件链为 A → B → C → E，训练输入写成 [A, B, C]，对应的目标序列右移一位写成 [B, C, E]。这样 h₁ 预测 B 时只能读到 A，h₂ 预测 C 时只能读到 A、B，当前要猜的答案绝不会出现在同一位置的输入中。</li>
+        <li><strong>目标取下一次事件 yₜ = xₜ₊₁：</strong>假设完整事件链为 A → B → C → E，训练输入写成 [A, B, C]，对应目标序列为 [B, C, E]。这样 h₁ 预测 B 时只能读到 A，h₂ 预测 C 时只能读到 A、B，输入相对目标右移一位。下一次事件不可见，但书号可以重复，例如 A → A。</li>
         <li><strong>用未来扰动做泄漏测试：</strong>保持前面所有历史不变，只把最后一条有效行为强行改成 [3, −2]。只要因果 Mask 实现正确，所有更早时间步的隐状态 h₁、h₂ 必须纹丝不动（差值严格为 0）；一旦取消未来屏蔽退化成双向注意力，更早位置的状态立刻会被未来的修改“污染”。注意至少需要两条有效行为，才能测出“更早位置”是否被影响。</li>
       </ol>
       <p>容易混淆的一点是：<strong>因果 Mask 管的是“能不能看到未来”，位置编码管的才是“谁先谁后”。</strong>两者的分工并不相同。比如在上面这个单层算子里，如果我们关掉位置向量，并保持最后一条行为 C 不动，只交换前面的 A 和 B（把 A → B → C 改成 B → A → C），由于第 3 步的 Query 仍然是 C，而前面两项在求和里对称，最终状态 h₃ 竟然完全不变；一旦打开位置编码，h₃ 立刻就能区分两种顺序。反过来，如果改动了最后一项，就算关掉位置，因为 Query 本身变了且前缀结构不同，最终状态还是会变。因此不能笼统地说“没有位置编码就完全不敏感”，而要拆开具体看哪一层、哪个位置受影响。</p>
@@ -125,16 +125,16 @@
           <button class="btn" id="sqReset" type="button">恢复默认</button>
         </div>
         <div class="anim-stage-strip" id="sqStageStrip" aria-label="序列监督演示阶段">
-          <span class="anim-stage-pill" data-sq-pill="1">① 构造右移 1 位的 (输入, 目标) 对</span>
-          <span class="anim-stage-pill" data-sq-pill="2">② 施加因果 Mask</span>
-          <span class="anim-stage-pill" data-sq-pill="3">③ 对比未来泄漏 / Padding 污染</span>
-          <span class="anim-stage-pill" data-sq-pill="4">④ 计算最终兴趣表示与排序</span>
+          <span class="anim-stage-pill" data-sq-pill="1">① 配对输入与下一次事件</span>
+          <span class="anim-stage-pill" data-sq-pill="2">② 均值与近期加权</span>
+          <span class="anim-stage-pill" data-sq-pill="3">③ 候选条件兴趣</span>
+          <span class="anim-stage-pill" data-sq-pill="4">④ 因果状态、未来扰动与排序</span>
         </div>
         <p class="sq-stage" id="sqStage" aria-live="polite"></p>
         <p class="sq-error" id="sqError" role="status"></p>
         <div class="sq-panel" id="sqFlowBox" hidden>
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
-            <h3 style="margin:0">实时因果右移与可见性流向</h3>
+            <h3 style="margin:0">下一项监督与可见范围（扰动数值见第 4 步）</h3>
             <label class="sq-inline" style="font-size:13px;color:#52677f"><input id="sqLeakToggle" type="checkbox"> 演示未来泄漏（取消因果 Mask，观察未来红线回流）</label>
           </div>
           <p class="small">绿色箭头指向记录中的下一本目标，蓝色分支用最终隐状态给待评候选打分；窄屏可横向滑动查看完整图。</p>
@@ -147,7 +147,7 @@
         <div class="sq-panel" id="sqPanel4" hidden><h3>4 · 因果可见性与未来扰动</h3><p class="small">未来扰动只在当前诊断副本中临时修改末项，不会改动上方输入与排序表，用于直接检验早期位置是否严格与未来隔离。</p><div class="sq-output" id="sqOutput4"></div></div>
       </div>
       <ol class="step-list">
-        <li><strong>测试反转历史：</strong>先完整运行默认配置并记下摘要，再点击“反转历史”重新运行。你会看到均值与候选条件摘要丝毫不变（各书权重只是换了行），唯有近期加权发生明显变化。</li>
+        <li><strong>测试反转历史：</strong>先完整运行默认配置并记下摘要，再点击“反转历史”重新运行。你会看到均值与候选条件摘要丝毫不变（各书权重只是换了行），这三种摘要中只有近期加权变化（对 D 的分数从 26/35 变为 23/35）。第四种路径的末项也从 C 换成 A，带位置的末状态从 [1.081072, 0.622821] 变为 [1.104574, 0.329601]。再关闭位置，只比较 A B C 与 B A C，末项固定为 C，末状态均为 [0.751745, 0.751745]。重新开启位置再比较。</li>
         <li><strong>测试切换候选：</strong>保持历史为 A B C，将待评候选从 D 换成 E。此时只有候选条件分支重新分配权重，均值、近期和因果状态均保持不变，但它们与新候选 q 的点积分数会相应更新。</li>
         <li><strong>测试衰减率与温度：</strong>把 ρ 改为 1，近期加权立即退化为均值池化；把 ρ 降到 0.2，权重高度集中在最后一条行为。再试着把 τ 调小，可以发现它只让候选注意力更尖锐，依然无法分辨顺序。</li>
         <li><strong>验证隔离与边界：</strong>观察第 4 步诊断表里因果模式早期差值严格为 0，而双向模式明显大于 0；随后尝试增加左侧 PAD 或清空历史，确认 PAD 不会污染有效位置、空历史会返回零占位并提示无证据。</li>
@@ -158,7 +158,7 @@
     <section class="article-section rm-extension" id="rm-cpu-practice">
       <h2>延伸实践 · 在本地用 Python 训练轻量因果序列模型</h2>
       <p>上面的网页工作台用固定二维向量拆解了前向计算。如果想把“序列监督构造、参数训练和因果隔离测试”完整跑一遍，可以直接运行仓库自带的本地 Python 实验脚本。它会基于 SASRec 的思路，在纯 CPU 上训练一个极简教学版因果自注意力模型（隐层维度 d = 8、1 层 1 头，包含位置嵌入、残差连接、层归一化 LayerNorm 与前馈网络 FFN，使用全 6 类物品的交叉熵损失 CE，而不是原论文的负采样二元交叉熵 BCE），并与同配置下的均值前缀模型做对照。</p>
-      <svg viewBox="0 0 620 86" role="img" aria-label="事件 t 预测目标 t+1 → 计算有效位置交叉熵均值 → 按验证集选型后再测留出集"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">事件 t → 目标 t+1</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">有效位置 CE 均值</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">验证选型后测试</text></svg>
+      <div class="lesson-wide-plot" style="--natural-width:620px" tabindex="0" role="region" aria-label="事件 t 预测目标 t+1 → 计算有效位置交叉熵均值 → 按验证集选型后再测留出集"><svg viewBox="0 0 620 86" role="img" aria-label="事件 t 预测目标 t+1 → 计算有效位置交叉熵均值 → 按验证集选型后再测留出集"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">事件 t → 目标 t+1</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">有效位置 CE 均值</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">验证选型后测试</text></svg></div>
       <h3>按时间步构造训练、验证与测试样本</h3>
       <p>本地实验使用一份 24 位用户、每人 8 个时间步（t = 0…7）的合成序列数据，6 件物品按顺时针或逆时针循环出现。训练阶段输入前 5 步（t = 0…4），每个位置分别预测下一步（t = 1…5），共有 24 × 5 = 120 个有效监督位置；验证阶段读取 t = 0…5 预测 t = 6；测试阶段采用滚动预测，读取已经发生的 t = 0…6 预测 t = 7，且模型参数不会在验证集上继续更新。全物品候选集合允许重复推荐已看过的物品；若实际业务需要过滤已读，必须同步调整标签和候选集合定义。</p>
       <div class="formula">X = [i₀, i₁, …, i₄]，Y = [i₁, i₂, …, i₅]<br>visible[b, t, j] = valid[b, j] ∧ (j ≤ t)<br>L = mean(CE(logits[b, t, :], Y[b, t] − 1) over valid X and Y)</div>
@@ -235,7 +235,7 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
           <details><summary>答案与理由</summary><p>选第二项。在缺乏位置或时间信号时，加法交换律依然成立；降低温度只能让权重更集中，不能凭空产生顺序信息。</p></details>
         </form>
 
-        <form class="choice-exercise" id="sqEx6" data-answer="a" data-explanation="输入和目标需要右移一位对应起来；h₁ 根据 A 预测 B 时，必须通过因果 Mask 屏蔽未来的 B 和 C。">
+        <form class="choice-exercise" id="sqEx6" data-answer="a" data-explanation="目标取下一次事件，输入相对目标右移一位；h₁ 根据 A 预测 B 时，必须通过因果 Mask 屏蔽未来的 B 和 C。">
           <h3>6 · 构造不偷看答案的训练样本</h3>
           <p>给定完整事件序列 A → B → C → E，哪种设置能让每个时间步合规地预测下一本书？</p>
           <label><input type="radio" name="sqChoice6" value="a">输入 [A, B, C]，目标 [B, C, E]，并施加因果 Mask 屏蔽未来位置</label>
@@ -261,8 +261,8 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
           <h3>8 · 填充位与空历史的边界处理</h3>
           <p>如果一段历史输入里只有两个 PAD、没有任何有效阅读记录，哪种处理方式是合理的？</p>
           <label><input type="radio" name="sqChoice8" value="a">给两个 PAD 各分配 0.5 的权重，视作两次阅读</label>
-          <label><input type="radio" name="sqChoice8" value="b">将所有权重与输出设为 0，标明“无个人证据”，交由冷启动策略回退</label>
           <label><input type="radio" name="sqChoice8" value="c">把输出 0 分解释为“用户对所有候选书都不感兴趣”</label>
+          <label><input type="radio" name="sqChoice8" value="b">将所有权重与输出设为 0，标明“无个人证据”，交由冷启动策略回退</label>
           <button class="btn" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>答案与理由</summary><p>选第二项。零向量只是一个工程上的安全占位值，既不是空集合均值的数学定义，也不能代表负向偏好。</p></details>
@@ -281,7 +281,7 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
       <h2>参考与延伸阅读</h2>
       <ul class="source-list">
         <li><a href="https://arxiv.org/html/1706.06978v4" target="_blank" rel="noreferrer">Zhou 等 · Deep Interest Network for Click-Through Rate Prediction（§4）</a>：提出面向目标候选的局部兴趣激活机制，并讨论取消 Softmax 归一化以保留用户兴趣强度的原因。</li>
-        <li><a href="https://arxiv.org/html/1808.09781v1" target="_blank" rel="noreferrer">Kang 与 McAuley · Self-Attentive Sequential Recommendation（§III）</a>：经典的 SASRec 论文，介绍右移下一项预测、位置编码与因果自注意力在序列推荐中的应用。</li>
+        <li><a href="https://arxiv.org/html/1808.09781v1" target="_blank" rel="noreferrer">Kang 与 McAuley · Self-Attentive Sequential Recommendation（§III）</a>：经典的 SASRec 论文，介绍下一项预测、位置编码与因果自注意力在序列推荐中的应用。</li>
         <li><a href="https://arxiv.org/html/1706.03762v7" target="_blank" rel="noreferrer">Vaswani 等 · Attention Is All You Need（§3.2–3.5）</a>：缩放点积注意力、位置编码与自回归因果掩码的奠基文献。</li>
       </ul>
     </section>
@@ -289,9 +289,9 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/sequence-recommendation.js?v=e5d151ba23dc"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/sequence-recommendation.js?v=8ea33ceae1b6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

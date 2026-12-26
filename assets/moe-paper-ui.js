@@ -1,8 +1,8 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const controls=['mpK','mpGate','mpNoise','mpOffset','mpBalanceCase'];
-const defaults=['1','normalized','0','0','balanced'];
+const controls=['mpK','mpGate','mpNoise','mpOffset','mpBalanceCase','mpTarget'];
+const defaults=['1','normalized','0','0','balanced','0'];
 const number=value=>Math.abs(value)<1e-12?'0':Number(value.toFixed(6)).toString();
 const vector=values=>'['+values.map(number).join(', ')+']';
 function routeDiagram(result){
@@ -51,7 +51,8 @@ function table(body,rows){
 let previousWeights=null;
 function render(){
  const k=Number($('mpK').value), gateMode=$('mpGate').value;
- const result=MoEPaper.analyze({k,gateMode,noiseScale:Number($('mpNoise').value),offset:Number($('mpOffset').value)});
+ const target=Number($('mpTarget').value);
+ const result=MoEPaper.analyze({k,gateMode,target,noiseScale:Number($('mpNoise').value),offset:Number($('mpOffset').value)});
  routeDiagram(result);
  const noise=Number($('mpNoise').value);
  const threshold=Math.log(1.5)+Number($('mpOffset').value);
@@ -68,11 +69,11 @@ function render(){
   :'（保留全专家 Softmax 的 top-2 选中概率，仅作教学对照）';
  $('mpRouteSummary').textContent='选中 '+result.selected.map(index=>'E'+index).join('、')+
   '；权重和 = '+number(result.weights.reduce((sum,value)=>sum+value,0))+
-  '；y = '+number(result.output)+'；L = y²/2 = '+number(result.loss)+'。'+mode+
+  '；y = '+number(result.output)+'；L = '+(target?'(y − 1)²/2':'y²/2')+' = '+number(result.loss)+'。'+mode+
   (result.boundaryTie?' 当前恰好位于 top-k 切换边界（并列按专家编号优先），此处局部梯度不适用于跨边界求导。':'');
  $('mpGradient').textContent='∂L/∂z = '+vector(result.gradient)+'\n'+
   (gateMode==='normalized'?'∂y/∂zⱼ = wⱼ(Eⱼ − y)；未选中项梯度为 0。':'∂y/∂zⱼ = pⱼ(𝟙[j∈S]Eⱼ − y)；所有专家均参与 Softmax 分母。')+
-  '\n∂L/∂zⱼ = y · ∂y/∂zⱼ（在当前选路不变且专家输出固定时的局部解析梯度）。';
+  '\n∂L/∂zⱼ = (y − a) · ∂y/∂zⱼ（在当前选路不变且专家输出固定时的局部解析梯度）。';
  const balance=MoEPaper.balanceCase($('mpBalanceCase').value);
  balanceDiagram(balance);
  table($('mpBalanceTable'),balance.probabilities.map((row,index)=>[

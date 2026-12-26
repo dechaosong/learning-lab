@@ -22,7 +22,7 @@
 <p class="lede">想象房间里有两盏开关，只有它们状态不同时灯才亮：<code>00</code> 灭、<code>01</code> 亮、<code>10</code> 亮、<code>11</code> 灭。这个经典的规则叫 <strong>XOR（异或）</strong>。你无法在平面上画一条直线把亮灯和灭灯分开，但只要搭起一个只有 9 个参数的小型神经网络，先造出两个中间特征，再添上一道非线性变换，就能轻松拼出正确的边界。</p>
 <ul class="objectives">
 <li>看懂单个神经元的仿射计算与非线性激活，能亲手核对 2 → 2 → 1 网络的张量形状（shape）和 9 个参数。</li>
-<li>用简单代数说明多层纯线性网络为何依然等价于单条直线，并用一组明确参数验证 ReLU 网络能够表示 XOR。</li>
+<li>用简单代数说明多层纯线性网络为何仍只能给出仿射打分，并用一组明确参数验证 ReLU 网络能够表示 XOR。</li>
 <li>动手切换 linear、tanh 和 ReLU 三种隐藏激活，逐项追踪前向计算、预测概率、数值稳定二元交叉熵（BCE）以及参数更新。</li>
 <li>区分三个容易混在一起的问题：“网络理论上能表达”“这次训练有没有找到好参数”和“模型在新数据上是否有效”。</li>
 </ul>
@@ -33,7 +33,7 @@
 <section class="article-section" id="neuron">
 <h2>01 · 一个神经元：先加权求和，再做非线性变换</h2>
 <p>可以把单个神经元想成一个小型调音台：每一路输入先乘上各自的旋钮权重，全部加起来后再添上一个基准偏移，最后经过一道非线性变换输出。这个比喻只是为了帮我们记住计算顺序——神经网络里的“神经元”本质上是一个数学函数，而不是生物神经元的仿真模型。</p>
-<p>其中，<strong>权重（weight）</strong>决定每个输入对结果的影响大小和方向，<strong>偏置（bias）</strong>则负责平移整个函数的起点：即使所有输入都为 0，只要偏置不为 0，输出仍然可以落在任意位置。</p>
+<p>其中，<strong>权重（weight）</strong>决定每个输入对结果的影响大小和方向，<strong>偏置（bias）</strong>平移激活前的值 z。输入全为 0 时，z = b，输出 h = φ(b) 仍受激活函数的值域限制。例如 b = −5 时，ReLU 输出 0。</p>
 <div class="formula">z = w₁ x₁ + w₂ x₂ + b； h = φ(z)。<br>
 x₁、x₂ 为输入；w₁、w₂ 为权重；b 为偏置；z 为激活前的加权和；h 为激活后的输出。</div>
 <p>严格来说，带偏置的加权求和叫做<strong>仿射变换（affine transformation）</strong>，只有当 b = 0 时才是纯粹的线性映射。不过在深度学习文献与框架中，大家习惯把 <code>Wx + b</code> 统称为“线性层”。本章后面的 <code>linear</code> 选项指隐藏层激活取恒等函数 φ(z) = z，偏置 b 依然保留，因此最终得到的输出打分通常是输入的仿射函数。</p>
@@ -74,7 +74,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <h3 id="fd-b01-vector">同一份权重，如何同时处理一整批样本？</h3>
 <p>数学推导中我们常把单个样本写成列向量，写作 Wx + b；但在实际代码里，习惯把每个样本摆成矩阵的一行。此时输入矩阵 X 的形状（shape）是 [B, 2]（B 表示这一批的样本数），W 的形状是 [2, 2] 且每一行对应一个输出神经元，因此批量计算必须写成 <strong>XWᵀ + b</strong>，得到的 Z 和 H 形状均为 [B, 2]，输出打分 logits = Hv + c 的形状为 [B]。</p>
 <p>批大小 B 只决定同时算多少个样本，并不会复制参数——无论是 B = 4 还是 B = 400，整个网络依然共享这 9 个参数。尤其要注意的是，当 W 恰好是 2×2 方阵时，即使漏写了转置代码也能运行，结果却悄悄算错了；核对维度之外，更要核对每个元素的物理含义。</p>
-<p>从几何角度看，隐藏层 H 的作用是把原始输入搬到一个更容易区分的新坐标系里。上面那组见证参数把 <code>00</code>、<code>01/10</code> 和 <code>11</code> 分别映射成 [0, 0]、[1, 0] 和 [2, 1]，原本共线交错的四个点在新空间里拉开了层次，最后一层仿射读出便能一刀分开。训练 W 和 b 就是在寻找更好的特征表示，而如果固定隐藏层只训练 v 和 c，就只能在一个已经定死的坐标系里挑分界线。</p>
+<p>从几何角度看，隐藏层 H 的作用是把原始输入搬到一个更容易区分的新坐标系里。上面那组见证参数把 <code>00</code>、<code>01/10</code> 和 <code>11</code> 分别映射成 [0, 0]、[1, 0] 和 [2, 1]，原来四个点是正方形的顶点，两类各占一条对角线。映射后，正类落在同一位置，负类分居另外两处，最后一层仿射读出便能一刀分开。训练 W 和 b 就是在寻找更好的特征表示，而如果固定隐藏层只训练 v 和 c，就只能在一个已经定死的坐标系里挑分界线。</p>
 <figure style="overflow-x:auto">
 <svg viewBox="0 0 720 155" style="width:100%;min-width:650px;height:auto" role="img" aria-label="从单样本列向量到整批行向量">
 <rect x="2" y="2" width="716" height="151" rx="12" fill="#eef4fc"/>
@@ -87,11 +87,11 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 </section>
 
 <section class="article-section" id="nonlinearity">
-<h2>03 · 线性层叠得再深，也绕不开同一条直线</h2>
+<h2>03 · 多层仿射变换为什么分不开 XOR</h2>
 <p>如果把隐藏层的非线性激活去掉（即取 φ(z) = z），两层仿射变换可以直接展开合并：</p>
 <div class="formula">o = vᵀ(Wx + b) + c = (vᵀW) x + (vᵀb + c)。<br>
 等效输入权重 a₁ = v1·w11 + v2·w21，a₂ = v1·w12 + v2·w22；等效偏置 d = v1·b1 + v2·b2 + c。</div>
-<p>不管叠加 2 层还是 100 层仿射变换，都能一层层乘起来折叠成同一个仿射函数。多叠几层也许会改变梯度下降的轨迹，但永远无法改变模型所能画出的决策边界——它始终是一条直线。对 XOR 的四个角点来说，我们可以直接用几行不等式证明单条直线必然无解，完全不必靠“训练失败”来猜测：</p>
+<p>不管叠加 2 层还是 100 层仿射变换，都能一层层乘起来折叠成同一个仿射函数。多叠几层也许会改变梯度下降的轨迹，但在二维平面上，有效权重非零时，打分为零的点仍在一条直线上。若有效权重为零（例如 v = 0），打分是常数，所有点同类。对 XOR 的四个角点来说，我们可以直接用几行不等式证明单条直线必然无解，完全不必靠“训练失败”来猜测：</p>
 <div class="formula">假设 o = a₁ x₁ + a₂ x₂ + d，并以 o ≥ 0 判为类别 1。<br>
 00 应判 0 ⇒ d &lt; 0； 11 应判 0 ⇒ a₁ + a₂ + d &lt; 0。<br>
 01 应判 1 ⇒ a₂ + d ≥ 0； 10 应判 1 ⇒ a₁ + d ≥ 0。<br>
@@ -217,6 +217,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <li>保持默认起点，点击“完整前向”，核对 x = [1, 0] 时是否得到 z = [0.8, −0.2]、h = [0.8, 0]、o = 0.54。</li>
 <li>点一次“训练一步”，从参数表里抽查 v1 和 w11 是否基于同一份旧参数同步更新。</li>
 <li>连续点击几次“连续训练”（每次 50 步），看四个角点的预测如何逐步收敛。</li>
+<li>装入 XOR 见证参数，探针设为 [0.4, 0.4]，按连续区域规则选标签 0，点“完整前向”。此时 s = 0.8，打分 0.6，模型却判为 1。即使训练四点和验证四点都答对，也不能说明模型学到了整个平面的规则。</li>
 <li>点击“装入 XOR 见证参数”，然后把隐藏激活改成 <code>linear</code> 再重新应用，体会同样的 9 个数失去非线性后为何立刻退化成一条直线。</li>
 <li>分别试一试两个失败例，重点观察它们的梯度列，而不只看准确率。</li>
 </ol>
@@ -320,7 +321,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <details><summary>逐步提示 / 答案</summary><p>(p − y) h₁ = (0.5 − 1) × 2 = −1；若是全批训练，还需把全部样本累加后求平均。</p></details>
 </form>
 
-<form class="quiz choice-exercise" id="nn-q8" data-answer="affine" data-tolerance="0.00001" data-explanation="多层仿射的 logit 仍可合并为一个仿射函数；sigmoid 单调递增，因此 p = 0.5 对应的分类边界依然是一条直线。">
+<form class="quiz choice-exercise" id="nn-q8" data-answer="affine" data-tolerance="0.00001" data-explanation="多层仿射的 logit 仍可合并为一个仿射函数；sigmoid 单调递增，有效权重非零时 p = 0.5 对应一条直线，权重为零时打分恒定，两者都分不开 XOR。">
 <h3>8 · 多层 linear 网络的表达能力</h3>
 <p>如果隐藏层全部使用 <code>linear</code>（恒等激活），只在输出层保留 sigmoid，下列哪项表述准确？</p>
 <label><input type="radio" name="nn-q8" value="affine"> 输出 logit 可折叠为单个仿射函数，因此无法把四个 XOR 角点全部分对。</label>
@@ -328,7 +329,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <label><input type="radio" name="nn-q8" value="none"> 最终输出的概率 p 也一定是输入 x 的仿射函数。</label>
 <button type="submit" class="btn primary">检查理解</button>
 <p class="feedback" aria-live="polite"></p>
-<details><summary>逐步提示 / 答案</summary><p>多层仿射的 logit 仍可合并为一个仿射函数；sigmoid 单调递增，因此 p = 0.5 的分类边界仍是直线，无法分开 XOR。</p></details>
+<details><summary>逐步提示 / 答案</summary><p>多层仿射的 logit 仍可合并为一个仿射函数；sigmoid 单调递增，有效权重非零时 p = 0.5 对应一条直线，权重为零时打分恒定，两者都分不开 XOR。</p></details>
 </form>
 
 <form class="quiz choice-exercise" id="nn-q9" data-answer="zero" data-tolerance="0.00001" data-explanation="ReLU 在 z = 0 处存在尖角，数学上不可微；深度学习实现通常约定此处导数取 0。">
@@ -367,12 +368,13 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 
 <h3 id="fd-B01-practice">延伸练习：用 PyTorch 在本地复现</h3>
 <p>如果你想在真实的 Python / PyTorch 环境中验证本章计算，请先参考 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地虚拟环境，再从仓库根目录运行：</p>
+<p class="small">重跑会覆盖输出目录中的同名文件。本命令一次生成多章结果，已有报告可直接查阅。要保留旧结果，请把 <code>--output</code> 改为新目录，后续读取也用新路径。</p>
 <pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
 <p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B01</code> 字段（详细参数与脚本说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。</p>
-<p><strong>动手思考题：</strong>用 PyTorch 张量分别复算四个角点的 ReLU 见证 logits 与去掉非线性后的线性折叠 logits；然后试着把两个隐藏神经元的位置整体对调（即同时交换 W 的两行、b 的两个元素和 v 的两个元素），观察网络预测是否改变——如果只交换 W 的两行却不换 b 和 v，结果为什么通常会变？</p>
+<p><strong>动手思考题：</strong>用 PyTorch 张量分别复算四个角点的 ReLU 见证 logits 与去掉非线性后的线性折叠 logits；然后试着把两个隐藏神经元的位置整体对调（即同时交换 W 的两行、b 的两个元素和 v 的两个元素），观察网络预测是否改变——为什么见证参数只换 W 的两行也不变？改用第二行 [2, 1]、x = [1, 0]，分别从改后的参数出发，比较只换 W 与同时换 W、b、v。</p>
 <details>
 <summary>参考结果与思路</summary>
-<p>四个角点在 ReLU 见证参数下的 logits 为 [−1, 1, 1, −1]，在 linear 折叠下的 logits 为 [3, 1, 1, −1]。同时重排隐藏单元及其对应的偏置和输出权重，相当于只是给两个隐藏特征换了编号，整体函数完全等价；但如果只交换 W 的两行，原来的第一行权重就会配到第二个偏置 b2 和第二个输出权重 v2 上，计算出的函数通常会改变。</p>
+<p>四个角点在 ReLU 见证参数下的 logits 为 [−1, 1, 1, −1]，在 linear 折叠下的 logits 为 [3, 1, 1, −1]。同时重排隐藏单元及其对应的偏置和输出权重，相当于只是给两个隐藏特征换了编号，整体函数完全等价；见证参数两行相同，单换 W 也不影响结果。改第二行后 h = [1, 1]，打分 −3。只换 W 得 h = [2, 0]，打分 3。整体交换则仍为 −3。</p>
 </details>
 </section>
 
@@ -388,8 +390,8 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/neural-networks.js?v=db9ab7aed40d"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

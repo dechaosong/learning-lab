@@ -21,6 +21,20 @@ class GenerativeChecks(unittest.TestCase):
             reference={r['id']:r['probability'] for r in self.fixture['count_reference'][context]}
             for row in computed[context]:self.assertAlmostEqual(row['probability'],reference[row['item']],places=14)
 
+    def test_probe_splits_do_not_change_holdout_or_parameters(self):
+        from run import history_probes
+        from core import state_digest
+        m=TinyGenerator(['0','1','EOS'])
+        before=state_digest(m);fixture=copy.deepcopy(self.fixture)
+        result=history_probes(m,fixture,self.mapping)
+        self.assertEqual(before,state_digest(m));self.assertEqual(fixture,self.fixture)
+        self.assertEqual([r['n'] for r in result.values()],[1,4])
+        for group in result.values():
+            positions=[order.index(q['target']) for q,order in zip(group['requests'],group['orders'])]
+            self.assertEqual(group['hits'],sum(i<2 for i in positions))
+            self.assertAlmostEqual(group['macro_ndcg_at_2'],sum(1/math.log2(i+2) for i in positions if i<2)/len(positions))
+            self.assertTrue(all(q['time']>50 for q in group['requests']))
+
     def test_response_supervision_and_chain_rule(self):
         m=TinyGenerator(['0','1','EOS']);lp,mask,labels,inputs=batch_logps(m,self.fixture['train'],self.mapping)
         self.assertEqual(int(mask.sum()),24*3+6);self.assertEqual(inputs[0,0],m.bos);self.assertEqual(labels[0].tolist(),[0,0,2,-100])

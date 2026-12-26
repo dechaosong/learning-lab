@@ -71,9 +71,23 @@
     return Object.freeze({theta,logL,likelihood,underflow:likelihood===0&&Number.isFinite(logL),sumNLL:logL===0?0:-logL,meanNLL:q.n?(logL===0?0:-logL/q.n):null,
       priorLogDensity,priorDensity:Math.exp(priorLogDensity),posteriorLogDensity,posteriorDensity:Math.exp(posteriorLogDensity),relative:Math.exp(logL-q.bestLogLikelihood)});
   }
-  function curve(q) {
+  // Interior log-likelihood curvature gives width sqrt(theta*(1-theta)/n).
+  // Keep at least 1/n near an endpoint where the peak becomes one-sided.
+  function peakWindow(q) {
+    const peak=q.mle.value;
+    if(peak===null)return {low:0,high:1};
+    const width=12*Math.max(1/q.n,Math.sqrt(peak*(1-peak)/q.n));
+    return {low:Math.max(0,peak-width),high:Math.min(1,peak+width)};
+  }
+  function curve(q,probeTheta) {
     const values=Array.from({length:241},(_,i)=>i/240);
-    if(q.mle.value!==null){values.push(q.mle.value);const d=1/Math.sqrt(Math.max(1,q.n));for(const k of [-2,-1,-.5,.5,1,2])values.push(Math.max(0,Math.min(1,q.mle.value+k*d)));}
+    if(probeTheta!==undefined)values.push(number(probeTheta,'探针θ',0,1));
+    if(q.mle.value!==null)values.push(q.mle.value);
+    if(q.mle.kind==='interior'){
+      const {low,high}=peakWindow(q);
+      values.push(low,high);
+      for(let i=1;i<960;i++)values.push(low+(high-low)*i/960);
+    }
     // Resolve a boundary peak in units of 1/n, including the first ten e-folds.
     if(q.mle.kind==='boundary'){
       for(let i=0;i<=240;i++){
@@ -84,7 +98,7 @@
     }
     return Object.freeze([...new Set(values)].sort((a,b)=>a-b).map(theta=>Object.freeze({theta,relative:Math.exp(logLikelihood(q.input.s,q.input.f,theta)-q.bestLogLikelihood)})));
   }
-  const API=Object.freeze({DEFAULT,number,config,logGamma,logBeta,logLikelihood,modeFromExponents,logDensity,analyze,probe,curve});
+  const API=Object.freeze({DEFAULT,number,config,logGamma,logBeta,logLikelihood,modeFromExponents,logDensity,analyze,probe,curve,peakWindow});
   if(typeof module==='object'&&module.exports)module.exports=API;
   root.LikelihoodMap=API;
 })(typeof globalThis!=='undefined'?globalThis:window);

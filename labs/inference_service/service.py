@@ -33,7 +33,11 @@ class Blocks:
 
 def serve(model,specs=None,slots=2,use_cache=True,prefix_cache=False,max_dispatches=1000):
  if slots not in (1,2,4) or max_dispatches<1:raise ValueError('invalid limits')
- specs=workload() if specs is None else specs;pool=Blocks();queue=[];active=[];requests=[];events=[];prefix={};dispatches=0;peak_live_kv=0;peak_reserved=0;peak_prefix=0
+ specs=workload() if specs is None else list(specs)
+ # Block ownership and event replay both use the request ID as the key.
+ if len({spec['id'] for spec in specs}) != len(specs):
+  raise ValueError('duplicate request id')
+ pool=Blocks();queue=[];active=[];requests=[];events=[];prefix={};dispatches=0;peak_live_kv=0;peak_reserved=0;peak_prefix=0
  start=time.perf_counter_ns()
  def now():return time.perf_counter_ns()-start
  def emit(kind,r=None,**fields):events.append({'time_ns':now(),'event':kind,'request':None if r is None else r['id'],**fields})
@@ -81,4 +85,4 @@ def serve(model,specs=None,slots=2,use_cache=True,prefix_cache=False,max_dispatc
   r['e2e_ns']=r['end_ns']-r['arrival_ns']
   r['tpot_ns']=(r['token_times_ns'][-1]-r['token_times_ns'][0])/(len(r['outputs'])-1) if len(r['outputs'])>1 else None
  counts={s:sum(r['status']==s for r in requests) for s in ['completed','cancelled','rejected','unfinished']};all_tokens=sum(len(r['outputs']) for r in requests);completed_tokens=sum(len(r['outputs']) for r in requests if r['status']=='completed')
- return {'config':asdict(CFG),'slots':slots,'incremental_kv':use_cache,'exact_prompt_cache':prefix_cache,'offered':len(requests),'counts':counts,'duration_ns':end,'dispatches':dispatches,'all_emitted_tokens':all_tokens,'completed_request_tokens':completed_tokens,'completed_token_throughput_per_s':completed_tokens/(end/1e9),'all_emitted_throughput_per_s':all_tokens/(end/1e9),'requests':requests,'events':events,'peak_live_kv_logical_bytes':peak_live_kv,'peak_prefix_kv_logical_bytes':peak_prefix,'peak_reserved_blocks':peak_reserved,'final_free_blocks':len(pool.free),'block_scope':'logical admission reservation,4 token slots/block; actual KV uses contiguous tensors, no paged attention kernel','boundary':'in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals'}
+ return {'config':asdict(CFG),'slots':slots,'incremental_kv':use_cache,'exact_prompt_cache':prefix_cache,'offered':len(requests),'counts':counts,'duration_ns':end,'dispatches':dispatches,'all_emitted_tokens':all_tokens,'completed_request_tokens':completed_tokens,'completed_token_throughput_per_s':completed_tokens/(end/1e9),'all_emitted_throughput_per_s':all_tokens/(end/1e9),'requests':requests,'events':events,'peak_live_kv_logical_bytes':peak_live_kv,'peak_prefix_kv_logical_bytes':peak_prefix,'peak_reserved_blocks':peak_reserved,'final_free_blocks':len(pool.free),'block_scope':'logical admission reservation,4 token slots/block; actual KV uses ordinary tensors including noncontiguous views, no paged attention kernel','boundary':'in-process CPU submit/tokenize/queue/admission/model/argmax/token timestamp/release; model construction and output JSON excluded; CPU synchronous single thread; no HTTP/network or external arrivals'}

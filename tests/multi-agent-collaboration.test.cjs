@@ -51,6 +51,15 @@ test('恰好预算边界与不可行结论按原任务判卷',()=>{
  assert.equal(A.run({budget:6200}).output.kind,'quote');const s=A.run({budget:6199});assert.equal(s.output.kind,'no_feasible');assert.equal(s.grade.success,true);
  assert.equal(A.run({quantity:4,budget:11800}).output.total,2800*4+600);assert.equal(A.run({quantity:4,budget:11800}).grade.success,true);
 });
+test('单独跨过库存 5 本的边界，充足预算下仍须区分可行与不可行',()=>{
+ for(const mode of Object.keys(A.MODES)){
+  for(const [quantity,total,kind] of [[5,14600,'quote'],[6,17400,'no_feasible']]){
+   const s=A.run({mode,quantity,budget:20000});
+   assert.equal(s.output.total,total);assert.equal(s.output.kind,kind);assert.equal(s.grade.success,true);
+   assert.equal(A.grade(s.task,{...s.output,kind:kind==='quote'?'no_feasible':'quote'},s.receipts).success,false);
+  }
+ }
+});
 test('判卷拒绝金额、书号、数量、引用和来源参数错配',()=>{
  const s=A.run();for(const changed of [{total:5600},{bookId:'OTHER'},{quantity:1},{kind:'no_feasible'},{refs:{...s.output.refs,shipping:s.output.refs.price}}])assert.equal(A.grade(s.task,{...s.output,...changed},s.receipts).success,false);
  for(const field of ['args','revision','origin','value']){const records=clone(s.receipts),r=records.find(x=>x.field==='shipping');if(field==='args')r.args={region:'elsewhere'};else if(field==='revision')r.revision=1;else if(field==='origin')r.origin='other';else r.value=0;assert.equal(A.grade(s.task,s.output,records).success,false);}
@@ -68,7 +77,7 @@ test('工具并发区间不超过槽位；任务完成后不重复计费',()=>{
 });
 test('输入拒绝空、NaN、无穷、负数、非整数、越界与未知模式',()=>{
  for(const field of ['quantity','budget','slots','maxCalls'])for(const value of ['', ' ',NaN,Infinity,-1,1.5,'1e2',null,{}])assert.throws(()=>A.config({[field]:value}));
- for(const options of [{quantity:5},{budget:50001},{slots:4},{maxCalls:7},{mode:'toString'},{fault:'random'},{guard:'true'}])assert.throws(()=>A.config(options));
+ for(const options of [{quantity:7},{budget:50001},{slots:4},{maxCalls:7},{mode:'toString'},{fault:'random'},{guard:'true'}])assert.throws(()=>A.config(options));
  assert.equal(A.config({quantity:' 2 '}).quantity,2);
 });
 test('初始状态、独立对照与 API 导出不共享可变环境',()=>{

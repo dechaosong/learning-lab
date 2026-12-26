@@ -51,7 +51,7 @@
 
         <h3 id="mg-a08-records">一份规范的错例排查表应该记下哪些信息？</h3>
         <p>当样本量扩大到几十条甚至成百上千条时，只靠肉眼扫屏幕很快会顾此失彼，需要把错误分析落成结构化的逐行表格。在文末的本地 Python 练习中，我们保留这 10 条训练记录，并把验证集与测试集扩展到各 40 条（A、B 两组各 20 条）：基线模型在 40 条验证样本里实际出错 20 条，这 20 条错例会全部写入 <code>errors-20.csv</code>，既不主观挑选“看起来典型”的几条，也不把 20 条错例本身当成总分母。</p>
-        <p>一份可追溯的错例记录表至少应保留：样本 ID、预测时刻、特征与标签版本、原始证据索引、审校就绪时刻、原始标签与审校标签、预测概率与类别、错误归类，以及改动前后的预测变化。归根结底，<strong>修复训练标签、补充请求前可见的上下文特征、修改评价标准</strong>是三种性质完全不同的操作；前两者是真正的建模改进，而改变评价标准绝不能冒充模型提升。</p>
+        <p>一份可追溯的错例记录表至少应保留：样本 ID、预测时刻、特征与标签版本、原始证据索引、审校就绪时刻、原始标签与审校标签、预测概率与类别、错误归类，以及改动前后的预测变化。文末本地示例的 <code>errors-20.csv</code> 只覆盖其中一部分。要查预测时刻，用 <code>id</code> 关联 <code>report.json</code> 的 <code>results.A08.validation</code>，读 <code>at</code>。CSV 中的 <code>audit_at</code> 是审校时刻，版本信息还需另记。归根结底，<strong>修复训练标签、补充请求前可见的上下文特征、修改评价标准</strong>是三种性质完全不同的操作；前两者是真正的建模改进，而改变评价标准绝不能冒充模型提升。</p>
       </section>
 
       <section class="article-section" id="slices">
@@ -63,7 +63,7 @@
         <h3>分布变化：先分清“占比变了”还是“组内规律变了”</h3>
         <p>假设未来线上流量里，临时展台 B 组的占比从 25% 升到 50%。如果两组内部的规律与错误率暂时保持不变，那么无需改动模型，总体错误率就会立刻从 0.25 飙升到 0.5 × 0 + 0.5 × 1 = 0.50。实验台允许调节目标 B 组占比 ρ，按混合比例公式计算投影错误率：</p>
         <div class="formula">R<sub>target</sub> = (1 − ρ) R<sub>A</sub> + ρ R<sub>B</sub>，0 ≤ ρ ≤ 1<small>这是一个“假设各组内部错误率不变”的混合比例估算，并不代替在新流量上重新采集标签和评估。</small></div>
-        <p>需要注意，如果某一组内部的点击规律、特征含义或服务链路本身发生了变化，仅靠旧的 R<sub>A</sub>、R<sub>B</sub> 做加权投影就会失准，必须采集新时间窗口的成熟标签重新评估。本页的固定测试集刻意把 A、B 两组比例调成 4 : 4 而保持组内规律不变，正好用来验证这个混合比例变化的影响。</p>
+        <p>需要注意，如果某一组内部的点击规律、特征含义或服务链路本身发生了变化，仅靠旧的 R<sub>A</sub>、R<sub>B</sub> 做加权投影就会失准，必须采集新时间窗口的成熟标签重新评估。本页的固定测试集刻意把 A、B 两组比例调成 4 : 4 而保持组内规律不变，正好用来验证这个混合比例变化的影响。接着可做 <a href="distribution-shift.html">A.13 选修 · 上线后为什么变差？分布变化与监控</a>，对比只改流量比例与组内规律也改变时的投影误差。</p>
       </section>
 
       <figure class="course-figure" id="cf-a08-slices">
@@ -95,6 +95,7 @@
 
       <section class="article-section" id="lab">
         <h2>实验 · 诊断、干预、验证、锁定</h2>
+        <aside class="note"><strong>登记之前先选一条路线。</strong>推荐把阈值固定为 0.5，三次依次做“只修标签”“只加组别”“两者合用”，填满下方四格表。若想看阈值影响，改做“只修标签”“两者合用”“两者合用且 τ = 0.9”。两条路线共用同一份预算，后一条会留下“只加组别”空格，恢复界面不退预算。</aside>
         <div class="lab">
           <div class="lab-head">
             <h3>1 · 固定验证集的错误显微镜</h3>
@@ -182,7 +183,7 @@
             <li>先在显微镜里查看基线 B0：总体错 2 / 8、A 组 0 / 6、B 组 2 / 2；把目标 B 组占比 ρ 调成 0.5，核对投影错误率升至 0.5。</li>
             <li>依次切换“仅预测正确样本”“空组”与“原始标签”，观察不同分母与标签来源如何改变读数，同时确认预算并未消耗。</li>
             <li>对默认草案（只修 T9、T10）分三步执行，观察验证错误率不变而 BCE 略微变差的现象。</li>
-            <li>保持修复勾选，将特征键改为“展台组别 / x”完成第二次验证；第三次预算可以把阈值调到 0.9，观察类别错误率上升但概率与 BCE 保持不变。</li>
+            <li>按推荐路线，先取消修复勾选，将特征键改为“展台组别 / x”完成第二次验证。再勾回修复，完成第三次，核对四格表。若开头选了阈值路线，第二次保留修复并加入组别，第三次只改 τ 到 0.9，观察错误率上升但概率与 BCE 不变。</li>
             <li>锁定表现最好的方案并查看测试结果；尝试再次查看或换方案重看，观察“探索”标记如何被永久保留。</li>
             <li>点击“演示未来特征拦截”或把阈值留空，验证不合法输入会在拟合前被拦截，不会浪费预算。</li>
           </ol>
@@ -267,8 +268,8 @@
         <form class="choice-exercise quiz" id="ea-q-test" data-answer="exploration" data-explanation="看过测试结果后再调方案，测试集就参与了开发；重置界面或重复查看都不能恢复测试集的独立性。">
           <h3>9 · 测试集的职责</h3>
           <p>看过测试集结果后又去修改方案，再点击“恢复默认”，可以把原来的测试集当成全新的独立评估吗？</p>
-          <label><input type="radio" name="ea-test" value="fresh">可以，只要把界面状态恢复到默认就行。</label>
           <label><input type="radio" name="ea-test" value="exploration">不能，后续改动只能记作探索，想做独立评估需要新的未见测试数据。</label>
+          <label><input type="radio" name="ea-test" value="fresh" data-feedback="已经看过的测试结果可能影响下一次选择。恢复表单不会带来独立样本。">可以，只要把界面状态恢复到默认就行。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -276,14 +277,14 @@
         <form class="choice-exercise quiz" id="ea-q-label" data-answer="evidence" data-explanation="标签修复的依据是独立审校证据，而不是验证分数立刻上升；在小样本验证集上分数甚至可能暂时变差。">
           <h3>10 · 数据修复的依据</h3>
           <p>修复 T9、T10 的错误训练标签后，验证集平均 BCE 反而略微变差，应该如何判断？</p>
-          <label><input type="radio" name="ea-label" value="score">撤回修改、恢复错标签，只有让验证涨分才算修对了。</label>
           <label><input type="radio" name="ea-label" value="evidence">以独立审校证据为准保留修复，再继续排查特征不足与分组差异。</label>
+          <label><input type="radio" name="ea-label" value="score" data-feedback="先查原始证据与审校规则。修复一条训练标签未必能让验证样本跨过分类阈值。">撤回修改、恢复错标签，只有让验证涨分才算修对了。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
 
         <h3 id="mg-A08-practice">延伸练习：在本地运行 Python 代码</h3>
-        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，体验 40 条验证样本规模下的错误记录导出（<code>errors-20.csv</code>）与三候选预算对照。脚本使用 PyTorch 基础张量运算（<code>float64</code>），字段说明见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A08</code> 小节）：</p>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，体验 40 条验证样本规模下的错误记录导出（<code>errors-20.csv</code>）与三候选预算对照。这里用 Python 计数、NumPy 计算对数和均值。40 行是另一批合成验证样本，原始错标在 V03、V04，网页 8 行示例则在 V7，字段说明见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A08</code> 小节）：</p>
         <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
         <p>运行后请核对导出的 20 条错误样本 CSV、40 条完整验证集的总体与分组分母，以及“只修标签”“只加上下文”“两者合用”三个候选方案的完整对比（包含未改善的方案）。顺手思考一题：在 A、B 两组各 20 条样本的验证集上，如果 A 组全对、B 组全错，总体错误率与按组等权（宏平均）错误率分别是多少？</p>
         <details>
@@ -317,8 +318,8 @@
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/error-analysis.js?v=e0010604224b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

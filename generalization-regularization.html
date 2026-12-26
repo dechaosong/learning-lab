@@ -51,14 +51,14 @@
       <section class="article-section" id="complexity">
         <h2>02 · 阶数、样本量与优化预算分别改变什么？</h2>
         <p>如何用线性模型去拟合一条弯曲的曲线？多项式回归的做法是把单个输入 x 展开成多项式特征 [x, x², …, xᵈ]，再用线性组合给出预测：ŷ = b + Σⱼ₌₁ᵈ wⱼ xʲ。它对输入 x 是非线性的，但对参数 (w, b) 依然保持线性。提高阶数 d 会扩大模型能表达的函数范围；在同一份数据、不加惩罚且真正解出最小二乘最优解的前提下，阶数越高，最优训练残差只会下降或保持不变。但要注意，<strong>有限步梯度下降并不保证走到全局最优解</strong>，而且 x、x²、x³ 等高次幂之间往往高度相关，会显著拖慢优化速度。</p>
-        <p>在本章实验里，多项式阶数 d 可选 1 到 5，训练样本数 n 可选 4、8 或 12；所有参数都从 0 起步，每一步用全量训练集做梯度更新。当 d = 5 而 n = 4 时，模型有 6 个参数却只有 4 条训练数据，参数解并不唯一，此时即便训练误差很小，曲线在训练点之间也可能剧烈震荡。增加训练样本通常会给曲线提供更多约束，不过在某几组固定的噪声样本上，验证误差未必随着 n 的增大而严格单调下降。</p>
+        <p>在本章实验里，多项式阶数 d 可选 1 到 5，训练样本数 n 可选 4、8 或 12；所有参数都从 0 起步，每一步用全量训练集做梯度更新。当 d = 5 而 n = 4 时，模型有 6 个参数却只有 4 条训练数据，无惩罚最小二乘的参数解并不唯一。默认 L2（λ = 0.01）对所有非截距权重加惩罚，截距由数据约束，二次型正定，最优解唯一。无惩罚时即便训练误差很小，曲线在训练点之间也可能剧烈震荡。增加训练样本通常会给曲线提供更多约束，不过在某几组固定的噪声样本上，验证误差未必随着 n 的增大而严格单调下降。</p>
         <p>为了让读者能够逐点复算，本页的数据生成规则完全公开：训练输入均匀分布在 xᵢ = −0.9 + 1.8i / (n − 1)（i = 0, …, n − 1）；噪声使用确定性的 32 位线性同余生成器（LCG），从所选种子出发按 s ← (1664525s + 1013904223) mod 2³² 递推，令 u = (s + 0.5) / 2³²、ε = 0.7(u − 0.5)。验证集包含 24 个点 xᵢ = −0.96 + 1.92(i + 0.5) / 24，单独使用种子 2026 生成噪声；用于画图与分解的无噪声真值网格则取 41 个均匀点 −1 + 2i / 40。</p>
         <aside class="note">调整多项式阶数、样本数 n 或正则化形式，改变的是“要优化的问题本身”；调整学习率 η 或迭代步数，改变的则是“求解这个问题的优化配方”。做实验对比时，应把这两类变化拆开记录，避免把“多迭代了几百步”误判成“模型结构更有优势”。</aside>
 
         <h3 id="mg-a07-budget">把“还没优化到位”变成可检验的假设</h3>
         <p>当一个复杂模型的训练误差依然偏高时，怎样判断它是表达能力不够，还是梯度下降还没走完？我们可以把“优化不足”直接量化出来。在文末配套的 Python 脚本中，我们对同样的真函数与 6 组随机种子，在阶数 d ∈ {1, 3, 5}、样本数 n ∈ {4, 8, 12} 以及无惩罚 / L1 / L2 共 162 组配置下统一以 η = 0.2 运行 200 步，并分别记录训练 MSE、惩罚项、总目标 J 与验证 MSE——切记不要拿带惩罚的训练目标 J 直接减去不带惩罚的验证 MSE。</p>
         <p>对于无惩罚和 L2 正则化，目标函数是光滑的二次凸函数，我们可以直接用增广最小二乘算出该训练目标的理论最优值 J*，进而观察优化缺口 J(θ₂₀₀) − J*。如果这个差值还很大，说明高训练误差里至少掺杂了“优化没收敛”；如果它已经趋近于 0，说明优化基本到位，接下来再讨论模型容量或数据量问题。对于不可导的 L1 正则化，没有简单闭式解，可以改用一步近端更新的变化速率（近端梯度映射范数）‖(θ − θ<sub>近端更新</sub>) / η‖₂ 来衡量当前是否接近驻点（例如检查是否小于预设阈值 10⁻⁵）。</p>
-        <p>以固定配置 n = 8、种子 11、d = 5、L2 正则化为例，仅把迭代步数从 10 步增至 200 步再增至 2000 步，优化缺口 J(θ) − J* 就会从约 0.200122 降到 0.000944739，再降到 1.696 × 10⁻⁷。模型容量一点未变，误差却大幅收窄，这正是优化预算带来的差异。此外，改变 n 时若重新生成整套网格，训练点的位置 x 也会跟着变；为了更纯粹地观察“增加数据”的效果，本地脚本还构造了嵌套学习曲线——从同一个 12 点池中依次取前 4、8、12 条记录，保持已有样本和噪声不变。</p>
+        <p>以固定配置 n = 8、种子 11、d = 5、L2 正则化（λ = 0.01）为例，仅把迭代步数从 10 步增至 200 步再增至 2000 步，优化缺口 J(θ) − J* 就会从约 0.200122 降到 0.000944739，再降到 1.696 × 10⁻⁷。模型容量一点未变，误差却大幅收窄，这正是优化预算带来的差异。此外，改变 n 时若重新生成整套网格，训练点的位置 x 也会跟着变；为了更纯粹地观察“增加数据”的效果，本地脚本还构造了嵌套学习曲线——每个种子固定同一个 12 点池，先取下标 [0, 3, 7, 11]，再扩为 [0, 1, 3, 4, 6, 7, 9, 11]，最后取全池。下标从 0 开始，已有样本与噪声不变，三组均用 d = 3、L2、λ = 0.01、200 步。</p>
       </section>
 
       <section class="article-section" id="regularization">
@@ -74,7 +74,7 @@
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="L1 与 L2 的形状差别，藏在坐标轴附近，可横向滚动">
           <img src="assets/course-figures/cf-a07-penalty.svg" alt="二维参数空间中 L1 菱形约束区域与 L2 圆形约束区域的几何对比：L1 的尖角位于坐标轴上，更容易让某个权重取到精确的 0；L2 边界平滑，通常产生连续收缩。" loading="lazy" width="960" height="530">
         </div>
-        <figcaption><strong>图：L1 与 L2 的形状差别，藏在坐标轴附近。</strong>L1 的菱形尖角落在坐标轴上，配合近端软阈值更新能把小权重精确压到 0；L2 的圆形边界平滑，通常让各权重按比例连续收缩。 <a class="course-figure-open" href="assets/course-figures/cf-a07-penalty.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        <figcaption><strong>图：L1 与 L2 的形状差别，藏在坐标轴附近。</strong>两图用同一损失 ‖w − a‖²，a = (15, 155) / 130。由 a 向外扩大虚线圆，首次接触处就是约束最优点。左图把两分量各减 25/130，再将负值截为 0，得到 (0, 1)。右图沿径向投影到单位圆，得到 (15, 155) / √24250。这里固定约束半径，不要求两种惩罚系数相同。 <a class="course-figure-open" href="assets/course-figures/cf-a07-penalty.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
       </figure>
 
       <section class="article-section" id="decomposition">
@@ -153,7 +153,7 @@
             <div id="grMembers" class="table-scroll"></div>
             <figure>
               <div id="grStudyPlot" tabindex="0" aria-label="六模型对照曲线，窄屏可在图框内左右滚动"></div>
-              <figcaption>灰线为真函数 f(x)，浅蓝线为 6 个独立训练的模型，绿线为六模型预测均值；阴影与线条波动反映这 6 组噪声训练集上的有限波动。</figcaption>
+              <figcaption>灰线为真函数 f(x)，浅蓝线为 6 个独立训练的模型，绿线为六模型预测均值；各条浅蓝线之间的差异反映这 6 组噪声训练集上的有限波动。</figcaption>
             </figure>
             <details>
               <summary>逐点核对 41 个网格点的 bias² + variance 恒等式</summary>
@@ -245,7 +245,7 @@
         <form class="choice-exercise quiz" id="gr-gap-ex" data-answer="diagnose" data-explanation="单次训练与验证差距可能来自过拟合、噪声、数据分布或实验切分等多种原因，不能直接当成统计方差。">
           <h3>8 · 只有一组训练和验证结果时</h3>
           <p>看到“训练误差很低、验证误差很高”，能直接把二者相减当成模型的统计方差吗？</p>
-          <label><input type="radio" name="gr-gap" value="automatic">能，验证误差减去训练误差就是模型方差。</label>
+          <label><input type="radio" name="gr-gap" value="automatic" data-feedback="模型方差要比较同一输入上多次训练所得预测的波动。两份数据上的误差差值还混入了抽样差异。">能，验证误差减去训练误差就是模型方差。</label>
           <label><input type="radio" name="gr-gap" value="diagnose">不能，它只是诊断线索，还需要结合重复训练、数据检查与优化诊断。</label>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -254,7 +254,7 @@
         <form class="choice-exercise quiz" id="gr-validation-ex" data-answer="separate" data-explanation="验证 MSE 只衡量预测误差，不加入训练惩罚项；跨不同 λ 比较带惩罚的目标 J 会混淆评价标准。">
           <h3>9 · 跨不同 λ 比较模型</h3>
           <p>比较多个不同 λ 下的候选模型时，验证阶段应该报告什么指标？</p>
-          <label><input type="radio" name="gr-validation" value="penalize">把各自的训练惩罚加进验证 MSE，总和越小说明泛化越好。</label>
+          <label><input type="radio" name="gr-validation" value="penalize" data-feedback="惩罚项用于训练时约束权重。评估预测质量时，两个模型应在同一批验证数据上比较同一误差。">把各自的训练惩罚加进验证 MSE，总和越小说明泛化越好。</label>
           <label><input type="radio" name="gr-validation" value="separate">统一报告同一验证集上的预测 MSE，训练惩罚与迭代步数另行列出。</label>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -263,20 +263,20 @@
         <form class="choice-exercise quiz" id="gr-noise-ex" data-answer="finite" data-explanation="六模型网格比较的是有限模型集合相对无噪声真函数 f(x) 的偏离，不包含新的观测噪声，也不代表总体分布估计。">
           <h3>10 · 有限分解能说明什么？</h3>
           <p>在六模型网格上验证了 bias² + variance 等于平均平方偏离，能否据此宣称已经测出真实任务的不可约误差？</p>
-          <label><input type="radio" name="gr-noise" value="population">能，这条恒等式就是全部真实数据分布的误差下界。</label>
           <label><input type="radio" name="gr-noise" value="finite">不能，它对照的是无噪声真函数，既未包含新观测噪声，也不是总体分布估计。</label>
+          <label><input type="radio" name="gr-noise" value="population" data-feedback="这里平均的是六个模型和固定网格。换一批训练集或给目标加噪声，误差还一定相同吗？">能，这条恒等式就是全部真实数据分布的误差下界。</label>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
 
         <h3 id="mg-A07-practice">延伸练习：在本地运行 Python 代码</h3>
-        <p>如果想在更大的配置网格上系统复现本章实验，可以先按 <a href="environment-setup.html">0.03 实验环境准备</a> 配好本地 Python 环境（普通电脑 CPU 即可，无需 GPU）。配套脚本使用 PyTorch 基础张量运算在双精度（<code>float64</code>）下执行全部计算，详细参数与输出字段说明见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A07</code> 小节）：</p>
+        <p>如果想在更大的配置网格上系统复现本章实验，可以先按 <a href="environment-setup.html">0.03 实验环境准备</a> 配好本地 Python 环境（普通电脑 CPU 即可，无需 GPU）。配套脚本用 NumPy 双精度（<code>float64</code>）训练多项式模型，另用 PyTorch 自动微分核对首步梯度，详细参数与输出字段说明见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A07</code> 小节）：</p>
         <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
         <p>运行后请查看全部 162 组配置的误差分布与嵌套学习曲线，并确认发散对照组（η = 3、λ = 2）的 6 个种子都被完整保留而非默默筛除。顺手做一道独立手算：设样本 x = [−1, 1]、y = [−1, 1]，从 w = 0、b = 0 出发，使用 L1 正则化（λ = 0.1、η = 0.2），求第一步更新后的权重 w；并设计一个能够区分“模型容量不足”与“优化尚未收敛”的对照实验。</p>
         <details>
           <summary>参考解析与自查要点</summary>
           <p>在初始点 (w, b) = (0, 0)，预测值全为 0，误差 ŷ − y = [1, −1]。平滑数据项 D = MSE / 2 对参数的梯度为 g<sub>w</sub> = [1 × (−1) + (−1) × 1] / 2 = −1、g<sub>b</sub> = (1 − 1) / 2 = 0。先走一步数据梯度得到 v = 0 − 0.2 × (−1) = 0.2，再执行阈值为 ηλ = 0.02 的软阈值收缩，得到 w = 0.2 − 0.02 = 0.18（若漏掉软阈值，就变成了无惩罚更新）。</p>
-          <p>要区分“容量不足”与“优化不足”，可以固定数据、阶数与正则化，单独大幅增加迭代步数或对比精确最小二乘最优解 J*：如果增加步数后训练误差明显下降，说明此前存在优化不足；只有在接近最优解 J* 后训练误差依然偏高，才应归因于模型表达能力或特征不足。对于 η = 3、λ = 2 的发散组，6 个种子都会触发拒绝步，报告时必须全部保留，不能剔除失败样本只平均其余结果。</p>
+          <p>先固定数据、阶数和正则化，增加迭代步数，检查训练目标离 J* 还有多远。接近 J* 只能说明这个目标已接近最优。沿用上题，改用 L1、λ = 2，目标为 [(w − 1)² + b²] / 2 + 2|w|。在 w = b = 0 已达最优，训练 MSE 仍为 1。同阶去掉惩罚，w = 1、b = 0 就能把 MSE 降到 0。所以要先比较同阶有无惩罚时各自最优解的训练 MSE，再比较阶数与特征，并检查噪声和标签质量。对于 η = 3、λ = 2 的发散组，6 个种子都会触发拒绝步，报告时必须全部保留，不能剔除失败样本只平均其余结果。</p>
         </details>
       </section>
 
@@ -305,8 +305,8 @@
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/generalization-regularization.js?v=a5892f505ac4"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

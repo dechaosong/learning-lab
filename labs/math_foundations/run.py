@@ -14,7 +14,7 @@ def setup():torch.set_num_threads(1);torch.use_deterministic_algorithms(True);to
 def notation():
     x=np.array([1.,2.,3.]);y=np.array([2.,5.,8.]);terms=[(2*a+1-b)**2 for a,b in zip(x,y)]
     raw=np.array([2.,999.,8.]);mask=np.array([True,False,True]);weights=np.array([1.,0.,3.])
-    return {'inputs':x.tolist(),'targets':y.tolist(),'squared_errors':terms,'loop_mean':sum(terms)/len(terms),'array_mean':float(((2*x+1-y)**2).mean()),'masked_values':raw[mask].tolist(),'effective_count':int(mask.sum()),'masked_mean':float(raw[mask].mean()),'weighted_mean':float(np.dot(weights,raw)/weights.sum()),'empty_mean':'undefined: count=0; do not fill with zero','probability':.8,'length':5000,'direct_product':.8**5000,'log_product':5000*math.log(.8),'zero_log':'negative infinity in extended arithmetic; math.log(0) raises ValueError','unit':'inputs dimensionless; squared error dimensionless; natural log in nat'}
+    return {'inputs':x.tolist(),'targets':y.tolist(),'squared_errors':terms,'loop_mean':sum(terms)/len(terms),'array_mean':float(((2*x+1-y)**2).mean()),'masked_values':raw[mask].tolist(),'effective_count':int(mask.sum()),'masked_mean':float(raw[mask].mean()),'weighted_mean':float(np.dot(weights,raw)/weights.sum()),'empty_mean':'undefined: count=0; do not fill with zero','probability':.8,'length':5000,'power':.8**5000,'loop_product':math.prod([.8]*5000),'log_product':5000*math.log(.8),'zero_log':'negative infinity in extended arithmetic; math.log(0) raises ValueError','unit':'predictions and targets dimensionless in this example; squared error dimensionless; natural log in nat'}
 
 def geometry():
     query=np.array([0.,0.,1.]);candidates=np.array([[0.,0.,-1.],[.1,0.,.9]])

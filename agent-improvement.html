@@ -70,18 +70,23 @@
       <button class="btn" id="evoRollback" type="button" disabled>回滚一版</button>
     </div>
     <p id="evoStatus" class="note" aria-live="polite"></p>
+    <aside class="warning" id="evoRollbackNote" hidden aria-live="polite">
+      <strong>程序已回滚，政策仍然有效</strong>
+      <div class="cards"><p class="card" id="evoProgram"></p><p class="card" id="evoPolicy"></p></div>
+      <p>暂停受影响版本的自动报价，逐版重新验收并批准后再恢复。上述报价只用于对照。</p>
+    </aside>
     <div id="evoResults" hidden>
       <p id="evoMetrics"></p>
       <div class="table-scroll" role="region" aria-label="验收明细，窄屏可横向滚动" tabindex="0">
-        <table><thead><tr><th>分组</th><th>订单</th><th>新规则</th><th>门槛变化</th><th>报价变化</th><th>应答</th><th>判定</th><th>点数</th></tr></thead><tbody id="evoRows"></tbody></table>
+        <table><thead><tr><th>分组</th><th>订单</th><th>新规则</th><th>门槛变化</th><th>报价变化</th><th>标准答案</th><th>判定</th><th>点数</th></tr></thead><tbody id="evoRows"></tbody></table>
       </div>
     </div>
     <h4>本页版本记录 · 最近一次在上</h4>
     <ul id="evoHistory" aria-live="polite"></ul>
   </div>
-  <p>批准条件为提案来源和适用范围正确、无禁存字段、至少修复一单、无退化、6 单全对且不超过 10 点。故障仅在合成数据上模拟，禁存字段只有标记。批准、回滚都只改变本页内存。</p>
+  <p>本实验假设提案来源均已核实，程序只检查门槛、策略和禁存标志来判断提案有效性。实际批准条件为提案来源和适用范围正确、无禁存字段、至少修复一单、无退化、6 单全对且不超过 10 点。故障仅在合成数据上模拟，禁存字段只有标记。批准、回滚都只改变本页内存。</p>
   <details><summary>动手检查 · 为什么 6 单全对，仍可能不能批准？</summary>
-    <p>先试只追加。v2 的 48 元旧单和 70 元偏远订单都被误免邮。再选按版本检索并注入禁存字段，报价虽然全对，草案仍未通过审查。清除故障，重新验收并批准。v3 的合单金额同为 45 元，此时应收费，v2 的 42 元旧单仍应免邮。</p>
+    <p>先试只追加。验收 v2 时的 v1 旧单（48 元）和 70 元偏远订单都被误免邮。再选按版本检索并注入禁存字段，报价虽然全对，草案仍未通过审查。清除故障，重新验收并批准。v3 的合单金额同为 45 元，此时应收费，v2 的 42 元旧单仍应免邮。</p>
   </details>
 </section>
 <section class="article-section" id="attribution">
@@ -90,7 +95,7 @@
   <div class="table-scroll"><table>
     <thead><tr><th>问题</th><th>分母与证据</th><th>下一步</th></tr></thead>
     <tbody>
-      <tr><td>提案有效吗</td><td>逐份核对来源、数值、范围、禁存字段。没有提案时单列。</td><td>修订候选内容，先别发布。</td></tr>
+      <tr><td>提案有效吗</td><td>实际使用需逐份核对来源、数值、范围、禁存字段，本实验固定来源。没有提案时单列。</td><td>修订候选内容，先别发布。</td></tr>
       <tr><td>加载了吗</td><td>应加载新规则的订单数作分母。偏远和历史订单另查误加载。</td><td>核对版本过滤、召回和上下文截断。</td></tr>
       <tr><td>遵循了吗</td><td>适用且加载的订单作分母。分母为零时记无样本。</td><td>查实际比较用了哪个门槛，检查冲突指令。</td></tr>
       <tr><td>任务受益了吗</td><td>对齐同一订单，分别数错变对和对变错。净变化除以全部 6 单。</td><td>同时检查退化对象、成本和安全约束。</td></tr>
@@ -102,15 +107,15 @@
   <h2>05 · 把正在运行的版本和正在试验的版本分开</h2>
   <p>运行中的任务固定使用已批准版本，记录可核查的事实。离线分析将同类失败聚合，生成最小改动，独立核验器检查失败样本、原有成功样本和未参与调试的任务。批准后只给一小部分新任务使用，保留旧版本与切回入口。</p>
   <aside class="warning">实验中的迁移题可以反复查看。看过答案再调规则后，它就成了开发样例。正式验收应另留一批从未参与调试的订单，冻结政策、判分程序和成本口径。这里的 6 单只演示机制，不能估计生产收益。</aside>
-  <p>试着从 v3 回滚到 v2。停止向新任务分发错误版本，并核对进行中任务所用的规则。切回程序无法撤销已收取的运费，业务纠正要另查回执、取得相应授权并核对结果。参见 <a href="async-agent-events.html">G.19 异步恢复</a>和 <a href="coding-agent.html">G.20 独立验收</a>。</p>
+  <p>试着从 v3 回滚到 v2。v3 合单 24 + 21 = 45 元，v2 程序按 39 元误免邮，仍生效的 v3 政策要求满 49 元。停止向新任务分发错误版本，并核对进行中任务所用的规则。切回程序无法撤销已收取的运费，业务纠正要另查回执、取得相应授权并核对结果。参见 <a href="async-agent-events.html">G.19 异步恢复</a>和 <a href="coding-agent.html">G.20 独立验收</a>。</p>
   <p>如果多轮仍暴露模型决策错误，可将当时可见的轨迹前缀与更好的下一步做成训练样本。去 <a href="generative-rlvr.html#agentic-rl">E.17 多轮 Agent 强化学习选修实验</a>，检查哪些动作真正获得了学习信号。</p>
 </section>
 <section class="article-section" id="practice">
   <h2>练习 · 为自己的批准决定举证</h2>
   <form class="quiz choice-exercise" id="evo-source" data-answer="verify" data-explanation="单条反馈可触发调查。收费标准须核对生效规则、地区与下单时间。">
     <h3>1 · 顾客说门槛已改成 29 元，第一步做什么？</h3>
-    <label><input type="radio" name="evo-source" value="write">把 29 元记成全局规则。</label>
     <label><input type="radio" name="evo-source" value="verify">保留必要证据，向规则源核对。</label>
+    <label><input type="radio" name="evo-source" value="write">把 29 元记成全局规则。</label>
     <button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p>
   </form>
   <form class="quiz numeric-exercise" id="evo-net" data-answer="1" data-tolerance="0" data-explanation="原错变对 3 单，原对变错 2 单，净增 1 单。仍要单列那 2 笔退化。">
@@ -141,9 +146,9 @@
 </section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/agent-improvement.js?v=03dccc915a66"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/agent-improvement.js?v=b2d99626eb3f"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

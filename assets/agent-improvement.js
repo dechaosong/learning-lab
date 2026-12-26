@@ -55,13 +55,23 @@
   if (typeof document === 'undefined') return;
   const by = id => document.getElementById(id);
   const mode = by('evoMode'), fault = by('evoFault');
-  let stable = 1;
+  let stable = 1, policy = 1;
   let candidate;
   const label = free => free ? '免邮' : '收费';
 
   function refresh(message) {
     candidate = null;
     const done = stable === 3;
+    by('evoRollbackNote').hidden = stable === policy;
+    if (stable < policy) {
+      const limit = rounds[stable].threshold;
+      const examples = rounds[policy].cases.filter(([,region,date,amount,expected]) =>
+        date === policy && region !== '偏远' && (amount >= limit) !== expected);
+      const [,region,,amount,expected] = examples.find(([group]) => group === '迁移') || examples[0];
+      by('evoProgram').textContent = '程序 v' + stable + ' · 门槛 ' + limit + ' 元 · ' + label(amount >= limit);
+      by('evoPolicy').textContent = '政策 v' + policy + ' · ' + region + ' ' + amount + ' 元 · 门槛 ' +
+        rounds[policy].threshold + ' 元 · 应' + label(expected);
+    }
     by('evoRun').disabled = mode.disabled = fault.disabled = done;
     by('evoApprove').disabled = true;
     by('evoRollback').disabled = stable === 1;
@@ -76,6 +86,7 @@
     item.textContent = action + ' · v' + stable + ' → v' + next;
     by('evoHistory').prepend(item);
     stable = next;
+    policy = Math.max(policy, stable);
     refresh('版本已切换，上一份验收结果已失效。');
   }
   by('evoRun').onclick = () => {
@@ -111,7 +122,7 @@
   };
   mode.onchange = fault.onchange = () => refresh('配置已改变，请重新验收。');
   by('evoReset').onclick = () => {
-    stable = 1;
+    stable = policy = 1;
     mode.value = 'append';
     fault.value = 'none';
     by('evoHistory').replaceChildren();

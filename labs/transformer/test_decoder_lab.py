@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import torch
 from torch.nn import functional as F
-from decoder_lab import Config, Decoder, Attention, dataset, batch, optimizer, update, evaluate, save, resume_check, causal_cache_checks, baseline, paper_forward
+from decoder_lab import Config, Decoder, Attention, dataset, batch, optimizer, update, evaluate, save, snapshot_after_step, resume_check, causal_cache_checks, baseline, paper_forward
 
 class DecoderTests(unittest.TestCase):
     @classmethod
@@ -88,7 +88,14 @@ class DecoderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'checkpoint.pt'
             save(path,model,opt,rng,1,'full')
-            self.assertLessEqual(resume_check(path,Path(d))['max_abs_difference'],1e-7)
+            reference = snapshot_after_step(model,opt,rng,1)
+            self.assertLessEqual(resume_check(path,Path(d),reference)['max_abs_difference'],1e-7)
+            # Simulate loading weights and RNG but discarding AdamW history.
+            broken = torch.load(path, weights_only=True)
+            broken['optimizer']['state'].clear()
+            torch.save(broken,path)
+            with self.assertRaisesRegex(AssertionError,'Continuation mismatch'):
+                resume_check(path,Path(d),reference)
 
     def test_paper_structure(self):
         report=paper_forward()

@@ -10,6 +10,16 @@ const refText = '<BOS><SYS>简答<EOT><USR>1+1?<EOT><AST>2<EOT><USR>再加1?<EOT
 // Independent hand-written sequence: UTF-8 bytes plus 32; structural IDs 0..5.
 const refIDs = [0,1,263,206,160,263,205,180,4,2,81,75,81,95,4,3,82,4,2,261,166,173,261,170,192,81,95,4,3,83,4,5];
 const normal = s.build(s.samples[0]);
+test('mapping reports dropped field names and the single-byte cut breaks UTF-8',()=>{
+  const raw=JSON.parse(JSON.stringify(s.samples[0]));
+  raw.turns[0].tool_calls=[];raw.source='private metadata';
+  const mapped=s.build(raw);
+  assert.deepEqual(mapped.messages,normal.messages);
+  assert.match(mapped.issues.join(' '),/source、turns\[0\]\.tool_calls/);
+  assert.doesNotMatch(mapped.issues.join(' '),/private metadata/);
+  assert.match(s.build(s.samples[1],{maxTokens:16}).decoded,/无法无损解码/);
+  assert.match(s.build(s.samples[1]).decoded,/猫/);
+});
 test('default messages preserve role and turn order', () => {
   assert.deepEqual(normal.messages.map(m => m.role), ['system','user','assistant','user','assistant']);
   assert.deepEqual(normal.messages.map(m => m.content), ['简答','1+1?','2','再加1?','3']);

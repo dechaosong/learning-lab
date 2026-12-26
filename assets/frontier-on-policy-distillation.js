@@ -24,7 +24,16 @@
     return { probabilityA, visited, branches, expected };
   }
 
-  if (typeof module !== 'undefined') module.exports = { comparePrefixes };
+  function twoRounds(refresh, updatedB, u) {
+    function sample(b, x, point) {
+      const a = 100 - b;
+      const local = binaryKL(prefixes[1].teacherX, x);
+      return { a, b, token: point < a ? 'A' : 'B', local, observed: point < a ? 0 : local, expected: b * local / 100 };
+    }
+    // Integer percent grid keeps u = P(A) on the B branch.
+    return [sample(75, 0.5, 50), sample(refresh ? updatedB : 75, 0.53, u)];
+  }
+  if (typeof module !== 'undefined') module.exports = { comparePrefixes, twoRounds };
   if (typeof document === 'undefined') return;
 
   const id = key => document.getElementById(key);
@@ -63,6 +72,29 @@
       ' + ' + percentage(b.probability) + ' × ' + nat(b.loss) + ' ≈ ' + nat(state.expected) + ' nat。';
   }
 
+  function showRounds() {
+    const refresh = id('opdSchedule').value === 'refresh';
+    const b = Number(id('opdNewB').value), u = Number(id('opdSecond').value);
+    id('opdNewB').disabled = !refresh;
+    id('opdBValue').textContent = refresh ? b + '%' : '未使用';
+    id('opdSecondValue').textContent = (u / 100).toFixed(2);
+    const rounds = twoRounds(refresh, b, u);
+    id('opdRoundRows').innerHTML = rounds.map((r, i) =>
+      '<tr><th>' + (i+1) + '</th><td>' + [r.a+'%', r.b+'%', r.token, r.observed.toFixed(6),
+        r.local.toFixed(6), r.expected.toFixed(6)].join('</td><td>') + '</td></tr>').join('');
+    const delta = rounds[1].expected - rounds[0].expected;
+    id('opdRoundResult').textContent = 'B 路 KL 下降。期望 KL = P(B) × B 路 KL，本轮' +
+      (delta > 0 ? '反而上升 ' : '下降 ') + Math.abs(delta).toFixed(6) + ' nat。抽样点只决定这次到哪一支。';
+  }
+  id('opdSchedule').addEventListener('change', showRounds);
+  for (const name of ['opdNewB','opdSecond']) id(name).addEventListener('input', showRounds);
+  id('opdResetRounds').addEventListener('click', () => {
+    id('opdSchedule').value = 'freeze';
+    id('opdNewB').value = '95';
+    id('opdSecond').value = '10';
+    showRounds();
+  });
+  showRounds();
   source.addEventListener('change', update);
   direction.addEventListener('change', update);
   noise.addEventListener('input', update);

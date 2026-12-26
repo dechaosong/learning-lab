@@ -31,6 +31,8 @@ class ApplicationTests(unittest.TestCase):
     def test_independent_layers(self):
         expected=CASES[0]['expected']
         self.assertEqual(audit('{',expected),{'syntax':False,'schema':None,'task':None})
+        self.assertEqual(audit(json.dumps({**expected,'book_id':'  '}),expected),
+                         {'syntax':True,'schema':False,'task':None})
         self.assertFalse(audit(json.dumps({**expected,'quantity':True}),expected)['schema'])
         self.assertFalse(audit(json.dumps({**expected,'total_fen':3900}),expected)['task'])
         self.assertFalse(audit('{"x":1,"x":2}',expected)['syntax'])

@@ -26,11 +26,22 @@ module.exports = async function agentChecks(page, file) {
       assert.match(await read('akLedger'), /隔离全部偏好/);
       return ['account isolation'];
     case 'agent-recovery.html':
+      await click('arPlayerMount .player-play');
+      assert.match(await read('arCounts'), /工具尝试 0/);
+      assert.doesNotMatch(await read('arTrace'), /人工确认/);
+      assert.match(await read('arError'), /播放已暂停/);
+      await click('arConfirm');
+      await click('arPlayerMount .player-play');
+      await page.waitForFunction(() => document.getElementById('arStage').textContent.includes('completed'));
+      assert.match(await read('arCounts'), /工具尝试 2.*业务生效 1/);
+      assert(await page.isDisabled('#arPlayerMount .player-play'));
+      await click('arReset');
+      assert.match(await read('arCounts'), /工具尝试 0/);
       await click('handoffLab [data-event=approve]');
       await click('handoffLab [data-event=revise]');
       assert.match(await read('handoffResult'), /旧审阅失效/);
       assert(await page.isDisabled('#handoffLab [data-event=resume]'));
-      return ['revised orders require fresh approval'];
+      return ['autoplay waits for manual confirmation, one effect after approval, revised orders require fresh approval'];
     case 'multi-agent-collaboration.html':
       await select('aoReview [name=strict]', 'yes');
       assert.match(await read('aoReviewSummary'), /查运费 3 次/);

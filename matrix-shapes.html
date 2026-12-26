@@ -97,7 +97,7 @@
 
       <h3 id="mf-M03-transfer">延伸练习：用 Python 在本地复算</h3>
       <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，对照纯循环、NumPy 和 PyTorch 线性层的结果：</p>
-      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p><small>M.01–06 与 B.09 共用这条命令，运行一次即可。重跑会覆盖同名结果，保留旧结果请换用新的 <code>--output</code> 目录。</small></p><p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
       <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 检查 <code>report.json</code> 中的 <code>M03</code> 字段。动手练习时，把形状表 <code>X (2, 3)</code>、<code>W (4, 3)</code>、<code>b (4,)</code>、<code>Y (2, 4)</code> 写清楚，固定同一组权重和偏置（不要让框架随机初始化干扰对照），分别用标量循环、NumPy 和 <code>nn.Linear</code> 算一遍。再顺手思考一个迁移问题：如果某个框架把权重按 <code>(输入特征, 输出特征)</code> 存储，前向公式应该怎么改写？</p>
       <details>
         <summary>参考答案与解析</summary>
@@ -147,6 +147,7 @@
         <li><code>(2, 3)</code> 减 <code>(2,)</code>：最右维 3 与 2 既不相等也没有 1，直接报错失败！</li>
       </ul>
       <aside class="warning">比报错更隐蔽的是“合法却减错方向”的陷阱：把 X 换成 2 × 2 方阵，沿 <code>axis = 1</code> 求每行均值并设 <code>keepdims = False</code>，得到形状 <code>(2,)</code>。拿 <code>(2, 2)</code> 去减 <code>(2,)</code> 时，广播从右匹配完全合法——但它把两条样本各自的均值当成了“第 1 列减第一个数、第 2 列减第二个数”！形状合法只说明程序能跑起来，绝不保证减对了轴；做逐行中心化时，加上 <code>keepdims = True</code> 往往更安全。</aside>
+      <p>再试单列 X = [[1], [3]]，按行求均值。保留轴就得到 [[1], [3]]，相减后每行都为零。删轴得到 [1, 3]，相减时 (2, 1) 和 (2,) 会广播成 (2, 2)，实际输出是 [[0, −2], [2, 0]]。</p>
       <p>到了更高维的张量（比如大模型里的注意力层），形状命名就更关键了：假设查询张量 Q 的形状是 <code>(batch, query, d)</code>，键张量 K 的形状是 <code>(batch, key, d)</code>，为了算出每个样本里每个 query 和每个 key 的点积矩阵，我们只应该交换 K 的<strong>最后两个轴</strong>，得到 <code>(batch, d, key)</code>，再做批量矩阵乘法得到 <code>(batch, query, key)</code>。不要想当然地用二维符号 ᵀ 表示“把三维张量的所有轴全部颠倒”。真正使用 NumPy 或 PyTorch 的批量 <code>matmul</code> 时，也要先查阅它们的批轴规则；进入 <a href="attention.html">D.05 注意力机制</a> 和 <a href="multi-head-attention.html">D.06 多头注意力</a> 时，养成给每一条轴写上中文或英文名字的习惯，能少踩一半的坑。</p>
     </section>
 
@@ -302,8 +303,8 @@
       <form class="quiz choice-exercise" id="ms-q4" data-answer="inner" data-explanation="左边列数 3 ≠ 右边行数 2，(2, 3) 不能矩阵乘 (2, 2)，也不会用广播补齐。">
         <h3>4 · 合法形状</h3>
         <p>矩阵 A 的形状是 (2, 3)、B 的形状是 (2, 2)，乘积 AB 合法吗？</p>
-        <label><input type="radio" name="ms-q4" value="outer"> 合法，输出 (2, 2)，外侧维度相等就够了。</label>
         <label><input type="radio" name="ms-q4" value="inner"> 不合法，左边列数与右边行数不同。</label>
+        <label><input type="radio" name="ms-q4" value="outer"> 合法，输出 (2, 2)，外侧维度相等就够了。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -320,8 +321,8 @@
       <form class="quiz choice-exercise" id="ms-q6" data-answer="reverse" data-explanation="乘积转置需要反转因子顺序：(AB)ᵀ = BᵀAᵀ。">
         <h3>6 · 转置的顺序</h3>
         <p>对于合法的实矩阵乘积，哪一条恒等式普遍成立？</p>
-        <label><input type="radio" name="ms-q6" value="same"> (AB)ᵀ = AᵀBᵀ。</label>
         <label><input type="radio" name="ms-q6" value="reverse"> (AB)ᵀ = BᵀAᵀ。</label>
+        <label><input type="radio" name="ms-q6" value="same"> (AB)ᵀ = AᵀBᵀ。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -357,7 +358,7 @@
         <h3>10 · 形状合法也可能减错轴</h3>
         <p>2 × 2 的矩阵 X 沿 <code>axis = 1</code> 求均值并去掉该轴得到 (2,)，直接算 <code>X − mean</code> 会怎样？</p>
         <label><input type="radio" name="ms-q10" value="safe"> 既然广播合法，就一定按每行减去了自己的均值。</label>
-        <label><input type="radio" name="ms-q10" value="semantic"> 广播合法，但按最后一轴向右匹配，通常不是逐行中心化。</label>
+        <label><input type="radio" name="ms-q10" value="semantic"> 广播合法，但从最右轴向左对齐，两个行均值被当作列偏移量。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -388,9 +389,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/matrix-shapes.js?v=54e5cbdd9c10"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/matrix-shapes.js?v=4b2b09591cfe"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

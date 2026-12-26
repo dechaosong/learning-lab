@@ -126,6 +126,15 @@
     [wholesale, '批发', [6, 6, 6, 0, 0]]
   ];
 
+  function probe(files, total) {
+    if (!Number.isFinite(total) || total < 0) return [];
+    return checks.map(([path, name]) => {
+      const expected = (path === wholesale ? total > 20 : total >= 20) ? 0 : 6;
+      const {actual, trace} = quote(files, path, total);
+      return {name, expected, actual, trace, pass: actual === expected};
+    });
+  }
+
   function check(files, quick) {
     const results = [];
     for (const [path, name, fees] of checks) {
@@ -200,7 +209,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {Workspace, baseline, search, patch, diff, check, quote, condition};
+    module.exports = {Workspace, baseline, search, patch, diff, check, quote, condition, probe};
     return;
   }
 
@@ -257,7 +266,25 @@
     selectFile();
   }
 
+  function showProbe() {
+    const rows = probe(work.files, el('Amount').valueAsNumber);
+    const output = el('ProbeResult');
+    output.replaceChildren();
+    if (!rows.length) output.textContent = '请输入非负的有限金额。';
+    for (const row of rows) {
+      const p = document.createElement('p');
+      const trace = document.createElement(row.pass ? 'span' : 'mark');
+      trace.textContent = row.trace;
+      p.append(version() + ' · ' + row.name + ' · 应收 ' + row.expected + ' 元，实收 ' +
+        row.actual + ' 元 · ' + (row.pass ? '通过' : '失败') + ' · ', trace);
+      output.append(p);
+    }
+  }
+  el('Amount').oninput = showProbe;
+  el('ProbeReset').onclick = () => { el('Amount').value = '20'; showProbe(); };
+
   function refresh() {
+    showProbe();
     find(current());
     el('Version').textContent = '当前 ' + version() + ' · 相对初始 v0';
     el('Changes').textContent = diff(baseline, work.files) || '没有改动。';

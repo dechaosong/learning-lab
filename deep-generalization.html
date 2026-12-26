@@ -43,7 +43,16 @@
 <h3 id="dg-estimand-depth">先想清楚：你到底在检验机制，还是在评估方案？</h3>
 <p>在阅读正则化实验时，容易混淆两类完全不同的对照。如果固定同一组参数 <code>θ</code>，只切换 Dropout 或 <code>train</code> / <code>eval</code> 模式，这属于<strong>机制探针</strong>，用来看单次前向如何变化；如果从相同起点分别完整训练两套配置，再在独立数据上比较表现，这才是<strong>训练方案对照</strong>。即便后者出现了改善，结论也只适用于当前的数据切分、候选配置、随机种子与计算预算。</p>
 <p>真实实验应当先冻结样本划分、允许搜索的配置范围以及验证集评估规则，最后再查看测试集结果；切忌在反复查看测试分数、不断微调之后，仍把这份数据当作未见过的独立留出集。</p>
-<div class="note"><strong>延伸视角 · 现代深度网络的泛化不止“缩小模型”：</strong>除了本章重点拆解的 Dropout、权重衰减与早停，实际深度学习里还常配合两类重要正则化——<strong>数据增强（Data Augmentation）</strong>通过保持标签语义不变的变换（如图像裁剪翻转、音频加噪）扩充有效训练分布，<strong>标签平滑（Label Smoothing）</strong>把独热目标 1 软化为 <code>1 − ε</code>、把余量 <code>ε</code> 分摊到其余类别，抑制模型在 logits 上过度自信。此外，现代过参数化网络常表现出<strong>双下降（Double Descent）</strong>现象：模型容量穿过刚好插值训练集的临界点后，测试误差先升后降——隐式正则化（如 SGD/Adam 优化路径偏好平滑解）与显式正则化共同决定了过参数化大模型的泛化能力。</div>
+<div class="note"><strong>还有哪些办法能影响泛化？</strong>数据增强用尽量保持标签的变换增加训练样本，例如给音频加少量噪声。标签平滑有不同约定。把 ε 只分给其余 K − 1 类时，真类目标为 1 − ε。PyTorch 的 <code>CrossEntropyLoss</code> 混入全 K 类均匀分布，真类为 1 − ε + ε/K。例如 K = 5、ε = 0.1 时，分别是 0.90 和 0.92。</div>
+<figure class="note">
+<svg viewBox="0 0 400 168" width="100%" role="img" aria-label="双下降示意图，随模型容量增加，测试误差先下降，在插值阈值附近升高，随后再次下降">
+<path d="M38 28V139H380" fill="none" stroke="#65788c"/>
+<path d="M215 30V139" stroke="#aa5728" stroke-dasharray="4 4"/>
+<path d="M44 40 Q103 126 154 94 C190 74 195 37 215 37 C238 37 245 122 374 124" fill="none" stroke="#3866d9" stroke-width="3"/>
+<g fill="#23364b" font-size="14"><text x="19" y="19">测试误差</text><text x="215" y="19" text-anchor="middle">插值阈值附近</text><text x="374" y="159" text-anchor="end">模型容量增加 →</text></g>
+</svg>
+<figcaption><a href="https://arxiv.org/abs/1912.02292">双下降</a>示意图，非本页实测。在部分设置下，测试误差先降，在模型刚能拟合全部训练样本的容量附近回升，随后再降。数据噪声、训练时长和优化方法都可能影响曲线，单凭曲线不能推出优化器一定偏好平滑解。</figcaption>
+</figure>
 </section>
 
 <section class="article-section" id="dropout">
@@ -68,7 +77,7 @@
 <h2>03 · 参数衰减：在梯度里加一项，还是更新时直接缩一点？</h2>
 <p>L2 正则在目标函数中加入权重平方和惩罚。对本章的权重集合 <code>W = {a₀…a₃, v₀…v₃}</code>，总目标写作 <code>L<sub>总</sub> = L<sub>数据</sub> + (λ/2) Σ θᵢ²</code>，求导后送入优化器的梯度变为 <code>g̃ = g<sub>数据</sub> + λθ</code>。偏置项 <code>b</code> 和 <code>c</code> 不参与衰减（也没有对 <code>λ</code> 再除以样本数 8 或参数数 13）。哪些参数接受衰减需要明确写进参数组配置里，不能只看优化器参数里写了 <code>weight_decay</code> 就默认所有参数同等处理。</p>
 <p>对于无动量的随机梯度下降（SGD），<code>θ − η(g + λθ) = (1 − ηλ)θ − ηg</code>，加 L2 惩罚与直接按比例收缩权重在代数上完全等价。但在 Adam 这类自适应优化器里，梯度会先进入一阶矩 <code>m</code> 与二阶矩 <code>v</code>（注意 <code>v</code> 是梯度平方的指数移动平均，不是减均值后的中心方差），再经过 <code>√v̂</code> 逐坐标缩放。把 <code>λθ</code> 混进梯度后，衰减力度会被历史梯度尺度改变；而 <strong>AdamW（解耦权重衰减的 Adam）</strong>只用纯粹的数据梯度更新 <code>m</code> 和 <code>v</code>，另外在旧参数 <code>θ<sub>t−1</sub></code> 上直接扣除 <code>ηλθ<sub>t−1</sub></code>。</p>
-<p class="small muted">符号提醒：前面网络公式里的 <code>vⱼ</code> 是输出层权重，这里的 <code>mₜ</code>、<code>vₜ</code> 则是 Adam 的一阶、二阶状态（在 13 参数模型中各有 13 个分量），也不同于 Dropout 的二值掩码 <code>m</code>。本章统一采用 <code>β₁ = 0.9</code>、<code>β₂ = 0.999</code>、<code>ε = 10⁻⁸</code>，且从 <code>m₀ = v₀ = 0</code> 起步，不启用学习率调度或 AMSGrad（保留历史最大二阶矩的变体）。</p>
+<p class="small muted">符号提醒：前面网络公式里的 <code>vⱼ</code> 是输出层权重，这里的 <code>mₜ</code>、<code>vₜ</code> 则是 Adam 的一阶、二阶状态（在 13 参数模型中各有 13 个分量），也不同于 Dropout 的二值掩码 <code>m</code>。本章训练工作台采用 <code>β₁ = 0.9</code>、<code>β₂ = 0.999</code>、<code>ε = 10⁻⁸</code>，且从 <code>m₀ = v₀ = 0</code> 起步，不启用学习率调度或 AMSGrad（保留历史最大二阶矩的变体）。</p>
 <div class="formula">L2 + Adam：g̃ₜ = g<sub>数据,t</sub> + λθ<sub>t−1</sub>（仅作用于权重）；AdamW：g̃ₜ = g<sub>数据,t</sub>。<br>mₜ = 0.9 m<sub>t−1</sub> + 0.1 g̃ₜ；vₜ = 0.999 v<sub>t−1</sub> + 0.001 g̃ₜ²（逐坐标）。<br>m̂ₜ = mₜ / (1 − 0.9ᵗ)，v̂ₜ = vₜ / (1 − 0.999ᵗ)，dₜ = η m̂ₜ / (√v̂ₜ + ε)。<br>L2 + Adam：θₜ = θ<sub>t−1</sub> − dₜ；AdamW：θₜ = θ<sub>t−1</sub> − ηλθ<sub>t−1</sub> − dₜ。<br>注意：ε 在根号之外；AdamW 的收缩项乘在旧参数 θ<sub>t−1</sub> 上，而不是先做完 Adam 更新再对结果乘以 (1 − ηλ)。</div>
 <p>我们用手算核对第一步。设两个权重坐标的初值为 <code>θ = [2, −1]</code>，数据梯度为 <code>g<sub>数据</sub> = [0.1, −0.2]</code>，学习率 <code>η = 0.1</code>，衰减系数 <code>λ = 0.1</code>：</p>
 <ul>
@@ -95,8 +104,9 @@
 <p>衰减系数 <code>λ</code> 并非越大越好：过大的 <code>λ</code> 会把权重不断拉向 0 而导致欠拟合，当 <code>ηλ &gt; 1</code> 时收缩因子 <code>1 − ηλ</code> 甚至会变成负数。下面实验把 L2 和 AdamW 作为可选更新规则，展示的是特定配置下的机制对比，而非替两者寻优后的胜负排名。</p>
 
 <h3 id="dg-decay-budget-depth">同样的 λ，未必带来同样的累计衰减效果</h3>
-<p>只有在历史矩全为 0、每步数据梯度显式为 0 且该参数确实参与更新的极端情况下，AdamW 的纯收缩链才写作 <code>θ<sub>T</sub> = θ₀ ∏ₜ (1 − ηₜ λ)</code>。这意味着即使 <code>λ</code> 相同，只要学习率计划、有效更新步数或参数组设置不同，累计收缩幅度就不一样。一旦历史矩 <code>m</code> 非零，每一步还会叠加上一步残留的动量方向；而如果框架中某参数的 <code>grad</code> 为 <code>None</code>，按约定会直接跳过该参数，也不会触发收缩。</p>
+<p>AdamW 更新一个参数时，若修正后的一阶矩为零，自适应位移就为零。本步显式 g = 0 且此前 m = 0 已经足够，v 可以非零。若每次有效更新都满足这个条件，θ<sub>T</sub> = θ₀ ∏ₜ (1 − ηₜ λ)。若 g = 0 但此前 m ≠ 0，本例 β₁ = 0.9，仍会产生动量位移。PyTorch 对 <code>grad = None</code> 的参数直接跳过，连衰减和计数也不执行。</p>
 <p>不妨手算验证：取 <code>θ₀ = 2</code>、<code>λ = 0.2</code>。若两步学习率分别为 <code>η = 0.1</code> 与 <code>0.05</code>，纯收缩后依次得到 <code>1.96</code> 和 <code>1.9404</code>；若两步都用 <code>η = 0.1</code>，两步后则会降到 <code>1.9208</code>。只有当每步 <code>ηλ</code> 很小时，连乘才近似于 <code>exp(−λ Σ ηₜ)</code>。在实践中，是否将偏置与归一化层参数排除出衰减组，属于需要公开说明的超参数设定。</p>
+<p><a class="btn" href="adaptive-optimizers.html#adam-state">打开 B.08 与 B.11 的 Adam / AdamW 对照实验</a>　把二阶矩固定为 1，分别送入显式零和 None，比较哪一步改变了参数计数。</p>
 </section>
 
 <section class="article-section" id="lab">
@@ -117,7 +127,7 @@
 <button class="btn primary" type="button" id="dgApply">应用配置 / 新起点</button>
 <button class="btn" type="button" id="dgStep">训练 1 步</button>
 <button class="btn" type="button" id="dgMany">最多训练 10 步</button>
-<button class="btn" type="button" id="dgPause">暂停</button>
+<span class="small" id="dgPause">同步执行，算完即停，无后台训练。</span>
 <button class="btn" type="button" id="dgRestore">恢复最佳完整检查点</button>
 <button class="btn" type="button" id="dgReset">重置默认</button>
 </div>
@@ -165,7 +175,7 @@
 <ol>
 <li>点击“恒等对照”走 10 步，两轨全部参数与损失应当逐项完全一致。</li>
 <li>切回默认配置运行到早停（或最多 30 步），同时观察验证损失与训练采样损失，注意不要因为某一步训练损失更低就判定泛化更好。</li>
-<li>只把 <code>p</code> 改成 <code>0.8</code> 并重新应用，观察强丢弃如何引起欠拟合。</li>
+<li>只把 <code>p</code> 改成 <code>0.8</code> 并重新应用，与原设置比较相同步数下的训练误差。若更高，除欠拟合外，能否用更新噪声更大、收敛更慢解释？固定其余设置，再换几个种子核对。</li>
 <li>对比 L2 与 AdamW 时，先在上一节的第一步计算台看清公式差异，再来读整条轨迹。若要得出更普遍的方法结论，还需要预先规定多种子、超参数搜索预算和独立测试集。</li>
 </ol>
 </section>
@@ -242,7 +252,7 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 <form class="choice-exercise quiz" id="dg-q6" data-answer="identity" data-explanation="Inverted Dropout 已经在训练阶段完成了 1/(1−p) 缩放，因此 eval 模式下直接保持原激活 h，不再抽样也不再乘以保留概率 q。"><h3>6 · 评估模式怎么处理激活？</h3><p>采用 Inverted Dropout 时，<code>eval</code> 模式如何处理隐藏激活 <code>h</code>？</p><label><input type="radio" name="dg-q6" value="again">再乘一次保留概率 q。</label><label><input type="radio" name="dg-q6" value="identity">直接使用 h，不再缩放或抽样。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
 <form class="choice-exercise quiz" id="dg-q7" data-answer="different" data-explanation="L2 正则把 λθ 加进梯度，会一并进入 Adam 的 m 与 v；AdamW 则只在旧参数上单独收缩，两者一般不等价。"><h3>7 · 同样的 λ，两种衰减等价吗？</h3><p>在相同起点、数据梯度、学习率 η 与衰减系数 λ 下，L2 + Adam 与 AdamW 的更新结果如何？</p><label><input type="radio" name="dg-q7" value="equal">永远逐坐标完全相等。</label><label><input type="radio" name="dg-q7" value="different">通常不同，因为 λθ 是否进入 m 与 v 改变了自适应步长。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
 <form class="choice-exercise quiz" id="dg-q8" data-answer="stop" data-explanation="改善要求严格小于 best − min_delta；0.09375 恰好卡在边界上，也记作未改善，于是 bad 从 1 增至 2，触发两轨同停。"><h3>8 · 严格的早停边界</h3><p>已知 <code>best = 0.125</code>、<code>min_delta = 0.03125</code>、<code>patience = 2</code>，接下来两步验证损失依次为 <code>0.109375</code> 和 <code>0.09375</code>，结果如何？</p><label><input type="radio" name="dg-q8" value="improve">第二步视为改善，将 bad 清零。</label><label><input type="radio" name="dg-q8" value="stop">连续两次未超过最小改善幅度，触发早停。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="dg-q9" data-answer="full" data-explanation="恢复检查点会把参数、优化器状态和随机流回退到第 10 步，但已经消耗的 80 次尝试不会退还，剩余预算最多 40 次。"><h3>9 · 恢复检查点能返还训练预算吗？</h3><p>总预算为 120 次求导尝试，已经消耗 80 次后恢复到第 10 步的最佳检查点，接下来如何计数？</p><label><input type="radio" name="dg-q9" value="refund">累计尝试退回 10，重新拥有 110 次预算。</label><label><input type="radio" name="dg-q9" value="full">模型状态回退到第 10 步，但累计尝试仍为 80，最多剩 40 次。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="dg-q9" data-answer="full" data-explanation="恢复检查点会把参数、优化器状态和随机流回退到第 10 步，但已经消耗的 80 次尝试不会退还，剩余预算最多 40 次。"><h3>9 · 恢复检查点能返还训练预算吗？</h3><p>总预算为 120 次求导尝试，已经消耗 80 次后恢复到第 10 步的最佳检查点，接下来如何计数？</p><label><input type="radio" name="dg-q9" value="full">模型状态回退到第 10 步，但累计尝试仍为 80，最多剩 40 次。</label><label><input type="radio" name="dg-q9" value="refund">累计尝试退回 10，重新拥有 110 次预算。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
 <form class="choice-exercise quiz" id="dg-q10" data-answer="limited" data-explanation="验证集已经参与了早停选择，实验结果只说明该配置在当前小数据和预算下的表现，不能推论到所有深层网络或代替独立测试。"><h3>10 · 一组实验能支撑多大的结论？</h3><p>默认干预配置在某一步的验证损失低于基线，下面哪种表述最严谨？</p><label><input type="radio" name="dg-q10" value="universal">证明 Dropout 和 AdamW 能保证所有深度网络泛化更好。</label><label><input type="radio" name="dg-q10" value="limited">报告当前数据、配置、预算和早停规则下的有限结果，需要独立评估才能外推。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
 </section>
 
@@ -257,7 +267,7 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 <li>已知 <code>best = 0.40</code>、<code>min_delta = 0.001</code>、<code>patience = 2</code>，随后三步验证损失依次为 <code>0.38</code>、<code>0.3800</code>、<code>0.3795</code>；按严格改善规则，训练在第几步停止、最终保存哪一步模型？</li>
 <li>断点恢复时只加载了权重，但在同一测试输入上预测结果完全一致，这能否说明后续训练等价？</li>
 </ol>
-<details><summary>参考答案与自检要点</summary><p>① 均值仍为 <code>3</code>，方差为 <code>(0.25 / 0.75) × 3² = 3</code>。② 第 1 步 <code>0.38 &lt; 0.399</code>，更新 <code>best = 0.38</code> 且 <code>bad = 0</code>；第 2 步 <code>0.3800</code> 未改善，<code>bad = 1</code>；第 3 步 <code>0.3795</code> 虽略低于 <code>0.38</code>，但未严格低于 <code>0.379</code>，<code>bad = 2</code> 触发停止，保存的仍是第 1 步模型。③ 不能；预测一致只能说明权重相同，续训等价还必须核对后续批次顺序、随机掩码、优化器一二阶矩、学习率调度进度及有效更新步数。</p></details>
+<details><summary>参考答案与自检要点</summary><p>① 均值仍为 <code>3</code>，方差为 <code>(0.25 / 0.75) × 3² = 3</code>。② 第 1 步 <code>0.38 &lt; 0.399</code>，更新 <code>best = 0.38</code> 且 <code>bad = 0</code>；第 2 步 <code>0.3800</code> 未改善，<code>bad = 1</code>；第 3 步 <code>0.3795</code> 虽略低于 <code>0.38</code>，但未严格低于 <code>0.379</code>，<code>bad = 2</code> 触发停止，保存的仍是第 1 步模型。③ 不能；只能确认所测输入的预测一致。同步交换两个隐藏单元对应的 a、b、v，预测不变，参数数组却可能不同。应直接比较参数和后续多步轨迹，续训等价还必须核对后续批次顺序、随机掩码、优化器一二阶矩、学习率调度进度及有效更新步数。</p></details>
 <p>如果你想在真实的 PyTorch 训练脚本里演练故障定位与状态恢复，可以继续结合 <a href="labs/training_diagnostics/README.md">B.14 本地故障排查练习</a>，保留第一个出错样本和最早出现偏差的中间量，亲手对比完整状态恢复与仅加载权重的差异。</p>
 </section>
 
@@ -276,17 +286,18 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 <aside class="note" id="optimizer-depth">
 <h2>延伸阅读与本地代码实践</h2>
 <div class="prose">
-<p>想进一步拆解 AdamW 的边界条件，可以继续阅读 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>——只有在历史矩为零且梯度显式为零时，AdamW 才表现为纯粹的权重收缩；一旦历史矩非零，仍会叠加动量位移，而 <code>grad = None</code> 则会跳过该参数。你也可以运行 <a href="labs/optimizers/README.md">本地 CPU 多层感知机（MLP）练习</a>，完整体验验证选模与新进程断点恢复。</p>
+<p>想进一步拆解 AdamW 的边界条件，可以继续阅读 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>——当本步显式零且历史一阶矩为零时，即使二阶矩非零，AdamW 也只执行衰减，而 <code>grad = None</code> 则会跳过该参数。你也可以运行 <a href="labs/optimizers/README.md">本地 CPU 多层感知机（MLP）练习</a>，完整体验验证选模与新进程断点恢复。</p>
+<p class="small">重跑本地实验会覆盖同名输出。要保留原报告，请为 <code>--output</code> 指定新路径。</p>
 </div>
 </aside>
 
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/deep-generalization-core.js?v=b9c040bbc57a"></script>
-<script src="assets/deep-generalization.js?v=e8f8dc59d73e"></script>
+<script src="assets/deep-generalization.js?v=801704c6e21d"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

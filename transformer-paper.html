@@ -31,7 +31,7 @@
     <section class="article-section" id="start">
       <h2>01 · 这篇论文究竟解决了什么问题？</h2>
       <p>前面几章我们已经拆解了注意力机制、多头投影、掩码与位置编码。现在回到《Attention Is All You Need》原本要解决的任务——<strong>机器翻译</strong>。翻译同时涉及两条序列：<strong>编码器（Encoder）</strong>把整句源语言编码成一行行可供读取的上下文向量；<strong>解码器（Decoder）</strong>则拿着已经生成出来的目标语言前缀，一边回看目标侧前文，一边去读取编码器的输出，逐个位置预测下一个目标词。假如目标端有 3 个位置、源端有 3 个位置，交叉注意力就会算出 3 × 3 个匹配分数。</p>
-      <p>在 Transformer 之前，序列建模主要依赖循环神经网络（RNN）或卷积网络（CNN）。以翻译“猫坐在垫子上”为例：RNN 必须从左到右逐词递推隐藏状态，相隔很远的两个词要经过多步传递才能交互，而且训练时难以沿时间步并行；CNN 则需要堆叠多层局部窗口才能扩大感受野。Transformer 彻底抛弃了循环结构，改用自注意力直接建立任意两个位置之间的连接，不仅把最长信息传递路径缩短到一步，也让训练时已知整句的所有位置能够并行计算。当然，这种设计也有代价：标准全注意力的分数矩阵大小随序列长度呈平方增长（O(T²)），因此在超长序列上开销显著——论文解决的是路径长度与并行性瓶颈，并非在任意长度和硬件下都一定最快。</p>
+      <p>在 Transformer 之前，序列建模主要依赖循环神经网络（RNN）或卷积网络（CNN）。以翻译“猫坐在垫子上”为例：单向 RNN 沿指定方向逐词递推隐藏状态（也可反向，双向 RNN 则分别递推），相隔很远的两个词要经过多步传递才能交互，而且训练时难以沿时间步并行；CNN 则需要堆叠多层局部窗口才能扩大感受野。原始 Transformer 用自注意力替代循环。每个位置在一层内就能直接读取掩码允许的任一位置。训练时目标输入已知，各行可以并行计算，目标端仍须挡住未来词。当然，这种设计也有代价：标准全注意力的分数矩阵大小随序列长度呈平方增长（O(T²)），因此在超长序列上开销显著——论文解决的是路径长度与并行性瓶颈，并非在任意长度和硬件下都一定最快。</p>
       <div class="transformer-contract">
         <strong>版本对照说明：</strong>为了让你从简单到完整逐步上手，本课程几章使用的模型配置各有侧重：2017 年原论文是 <strong>Encoder–Decoder + Post-Norm</strong>；下一章 D.09 简化为 <strong>212 参数、单层单头、Pre-Norm 的 Decoder-only</strong> 模型；D.12 只训练其中 24 个参数的输出头（LM head）；E.02 才放开训练全部 212 个参数；而 E.15 的 PyTorch 实验则是独立的 2 层 4 头配置（69,248 参数）。阅读时分清配置，就不会把小模型的演示结果和原论文实验混为一谈。
       </div>
@@ -306,9 +306,9 @@
 
       <details>
         <summary>精读原论文 Table 3：对比 base（8 头）与 (A) 32 头两行，头数增加时还有什么跟着变了？</summary>
-        <p>在英译德 newstest2013 验证集上，base 模型使用 8 个头、每头 d<sub>k</sub> = d<sub>v</sub> = 64，总参数约 6500 万，困惑度（PPL）为 4.92、BLEU 为 25.8。换成 32 头时，因为总宽度保持 D = 512 不变，每头维度被迫缩减到 d<sub>k</sub> = d<sub>v</sub> = 16（总参数仍约 6500 万），结果困惑度略升至 5.01、BLEU 降至 25.4。这正是读消融实验最该注意的一点：这组对照同时改变了“头数”和“每头维度”，说明头数并非越多越好，单头维度太窄同样会伤害匹配表达能力。</p>
+        <p>在英译德 newstest2013 验证集上，base 模型使用 8 个头、每头 d<sub>k</sub> = d<sub>v</sub> = 64，总参数约 6500 万，困惑度（PPL）为 4.92、BLEU 为 25.8。换成 32 头时，因为总宽度保持 D = 512 不变，每头维度被迫缩减到 d<sub>k</sub> = d<sub>v</sub> = 16（总参数仍约 6500 万），结果困惑度略升至 5.01、BLEU 降至 25.4。这正是读消融实验最该注意的一点：这组对照同时改变了“头数”和“每头维度”，因此不能把这次下降单独归因于头数过多或每头太窄。再看 Table 3(B)，保留 8 个头，只将 d<sub>k</sub> 从 64 改为 16，参数量也从约 6500 万降至 5800 万。</p>
       </details>
-      <p>读 Table 2 和 Table 3 的消融实验时，不妨养成先问一句“这一行同时改了哪几个变量”的习惯。某项改动在特定翻译任务和规模下的胜负，反映的是该实验条件下的经验证据，而不是放之四海而皆准的铁律。</p>
+      <p><a href="https://arxiv.org/pdf/1706.03762#page=8">Table 2</a> 横向比较不同模型的翻译成绩和训练成本。<a href="https://arxiv.org/pdf/1706.03762#page=9">Table 3</a> 才是围绕 base 的变体实验。读表时先问“这一行同时改了哪几个变量”。某项改动在特定翻译任务和规模下的胜负，反映的是该实验条件下的经验证据，而不是放之四海而皆准的铁律。</p>
     </section>
 
     <section class="article-section" id="modern">
@@ -334,7 +334,8 @@
       <p>这些后续改进分别针对深层训练稳定性、长上下文外推、特征表达或推理缓存开销，各自权衡不同，没有哪一项能脱离具体规模与训练配置自动带来收益。每当你改动模型宽度、头数或权重共享策略时，都应该重新核对张量形状、重新核算参数量，并用因果性测试验证新实现，而不是直接沿用旧模型的数字。</p>
     </section>
 
-    <section class="article-section" id="practice">
+    <aside class="note"><a href="language-model-training.html#token-journey">D.12 跨章实验 · 从词元到梯度和输出</a>　论文把输入右移一格。在同一串符号上，改为把标签左移一格，哪几对词对应起来？</aside>
+<section class="article-section" id="practice">
       <h2>练习 · 检验你是否真的看懂了每一条连线</h2>
       <form class="quiz numeric-exercise" id="paper-cross-shape" data-answer="120">
         <label for="paper-cross-shape-answer">1. 已知批次 B = 2、头数 H = 4、目标长度 T = 3、源长度 S = 5，交叉注意力权重矩阵里一共有多少个元素？</label>
@@ -369,7 +370,7 @@
 
       <details>
         <summary>进阶画图练习：亲手画一张可自查的 Encoder–Decoder 结构图</summary>
-        <p>试着在纸上画出一个源长 S = 4、目标长 T = 2、头数 H = 2、模型宽度 D = 8 的原始 Transformer 结构图，标出三处掩码、交叉注意力的 Q / K / V 来源以及每次 Add 与 LayerNorm 的先后顺序；同时写出目标序列 <code>[BOS, A, B, EOS]</code> 对应的输入 X 与标签 Y，并注明 PAD 为何不能计入有效损失分母。画完后按以下要点自检：交叉注意力打分形状应为 <code>[B, 2, 2, 4]</code>；目标自注意力掩码为下三角；标签 Y 末尾包含 <code>EOS</code>；原论文结构中不应出现 Pre-Norm 或 RoPE。最后用三四句话总结它与下一章 D.09 的主要区别。</p>
+        <p>这次给前面两行查询的示意图再加一行。试着在纸上画出一个源长 S = 4、目标输入长 T = 3、头数 H = 2、模型宽度 D = 8 的原始 Transformer 结构图，标出三处掩码、交叉注意力的 Q / K / V 来源以及每次 Add 与 LayerNorm 的先后顺序；同时写出目标序列 <code>[BOS, A, B, EOS]</code> 对应的输入 X 与标签 Y，并注明 PAD 为何不能计入有效损失分母。画完后逐行自检。<code>X = [BOS, A, B]</code> 对齐 <code>Y = [A, B, EOS]</code>。每个头有 3 个查询行，每行读 4 个源位置，交叉注意力打分形状应为 <code>[B, 2, 3, 4]</code>（首轴 B 是批次大小）；目标自注意力掩码为下三角；标签 Y 末尾包含 <code>EOS</code>；原论文结构中不应出现 Pre-Norm 或 RoPE。最后用三四句话总结它与下一章 D.09 的主要区别。</p>
       </details>
     </section>
 
@@ -388,8 +389,8 @@
     <footer>Learning Lab · D.P1 · 精读原始 Transformer 论文</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/transformer-paper.js?v=e7614db11fa7"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

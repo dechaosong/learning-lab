@@ -193,7 +193,8 @@
           </label>
           <label for="configLength">已缓存 Token 数
             <select id="configLength">
-              <option value="128">128</option>
+              <option value="16">16</option>
+              <option value="128" selected>128</option>
               <option value="1024">1024</option>
               <option value="32768">32768</option>
             </select>
@@ -209,9 +210,9 @@
       </div>
 
       <ol>
-        <li>点击“下一项”逐步展开：核对每头维度 <code>d = 64</code>、每组 7 个 Q 头，以及唯一参数总数 <code>494,032,768</code>。</li>
+        <li>初始显示第 1 项。连点三次“下一项”展开到第 4 项，核对每头维度 <code>d = 64</code>、每组 7 个 Q 头、唯一参数 <code>494,032,768</code> 和 KV 字节数。每次改配置或重置都会回到第 1 项，需再点三次查看新字节数。</li>
         <li>保持结构不变，只把 Batch 改为 2：参数总数纹丝不动，KV 缓存翻倍。重置后再取消勾选“共享 embedding / head”：KV 缓存不变，参数总量恰好增加 <code>V × D = 136,134,656</code>。</li>
-        <li>把 KV 头数改为 14（切换为标准多头注意力 MHA）：KV 缓存立即暴涨为原来的 7 倍，但总参数量并不会变成 7 倍——因为占比最大的 FFN 和词嵌入矩阵都没有变动。</li>
+        <li>恢复默认后把 KV 头数改为 14（MHA）。同一负载下，KV 缓存变成原来的 7 倍，FFN 和词嵌入矩阵不变，总参数量增长不到 7 倍。</li>
       </ol>
     </section>
 
@@ -221,7 +222,7 @@
       <pre class="transformer-code">.venv/bin/python labs/model_config/inspect_config.py --output lab-runs/model-config/formula.json
 .venv/bin/python labs/model_config/inspect_config.py --meta --tokens 128 --output lab-runs/model-config/meta.json
 .venv/bin/python -m unittest discover -s labs/model_config -p 'test_*.py' -v</pre>
-      <p>执行 <code>--meta</code> 模式时，脚本会按顺序跑过投影、分头、RoPE 形状变换、注意力、门控 FFN 与输出头，逐层打印参数形状，并通过对象标识确认 <code>embed_tokens.weight</code> 与 <code>lm_head.weight</code> 指向同一个 PyTorch 参数对象（<code>nn.Parameter</code>）。</p>
+      <p>带 <code>--output</code> 的两条命令把结果写入 JSON。打开 <code>lab-runs/model-config/meta.json</code>，在 <code>meta.tensor_shapes</code> 查各层参数形状（例如 <code>layers.0.k_proj.weight</code> 为 <code>[128,896]</code>）。<code>meta.embedding_head_same_parameter</code> 为真，表示输出头与词嵌入共享同一参数对象，清单会去重。去掉 <code>--output</code> 及路径才会在终端打印 JSON。</p>
       <div class="note"><strong>三个常见错误：</strong>① 把 <code>H<sub>kv</sub></code> 改成 3，导致 14 个 Query 头无法均分，脚本会直接报错拦截；② 遍历 <code>state_dict</code> 求和却不做共享去重，导致多算出 136,134,656 个参数；③ 把 Meta 设备的形状检查误当成加载了真实预训练模型。这三类问题分别对应结构合法性、参数去重计数与验证边界。</div>
     </section>
 
@@ -271,14 +272,21 @@
       <form class="quiz choice-exercise" id="config-inference" data-answer="b" data-explanation="Meta 设备只追踪张量形状与参数对象引用，不包含预训练权重数值；真实 GPU 显存占用还会包含激活、KV 缓存与分配器开销。">
         <h3>只跑完 Meta 设备的结构检查，可以得出哪项结论？</h3>
         <label><input type="radio" name="config-inference" value="a">官方模型已经能够正确生成中文回答。</label>
-        <label><input type="radio" name="config-inference" value="b">按当前模型骨架，各层张量形状和权重共享关系自洽，但尚未验证预训练数值。</label>
         <label><input type="radio" name="config-inference" value="c">模型部署到 GPU 上时，显存占用就恰好等于权重的理论字节数。</label>
+        <label><input type="radio" name="config-inference" value="b">按当前模型骨架，各层张量形状和权重共享关系自洽，但尚未验证预训练数值。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
       <details>
         <summary>延伸练习：画出自定义负载下的完整形状图</summary>
-        <p>固定本章的 <code>Qwen2.5-0.5B</code> 配置，尝试手绘当 <code>B = 2, T = 16</code> 时，Q、K、V、注意力分数矩阵、门控 FFN 以及词表 logits 的完整张量形状，标出每层的三个 bias 与共享参数对象。然后再假设把 <code>H<sub>kv</sub></code> 改为 1（MQA），重新核算参数量和 KV 缓存的变化幅度，并与本地脚本输出交叉核对。</p>
+        <p>固定本章配置，手绘 <code>B = 2, T = 16</code> 下的 Q、K、V、分数矩阵、门控 FFN 与 logits 形状，标出每层三个偏置与共享参数。再把 KV 头数改为 1（MQA），预测唯一参数量和 KV 缓存。命令行没有改头数的选项，直接编辑快照还会触发哈希校验。请在仓库根运行 <code>.venv/bin/python</code>，粘贴以下代码，只改内存里的副本。</p>
+        <pre class="transformer-code" tabindex="0">from labs.model_config.inspect_config import load_snapshot, ledger
+c, _ = load_snapshot()
+base = ledger(c, batch=2, tokens=16)
+mqa = ledger({**c, 'num_key_value_heads': 1}, batch=2, tokens=16)
+print(base['unique_parameters'], base['kv_cache_bytes'])
+print(mqa['unique_parameters'], mqa['kv_cache_bytes'])</pre>
+        <p>核对结果，唯一参数从 494,032,768 降到 491,277,184，BF16 缓存从 393,216 B 减半到 196,608 B。只有 K、V 投影及各自偏置随头数缩小。</p>
       </details>
     </section>
 
@@ -298,8 +306,8 @@
     <footer>学习实验室 · I.02 真实配置拆解与参数核算</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/model-config-snapshot.js"></script>
 <script src="assets/model-config-architecture.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

@@ -18,26 +18,26 @@
 - `test_service.py`：缓存、独立容量例子、生命周期和保存证据算术检查。
 - `evidence/report.json`：完整42次服务运行、特殊生命周期、截止负例、环境、权重摘要。
 - `evidence/proposal.json`：训练曲线、验证、预算、7次训练后服务运行和预设门槛。
-- `evidence/source-sha256.json`：生成证据的源码及只读复用Decoder版本哈希。
+- `evidence/source-sha256.json`：历史记录生成时的源码哈希。后续 service.py 在准入前拒绝同批重复 ID，并修订存储说明。原记录及其哈希保留，原六条请求的 ID 各不相同。
 - `ARCHITECTURE.md`：I.12可复核方案。
 
 模型来自 `labs.transformer.decoder_lab`，只读复用。D32/H4/L1/FF64/context32/vocab13，10,336参数；它不是预训练语言模型。I.11用随机权重，I.12用固定200步训练后的不同权重。不要跨实验拼接质量与速度。
 
 ## 测量协议
 
-6请求一次burst，全部入队后才执行；输入长度3/5/2/4/3/6，输出固定4/6/8/4/6/8，共36token；greedy且故意忽略EOS保持工作量。slots1/2/4表示活跃请求上限，实际模型仍串行逐请求计算，不是tensor batching。先两次完整预热，再7轮配对重复，slots顺序固定1/2/4、cache顺序交替。这仍可能受顺序/系统漂移影响。
+6请求一次burst，全部入队后才执行；输入长度3/5/2/4/3/6，输出固定4/6/8/4/6/8，共36token；greedy且故意忽略EOS固定输出量（增量处理53个输入位置，完整重算238个）。slots1/2/4表示活跃请求上限，实际模型仍串行逐请求计算，不是tensor batching。先两次完整预热，再7轮配对重复，slots顺序固定1/2/4、cache顺序交替。这仍可能受顺序/系统漂移影响。
 
 时钟：`perf_counter_ns`，提交前到全部清理后，包含分词、队列、准入、模型、argmax、事件记录、释放；排除模型创建和JSON写盘。CPU调用同步，单线程；无网络或GPU异步同步问题。每run约毫秒级，Python与记录开销占比不能忽略。`model_ns`包括执行器事件与argmax，是执行跨度，不是纯kernel时间。
 
-TTFT=首token−提交，E2E=完成清理−提交，TPOT=(末token−首token)/(输出数−1)，少于2token未定义。summary的TTFT/E2E/TPOT均先取每run请求均值，再跨7run取中位数，不是p95。吞吐为完成请求token/完整观察窗口；全部已发token另列。截止/取消的`e2e_ns`只是观察到终止状态的跨度，不能当成功完成延迟。
+TTFT=首token−提交，存档E2E=进入清理−提交，TPOT=(末token−首token)/(输出数−1)，少于2token未定义。summary的TTFT/E2E/TPOT均先取每run请求均值，再跨7run取中位数，不是p95。吞吐为完成请求token/完整观察窗口；全部已发token另列。截止/取消的`e2e_ns`只是观察到终止状态的跨度，不能当成功完成延迟。
 
 正常42run均6完成、36token，并检查输出一致；另有保存的完整prompt命中、取消、未知token拒绝和max_dispatches=2截止记录。截止记录6未完成、2已发token、0完成token。不得删除未完成请求来改善完成率。
 
 ## 内存和框架边界
 
-16个逻辑预留块，每块4token；请求预留ceil((prompt+max_new−1)/4)块，结束归还。实际K/V是连续PyTorch张量增长，不是PagedAttention；预留块也没有分配对应KV内存。`peak_live_kv_logical_bytes`是每次调用后活跃请求持有的实际KV张量逻辑字节，不含临时/重复张量、分配器、RSS、prefix缓存。无cache路径为0并不意味着前向不产生临时KV。
+16个逻辑预留块，每块4token；请求预留ceil((prompt+max_new−1)/4)块，结束归还。实际K/V在Prefill时为共享QKV底层存储的非连续视图，增量Decode用torch.cat拼接新张量，不是PagedAttention；预留块也没有分配对应KV内存。`peak_live_kv_logical_bytes`是每次调用后活跃请求持有的实际KV张量逻辑字节，不含临时/重复张量、分配器、RSS、prefix缓存。无cache路径为0并不意味着前向不产生临时KV。
 
-prefix cache只保存最多2个完整prompt的克隆KV和末logits，限定同次serve/同模型，无部分匹配；prefix逻辑载荷单独计数。性能主实验关闭prefix cache。没有实现抢占恢复、网络服务、分布式worker或官方vLLM trace。
+prefix cache只保存最多2个完整prompt的克隆KV和末logits，限定同次serve/同模型，无部分匹配；prefix逻辑载荷单独计数。相同提示、不同ID可命中，活跃引用和前缀池可能指向同一份克隆。R1首词时按引用为2304 B，去重逻辑KV为1536 B，按底层storage去重为1920 B，均不含logits。性能主实验关闭prefix cache。没有实现抢占恢复、网络服务、分布式worker或官方vLLM trace。
 
 ## I.12评价与限制
 

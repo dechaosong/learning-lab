@@ -29,10 +29,24 @@ class AttentionTests(unittest.TestCase):
         q=torch.full((4,1),1000.,dtype=torch.float64); k=torch.tensor([[1.],[1.001],[1.002],[1.003]],dtype=q.dtype);v=torch.arange(4,dtype=q.dtype)[:,None]
         self.assertFalse(torch.isfinite(torch.exp(q@k.T)).all())
         torch.testing.assert_close(blocked(q,k,v,2),naive(q,k,v),atol=1e-12,rtol=1e-12)
+    def test_equal_scores_under_large_shifts(self):
+        # With d=1 and both keys 1, dS=[-1/2,1/2] for upstream 1.
+        for dtype in (torch.float32, torch.float64):
+            for shift in (0., 1e4, 1e8, -1e8):
+                for block in (1, 2, 3):
+                    with self.subTest(dtype=dtype, shift=shift, block=block):
+                        q,k,v = [torch.tensor(x, dtype=dtype, requires_grad=True)
+                                 for x in ([[shift]], [[1.],[1.]], [[0.],[2.]])]
+                        expected = ([[1.]], [[0.]], [[-shift/2],[shift/2]], [[.5],[.5]])
+                        for y in (naive(q,k,v), blocked(q,k,v,block)):
+                            actual = (y, *torch.autograd.grad(y.sum(), (q,k,v)))
+                            for a,e in zip(actual,expected):
+                                torch.testing.assert_close(a, torch.tensor(e,dtype=dtype), atol=0, rtol=0)
+
     def test_contract_and_saved_state(self):
         q,k,v=self.inputs();saved=[]
         with torch.autograd.graph.saved_tensors_hooks(lambda x:(saved.append(tuple(x.shape)) or x),lambda x:x):blocked(q,k,v,3,True).sum().backward()
-        self.assertEqual(saved,[(7,4),(7,4),(7,3),(7,3),(7,)])
+        self.assertEqual(saved,[(7,4),(7,4),(7,3),(7,3),(7,),(7,)])
         with self.assertRaises(ValueError):blocked(q,k,v,0)
         with self.assertRaises(ValueError):blocked(q[:2],k,v,2,True)
         with self.assertRaises(ValueError):blocked(q*float('nan'),k,v)

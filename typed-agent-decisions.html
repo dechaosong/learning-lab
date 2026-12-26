@@ -112,7 +112,7 @@
 
       <p>再看 <strong><code>Score</code></strong>：有序等级按定义顺序编号为 <code>0, 1, ..., n − 1</code>（其中 <code>(n − 1) / 2</code> 是这些等级的中点位置）。返回的 <code>score</code> 是期望等级；而 <code>Score confidence</code> 则进一步衡量概率质量离<strong>众数等级 <code>m</code></strong>（概率最高的那个等级；若并列，按官方示例取第一个最大项）有多分散。具体做法是用<strong>分布离散度（<code>spread</code>，即各等级到众数等级的加权平均距离）</strong>除以均匀分布的<strong>平均绝对偏差（<code>MAD<sub>uniform</sub></code>，Mean Absolute Deviation）</strong>，再用 <code>1</code> 减去该比值并在 <code>0</code> 处截断（参见 <a href="https://docs.typesafe.ai/primitives/score">Score 接口与等级</a>）：</p>
       <div class="typed-formula">score = Σ i · p<sub>i</sub><br>MAD<sub>uniform</sub> = (1 / n) Σ |i − (n − 1) / 2|<br>spread = Σ p<sub>i</sub> · |i − m|<br>Score confidence = max(0, 1 − spread / MAD<sub>uniform</sub>)<br>例：p = (0, 0.57, 0.43) → score = 1.43；m = 1；spread = 0.43；MAD<sub>uniform</sub> = 2/3<br>confidence = 1 − 0.43 / (2/3) = 0.355</div>
-      <p>官方响应示例曾把 <code>0.355</code> 四舍五入展示为 <code>0.35</code>；做工程验算时应以精确公式为准。顺手看两个边界例子更能理解“有序距离”的含义：概率集中在相邻两级 <code>(0, 0.5, 0.5)</code> 时，<code>Score confidence = 0.25</code>；如果同样是两个 <code>0.5</code>，却分裂在最远的两端 <code>(0.5, 0, 0.5)</code>，<code>spread = 1</code> 超过了均匀分布的 <code>2/3</code>，截断后 <code>confidence = 0</code>。正因为等级距离有意义，千万不要把 <code>Score</code> 的等级顺序打乱再算。</p>
+      <p>本例精确十进制结果 <code>0.355</code> 四舍五入到两位小数是 <code>0.36</code>，判断阈值时使用未舍入值。顺手看两个边界例子更能理解“有序距离”的含义：概率集中在相邻两级 <code>(0, 0.5, 0.5)</code> 时，<code>Score confidence = 0.25</code>；如果同样是两个 <code>0.5</code>，却分裂在最远的两端 <code>(0.5, 0, 0.5)</code>，<code>spread = 1</code> 超过了均匀分布的 <code>2/3</code>，截断后 <code>confidence = 0</code>。正因为等级距离有意义，千万不要把 <code>Score</code> 的等级顺序打乱再算。</p>
 
       <p>最后看 <strong><code>Noul</code></strong>：它只返回一个数值 <code>p</code>，代表命题为 <code>yes</code> 的概率（因此 <code>no</code> 的概率是 <code>1 − p</code>）。<code>p</code> 接近 <code>0</code> 表示强烈倾向于 <code>no</code>，而不是“对 <code>yes</code> 没信心”。接口本身不返回独立的 <code>confidence</code> 字段；如果你的业务代码想自己计算 <code>|2p − 1|</code> 作为确定性指标，请把它明确命名为派生统计量，不要伪装成接口原始字段（参见 <a href="https://docs.typesafe.ai/primitives/noul">Noul 接口</a>）。</p>
 
@@ -154,7 +154,7 @@
         <figcaption>图 3：概率校准质量与门控策略必须分别汇报。既不能用分布集中度冒充经验正确率，也不能靠大幅拒答把失败样本藏出分母。</figcaption>
       </figure>
       <p>本章对 <code>Noul</code>（“是否需要人工处理”）采用两项常见指标做诊断：第一项是<strong>二分类布莱尔分数（Brier Score）</strong>，即所有样本上 <code>(p − y)²</code> 的平均值（越接近 0 越好；注意它同时受校准度和区分度影响，不只是纯校准指标）；第二项是<strong>固定三分箱的期望校准误差（ECE，Expected Calibration Error）</strong>，把预测概率划分到 <code>[0, 1/3)</code>、<code>[1/3, 2/3)</code> 和 <code>[2/3, 1]</code> 三个区间，计算每个区间内平均预测概率与真实 <code>yes</code> 频率的绝对差，再按样本占比加权求和。</p>
-      <p>本页每组数据只有 <code>8</code> 条模拟样本，目的是让你清楚看懂计算方法与分布偏移下的反例现象。到了真实线上系统，要评估一个模型是否真正校准良好，必须在固定模型版本、问题定义和采样流程的真实业务数据集上做足够规模的检验。</p>
+      <p><a href="distribution-shift.html">分布偏移实验</a>会继续追问，错误增多时，需要哪些分组数据和新标签才能辨别原因？本页每组数据只有 <code>8</code> 条模拟样本，目的是让你清楚看懂计算方法与分布偏移下的反例现象。到了真实线上系统，要评估一个模型是否真正校准良好，必须在固定模型版本、问题定义和采样流程的真实业务数据集上做足够规模的检验。</p>
     </section>
 
     <section class="article-section" id="gate">
@@ -223,6 +223,7 @@
     <section class="article-section" id="composition">
       <h2>05 · 原子问题可以组合成路由，但绝不能组合成授权</h2>
       <p>在工程里，把一个复杂判断拆成几个原子问题，再用普通代码把它们串起来，往往比让模型一口气做决定清晰得多：例如用 <code>Choice</code> 决定查哪类只读资料，用 <code>Noul</code> 判断用户是不是要求修改记录，用 <code>Score</code> 评估风险等级。但一定要守住两条红线：<strong>第一，“需要写入”只是对用户意图的判断，绝不等于宿主授予了“允许写入”的权限；第二，几个原子问题各自返回的概率未必相互独立，不能随意直接相乘。</strong></p>
+      <p>这里 Noul 已从“是否需要人工”换成“是否要求写入”，直接给定布尔值。上一组 Brier 分数和 ECE 不能验证这个新命题。Choice 的三项概率依次对应 catalog（目录）、summary（摘要）、manual（人工）。</p>
       <p>动手算一道浮点边界题：先手算最大概率为 <code>2/3</code> 时的三分类 <code>Choice confidence</code>，再在上方输入框填入 <code>0.6666666666666666,0.2,0.13333333333333333</code>，点击下方“带入上方 Choice 三项概率的结果”，选 <code>catalog</code>、保持只读并勾选宿主权限。接着换输入 <code>0.66666,0.2,0.13334</code> 再试一次，看看哪一组会触发弃权？</p>
       <details>
         <summary>核对原始值与阈值容差</summary>
@@ -291,17 +292,18 @@
 python3 labs/typed_decisions/evaluate.py freeze --output /tmp/typed-decision-lab/policy.json
 python3 labs/typed_decisions/evaluate.py evaluate --policy /tmp/typed-decision-lab/policy.json --output /tmp/typed-decision-lab/report.json
 python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
-      <p><code>policy.json</code> 会把数据文件、独立标签文件 <code>labels.json</code>、选择逻辑的哈希值以及验证集冻结结果一并保存下来；运行 <code>evaluate</code> 时，脚本会先核对策略与数据的完整性，再把冻结好的阈值原样应用到 <code>test</code> 和 <code>shift</code> 上——一旦有人篡改了数据或策略文件，程序会直接拒绝运行。详细字段说明见 <a href="labs/typed_decisions/README.md">本地实验说明文档</a>。如果日后要接入真实的 Jev 或其他在线模型，务必显式固定具体模型版本并重新采集独立验证/测试集，不要在滚动更新的别名上混用旧报告。</p>
+      <p><code>policy.json</code> 会把数据文件、独立标签文件 <code>labels.json</code>、选择逻辑的哈希值以及验证集冻结结果一并保存下来；运行 <code>evaluate</code> 时，脚本会先核对策略与数据的完整性，再把冻结好的阈值原样应用到 <code>test</code> 和 <code>shift</code> 上——数据、标签、选择代码哈希、验证集身份或重算的选参结果不匹配时拒绝运行。脚本没有逐项验证所有附加元数据。详细字段说明见 <a href="labs/typed_decisions/README.md">本地实验说明文档</a>。如果日后要接入真实的 Jev 或其他在线模型，务必显式固定具体模型版本并重新采集独立验证/测试集，不要在滚动更新的别名上混用旧报告。</p>
     </section>
 
+    <aside class="note" id="reservation"><strong><a href="agent-trace-evaluation.html#reservation">接续 T19</a></strong>　原键 T19-R01-2 仍未知。即使模型有 99% 把握认为预留失败，是否可以自动补单？取消已生效，置信度不能授予写权限。<a href="context-engineering-protocols.html#reservation">去 G.18 压缩记录</a>。</aside>
     <section class="article-section" id="practice">
       <h2>练习 · 换了条件后，你会怎样读这个数？</h2>
       <div class="quiz">
         <form class="choice-exercise" id="typed-choice-check" data-answer="b" data-explanation="Choice 的 confidence = (0.6 − 1/3) / (1 − 1/3) = 0.4，是最大概率相对均匀基线归一化后的集中度，并不等于经验正确率。">
           <fieldset>
             <legend>对于三分类 <code>Choice</code> 分布 <code>(0.6, 0.3, 0.1)</code>，下面哪项解读是正确的？</legend>
-            <label><input type="radio" name="typed-choice-check" value="a"><code>confidence = 0.6</code>，保证有 60% 的任务一定正确。</label>
             <label><input type="radio" name="typed-choice-check" value="b">最大概率为 <code>0.6</code>，<code>confidence = 0.4</code>；真实正确率仍需用带标签样本检验。</label>
+            <label><input type="radio" name="typed-choice-check" value="a"><code>confidence = 0.6</code>，保证有 60% 的任务一定正确。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -310,8 +312,8 @@ python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
         <form class="choice-exercise" id="typed-risk-check" data-answer="b" data-explanation="覆盖率 = 接纳数 / 总样本数 = 5 / 8 = 62.5%；接纳风险 = 接纳中的错误数 / 接纳数 = 1 / 5 = 20%。被拒绝的 3 条仍须保留在总分母中。">
           <fieldset>
             <legend>留出集共 8 条样本，门控接纳了 5 条，其中错 1 条。覆盖率与接纳风险分别是多少？</legend>
-            <label><input type="radio" name="typed-risk-check" value="a">覆盖率 100%，接纳风险 1/8（12.5%）。</label>
             <label><input type="radio" name="typed-risk-check" value="b">覆盖率 62.5%（5/8），接纳风险 20%（1/5）。</label>
+            <label><input type="radio" name="typed-risk-check" value="a">覆盖率 100%，接纳风险 1/8（12.5%）。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -337,14 +339,14 @@ python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
         <li><a href="https://docs.typesafe.ai/confidence">TypeSafe 文档：Confidence 定义与计算公式</a></li>
         <li><a href="https://docs.typesafe.ai/primitives/choice">Choice</a>、<a href="https://docs.typesafe.ai/primitives/score">Score</a>、<a href="https://docs.typesafe.ai/primitives/noul">Noul</a> 原语说明</li>
       </ul>
-      <p>在线接口文档可能随模型版本更新，接入真实服务时请以对应版本的返回字段与精度约定为准。走完协议边界（G.15）、跨进程交接（G.16）与有类型决策（G.17）后，最后一章 <a href="context-engineering-protocols.html">G.18 上下文工程与现代协议栈</a> 将把这些组件统一放到多轮 Agent 的上下文窗口预算与缓存体系中综合调度。</p>
+      <p>在线接口文档可能随模型版本更新，接入真实服务时请以对应版本的返回字段与精度约定为准。走完协议边界（G.15）、跨进程交接（G.16）与有类型决策（G.17）后，下一章 <a href="context-engineering-protocols.html">G.18 上下文工程与现代协议栈</a> 将把这些组件统一放到多轮 Agent 的上下文窗口预算与缓存体系中综合调度。</p>
     </section>
 
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/typed-decisions-core.js"></script>
 <script src="assets/typed-decisions-data.js"></script>
 <script src="assets/typed-decisions.js"></script>

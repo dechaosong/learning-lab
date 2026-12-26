@@ -1,7 +1,7 @@
 (function(root){'use strict';
 const IMAGE=[[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0]],KERNEL=[[1,0,-1],[1,0,-1],[1,0,-1]];
 function conv(image,kernel,stride=1,padding=0){const h=image.length,w=image[0]?.length,k=kernel.length;if(!h||!w||!k||image.some(r=>r.length!==w||r.some(x=>!Number.isFinite(x)))||kernel.some(r=>r.length!==k||r.some(x=>!Number.isFinite(x)))||![1,2].includes(stride)||![0,1].includes(padding))throw Error('矩阵需有限、规则；stride=1/2，padding=0/1');const oh=Math.floor((h+2*padding-k)/stride)+1,ow=Math.floor((w+2*padding-k)/stride)+1;if(oh<1||ow<1)throw Error('卷积核超过填充后输入');const out=[],windows=[];for(let y=0;y<oh;y++){const row=[];for(let x=0;x<ow;x++){let value=0,terms=[];for(let i=0;i<k;i++)for(let j=0;j<k;j++){const iy=y*stride+i-padding,ix=x*stride+j-padding,a=image[iy]?.[ix]??0;value+=a*kernel[i][j];terms.push({iy,ix,input:a,weight:kernel[i][j],product:a*kernel[i][j],padded:iy<0||ix<0||iy>=h||ix>=w});}row.push(value);windows.push({y,x,value,terms});}out.push(row);}return {out,windows,shape:[oh,ow]};}
-function receptive(layers){let field=1,jump=1;return layers.map(({kernel,stride})=>{if(!Number.isInteger(kernel)||kernel<1||!Number.isInteger(stride)||stride<1)throw Error('核与步长需正整数');field+=(kernel-1)*jump;jump*=stride;return {field,jump};});}
+function receptive(layers){let field=1,jump=1;return layers.map(({kernel,stride,dilation=1})=>{if(!Number.isInteger(kernel)||kernel<1||!Number.isInteger(stride)||stride<1||!Number.isInteger(dilation)||dilation<1)throw Error('核、步长与空洞率需正整数');field+=dilation*(kernel-1)*jump;jump*=stride;return {field,jump};});}
 function shift(image,dx){return image.map(row=>row.map((_,x)=>row[x-dx]??0));}
 function parameters(cin,cout,k,bias=true){if([cin,cout,k].some(x=>!Number.isInteger(x)||x<1))throw Error('正整数维度');return cout*(cin*k*k+(bias?1:0));}
 const api={IMAGE,KERNEL,conv,receptive,shift,parameters};root.CNNLab=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;if(typeof document==='undefined')return;
@@ -12,7 +12,7 @@ function updatePills(window){const strip=$('cnnStageStrip');if(!strip||typeof st
 function render(animate=false){const stride=Number($('cnnStride').value),pad=Number($('cnnPad').value),flip=$('cnnFlip').checked,k=flip?KERNEL.map(r=>r.slice().reverse()).reverse():KERNEL;const image=$('cnnImage').value==='line'?IMAGE:IMAGE.map((r,y)=>r.map((_,x)=>y===2?1:0)),r=conv(image,k,stride,pad);totalWindows=r.windows.length;index=Math.max(0,Math.min(index,totalWindows-1));$('cnnStep').disabled=index>=totalWindows-1;const window=r.windows[index],shifted=conv(shift(image,1),k,stride,pad);lastWindow=window;
   const answer=phase===3?window.value:'?';
   const previous=r.windows[index-1];
-  const incoming=(row,col)=>window.x===0||!previous?.terms.some(t=>t.iy===row&&t.ix===col);
+  const incoming=(row,col)=>!previous?.terms.some(t=>t.iy===row&&t.ix===col);
   const mark=(row,col)=>window.terms.some(t=>t.iy===row&&t.ix===col)?
     {cls:'active',bg:incoming(row,col)?'#ffe2b5':'#dce8ff',color:'#1c3e82',weight:'700'}:null;
   const visible=out=>out.map((row,i)=>row.map((value,j)=>{

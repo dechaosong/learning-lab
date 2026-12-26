@@ -11,6 +11,8 @@ class WorkflowTests(unittest.TestCase):
     def test_transfer_budget_and_repeat(self):
         self.assertEqual(run(budget_fen=3500)['answer']['book_id'],'B')
         limited=run(tool_budget=1);self.assertEqual(limited['stop'],'tool_budget_exhausted');self.assertEqual(limited['tool_calls'],1)
+        alternate=run('repeat_timeout','rule')
+        self.assertEqual((alternate['tool_calls'],alternate['answer']['book_id']),(4,'B'))
         repeated=run('repeat_timeout','repeat');self.assertEqual(repeated['stop'],'repeated_no_progress');self.assertEqual(repeated['tool_calls'],3)
     def test_only_visible_observation_changes_decision(self):
         view={'observations':[{'ok':True,'books':['A','B']},{'ok':True,'book_id':'A','quantity':1,'available':True,'total_fen':3800}],

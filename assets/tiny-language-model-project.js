@@ -8,7 +8,7 @@
     const fields=['Seed','Rate','Momentum','Warmup','Clip','Batch'];
     function read(){return A.config({seed:A.decimal($('p02Seed').value,'种子'),rate:A.decimal($('p02Rate').value,'学习率'),momentum:A.decimal($('p02Momentum').value,'动量'),warmup:A.decimal($('p02Warmup').value,'warmup'),clip:A.decimal($('p02Clip').value,'裁剪阈值'),batchSize:A.decimal($('p02Batch').value,'batch')});}
     function write(cfg){const keys=['seed','rate','momentum','warmup','clip','batchSize'];fields.forEach((k,i)=>$('p02'+k).value=String(cfg[keys[i]]));}
-    function clearDerived(){generation=resume=diagnostic=task=null;for(const id of ['Generation','GenerationTrace','Resume','Diagnostic','Task','TaskLoRA','Report'])$('p02'+id).textContent='';$('p02ReportText').value='';}
+    function clearDerived(){generation=resume=diagnostic=task=null;for(const id of ['Generation','GenerationTrace','Resume','ResumeRows','Diagnostic','Task','TaskLoRA','Report'])$('p02'+id).textContent='';$('p02ReportText').value='';}
     function refresh(newOrigin=false){metrics=c.metrics();if(newOrigin)baseline={step:metrics.step,train:metrics.train.loss,holdout:metrics.holdout.loss};}
     function plot(){const pts=[baseline,...c.history()].filter(Boolean);if(!pts.length)return '';
       const x0=pts[0].step,x1=Math.max(x0+1,pts.at(-1).step),y1=Math.max(2,...pts.flatMap(p=>[p.train,p.holdout]))*1.05;
@@ -32,8 +32,18 @@
         $('p02LossRows').innerHTML=table(['留出文档','位置','输入','标签','目标词概率 p','负对数似然 −ln p'],metrics.holdout.rows.map(r=>['V'+(r.sample+1),r.position,A.TOKENS[r.input],A.TOKENS[r.target],fmt(r.probability),fmt(r.nll)]));}
       if(generation){$('p02Generation').textContent='当前 step '+generation.step+'：'+A.decode(generation.ids)+'；停止原因 = '+generation.stop+'；新Token='+generation.trace.length+'；最终随机状态 = '+generation.rngState+'。';
         $('p02GenerationTrace').innerHTML=table(['步','当前前缀','6 项 logit（按 ID 序）','采样概率 q（按 ID 序）','随机数 u','选中词'],generation.trace.map((r,i)=>[i+1,A.decode(r.prefix),r.logits.map(fmt).join(' / '),r.policy.map(fmt).join(' / '),r.u===null?'greedy 不消耗':r.u.toFixed(10),A.TOKENS[r.id]]));}
-      if(resume)$('p02Resume').textContent='从 step '+resume.fromStep+' 的同一下一批对比：完整状态相同='+resume.fullStateEqual+'；完整恢复最大权重差 = '+resume.restoredMaxError+'；清空动量差 = '+resume.resetMomentumMaxError+'；仅载入权重重训差 = '+resume.weightsOnlyMaxError+'。四路对照各在独立副本上更新 1 步，主训练状态不变。';
-      if(diagnostic)$('p02Diagnostic').innerHTML=table(['独立诊断（不改主状态）','实际 NLL','含义说明'],[['正常下一词预测（本批）',fmt(diagnostic.correct),diagnostic.correctCount+' 个有效目标'],['重复 shift（更新前 → 更新后）',fmt(diagnostic.doubleShift)+' → '+fmt(diagnostic.doubleShiftAfter),diagnostic.doubleShiftCount+' 个目标；损失下降也依然在学错误标签'],['关闭因果遮罩（可见未来词）',fmt(diagnostic.futureVisible),'因果遮罩已破坏，分数无效'],['留出集原值 → 用留出集偷训 1 步',fmt(diagnostic.cleanHoldout)+' → '+fmt(diagnostic.pollutedHoldout),'数据污染后不再构成独立评测'],['正常 Bigram → 混入留出集计数',fmt(diagnostic.validBaseline)+' → '+fmt(diagnostic.pollutedBaseline),'数据泄漏诊断，不能作为主基线']]);
+      if(resume){
+        const batch=indices=>indices.map(i=>'T'+(i+1)).join(' / ');
+        const sameBatch=batch(resume.indices), start=resume.fromStep, rate=resume.rate;
+        $('p02Resume').textContent='连续与完整恢复的完整状态相同='+resume.fullStateEqual+'。四路各在副本上更新一步，主训练状态不变。对照第一、三路可单独检查动量影响。';
+        $('p02ResumeRows').innerHTML=table(['路径','更新前步数','下一批','本步学习率','动量','采样器','与连续训练最大权重差'],[
+          ['连续训练',start,sameBatch,rate,'保留','沿用',0],
+          ['完整恢复',start,sameBatch,rate,'恢复','恢复',resume.restoredMaxError],
+          ['只清动量',start,sameBatch,rate,'清零','沿用',resume.resetMomentumMaxError],
+          ['仅权重',0,batch(resume.weightsOnlyIndices),resume.weightsOnlyRate,'清零','重置',resume.weightsOnlyMaxError]
+        ]);
+      }
+      if(diagnostic)$('p02Diagnostic').innerHTML=table(['独立诊断（不改主状态）','实际 NLL','含义说明'],[['正常下一词预测（本批）',fmt(diagnostic.correct),diagnostic.correctCount+' 个有效目标'],['重复 shift（更新前 → 更新后）',fmt(diagnostic.doubleShift)+' → '+fmt(diagnostic.doubleShiftAfter),diagnostic.doubleShiftCount+' 个目标；即使下降也在学错误标签'],['关闭因果遮罩（可见未来词）',fmt(diagnostic.futureVisible),'只做前向，不能比较下降速度'],['留出集原值 → 用留出集偷训 1 步',fmt(diagnostic.cleanHoldout)+' → '+fmt(diagnostic.pollutedHoldout),'数据污染后不再构成独立评测'],['正常 Bigram → 混入留出集计数',fmt(diagnostic.validBaseline)+' → '+fmt(diagnostic.pollutedBaseline),'数据泄漏诊断，不能作为主基线']]);
       if(task){$('p02Task').innerHTML=table(['独立微调方案','可训练参数','步数','任务留出 NLL（仅监督回答）','旧留出 NLL','两条 greedy 输出（含停止原因）','精确匹配 / 2'],[['当前底座',0,0,fmt(task.before.task),fmt(task.before.old),'未生成','—'],...task.results.map(r=>[r.scope==='full'?'全量微调（212 参数）':'LoRA（冻结底座 212，只训 A / B）',r.parameters,r.steps,fmt(r.task),fmt(r.old),r.generations.map(g=>A.decode(g.actual)+' ['+g.stop+']').join('；'),r.exactMatches+'/2'])]);
         const l=task.results.find(r=>r.scope==='lora'),a=l.adapterState;$('p02TaskLoRA').innerHTML=table(['LoRA 参数与检查项（列向量约定）','实际值'],[['W0、A、B 形状','6×4 冻结；1×4 可训练；6×1 可训练'],['rank / alpha / scale','1 / 1 / 1'],['初始 A',A.makeLoRA(a.baseModel,a.config.clip).A[0].map(fmt).join(' / ')],['最终 A',a.A[0].map(fmt).join(' / ')],['初始 B','0 / 0 / 0 / 0 / 0 / 0'],['最终 B',a.B.flat().map(fmt).join(' / ')],['底座权重检查',A.canonical(a.baseModel)===A.canonical(c.state().model)?'212项全部冻结，逐值一致':'请核对来源状态'],['初始评测一致检查',task.results.every(r=>r.initialEvaluation.task===task.before.task&&r.initialEvaluation.old===task.before.old)?'是；B = 0 使 LoRA 初始增量为 0':'请核对初始参数']])+table(['LoRA 步数','更新前任务训练 NLL','更新后任务训练 NLL','∥dA∥','∥dB∥','A/B联合梯度范数','裁剪系数'],l.history.map(r=>[r.step,fmt(r.before),fmt(r.after),r.dANorm.toExponential(6),r.dBNorm.toExponential(6),r.norm.toExponential(6),fmt(r.clipScale)]));}
     }
@@ -56,7 +66,7 @@
     for(const id of ['Prompt','Temperature','TopK','GenerationSeed','MaxNew'])for(const ev of ['input','change'])$('p02'+id).addEventListener(ev,()=>{generation=null;$('p02Generation').textContent='采样配置已编辑，旧轨迹失效。';$('p02GenerationTrace').innerHTML='';});
     $('p02Diagnose').addEventListener('click',()=>act(()=>{needsActive();diagnostic=c.diagnose();}));
     $('p02TaskCompare').addEventListener('click',()=>act(()=>{needsActive();task=c.task();}));
-    $('p02Export').addEventListener('click',()=>act(()=>{needsActive();$('p02ReportText').value=JSON.stringify(c.report(),null,2);$('p02Report').textContent='完整实验报告已生成到下方文本框，包含 checkpoint、配置、训练记录、诊断结果与累计统计。';}));
+    $('p02Export').addEventListener('click',()=>act(()=>{needsActive();$('p02ReportText').value=JSON.stringify(c.report(),null,2);$('p02Report').textContent='当前实验报告已生成，请另存后再继续。每类观察只含最近一次，常规监控计数不含诊断、微调和报告重算。';}));
     $('p02Download').addEventListener('click',()=>act(()=>{needsActive();const text=c.save(),blob=new env.Blob([text],{type:'application/json'}),url=env.URL.createObjectURL(blob),a=d.createElement('a');const revoke=()=>env.URL.revokeObjectURL(url);try{a.href=url;a.download='p02-step-'+c.state().step+'.json';a.click();}finally{if(typeof env.setTimeout==='function')env.setTimeout(revoke,1000);else setTimeout(revoke,1000);}$('p02CheckpointNote').textContent='已请求浏览器本地下载；请以浏览器下载结果为准。';}));
     $('p02Reflection').addEventListener('click',()=>{const text=$('p02ReflectionText').value.trim();$('p02ReflectionFeedback').textContent=text?'已留下解释。请展开自检逐项核对；开放题不自动判定掌握。':'先写下你的解释，再对照自检。';});
     $('p02Corpus').innerHTML=table(['分区 / 编号','正文','完整 Token ID','有效目标数'],[...A.TRAIN.map((s,i)=>['训练 T'+(i+1),A.decode(s.slice(1,-1)),s.join(' / '),s.length-1]),...A.HOLDOUT.map((s,i)=>['留出 V'+(i+1),A.decode(s.slice(1,-1)),s.join(' / '),s.length-1])]);

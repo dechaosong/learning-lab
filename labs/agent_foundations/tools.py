@@ -11,6 +11,15 @@ SCHEMAS={
  'quote':{'type':'object','properties':{'book_id':{'type':'string','enum':['A','B']},'quantity':{'type':'integer','minimum':1,'maximum':3}},'required':['book_id','quantity'],'additionalProperties':False}}
 def identity(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
+def same_receipt(actual,expected):
+    # Python considers True == 1 == 1.0. Match every JSON value and its type.
+    if type(actual) is not type(expected):return False
+    if isinstance(expected,dict):
+        return actual.keys()==expected.keys() and all(same_receipt(actual[k],v) for k,v in expected.items())
+    if isinstance(expected,list):
+        return len(actual)==len(expected) and all(same_receipt(a,b) for a,b in zip(actual,expected))
+    return actual==expected
+
 class ReadOnlyService:
     def __init__(self,scenario='normal'):
         self.books=copy.deepcopy(BOOKS);self.ledger=[];self.lock=threading.Lock();self.scenario=scenario
@@ -58,7 +67,7 @@ class Host:
     def receive(self,receipt):
         call_id=receipt.get('id')
         if call_id in self.accepted:raise ValueError('duplicate_receipt')
-        if call_id not in self.executed or self.executed[call_id]!=receipt:raise ValueError('receipt_identity_mismatch')
+        if call_id not in self.executed or not same_receipt(receipt,self.executed[call_id]):raise ValueError('receipt_identity_mismatch')
         self.accepted[call_id]=copy.deepcopy(receipt)
         return receipt['result']
     def invoke(self,name,args):

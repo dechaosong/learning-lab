@@ -25,7 +25,7 @@ def evaluate(requests,responses,manifest):
         elif rows[0].get('input_sha')!=req['input_sha']:reason='input_identity_mismatch'
         elif not isinstance(rows[0].get('raw_output'),str):reason='missing_raw_output'
         if reason:
-            results.append({'request_id':id,'valid':False,'errors':[reason],'ranking_score':0.,'raw_output':rows[0].get('raw_output') if len(rows)==1 else None});continue
+            results.append({'request_id':id,'valid':False,'errors':[reason],'ranking_score':0.,'top_k_covered':None,'raw_output':rows[0].get('raw_output') if len(rows)==1 else None});continue
         raw=rows[0]['raw_output'];audit=audit_output(raw,req['input']['candidates'])
         results.append({'request_id':id,'raw_output':raw,**audit})
     return {'model_manifest_supplied_not_independently_verified':manifest,'requests_total':len(requests),'responses_received':len(responses),'invalid_requests':sum(not r['valid'] for r in results),'ndcg_all_requests':sum(r['ranking_score'] for r in results)/len(results) if results else None,'results':results,'manifest_sha':digest(manifest)}

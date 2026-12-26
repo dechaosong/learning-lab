@@ -13,6 +13,10 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):h.receive({'id':'a','result':{'ok':True}})
         receipt=h.execute('a');bad=copy.deepcopy(receipt);bad['args_sha256']='wrong'
         with self.assertRaises(ValueError):h.receive(bad)
+        for field,value in [('quantity',True),('quantity',1.0),('available',1),('total_fen',3800.0)]:
+            bad=copy.deepcopy(receipt);bad['result'][field]=value
+            with self.assertRaisesRegex(ValueError,'receipt_identity_mismatch'):h.receive(bad)
+        self.assertEqual(len(s.ledger),1)
         self.assertEqual(h.receive(receipt)['total_fen'],3800)
         with self.assertRaises(ValueError):h.receive(receipt)
         with self.assertRaises(ValueError):h.execute('a')

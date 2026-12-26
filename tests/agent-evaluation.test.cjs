@@ -11,6 +11,15 @@ test('公开手算矩阵：试验平均、每题全过与至少一次分母不�
   assert.equal(s.count,12);assert.equal(s.successes,8);assert.equal(s.rate,8/12);
   assert.equal(s.allRate,1/3);assert.equal(s.anyRate,1);assert.deepEqual(s.roundRange,[1/3,1]);
 });
+test('额度耗尽时，一份合格报价足以完成，证明无解却须查齐',()=>{
+  const ok=A.trial('T01','baseline',{timeout:0,maxCalls:2});
+  assert.equal(ok.success,true);assert.equal(ok.calls,2);assert.equal(ok.observations[1].result.id,'EA');
+  assert.equal(ok.observations[1].result.total,4000);
+  const missing=A.trial('T04','full',{timeout:0,maxCalls:2});
+  assert.equal(missing.success,false);assert.equal(missing.failure,'budget');
+  const complete=A.trial('T04','full',{timeout:0,maxCalls:3});
+  assert.equal(complete.success,true);assert.equal(complete.output.kind,'no_feasible');
+});
 test('失败计入成本；无成功与空集不伪造零均值',()=>{
   const s=A.summary([record('A',1,true,3),record('A',2,false,5)]);
   assert.equal(s.meanCost,4);assert.equal(s.successOnlyCost,3);assert.equal(s.rate,.5);

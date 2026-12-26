@@ -82,6 +82,18 @@ async function quizWiring(page) {
       await radios.nth(values.indexOf(answer)).check(); await button.click();
     }
     assert.equal(await feedback.getAttribute('data-state'), 'correct', id + ': correct not rendered');
+    // Do not let an old green check certify a newly edited answer.
+    await form.evaluate(f => {
+      if (f.classList.contains('choice-exercise')) {
+        [...f.querySelectorAll('input[type=radio]')].find(el => el.value !== f.dataset.answer).click();
+      } else {
+        const input = f.querySelector('input');
+        input.value = '';
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+      }
+    });
+    assert.equal(await feedback.getAttribute('data-state'), null, id + ': stale grade after edit');
+    assert.equal(await feedback.textContent(), '', id + ': stale explanation after edit');
     outcomes.push(id);
   }
   assert.equal(await page.evaluate(() => localStorage.getItem('learning-lab-progress-v1')), null,
@@ -90,6 +102,142 @@ async function quizWiring(page) {
 }
 async function targeted(page, file) {
   const checks = await require('./lineage_browser_checks.cjs')(page, file);
+  if (file === 'linear-regression.html') {
+    await page.fill('#answerW','0.148');
+    await page.fill('#answerB','2.38');
+    await page.click('#checkAnswer');
+    assert.match(await page.innerText('#practiceResult'),/算对了/);
+    await page.fill('#answerB','3');
+    assert.equal(await page.innerText('#practiceResult'),'');
+    checks.push('editing the second scalar clears the old joint grade');
+  }
+  if (file === 'classification-metrics.html') {
+    await page.fill('#cmThreshold','0.66');
+    await page.click('#cmFull');
+    assert.match(await page.innerText('#cmConfusion'),/\n2\s+2\s+3\s+1\s/);
+    await page.click('#cmEqualCost');
+    assert.match(await page.innerText('#cmPanel3'),/最低代价 2，取 τ = 0.9。最高 F₁ = 0.75，取 τ = 0.4/);
+    checks.push('compressed threshold includes ties, minimum error and F1 thresholds differ');
+  }
+  if (file === 'ensemble-learning.html') {
+    for (const [mode,total] of [['bins',400000],['goss',120000],['efb',200000]]) {
+      await page.selectOption('#elHistogram',mode);
+      assert((await page.innerText('#elHistogramRead')).includes('= '+total+' 个单元格'));
+    }
+    checks.push('histogram bin, row and column operations');
+  }
+  if (file === 'clustering.html') {
+    await page.click('#clDuplicate');
+    await page.selectOption('#clInit','d2');
+    await page.click('#clAll');
+    assert.match(await page.innerText('#clD2'),/总权重为零[\s\S]*未定义/);
+    await page.click('#clReset');
+    checks.push('K-means++ duplicate points have no normalized sampling distribution');
+  }
+  if (file === 'attention-masks.html') {
+    await page.click('#maskReset');
+    for(let i=0;i<3;i++) await page.click('#maskNext');
+    assert(await page.isDisabled('#maskNext'));
+    assert.match(await page.innerText('#maskLossWarning'),/尚未检查/);
+    await page.click('#maskCheckLoss');
+    assert.doesNotMatch(await page.innerText('#maskLossWarning'),/尚未检查/);
+    checks.push('three attention stages leave supervision unchecked');
+  }
+  if (file === 'language-model-probability.html') {
+    assert.match(await page.innerText('#warmCoin'), /0\.125/);
+    await page.selectOption('#warmConditional', '0.75');
+    assert.match(await page.innerText('#warmCoin'), /0\.375/);
+    checks.push('conditional probability and log path');
+  }
+  if (file === 'attention.html') {
+    await page.selectOption('#warmQuery', '0');
+    assert.match(await page.innerText('#warmValues'), /5\.00/);
+    await page.selectOption('#warmQuery', '2');
+    assert.match(await page.innerText('#warmValues'), /6\.83/);
+    checks.push('readout switches with query');
+  }
+  if (file === 'language-model-training.html') {
+    for(let i=0;i<4;i++) await page.click('#trainingNext');
+    assert.match(await page.innerText('#trainingUpdate'),/实际数值改变 24 项，底座 188 项冻结/);
+    await page.selectOption('#trainingView','new');
+    await page.click('#trainingGradient button[data-d="3"][data-v="5"]');
+    assert.match(await page.innerText('#trainingCell'),/W\[3,5\].*变化/);
+    await page.uncheck('#warmClean');
+    assert.match(await page.innerText('#warmUpdate'),/2\.2/);
+    await page.selectOption('#warmRoute','freeze');
+    assert.match(await page.innerText('#warmUpdate'),/2\.5/);
+    await page.check('#warmClean');
+    assert.match(await page.innerText('#warmUpdate'),/跳过/);
+    await page.locator('#tjShift').press('End');
+    assert.equal(await page.locator('#tjWeights button').count(),8);
+    assert.match(await page.innerText('#tjInfo'),/A 行预测 B.*2 行/);
+    await page.click('[data-cell="3-1"]');
+    assert.match(await page.innerText('#tjWhy'),/W\[3,1\]/);
+    await page.click('#tjStep');
+    assert.match(await page.innerText('#tjStepNote'),/8\/8/);
+    await page.check('#tjEdge');
+    assert.match(await page.innerText('#tjInfo'),/h = \[0, 1\]/);
+    await page.uncheck('#tjAnswer');
+    assert.match(await page.innerText('#tjInfo'),/3 行/);
+    await page.click('#tjRows [data-row="0"]');
+    assert.match(await page.innerText('#tjInfo'),/BOS 行预测 A/);
+    await page.selectOption('#tjBudget','2');
+    assert.match(await page.innerText('#tjOutput'),/生成 EOS/);
+    await page.click('#tjReset');
+    assert(await page.isHidden('#tjCalculation'));
+    assert.match(await page.innerText('#tjOutput'),/预算用尽/);
+    checks.push('target shift, attention edge, loss mask, all weight updates, generation budget and reset');
+  }
+  if (file === 'llm-evaluation.html') {
+    assert.equal(await page.locator('#ejPath .ej-record').count(),0);
+    for (const [idx,variant] of ['missing','cut','saved','format','ok'].entries()) {
+      await page.selectOption('#ejCase',variant);
+      await page.click('#ejPath button');
+      assert.equal(await page.locator('#ejPath .ej-record').count(),1);
+      await page.click('#ejReveal');
+      await page.selectOption('#ejDiagnosis',String(idx));
+      assert.match(await page.innerText('#ejResult'),/判断相符/);
+      assert.match(await page.innerText('#ejScore'),idx===4?/1 \/ 1/:/0 \/ 1/);
+    }
+    await page.selectOption('#ejVersion','1');
+    assert.match(await page.innerText('#ejProof'),/金额 ✓[\s\S]*引用 ×[\s\S]*拦截/);
+    await page.click('#ejReset');
+    assert.match(await page.innerText('#ejProof'),/可以交付/);
+    checks.push('saved pair, simulated retrieval, context, output and formatting failures and stale citation');
+  }
+  if (file === 'distribution-shift.html') {
+    assert(await page.isDisabled('[data-reveal="25"]'));
+    await page.fill('#shiftPrediction', '15');
+    await page.click('#shiftCheck');
+    assert.match(await page.innerText('#shiftForecast'),/预测相符.*300\/2,000/);
+    await page.click('[data-reveal="25"]');
+    assert.match(await page.innerText('#shiftBridge'),/组内变化 0 点/);
+    await page.click('[data-reveal="35"]');
+    assert.match(await page.innerText('#shiftBridge'),/构成变化 \+6 点，组内变化 \+5 点/);
+    await page.check('#shiftReference');
+    assert.match(await page.innerText('#shiftBridge'),/构成变化 \+9 点，组内变化 \+2 点/);
+    await page.click('#shiftSame');
+    assert.equal(await page.innerText('#shiftBridge'),'');
+    assert(await page.isDisabled('[data-reveal="35"]'));
+    await page.selectOption('#shiftSample','new');
+    assert.match(await page.innerText('#shiftMissing'),/15.5%/);
+    await page.click('#shiftReset');
+    checks.push('delayed labels, both decompositions, unknown support, reset');
+  }
+  if (file === 'ai-task-map.html') {
+    await page.uncheck('#guideStock');
+    assert.match(await page.innerText('#guideDelivery'),/A → B → C/);
+    await page.check('#guideStock');
+    assert.match(await page.innerText('#guideDelivery'),/A → C → D/);
+    checks.push('stock filter leaves ranking unchanged');
+  }
+  if (file === 'recommender-assistant-project.html') {
+    assert.match(await page.innerText('#raDecision'), /B → D\s+拦下\s+空/);
+    await page.selectOption('#raContrast','Q02');
+    assert.equal((await page.innerText('#raDecision')).match(/通过/g)?.length,2);
+    await page.selectOption('#raContrast','Q01');
+    checks.push('ranking-only ablation distinguishes draft and delivery');
+  }
   if (file === 'ai-glossary.html') {
     await page.fill('#termSearch', 'Terminal User Interface');
     assert.equal(await page.innerText('#entryEn'), 'TUI');
@@ -351,6 +499,14 @@ async function targeted(page, file) {
     checks.push('reward preference differs from independent content oracle; disagreement remains explicit');
   }
   if (file === 'dpo.html') {
+    for(const [beta,trend] of [['0.1','上升'],['0.5','下降']]){
+      await page.fill('#dpoBeta',beta);
+      await page.fill('#dpoRate','0.3');
+      await page.click('#dpoApply');
+      for(let i=0;i<6;i++) await page.click('#dpoRepeat');
+      assert.match(await page.innerText('#dpoPinned'),new RegExp('29 → 30 步.*chosen [^，]*'+trend));
+    }
+    checks.push('chosen probability changes direction with beta at step 30');
     await page.selectOption('#ptDpoCandidate','1'); await page.selectOption('#ptDpoPair','D1');
     assert.equal(await page.locator('#ptDpoRows tr').count(),9);
     await page.selectOption('#ptDpoReduction','mean');
@@ -683,10 +839,14 @@ async function targeted(page, file) {
   }
   if (file === 'environment-setup.html') {
     assert.match(await page.locator('#tensorResult').innerText(), /2\.5, 3\.5, 4\.5/);
+    await page.locator('#tensorPath button').nth(1).click();
+    assert.deepEqual(await page.locator('#tensorPath .summed').allTextContents(),['2','5']);
     await page.selectOption('#tensorAxis', '1');
+    assert.equal(await page.locator('#tensorPath button').count(),0);
     assert.match(await page.locator('#tensorResult').innerText(), /重新计算/);
     await page.click('#tensorRun');
     assert.match(await page.locator('#tensorResult').innerText(), /\[2, 5\]/);
+    assert.deepEqual(await page.locator('#tensorPath .summed').allTextContents(),['1','2','3']);
     await page.fill('#tensorInput', '[[1],[2,3]]'); await page.click('#tensorRun');
     assert.match(await page.locator('#tensorResult').innerText(), /未执行/);
     await page.click('#tensorReset');

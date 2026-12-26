@@ -11,8 +11,9 @@
     const before = {ok: first.status === 'succeeded', attempts: first.attempts, reason: first.reason};
     let after = {...before};
     if (before.ok) after.reason = '已通过，无需纠正';
-    else if (fault === 'forbidden') after.reason = '越权提议已拦截，停止并请求人工复核';
-    else if (fault === 'wrong-final') {
+    else if (first.reason === 'budget_exhausted') after.reason = '工具额度已用完，未查询，没有证据可重建，停止';
+    else if (first.reason.startsWith('tool_not_allowed')) after.reason = '越权提议已拦截，停止并请求人工复核';
+    else if (first.phase === 'verify' && first.evidence.length && first.reason.startsWith('oracle_rejected')) {
       // Rebuild only from the evidence accepted by the loop, then verify again.
       const items = first.evidence.slice(0, 3);
       after.ok = core.oracle(items, first.evidence);

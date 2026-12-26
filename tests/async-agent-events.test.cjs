@@ -71,10 +71,29 @@ test('no receipt or unrelated evidence after timeout stays unknown and assigned 
   assert.equal(late.manual, true);
 });
 
-test('a restart interrupts an outstanding lookup and does not invent an answer', () => {
-  const { state, log } = replay(['old', 'submit', 'lookup', 'restart', 'result']);
-  assert.equal(state.phase, 'unknown');
-  assert.match(log.at(-1).reason, /没有待处理的回查/);
+test('restart preserves one pending query and only accepts its matching result', () => {
+  const order = [...original];
+  [order[7], order[8]] = [order[8], order[7]];
+  const pending = replay(order.slice(0, 9)).state;
+  assert.equal(pending.phase, 'checking');
+  assert.deepEqual(pending.lookup, {id:'T19:lookup:1', key:'T19-R01-2', pending:true});
+  const found = replay(order, {receipt:'missing'});
+  assert.equal(found.state.phase, 'confirmed');
+  assert.equal(found.state.lookup.pending, false);
+  assert.equal(found.writes, 1);
+  assert.deepEqual(found.state.seen, []);
+  const timedOut = replay([...order, 'lookup'], {lookup:'timeout',receipt:'missing'});
+  assert.equal(timedOut.state.phase, 'unknown');
+  assert.equal(timedOut.state.manual, true);
+  assert.equal(timedOut.state.lookup.pending, false);
+  assert.match(nextAction(timedOut.state), /人工接管/);
+  const { state, log } = replay(['old', 'submit', 'lookup', 'restart', 'result'], {responseId:'other'});
+  assert.equal(state.phase, 'checking');
+  assert.match(log.at(-1).reason, /回查编号或业务键不匹配/);
+  assert.equal(state.lookup.pending, true);
+  const early = replay(['old', 'submit', 'restart', 'result']);
+  assert.equal(early.state.phase, 'unknown');
+  assert.match(early.log.at(-1).reason, /没有待处理的回查/);
   assert.equal(replay(['receipt', 'old', 'submit']).state.phase, 'sent');
 });
 
@@ -82,7 +101,17 @@ test('confirmation before cancellation ends the worker and never authorizes a se
   const { state, log, writes } = replay(['old', 'submit', 'receipt', 'cancel', 'restart', 'submit']);
   assert.equal(log[2].worker, '执行已完成');
   assert.equal(log[3].phase, 'confirmed');
+  assert.match(log[3].reason, /已核实预留成功，尚未撤销/);
   assert.equal(state.cancelled, true);
   assert.equal(state.phase, 'confirmed');
   assert.equal(writes, 1);
+});
+
+test('the T19 exercise separates ledger effects from receipt knowledge and authorisation', () => {
+  const {reservation} = require('../assets/async-agent-events.js');
+  for (const late of [true, false]) {
+    assert.deepEqual(reservation(true, late), {attempts:0, effects:0, receipt:'none', allowed:false, phase:'idle'});
+    assert.deepEqual(reservation(false, late), {attempts:1, effects:1, receipt:late?'E8':'none',
+      allowed:false, phase:late?'confirmed':'unknown'});
+  }
 });

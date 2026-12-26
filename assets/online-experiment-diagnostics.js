@@ -52,20 +52,20 @@
     Object.freeze({
       id: 'feature_leakage',
       shortLabel: '案件 B · 特征未来穿越',
-      title: '案件 B · 离线 AUC 大涨 +1.80pp，上线真实 CTR 反而下跌',
+      title: '案件 B · 离线 AUC 大涨 +1.80pp，模拟线上 CTR 反而下跌',
       scene: '通用商品与内容精排 · 新增“当日热度”统计特征实验',
       rootLayer: 'stream_feature',
       metricName: '线上整体点击率（CTR）',
       offlineNote: '离线测试集 AUC 从 0.7420 暴涨到 0.7600（+1.80pp）',
-      sliderLabel: '未来特征穿越强度（0% = 严格按曝光时刻快照）',
+      sliderLabel: '未来特征穿越强度（0% = 严格按推理时刻快照）',
       sliderMin: 0,
       sliderMax: 100,
       sliderStep: 10,
       defaultFault: 100,
       fixedFault: 0,
       sliderUnit: '%',
-      fixTitle: '按曝光时刻 t₀ 落盘实时特征快照重训',
-      fixActionDesc: '废除离线回溯当日终态表的做法，训练与推理严格共享同一份曝光时刻特征快照。'
+      fixTitle: '按推理时刻 t₀ 落盘实时特征快照重训',
+      fixActionDesc: '废除离线回溯当日终态表的做法，训练与推理严格共享同一份推理时刻特征快照。'
     }),
     Object.freeze({
       id: 'simpson_mix',
@@ -141,6 +141,9 @@
   }
 
   function computeSrm(rawOpts = {}) {
+    for (const value of [rawOpts.controlCount,rawOpts.treatmentCount,rawOpts.expectedTreatmentRatio]) {
+      if (value === null || (typeof value === 'string' && !value.trim())) throw new RangeError('样本量与预期占比不能为空');
+    }
     const controlCount = Number(rawOpts.controlCount === undefined ? 50600 : rawOpts.controlCount);
     const treatmentCount = Number(rawOpts.treatmentCount === undefined ? 49400 : rawOpts.treatmentCount);
     const expectedTreatmentRatio = Number(rawOpts.expectedTreatmentRatio === undefined ? 0.5 : rawOpts.expectedTreatmentRatio);
@@ -148,6 +151,7 @@
     if (!Number.isInteger(controlCount) || controlCount < 0) throw new RangeError('对照组样本量须为非负整数');
     if (!Number.isInteger(treatmentCount) || treatmentCount < 0) throw new RangeError('实验组样本量须为非负整数');
     const total = controlCount + treatmentCount;
+    if (!Number.isSafeInteger(total)) throw new RangeError('样本总数超出安全整数范围');
     if (total < 2) throw new RangeError('总样本量至少为 2');
     if (!Number.isFinite(expectedTreatmentRatio) || expectedTreatmentRatio <= 0 || expectedTreatmentRatio >= 1) {
       throw new RangeError('预期实验组流量占比须在 (0, 1) 内');
@@ -155,6 +159,11 @@
 
     const expectedT = total * expectedTreatmentRatio;
     const expectedC = total * (1 - expectedTreatmentRatio);
+    if (Math.min(expectedC,expectedT) < 5) {
+      return {controlCount,treatmentCount,total,expectedTreatmentRatio,observedTreatmentRatio:treatmentCount/total,
+        expectedC,expectedT,chi2:null,pValue:null,status:'insufficient',
+        verdict:'至少一组期望人数不足 5，暂停卡方判定。请改用精确二项检验。'};
+    }
     const chi2 = Math.pow(controlCount - expectedC, 2) / expectedC + Math.pow(treatmentCount - expectedT, 2) / expectedT;
     const pValue = Math.min(1, Math.max(0, erfc(Math.sqrt(chi2 / 2))));
     const observedTreatmentRatio = treatmentCount / total;
@@ -569,7 +578,7 @@
       const tW = 560 - cW;
       const note = caseId === 'simpson_mix'
         ? '用户级随机分流完全均匀（50,000 vs 50,000），但下游发送次数不等（提示转向第 ④ 层查人群构成）'
-        : '样本比例与 50% / 50% 预期高度一致，排除哈希分桶故障或客户端漏报日志';
+        : '样本比例与 50% / 50% 预期高度一致，仍须核对分流记录和客户端漏报';
       return '<svg viewBox="0 0 780 220" role="img" aria-label="第 1 层 SRM 分流护栏核验图">' +
         '<rect x="0" y="0" width="780" height="220" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
         '<text x="20" y="28" font-size="14" font-weight="700" fill="#23364b">第 ① 层诊断：随机化分流与 SRM 卡方护栏</text>' +
@@ -584,7 +593,7 @@
         '<text x="614" y="94" font-size="11" fill="#65788c">卡方 χ² = ' + res.srm.chi2.toFixed(3) + '</text>' +
         '<text x="614" y="112" font-size="12" font-weight="700" fill="#176f60">p = ' + res.srm.pValue.toFixed(3) + ' (&gt; 0.001)</text>' +
         '<rect x="20" y="142" width="740" height="54" rx="7" fill="#ffffff" stroke="#dae3ed"/>' +
-        '<text x="34" y="166" font-size="12" font-weight="600" fill="#23364b">排查结论：本层已排除</text>' +
+        '<text x="34" y="166" font-size="12" font-weight="600" fill="#23364b">排查结论：当前检查未报警</text>' +
         '<text x="34" y="185" font-size="12" fill="#405a76">' + esc(note) + '</text>' +
         '</svg>';
     }
@@ -607,7 +616,7 @@
         '<rect x="210" y="98" width="' + fbW + '" height="22" rx="4" fill="#3866d9"/>' +
         '<text x="484" y="114" font-size="12" font-weight="600" fill="#176f60">' + (res.timeoutRate * 100).toFixed(1) + '%（模型生效率 &gt; 99.8%）</text>' +
         '<rect x="20" y="144" width="740" height="52" rx="7" fill="#ffffff" stroke="#dae3ed"/>' +
-        '<text x="34" y="167" font-size="12" font-weight="600" fill="#23364b">排查结论：本层已排除</text>' +
+        '<text x="34" y="167" font-size="12" font-weight="600" fill="#23364b">排查结论：当前检查未报警</text>' +
         '<text x="34" y="186" font-size="12" fill="#405a76">配置路由、模型版本命中率与推理耗时全部处于安全区，实验组下跌并非服务降级造成。</text>' +
         '</svg>';
     }
@@ -625,8 +634,8 @@
         '<text x="414" y="78" font-size="13" font-weight="600" fill="#23364b">训练—推理特征快照 PSI 检验</text>' +
         '<text x="414" y="102" font-size="12" fill="#176f60">核心特征最大 PSI = 0.02（远低于 0.20 警戒线）</text>' +
         '<rect x="20" y="144" width="740" height="52" rx="7" fill="#ffffff" stroke="#dae3ed"/>' +
-        '<text x="34" y="167" font-size="12" font-weight="600" fill="#23364b">排查结论：本层已排除</text>' +
-        '<text x="34" y="186" font-size="12" fill="#405a76">模型吃到的实时标签与推理特征均无异常，问题不在训练样本或特征时点，请检查其他排查层。</text>' +
+        '<text x="34" y="167" font-size="12" font-weight="600" fill="#23364b">排查结论：当前检查未报警</text>' +
+        '<text x="34" y="186" font-size="12" fill="#405a76">完整率和分布差异均未报警，不能据此证明特征在推理时可用。</text>' +
         '</svg>';
     }
 
@@ -664,7 +673,7 @@
     const badgeFill = isDrop ? '#fdf0ee' : '#eaf6f2';
     const badgeStroke = isDrop ? '#e4a8a0' : '#8ec4bc';
     const badgeText = isDrop ? '#9b2c2c' : '#176f60';
-    const badgeLabel = isDrop ? ('核心看板红灯 ' + fmtSignedPp(h.deltaPp)) : ('修复后转正 ' + fmtSignedPp(h.deltaPp));
+    const badgeLabel = isDrop ? ('核心看板红灯 ' + fmtSignedPp(h.deltaPp)) : ('当前差值 ' + fmtSignedPp(h.deltaPp));
 
     return '<svg viewBox="0 0 780 230" role="img" aria-label="线上实验症状看板对比图">' +
       '<rect x="0" y="0" width="780" height="230" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
@@ -768,7 +777,7 @@
     const psiBars = res.features.map((f, idx) => {
       const y = 98 + idx * 42;
       const w = Math.max(4, Math.round((Math.min(f.psi, 0.45) / 0.45) * 260));
-      const fill = f.psi >= 0.20 ? '#c44536' : '#188778';
+      const fill = f.psi >= 0.20 ? '#c44536' : '#6483b8';
       return '<text x="414" y="' + (y - 5) + '" font-size="11" font-weight="600" fill="#23364b">' + esc(f.name + '（' + f.label + '）') + '</text>' +
         '<rect x="414" y="' + y + '" width="260" height="16" rx="3" fill="#edf2f8"/>' +
         '<rect x="414" y="' + y + '" width="' + w + '" height="16" rx="3" fill="' + fill + '"/>' +
@@ -880,7 +889,7 @@
       { label: '对照组全分母 ITT', val: res.controlIttCtr * 100, fill: '#6483b8', note: '基准' },
       { label: '实验组全分母 ITT', val: res.treatIttCtr * 100, fill: res.ittDeltaPp < 0 ? '#c44536' : '#188778', note: fmtSignedPp(res.ittDeltaPp) },
       { label: '仅成功子集', val: res.filteredTreatCtr * 100, fill: res.timeoutRate > 0 ? '#c96a1b' : '#188778', note: fmtSignedPp(res.naiveFilteredDeltaPp) },
-      { label: '假设无超时', val: fixedRes.treatIttCtr * 100, fill: '#188778', note: fmtSignedPp(fixedRes.ittDeltaPp) }
+      { label: '假设无超时', val: fixedRes.treatIttCtr * 100, fill: '#465779', note: fmtSignedPp(fixedRes.ittDeltaPp) }
     ];
 
     const leftBars = rows.map((r, idx) => {
@@ -911,9 +920,9 @@
       '<rect x="476" y="48" width="288" height="218" rx="8" fill="#ffffff" stroke="#dae3ed"/>' +
       '<text x="490" y="72" font-size="12.5" font-weight="700" fill="#23364b">原记录与假设之差（百分点）</text>' +
       '<text x="490" y="106" font-size="12" fill="#405a76">1. 假设无超时相对对照：</text>' +
-      '<text x="748" y="106" text-anchor="end" font-size="13" font-weight="700" fill="#176f60">' + esc(fmtSignedPp(res.replayedModelLiftPp)) + '</text>' +
+      '<text x="748" y="106" text-anchor="end" font-size="13" font-weight="700" fill="#465779">' + esc(fmtSignedPp(res.replayedModelLiftPp)) + '</text>' +
       '<text x="490" y="136" font-size="12" fill="#405a76">2. 原记录减去无超时估计：</text>' +
-      '<text x="748" y="136" text-anchor="end" font-size="13" font-weight="700" fill="#c44536">' + esc(fmtSignedPp(res.fallbackLossPp)) + '</text>' +
+      '<text x="748" y="136" text-anchor="end" font-size="13" font-weight="700" fill="#465779">' + esc(fmtSignedPp(res.fallbackLossPp)) + '</text>' +
       '<line x1="490" y1="150" x2="748" y2="150" stroke="#dae3ed" stroke-width="1.2"/>' +
       '<text x="490" y="174" font-size="12" font-weight="700" fill="#23364b">3. 全分母 ITT 净观测：</text>' +
       '<text x="748" y="174" text-anchor="end" font-size="13" font-weight="700" fill="' + (res.ittDeltaPp < 0 ? '#c44536' : '#176f60') + '">' + esc(fmtSignedPp(res.ittDeltaPp)) + '</text>' +
@@ -945,7 +954,7 @@
     }
     if (activeLayer === 'srm') {
       return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>随机化分组</th><th>样本量</th><th>实际占比</th><th>预期占比</th><th>卡方 χ² / p 值</th><th>护栏结论</th></tr></thead><tbody>' +
-        '<tr><td>对照组（Control）</td><td>' + res.srm.controlCount.toLocaleString('en-US') + '</td><td>' + ((1 - res.srm.observedTreatmentRatio) * 100).toFixed(2) + '%</td><td>50.00%</td><td rowspan="2">χ² = ' + res.srm.chi2.toFixed(3) + '<br>p = ' + res.srm.pValue.toFixed(3) + '</td><td rowspan="2"><strong>PASS</strong>（分流无失衡）</td></tr>' +
+        '<tr><td>对照组（Control）</td><td>' + res.srm.controlCount.toLocaleString('en-US') + '</td><td>' + ((1 - res.srm.observedTreatmentRatio) * 100).toFixed(2) + '%</td><td>50.00%</td><td rowspan="2">χ² = ' + res.srm.chi2.toFixed(3) + '<br>p = ' + res.srm.pValue.toFixed(3) + '</td><td rowspan="2"><strong>PASS</strong>（未检测到比例失衡，仍可能等比例漏报）</td></tr>' +
         '<tr><td>实验组（Treatment）</td><td>' + res.srm.treatmentCount.toLocaleString('en-US') + '</td><td>' + (res.srm.observedTreatmentRatio * 100).toFixed(2) + '%</td><td>50.00%</td></tr>' +
         '</tbody></table></div>';
     }
@@ -979,10 +988,10 @@
     }
     if (caseId === 'feature_leakage') {
       const rows = res.features.map(f => {
-        const cls = f.psi >= 0.20 ? ' class="oed-alert-row"' : '';
-        return '<tr' + cls + '><td><code>' + esc(f.name) + '</code></td><td>' + esc(f.label) + '</td><td>' + f.offlineMean + '</td><td>' + f.onlineMean + '</td><td>' + f.psi.toFixed(2) + '</td><td>' + (f.psi >= 0.20 ? '<strong>严重未来穿越</strong>' : '时点一致') + '</td></tr>';
+        const cls = f.leaky || f.psi >= 0.20 ? ' class="oed-alert-row"' : '';
+        return '<tr' + cls + '><td><code>' + esc(f.name) + '</code></td><td>' + esc(f.label) + '</td><td>' + f.offlineMean + '</td><td>' + f.onlineMean + '</td><td>' + f.psi.toFixed(2) + '</td><td>' + (f.psi >= 0.20 ? '分布报警' : '未达警戒线') + '</td><td>' + (f.leaky ? '<strong>含未来信息</strong>' : '未注入穿越') + '</td></tr>';
       }).join('');
-      return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>特征名</th><th>业务含义</th><th>离线训练表均值</th><th>线上 t₀ 快照均值</th><th>PSI 偏移</th><th>判定</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>特征名</th><th>业务含义</th><th>离线训练表均值</th><th>线上 t₀ 快照均值</th><th>PSI</th><th>分布偏移</th><th>时间证据（模拟标记）</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
     }
     if (caseId === 'simpson_mix') {
       return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>活跃度切片</th><th>对照组触达 (占比)</th><th>对照组转化率</th><th>实验组触达 (占比)</th><th>实验组转化率</th><th>切片内变化</th></tr></thead><tbody>' +
@@ -992,14 +1001,22 @@
         '<tr><td><strong>同构成重放（80%/20%）</strong></td><td>10,000</td><td>17.0%</td><td>10,000</td><td><strong>' + (fixedRes.treatOverallRate * 100).toFixed(1) + '%</strong></td><td><strong>' + esc(fmtSignedPp(fixedRes.deltaPp, 1)) + '（仅调整权重）</strong></td></tr>' +
         '</tbody></table></div>';
     }
-    return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>统计方式</th><th>纳入请求数</th><th>对照组 CTR</th><th>实验组 CTR</th><th>相对差值</th><th>评价</th></tr></thead><tbody>' +
+    return '<div class="table-scroll" tabindex="0"><table><thead><tr><th>统计方式</th><th>纳入请求数</th><th>对照组 CTR</th><th>实验组 CTR</th><th>绝对差（百分点）</th><th>评价</th></tr></thead><tbody>' +
       '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td><strong>原记录全量 ITT</strong></td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.ittDeltaPp)) + '</strong></td><td>含 ' + Math.round(res.timeoutRate * 100) + '% 超时降级损耗</td></tr>' +
       '<tr' + (res.timeoutRate > 0 ? ' class="oed-alert-row"' : '') + '><td>错误剔除超时请求（仅算成功子集）</td><td>' + res.successReqs.toLocaleString('en-US') + '</td><td>' + (res.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (res.filteredTreatCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(res.naiveFilteredDeltaPp)) + '</strong></td><td>相对 ITT 虚高 ' + esc(fmtSignedPp(res.biasVsIttPp)) + '（禁止用于决策）</td></tr>' +
       '<tr><td>假设无超时</td><td>' + res.totalRequests.toLocaleString('en-US') + '</td><td>' + (fixedRes.controlIttCtr * 100).toFixed(2) + '%</td><td>' + (fixedRes.treatIttCtr * 100).toFixed(2) + '%</td><td><strong>' + esc(fmtSignedPp(fixedRes.ittDeltaPp)) + '</strong></td><td>假设快慢占比与快路径表现固定</td></tr>' +
       '</tbody></table></div>';
   }
 
+  function reportingLoss(mode) {
+    const counts = {clean:[1000,200,1000,200], equal:[900,200,900,100], unequal:[1000,200,800,200]};
+    const [controlCount,c,treatmentCount,t] = counts[mode];
+    const srm = computeSrm({controlCount,treatmentCount});
+    return {srm, c, t, delta: t/treatmentCount-c/controlCount};
+  }
+
   const API = {
+    reportingLoss,
     MODEL_ID,
     LAYERS,
     CASES,
@@ -1020,6 +1037,17 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 
   if (typeof document === 'undefined' || !document.getElementById('oedDetectiveLab')) return;
+  const lossSelector = document.getElementById('oedLoss');
+  function showLoss() {
+    const {srm,c,t,delta} = reportingLoss(lossSelector.value || 'clean');
+    document.getElementById('oedLossResult').textContent =
+      '回收后对照 ' + c + '/' + srm.controlCount + '，实验 ' + t + '/' + srm.treatmentCount
+      + '，点击率差 ' + fmtSignedPp(100*delta) + '，完整数据差为 0。χ² = ' + srm.chi2.toFixed(2)
+      + (srm.status==='fail' ? '，SRM 报警，暂停判断。' : '，SRM 未报警。比例正常不能证明回传完整。');
+  }
+  lossSelector.addEventListener('change',showLoss);
+  document.getElementById('oedLossReset').addEventListener('click',()=>{lossSelector.value='clean';showLoss();});
+  showLoss();
 
   const $ = id => document.getElementById(id);
 
@@ -1131,7 +1159,7 @@
         const isInspected = inspectedLayers.has(layer.id);
         const isRoot = layer.id === meta.rootLayer;
         let stateTag = '未排查';
-        if (isInspected) stateTag = isRoot ? '命中真因' : '已排除';
+        if (isInspected) stateTag = isRoot ? '命中真因' : '未报警';
         btn.className = 'btn oed-tool-btn' + (isActive ? ' active' : '') + (isInspected ? (isRoot ? ' is-root' : ' is-pass') : '');
         btn.textContent = layer.stepLabel + ' · ' + stateTag;
         btn.setAttribute('aria-pressed', String(isActive));
@@ -1162,7 +1190,7 @@
     } else {
       const layerObj = LAYERS.find(l => l.id === activeLayer);
       verdictEl.dataset.state = 'pass';
-      verdictEl.textContent = '【' + (layerObj ? layerObj.shortTitle : '') + '：正常 PASS】本层指标健康，可以安全排除；继续排查剩余层定位根因。';
+      verdictEl.textContent = '【' + (layerObj ? layerObj.shortTitle : '') + '：正常 PASS】当前检查未报警，仍需核对日志完整性；继续排查剩余层定位根因。';
     }
 
     // 6. Evidence table & dynamic SVG

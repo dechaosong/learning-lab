@@ -39,10 +39,10 @@ def forward_loss(model,x,y,recompute=False):
     return F.cross_entropy(logits.reshape(-1,model.config.vocab),y.reshape(-1))
 
 
-def run_profile(output,recompute):
+def run_profile(output,recompute,batch_size=4):
     torch.manual_seed(31)
     model=Decoder();opt=optimizer(model,'full')
-    x,y=batch(dataset()['train'][:4])
+    x,y=batch(dataset()['train'][:batch_size])
     initial=memory_state(model,opt)
     # Identical warmup for both branches, initializes lazy AdamW state before timing.
     loss(model,x,y).backward();opt.step();opt.zero_grad(set_to_none=True)
@@ -76,14 +76,16 @@ def run_profile(output,recompute):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,default=Path('lab-runs/training-systems/profile'));args=p.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    p=argparse.ArgumentParser();p.add_argument('--output',type=Path,default=Path('lab-runs/training-systems/profile'))
+    p.add_argument('--batch',type=int,default=4,choices=range(1,len(dataset()['train'])+1))
+    args=p.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     torch.set_num_threads(1);torch.use_deterministic_algorithms(True)
-    baseline,g0,p0=run_profile(args.output,False)
-    recompute,g1,p1=run_profile(args.output,True)
+    baseline,g0,p0=run_profile(args.output,False,args.batch)
+    recompute,g1,p1=run_profile(args.output,True,args.batch)
     error_g=max(float((g0[n]-g1[n]).abs().max()) for n in g0)
     error_p=max(float((p0[n]-p1[n]).abs().max()) for n in p0)
     if error_g>1e-6 or error_p>1e-6:raise AssertionError('Recomputation changed the update beyond tolerance')
-    report={'environment':environment(),'workload':{'model':'E15 Decoder 69248 params','batch':4,'tokens_per_input':10,'dtype':'float32','threads':1,'dropout':0,'warmup_steps':1,'profiled_steps_per_mode':1},'baseline':baseline,'checkpoint':recompute,'comparison':{'gradient_max_abs':error_g,'next_parameter_max_abs':error_p,'tolerance':1e-6,'caveat':'One profiled step per branch. Operator counts and peak trace are evidence for this workload; elapsed differences are noisy, not a speedup claim.'},'cuda':{'measured':False,'allocated':None,'reserved':None,'peak_allocated':None}}
+    report={'environment':environment(),'workload':{'model':'E15 Decoder 69248 params','batch':args.batch,'tokens_per_input':10,'dtype':'float32','threads':1,'dropout':0,'warmup_steps':1,'profiled_steps_per_mode':1},'baseline':baseline,'checkpoint':recompute,'comparison':{'gradient_max_abs':error_g,'next_parameter_max_abs':error_p,'tolerance':1e-6,'caveat':'One profiled step per branch. Operator counts and peak trace are evidence for this workload; elapsed differences are noisy, not a speedup claim.'},'cuda':{'measured':False,'allocated':None,'reserved':None,'peak_allocated':None}}
     (args.output/'report.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps({'baseline_peak':baseline['profiler_tracked_cpu_peak_bytes'],'checkpoint_peak':recompute['profiler_tracked_cpu_peak_bytes'],'comparison':report['comparison'],'after_update':baseline['after_update']},indent=2))
 if __name__=='__main__':main()

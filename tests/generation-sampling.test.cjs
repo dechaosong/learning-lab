@@ -70,3 +70,25 @@ for(const [,ref]of html.matchAll(/(?:href|src)="([^"]+)"/g)){
 }
 assert.equal((html.match(/class="(?:numeric|choice)-exercise"/g)||[]).length,6);
 console.log('generation-sampling: temperature, truncation order, CDF, RNG, EOS/budget, repeatability, beam, inputs and static integration passed');
+
+const replay=require('../assets/generation-budget-data.js');
+const six=require('../assets/inference-foundations-evidence.js').main.generation;
+const {score}=require('../assets/generation-budget.js');
+assert.equal(replay.model_digest,six.model_digest);
+assert.equal(replay.trials.length,18);
+for (const [i,r] of replay.trials.entries()){
+ const ref=replay.expected[r.template], original=six.trials[i];
+ assert.deepEqual([r.template,r.mode,r.seed],[original.template,original.mode,original.seed]);
+ assert.deepEqual(ref,[...Array.from({length:7},(_,j)=>2+(2+(j+1)*Number(r.template.at(-1)))%8),1]);
+ const a=score(r.outputs,ref,6), b=score(r.outputs,ref,8);
+ assert.deepEqual(a.ids,original.outputs);
+ assert.equal(a.timing,'预算截断');assert.equal(a.exact,false);
+ assert.equal(b.timing,'按时');assert.equal(b.ids.length,8);
+ const hit=r.mode==='sample'&&r.seed===3&&r.template==='start2-step1';
+ assert.equal(a.prefix,hit);assert.equal(b.exact,hit);
+}
+assert.equal(score([5,1,7],[5,6,1],3).timing,'提前');
+assert.equal(score([5,6,7],[5,6,1],3).timing,'到期未停');
+const boundary=g.policy(g.conditional([0]).logits).final;
+assert.equal(boundary[0],0.020000000000000007);
+assert.equal(g.sample(boundary,.02),0);assert.equal(g.sample(boundary,boundary[0]),1);

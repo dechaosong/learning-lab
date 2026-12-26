@@ -76,7 +76,7 @@
 
 <section class="article-section" id="dependencies">
   <h2>02 · 独立任务可以并行，但依赖不能跳过</h2>
-  <p>本章的固定任务是：“为书号 <code>MA1</code> 的《小城的数学》计算指定数量的当前报价；若总价超出预算或库存不足，则给出有依据的不可行结论。”默认条件为购买 2 本、预算上限 7000 分（即 70 元）。当前数据版本为 v2：单价 2800 分，库存 5 本，本地区运费每单 600 分。三项资料由三个只读工具分别查询，在工具返回的消息真正交付之前，控制器不能直接读取环境中的数值。</p>
+  <p>这里换用 <code>qinghe-collaboration-v1</code> 目录，MA1 与 G.05 的 M1 是不同的书，运费也从每单 8 元改为 6 元。本章的固定任务是“为书号 <code>MA1</code> 的《小城的数学》计算指定数量的当前报价；若总价超出预算或库存不足，则给出有依据的不可行结论。”默认条件为购买 2 本、预算上限 7000 分（即 70 元）。当前数据版本为 v2：单价 2800 分，库存 5 本，本地区运费每单 600 分。三项资料由三个只读工具分别查询，在工具返回的消息真正交付之前，控制器不能直接读取环境中的数值。</p>
 
 <!-- cf-g09-dependencies-and-slots -->
 <figure class="course-figure" id="cf-g09-dependencies-and-slots"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="独立依赖不等于无限并发，可横向滚动"><img src="assets/course-figures/cf-g09-dependencies-and-slots.svg" alt="三项查询在依赖图中并列汇合，但两槽时间条把库存与运费顺序排入同一槽。" loading="lazy" width="960" height="585"></div><figcaption><strong>图：独立依赖不等于无限并发。</strong>三项查询在依赖图中并列汇合，但只有 2 个并发槽时，库存与运费会被顺序排入同一个槽中执行。 <a class="course-figure-open" href="assets/course-figures/cf-g09-dependencies-and-slots.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
@@ -104,12 +104,12 @@
 <section class="article-section" id="foundation-assignment">
   <h2>分工规则 · 每个角色只拿自己需要的上下文</h2>
   <p>拆分成多个角色时，每份任务分派单都应明确限定任务 ID（<code>task_id</code>）、角色名（<code>role</code>）、负责字段（<code>field</code>）、允许查询范围（<code>allowed_fields</code>）以及来源版本；返回结果时同样要带回这些标识与证据。负责查单价的角色不需要看到运费角色的猜测，合并器也不能用“少数服从多数”来替代真实来源——哪怕两个角色对单价都点头赞同，也无法让漏查的库存凭空变成已知。</p>
-  <label for="afCollaborationCase">合并前故障场景</label>
+  <label for="afCollaborationCase">合并前逐条核对（固定 2 本，金额单位为分）</label>
   <select id="afCollaborationCase">
     <option value="normal">资料完整</option>
     <option value="omitted">遗漏库存子任务</option>
-    <option value="stale">运费来自旧版本</option>
-    <option value="duplicate">重复派发单价任务</option>
+    <option value="stale">单份旧运费 v1 · 500 分</option>
+    <option value="duplicate">额外派发一次单价，库存仍在，共 4 条</option>
   </select>
   <p id="afCollaborationSummary" aria-live="polite"></p>
   <div class="table-scroll">
@@ -127,11 +127,11 @@
   <p>在协作流程里，<strong>共享状态</strong>是协调者已经核对并合并的证据表，每个字段都保存了数值、版本号、调用参数和来源标识；<strong>消息</strong>则是角色之间交付结果的载体。如果只按消息到达的先后顺序简单覆盖，最后留下的只是“最后收到的数据”，并不一定是最新的事实。</p>
   <div class="cards">
     <div class="card">
-      <h3>错误分工：重复查单价</h3>
+      <h3>调度故障 · 重复单价挤掉库存</h3>
       <p>初始计划被错误地排成了 <code>price</code>、<code>price</code>、<code>shipping</code>，谁也没去查库存。把同一个工具跑两遍并不会多出一条独立证据。三种模式都会收到这份相同的错误计划。</p>
     </div>
     <div class="card">
-      <h3>版本冲突：旧运费覆盖</h3>
+      <h3>调度故障 · 先新后旧，0 分覆盖 600 分</h3>
       <p>运费工具的返回包先送来 v2 的 600 分，紧接着又重放了一条旧缓存 v1 的 0 分。两条记录对应同一字段但版本不同；如果盲目采用“后到覆盖”，就会得出 5600 分的错误候选结果。</p>
     </div>
     <div class="card">
@@ -182,7 +182,7 @@
     <form id="aoReview">
       <div class="controls ao-controls">
         <label>查看交接记录<select name="team"><option value="solo">单控制器</option><option value="manager" selected>管理者派工</option><option value="peer">对等复核</option></select></label>
-        <label>两次独立发起的查询<select name="source"><option value="same">同一份错误缓存</option><option value="conflict">错误缓存与正确账本</option><option value="clean">两路来源都正确</option></select></label>
+        <label>两次独立发起的查询<select name="source"><option value="same">同版同源错误 · 两次都读到 v2 的 0 分</option><option value="conflict">错误缓存与正确账本</option><option value="clean">两路来源都正确</option></select></label>
         <label>两份回执同源时<select name="strict"><option value="no">相同数值就放行</option><option value="yes">要求补查结算服务</option></select></label>
         <label>运费调用上限<select name="limit"><option>3</option><option>2</option></select></label>
         <label>补查发出之后<select name="cancel"><option value="no">继续等回执</option><option value="yes">取消任务</option></select></label>
@@ -264,7 +264,7 @@
       <div class="mc-controls">
         <label>调度模式<select id="mcMode"><option value="single">单控制器 · 串行</option><option value="workflow">固定工作流 · 可并发</option><option value="multi" selected>多角色 · 消息协调</option></select></label>
         <label>计划 / 消息场景<select id="mcFault"><option value="none">正常三项资料</option><option value="duplicate">重复单价、遗漏库存</option><option value="stale">新运费后重放旧版本</option></select></label>
-        <label>购买数量 / 1–4 本<input id="mcQuantity" type="text" inputmode="numeric" value="2"></label>
+        <label>购买数量 / 1–6 本<input id="mcQuantity" type="text" inputmode="numeric" value="2"></label>
         <label>总预算 / 100–50000 分<input id="mcBudget" type="text" inputmode="numeric" value="7000"></label>
         <label>可用工具槽 / 1–3<input id="mcSlots" type="text" inputmode="numeric" value="2"></label>
         <label>工具调用上限 / 1–6<input id="mcLimit" type="text" inputmode="numeric" value="4"></label>
@@ -299,6 +299,7 @@
     <li><strong>观察交付边界：</strong>使用默认配置连续单步，停在第一次“工具返回”，对比收件箱与共享状态——此时结果已经回来，但合成器还看不到；再推进一次交付，共享状态才会更新。</li>
     <li><strong>比较并发收益：</strong>在无故障条件下点击“同条件三模式对照”，再把并发槽分别改成 1 和 3，观察工具成本、协调成本和完工时间的变化。</li>
     <li><strong>复现重复分工：</strong>切换为“重复单价、遗漏库存”。关闭修复时，结果因缺少库存只能判为未知；开启修复后，调用上限为 4 可以补齐，上限为 3 时依然受预算限制而失败。</li>
+    <li><strong>单独测试库存。</strong>恢复默认，保持正常三项资料，设预算 20000 分。先买 5 本，再买 6 本，每次都应用配置并运行到终局。5 本共 14600 分，库存刚好够。6 本共 17400 分，仍在预算内，但库存只有 5 本，此时 <code>no_feasible</code> 才是通过核验的结论。</li>
     <li><strong>复现版本冲突：</strong>切换为“新运费后重放旧版本”。关闭修复时，合成器会给出 5600 分但无法通过独立核验；开启修复后恢复为 6200 分。你还可以把预算改成 6000 分，验证正确结论应是有依据的“不可行”。</li>
   </ol>
 </section>
@@ -316,7 +317,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     <span>旧运费：v1 运费 500 分 → 阻断合并</span>
     <span>去掉版本守卫：算出 6100 分 → 独立核验仍失败</span>
   </div>
-  <p>在故障实验中，本地脚本把旧运费设为 v1 的 500 分（与网页实验的 0 分略有不同，方便手算另一种金额偏差）：一旦去掉版本校验，合并器会算出 2800 × 2 + 500 = 6100 分。这个数字虽然比预算 7000 分还低，却违背了当前运费事实，最终仍会被独立核验器拒绝。此外，<code>worker_error</code> 场景会让库存子进程因权限范围不符而以退出码 2 真实报错退出；主进程保留错误回执、传递 <code>worker_failed:stock</code> 并阻止合并，同时保留另外两项已经发生的查询成本，绝不伪造第三项成功。</p>
+  <p>在故障实验中，本地脚本把旧运费设为 v1 的 500 分，与本页合并前练习一致。两者的重复分工都额外增加一条单价记录，仍保留库存。调度实验则用 v1 的 0 分重放覆盖新运费，重复分工会挤掉库存。运费复核实验还有第三种情况，两份回执都标着 v2，却来自同一份值为 0 的错误缓存。回到 Python 实验，一旦去掉版本校验，合并器会算出 2800 × 2 + 500 = 6100 分。这个数字虽然比预算 7000 分还低，却违背了当前运费事实，最终仍会被独立核验器拒绝。此外，<code>worker_error</code> 场景会让库存子进程因权限范围不符而以退出码 2 真实报错退出；主进程保留错误回执、传递 <code>worker_failed:stock</code> 并阻止合并，同时保留另外两项已经发生的查询成本，绝不伪造第三项成功。</p>
   <details>
     <summary>思维迁移：当任务出现串行依赖时怎么画图？</summary>
     <p>如果把任务改成“先挑选一本候选书，再去查这本书的库存与价格”，那么“选书”就成了后两项的前置依赖，不能再沿用三项全并行的结构。动手写代码前，先画出<strong>有向无环图（DAG，Directed Acyclic Graph，用来描述子任务间先后依赖关系）</strong>，标清楚每条边实际传递什么数据，再在相同槽位、工具权限与预算下对比单流程与多角色方案。请记住：增加角色并不等于增加独立信息来源，如果多个角色复用同一个错误数据源，只会放大相关错误。</p>
@@ -427,8 +428,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
 <footer>学习实验室 · G.09 · 先画依赖，再核算分工。</footer>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/multi-agent-collaboration.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
 <script src="assets/agent-orchestration.js?v=1601f2fa847f"></script>

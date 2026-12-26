@@ -51,6 +51,12 @@ test('all-identical actual training has zero reconstruction, empty clusters reta
  const s=C.run(C.create({k:3,init:'same',train:C.TRAIN.map(r=>({...r,x:[2,2]}))}));assert.deepEqual(s.stageErrors,[0,0]);assert.deepEqual(s.books[0],[[2,2],[2,2],[2,2]]);assert.deepEqual(s.books[1],[[0,0],[0,0],[0,0]]);assert.deepEqual(s.history.filter(h=>h.action==='update').map(h=>h.empty),[[1,2],[1,2]]);const m=C.buildMapping(s);assert.equal(m.occupied,1);assert.equal(m.collisions[0][1].length,8);close(m.meanError,0);
 });
 test('point error can rise with extra nonzero codeword; no false monotonic guarantee',()=>{const a=C.encodeBooks([[[0,0]],[[2,0]]],[0,0]);assert.deepEqual(a.trace.map(t=>t.error),[0,4]);});
+test('a nonzero residual codeword can preserve the held-out error',()=>{
+ const train=C.TRAIN.map((r,i)=>({...r,x:[r.x[0],[1.8,2,3,3.2][i%4]]}));
+ const model=C.run(C.create({train})),v=C.encode(model,[1,2.2]);
+ model.books[1].forEach(x=>close(Math.abs(x[1]),.6));
+ close(v.trace[0].residual[1]**2,.09);close(v.error,.09);close(v.reconstruction[1],1.9);
+});
 test('updates are synchronous means; empty centers are preserved and distance ties choose low index',()=>{
  const m=C.means([[1,1],[3,3]],[0,0],[[9,9],[20,20]]);assert.deepEqual(m.centers,[[2,2],[20,20]]);assert.deepEqual(m.empty,[1]);assert.deepEqual(C.assign([[0,0]],[[1,0],[-1,0]]).labels,[0]);
 });

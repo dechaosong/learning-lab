@@ -57,7 +57,7 @@
       </div>
       <figure class="course-figure" id="cf-h10-jepa-branches">
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="JEPA 双分支架构图，展示在线编码器、预测器、EMA 目标编码器、stopgrad 梯度阻断与 EMA 同步路径，可横向滚动">
-          <img src="assets/course-figures/cf-h10-jepa-branches.svg" alt="JEPA 双分支架构图：上方上下文路径经 f 与预测器 g 得 ŷ，下方目标路径经 EMA 编码器 f̄ 与 stopgrad 得 t，反向梯度仅更新 g 与 f。" loading="lazy" width="960" height="470">
+          <img src="assets/course-figures/cf-h10-jepa-branches.svg" alt="JEPA 双分支架构图：上方由 g(s,m) 预测，下方由 EMA 编码器处理完整图像的 8 行，再按 m 选出 2 行并停止梯度，反向梯度仅更新 g 与 f。" loading="lazy" width="960" height="470">
         </div>
         <figcaption><strong>图：JEPA 双分支数据流、反向梯度边界与 EMA 同步。</strong>损失只回传给预测器 <code>g</code> 和在线编码器 <code>f</code>，目标分支被 <code>stopgrad</code> 截断并经 EMA 缓慢跟随。<a class="course-figure-open" href="assets/course-figures/cf-h10-jepa-branches.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
       </figure>
@@ -67,7 +67,7 @@
         <small>上式给出单个目标区域的平方误差和；I-JEPA 论文会在多个采样目标区域上再取平均。</small>
       </div>
       <p>请注意公式里的 <code>stopgrad</code>（Stop-Gradient，停止梯度）——它在前向计算时保留目标 <code>t</code> 的数值，但在反向传播时把目标分支的梯度彻底截断。因此，优化器只根据损失去更新<strong>上下文编码器 <code>f</code></strong> 和<strong>预测器 <code>g</code></strong>。</p>
-      <p>那么，目标编码器 <code>f̄</code> 自己怎么更新呢？I-JEPA 采用 <strong>EMA（Exponential Moving Average，指数移动平均）</strong>：每完成一步训练，就用新旧参数的加权平均平滑地把上下文编码器的权重同步给目标编码器。比如旧的目标参数是 0.8，更新后的上下文参数变成了 1.0，若 EMA 保留 90% 的旧值，那么新的目标参数就是 <code>0.9 × 0.8 + 0.1 × 1.0 = 0.82</code>。这种缓慢演化的设计为预测器提供了稳定的追赶目标，并在很大程度上抑制了双分支迅速一起坍塌成常数的倾向。</p>
+      <p>那么，目标编码器 <code>f̄</code> 自己怎么更新呢？I-JEPA 采用 <strong>EMA（Exponential Moving Average，指数移动平均）</strong>：每完成一步训练，就用新旧参数的加权平均平滑地把上下文编码器的权重同步给目标编码器。比如旧的目标参数是 0.8，更新后的上下文参数变成了 1.0，若 EMA 系数 τ = 0.9，即保留 90% 的旧值，那么新的目标参数就是 <code>0.9 × 0.8 + 0.1 × 1.0 = 0.82</code>。这种缓慢演化的设计为预测器提供了稳定的追赶目标，并在很大程度上抑制了双分支迅速一起坍塌成常数的倾向。</p>
       <p>另外需要注意，这里的位置索引 <code>m</code> 只是告诉预测器“该预测画面哪一块”，与上一节讨论的、用来表达多种可能未来的隐变量 <code>z</code> 作用不同。<a href="https://arxiv.org/pdf/2301.08243#page=3">I-JEPA §3</a></p>
       <p>不妨把这条路径和 <a href="multimodal-generation.html#codes">H.09 的离散图码生成</a> 对比一下：离散图码路线的监督标签是码本里的一个整数编号，输出的是所有编号的概率分布；而 JEPA 的监督目标是目标编码器产出的一行连续特征向量，整个主干根本不输出像素。如果之后确实想把预测的表示可视化成图片，就必须额外训练一个独立的解码器。</p>
     </section>
@@ -75,7 +75,7 @@
     <section class="article-section" id="collapse">
       <h2>03 · 损失降到了零，小车究竟在哪一格？</h2>
       <p>现在回到开头那辆会换屏幕花纹的小车，把任务换成带动作条件的下一步预测，亲手看清<strong>表示坍塌（Representation Collapse）</strong>是怎么发生的。</p>
-      <p>我们手工构造一个极简的二维编码器：第 1 维记录小车所在的格子编号（1 到 4），第 2 维记录车身纹理（竖纹记为 +1，横纹记为 −1）。实验面板里允许我们切换四种编码规则——丢掉的维度会在上下文和目标两个分支里同时被置零。预测器本身只有一个可训练参数 <code>w</code>：它假设小车的新位置是 <code>当前位置 + w × 动作 a</code>，而纹理维度则简单沿用上一帧的纹理。</p>
+      <p>我们手工构造一个极简的二维编码器：第 1 维记录小车所在的格子编号（1 到 4），第 2 维记录车身纹理（竖纹记为 +1，横纹记为 −1）。实验面板里允许我们切换四种编码规则——丢掉的维度会在上下文和目标两个分支里同时被置零。预测器本身只有一个可训练参数 <code>w</code>：保留位置时，它预测 <code>当前位置 + w × 动作 a</code>。丢掉位置时，动作项也同时屏蔽，第一维恒为 0，而纹理维度则简单沿用上一帧的纹理。</p>
       <p>假设初始状态是第 2 格、竖纹，编码为 <code>[2, 1]</code>；小车执行右移动作 <code>a = +1</code>，同时下一帧屏幕随机换成了横纹（−1），因此实际目标编码是 <code>[3, −1]</code>。如果预测器权重初值 <code>w = 0.5</code>，那么它给出的预测向量就是 <code>[2 + 0.5 × 1, 1] = [2.5, 1]</code>。按学习率 <code>0.25</code> 算一次梯度下降：</p>
       <div class="formula">
         L = (2.5 − 3)² + (1 − (−1))² = 0.25 + 4 = 4.25<br>
@@ -130,6 +130,9 @@
           <div>8 幅不同画面能编码出几种向量？<strong id="jepaStates"></strong></div>
           <div>只看目标向量，还能读出车在哪吗？<strong id="jepaLocation"></strong></div>
         </div>
+        <h4>冻结当前编码器，换纹理测试位置</h4>
+        <p>用四个竖纹样本分别记住第 1 到 4 格的向量，再用四个横纹样本测试。读出规则选平方距离最近的竖纹样本，并列取最小格号。先猜“只留纹理”还能否定位，再切换编码方式。这里只测试固定八幅画面，不训练预测器。</p>
+        <div id="jepaProbe" class="readout" aria-live="polite"></div>
         <p class="note" id="jepaMeaning" aria-live="polite"></p>
       </div>
 
@@ -144,16 +147,16 @@
 
     <section class="article-section" id="evidence">
       <h2>04 · 从图像、视频到推荐系统：怎样验收每一步进展？</h2>
-      <p><strong>从图像到视频与动作规划。</strong>I-JEPA 验证了在单张图像内部预测被遮挡区域表示的可行性；随后的 <strong>V-JEPA（Video-based JEPA，视频联合嵌入预测架构）</strong>把掩码和预测目标扩展到了视频的时空块上，通过冻结视觉主干、训练轻量的动作分类读出头来检验视频表征质量。到了 <strong>V-JEPA 2</strong>，研究团队先在海量无动作标注的图像和视频上做通用预训练，再引入机器人交互轨迹训练出带动作条件的版本 <strong>V-JEPA 2-AC（Action-Conditioned）</strong>——推理规划时，它在表示空间中用交叉熵方法（CEM）或模型预测控制（MPC）求解最优动作序列：<code>a*<sub>1:H</sub> = argmin<sub>a<sub>1:H</sub></sub> ‖g(f(x₀), a<sub>1:H</sub>) − f(x<sub>goal</sub>)‖</code>（需注意多步自回归滚推会累积预测误差，因此采用滚动重规划：执行一步后重新观测并重算）。<a href="https://arxiv.org/abs/2404.08471">V-JEPA</a> · <a href="https://arxiv.org/abs/2506.09985">V-JEPA 2</a></p>
-      <div class="table-scroll"><table><caption>自监督表示学习的三大防坍塌路线对照</caption><thead><tr><th>防坍塌机制</th><th>代表方法</th><th>核心原理</th><th>主要权衡</th></tr></thead><tbody><tr><td><strong>对比负样本（Contrastive）</strong></td><td>SimCLR / MoCo / CLIP</td><td>用 InfoNCE 把不配对样本在表示空间里推远</td><td>需要大批量或记忆队列构造高质量负例，受假负例影响</td></tr><tr><td><strong>非对称架构（EMA + StopGrad）</strong></td><td>BYOL / I-JEPA / V-JEPA</td><td>截断目标支路梯度，并用慢速 EMA 打破双支路共谋</td><td>无需负例，但超参敏感、仍可能出现隐性低秩退化</td></tr><tr><td><strong>显式分布/协方差正则</strong></td><td>VICReg / LeJEPA (SIGReg)</td><td>直接惩罚特征方差过小与维间冗余，迫使表示撑满各向同性分布</td><td>有清晰几何理论约束，但需权衡正则权重与预测精度</td></tr></tbody></table></div>
+      <p><strong>从图像到视频与动作规划。</strong>I-JEPA 验证了在单张图像内部预测被遮挡区域表示的可行性；随后的 <strong>V-JEPA（Video-based JEPA，视频联合嵌入预测架构）</strong>把掩码和预测目标扩展到了视频的时空块上，通过冻结视觉主干、训练轻量的动作分类读出头来检验视频表征质量。到了 <strong>V-JEPA 2</strong>，研究团队先在海量无动作标注的图像和视频上做通用预训练，再引入机器人交互轨迹训练出带动作条件的版本 <strong>V-JEPA 2-AC（Action-Conditioned）</strong>——规划时采用模型预测控制（MPC）框架，每轮用交叉熵方法（CEM）搜索一串动作，近似最小化预测终点与目标表示的 L1 距离，即各维绝对差之和。执行第一个动作后重新观测、再次规划，减少多步滚推误差的影响。<a href="https://arxiv.org/abs/2404.08471">V-JEPA</a> · <a href="https://arxiv.org/abs/2506.09985">V-JEPA 2</a></p>
+      <div class="table-scroll"><table><caption>缓解表示坍塌的不同做法</caption><thead><tr><th>防坍塌机制</th><th>代表方法</th><th>核心原理</th><th>主要权衡</th></tr></thead><tbody><tr><td><strong>对比负样本（Contrastive）</strong></td><td>SimCLR / MoCo / CLIP</td><td>用 InfoNCE 把不配对样本在表示空间里推远</td><td>需要大批量或记忆队列构造高质量负例，受假负例影响</td></tr><tr><td><strong>非对称架构（EMA + StopGrad）</strong></td><td>BYOL / I-JEPA / V-JEPA</td><td>截断目标支路梯度，并用慢速 EMA 打破双支路共谋</td><td>无需负例，但超参敏感、仍可能出现隐性低秩退化</td></tr><tr><td><strong>方差与协方差正则</strong></td><td><a href="https://arxiv.org/abs/2105.04906">VICReg</a></td><td>惩罚各维标准差低于阈值及非对角协方差过大</td><td>降低线性相关不等于统计独立</td></tr><tr><td><strong>随机投影的分布匹配</strong></td><td>LeJEPA（SIGReg）</td><td>使随机方向上的一维投影接近标准高斯</td><td>有限投影与样本不能证明保留了任务信息</td></tr></tbody></table></div>
       <p><strong>读图像消融表时要留神算力公平性。</strong>在 I-JEPA 原论文表 7 的对比中，作者固定使用同一个 <strong>ViT-L/16（Vision Transformer Large / 16 × 16，将图像切成 16 × 16 像素块的大型视觉 Transformer 骨干）</strong>，并只用 1% 的 ImageNet-1K 标注样本训练线性分类器：在表示空间预测目标编码器输出的模型预训练 500 轮，准确率达到 66.9%；而改为直接预测原始像素的模型预训练了 800 轮，准确率只有 40.7%。不过在解读这类数据时也要保持严谨——两种目标每一轮的显存与计算开销并不相同，如果要严格判断“同样花一份算力谁更划算”，还需要记录每轮实际耗时，在相同的总计算量预算下做公平比较。<a href="https://arxiv.org/pdf/2301.08243#page=8">I-JEPA 表 7</a></p>
 
       <h3>只盯着最后一层输出，能抓出表示坍塌吗？</h3>
-      <p>再回到小车实验想一步：如果编码器早早把位置丢掉、只留下了纹理，哪怕后面再接一层映射把纹理扩成 100 维向量，同一纹理对应的 4 个位置也永远找不回来了。为了衡量高维表示到底有没有悄悄退化到少数几个方向上，研究者常用<strong>有效秩（Effective Rank）</strong>——它根据一批表示向量协方差或奇异值分布的均匀程度，度量这批向量实际撑开了多少个独立维度。逐层追踪有效秩，就能定位信息究竟是从哪一层开始流失的。</p>
-      <p>顺着“如何稳定防坍塌”这条线，近年来出现了更理论化的方法。<strong>LeJEPA</strong> 抛弃了许多启发式技巧，直接引入正则项 <strong>SIGReg（Sketched Isotropic Gaussian Regularization，随机投影各向同性高斯正则化）</strong>：把输出表示沿多个随机方向投影，约束各方向上的分布接近标准高斯分布，从而从分布几何上阻止向量挤成一团。<a href="https://arxiv.org/abs/2511.08544">LeJEPA</a></p>
+      <p>再回到小车实验想一步：如果编码器早早把位置丢掉、只留下了纹理，哪怕后面再接一层映射把纹理扩成 100 维向量，同一纹理对应的 4 个位置也永远找不回来了。为了衡量高维表示到底有没有悄悄退化到少数几个方向上，研究者常用<strong>有效秩（Effective Rank）</strong>——它根据一批表示向量协方差或奇异值分布的均匀程度，度量这批向量实际撑开了多少个独立维度。逐层追踪可以提示谱退化，无法单凭有效秩定位特定语义信息在哪一层丢失。</p>
+      <p>顺着“如何稳定防坍塌”这条线，近年来出现了更理论化的方法。<strong>LeJEPA</strong> 抛弃了许多启发式技巧，直接引入正则项 <strong>SIGReg（Sketched Isotropic Gaussian Regularization，随机投影各向同性高斯正则化）</strong>：把输出表示沿多个随机方向投影，约束各方向上的分布接近标准高斯分布，用几何约束缓解坍塌。<a href="https://arxiv.org/abs/2511.08544">LeJEPA</a></p>
       <p>而 <strong>SADL（Supply and Demand Loss，供需损失）</strong>则把目光往前多看了一层——它同时检查编码器能够提供的样本变化“供给”与下游输出所需的“需求”，只有当编码器提供的有效变化不足以支撑输出需求时，才对编码器施加额外惩罚。<a href="https://arxiv.org/html/2611.21596v1#S3.SS4">SADL §3.4</a></p>
       <p>SADL 论文里有一个发人深省的工程对照实验：作者在基于 JEPA 思路的世界模型 <strong>LeWorldModel（简称 LeWM）</strong>上跑了四项控制任务，每次用完全相同的随机种子训练两遍，且两边都开启了 SIGReg 正则化，唯一区别是 PyTorch 缩放点积注意力的底层后端——一边用标准通用数学实现的普通注意力后端 <strong><code>MATH</code></strong>，另一边用融合分块的加速后端 <strong><code>FlashAttention</code></strong>（其分块累加次序带来的微小浮点舍入差异详见 <a href="flash-attention-paper.html">I.P1 FlashAttention</a>）。</p>
-      <p>结果第一轮训练结束后，10 组配对实验里竟有 5 组 <code>FlashAttention</code> 版本的有效秩相对 <code>MATH</code> 出现了明显下滑！给加速版补上 SADL 损失后，有效秩明显下滑的对数降到了 0；更重要的是，看真正衡量控制能力的四项任务平均执行成功率，加速版也从 31.92% 跃升到了 64.97%。这再次提醒我们：既要用有效秩这类几何指标诊断训练稳定性，也必须用真实的任务成功率做最终验收。<a href="https://arxiv.org/html/2611.21596v1#A4.T13">SADL 附录 D 表 13</a></p>
+      <p>第一轮训练结束后，作者把候选与同种子、同轮次的 MATH 参考配对，在固定探针上对轨迹重采样 10,000 次。只有归一化最小有效秩指标的候选值与参考值之比取对数后，单侧 95% 置信区间上界低于 0，才记一次下降。Flash + SIGReg 记录 5/10 次，加入 SADL 后为 0/10。下降不等于秩为零。两组用 Pure-CEM 规划的四任务宏平均成功率分别为 31.92% 和 64.97%，每项任务等权。这再次提醒我们：既要用有效秩这类几何指标诊断训练稳定性，也必须用真实的任务成功率做最终验收。<a href="https://arxiv.org/html/2611.21596v1#A4.T13">SADL 附录 D 表 13</a></p>
 
       <h3>把 JEPA 用进推荐系统，先查“有没有偷看答案”</h3>
       <p>表示空间预测的思路也延伸到了推荐领域。<strong>JEPA4Rec</strong>（面向推荐系统的 JEPA 架构）把商品的标题、品类等属性拼成物品文本：预训练时，预测器读取用户的历史交互以及被部分遮挡的目标物品文本，而目标编码器读取完整物品文本，整体训练还联合了掩码语言建模。阅读这类工作时要格外留心输入与评测的边界——比如目标书是《星空科普》，如果预训练输入里露出了“星空”两个字，模型就已经拿到了强线索；但到了线上全库召回“预测用户下一本书”时，候选答案的标题是未知的，绝不能把目标侧信息泄露进输入，只能通过合法的候选池或训练目标进入流程。</p>
@@ -198,9 +201,9 @@
     <footer>Learning Lab · H.10 · JEPA 怎样预测表示</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/jepa.js?v=5aaf832f0f02"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/jepa.js?v=9c95e49b2c1e"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

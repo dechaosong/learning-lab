@@ -122,7 +122,7 @@
         </figure>
         <!-- /cf-f09-masked-text-pooling -->
         <div class="formula">e = normalize(Σₜ mₜhₜ / Σₜmₜ)<br>qᵤ = normalize(Σᵢ∈Hᵤ eᵢ)，s(u, j) = qᵤᵀ eⱼ<small>mₜ 标示非 PAD 的有效词元位置；Hᵤ 仅包含用户 u 在训练窗口内的正反馈物品。若用户没有训练历史，绝不对零向量做归一化去伪造语义画像，而是明确回退到热门推荐。</small></div>
-        <p>在工程开销方面，这 386 部电影共消耗 6,402 个输入词元，编码后存盘的 FP32 向量矩阵大小为 592,896 字节（恰好等于 386 × 384 × 4 字节）。实验分别记录了首次编码耗时、进程常驻内存峰值（RSS，Resident Set Size）以及 360 次顺序内存检索耗时。需要区分的是，这里的查询耗时只统计了构建用户向量、点积打分、屏蔽已看正例和排序，不包含模型加载、离线编码、网络传输和并发开销，因此不能直接与线上服务的接口延迟画等号。</p>
+        <p>在工程开销方面，这 386 部电影共消耗 6,402 个输入词元，FP32 向量数组净载荷为 592,896 字节（386 × 384 × 4）。本例以 <code>np.savez(..., vectors=v)</code> 保存，加上容器后为 593,164 字节。实验分别记录了首次编码耗时、进程常驻内存峰值（RSS，Resident Set Size）以及 360 次顺序内存检索耗时。需要区分的是，这里的查询耗时只统计了构建用户向量、点积打分、屏蔽已看正例和排序，不包含模型加载、离线编码、网络传输和并发开销，因此不能直接与线上服务的接口延迟画等号。</p>
         <p>最后，向量的本地缓存严格绑定了模型版本、每个权重文件的 SHA-256 哈希值、电影文本哈希、池化方式、最大长度、数据类型和张量形状，加载时还会校验向量内容的完整性。只要更换了编码模型、文本拼接方式或池化规则，就必须重新编码；<strong>向量维度同样是 384，并不意味着两个模型处于同一个可比的向量空间。</strong></p>
       </section>
 
@@ -137,13 +137,13 @@
         </ul>
         <p>所有超参数都在验证集上依据宏平均归一化折损累计增益（NDCG@10）选出：融合权重选定 α = 0.25，MF 学习率按 3 个种子的平均验证 NDCG@10 选定 <code>lr = 0.01</code>。选择结果写入文件锁定后，才在测试集上做一次性评测。另外，各方法更新步数相同并不意味着算力开销相同，文本编码的离线成本需单独核算。</p>
         <p>最终在这份固定子集上，结果并不符合“越复杂一定越好”的直觉：热门推荐的测试集宏平均 Recall@10 约为 0.114470，反而高于纯文本相似（0.101319）和融合方案（0.108308）。但如果切到 160 条“无训练正反馈物品”测试正例上，纯文本命中了 3 条，而融合方案为 0 条。这恰恰提醒我们：<strong>整体指标与细分子切片必须结合起来看</strong>，同时单一小数据集上的胜负也不足以推广为“文本普遍不如热门”的绝对结论。实验还额外附带了一组敏感性对照：把 12 部电影的已编码向量人为置零，用来观察“表示缺失”对排序的影响——这只模拟向量丢失，并未清空原文或重新编码空字符串，不能直接等同于真实业务中的文本缺失问题。</p>
-        <aside class="note"><strong>归档读数注意（冷物品 0.0 分假象）：</strong>在最初归档并冻结的结果文件（<code>evidence/report.json</code>）中，旧版评测代码把没有训练正反馈的物品在纯 ID-MF 下的打分默认留成了 <code>0.0</code>。由于 BPR 训练会把许多有交互历史的暖物品负例点积压成负数（<code>&lt; 0</code>），这些冷物品的 <code>0.0</code> 占位分反而排在了负分暖物品前面；再叠加按编号升序解并列的规则，导致纯 ID-MF 在 <code>no_train_positive</code> 切片上意外拿到了 <code>2/160</code> 命中（宏平均 Recall 为 <code>0.017544</code>，表面上甚至高于真实文本的 <code>0.006798</code>）。这完全是 <code>0.0</code> 占位分与负分暖物品错位引发的评测假象，绝不说明纯 ID 矩阵分解具备冷启动能力。当前仓库中的复跑脚本 <code>labs/text_recommendation/run.py</code> 已将冷物品的纯 ID-MF 分数屏蔽为 <code>-inf</code>，供本地复跑验证；已归档的静态结果则原样保留，方便你对照排查这一常见评测陷阱。</aside>
+        <aside class="note"><strong>归档读数注意（冷物品 0.0 分假象）：</strong>在最初归档并冻结的结果文件（<code>evidence/report.json</code>）中，旧版评测代码把没有训练正反馈的物品在纯 ID-MF 下的打分默认留成了 <code>0.0</code>。由于 BPR 训练会把许多有交互历史的暖物品负例点积压成负数（<code>&lt; 0</code>），这些冷物品的 <code>0.0</code> 占位分反而排在了负分暖物品前面；再叠加按编号升序解并列的规则，导致纯 ID-MF 在 <code>no_train_positive</code> 切片上意外拿到了 <code>2/160</code> 命中（宏平均 Recall 为 <code>0.017544</code>，表面上甚至高于真实文本的 <code>0.006798</code>）。这完全是 <code>0.0</code> 占位分与负分暖物品错位引发的评测假象，绝不说明纯 ID 矩阵分解具备冷启动能力。当前仓库中的复跑脚本 <code>labs/text_recommendation/run.py</code> 已为有训练画像的用户将冷物品的纯 ID-MF 分数屏蔽为 <code>-inf</code>，供本地复跑验证；已归档的静态结果则原样保留，方便你对照排查这一常见评测陷阱。</aside>
       </section>
 
       <section class="article-section" id="workbench">
         <h2>05 · 查看完整结果与冷启动切片</h2>
-        <p>利用下面的交互面板，你可以从“按物品目标”或“按用户训练历史”两个维度切换切片，检查每一种方法在完整分母下的真实表现，包括表现不如热门基线的反例。</p>
-        <div class="tr-controls">
+        <p><strong>面板读取旧归档，MF 采用 0.0 占位。</strong>当前脚本只取训练中未标为正例且分数有限的项，不足 10 项报错。利用下面的交互面板，你可以从“按物品目标”或“按用户训练历史”两个维度切换切片，检查每一种方法在完整分母下的真实表现，包括表现不如热门基线的反例。</p>
+        <details id="history-axes"><summary>时间留出能回答什么？试分清三种“未见”</summary><p>先选无训练历史用户，92 人中有 33 人有测试正例，共 825 条。再选无训练正反馈物品，38 人共 160 条正例。这两组可能重叠，聚合表无法恢复交集。无训练正例也不能推出电影刚刚上架。回到 <a href="generative-recommendation.html#history-audit">F.05 的分组实验</a>，已知物品换个顺序也能构成未见历史，不能用前两个切片代替。</p></details><div class="tr-controls">
           <label for="trDimension">评价维度</label>
           <select id="trDimension" aria-describedby="trDimensionNote">
             <option value="item">按物品目标</option>
@@ -198,7 +198,7 @@
 .venv/bin/python -m labs.text_recommendation.download_data
 .venv/bin/python -m labs.text_recommendation.run --out lab-runs/my-text-rec
 .venv/bin/python -m unittest labs.text_recommendation.test_text_recommendation -v</pre>
-        <p>运行前请先阅读 MovieLens 数据许可说明，下载步骤仅在首次准备环境时需要联网。建议把复跑输出写入新建目录（如 <code>lab-runs/my-text-rec</code>），避免覆盖已有归档文件；核对结果时重点查看输出目录里的实验配置、验证集选参记录、聚合指标报告、向量缓存校验文件以及选中的 MF 模型文件（原始评分数据保留在本地缓存即可）。脚本自带的读取校验会验证重新加载选中的 MF 模型后打分最大误差为 0、所有 Top-10 列表完全一致；这一步检查的是推理端权重还原，不包括训练期优化器与随机数状态的断点续训。</p>
+        <p>运行前请先阅读 MovieLens 数据许可说明，下载步骤仅在首次准备环境时需要联网。建议把复跑输出写入新建目录（如 <code>lab-runs/my-text-rec</code>），避免覆盖已有归档文件；核对结果时重点查看输出目录里的实验配置、验证集选参记录、聚合指标报告、向量缓存校验文件以及选中的 MF 模型文件（原始评分数据保留在本地缓存即可）。脚本自带的读取校验要求重新加载选中的 MF 模型后非有限项一致、有限打分最大误差不超过 1e−6、所有 Top-10 列表完全一致。归档实测最大误差为 0；这一步检查的是推理端权重还原，不包括训练期优化器与随机数状态的断点续训。</p>
 
         <form class="numeric-exercise quiz" id="tr-pool" data-answer="0.7071067812" data-tolerance="0.001" data-explanation="先排除 PAD，对 [2, 0] 与 [0, 2] 取均值得到 [1, 1]，再除以 L2 范数 √2，因此第一维为 1 / √2 ≈ 0.707107。">
           <p><strong>练习 1（掩码池化与归一化）：</strong>假设一条短文本包含两个有效词元，对应的隐藏向量分别为 [2, 0] 与 [0, 2]，另有一个填充符 PAD 位置的向量为 [99, 99]。排除 PAD 做均值池化并执行 L2 归一化后，输出向量的第一维是多少？</p>
@@ -224,16 +224,16 @@
 
         <form class="choice-exercise quiz" id="tr-cache" data-answer="rebuild" data-explanation="向量坐标系取决于具体的模型权重和池化方式；输出维度相同不代表两个向量空间彼此兼容。">
           <p><strong>练习 3（向量缓存兼容性）：</strong>商品文本完全没变，但团队换了一个同样输出 384 维的新文本编码器，之前缓存的物品向量能否直接拿来与新模型编码的查询做点积？</p>
-          <label><input type="radio" name="tr-cache" value="reuse">只要维度同为 384，就可以直接复用旧缓存。</label>
           <label><input type="radio" name="tr-cache" value="rebuild">不能复用；向量空间已经变化，必须重新编码并重新验证效果。</label>
+          <label><input type="radio" name="tr-cache" value="reuse">只要维度同为 384，就可以直接复用旧缓存。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
 
         <form class="choice-exercise quiz" id="tr-selection" data-answer="keep" data-explanation="最终测试集只能用于一次性汇报；如果看着测试集反复调 α，测试集就会退化成开发集，导致结果虚高。">
           <p><strong>练习 4（防止测试集泄漏）：</strong>当你在验证集锁定 α = 0.25 后，发现测试集上融合方案反而不如热门推荐，最规范的处理方式是什么？</p>
-          <label><input type="radio" name="tr-selection" value="tune">在测试集上反复调整 α，直到超过热门后再只汇报最好的那次结果。</label>
           <label><input type="radio" name="tr-selection" value="keep">如实保留验证集选参结果与测试集表现；若要改进模型，另设新的开发与验证方案。</label>
+          <label><input type="radio" name="tr-selection" value="tune">在测试集上反复调整 α，直到超过热门后再只汇报最好的那次结果。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -250,11 +250,11 @@
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
-      <footer>学习实验室 · 本页展示已保存的本地真实运行结果，所有结论均可按上方命令在本机复现。</footer>
+      <footer>学习实验室 · 本页展示已保存的本地真实运行结果，上方命令复跑当前流程。旧版冷物品的 2/160 请在归档中核对。</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/text-recommendation-evidence.js"></script>
   <script src="assets/text-recommendation.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

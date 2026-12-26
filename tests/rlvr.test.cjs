@@ -7,6 +7,11 @@ test('browser rederives every real objective from token logs against independent
 test('clip sign, ratio overshoot and separate exact reward reject hacking',()=>{
  assert.equal(core.token(Math.log(.2),Math.log(.3),Math.log(.2),2,.2,0).actor,-2.4);
  assert.equal(core.token(Math.log(.2),Math.log(.1),Math.log(.2),-2,.2,0).actor,1.6);
+ for(const [ratio,advantage] of [[1.4,-1],[.7,1]]){
+   const term=core.token(Math.log(.5),Math.log(.5*ratio),Math.log(.5),advantage);
+   assert.equal(term.active,false);
+   assert.ok(Math.abs(term.actor+ratio*advantage)<1e-12);
+ }
  assert.ok(core.inspect(data,1,'after').rows.flatMap(r=>r.tokens).some(t=>t.ratio<.8||t.ratio>1.2));
  assert.deepEqual(core.judge('<answer>15</answer><answer>15</answer>'),{bad:1.2,strict:0,oracle:0});
  for(const value of ['05','５','5 or 6',''])assert.equal(core.judge(value).strict,0);

@@ -82,7 +82,9 @@ test('comparison uses same task and resources but separately audits Prompt-only'
 });
 test('editable plan card preserves the review fields and does not claim measured improvement',()=>{
   const p=complete('combined');p.hypothesis='若新版本问题仍错误，则撤回预期。';
-  const s=card(p);for(const label of ['基线：','候选：','可证伪预期：','独立验证：','能力保持：','退化风险：','证据缺口：'])assert(s.includes(label));
+  Object.assign(p,{source:'公告第 3 版',budget:'每次最多 500 词元',rollback:'低于 95% 切回 v2'});
+  const s=card(p);for(const value of [p.source,p.budget,p.rollback])assert.ok(s.includes(value));
+  for(const label of ['基线：','候选：','可证伪预期：','独立验证：','能力保持：','退化风险：','证据缺口：'])assert(s.includes(label));
   assert(s.includes(p.hypothesis));assert(s.includes('本页未测量收益、成本或模型能力'));
   const p2=preset('combined');p2.methods.push('sft');assert.deepEqual(preset('combined').methods,['prompt','rag']);
 });

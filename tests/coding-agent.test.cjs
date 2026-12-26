@@ -92,3 +92,13 @@ test('results follow the edited conditions, including fractional totals and off-
   assert.equal(quote(changed, order, 41.99).actual, 0);
   assert.equal(quote(changed, order, 42).actual, 6);
 });
+
+test('single-order probe exposes the untested 42 yuan checkout error without altering the suite', () => {
+  const {probe} = require('../assets/coding-agent.js');
+  const files = patch(patch(baseline, shop, 'total >= 20'), order, 'total >= 42');
+  assert.equal(check(files).filter(r => r.pass).length, 15);
+  assert.deepEqual(probe(files, 42).map(r => [r.expected, r.actual]), [[0,0],[0,6],[0,0]]);
+  assert.match(probe(files, 42)[1].trace, /api\/order.js:4/);
+  assert.ok(probe(files, 41.99).every(r => r.pass));
+  for (const n of [-1, NaN, Infinity]) assert.deepEqual(probe(files, n), []);
+});

@@ -134,7 +134,7 @@
         <p>除了基础的词频余弦，工程上最常用的三类检索基线分别是 <strong>BM25</strong>、<strong>稠密向量检索</strong>和<strong>混合融合（RRF）</strong>。BM25 依然基于词项匹配，但引入了三项关键改进：越常见的词权重（IDF，逆文档频率）越低；同一词在一篇文档里反复出现时收益会逐渐饱和；同时按文档长度与平均文档长度（<code>avgdl</code>）的比值做归一化。下面给出常见且保证 IDF 非负的一种实现形式（固定参数 <code>k₁ = 1.2</code>、<code>b = 0.75</code>；不同检索库对 IDF 与查询词频略有差异，对比实验时须注明实现）：</p>
         <div class="formula">IDF(t) = ln(1 + (N − df(t) + 0.5) / (df(t) + 0.5))<br>BM25(q, d) = Σ[t ∈ unique(q)] IDF(t) · tf(t, d) · (k₁ + 1) / [tf(t, d) + k₁ (1 − b + b · |d| / avgdl)]</div>
         <p>其中 <code>N</code> 为总片段数，<code>df(t)</code> 为包含词项 <code>t</code> 的片段数，<code>|d|</code> 为当前片段的词项数。拿一个最小例子手算一下：假设语料只有两个等长片段 <code>"a a"</code> 和 <code>"b b"</code>，查询词为 <code>"a"</code>。那么 <code>N = 2</code>、<code>df(a) = 1</code>，得 <code>IDF(a) = ln(1 + 1.5 / 1.5) = ln 2</code>；对片段 <code>"a a"</code>（<code>tf = 2</code>、<code>|d| / avgdl = 1</code>），分数为 <code>ln 2 × 4.4 / 3.2 ≈ 0.9531</code>（去重查询词不重复计分）。需要提醒的是，BM25 只衡量词项相关性，再精巧的稀有词加权也不会自动把过期条款排到新版后面。</p>
-        <p>至于稠密向量检索，文末配套的本地 Python 练习会在 5 篇小型英文合成文档上从零训练一个 8 维全量 Softmax 跳字模型（skip-gram，用中心词预测窗口内邻词，通过交叉熵更新词向量，再取片段内输入词向量的均值作为片段向量；固定 <code>seed = 17</code>、窗口半径 2、训练 70 轮，每轮 226 个词对，损失由约 3.7133 降至 1.8914）。这个微型共现模型能让你完整看到梯度怎样塑造向量，但它远不是大规模预训练语义编码器，遇到词表外的新词也会退化成零向量，必须显式处理。</p>
+        <p>至于稠密向量检索，文末配套的本地 Python 练习会在 5 篇小型英文合成文档上从零训练一个 8 维全量 Softmax 跳字模型（skip-gram，用中心词预测窗口内邻词，通过交叉熵更新词向量，再取片段内输入词向量的均值作为片段向量；固定 <code>seed = 17</code>、窗口半径 2、训练 70 轮，每轮 226 个词对，损失由约 3.7133 降至 1.8914）。这个微型共现模型用来观察梯度怎样塑造向量，无法代表大规模预训练语义编码器。求均值时跳过词表外的词。若没有任何词在词表内，就返回零向量，并把对应的余弦分数记为 0。</p>
         <p>实际系统常把稀疏检索和稠密检索结合起来做<strong>混合检索</strong>。因为 BM25 分数和余弦相似度量纲不同，不能直接相加，工程上广泛采用<strong>倒数排名融合（RRF，Reciprocal Rank Fusion）</strong>：把每个检索列表里排第 <code>r</code> 名（从 1 开始）的结果记为 <code>1 / (60 + r)</code>，再把各列表得分相加。例如两个列表分别排成 <code>[a, b]</code> 与 <code>[b, a]</code> 时，两者都会得到 <code>1 / 61 + 1 / 62 ≈ 0.03252</code>。无论用哪种融合或重排策略，有一条铁律始终成立：<strong>重排只能调整已有候选的顺序，绝不能凭空变出初检漏掉的证据。</strong></p>
         <label for="afRagMode">切换候选集合状态</label>
         <select id="afRagMode">
@@ -142,8 +142,9 @@
           <option value="present">当前生效条款已召回，但暂排第二</option>
         </select>
         <button class="btn" type="button" id="afRagReset">恢复遗漏示例</button>
+        <p id="afRagReading" aria-live="polite"></p>
         <pre class="foundation-code" id="afRagResult" aria-live="polite"></pre>
-        <p class="small">上面的小开关直观展示了“候选集合守恒”：如果初检池里压根没有当前条款，再怎么重排也只能拒答或重新检索。</p>
+        <p class="small">这里用编号模拟英文实验的阅读顺序，old 是过期条款，pickup 是自提说明，current 是完整现行运费条款。只有读到 current 才能回答。切到“暂排第二”，比较多读一块与只调整顺序各自能解决什么问题。</p>
       </section>
 
       <section class="article-section" id="reranking">
@@ -153,7 +154,7 @@
         </div>
         <div class="formula">重排分 = 词频余弦 + 0.2 × 当前有效 + 0.1 × 主题匹配<small>“当前有效”依据文档有效期与 2026-10-23 比对得出，“主题匹配”判断文档主题是否与当前任务一致；满足取 1，否则取 0（关闭重排时两项加分均为 0）。总分可能超过 1，它只是排序分而非概率；同分时保留初检次序，初检同分按片段 ID 排序。</small></div>
         <p>这套公开规则是为了方便你逐项核验而设计的透明基线，不是神经网络交叉编码器（cross-encoder）。它绝不会偷看标准答案或正确文档 ID——正因如此，当前有效但答非所问的《礼盒包装说明》同样会拿到“当前有效”的 0.2 加分。同时再次验证：如果正确片段排在初检前 4 名之外，重排无从补救；如果片段里的适用条件早就被切块切断了，日期加分也补不回丢掉的文字。</p>
-        <p><strong>Bi-Encoder 召回 vs. Cross-Encoder 精排：</strong>生产 RAG 的两阶段检索之所以拆分，源于算力与精度的权衡——初检常用<strong>双编码器（Bi-Encoder）</strong>，分别把文档离线编码进向量库、在线只编码一次查询向量，借助近似最近邻（ANN）在毫秒级扫过百万片段；但查询和文档彼此独立编码，无法做细粒度逐词交互。重排阶段则常用<strong>交叉编码器（Cross-Encoder）</strong>，把查询与候选片段拼接在一起做全词元双向自注意力打分，能精准识别否定词、数值门槛和条件限定，但无法预计算索引，因此只对初检返回的 Top-20～Top-100 候选执行精排。</p>
+        <p><strong>Bi-Encoder 召回 vs. Cross-Encoder 精排：</strong>生产 RAG 的两阶段检索之所以拆分，源于算力与精度的权衡——初检常用<strong>双编码器（Bi-Encoder）</strong>，分别把文档离线编码进向量库、在线只编码一次查询向量，借助近似最近邻（ANN）缩小搜索范围；但查询和文档彼此独立编码，无法做细粒度逐词交互。重排阶段则常用<strong>交叉编码器（Cross-Encoder）</strong>，把查询与候选片段拼接在一起做全词元双向自注意力打分，允许两边的词元细粒度交互。能否区分否定、数值门槛和条件限定仍需用反例测试。联合得分依赖具体查询，通常只对一小批初检候选精排。</p>
         <aside class="note"><strong>版本、生命周期与权限必须贯穿整条检索链。</strong>在真实生产系统里，索引与检索环节还需严格执行用户访问权限控制（ACL，Access Control List）、文档更新删除同步和冲突裁决。另外，检索回来的文档始终只是待核对的参考资料，绝不能获得改写应用指令或调用外部工具的权限。</aside>
         <p>处理旧版本文档时，常见有两种取舍：直接物理删除旧版会丧失历史审计与“去年收费标准是多少”这类历史问答能力；保留旧版却不区分生效日期，又容易在回答现行政策时出错。因此必须按任务目标决定检索过滤策略——本章的三个任务固定面向“当前生效规则问答”。</p>
       </section>
@@ -242,7 +243,7 @@
         <h3>RETRO：把检索结果直接接进解码器内部</h3>
         <p>与“把文档拼进输入前缀”不同，DeepMind 的 <strong>RETRO</strong>（Retrieval-Enhanced Transformer，检索增强 Transformer，ICML 2022）展示了另一条架构路线：它把输入文本分成等长块，用冻结的 BERT 检索器为每个已读完的块找回语料库中的近邻片段及其后续内容，再由可训练的检索编码器编码，最后通过<strong>分块交叉注意力（chunked cross-attention）</strong>供解码器读取。这样检索交互与因果防泄漏约束直接内置在了 Transformer 结构中，即使检索海量外部语料也不会急剧拉长解码器的自注意力长度。</p>
         <figure class="mechanism-figure" tabindex="0" aria-label="RETRO 检索与交叉注意力示意，可横向滚动">
-          <svg viewBox="0 0 800 390" role="img" aria-labelledby="roRetroTitle roRetroDesc">
+          <svg viewBox="0 0 800 460" role="img" aria-labelledby="roRetroTitle roRetroDesc">
             <title id="roRetroTitle">RETRO：检索编码器以 Hᵤ 为条件，错位后的 Decoder 查询读取 Eᵤ</title>
             <desc id="roRetroDesc">已完整读取的片段 Cᵤ 经冻结 BERT 检索邻居及后续。可训练编码器同时读取邻居和该片段的 Decoder 表征 Hᵤ；Eᵤ 提供分块交叉注意力的 Key 与 Value，错位的 Hᵤ⁺ 提供 Query。</desc>
             <defs><marker id="roRetroArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#65788c"/></marker></defs>
@@ -257,8 +258,13 @@
             <rect class="m-alt" x="525" y="190" width="255" height="85" rx="8"/><text x="652" y="220" text-anchor="middle">分块 cross-attention</text><text class="m-small" x="652" y="246" text-anchor="middle">Hᵤ⁺ 查询；Eᵤ 提供内容</text>
             <path class="m-line" d="M652 275V305" marker-end="url(#roRetroArrow)"/><rect class="m-alt" x="525" y="315" width="255" height="55" rx="8"/><text x="652" y="349" text-anchor="middle">继续预测下一个 token</text>
             <text class="m-small" x="15" y="327">m 是块长；Eᵤ 不回流到 Cᵤ 更早的位置。</text><text class="m-small" x="15" y="354">隐藏位置 i 用来预测 i+1，保持因果顺序。</text>
+            <rect class="m-warm" x="15" y="386" width="765" height="56" rx="8"/>
+            <text class="m-small" x="30" y="420">m = 4 · 读完 1–4</text>
+            <text x="208" y="420">4 → 5</text><text x="300" y="420">5 → 6</text>
+            <text x="392" y="420">6 → 7</text><text x="484" y="420">7 → 8</text>
+            <text class="m-small" x="580" y="420">第 4 个目标已预测完</text>
           </svg>
-          <figcaption>检索编码器读取片段 Cᵤ 对应的表征 Hᵤ；解码器用错位切片 Hᵤ⁺ 作为 Query、编码后的邻居 Eᵤ 作为 Key/Value。由于 Hᵤ⁺ 从 Cᵤ 末位开始覆盖下一块前 m − 1 个位置，检索信息不会泄露给 Cᵤ 内部更早位置的预测（图示略去残差连接与前馈层；原论文训练时还会过滤掉同一文档内的邻居）。</figcaption>
+          <figcaption>从 1 开始编号，读完前 4 个词元才检索。位置 4–7 分别预测目标 5–8，预测目标 4 时还看不到这次检索结果。检索编码器读取片段 Cᵤ 对应的表征 Hᵤ；解码器用错位切片 Hᵤ⁺ 作为 Query、编码后的邻居 Eᵤ 作为 Key/Value。由于 Hᵤ⁺ 从 Cᵤ 末位开始覆盖下一块前 m − 1 个位置，检索信息不会泄露给 Cᵤ 内部更早位置的预测（图示略去残差连接与前馈层；原论文训练时还会过滤掉同一文档内的邻居）。</figcaption>
         </figure>
         <p class="small">读到这里，能分清“应用层提示词拼装”、“RAG 潜变量边缘化”与“RETRO 解码器内部检索”三条路线的区别即可。参考来源：<a href="https://arxiv.org/abs/2005.11401v4">Lewis et al., RAG v4, §2.1 &amp; §2.4</a>；<a href="https://proceedings.mlr.press/v162/borgeaud22a/borgeaud22a.pdf">Borgeaud et al., RETRO, ICML 2022, §2.2–2.4</a>。下面回到青禾书店的交互工作台，动手追踪每一类检索与引用故障。</p>
       </section>
@@ -358,7 +364,7 @@
           <ol>
             <li><strong>版本过期：</strong>选择“索引漏掉当前版本”。此时上下文只剩下旧配送规则，回答给出 12 元——虽然引用匹配为 100%，但“当前条款支持”失败；对照右侧“人工正确证据”则恢复为 8 元。</li>
             <li><strong>条件断开：</strong>选择“16 字切块”。即便“8 元”附近文字被找回，完整适用条件也装不进 16 个字符的块；把 Top-k 调到 4 依然无法自动跨块拼回条件。</li>
-            <li><strong>召回偏离：</strong>选择“只搜包装”。观察初检前 4 名为何全与运费无关——既然正确条款没进候选池，重排也无力回天。</li>
+            <li><strong>召回偏离：</strong>选择“只搜包装”。初检池最多容纳 4 块，只有 PK1 的 1 块得正分。它提到运费，但 5 元是包装费，没有现行运费的完整金额条款。重排也补不出缺失的证据。</li>
             <li><strong>引用错指：</strong>选择“正确答案，引用指向包装说明”。此时完整证据召回与当前条款支持均通过，唯独“引用支持匹配”亮红灯。</li>
           </ol>
         </details>
@@ -421,7 +427,7 @@
 
       <section class="article-section" id="foundation-local">
         <h2>延伸实践 · 在本地构建并持久化检索索引</h2>
-        <p>想进一步亲手对比 <strong>BM25、微型稠密向量和 RRF 混合检索</strong>，可以在本地终端运行本章配套的 Python 脚本（仅用 Python 标准库，在 CPU 上完成切块、skip-gram 词向量训练、持久化建库与跨进程查证）。动手前不妨先预测两个问题：在配套英文语料里，旧版运费 5 元、新版运费 8 元，面对查询 <code>shipping fee</code>，单纯靠字面相似度会自动偏向新版吗？当块长缩到 25 字符时，包含 <code>8 yuan</code> 的片段还能完整留住“境内订单、未满 99 元”这两个前提条件吗？</p>
+        <p>想进一步亲手对比 <strong>BM25、微型稠密向量和 RRF 混合检索</strong>，可以在本地终端运行本章配套的 Python 脚本（仅用 Python 标准库，在 CPU 上完成切块、skip-gram 词向量训练、持久化建库与跨进程查证）。动手前不妨先预测两个问题：在配套英文语料里，旧版运费 5 元、新版运费 8 元，面对默认查询 <code>domestic shipping fee under 99</code>，单纯靠字面相似度会自动偏向新版吗？当块长缩到 25 字符时，包含 <code>8 yuan</code> 的片段还能完整留住“境内订单、未满 99 元”这两个前提条件吗？</p>
         <div class="table-scroll" tabindex="0">
           <table>
             <caption>对照两套语料的版本差异，避免把中文与英文实验数字混在一起</caption>
@@ -447,7 +453,20 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
           <span>金额正确但引用错位 → 引用错误（citation failure）</span>
           <span>同级现行条款冲突 → 暂缓或澄清（refuse / clarify）</span>
         </div>
-        <p>你会发现一个很有启发性的现象：在这道运费题上，BM25、词频余弦、稠密检索与 RRF 四种初检方法全把旧条款排在了新版之前，只有取 Top-2 再配合“当前有效”重排后才稳定答出 8 元（这只是单题观察，用来展示版本重排的价值，而非给检索算法排座次）。报告同时记录了实际检索块数、上下文字符数和训练参数；由于尚未调用外部语言模型，词元消耗与费用字段明确留为 <code>null</code>，不用字符数冒充模型词元。</p>
+        <p>在这道运费题上，四种初检的前两名都是 v1、v2。查看每种方法的 <code>reading_comparison</code>，区分取回几块和真正读几块。</p>
+        <div class="table-scroll" tabindex="0"><table>
+          <caption>同一查询，只改变候选数、排序和阅读上限</caption>
+          <thead><tr><th>取回与排序</th><th>实际读入</th><th>提取器会怎样做</th></tr></thead>
+          <tbody>
+            <tr><td>Top-1</td><td>v1</td><td>排除旧版，没有可用条款，拒答</td></tr>
+            <tr><td>Top-2 原序全读</td><td>v1、v2</td><td>扫描两块，排除旧版，答 8 元</td></tr>
+            <tr><td>Top-2 现行优先，仅读首块</td><td>v2</td><td>只读一块也能答 8 元</td></tr>
+          </tbody>
+        </table></div>
+        <details><summary>只把引用块换成旧版，8 元能交付吗？</summary>
+          <p>在故障矩阵 <code>wrong_version</code> 中，原文与哈希仍来自 v2，块号却换成 <code>shipping@1:0:57</code>。两版都覆盖字符区间 [0, 57)，但旧版写的是 5 元。金额正确、现行证据也在上下文里，所引块却不支持它。验收要在同一块上核对文档、版本、哈希、区间与原文切片，因此 <code>citation_verified</code> 和整体 <code>answer_correct</code> 均为假。</p>
+        </details>
+        <p>一个问题不足以判定四种检索方法的优劣。报告同时记录了实际检索块数、上下文字符数和训练参数；由于尚未调用外部语言模型，词元消耗与费用字段明确留为 <code>null</code>，不用字符数冒充模型词元。</p>
         <details>
           <summary>延伸练习：当包邮门槛从 99 元改成 129 元时，测试集该怎么更新？</summary>
           <p>如果新版条款把门槛改成了“未满 129 元”，旧的提取规则和标准答案就全部失效了。正确做法是先更新语料并重建索引，补上边界测试用例（如 128 元与 129 元）以及确实无答案的问题；如果进一步接入真实语言模型，应把证据召回率（分母为有答案题）、逐主张引用支持率（分母为输出主张数）、无答案拒答率（分母为无答案题）以及实际词元成本分开汇报，不要强行合成一个含糊的“总可靠率”。</p>
@@ -455,7 +474,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <p>延伸阅读：词向量 skip-gram 目标可参考 <a href="https://arxiv.org/abs/1301.3781v3">Mikolov et al. (2013)</a>，BM25 的词频饱和与长度归一化推导可参考 <a href="https://nlp.stanford.edu/IR-book/html/htmledition/okapi-bm25-a-non-binary-model-1.html">Stanford IR Book：Okapi BM25</a>。</p>
       </section>
 
-      <section class="article-section" id="practice">
+      <aside class="note"><a href="llm-evaluation.html?part=extended#trace-evidence">H.06 跨章实验 · 证据在哪一步丢了？</a>　取回两段证据后，哪里还可能丢掉一项？切换存档和模拟轨迹，分别检查召回与交付。</aside>
+<section class="article-section" id="practice">
         <h2>练习 · 给每一个判断配齐清晰的分母</h2>
         <form class="numeric-exercise quiz" id="rag-dot-exercise" data-answer="4" data-explanation="1 × 2 + 2 × 1 = 4；点积要求把同一坐标轴上的分量两两相乘后再求和。">
           <h3>1 · 点积</h3>
@@ -538,8 +558,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <footer>学习实验室 · G.02 · 数值可追踪，证据有出处。</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/rag.js"></script>
   <script src="assets/agent-foundations-rag.js"></script>
   <script src="assets/retrieval-objectives-core.js"></script>

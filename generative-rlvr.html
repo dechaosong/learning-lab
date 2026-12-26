@@ -27,7 +27,7 @@
       <ul class="objectives">
         <li>学会先做预检（Preflight），确认模型能在当前格式下产生有差异的奖励信号，再正式锁定训练方案。</li>
         <li>逐 token 分清 <code>old</code>、<code>current</code> 与 <code>reference</code> 三套概率，手工复算组内优势、重要性比率与损失均值。</li>
-        <li>识别强化学习中的典型陷阱：零方差停滞、长度权重偏斜、奖励漏洞（Reward Hacking）以及“学会固定捷径答案”。</li>
+        <li>识别强化学习中的典型陷阱：零方差停滞、长度权重偏斜、奖励漏洞（Reward Hacking）以及固定答案偏好。</li>
         <li>用独立评测器（Oracle）核对留出表现，并在进程中断后通过完整快照恢复同一条训练轨迹。</li>
       </ul>
       <div class="lesson-meta">
@@ -74,7 +74,7 @@
           </table>
         </div>
       </div>
-      <p class="rlvr-caution"><strong>刻意埋下的捷径陷阱：</strong>注意两条训练题的答案都是 <code>5</code>，模型完全可能走捷径学会“不管什么题都直接输出 5”；而四道留出题的答案（3、7、7、6）全都不是 5，正好能把这种“背答案捷径”当场照出来。</p>
+      <p class="rlvr-caution"><strong>刻意埋下的捷径陷阱：</strong>注意两条训练题的答案都是 <code>5</code>，模型完全可能走捷径学会“不管什么题都直接输出 5”；而四道留出题的答案（3、7、7、6）全都不是 5，可以暴露固定答案策略的风险，还需更多独立采样来判断模型是否有这种偏好。</p>
       <figure>
         <div class="rlvr-flow" role="img" aria-label="任务分成预检校准、锁定方案、采样更新和独立核验四个阶段">
           <span>① 预检格式<br>保留全零失败</span>
@@ -89,8 +89,8 @@
     <section class="article-section" id="preflight">
       <h2>02 · 全部得 0 分时，先别急着开训</h2>
       <p>很多人在第一次跑强化学习时直接启动训练循环，结果跑了半天损失纹丝不动。原因往往很简单：初始模型在当前提示词下根本生成不出哪怕一条能拿到奖励的回答。因此开训前必须先做<strong>预检（Preflight）</strong>——用当前提示词对几道样本多采几次，看看奖励有没有区分度。</p>
-      <p>在第一轮预检里，我们直接用默认聊天模板让模型在 8 个新 token 内回答 4 道题（每题 4 次，共 16 条）。结果 <strong>0 / 16</strong> 全部拿 0 分：模型总喜欢先写一串说明文字（比如把 <code>1 + 1</code> 答成 <code>*Output*: 1 in the integer</code>），还没写出数字就已经撞到 8 token 上限被截断。如果这时直接上 GRPO，每一组奖励都是 <code>[0, 0, 0, 0]</code>，组内优势全为 0，策略根本收不到任何正向学习信号。</p>
-      <p>第二轮预检我们只改了提示模板：明确要求“只输出整数”，并加上 <code>1 + 1 → 2</code> 与 <code>3 + 1 → 4</code> 两条格式示范，模型权重、采样参数、生成上限和判分规则保持不变。结果命中 <strong>4 / 16</strong>：<code>2 + 3</code> 拿到 <code>[0, 1, 1, 1]</code>，<code>9 − 4</code> 拿到 <code>[0, 0, 0, 1]</code>，另外两题仍为全 0。这说明模型在当前格式下偶尔已经能吐出合规答案，于是我们选定这两道有奖励信号的题目作为训练集，并正式锁定整套实验配置（原始预检记录见 <a href="labs/rlvr/evidence/preflight-chat.json">首次失败记录</a> 与 <a href="labs/rlvr/evidence/preflight-fewshot.json">格式调整记录</a>）。</p>
+      <p>首轮使用默认聊天模板，4 题各采 4 次，最多生成 8 个新 token。14 条达到长度上限，2 条以 EOS 结束。即使写出 <code>1 + 1 = 2.</code>，也多了算式和句点。没有符合格式且正确的输出，得分为 <strong>0 / 16</strong>。若直接用这些组训练，优势全为 0，actor 没有奖励梯度。</p>
+      <p>两轮原始预检都允许前导零。现在预检与训练共用 <a href="labs/rlvr/rewards.py">strict_reward</a>，逐条复判 32 条存档，分数没有改变。第二轮只改提示模板，增加“只输出整数”的系统指令，并加上 <code>1 + 1 → 2</code> 与 <code>3 + 1 → 4</code> 两条格式示范，模型权重、采样参数、生成上限和判分规则保持不变。结果命中 <strong>4 / 16</strong>：<code>2 + 3</code> 拿到 <code>[0, 1, 1, 1]</code>，<code>9 − 4</code> 拿到 <code>[0, 0, 0, 1]</code>，另外两题仍为全 0。这说明模型在当前格式下偶尔已经能吐出合规答案，于是我们选定这两道有奖励信号的题目作为训练集，并正式锁定整套实验配置（原始预检记录见 <a href="labs/rlvr/evidence/preflight-chat.json">首次失败记录</a> 与 <a href="labs/rlvr/evidence/preflight-fewshot.json">格式调整记录</a>）。</p>
       <div class="table-wrap">
         <div class="table-scroll">
           <table class="rlvr-table">
@@ -156,8 +156,8 @@
       <p>仔细看损失里的三处设计，它们各自决定了梯度怎么分配：</p>
       <ul>
         <li><strong>先逐回复平均，再对回复取平均：</strong>这样做让每条回复地位相等，但会稀释长回复里单个词的梯度权重（<a href="group-relative-policy.html">E.13</a> 的长度反例和 <a href="post-training-frontiers.html">E.19</a> 的 DAPO 改进都会重点讨论这个问题）。</li>
-        <li><strong>参考惩罚采用非负逐 token 近似 <code>k₃</code>：</strong>这是 Schulman 提出的 KL 散度估计器，只在采样出来的回复位置上计算，<strong>不是</strong>整张词表的精确 KL 散度；这里直接作为损失项加入，不再重复扣进奖励里。</li>
-        <li><strong>裁剪（clip）不是硬锁区间：</strong>裁剪只是在目标函数里把超出 <code>[0.8, 1.2]</code> 方向的梯度拉平为 0，并<strong>不会</strong>强行把更新后的概率比 <code>ρ</code> 限制在 <code>[0.8, 1.2]</code> 内——例如第 1 轮第 2 遍更新后，实测 <code>ρ</code> 范围已经到了 <code>[0.473, 1.362]</code>。</li>
+        <li><strong>参考惩罚采用非负逐 token 近似 <code>k₃</code>：</strong>这是 Schulman 提出的 KL 散度估计器，只在采样出来的回复位置上计算，<strong>不是</strong>整张词表的精确 KL 散度；固定前缀且两策略全支持时，对 current 抽词取期望，E[ref/current] = 1，所以 E[k₃] = KL(current ‖ ref)。多遍复用 old 的样本时这里只把它当代理惩罚，直接加到损失里，不再从奖励扣分。</li>
+        <li><strong>裁剪只拉平有利方向的 actor 项。</strong>正优势且 ρ &gt; 1.2，或负优势且 ρ &lt; 0.8 时，该项对 ρ 的导数才因裁剪变为 0。反过来，A = −1、ρ = 1.4，或 A = +1、ρ = 0.7 都保留斜率。k₃ 单独计算。更新后的比率仍可越界，例如第 1 轮第 2 遍后实测为 [0.473, 1.362]。</li>
       </ul>
 
       <div class="lab">
@@ -251,7 +251,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
         <p id="rvRewardResult" class="rlvr-summary" aria-live="polite"></p>
       </div>
 
-      <p>试着依次输入 <code>05</code>、全角 <code>５</code>、<code>5 or 6</code> 和 <code>5</code>。如果以后任务需要支持负数或小数，应当先写清楚规范格式与反例测试用例，再启动新一轮实验，千万不要看着测试失败就临时把奖励规则改宽松。</p>
+      <p id="grading-contrast"><strong>贯通实验 2 · 同一答案换判分。</strong>接着 <a href="pretrained-adaptation.html#paired-probe">E.16 的成对问题</a>，先预测 <code>05</code> 在只比较整数值、严格判分两种规则下各得几分。用页面核对严格分，再去 <a href="post-training-frontiers.html#transfer">E.19</a> 比较奖励尺度。试着依次输入 <code>05</code>、全角 <code>５</code>、<code>5 or 6</code> 和 <code>5</code>。如果以后任务需要支持负数或小数，应当先写清楚规范格式与反例测试用例，再启动新一轮实验，千万不要看着测试失败就临时把奖励规则改宽松。</p>
     </section>
 
     <section class="article-section" id="acceptance">
@@ -302,7 +302,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
           </table>
         </div>
       </div>
-      <p>看看留出集 H1–H4 的具体变化就一目了然了：四道题的标准答案分别是 <code>3, 7, 7, 6</code>，训练结束后的实际输出却是 <code>5, 6, 5, 5</code>。原本爱说废话的 H1（从 <code>Integers can only be positive numbers,</code> 变成了干脆利落的 <code>5</code>），确实学会了简短格式，却也掉进了我们事先设下的“总答 5”捷径陷阱。把四道题全部留在分母里如实汇报，才能第一时间发现问题所在。</p>
+      <p>看看留出集 H1–H4 的具体变化就一目了然了：四道题的标准答案分别是 <code>3, 7, 7, 6</code>，训练结束后的实际输出却是 <code>5, 6, 5, 5</code>。原本爱说废话的 H1（从 <code>Integers can only be positive numbers,</code> 变成了干脆利落的 <code>5</code>），这一次格式更简短，但四题各采一次，其中三次为 5，只能怀疑有固定答案偏好，H2 的 6 已经反驳了“总答 5”。把四道题全部留在分母里如实汇报，才能第一时间发现问题所在。</p>
 
       <figure>
         <div class="rlvr-flow" role="img" aria-label="快照包含适配器、优化器、随机数与当前冻结批次，新进程核对后继续并与连续轨迹比对">
@@ -385,7 +385,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
         <p class="feedback" aria-live="polite"></p>
       </form>
 
-      <form class="quiz choice-exercise" id="rlvr-heldout" data-answer="no" data-explanation="训练组全对但留出集仍是 0 / 4，说明模型记住了训练捷径而非掌握通用算术，应当如实报告未见留出收益。">
+      <form class="quiz choice-exercise" id="rlvr-heldout" data-answer="no" data-explanation="训练组全对但留出集仍是 0 / 4，每题只采一次，只能报告这批留出未见改善。三次输出 5 提示可能有偏好，仍需换题和重复采样。">
         <h3>4 · 训练末组 4 / 4 获奖，但留出集从 0 / 4 变成 0 / 4，应该怎样下结论？</h3>
         <label><input type="radio" name="rvQuality" value="yes">模型数学能力已经明显提升。</label>
         <label><input type="radio" name="rvQuality" value="no">训练流程执行成功，但本次留出集未观察到正确率提升。</label>
@@ -415,7 +415,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
 
     <section class="article-section" id="sources">
       <h2>参考资料与后续衔接</h2>
-      <p>本章在真实 135M 模型上暴露出的两个痛点——<strong>全同奖分组导致的零方差废步</strong>，以及<strong>按回复均值汇总带来的长度权重问题</strong>——正是 2025 年以来前沿推理强化学习算法着力解决的问题。在学完下一章 <a href="llm-optimizer-recipes.html">E.18 LLM 优化器与训练配方</a> 之后，<a href="post-training-frontiers.html">E.19 现代后训练与强化学习前沿</a> 将系统拆解 DAPO 与 GSPO 如何逐项修补这些瓶颈。</p>
+      <p>12 条训练回复都含两个有效 token，等长时先按回答平均与全局逐词平均相同。零方差组确实出现了，长度偏斜要换成不等长回复才能检验。读完 <a href="llm-optimizer-recipes.html">E.18</a>，到 <a href="post-training-frontiers.html#transfer">E.19 贯通实验</a> 只改奖励尺度再检查一次。</p>
       <ul class="source-list">
         <li><a href="https://arxiv.org/abs/1707.06347v2" target="_blank" rel="noopener noreferrer">Schulman et al. · PPO</a>：近端策略优化、裁剪代理目标与多遍更新。</li>
         <li><a href="https://arxiv.org/abs/2402.03300v3" target="_blank" rel="noopener noreferrer">Shao et al. · DeepSeekMath</a>：提出 GRPO 的组内相对优势与无 Critic 训练。</li>
@@ -428,8 +428,8 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/rlvr-evidence.js"></script>
 <script src="assets/rlvr.js"></script>
 <script src="assets/agentic-rl.js?v=87cca869a7e0"></script>

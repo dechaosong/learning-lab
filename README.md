@@ -31,7 +31,9 @@
 
 ## 五条学习路线
 
-全站 **161 个单元**，包括 4 节导学、9 篇主课的 140 个单元、14 个数学专题和 3 个综合项目。不同路线会复用同一章。沿路线进入后，页底的“下一章”会按所选路线继续。
+全站 **162 个单元**，包括 4 节导学、9 篇主课的 141 个单元、14 个数学专题和 3 个综合项目。不同路线会复用同一章。沿路线进入后，页底的“下一章”会按所选路线继续。
+
+第一次学语言模型，可以先试 [D.02 条件概率](language-model-probability.html#warm-probability)、[D.05 注意力读出](attention.html#warm-attention)、[D.12 梯度方向](language-model-training.html#warm-gradient) 三个短练习。复习时可选 [从词元到梯度](language-model-training.html#token-journey)、[证据在哪一步丢了](llm-evaluation.html?part=extended#trace-evidence) 或 [A.13 上线后为什么变差](distribution-shift.html)。[按问题查找实验和论文](docs/curriculum-v2/review-2026-12-26.md)。
 
 中途离开时，首页会记住上次读到的小节。在章末点“标记本章已阅读”，下次打开首页就能直接进入路线的下一步。遇到分两次学习的 H.06，评估基础和评估扩展可以分别标记。进度保存在当前浏览器，关闭本地存储后无法跨页恢复。
 

@@ -82,22 +82,22 @@ function best(perp=false){
 }
 function render(){
  $('pcResults').hidden=false;$('pcNext').disabled=state.done;$('pcAll').disabled=state.done;
- $('pcStatus').textContent='已完成 '+state.stage+'/4 阶段：'+['尚未计算','训练预处理','二阶矩计算','求正交主方向','投影与重构'][state.stage]+'。'+(state.done?'拟合阶段已完成，可在下方自由旋转投影轴或切换维数。':'可继续点击计算下一阶段。');
+ $('pcStatus').textContent='已完成 '+state.stage+'/4 阶段：'+['尚未计算','训练预处理','计算散度矩阵','求正交主方向','投影与重构'][state.stage]+'。'+(state.done?'拟合阶段已完成，可在下方自由旋转投影轴或切换维数。':'可继续点击计算下一阶段。');
  for(let i=1;i<=4;i++)$('pcStage'+i).hidden=state.stage<i;
  if(state.stage>=1){
   const p=state.prepared;
-  $('pcPreprocess').textContent='训练样本数 n = '+p.raw.length+'；缩放后均值 = '+vec(p.mean)+'；减去平移量 offset = '+vec(p.offset)+'；样本标准差 std = '+vec(p.std)+'，实际除数 = '+vec(p.divisors)+'。'+(state.config.center?'已完成中心化（减去训练均值）。':'未中心化对照：以下二阶矩不等同于样本协方差。')+(p.zeroStd.some(Boolean)?' 第 '+p.zeroStd.flatMap((zero,j)=>zero?[j+1]:[]).join('、')+' 列为常量（标准差 0），除数按约定取 1。':'');
+  $('pcPreprocess').textContent='训练样本数 n = '+p.raw.length+'；缩放后均值 = '+vec(p.mean)+'；减去平移量 offset = '+vec(p.offset)+'；样本标准差 std = '+vec(p.std)+'，实际除数 = '+vec(p.divisors)+'。'+(state.config.center?'已完成中心化（减去训练均值）。':'未中心化对照：下面的矩阵保留均值偏移。')+(p.zeroStd.some(Boolean)?' 第 '+p.zeroStd.flatMap((zero,j)=>zero?[j+1]:[]).join('、')+' 列为常量（标准差 0），除数按约定取 1。':'');
   $('pcData').innerHTML=table(['样本','原坐标','缩放后坐标','分析坐标'],p.raw.map((row,i)=>['P'+(i+1),vec(row),vec(p.scaled[i]),vec(p.points[i])]));
  }
  if(state.stage>=2){
   const a=state.moments,n=state.prepared.points.length;
-  $('pcMatrixNote').textContent=(state.config.center?'中心化样本协方差 C':'未中心化二阶矩 M')+' = YᵀY / '+(n-1)+'；分析空间总能量 = '+fmt(a.totalEnergy)+'。'+(state.config.center?'矩阵迹即总样本方差。':'矩阵迹是原点二阶矩之和，不是样本方差之和。');
+  $('pcMatrixNote').textContent=(state.config.center?'中心化样本协方差 C':'缩放后的未中心化散度矩阵 M')+' = YᵀY / '+(n-1)+'；分析空间总能量 = '+fmt(a.totalEnergy)+'。'+(state.config.center?'矩阵迹即总样本方差。':'M 是经验原点二阶矩的 '+n+'/'+(n-1)+' 倍。以左上角为例，M₁₁ = '+fmt(a.matrix[0][0])+'，经验二阶矩为 '+fmt(a.empiricalMoment[0][0])+'。M 的迹不是样本方差之和。');
   $('pcMatrix').innerHTML=table(['矩阵','第 1 行','第 2 行'],[['YᵀY',vec(a.scatter[0]),vec(a.scatter[1])],[state.config.center?'C':'M',vec(a.matrix[0]),vec(a.matrix[1])]]);
  }
  if(state.stage>=3){
   const e=state.eigen;
-  $('pcEigenNote').textContent='数值秩 = '+e.rank+'（相对容差 128 × Number.EPSILON）；第一主轴角度 = '+fmt(e.angle)+'°。'+(e.zeroSpread?'当前二阶矩全零，方向不唯一，中心化解释方差比例未定义。':!e.unique?'两个特征值在容差内相等，第一主轴方向不唯一（此处取确定性参考轴）。':'两条主轴互相正交；轴向量取反（u → −u）不改变重构结果。')+(!state.config.center?' 当前方向基于未中心化二阶矩，不是中心化 PCA 主轴。':'');
-  $('pcEigen').innerHTML=table(['方向','特征值','单位向量','含义'],e.values.map((v,i)=>['u'+(i+1),fmt(v),vec(e.vectors[i]),state.config.center?'该主方向的样本方差':'原点二阶矩特征值']));
+  $('pcEigenNote').textContent='数值秩 = '+e.rank+'（相对容差 128 × Number.EPSILON）；第一主轴角度 = '+fmt(e.angle)+'°。'+(e.zeroSpread?'当前矩阵全零，方向不唯一，中心化解释方差比例未定义。':!e.unique?'两个特征值在容差内相等，第一主轴方向不唯一（此处取确定性参考轴）。':'两条主轴互相正交；轴向量取反（u → −u）不改变重构结果。')+(!state.config.center?' 当前方向基于未中心化的原点能量，不是中心化 PCA 主轴。':'');
+  $('pcEigen').innerHTML=table(['方向','特征值','单位向量','含义'],e.values.map((v,i)=>['u'+(i+1),fmt(v),vec(e.vectors[i]),state.config.center?'该主方向的样本方差':'沿这条轴的原点能量 / (n−1)']));
  }
  if(state.stage>=4)project();
 }

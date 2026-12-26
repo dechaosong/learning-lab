@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
-const {visibility,maskedAttention,maskedMeanLoss,tokenFixture}=require('../assets/attention-masks.js');
+const {visibility,maskedAttention,maskedMeanLoss,tokenFixture,supervision}=require('../assets/attention-masks.js');
 function near(a,b,t=1e-12){assert.ok(Math.abs(a-b)<=t,`${a} != ${b}`);}
 const causal=visibility(4,4,'causal'),f=tokenFixture(),changed=tokenFixture(true);
 const run=(x,mask=causal,keys,queries)=>maskedAttention(x.q,x.k,x.v,mask,keys,queries);
@@ -74,7 +74,8 @@ const html=fs.readFileSync(path.join(__dirname,'../attention-masks.html'),'utf8'
   nodes.get('maskClearQuery').checked = true;
   for (let i = 0; i < 4; i++) nodes.get('lossKeep' + i).checked = true;
   const stepBlocks = [1, 2, 3].map(n => makeNode('ms' + n, { hidden: true, dataset: { maskStep: String(n) } }));
-  const pills = [1, 2, 3, 4].map(n => makeNode('mp' + n, { dataset: { maskPill: String(n) } }));
+  assert.deepEqual([...html.matchAll(/data-mask-pill="(\d)"/g)].map(m=>Number(m[1])),[1,2,3]);
+  const pills = [1, 2, 3].map(n => makeNode('mp' + n, { dataset: { maskPill: String(n) } }));
   nodes.get('maskStageStrip').querySelectorAll = () => pills;
   const maskLab = makeNode('maskLab');
   let attached = null;
@@ -95,7 +96,7 @@ const html=fs.readFileSync(path.join(__dirname,'../attention-masks.html'),'utf8'
   sandbox.globalThis = sandbox;
   vm.runInNewContext(source, sandbox);
   assert.ok(attached, 'Lesson.attachPlayer should be called');
-  assert.equal(attached.total, 4);
+  assert.equal(attached.total, 3);
   assert.equal(attached.current(), 0);
   assert.equal(attached.stopOnContainer, maskLab);
   assert.ok(stepBlocks.every(b => b.hidden));
@@ -112,16 +113,50 @@ const html=fs.readFileSync(path.join(__dirname,'../attention-masks.html'),'utf8'
   assert.ok(nodes.get('maskAfter').innerHTML.includes('mask-cell-blocked'));
   assert.ok(nodes.get('maskAfter').innerHTML.includes('−∞'));
 
-  assert.equal(attached.step(), true);
+  assert.equal(pills[1].classList.contains('active'), true);
+  assert.match(attached.describe(2, 3), /Softmax/);
+  assert.equal(nodes.get('maskLossPanel').hidden, true);
+  assert.equal(attached.step(), false);
   assert.equal(attached.current(), 3);
   assert.equal(stepBlocks[2].hidden, false);
   assert.ok(nodes.get('maskWeights').innerHTML.includes('mask-cell-zero'));
 
   assert.equal(attached.step(), false);
-  assert.equal(attached.current(), 4);
-  assert.equal(pills[3].classList.contains('active'), true);
-  assert.equal(nodes.get('maskLossPanel').style.borderColor, '#3866d9');
-  assert.match(attached.describe(4, 4), /Loss Mask/);
+  assert.equal(attached.current(), 3);
+  assert.equal(pills[2].classList.contains('active'), true);
+  assert.equal(nodes.get('maskLossPanel').hidden, false);
+  assert.equal(nodes.get('maskNext').disabled, true);
+  assert.match(attached.describe(3, 3), /汇总 V.*Loss Mask/);
+  assert.deepEqual(supervision(false),{inputs:[0,1,2,3],targets:[1,2,3,9],keep:[true,true,true,false]});
+  assert.deepEqual(supervision(true),{inputs:[0,1,3,9],targets:[1,3,9,9],keep:[true,true,false,false]});
+  const fire=(id,event='click')=>nodes.get(id).listeners[event]();
+  const feedback=()=>nodes.get('maskLossWarning').textContent;
+  assert.match(feedback(), /尚未检查/);
+  fire('maskCheckLoss');
+  assert.match(feedback(), /再看第 4 行/);
+  nodes.get('lossKeep3').checked=false;
+  fire('lossKeep3','change');
+  assert.match(feedback(), /尚未检查/);
+  fire('maskCheckLoss');
+  assert.match(feedback(), /选择正确.*保留 3 项/);
+  nodes.get('maskPadding').checked=true;
+  fire('maskPadding','change');
+  assert.match(feedback(), /尚未检查/);
+  fire('maskCheckLoss');
+  assert.match(feedback(), /再看第 3 行/);
+  nodes.get('lossKeep2').checked=false;
+  fire('lossKeep2','change');
+  fire('maskCheckLoss');
+  assert.match(feedback(), /选择正确.*第 3、4 行.*保留 2 项/);
+  assert.match(nodes.get('maskLoss').textContent,/0\.5 nat/);
+  fire('maskReset');
+  for(let i=1;i<=3;i++){
+    fire('maskNext');
+    assert.equal(attached.current(),i);
+    assert.equal(nodes.get('maskNext').disabled,i===3);
+    assert.match(nodes.get('maskStep').textContent,new RegExp(i+' / 3'));
+  }
+  assert.match(feedback(), /尚未检查/);
 
   attached.reset();
   assert.equal(attached.current(), 0);

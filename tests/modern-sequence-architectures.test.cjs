@@ -231,6 +231,7 @@ test('UI mount, NSA block-map SVG XML, MTP slider updates, and attachPlayer dist
   elements.get('msaWindow').value = '8';
   elements.get('msaBlock').value = '8';
   elements.get('msaTopK').value = '1';
+  elements.get('msaTopK').options = ['1', '2', '4'].map(value => ({ value }));
 
   let playerConfig = null;
   const ctx = {
@@ -274,4 +275,40 @@ test('UI mount, NSA block-map SVG XML, MTP slider updates, and attachPlayer dist
   assert.equal(seenPositions[5], 1);
   assert.match(elements.get('msaCompareTable').innerHTML, /窗外无本层直连/);
   validateSvgXml(elements.get('msaBlockMap').innerHTML, 'D.18 swept NSA block map SVG');
+  const topK=elements.get('msaTopK');
+  topK.value='4';
+  elements.get('msaSeqLen').value='16';elements.get('msaSeqLen').fire('change');
+  elements.get('msaWindow').value='16';elements.get('msaWindow').fire('change');
+  assert.equal(topK.value,'2');assert.equal(topK.options[2].disabled,true);
+  assert.match(elements.get('msaCompareTable').innerHTML,/34 项/);
+  assert.equal(playerConfig.total(),5);
+  playerConfig.reset();
+  const short=[];
+  for(let i=0;i<5;i++){playerConfig.step();short.push(Number(elements.get('msaNeedlePos').value));}
+  assert.deepEqual(short,[13,7,2,1,0]);
+  elements.get('msaBlock').value='4';elements.get('msaBlock').fire('change');
+  assert.equal(topK.options[2].disabled,false);
+});
+
+test('short windows skip impossible stages, sorted by distance without duplicates',()=>{
+ for(const n of [16,32,64,128])for(const w of [4,8,16]){
+  const stages=Lab.buildSweepStages(n,w);
+  assert.equal(stages.some(s=>s.id==='just-out'),w<n);
+  assert.ok(stages.every((s,i)=>s.pos>=0 && s.pos<n-1 && (!i||s.pos<stages[i-1].pos)));
+ }
+ assert.deepEqual(Lab.buildSweepStages(16,16).map(s=>s.pos),[13,7,2,1,0]);
+ assert.deepEqual(Lab.buildSweepStages(16,8).map(s=>s.pos),[13,8,7,2,1]);
+});
+test('score counts separate branch reads from raw and summary storage',()=>{
+ const s=Lab.simulateSequence({seqLen:128});
+ assert.equal(s.nsa.summaryBytes,4096);
+ assert.equal(s.nsa.summaryBytes+s.nsa.kvStorageBytes,36864);
+ assert.equal(s.nsa.stepReadBytes,8192);
+ const full=Lab.simulateSequence({seqLen:16,windowSize:16,topKBlocks:2});
+ assert.equal(full.nsa.attnOps,34);assert.equal(full.full.kvStorageBytes,4096);
+ assert.equal(full.linear.kvStorageBytes,8192);
+ const tail=Lab.simulateSequence({seqLen:18,needlePos:16,windowSize:8,topKBlocks:1});
+ assert.equal(tail.nsa.opsSlc,2);assert.equal(tail.nsa.attnOps,13);
+ const slow=Lab.computeMtp({depth:4,acceptRate:.3,draftOverhead:.2});
+ near(slow.expectedTokensPerStep,1.4251);near(slow.cycleCost,1.96);near(slow.theoreticalSpeedup,1.4251/1.96);
 });

@@ -41,7 +41,7 @@
     $('ropeVectors').innerHTML=`<tr><th>Q</th><td>${vec(qShow)}</td><td>${f(norm(qShow))}</td><td>${step>=1?f(m*frequency):'尚未旋转'}</td></tr><tr><th>K</th><td>${vec(kShow)}</td><td>${f(norm(kShow))}</td><td>${step>=2?f(n*frequency):'尚未旋转'}</td></tr>`;
     $('ropeResult').hidden=step<3;
     $('ropeScore').textContent=f(r.score);$('ropeRelative').textContent=f(r.relative);$('ropeShiftScore').textContent=f(shifted.score);$('ropeDelta').textContent=(Math.abs(r.score-shifted.score)).toExponential(2);
-    $('ropeAngles').textContent=`相对位移 n − m = ${n-m}；相对旋转 = ${f((n-m)*frequency)} rad。`;
+    $('ropeAngles').textContent=`相对位移 n − m = ${n-m}；相对旋转 = ${f((n-m)*frequency)} rad。` + (n>m ? "此处只算点积，因果掩码会挡住这个未来 Key。" : "此 Key 不晚于 Query，符合因果顺序。");
     const p=sinusoidal(m,4);$('positionCompare').textContent=`对比加法编码：位置 m = ${m} 的 4 维正弦向量 p = ${vec(p)}；若词向量 e = [1, 0, 1, 0]，则相加输入 e + p = ${vec(p.map((v,i)=>v+(i%2===0?1:0)))}。这种加法发生在输入端，而上图的 RoPE 旋转发生在投影后的 Q / K 上。`;
   }
   ['ropeM','ropeN','ropeFrequency'].forEach(id=>$(id).addEventListener('input',()=>{step=3;render();}));

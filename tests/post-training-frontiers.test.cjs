@@ -145,6 +145,23 @@ test('GRPO vs DAPO vs GSPO 四项核心机制差异全部可精确复算', () =>
   assert.equal(gspo.rows[1].moeSpikeTokenClipped, true, 'At token level 2.60 would have clipped');
 });
 
+test('DAPO signed rewards, counterexample, rescaling and GSPO thresholds',()=>{
+  const q=Lab.evaluateBatch({}),raw=Lab.evaluateBatch({rewardScale:'raw'}),half=Lab.evaluateBatch({rewardScale:'half'});
+  assert.deepEqual(q.rows.map(r=>r.correct),[1,1,1,0]);
+  assert.deepEqual(q.rows.map(r=>r.finalReward),[1,1,.4,-1.2]);
+  close(q.effectiveStats.mean,.3);close(q.effectiveStats.std,.9);close(q.rows[2].advantage,1/9);
+  close(q.totalObjective,-.20408888888888888);
+  close(raw.rows[2].advantage,-.15/Math.sqrt(.2475));
+  q.rows.forEach((r,i)=>close(r.advantage,half.rows[i].advantage));
+  const paper=Lab.evaluateBatch({algo:'gspo',epsLow:.0003,epsHigh:.0004});
+  assert.equal(paper.rows[1].seqClipped,true);
+  close(paper.rows[1].contribution,1.0004/Math.sqrt(3)/4);
+  for(const groupMode of ['all_correct','all_wrong']){
+    const f=Lab.evaluateBatch({groupMode});
+    assert.ok(f.rows.every(r=>r.contribution===0&&r.appliedShare===0));
+  }
+});
+
 test('JS 源码不含禁用 API（fetch / Math.random / 裸 setTimeout / setInterval）', () => {
   const src = fs.readFileSync(JS_PATH, 'utf8');
   assert.ok(!/\bfetch\s*\(/.test(src), 'Forbidden fetch call');
@@ -223,6 +240,8 @@ test('UI 挂载渲染与 Lesson.attachPlayer 4 幕动画步进在隔离 DOM 中�
   }
 
   const els = {
+    ptfPaper: new FakeEl('ptfPaper'),
+    ptfRewardScale: new FakeEl('ptfRewardScale', 'signed'),
     ptfAlgo: new FakeEl('ptfAlgo', 'dapo'),
     ptfGroupMode: new FakeEl('ptfGroupMode', 'informative'),
     ptfEpsLow: new FakeEl('ptfEpsLow', '0.20'),
@@ -282,6 +301,20 @@ test('UI 挂载渲染与 Lesson.attachPlayer 4 幕动画步进在隔离 DOM 中�
   els.ptfGroupMode.dispatch('change');
   assert.equal((els.ptfRows.innerHTML.match(/已过滤，无贡献/g) || []).length, 4);
   assert.match(els.ptfRatioSvg.innerHTML, /已过滤 · 权重 0%/);
+  assert.equal((els.ptfRows.innerHTML.match(/· 正确/g) || []).length, 4);
+  els.ptfGroupMode.value='all_wrong';els.ptfGroupMode.dispatch('change');
+  assert.equal((els.ptfRows.innerHTML.match(/· 错误/g) || []).length, 4);
+  els.ptfAlgo.value='grpo';els.ptfAlgo.dispatch('change');
+  els.ptfGroupMode.value='informative';els.ptfEpsHigh.value='0.38';els.ptfMoeSpike.value='1';
+  els.ptfMoeSpike.dispatch('input');
+  assert.match(els.ptfReadout.innerHTML,/自定义/);
+  assert.match(els.ptfDiagnosis.textContent,/非对称.*1\.3800.*软罚已关闭.*1\.00，未触发/);
+  assert.doesNotMatch(els.ptfRows.innerHTML,/缓冲带/);
+  els.ptfMoeSpike.value='2.60';els.ptfPaper.dispatch('click');
+  assert.match(els.ptfDiagnosis.textContent,/1\.0004.*整条触发裁剪/);
+  assert.equal(playerOpts.current(),0);
+  assert.deepEqual(calls,['sync','sync','sync','sync','sync','stop','sync']);
+  calls.length=0;
   els.ptfReset.dispatch('click');
   assert.equal(els.ptfWsdStep.value, '900');
   assert.equal(els.ptfWsdDecay.value, 'linear');

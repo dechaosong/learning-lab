@@ -64,7 +64,7 @@
     {id:'c1',type:'click',session:'S1',user:'U9',item:'M',time:2,exposure:'e1',desc:'点击进入详情页'},
     {id:'v1',type:'convert',session:'S1',user:'U9',item:'M',time:6,exposure:'e1',desc:'后续完读/转化（距 e1 6 分、距 c1 4 分）'},
     {id:'e2',type:'exposure',session:'S2',user:'U9',item:'M',time:12,desc:'新会话重复曝光（本次未点击）'},
-    {id:'v2',type:'convert',session:'S1',user:'U9',item:'M',time:15,exposure:'e1',desc:'S1 迟到转化回流（距 e1 15 分、距 e2 仅 3 分）'}
+    {id:'v2',type:'convert',session:'S1',user:'U9',item:'M',time:15,exposure:'e1',desc:'S1 较晚发生的转化（距 e1 15 分、距 e2 仅 3 分）'}
   ]);
   function analyzeStream(raw={}){
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('流式归因配置无效。');
@@ -127,7 +127,7 @@
           label=1;
           anomalous=inWindow.some(v=>v.misattributed);
           reason=anomalous
-            ?'故障：未点击曝光错连 S1 迟到转化 '+inWindow.map(v=>v.id).join('、')+'，产生跨会话假正例'
+            ?'故障：未点击曝光错连 S1 较晚发生的转化 '+inWindow.map(v=>v.id).join('、')+'，产生跨会话假正例'
             :'窗口 ['+startTime+', '+endTime+'] 已闭合，命中 '+inWindow.map(v=>v.id).join('、')+' → 正例 1';
         }else{
           label=0;
@@ -230,7 +230,7 @@
       tbody.appendChild(tr);
     }
     const m=r.summary;
-    $('rfStreamSummary').textContent='当前 T='+r.now+'｜归因起点：'+(origin==='click'?'点击起算（条件转化）':'曝光起算（联合转化）')+'｜窗口：'+STREAM_WINDOWS[windowMode].name+'｜进入训练 '+m.entered+'/'+m.totalExposures+' 条（正例 '+m.positive+'、负例 '+m.negative+'、ignore 掩码 '+m.masked+'）。';
+    $('rfStreamSummary').textContent='当前 T='+r.now+'｜归因起点：'+(origin==='click'?'点击起算（条件转化）':'曝光起算（曝光后转化）')+'｜窗口：'+STREAM_WINDOWS[windowMode].name+'｜进入训练 '+m.entered+'/'+m.totalExposures+' 条（正例 '+m.positive+'、负例 '+m.negative+'、ignore 掩码 '+m.masked+'）。';
     const second=r.samples[1];
     if(m.outsideWindow)$('rfStreamSummary').textContent+=' e1 曝光起算 5 分钟内无转化，16 分钟内有转化。';
     if(m.misattributedCount)$('rfStreamSummary').textContent+=second.entersTraining

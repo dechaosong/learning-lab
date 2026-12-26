@@ -25,7 +25,7 @@ python3 labs/rlvr/foundations.py --output lab-runs/rl-foundations-my-run.json
 
 ## 能力预检与冻结时点
 
-先写假设，再生成。首次原模板4题×4次，严格正确0/16；响应多写解释并在8Token预算截断。保存于 `evidence/preflight-chat.json`，没有删除。
+先写假设，再生成。首次原模板4题×4次，严格正确0/16；14 条达到 8 token 上限，2 条以 EOS 结束。保存于 `evidence/preflight-chat.json`，没有删除。
 
 第二次只改系统格式指令并增加两条示范（1+1→2、3+1→4），相同模型/采样/长度预算，得到4/16。2+3的奖励为 `[0,1,1,1]`，9−4为 `[0,0,0,1]`；另两题仍全错。由此选择这两题训练，然后冻结 `protocol.json`，再执行留出评估。预检不是留出试验，不能引用4/16作为训练收益。
 
@@ -34,7 +34,7 @@ python3 labs/rlvr/foundations.py --output lab-runs/rl-foundations-my-run.json
 .venv/bin/python labs/rlvr/preflight.py --format chat_fewshot --output lab-runs/rlvr-my-preflight-fewshot
 ```
 
-历史预检采用数字串转整数判分，允许前导零；正式训练使用规范整数串。保存的32条响应逐一重判后标签完全一致；`05`反例则不同，课程明确保留这项边界，不伪称两个实现完全同一规则。
+历史预检采用数字串转整数判分，允许前导零；正式训练使用规范整数串。当前预检与训练共用 `strict_reward`。保存的 32 条响应逐一重判后标签完全一致，另造 `05` 则旧预检得 1，现行规则得 0。
 
 ## 数据、策略与目标
 

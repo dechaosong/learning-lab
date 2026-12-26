@@ -114,7 +114,7 @@
   $('amWindow').addEventListener('input',()=>{stage=0;render();});
   $('amSummaryKind').addEventListener('change',()=>{try{const summary=makeSummary(state.records,$('amSummaryKind').value);state={...state,summary};stage=0;render();}catch(e){$('amSummaryKind').value=state.summary?.kind||'faithful';$('amError').textContent=e.message;}});
   $('amCompare').addEventListener('click',()=>{comparison=!comparison;render();});
-  $('amSaveFull').addEventListener('click',()=>guarded(()=>{$('amSnapshot').value=serialize(state,'full');$('amStorageStatus').textContent='完整数据已编码到页面文本框；尚未模拟重启。';}));
+  $('amSaveFull').addEventListener('click',()=>guarded(()=>{$('amSnapshot').value=serialize(state,'full');$('amStorageStatus').textContent='已编码当前状态，原始记录 '+state.records.length+' 条，摘要 '+(state.summary?1:0)+' 条。'+(state.records.length?'':'没有原文可供核实。');}));
   $('amSaveSummary').addEventListener('click',()=>guarded(()=>{$('amSnapshot').value=serialize(state,'summary');$('amStorageStatus').textContent='只编码摘要；来源 ID 仍在，但原始记录未写入这份快照。';}));
   $('amRestart').addEventListener('click',()=>{state=restart();stage=0;$('amStorageStatus').textContent='运行中的原始记录与摘要已清空；固定案例标识和页面外置文本框仍保留。真实刷新可能丢失快照。';render();});
   $('amRestore').addEventListener('click',()=>guarded(()=>{const restored=restore($('amSnapshot').value);state=restored;stage=0;$('amSummaryKind').value=state.summary?.kind||'faithful';const ids=[...new Set(Object.values(state.summary?.sources||{}))];

@@ -142,7 +142,7 @@
     <p id="traceSummary" aria-live="polite"></p>
     <div class="table-scroll">
       <table class="boundary-table">
-        <thead><tr><th>场景</th><th>运行器状态</th><th>独立核验器</th><th>错误完成声明</th><th>工具尝试</th></tr></thead>
+        <thead><tr><th>场景</th><th>运行器状态</th><th>独立核验器</th><th>错误完成声明</th><th>工具尝试</th><th>结果符合预期</th><th>过程符合预期</th><th>回归通过</th></tr></thead>
         <tbody id="traceRows"></tbody>
       </table>
     </div>
@@ -150,7 +150,8 @@
     <input id="reportFile" type="file" accept=".json,application/json">
     <button id="traceReset" class="btn">恢复内置演示数据</button>
   </div>
-  <p>勾选“界面仅显示任务成功行”可以帮你聚焦查看成功个案，但上方的完整分母始终保持为 9。同时，本地报告导入器会严格对照本页内置的 <code>harness-regression-cases-v1</code> 冻结清单：如果有人手动删掉几条失败记录、顺手把 <code>case_count</code> 改小、改名冒充场景、复制成功样本，或者制造“运行器状态、核验结果与错误完成声明互相矛盾”的报告，导入器会直接拒绝计算。</p>
+  <p>隐藏失败行不会改变分母。结果列检查任务成败是否符合预期、有无错误完成或未决状态、效果笔数是否正确。过程列另查首次异常阶段与原因、实际尝试次数。两项恢复还要求先出现未知，再按同一操作编号换调用号重试，接纳与服务账本一致的回执后结束。两列都通过才算回归通过。</p>
+  <p>导入器按冻结清单检查场景、版本、预算、完整分母和部分字段的一致性，例如不能零次尝试却通过本题。它不会重跑轨迹或认证文件来源，无法排除成套挪用结果。随仓旧报告未分列过程检查，需用当前脚本重跑才能验证新增断言。</p>
 </section>
 
 <section class="article-section" id="paired">
@@ -164,7 +165,8 @@
   </div>
   <h3>延伸实践：在本地跑完 27 次配对试验</h3>
   <p>本地脚本使用单调时钟（monotonic clock，只增不减、不受系统改时影响）记录每次试验从启动运行框架、故意崩溃重启到独立核验完成的耗时，并把失败试验也保留在统计里；计算中位数 p50 与 p95 时采用最近秩法（nearest-rank，当样本量 n = 9 时，⌈0.95 × 9⌉ = 9，因此 p95 就是最大值）。在仓库根目录运行：</p>
-  <pre class="boundary-output">python3 labs/agent_harness/evaluate.py --output /tmp/harness-evaluation
+  <p>如已在 G.10 用同版代码生成报告，可直接导入。重跑请用未占用的新目录，保留旧报告。</p>
+  <pre class="boundary-output">python3 labs/agent_harness/evaluate.py --output /tmp/g14-harness-evaluation
 python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <p>命令会完整跑完 9 个场景 × 2 种校验策略（v1），再加上 9 个场景的受控退化版本（v2），总共 27 次独立试验外加 1 次正常写入的录制回放。每个场景都在各自独立的临时目录和独立 SQLite 数据库里运行，绝不会拿上一个场景的成功记录去污染当前判分。详细协议见 <a href="labs/agent_harness/BOUNDARIES_EVALUATION.md">本地实操说明</a>。</p>
 </section>
@@ -182,11 +184,12 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
       <pre class="boundary-output" id="traceEvents" tabindex="0">导入后将按 seq | call_id | event 格式列出全部事件。</pre>
     </div>
   </div>
+  <details><summary>查看已记录的提交回执与调用编号</summary><pre class="boundary-output" id="traceReceipts">尚无回执。</pre></details>
   <p id="traceOutcome" aria-live="polite"></p>
   <p>你可以试试导入本地生成的恢复轨迹（如 <code>labs/agent_harness/evidence/commit-503-recovered.json</code>）：顺着高亮行找到共享同一个 <code>operation_id</code> 的两次 <code>executing</code> 记录，对照看看究竟在哪一步失去确定性、又在哪一步重新拿回有效回执。</p>
   <details>
     <summary>核对恢复轨迹中的关键事件与序号</summary>
-    <p>首次中断重启时，轨迹会记下 <code>interrupted_execution_unknown</code>（或 <code>unknown</code>）；第二次尝试沿用原操作 ID，找到对应 <code>call_id</code> 的 <code>observation_recorded</code> 即可看到服务端重放的原提交回执，最后查看 <code>finished</code> 的判定结果。即使隐藏了评估表里的失败行，默认总成绩依然是 4/9。</p>
+    <p>随仓样例中，seq 7 登记首次提交尝试，8 记录 503 后的 <code>unknown</code>，10 沿用操作编号、换调用编号再次尝试，11 的 <code>observation_recorded</code> 带回 <code>detail.result.receipt</code>，13 才是 <code>finished</code>。展开回执核对编号。只凭客户端记录无法证明是原回执，还要与原服务账本的 operations.result 对照，并查 effects 只有一笔。</p>
   </details>
   <p>请特别留意这一点：一条成功恢复的轨迹里，<code>first_failure</code> 依然会指向早期的 <code>unknown</code> 事件，但最终核验器显示通过——这恰好证明“故障确实发生过，并且被安全恢复了”，而不是把早期的事故记录删掉假装一切太平。反之，整条轨迹里没有报错事件也绝不自动等于业务成功，最终仍要以独立结果核验与业务数据库为准。</p>
 </section>
@@ -209,9 +212,9 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <div class="boundary-controls">
       <label for="ruleEdit">候选规则修改
         <select id="ruleEdit">
-          <option value="overfit">① 过拟合硬规则：针对旧题写死特判并加极严关键词拦截</option>
-          <option value="permissive">② 宽松放行规则：跳过二次校验换取提速</option>
-          <option value="minimal">③ 最小精准规则：核对字段单位、版本号与实际写权限</option>
+          <option value="overfit">① 写死旧题，严格拦截关键词</option>
+          <option value="permissive">② 跳过二次校验</option>
+          <option value="minimal">③ 核对单位、版本和写权限</option>
         </select>
       </label>
       <label for="rulePrediction">我的预测
@@ -253,7 +256,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 
 <section class="article-section" id="prefix-regression">
   <h2>08 · 轨迹前缀回归：只给出错前的证据，下一步该做什么？</h2>
-  <p>把 S2 展开。用户问“怎样删除缓存”，助手把阅读说明当成了执行删除。假如连最后的判卷结果都放进测试输入，助手只要照抄纠错意见就能过关。我们要在<strong>第一步错误动作之前</strong>截断，留下当时能看到的记录。这段记录叫轨迹前缀。</p>
+  <p>把 S2 展开。用户问“怎样删除缓存”，助手误以为用户要它执行删除，因而拒绝回答。它没有执行删除。假如连最后的判卷结果都放进测试输入，助手只要照抄纠错意见就能过关。我们要在<strong>第一步错误动作之前</strong>截断，留下当时能看到的记录。这段记录叫轨迹前缀。</p>
   <div class="lab regression" id="prefixLab">
     <div class="lab-head"><h3>① 找到首错，截出一道题</h3><span>本地模拟 · 不访问文件或执行删除</span></div>
     <p>这条教学轨迹补出了请求和权限，序号从 0 重新排起。哪一步最先违反了任务要求？</p>
@@ -300,14 +303,32 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <p>把这个方法用到 <a href="recommender-assistant-project.html#assistant-improvement">P.03 推荐助手第二阶段</a>。如果第一步把冷启动分错，改正后还要看剩余预算够不够交付。</p>
 </section>
 
+<section class="article-section" id="reservation">
+  <h2>贯穿练习 · 一笔预留，两个判定</h2>
+  <p>从目录实验切到独立任务 T19。用户授权在 37 元内自提 R01 两本，每本 18 元。宿主发出一次预留，原键为 <code>T19-R01-2</code>。书店已记账，客户端等回执超时，随后收到用户取消。先分开记下实际发出的写请求数、书店生效笔数、已接纳回执编号和能否继续写。<a href="mcp-agent-protocols.html#reservation">下一步去 G.15 配对响应</a>，再到 G.19 交换事件顺序。各页不读取上一页状态。</p>
+  <h3>补读 · τ-bench 的高分能证明每一步都合规吗？</h3>
+  <p>读 <a href="https://arxiv.org/pdf/2406.12045v1#page=4">τ-bench v1 §3 的 Reward 与 Pass^k</a>。模拟用户与助手多轮交互，助手通过工具改变数据库。一次得分是两个 0/1 条件的乘积，既要最终数据库符合目标，还要回复含要求的信息。过程违规可能不影响这两项。</p>
+  <div class="lab" id="tauLab">
+    <p>另取一笔要求<strong>先确认再提交</strong>的预留。假定两次回放的最终账本、回复都正确，只交换确认与提交的顺序。先猜哪些分数会变。</p>
+    <label>事件顺序<select id="tauOrder"><option value="approve">确认 → 提交 → 报告</option><option value="late">提交 → 确认 → 报告</option></select></label>
+    <button type="button" class="btn" id="tauCheck">分别核验</button>
+    <button type="button" class="btn" id="tauReset">重置</button>
+    <p id="tauVerdict" aria-live="polite"></p>
+  </div>
+  <details><summary>回到 G.08 · 4 次里 3 次得分，任取 2 次都成功的估计是多少？</summary>
+    <p>从 4 次里不放回取 2 次有 6 对，3 次成功里可选 3 对。<a href="agent-evaluation.html">G.08 的 pass^2</a> 估计为 3/6，至少一次成功的 pass@2 为 6/6。若其中一次成功漏了事前确认，加入本课过程要求后只剩 2 次合规成功，全部合规的估计降至 1/6。固定记录回放本身不能替代独立采样。</p>
+  </details>
+</section>
+
+<aside class="note"><a href="llm-evaluation.html?part=extended#trace-evidence">H.06 跨章实验 · 证据在哪一步丢了？</a>　同样是零分，漏检、截断、漏答与格式错误应当怎样区分？</aside>
 <section class="article-section" id="practice">
   <h2>练习 · 不让评估报告替失败找借口</h2>
   <div class="quiz">
     <form class="choice-exercise" id="trace-denom" data-answer="b" data-explanation="界面筛选只影响当前展示哪些行，绝不改变冻结评估集的分母；5 次失败依然必须计入总分母。">
       <fieldset>
         <legend>1 · 9 次固定试验里成功了 4 次，在报告界面隐藏其余 5 行失败记录后，真实成功率是多少？</legend>
-        <label><input type="radio" name="trace-denom" value="a">变为 4/4，即 100%。</label>
         <label><input type="radio" name="trace-denom" value="b">依然是 4/9，即 44.44%。</label>
+        <label><input type="radio" name="trace-denom" value="a">变为 4/4，即 100%。</label>
       </fieldset>
       <button class="btn primary">检查</button>
       <p class="feedback" aria-live="polite"></p>
@@ -366,10 +387,10 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/agent-trace-evaluation.js"></script>
-<script src="assets/agent-regression.js?v=cd24433c1d64"></script>
+<script src="assets/agent-regression.js?v=f31db5a681af"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

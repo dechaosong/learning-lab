@@ -113,7 +113,7 @@
 
     <section class="article-section" id="orchestration-lab">
       <h2>统一编排工作台 · 一条依赖能改变什么？</h2>
-      <p>先把搜索范围限定在前两本数学书，找一本有货、含运费不超预算的书。A 是《数学入门》，B 是《概率小故事》。下面沿用原目录、报价工具和六项核验，所有模式从空记录开始，最多同时发出两次查询。下方的<a href="#loop">单步实验</a>会恢复完整目录，设置彼此独立。</p>
+      <p>先把搜索范围限定在前两本数学书，找一本有货、含运费不超预算的书。A 是《数学入门》，B 是《概率小故事》。这里和单步实验使用 <code>qinghe-workflow-v1</code> 目录，A、B 单本分别为 32、24 元，每单运费 8 元，含运费为 40、32 元。沿用同一报价工具和六项核验，所有模式从空记录开始，最多同时发出两次查询。下方的<a href="#loop">单步实验</a>会恢复完整目录，设置彼此独立。</p>
       <div class="lab">
         <div class="lab-head">
           <div><h3>青禾书店 · 同题跑七种编排</h3><p>修改任一项立即重算。选择模式查看该行的执行明细。</p></div>
@@ -154,7 +154,7 @@
       <ol class="step-list">
         <li><strong>先只改依赖。</strong>让 B 等 A 成功。总时长变为 260 ms，多出来的 80 ms 来自哪里？对照调用次数和 Token，检查有没有增加工作量。</li>
         <li><strong>再让首次报价超时。</strong>沿前置编号找 B 为什么没能启动。撤掉 A → B 的依赖，B 又能独立返回。再要求两份回执齐全，看看这一次失败传播到了哪个节点。</li>
-        <li><strong>恢复默认，把工具上限改成 2。</strong>搜索和 A 已花光额度，仍可核验已有报价。接着把金额降到 32 元，观察哪一行在报价前就选择了 B。再降到 25 元，区分“检查过两本都不合适”和“只查过一本就停了”。</li>
+        <li><strong>恢复默认，把工具上限改成 2。</strong>在并行汇总这一行，搜索和 A 已花光额度，仍可核验已有报价。接着把金额降到 32 元，观察哪一行在报价前就选择了 B。再降到 25 元，此时每行至多查一本。保持 25 元，把工具上限调回 3，对比并行汇总，区分“检查过两本都不合适”和“只查过一本就停了”。</li>
       </ol>
     </section>
 
@@ -263,7 +263,7 @@
           <div class="aw-controls">
             <label for="awMode">控制方式
               <select id="awMode">
-                <option value="adaptive">观察驱动规则（Agent 机制模拟）</option>
+                <option value="adaptive">观察驱动（模拟）</option>
                 <option value="fixed">固定链基线</option>
               </select>
             </label>
@@ -352,17 +352,17 @@
 
     <section class="article-section" id="foundation-decisions">
       <h2>局部练习 · 同一套规则遇到不同观察会怎么选？</h2>
-      <p>下面把循环冻结在某个中间瞬间：系统已经搜索出 A、B 两本书，刚收到 A 的第一次报价结果，B 尚未查询；预算上限为 40 元（假设含运费报价分别为 A = 38 元、B = 33 元）。请先自己推断下一步动作，再切换“刚收到的观察”或修改“剩余工具调用数”核对答案。</p>
+      <p>这里换回 G.03 Python 的 A/B 单本目录，每单运费 8 元。前两个选项把循环冻结在同一个时点，系统已经搜索出 A、B 两本书，刚收到 A 的第一次报价结果，B 尚未查询；预算上限为 40 元（假设含运费报价分别为 A = 38 元、B = 33 元）。请先自己推断下一步动作，再切换“刚收到的观察”或修改“剩余工具调用数”核对答案。</p>
       <label for="afLoopObservation">刚收到的观察</label>
       <select id="afLoopObservation">
         <option value="stockout">A 缺货</option>
         <option value="timeout">A 第一次只读超时</option>
-        <option value="no_feasible">另一个状态：A / B 均不满足预算</option>
+        <option value="no_feasible">另一个状态：预算 25 元，A、B 均已查且超预算</option>
       </select>
       <label for="afLoopRemaining">剩余工具调用数（0–10）<input id="afLoopRemaining" type="text" inputmode="numeric" value="1"></label>
       <button class="btn" id="afLoopReset" type="button">恢复局部状态</button>
       <pre class="foundation-code" id="afLoopResult" aria-live="polite"></pre>
-      <p>这里只演示单步决策逻辑，并未真正执行工具，因此实际工具执行数（<code>executed_tools</code>）始终为 0。你可以看到：A 缺货且剩余预算为 1 时，规则会提议查询 B；把预算改成 0，规则必须立即停止；遇到首次只读超时且有预算时，允许重试 1 次，但如果连续出现相同失败，则应触发无进展保护，绝不无限重试。</p>
+      <p>这里只演示单步决策逻辑，并未真正执行工具，因此实际工具执行数（<code>executed_tools</code>）始终为 0。你可以看到：A 缺货且剩余预算为 1 时，规则会提议查询 B；把预算改成 0，规则必须立即停止；遇到首次只读超时且有预算时，允许重试 1 次，第二次仍超时，正常规则转查 B。若错误策略坚持第三次查 A，宿主才会拦截。</p>
     </section>
 
     <section class="article-section" id="boundaries">
@@ -470,7 +470,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       </div>
       <details>
         <summary>延伸练习：改一改预算和故障条件，检验策略是否真正通用</summary>
-        <p>你可以尝试在本地改动三项条件来测试策略是否写死了旧答案：① 把用户预算从 40 元降到 35 元，正常库存下策略必须从 38 元的 A 书转向 33 元的 B 书；② 把工具调用预算降到 1，执行完搜索后就应立刻停止，不能把未执行的报价当成已知事实；③ 制造连续两次只读超时，确认重复保护会在第 3 次报价前阻断循环（此时总调用为 1 次搜索 + 2 次报价 = 3 次）。等你学到 G.10 并接入真实模型接口后，还可以用完全相同的可见输入与权限边界替换这里的规则控制器，比较真实模型与固定规则的成功率和成本差异。</p>
+        <p>你可以尝试在本地改动三项条件来测试策略是否写死了旧答案：① 把用户预算从 40 元降到 35 元，正常库存下策略必须从 38 元的 A 书转向 33 元的 B 书；② 把工具调用预算降到 1，执行完搜索后就应立刻停止，不能把未执行的报价当成已知事实；③ 在 <code>workflow.py</code> 中比较 <code>run("repeat_timeout", "rule")</code> 与 <code>run("repeat_timeout", "repeat")</code>。A 连续超时两次后，前者第 4 次调用查 B 并成功，后者想第三次查 A，被执行前保护拦截，实际只调用 3 次（搜索 1 次、查 A 两次）。等你学到 G.10 并接入真实模型接口后，还可以用完全相同的可见输入与权限边界替换这里的规则控制器，比较真实模型与固定规则的成功率和成本差异。</p>
       </details>
     </section>
 
@@ -533,8 +533,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <div class="quiz">
         <form class="choice-exercise" id="aw-q-stop" data-answer="incomplete" data-explanation="只做了搜索，缺少实时库存与含运费报价证据，因此预算耗尽时应如实报告未完成；循环停止不等于任务完成。">
           <p><strong>6. 工具调用上限设为 1，程序完成搜索后便停了下来。下面哪种状态报告是正确的？</strong></p>
-          <label><input type="radio" name="aw-q-stop" value="success" data-feedback="搜索结果里只有书名候选，还没有核对库存、单价与运费。">已经找到书名，任务成功。</label>
           <label><input type="radio" name="aw-q-stop" value="incomplete">预算已耗尽，缺少报价与库存证据，任务尚未完成。</label>
+          <label><input type="radio" name="aw-q-stop" value="success" data-feedback="搜索结果里只有书名候选，还没有核对库存、单价与运费。">已经找到书名，任务成功。</label>
           <button class="btn primary">检查诊断</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -542,8 +542,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <div class="quiz">
         <form class="choice-exercise" id="aw-q-baseline" data-answer="limited" data-explanation="这组实验只对比了两套确定性规则在 3 个固定任务上的表现；一旦调整工作流分支、任务分布或接入真实模型，结果都可能变化。">
           <p><strong>7. 在本章对照中，观察驱动规则 3/3 通过、固定链 1/3 通过，这能证明 Agent 普遍优于工作流吗？</strong></p>
-          <label><input type="radio" name="aw-q-baseline" value="general" data-feedback="本页并没有调用 LLM，且这里的固定链基线刻意省略了重试和换候选分支。">能，3/3 对 1/3 已经足以证明普遍优势。</label>
           <label><input type="radio" name="aw-q-baseline" value="limited">不能，只能说明这两套具体规则在这 3 项固定任务上的差异。</label>
+          <label><input type="radio" name="aw-q-baseline" value="general" data-feedback="本页并没有调用 LLM，且这里的固定链基线刻意省略了重试和换候选分支。">能，3/3 对 1/3 已经足以证明普遍优势。</label>
           <button class="btn primary">检查边界</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -577,8 +577,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/agent-workflows.js"></script>
 <script src="assets/agent-foundations-workflow.js"></script>
 <script src="assets/agent-orchestration.js?v=1601f2fa847f"></script>

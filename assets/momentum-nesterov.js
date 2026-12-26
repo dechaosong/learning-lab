@@ -1,4 +1,6 @@
 if(typeof document!=='undefined'){
+  // Restore the complete preset before the panel runs its eight-step failure case.
+  document.getElementById('opFailure').addEventListener('click',()=>document.getElementById('opDefault').click());
   OptimizerPanels.mount('momentum');
   const $=id=>document.getElementById(id);
   const {pair,fmt}=OptimizerPanels;

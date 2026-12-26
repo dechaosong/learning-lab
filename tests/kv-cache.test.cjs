@@ -67,14 +67,22 @@ assert.ok(html.includes('context-instructions.html'));assert.ok(html.includes('l
  const vm=require('node:vm');
  const src=fs.readFileSync(path.join(__dirname,'../assets/kv-cache.js'),'utf8');
  assert.doesNotMatch(src,/\bset(?:Timeout|Interval)\b/);
- const ids=['cacheLab','cachePrompt','cacheToken','cacheNext','cacheReset','cachePhase','cacheActionError','cacheLimit','cacheCurrent','cacheLength','cacheShape','cacheNumericBytes','cacheReadWrite','cacheQuery','cacheVectors','cacheResultTitle','cacheError','cacheLogits','cacheHistory','cacheWork','cacheFault','cacheFaultGuard','cacheFaultSummary','cacheFaultLogits','cacheEstimate','cacheLayers','cacheBatch','cacheTokens','cacheHeads','cacheDim','cacheBytes','cacheBudget','cacheCapacityReset','cacheCapacity','cacheCapacityLimit','cacheCapacityError','cacheAnimPanel','cacheAnimStages','cachePlayerMount','cacheAnimVisual'];
+ const ids=['cacheOffset','cacheOffsetReset','cacheOffsetValue','cacheOffsetResult','cacheOffsetAnswer','cacheOffsetTry','cacheLab','cachePrompt','cacheToken','cacheNext','cacheReset','cachePhase','cacheActionError','cacheLimit','cacheCurrent','cacheLength','cacheShape','cacheNumericBytes','cacheReadWrite','cacheQuery','cacheVectors','cacheResultTitle','cacheError','cacheLogits','cacheHistory','cacheWork','cacheFault','cacheFaultGuard','cacheFaultSummary','cacheFaultLogits','cacheEstimate','cacheLayers','cacheBatch','cacheTokens','cacheHeads','cacheDim','cacheBytes','cacheBudget','cacheCapacityReset','cacheCapacity','cacheCapacityLimit','cacheCapacityError','cacheAnimPanel','cacheAnimStages','cachePlayerMount','cacheAnimVisual'];
  const nodes=Object.fromEntries(ids.map(id=>[id,{id,value:'',disabled:false,innerHTML:'',textContent:'',listeners:{},addEventListener(t,fn){(this.listeners[t]??=[]).push(fn);},fire(t){(this.listeners[t]||[]).forEach(fn=>fn({preventDefault(){},target:this}));}}]));
- nodes.cachePrompt.value='0,1,2';nodes.cacheToken.value='3';nodes.cacheFault.value='none';
+ nodes.cacheOffset.value='0';nodes.cachePrompt.value='0,1,2';nodes.cacheToken.value='3';nodes.cacheFault.value='none';
  Object.assign(nodes.cacheLayers,{value:'32'});Object.assign(nodes.cacheBatch,{value:'1'});Object.assign(nodes.cacheTokens,{value:'4096'});Object.assign(nodes.cacheHeads,{value:'32'});Object.assign(nodes.cacheDim,{value:'128'});Object.assign(nodes.cacheBytes,{value:'2'});Object.assign(nodes.cacheBudget,{value:'4'});
  let playerOpts=null,stopped=0;
  const ctx={DecoderCore:Core,Lesson:{escape:Lesson.escape,attachPlayer(opts){playerOpts=opts;return {play(){},stop(){stopped++;},sync(){},isPlaying:()=>false};}},document:{getElementById:id=>nodes[id]}};
  ctx.globalThis=ctx;
  vm.runInNewContext(src,ctx);
+ for (let offset=0;offset<=3;offset++) {
+   nodes.cacheOffset.value=String(offset);nodes.cacheOffset.fire('input');
+   const rows=K.chunkMask(offset);
+   for (let i=0;i<3;i++) assert.deepEqual(rows[i],Array(1+i+offset).fill(true).concat(Array(5-i-offset).fill(false)));
+   assert.equal((nodes.cacheOffsetTry.innerHTML.match(/✓/g)||[]).length,6+3*offset);
+ }
+ nodes.cacheOffsetReset.fire('click');
+ assert.match(nodes.cacheOffsetResult.textContent,/1、2、3/);
  assert.ok(playerOpts,'attachPlayer should be called');
  assert.equal(playerOpts.stopOnContainer,nodes.cacheLab);
  assert.equal(playerOpts.current(),0);assert.equal(playerOpts.total(),13);

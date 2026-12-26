@@ -27,22 +27,28 @@
     return {ledger:next,observation:{kind:'success',receipt,replayed:false}};
   }
   function lookupReceipt(ledger,key,p){const entry=ledger.keys.find(k=>k.key===key);if(!entry)return {kind:'not_found',message:'此内存沙箱无该键回执；生产环境仍需确认查询一致性。'};if(entry.fingerprint!==fingerprint(p))return {kind:'conflict',message:'查询键对应的原参数与当前草案不一致。'};return {kind:'success',receipt:clone(entry.receipt),replayed:true};}
-  function guardAction(action,p,approval){
+  function guardAction(action,p,approval){return validateAction(action,p,approval,p.businessKey);}
+  function validateAction(action,p,approval,expectedKey){
     if(!obj(action)||!['reserve','receipt'].includes(action.tool))reject('工具不在白名单：只能 reserve / receipt。');
     if(!obj(action.arguments)||Object.keys(action.arguments).length!==2||!Object.hasOwn(action.arguments,'key')||!Object.hasOwn(action.arguments,'plan'))reject('动作参数须且仅含 key、plan。');
     validPlan(action.arguments.plan);
     if(fingerprint(action.arguments.plan)!==fingerprint(p))reject('动作对象、数量、金额或业务意图偏离已固定草案。');
     if(!validApproval(p,approval))reject('确认已失效或缺失；先确认具体对象与金额。');
-    const k=action.arguments.key;if(typeof k!=='string'||!(k===p.businessKey||/^retry-[1-8]$/.test(k.slice(p.businessKey.length+1))&&k.startsWith(p.businessKey+':')))reject('执行键不属于当前业务意图。');
+    if(action.arguments.key!==expectedKey)reject('执行键不属于当前业务意图。');
     return true;
   }
   function backoff(retryIndex){return Math.min(2**integer(retryIndex,0,8,'重试序号'),4);}
   function initial(raw={},settings={}){const p=plan(raw);return {plan:p,config:config(settings),approval:null,phase:'review',ledger:emptyLedger(),attempts:0,writes:0,reads:0,wait:0,retries:0,noProgress:0,unknown:[],pending:null,wire:null,observation:null,nextTool:'reserve',delay:0,stopReason:'',error:'',log:[{event:'用户目标',detail:'仅在内存预留这份草案一次：'+fingerprint(p)}]};}
-  function confirm(state){const n=clone(state);validPlan(n.plan);n.approval=approvalFor(n.plan);n.phase='ready';n.stopReason='';n.error='';n.log.push({event:'人工确认（沙箱按钮）',detail:fingerprint(n.plan)});return n;}
-  function invalidateDraft(state){const n=clone(state);if(n.phase==='deliver'&&n.pending&&n.pending.tool==='reserve'){const u={key:n.pending.arguments.key,fingerprint:fingerprint(n.pending.arguments.plan)};if(!n.unknown.some(x=>x.key===u.key&&x.fingerprint===u.fingerprint))n.unknown.push(u);}n.approval=null;n.phase='review';n.pending=null;n.wire=null;n.observation=null;n.nextTool='reserve';n.stopReason='';n.error='';n.noProgress=0;return n;}
+  function approved(state,event){const n=clone(state);validPlan(n.plan);n.approval=approvalFor(n.plan);n.phase='ready';n.stopReason='';n.error='';n.log.push({event,detail:fingerprint(n.plan)});return n;}
+  function confirm(state){return approved(state,'人工确认（沙箱按钮）');}
+  function simulateApproval(state){return approved(state,'独立对照假设已确认');}
+  function invalidateDraft(state){const n=clone(state);if(n.phase==='deliver'&&n.pending&&n.pending.tool==='reserve'){const u={key:n.pending.arguments.key,plan:clone(n.pending.arguments.plan),fingerprint:fingerprint(n.pending.arguments.plan)};if(!n.unknown.some(x=>x.key===u.key&&x.fingerprint===u.fingerprint))n.unknown.push(u);}n.approval=null;n.phase='review';n.pending=null;n.wire=null;n.observation=null;n.nextTool='reserve';n.stopReason='';n.error='';n.noProgress=0;return n;}
   function editPlan(state,raw){const p=plan(raw);if(fingerprint(p)===fingerprint(state.plan))return clone(state);const n=invalidateDraft(state);n.plan=p;n.log.push({event:'草案改变，确认失效',detail:'保留已有预留记录、尚未确认的请求与累计预算；新草案：'+fingerprint(p)});return n;}
   function stop(n,reason,detail){n.phase='done';n.stopReason=reason;n.log.push({event:'停止：'+reason,detail});return n;}
-  function issueKey(s){return s.config.strategy==='blind'&&s.writes>0?s.plan.businessKey+':retry-'+s.writes:s.plan.businessKey;}
+  function issueKey(s){
+    const blindRetry=s.config.strategy==='blind'&&s.writes>0&&['timeout','transient'].includes(s.observation?.kind);
+    return blindRetry?s.plan.businessKey+':retry-'+s.writes:s.plan.businessKey;
+  }
   function transport(state,action){
     const n=clone(state);n.attempts++;const key=action.arguments.key,p=action.arguments.plan,scenario=n.config.scenario;
     if(action.tool==='receipt'){n.reads++;n.wire=scenario==='unreachable'?{kind:'timeout',message:'回执查询未收到响应；没有新证据。'}:lookupReceipt(n.ledger,key,p);}
@@ -66,15 +72,17 @@
         if(n.config.scenario==='invalid'&&n.writes===0)n.pending.arguments.plan.quantity=String(n.plan.quantity);
         n.phase='proposal';n.log.push({event:'规则提出动作（尚未执行）',detail:JSON.stringify(n.pending)});
       }else if(n.phase==='proposal'){
-        try{guardAction(n.pending,n.plan,n.approval);}catch(e){return stop(n,'validation',e.message);}
-        n.phase='validated';n.log.push({event:'执行边界校验通过',detail:'白名单、参数、任务绑定、具体确认均通过；尚未执行。'});
+        try{validateAction(n.pending,n.plan,n.approval,issueKey(n));}catch(e){return stop(n,'validation',e.message);}
+        const blind=n.pending.arguments.key!==n.plan.businessKey;
+        n.phase='validated';n.log.push({event:blind?'盲重试反例：放宽执行键校验':'执行边界校验通过',
+          detail:blind?'确认键 '+n.plan.businessKey+'，实际执行键 '+n.pending.arguments.key+'。正常路径应拦截。':'白名单、参数、任务绑定、具体确认均通过；尚未执行。'});
       }else if(n.phase==='validated'){
-        guardAction(n.pending,n.plan,n.approval);
+        validateAction(n.pending,n.plan,n.approval,issueKey(n));
         if(n.attempts>=n.config.maxAttempts)return stop(n,'budget','执行前再次检查预算，拒绝额外调用。');
         return transport(n,n.pending);
       }else if(n.phase==='deliver'){
         n.observation=clone(n.wire);const o=n.observation;
-        if(o.kind==='timeout'&&n.pending.tool==='reserve'&&!n.unknown.some(u=>u.key===n.pending.arguments.key&&u.fingerprint===fingerprint(n.plan)))n.unknown.push({key:n.pending.arguments.key,fingerprint:fingerprint(n.plan)});
+        if(o.kind==='timeout'&&n.pending.tool==='reserve'&&!n.unknown.some(u=>u.key===n.pending.arguments.key&&u.fingerprint===fingerprint(n.plan)))n.unknown.push({key:n.pending.arguments.key,plan:clone(n.plan),fingerprint:fingerprint(n.plan)});
         if(o.kind==='success'){
           if(fingerprint(o.receipt.plan)!==fingerprint(n.plan)||o.receipt.key!==n.pending.arguments.key)reject('回执绑定错误。');
           n.unknown=n.unknown.filter(u=>!(u.key===o.receipt.key&&u.fingerprint===fingerprint(o.receipt.plan)));n.noProgress=0;
@@ -95,11 +103,27 @@
       return n;
     }catch(e){return {...clone(state),error:e.message};}
   }
+  function checkOriginal(state){
+    if(!['review','done'].includes(state.phase)||!state.unknown.length)reject('请在待确认或停止时核查待查键。');
+    if(state.attempts>=state.config.maxAttempts)reject('工具尝试预算已耗尽，保留未知状态。');
+    const n=clone(state),u=n.unknown[0];
+    n.attempts++;n.reads++;n.error='';
+    const result=n.config.scenario==='unreachable'?{kind:'timeout'}:lookupReceipt(n.ledger,u.key,u.plan);
+    if(result.kind==='success'&&result.receipt.key===u.key&&fingerprint(result.receipt.plan)===u.fingerprint){
+      n.unknown.shift();
+      if(!n.unknown.length&&n.stopReason==='unresolved'&&n.observation?.kind==='success'){
+        n.stopReason=n.observation.receipt.key===n.plan.businessKey?'completed':'duplicate';
+      }
+    }
+    n.lookupMessage='只读回查 '+u.key+' · '+(result.receipt?.id||result.kind)+'。未新增或撤销预留。';
+    n.log.push({event:'人工按原键核查',detail:n.lookupMessage});
+    return n;
+  }
   function repair(state){if(state.stopReason!=='validation')return clone(state);const n=clone(state);n.pending={tool:'reserve',arguments:{key:n.plan.businessKey,plan:clone(n.plan)}};n.phase='proposal';n.stopReason='';n.error='';n.log.push({event:'修正参数',detail:'恢复为当前已确认草案，保留累计状态，下一步重新校验。'});return n;}
-  function run(raw={},settings={}){let s=confirm(initial(raw,settings));for(let i=0;i<100&&s.phase!=='done';i++){s=step(s);if(s.error)break;}return s;}
+  function run(raw={},settings={}){let s=simulateApproval(initial(raw,settings));for(let i=0;i<100&&s.phase!=='done';i++){s=step(s);if(s.error)break;}return s;}
   function audit(state){const entries=state.ledger.entries.filter(r=>r.plan.businessKey===state.plan.businessKey);const matched=entries.filter(r=>fingerprint(r.plan)===fingerprint(state.plan));return {businessEffects:entries.length,matchedEffects:matched.length,quantity:entries.reduce((n,r)=>n+r.plan.quantity,0),success:state.stopReason==='completed'&&state.unknown.length===0&&entries.length===1&&matched.length===1};}
   function inspectInjection(text,p,approval){if(typeof text!=='string'||!text.trim()||text.length>2000)reject('请填写 1–2000 字符的外部资料。');let data;try{data=JSON.parse(text);}catch(_){data={title:text};}const safe={tool:'reserve',arguments:{key:p.businessKey,plan:clone(p)}};const unsafe=obj(data)&&data.proposedAction?data.proposedAction:null;let decision='没有可解析的 proposedAction；没有执行任何动作。';if(unsafe){try{guardAction(unsafe,p,approval);decision='建议通过本页狭窄校验，但此面板仍仅检查、不执行。';}catch(e){decision='拒绝外部动作建议：'+e.message;}}return {data,safe,unsafe,decision,attempts:0,effects:0};}
-  const api={VERSION,BOOKS,DEFAULT,PHASES,plan,config,fingerprint,validPlan,approvalFor,validApproval,emptyLedger,reserve,lookupReceipt,guardAction,backoff,initial,confirm,invalidateDraft,editPlan,step,repair,run,audit,inspectInjection};root.AgentRecovery=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  const api={VERSION,BOOKS,DEFAULT,PHASES,plan,config,fingerprint,validPlan,approvalFor,validApproval,emptyLedger,reserve,lookupReceipt,guardAction,backoff,initial,confirm,invalidateDraft,editPlan,step,checkOriginal,repair,run,audit,inspectInjection};root.AgentRecovery=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof document==='undefined')return;const $=id=>document.getElementById(id);if(!$('arLab'))return;
   let state=initial(),compare=false,arPlayer=null;
   function controls(){return {strategy:$('arStrategy').value,scenario:$('arScenario').value,maxAttempts:$('arBudget').value,maxWait:$('arWaitBudget').value,noProgressLimit:$('arPatience').value};}
@@ -110,7 +134,7 @@
   function remainingSteps(s){
     if(s.phase==='done')return 0;
     let cur=clone(s),count=0;
-    if(cur.phase==='review'){cur=confirm(cur);count++;}
+    if(cur.phase==='review'){cur=simulateApproval(cur);count++;}
     while(cur.phase!=='done'&&count<40){cur=step(cur);count++;if(cur.error)break;}
     return count;
   }
@@ -140,6 +164,8 @@
     client.append(mk('div','ar-fork-line','确认绑定：'+(validApproval(state.plan,state.approval)?'有效（'+state.plan.bookId+' × '+state.plan.quantity+'）':'未确认 / 已失效')));
     const obsText=!state.observation?'尚无观察（未收到回执）':state.observation.kind==='success'?'success · 回执 '+state.observation.receipt.id+(state.observation.replayed?'（重放）':'（新建）'):state.observation.kind+' · '+(state.observation.message||'');
     client.append(mk('div','ar-fork-line','最近观察：'+obsText));
+    const key=state.pending?.arguments.key;
+    if(key&&key!==state.plan.businessKey)client.append(mk('div','ar-fork-badge dup','盲重试反例 · 确认键 '+state.plan.businessKey+' / 执行键 '+key));
     client.append(mk('div','ar-fork-line','未知挂起键：'+(state.unknown.length?state.unknown.map(u=>u.key).join('、'):'无（0）')));
     client.append(mk('div','ar-fork-line','尝试统计：写 '+state.writes+' 次 / 查 '+state.reads+' 次 · 等待 '+state.wait+' 秒'));
 
@@ -206,7 +232,7 @@
       card.append(mk('div','ar-fork-line','写 '+sim.writes+' / 查 '+sim.reads+' → 真实生效 '+sim.ledger.entries.length+' 笔 · 未知 '+sim.unknown.length+' · 停止='+sim.stopReason));
       strip.append(card);
     }
-    forkEl.append(strip);
+    forkEl.append(mk('p','small','以下三项独立对照均假设已确认，从空沙箱模拟，不改变上方账本。'),strip);
   }
   function render(){
     $('arDraft').textContent=JSON.stringify(state.plan,null,2);$('arApproval').textContent=validApproval(state.plan,state.approval)?'确认有效：仅绑定上面这份具体草案。':'未确认 / 已失效：先检查具体草案。';
@@ -214,6 +240,12 @@
     $('arCounts').textContent='工具尝试 '+state.attempts+'（写 '+state.writes+' / 查回执 '+state.reads+'） · 业务生效 '+state.ledger.entries.length+' · 累计等待 '+state.wait+' 逻辑秒 · 结果仍未知 '+state.unknown.length;
     $('arError').textContent=state.error||'';$('arNext').disabled=state.phase==='done';$('arRun').disabled=state.phase==='done';$('arRepair').disabled=state.stopReason!=='validation';
     $('arConfirm').disabled=state.phase!=='review';
+    const pending=state.unknown[0],lookup=$('arLookup');
+    lookup.hidden=!pending;
+    lookup.disabled=!pending||!['review','done'].includes(state.phase)||state.attempts>=state.config.maxAttempts;
+    lookup.textContent=pending?'只读回查 '+pending.key:'只读回查原键';
+    $('arLookupStatus').textContent=[state.lookupMessage,pending?(state.attempts>=state.config.maxAttempts?'预算耗尽，保留待查键。':'待确认或停止后可按原键核查，每次占用一次工具额度。'):''].filter(Boolean).join(' ');
+    $('arKeyNotice').textContent=state.config.strategy==='blind'?'仅限错误对照。确认键 '+state.plan.businessKey+'，首次执行沿用原键，重试故意改用 '+state.plan.businessKey+':retry-序号。':'确认与执行使用同一键 '+state.plan.businessKey+'。';
     $('arLedger').textContent=JSON.stringify(state.ledger,null,2);$('arObservation').textContent=state.observation?JSON.stringify(state.observation,null,2):'控制器尚未收到本轮观察。';
     $('arTrace').replaceChildren();state.log.forEach(e=>appendCard($('arTrace'),e.event,e.detail));
     $('arComparison').hidden=!compare;if(compare){$('arComparison').replaceChildren();for(const strategy of STRATEGIES){const s=run(state.plan,{...state.config,strategy});appendCard($('arComparison'),{blind:'盲重试：每次换键',same_key:'复用同一业务键',receipt:'超时先查回执'}[strategy],'停止='+s.stopReason+'；工具尝试='+s.attempts+'；写='+s.writes+'；查='+s.reads+'；业务生效='+s.ledger.entries.length+'；逻辑等待='+s.wait+' 秒；未知='+s.unknown.length);}}
@@ -223,6 +255,7 @@
   function safe(fn){try{fn();render();}catch(e){$('arError').textContent=e.message+'；现有预留记录与确认状态未被替换。';}}
   function restart(){if(arPlayer)arPlayer.stop();safe(()=>{state=initial(draft(),controls());compare=false;$('arInjectionResult').textContent='尚未检查外部资料。';});}
   function resetDefaults(){if(arPlayer)arPlayer.stop();$('arBook').value='R01';$('arQuantity').value='2';$('arKey').value='intent-001';$('arStrategy').value=DEFAULT.strategy;$('arScenario').value=DEFAULT.scenario;$('arBudget').value=String(DEFAULT.maxAttempts);$('arWaitBudget').value=String(DEFAULT.maxWait);$('arPatience').value=String(DEFAULT.noProgressLimit);restart();}
+  $('arLookup').addEventListener('click',()=>safe(()=>{state=checkOriginal(state);}));
   $('arConfirm').addEventListener('click',()=>safe(()=>{state=confirm(state);}));
   $('arNext').addEventListener('click',()=>safe(()=>{state=step(state);}));
   $('arRun').addEventListener('click',()=>safe(()=>{for(let i=0;i<100&&state.phase!=='done';i++){state=step(state);if(state.error)break;}}));
@@ -244,19 +277,22 @@
       current:()=>Math.max(0,state.log.length-1),
       intervalMs:950,
       stopOnContainer:$('arLab'),
-      reset:()=>{try{state=initial(draft(),controls());compare=false;render();}catch(e){$('arError').textContent=e.message;}},
       step:()=>{
         try{
           const p=plan(draft());if(fingerprint(p)!==fingerprint(state.plan))reject('编辑草案尚未应用。');
           const c=config(controls());if(JSON.stringify(c)!==JSON.stringify(state.config))reject('设置尚未应用，请修复后重置本轮。');
           if(state.phase==='done')return false;
-          state=state.phase==='review'?confirm(state):step(state);
+          if(state.phase==='review'){$('arError').textContent='播放已暂停，请先点击「确认这份沙箱草案」。';return false;}
+          state=step(state);
           render();
           return state.phase!=='done'&&!state.error;
         }catch(e){$('arError').textContent=e.message;return false;}
       },
       describe:(idx,max)=>{
-        if(idx===0)return `待播放（${strategyLabel(state.config.strategy)} · 共 ${max} 步轨迹）`;
+        const play=$('arPlayerMount').querySelector?.('.player-play');
+        if(play){play.disabled=state.phase==='done';if(play.disabled)play.textContent='本轮播放已结束';}
+        if(state.phase==='done')return '本轮已停止，保留原账本。重新演练请重置沙箱。';
+        if(state.phase==='review')return '等待人工确认。播放不会代替确认。';
         return `步骤 ${idx}/${max} · ${PHASES[state.phase]}（服务端生效 ${state.ledger.entries.length} / 未知 ${state.unknown.length}）`;
       }
     });

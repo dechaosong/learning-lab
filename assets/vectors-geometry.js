@@ -103,7 +103,7 @@
       text('vgNorm', 'a：' + r.a.map(squareTerm).join(' + ') + ' = ' + r.squaresA.map(f).join(' + ') + ' = ' + f(r.squareA) + '；‖a‖₂=' + f(r.normA) + '。 b：' + r.b.map(squareTerm).join(' + ') + ' = ' + r.squaresB.map(f).join(' + ') + ' = ' + f(r.squareB) + '；‖b‖₂=' + f(r.normB) + '。');
       text('vgDot', '(' + f(r.a[0]) + ')×(' + f(r.b[0]) + ') + (' + f(r.a[1]) + ')×(' + f(r.b[1]) + ') = ' + r.products.map(operand).join(' + ') + ' = ' + f(r.dot) + '。');
       text('vgUnits', 'â = a / ‖a‖₂ = ' + pair(r.unitA) + '；b̂ = b / ‖b‖₂ = ' + pair(r.unitB) + '。' + (!r.unitA || !r.unitB ? '零向量不能归一化。' : '两个单位向量的 L2 范数均为 1（允许微小浮点舍入误差）。'));
-      text('vgCosine', r.cosine === null ? '至少一个向量是零向量：余弦与夹角未定义，不能补成 0 或 90°。' : 'cosθ = â·b̂ = ' + f(r.cosine) + '；θ = arccos(cosθ) ≈ ' + f(r.angleDegrees) + '° = ' + f(r.angle) + ' rad。负余弦对应钝角；本页取 0°–180° 的无符号夹角。');
+      text('vgCosine', r.cosine === null ? '至少一个向量是零向量：余弦与夹角未定义，不能补成 0 或 90°。' : 'cosθ = â·b̂ = ' + f(r.cosine) + '；θ = arccos(cosθ) ≈ ' + f(r.angleDegrees) + '° = ' + f(r.angle) + ' rad。−1 对应平角，−1 < cos θ < 0 对应钝角；本页取 0°–180° 的无符号夹角。');
       text('vgProjectionRead', r.projection === null ? 'b 为零向量，没有可选的单位方向，向 b 方向的投影未定义。' : '带符号投影长度 a·b̂ = ' + f(r.projectionLength) + '；投影向量 (a·b̂)b̂ = ' + pair(r.projection) + '。绿色粗虚线为投影向量，细虚线为垂直余项。即使 a 为零，向非零 b 的投影也仍为 [0, 0]。');
       const rows = $('vgVectorRows'); rows.replaceChildren();
       for (const [name, baseVector, actual, length] of [['a', a, r.a, r.normA], ['b', b, r.b, r.normB]]) {

@@ -34,7 +34,10 @@ class RecomputeAttention(torch.autograd.Function):
     def forward(ctx,q,k,v,block,causal):
         validate(q,k,v,block,causal)
         n,dv=q.shape[0],v.shape[1]
-        out=torch.empty(n,dv,dtype=q.dtype); lse=torch.empty(n,dtype=q.dtype)
+        out=torch.empty(n,dv,dtype=q.dtype)
+        # Combining m + log(l) can round away the entire correction in FP32.
+        maxima=torch.empty(n,dtype=q.dtype)
+        sums=torch.empty_like(maxima)
         for i in range(0,n,block):
             qb=q[i:i+block]; r=qb.shape[0]
             m=torch.full((r,),-torch.inf,dtype=q.dtype)
@@ -46,21 +49,23 @@ class RecomputeAttention(torch.autograd.Function):
                 alpha=torch.exp(m-new); p=torch.exp(s-new[:,None])
                 a=alpha[:,None]*a+p@v[j:j+block]
                 l=alpha*l+p.sum(dim=1); m=new
-            out[i:i+block]=a/l[:,None]; lse[i:i+block]=m+torch.log(l)
-        ctx.save_for_backward(q,k,v,out,lse)
+            out[i:i+block]=a/l[:,None]
+            maxima[i:i+block]=m
+            sums[i:i+block]=l
+        ctx.save_for_backward(q,k,v,out,maxima,sums)
         ctx.block,ctx.causal=block,causal
         return out
 
     @staticmethod
     @once_differentiable
     def backward(ctx,do):
-        q,k,v,o,lse=ctx.saved_tensors; b=ctx.block
+        q,k,v,o,maxima,sums=ctx.saved_tensors; b=ctx.block
         dq=torch.zeros_like(q); dk=torch.zeros_like(k); dv=torch.zeros_like(v)
         # D_i = sum_a dO_ia O_ia is the softmax Jacobian's row correction.
         correction=(do*o).sum(dim=1)
         for i in range(0,q.shape[0],b):
             for j in range(0,k.shape[0],b):
-                p=torch.exp(scores(q[i:i+b],k[j:j+b],i,j,ctx.causal)-lse[i:i+b,None])
+                p=torch.exp(scores(q[i:i+b],k[j:j+b],i,j,ctx.causal)-maxima[i:i+b,None])/sums[i:i+b,None]
                 ds=p*(do[i:i+b]@v[j:j+b].T-correction[i:i+b,None])
                 dq[i:i+b]+=ds@k[j:j+b]/math.sqrt(q.shape[1])
                 dk[j:j+b]+=ds.T@q[i:i+b]/math.sqrt(q.shape[1])

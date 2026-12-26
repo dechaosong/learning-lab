@@ -12,6 +12,7 @@ from torch import nn
 SPEC=importlib.util.spec_from_file_location('optimizer_training',Path(__file__).resolve().parents[1]/'optimizers'/'train.py')
 base=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(base)
 CONFIG={'method':'adamw','lr':.01,'seed':11,'updates':17}
+RESUME_MODES=('full','weights_only','optimizer_reset','step_reset','moments_reset')
 
 def vector(tensors):return torch.cat([t.detach().flatten() for t in tensors])
 
@@ -30,7 +31,15 @@ def run_fault(fault,steps=5):
         before=copy.deepcopy(run.model);rng=torch.get_rng_state();buffer=[torch.zeros_like(p) if p.grad is None else p.grad.clone() for p in run.model.parameters()]
         try:run.advance(run.step+1)
         except (FloatingPointError,RuntimeError) as exc:
-            failure={'error':str(exc),'first_nonfinite':'input' if not torch.isfinite(run.data['train'][0]).all() else 'loss_or_gradient','attempts':run.attempts,'completed':run.step,'reads':run.attempted_reads}
+            # advance leaves the cursor on the rejected batch if the loss is nonfinite.
+            failure={'error':str(exc),'first_nonfinite':'loss_or_gradient','attempts':run.attempts,'completed':run.step,'reads':run.attempted_reads}
+            if isinstance(exc,FloatingPointError) and str(exc).startswith('nonfinite loss before update'):
+                rejected_reads=run.attempted_reads-run.reads
+                batch=run.order[run.cursor:run.cursor+rejected_reads]
+                invalid=[{'id':int(ids[batch[row]]),'feature':col}
+                         for row,col in torch.nonzero(~torch.isfinite(x[batch])).tolist()]
+                failure.update(detected_at='loss_before_backward',batch_ids=ids[batch].tolist(),nonfinite_inputs=invalid)
+                if invalid:failure['first_nonfinite']='input'
             break
         trace=run.trace[-1];positions=torch.tensor([int(torch.nonzero(ids==sample_id)[0]) for sample_id in trace['row_ids']]);bx,by,_=run.data['train'];after_rng=torch.get_rng_state()
         torch.set_rng_state(rng);before.zero_grad(set_to_none=True)
@@ -68,6 +77,15 @@ def child_resume(checkpoint,output,mode):
     elif mode=='weights_only':
         run=base.Run(source['config']);run.model.load_state_dict(source['model'])
         # Deliberately wrong: optimizer, step, RNG and sampler restart. Same number of further updates.
+    elif mode in ('step_reset','moments_reset'):
+        run=base.Run.restore(checkpoint)
+        # Keep sampling, schedule and outer progress fixed. Change one part of AdamW only.
+        for state in run.opt.state.values():
+            if mode=='step_reset':
+                state['step'].zero_()
+            else:
+                state['exp_avg'].zero_()
+                state['exp_avg_sq'].zero_()
     elif mode=='optimizer_reset':
         run=base.Run.restore(checkpoint)
         opt=base.make_optimizer(run.model,run.config)
@@ -85,14 +103,14 @@ def compare_resume(directory):
     complete=base.Run(CONFIG);complete.advance();expected=complete.checkpoint()
     split=base.Run(CONFIG);split.advance(6);checkpoint=directory/'partial.pt';split.save(checkpoint)
     results=[]
-    for mode in ('full','weights_only','optimizer_reset'):
+    for mode in RESUME_MODES:
         output=directory/(mode+'.pt')
         subprocess.run([sys.executable,str(Path(__file__).resolve()),'resume-worker','--checkpoint',str(checkpoint),'--output',str(output),'--mode',mode],check=True,capture_output=True,text=True)
         actual=torch.load(output,weights_only=True);first_difference=None
         try:base.equal_state(expected,actual)
         except AssertionError as exc:first_difference=str(exc)
         delta=max(float((expected['model'][k]-actual['model'][k]).abs().max()) for k in expected['model'])
-        results.append({'mode':mode,'new_process':True,'equal_complete_state':first_difference is None,'first_difference':first_difference,'max_parameter_abs_difference':delta,'updates_after_save':11,'final_model_step':actual['step'],'first_resumed_ids':actual['trace'][6 if mode!='weights_only' else 0]['row_ids'],'first_resumed_lr':actual['trace'][6 if mode!='weights_only' else 0]['lr']})
+        results.append({'mode':mode,'new_process':True,'equal_complete_state':first_difference is None,'first_difference':first_difference,'max_parameter_abs_difference':delta,'updates_after_save':11,'final_model_step':actual['step'],'final_adam_steps':[int(s['step']) for s in actual['optimizer']['state'].values()],'first_resumed_ids':actual['trace'][6 if mode!='weights_only' else 0]['row_ids'],'first_resumed_lr':actual['trace'][6 if mode!='weights_only' else 0]['lr']})
     return results
 
 def accumulated_gradient_check():
@@ -112,6 +130,6 @@ def suite(output):
     return summary
 
 if __name__=='__main__':
-    base.setup();parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=('suite','resume-worker'));parser.add_argument('--output',type=Path,required=True);parser.add_argument('--checkpoint',type=Path);parser.add_argument('--mode',choices=('full','weights_only','optimizer_reset'));args=parser.parse_args()
+    base.setup();parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=('suite','resume-worker'));parser.add_argument('--output',type=Path,required=True);parser.add_argument('--checkpoint',type=Path);parser.add_argument('--mode',choices=RESUME_MODES);args=parser.parse_args()
     if args.command=='suite':print(json.dumps(suite(args.output),ensure_ascii=False,indent=2))
     else:child_resume(args.checkpoint,args.output,args.mode)

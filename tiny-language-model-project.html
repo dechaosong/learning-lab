@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>P.02 一个可训练、可恢复、可评估的小语言模型 · 学习实验室</title>
-<meta name="description" content="在独立小语料上从零真实训练 212 参数语言模型，逐位置核对标签与因果掩码，实践完整 checkpoint 恢复、当前权重采样、SFT/LoRA 对比与可复跑的 PyTorch 交付包。">
-<link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+<meta name="description" content="在独立小语料上从零真实训练 212 参数语言模型，逐位置核对标签与因果掩码，实践完整 checkpoint 恢复、当前权重采样、SFT/LoRA 对比与PyTorch 交付包重建。">
+<link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
 <link rel="stylesheet" href="assets/tiny-language-model-project.css?v=7eac75310dc1">
 <link rel="stylesheet" href="assets/project-delivery.css?v=1e50af33046c">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
@@ -20,7 +20,7 @@
 <header class="lesson-hero">
 <p class="eyebrow">P.02 · 把一次学习过程交付出来</p>
 <h1>一个可训练、可恢复、<br>可评估的小语言模型</h1>
-<p class="lede">“训练成功”远不只是损失曲线一路向下。要让别人放心复现你的实验，你必须交代清楚：模型读了哪些文本、每个位置在预测什么词、中途断掉后怎么精准接续，以及生成文本时究竟用了哪一份权重。本项目把数据规则、全参数训练、断点恢复和有限能力评估串成一条完整链路，并附带可独立重跑的本地脚本与 PyTorch 交付包。</p>
+<p class="lede">“训练成功”远不只是损失曲线一路向下。要让别人放心复现你的实验，你必须交代清楚：模型读了哪些文本、每个位置在预测什么词、中途断掉后怎么精准接续，以及生成文本时究竟用了哪一份权重。本项目把数据规则、全参数训练、断点恢复和有限能力评估串成一条完整链路，并提供 PyTorch 交付包的重建脚本和验证记录。源码不附二进制包。</p>
 <ul class="objectives">
 <li>冻结分词、语料与下一词标签规则，能够逐位置手算有效 Token 损失。</li>
 <li>从零真实训练全部 212 个参数，在完整更新边界保存 checkpoint，并证明恢复后的下一步与连续训练完全一致。</li>
@@ -48,13 +48,13 @@
 
 <section class="article-section" id="alignment">
 <h2>02 · 一行输入，只承担一个明确目标</h2>
-<p>语言模型训练最容易埋坑的地方，就是输入序列与目标标签的错位。以训练短文 T1（完整序列 <code>[0, 1, 2, 3, 5]</code>）为例：把完整序列手动右移一位（shift 一次），去掉最后一个元素作为输入 <code>X = [0, 1, 2, 3]</code>，去掉第一个元素作为标签 <code>Y = [1, 2, 3, 5]</code>。</p>
+<p>语言模型训练最容易埋坑的地方，就是输入序列与目标标签的错位。以训练短文 T1（完整序列 <code>[0, 1, 2, 3, 5]</code>）为例：第 t 行预测第 t+1 个词元。用 <code>X = ids[:-1]</code>、<code>Y = ids[1:]</code> 对齐一次，去掉最后一个元素作为输入 <code>X = [0, 1, 2, 3]</code>，去掉第一个元素作为标签 <code>Y = [1, 2, 3, 5]</code>。</p>
 <p>这样一来，第 2 行（从 0 开始计数）的输入是“喜欢”，在因果注意力掩码（causal mask）约束下，这一行只能看到前缀 <code>&lt;BOS&gt; / 我 / 喜欢</code>（列 <code>j ≤ t</code>），它的预测目标是下一词“猫”。虽然所有位置可以并行算出概率分布，但因果掩码保证了前面的位置绝不会偷看到后面的词。</p>
 
 <div class="formula" tabindex="0" role="region" aria-label="项目损失定义，可键盘滚动">z[b, t, v]：第 b 篇文档第 t 个位置对词表第 v 个词的未归一化打分（logit）；y[b, t]：该位置的真实下一词标签<br>单位置负对数似然 ℓ[b, t] = log Σ<sub>v</sub> exp(z[b, t, v]) − z[b, t, y[b, t]]<br>平均损失 L = (Σ<sub>有效位置</sub> ℓ[b, t]) / N；困惑度 PPL = exp(L)<small>对数采用自然对数（单位 nat），N 为本批全部有效目标数。数值实现中先减去每行最大 logit 再求指数以防溢出；未启用标签平滑或类别加权。若有效目标数 N = 0，损失无定义，禁止执行更新。</small></div>
 
 <p>为什么变长批次必须按有效 Token 总数求平均？我们来手算一个简单例子：假设 A 篇只有 1 个目标，模型给正确词的概率为 <code>0.5</code>；B 篇有 3 个目标，模型给每个正确词的概率都是 <code>0.8</code>。4 个目标的损失总和为 <span class="p02-number">−ln(0.5) − 3 ln(0.8) = 1.362578</span>。按有效 Token 平均是 <span class="p02-number">1.362578 / 4 ≈ 0.340644</span>；如果先算两篇各自均值再平均，结果则是 <span class="p02-number">(0.693147 + 0.223144) / 2 ≈ 0.458145</span>。两种算法优化的权重完全不同。本项目每批可能同时包含 2 目标短句和 4 目标长句，不能简单地除以“文档数 × 4”。</p>
-<p>在工作台第 7 阶段，我们专门准备了三个常见“翻车”对照实验：<strong>重复 shift</strong>（把标签多移了一位，让 <code>&lt;BOS&gt;</code> 去预测“喜欢”）、<strong>关闭因果掩码</strong>（让模型偷看未来词），以及<strong>把留出集混入训练</strong>。它们都能跑出一个有限的、甚至下降更快的损失值！第 7 阶段会在当前权重的独立副本上实算这些错误对照，帮助你用数字看清“损失变低”为什么并不等于“训练正确”。</p>
+<p>在工作台第 7 阶段，我们专门准备了三个常见“翻车”对照实验：<strong>重复 shift</strong>（把标签多移了一位，让 <code>&lt;BOS&gt;</code> 去预测“喜欢”）、<strong>关闭因果掩码</strong>（让模型偷看未来词），以及<strong>把留出集混入训练</strong>。协议出错也可能得到有限损失，数值未必更低。默认训练 60 步后，在下一批上正常 NLL 约 0.800263，允许看到未来时约 0.805170。后者只做前向，无法比较下降速度。第 7 阶段会在当前权重的独立副本上实算这些错误对照，帮助你用数字看清“损失变低”为什么并不等于“训练正确”。</p>
 </section>
 
 <section class="article-section" id="state">
@@ -65,7 +65,7 @@
 
 <p>因此，一份能够真正续训的完整 <strong>checkpoint（检查点）</strong>，必须同时保存五类信息：212 个模型权重、212 个动量状态、已完成步数 <code>step</code>、数据采样器的排列/游标/轮次/随机数状态，以及模型结构、词表、语料与超参数的版本信息。导出只允许发生在<strong>一整步参数更新完成之后</strong>，不支持在半截反向传播中强行截断。顺带区分一个常混淆的概念：<a href="training-memory-engineering.html">E.14</a> 中提到的激活重算（activation checkpointing）是反向时用计算换显存的技巧，而这里的 checkpoint 是训练状态的持久化快照。</p>
 <p>导入 checkpoint 时采用<strong>先全量校验、再原子替换</strong>的原则：先解析到临时候选对象，逐项检查是否存在未知或重复字段、张量维度与版本号是否匹配、权重与动量是否都在有限值且绝对值 ≤ 1000 的安全范围内、是否存在把极小非零数（例如 <code>1e-999</code>）静默压成 0 的下溢，以及采样器状态是否与 <code>step</code> 一致，最后再做一次前向试算。只要有一项不通过，就原样拒绝并保留当前有效模型。需要提醒的是，这类格式校验能拦住损坏或改乱的文件，但不包含数字签名，无法证明文件来源可信。</p>
-<p>工作台第 5 阶段提供了一个直观的<strong>四路下一步验证</strong>，从当前状态同时独立走一步：① 连续直接更新、② 导出 JSON 再恢复后更新、③ 保持同一批数据和步数但清空动量、④ 只保留权重而重置优化器/步数/采样器。第 ① 路与第 ② 路应当逐位一致；后两路则通常会发生明显分岔（如果历史动量本来全为 0，例如第 0 步或 <code>momentum = 0</code> 时，清空动量当然不会产生差异）。需要留意，浏览器里的 JSON 回环只验证同一实现下的内存恢复逻辑，真正的跨进程磁盘恢复将在后文的本地 PyTorch 交付包里展开。</p>
+<p>工作台第 5 阶段提供了一个直观的<strong>四路下一步验证</strong>，从当前状态同时独立走一步：① 连续直接更新、② 导出 JSON 再恢复后更新、③ 保持同一批数据和步数但清空动量、④ 只保留权重而重置优化器/步数/采样器。第 ① 路与第 ② 路应当逐位一致；第 ③ 路与第 ① 路只差动量，才可隔离其影响。第 ④ 路还会从头预热学习率、重排批次，不能把差异全归于动量（如果历史动量本来全为 0，例如第 0 步或 <code>momentum = 0</code> 时，清空动量当然不会产生差异）。需要留意，浏览器里的 JSON 回环只验证同一实现下的内存恢复逻辑，真正的跨进程磁盘恢复将在后文的本地 PyTorch 交付包里展开。</p>
 
 <aside class="p02-warning"><p><strong>本页计算预算说明：</strong>为了防止浏览器长时间阻塞，当前单个模型最多训练 <strong>120 步</strong>；同一页面会话内累计最多执行 <strong>240 次</strong>梯度计算（主训练、四路恢复验证、诊断与微调扩展均计入这一总额），累计最多生成 <strong>240 个</strong>新 Token。每次批量训练前会先检查剩余额度，超额则整批拒绝；重置模型或导入旧 checkpoint 不会返还已消耗的会话额度。</p></aside>
 </section>
@@ -116,6 +116,7 @@
 <p id="p02CheckpointNote" class="small">请先点击导出按钮生成当前状态的 JSON；直接编辑文本框不会自动加载，需点击“严格导入”才会校验。</p>
 <label for="p02Checkpoint">完整 checkpoint JSON（上限 150 KB，可选中复制）<textarea id="p02Checkpoint" rows="8" spellcheck="false"></textarea></label>
 <p id="p02Resume" class="readout" aria-live="polite"></p>
+<div id="p02ResumeRows" class="p02-scroll" tabindex="0" role="region" aria-label="四路恢复逐项对照，可横向滚动"></div>
 <p><strong>建议动手做的故障演练：</strong>训练到第 60 步时导出 checkpoint，再继续训练 1 步记下新损失；随后把刚才导出的第 60 步 JSON 导回，再训练 1 步，观察两者是否完全一致。接着试着把文本里的 <code>step</code> 改大而不改采样器，或者把某个权重改成 <code>1e-999</code>，验证导入是否被直接拒绝且当前有效模型毫发无损。</p></li>
 
 <li><h3>6 · 用当前训练好的权重实际采样生成</h3>
@@ -132,7 +133,7 @@
 <p>每生成一个新词，模型都会用当前权重重新对完整前缀做一次前向计算（本实验不使用键值缓存 KV Cache）。采样依次经过温度缩放、Top-k 截断与重新归一化（同分按较小 ID 优先）。当温度 <code>T &gt; 0</code> 时按 ID 顺序累计概率并每步消耗一个随机数；当 <code>T = 0</code> 时直接选最大概率词（贪心 greedy），不消耗随机数。<code>&lt;EOS&gt;</code> 也计入新 Token 预算，选到即立刻停止；如果走到预算上限还没选到 <code>&lt;EOS&gt;</code>，停止原因会如实记为 <code>max_new_tokens</code>。</p></li>
 
 <li><h3>7 · 错误诊断与选修扩展：全量 SFT 对比 LoRA</h3>
-<p><strong>基础路线：</strong>先点击下方的“shift / 未来可见 / 污染诊断”按钮，直观看到错误训练协议会如何制造虚假低损失，然后就可以直接进入阶段 8 导出报告。<strong>进阶扩展：</strong>完成 <a href="sft-loss.html">E.06 监督区间与损失</a> 与 <a href="lora.html">E.07 冻结参数与 LoRA</a> 后，可以运行“有限任务 SFT：全量与真 LoRA”，在当前 212 参数底座的独立副本上对比<strong>全量监督微调（SFT，Supervised Fine-Tuning）</strong>与<strong>低秩适配（LoRA，Low-Rank Adaptation）</strong>。两类实验都在副本上运行，不会改动主训练模型。</p>
+<p><strong>基础路线：</strong>先点击下方的“shift / 未来可见 / 污染诊断”按钮，对照目标数、可见范围和留出集用途，判断分数能否比较，然后就可以直接进入阶段 8 导出报告。<strong>进阶扩展：</strong>完成 <a href="sft-loss.html">E.06 监督区间与损失</a> 与 <a href="lora.html">E.07 冻结参数与 LoRA</a> 后，可以运行“有限任务 SFT：全量与真 LoRA”，在当前 212 参数底座的独立副本上对比<strong>全量监督微调（SFT，Supervised Fine-Tuning）</strong>与<strong>低秩适配（LoRA，Low-Rank Adaptation）</strong>。两类实验都在副本上运行，不会改动主训练模型。</p>
 
 <div class="table-scroll"><table class="matrix-table"><caption>进阶扩展：从同一个 212 参数底座出发</caption><thead><tr><th>微调路径</th><th>底座 212 参数</th><th>新增可训练参数</th><th>输出层计算方式</th></tr></thead><tbody><tr><td>全量 SFT</td><td>全部参与更新</td><td>0（共 212 项可训练）</td><td>直接更新原有输出层权重矩阵</td></tr><tr><td>LoRA</td><td>全部冻结</td><td>A 为 1 × 4、B 为 6 × 1（共 4 + 6 = 10 项）</td><td>W<sub>有效</sub> = W₀ + (α / r) B A（W₀ 为 6 × 4，r = α = 1）</td></tr></tbody></table></div>
 
@@ -151,11 +152,11 @@
 <p>在默认 60 步底座上，全量 SFT 的任务留出 NLL 约为 <code>2.480765</code>；LoRA 的任务训练 NLL 从 <code>2.481317</code> 降到了 <code>2.477701</code>，但任务留出 NLL 变为 <code>2.640908</code>、旧留出 NLL 变为 <code>1.149400</code>，略差于起点，且两路贪心生成均直接输出 <code>&lt;EOS&gt;</code>（精确匹配 0/2）。这个结果很值得记住：<strong>训练损失下降，既不保证留出集一定改善，也不保证生成已经学会目标格式</strong>。另外要注意，全量是在 212 维空间做全局梯度裁剪，LoRA 是在 10 维空间裁剪，两者步数和学习率相同并不意味着有效权重变化幅度相等。</p>
 </details></li>
 
-<li><h3>8 · 导出完整实验报告，把成功与失败一起交代清楚</h3>
-<button type="button" class="btn primary" id="p02Export">生成完整项目报告 JSON</button>
+<li><h3>8 · 导出当前实验报告，把成功与失败一起交代清楚</h3>
+<button type="button" class="btn primary" id="p02Export">生成当前项目报告 JSON</button>
 <p id="p02Report" class="readout" aria-live="polite"></p>
-<label for="p02ReportText">可复制的完整实验报告（含 checkpoint、语料信息、曲线、预算、生成与诊断）<textarea id="p02ReportText" rows="8" readonly spellcheck="false"></textarea></label>
-<p>一份扎实的实验报告需要写清：用了什么随机种子与超参数、实际执行了多少次梯度更新、查看过哪些留出指标、遇到了哪些生成失败，以及如何准确恢复状态。报告中分别记录了训练目标读取数、监控目标读取数、生成前缀行数与新 Token 数，这些逻辑计数不能直接相加当成 FLOPs（浮点运算量）或运行耗时。作为参考，212 个 Float64 权重的纯数值载荷为 <strong>1,696 字节</strong>，动量另占 <strong>1,696 字节</strong>，不包含反向图与运行时对象开销。</p></li>
+<label for="p02ReportText">可复制的当前实验报告（含 checkpoint、语料信息、曲线、预算、生成与诊断）<textarea id="p02ReportText" rows="8" readonly spellcheck="false"></textarea></label>
+<p>一份扎实的实验报告需要写清：用了什么随机种子与超参数、实际执行了多少次梯度更新、查看过哪些留出指标、遇到了哪些生成失败，以及如何准确恢复状态。<strong>每轮先生成并另存报告，再继续操作。</strong>同类观察只保留最近一次，例如再次生成会覆盖旧样本。继续训练、重置或导入后会清空旧观察，导入与重置也会重开曲线。会话累计计数仍保留。</p><p><code>monitorTargets</code> 只统计主训练每步更新后的本批、全训练集及留出目标，以及常规评估 metrics 的训练与留出目标。<code>holdoutViews</code> 只数这两类常规留出评估次数。诊断、微调对照和导出报告时另做的评估均不计入这两项。报告还列出训练目标读取数、生成前缀行数与新 Token 数，这些逻辑计数不能直接相加当成 FLOPs（浮点运算量）或运行耗时。作为参考，212 个 Float64 权重的纯数值载荷为 <strong>1,696 字节</strong>，动量另占 <strong>1,696 字节</strong>，不包含反向图与运行时对象开销。</p></li>
 </ol>
 </div>
 
@@ -168,7 +169,7 @@
 
 <pre id="p02-minimal-code" tabindex="0" role="region" aria-label="独立可执行 Node 项目代码"><code>const path=require('node:path');
 const shared=process.env.LEARNING_LAB_SHARED||process.cwd();
-const project=process.env.P02_CORE||path.join(process.cwd(),'assets/tiny-language-model-project-core.js');
+const project=process.env.P02_CORE||path.join(process.cwd(),'assets/tiny-language-model-project-core.js?v=83f1ebed690a');
 const A=require(project).create(
   require(path.join(shared,'assets/pretraining-core.js')),
   require(path.join(shared,'assets/decoder-core.js')));
@@ -199,7 +200,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <div class="p02-quiz">
 <form class="numeric-exercise" id="p02-q1" data-answer="2" data-tolerance="0"><h3>1 · 短句也要预测结束</h3><label for="p02-a1">训练短文 T5 = <code>[&lt;BOS&gt;, 猫, &lt;EOS&gt;]</code> 包含几个有效预测目标？<input id="p02-a1" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>逐位置配对是 <code>&lt;BOS&gt; → 猫</code> 和 <code>猫 → &lt;EOS&gt;</code>，共 2 个；<code>&lt;EOS&gt;</code> 必须参与监督，否则模型学不会什么时候停下来。</details></form>
 
-<form class="choice-exercise" id="p02-q2" data-answer="next" data-explanation="第 2 行（从 0 计）的输入是“喜欢”，对应的下一词标签是“猫”；如果多 shift 一次就会跳过它。"><h3>2 · 标签只右移一次</h3><p>在 T1 中，输入序列第 2 行（从 0 开始计数）为“喜欢”，这一行对应的正确标签是什么？</p><label><input type="radio" name="p02-q2" value="same">喜欢</label><label><input type="radio" name="p02-q2" value="next">猫</label><label><input type="radio" name="p02-q2" value="twice">&lt;EOS&gt;</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>输入 <code>X = [&lt;BOS&gt;, 我, 喜欢, 猫]</code>，标签 <code>Y = [我, 喜欢, 猫, &lt;EOS&gt;]</code>，按同一位置一一对应比较。</details></form>
+<form class="choice-exercise" id="p02-q2" data-answer="next" data-explanation="第 2 行（从 0 计）的输入是“喜欢”，对应的下一词标签是“猫”；如果多 shift 一次就会跳过它。"><h3>2 · 第 t 行预测第 t+1 个词元</h3><p>在 T1 中，输入序列第 2 行（从 0 开始计数）为“喜欢”，这一行对应的正确标签是什么？</p><label><input type="radio" name="p02-q2" value="same">喜欢</label><label><input type="radio" name="p02-q2" value="twice">&lt;EOS&gt;</label><label><input type="radio" name="p02-q2" value="next">猫</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>输入 <code>X = [&lt;BOS&gt;, 我, 喜欢, 猫]</code>，标签 <code>Y = [我, 喜欢, 猫, &lt;EOS&gt;]</code>，按同一位置一一对应比较。</details></form>
 
 <form class="numeric-exercise" id="p02-q3" data-answer="0.34064445862564363" data-tolerance="0.001"><h3>3 · 变长批次的损失平均</h3><label for="p02-a3">一个批次中有 1 个目标概率为 0.5，另 3 个目标概率各为 0.8，按有效 Token 平均的 NLL 是多少？（至少保留 3 位小数）<input id="p02-a3" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>(−ln(0.5) − 3 ln(0.8)) / 4 ≈ 0.340644</code>。先算各文档均值再平均会得到 <code>0.458145</code>，那优化的是另一套权重。</details></form>
 
@@ -211,14 +212,15 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 
 <form class="numeric-exercise" id="p02-q7" data-answer="6" data-tolerance="0"><h3>7 · 导入旧快照不会退还预算</h3><label for="p02-a7">本页会话已尝试 234 次梯度更新，此时导入第 10 步的旧快照，距离 240 次会话上限还剩几次？<input id="p02-a7" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>240 − 234 = 6</code> 次。模型的当前步数与会话已消耗的计算预算是两回事；此时如果再请求训练 10 步，应整批拒绝。</details></form>
 
-<form class="choice-exercise" id="p02-q8" data-answer="budget" data-explanation="max_new_tokens 是程序设定的外部生成上限；只有模型自己选中了 <EOS> 才能记为自然结束。"><h3>8 · 输出为何突然中断</h3><p>生成了 2 个新 Token 后还没出现 <code>&lt;EOS&gt;</code>，却因达到 <code>max_new_tokens = 2</code> 而停止，这说明什么？</p><label><input type="radio" name="p02-q8" value="done">模型已经确认回答完整</label><label><input type="radio" name="p02-q8" value="budget">外部生成预算耗尽，输出可能尚未结束</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>排查时要同时看生成轨迹里最后选中的 Token ID 和 <code>stop</code> 字段，把“自然输出结束符”和“触顶截断”分开。</details></form>
+<form class="choice-exercise" id="p02-q8" data-answer="budget" data-explanation="max_new_tokens 是程序设定的外部生成上限；只有模型自己选中了 <EOS> 才能记为自然结束。"><h3>8 · 输出为何突然中断</h3><p>生成了 2 个新 Token 后还没出现 <code>&lt;EOS&gt;</code>，却因达到 <code>max_new_tokens = 2</code> 而停止，这说明什么？</p><label><input type="radio" name="p02-q8" value="budget">外部生成预算耗尽，输出可能尚未结束</label><label><input type="radio" name="p02-q8" value="done">模型已经确认回答完整</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>排查时要同时看生成轨迹里最后选中的 Token ID 和 <code>stop</code> 字段，把“自然输出结束符”和“触顶截断”分开。</details></form>
 
-<form class="choice-exercise" id="p02-q9" data-answer="observed" data-explanation="公开且被反复查看的留出集属于验证/观察集；只要人根据它挑过超参数，留出集的信息就已经进入了模型选择过程。"><h3>9 · 一条漂亮的留出曲线</h3><p>你反复观察这 3 篇公开留出短文，并从中挑出了留出损失最低的一组超参数，这个分数还能当成独立最终测试成绩吗？</p><label><input type="radio" name="p02-q9" value="final">可以，只要代码里没对留出集求梯度就行</label><label><input type="radio" name="p02-q9" value="observed">不能，人工选参过程已经利用了留出集信息</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>不参与反向传播只隔离了梯度，并没有隔离调参者的选择偏差；需要留出另一份从未参与选参的新测试集。</details></form>
+<form class="choice-exercise" id="p02-q9" data-answer="observed" data-explanation="公开且被反复查看的留出集属于验证/观察集；只要人根据它挑过超参数，留出集的信息就已经进入了模型选择过程。"><h3>9 · 一条漂亮的留出曲线</h3><p>你反复观察这 3 篇公开留出短文，并从中挑出了留出损失最低的一组超参数，这个分数还能当成独立最终测试成绩吗？</p><label><input type="radio" name="p02-q9" value="observed">不能，人工选参过程已经利用了留出集信息</label><label><input type="radio" name="p02-q9" value="final">可以，只要代码里没对留出集求梯度就行</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>不参与反向传播只隔离了梯度，并没有隔离调参者的选择偏差；需要留出另一份从未参与选参的新测试集。</details></form>
 
 <div class="card" id="p02-q10"><h3>10 · 交付一份诚实的实验报告</h3><label for="p02ReflectionText">假设训练损失下降了，但生成仍出现重复，而且恢复后的下一步与连续训练对不上。你会按什么顺序排查，又该如何诚实说明模型的能力边界？<textarea id="p02ReflectionText" rows="4"></textarea></label><button type="button" class="btn" id="p02Reflection">查看自检提示</button><p id="p02ReflectionFeedback" class="feedback" aria-live="polite"></p><details><summary>开放自检要点与反例（自主核对）</summary><p>排查恢复分岔时，应在同一批数据的同一下一步上，依次核对语料/词表/配置版本、<code>step</code>、优化器动量、数据采样器顺序与随机状态，再检查标签 shift 与因果掩码。汇报结果时，如实贴出重复生成的样本、采样策略、随机种子与停止原因，不因平均 NLL 下降而隐藏失败样例；同时说明内存 JSON 回环不等同于跨进程持久化，小词表上的分数也不代表通用自然语言问答能力。</p><p>常见反例：“多换几个 seed 直到生成好看再交报告”隐瞒了选择偏差；“权重一样所以恢复一定没错”漏掉了动量和采样器状态；“把留出集也加进训练让损失更低”破坏了评估独立性。</p></details></div>
 </div>
 </section>
 
+<aside class="note"><a href="language-model-training.html#token-journey">D.12 跨章实验 · 从词元到梯度和输出</a>　用四个符号重走从移位到停止的过程，再核对项目里的标签和上下文窗口。</aside>
 <section class="article-section" id="recap">
 <h2>回顾 · 把有限成果与已知边界一起留下</h2>
 <p>走到这里，你已经把一个小型语言模型的完整生命周期走了一遍：冻结词表与数据、按有效 Token 计算损失、在完整更新边界保存并校验 checkpoint、用当前权重逐步采样、再做错误对照与报告导出。把<strong>训练拟合</strong>、<strong>实际采样输出</strong>和<strong>评测独立性</strong>三件事清清楚楚地分开，将来你扩充语料、增大模型或引入 LoRA 微调时，才有靠得住的对比基准。</p>
@@ -234,7 +236,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <section class="article-section" id="project-framework">
 <h2>06 · 延伸实践：把 PyTorch 实验打包交给另一个人复跑</h2>
 <p>前面的浏览器工作台用 212 个参数讲清了核心机制。接下来，我们衔接 <a href="pytorch-decoder-lab.html">E.15 PyTorch 小型 Decoder 实操</a>（以及可选的 <a href="pretrained-adaptation.html">E.16 预训练模型适配</a>），把一次真实 PyTorch 训练的源码、语料、日志、checkpoint 和独立校验脚本打成一个可移出仓库运行的交付包，在普通电脑 CPU 上验证真正的<strong>跨进程磁盘恢复</strong>。</p>
-<div class="pd-contract"><strong>本地 PyTorch 交付包概览：</strong>包含 45 份明确列出的文件（源码、原创语料、配置、训练日志、小模型 checkpoint 与校验报告），沿用 E.15 已完成的 160 步训练记录并实测新进程恢复更新。该交付包已在仓库外的独立临时目录解压，通过已配好的虚拟环境 Python 跑通全套校验（退出码 0）。</div>
+<div class="pd-contract"><strong>本地 PyTorch 交付包概览：</strong>仓库提供<a href="labs/language_model_project/README.md">重建方法与记录</a>，不分发二进制包。已存档的清单包含 45 份明确列出的文件（源码、原创语料、配置、训练日志、小模型 checkpoint 与校验报告），沿用 E.15 已完成的 160 步训练记录并实测新进程恢复更新。该交付包已在仓库外的独立临时目录解压，通过已配好的虚拟环境 Python 跑通全套校验（退出码 0）。</div>
 
 <h3>先给“项目完成”分出四类互不替代的证据</h3>
 <p>把实验交给合作者时，四类证据各司其职，谁也不能替代谁：<strong>训练记录</strong>说明哪些参数按什么目标更新过；<strong>质量报告</strong>给出固定留出集上的损失与实际生成文本；<strong>恢复验证</strong>证明停在完整更新边界后，新进程能否走出完全一致的下一步；<strong>文件校验清单</strong>则说明收到的文件字节数和哈希值与清单一致。训练损失下降不保证生成质量好，生成文本一样不保证下一步梯度相同，哈希值一致更不代表模型可靠。</p>
@@ -242,7 +244,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <figure><div class="pd-figure"><svg viewBox="0 0 780 180" role="img" aria-label="从实验目录到可复跑交付"><defs><marker id="pdArrow1" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6" fill="#40697b"/></marker></defs><text x="15" y="30" font-size="20" fill="#183d4b">从实验目录到可复跑交付</text><rect x="14.0" y="56" width="172.0" height="94" rx="10" fill="#dceef3" stroke="#9ab3bd"/><text x="26.0" y="83" font-size="17" fill="#203d49">固定输入</text><text x="26.0" y="110" dy="0" font-size="14" fill="#36515e">数据 / 词表 / 切分</text><text x="26.0" y="110" dy="23" font-size="14" fill="#36515e">配置 / seed / 目标</text><path d="M187.0 103 h16" stroke="#40697b" stroke-width="2" marker-end="url(#pdArrow1)"/><rect x="204.0" y="56" width="172.0" height="94" rx="10" fill="#e9e7f6" stroke="#9ab3bd"/><text x="216.0" y="83" font-size="17" fill="#203d49">实际训练记录</text><text x="216.0" y="110" dy="0" font-size="14" fill="#36515e">日志 + checkpoint</text><text x="216.0" y="110" dy="23" font-size="14" fill="#36515e">成功与失败都保留</text><path d="M377.0 103 h16" stroke="#40697b" stroke-width="2" marker-end="url(#pdArrow1)"/><rect x="394.0" y="56" width="172.0" height="94" rx="10" fill="#e1f0e7" stroke="#9ab3bd"/><text x="406.0" y="83" font-size="17" fill="#203d49">可迁移文件包</text><text x="406.0" y="110" dy="0" font-size="14" fill="#36515e">路径 / 字节 / SHA</text><text x="406.0" y="110" dy="23" font-size="14" fill="#36515e">独立校验入口</text><path d="M567.0 103 h16" stroke="#40697b" stroke-width="2" marker-end="url(#pdArrow1)"/><rect x="584.0" y="56" width="172.0" height="94" rx="10" fill="#f5ead7" stroke="#9ab3bd"/><text x="596.0" y="83" font-size="17" fill="#203d49">新进程复核</text><text x="596.0" y="110" dy="0" font-size="14" fill="#36515e">评测与生成一致</text><text x="596.0" y="110" dy="23" font-size="14" fill="#36515e">下一步状态一致</text></svg></div><figcaption>包内全部采用相对路径，独立校验只依赖包内源码和本地已配好的 Python 环境，无需联网下载。</figcaption></figure>
 
 <h3>交付包里具体装了什么？</h3>
-<p>交付包覆盖两种语料上的对比实验：其一是<strong>合成序列任务</strong>（按起点模板划分 18 条训练、6 条留出，每条 11 个 Token，右移 1 位得 10 个预测目标），主模型为 2 层 4 头、宽度 64、FFN 128 的 Decoder（共 69,248 个参数，输出头占 832 个），分别运行“仅训输出头（head-only）”和“全量训练（full）”各 160 步；其二是<strong>原创中文短文任务</strong>（4 篇训练、2 篇留出，先按文档划分再切分片段，词表仅从训练文档构建），使用单层宽度 32 的字符级模型。两种语料的模型、分母和结果分开统计。</p>
+<p>交付包覆盖两种语料上的对比实验：其一是<strong>合成序列任务</strong>（按起点模板划分 18 条训练、6 条留出，每条 11 个 Token，相邻配对得 10 个预测目标），主模型为 2 层 4 头、宽度 64、FFN 128 的 Decoder（共 69,248 个参数，输出头占 832 个），分别运行“仅训输出头（head-only）”和“全量训练（full）”各 160 步；其二是<strong>原创中文短文任务</strong>（4 篇训练、2 篇留出，先按文档划分再切分片段，词表仅从训练文档构建），使用单层宽度 32 的字符级模型。两种语料的模型、分母和结果分开统计。</p>
 <p>包内完整保留了四路模型的权重、AdamW 优化器状态、采样器与 PyTorch 随机数状态、训练步数、清单文件（manifest）、每步 JSONL 日志，以及 6 篇 CC0（公有领域）协议的原创中文短文与全部生成输出。归档压缩包约 <strong>1.84 MB</strong>，45 份文件的原始总载荷为 <strong>2,561,782 字节</strong>（注意压缩体积不等同于运行时内存占用，且不含 Python / PyTorch 运行库）。</p>
 
 <h3>跨进程恢复验证：如果写盘时漏了一项，能查出来吗？</h3>
@@ -306,12 +308,12 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/decoder-core.js?v=966595704140"></script>
 <script src="assets/pretraining-core.js?v=ef686371b217"></script>
-<script src="assets/tiny-language-model-project-core.js?v=d00a9d0cab74"></script>
-<script src="assets/tiny-language-model-project.js?v=cda5bb25b765"></script>
+<script src="assets/tiny-language-model-project-core.js?v=83f1ebed690a"></script>
+<script src="assets/tiny-language-model-project.js?v=a84d3ee08c93"></script>
 <script src="assets/project-delivery-evidence.js?v=5e3862be1b02"></script>
 <script src="assets/project-delivery.js?v=7036e5e5e563"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

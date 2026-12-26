@@ -95,7 +95,7 @@
     <section class="article-section" id="training">
       <h2>3 · 训练图：预测之后，还有一条反向更新路径</h2>
       <div class="prose">
-        <p>仅有前向计算还不足以让模型学习，训练过程必须引入监督目标和参数更新回路。对于常见的 Decoder-only 自回归语言模型，给定一段长度为 <code>T + 1</code> 的序列 <code>s</code>，我们通常将前 <code>T</code> 个 token 作为输入 <code>X = s[:-1]</code>，将右移一位的 <code>Y = s[1:]</code> 作为监督目标，让位置 <code>t</code> 的输出去预测真实下一个词 <code>s[t + 1]</code>（如果所用框架已经在损失函数内部完成了移位，就不要再手动错位一次）。训练循环会逐批比较模型预测与目标 <code>Y</code> 算出损失，通过反向传播求得梯度，再由优化器决定如何更新参数。</p>
+        <p>仅有前向计算还不足以让模型学习，训练过程必须引入监督目标和参数更新回路。对于常见的 Decoder-only 自回归语言模型，给定一段长度为 <code>T + 1</code> 的序列 <code>s</code>，我们通常将前 <code>T</code> 个 token 作为输入 <code>X = s[:-1]</code>，监督目标取 <code>Y = s[1:]</code>。例如原序列为 <code>[A,B,C,D]</code> 时，<code>X = [A,B,C]</code>，<code>Y = [B,C,D]</code>。位置 <code>t</code> 的标签来自原序列的 <code>t + 1</code> 位（如果所用框架已经在损失函数内部完成了移位，就不要再手动错位一次）。训练循环会逐批比较模型预测与目标 <code>Y</code> 算出损失，通过反向传播求得梯度，再由优化器决定如何更新参数。</p>
       </div>
       <div class="table-scroll" tabindex="0" aria-label="训练更新环，可横向滚动">
         <svg class="architecture-figure" viewBox="0 0 850 240" role="img" aria-labelledby="trainTitle trainDesc">
@@ -131,7 +131,7 @@
     <section class="article-section" id="runtime">
       <h2>4 · 系统图：谁来排队，谁来算，谁保管状态</h2>
       <div class="prose">
-        <p>模型训练完成并部署上线后，关注点就转向了运行系统。一次在线推理请求通常要经历输入分词、入队等待与批处理调度，再由执行器把矩阵运算派发到计算设备（如 GPU 或 CPU）。生成文本时，系统会先一次性处理完整提示词（预填充，Prefill），再进入循环逐个生成新 token（解码，Decode）。为了避免每生成一个新词都把历史文本重新算一遍，系统会引入 <strong>KV Cache（键值缓存）</strong>，把之前位置算好的 Key（键）和 Value（值）向量暂存下来反复复用。需要注意的是，下图展示的是逻辑职责划分；在实际工程实现中，多个方框完全可能合并在同一个进程里，而不必各自对应一台独立机器。</p>
+        <p>模型训练完成并部署上线后，关注点就转向了运行系统。一次在线推理请求通常要经历输入分词、入队等待与批处理调度，再由执行器把矩阵运算派发到计算设备（如 GPU 或 CPU）。生成文本时，系统会先一次性处理完整提示词（预填充，Prefill），用最后一个有效提示位置的 logits 选出首个新 token。如果还需继续，就把它作为下一次输入，逐步生成后续 token（解码，Decode，见 <a href="inference-service-architecture.html">I.10</a>）。为了避免每生成一个新词都把历史文本重新算一遍，系统会引入 <strong>KV Cache（键值缓存）</strong>，把之前位置算好的 Key（键）和 Value（值）向量暂存下来反复复用。需要注意的是，下图展示的是逻辑职责划分；在实际工程实现中，多个方框完全可能合并在同一个进程里，而不必各自对应一台独立机器。</p>
       </div>
       <div class="table-scroll" tabindex="0" aria-label="推理服务组件图，可横向滚动">
         <svg class="architecture-figure" viewBox="0 0 850 238" role="img" aria-labelledby="serveTitle serveDesc">
@@ -243,8 +243,8 @@
         <form id="arch-views" class="choice-exercise" data-answer="b" data-explanation="网络层数是模型计算结构的划分，进程数是系统运行时的部署决策，二者没有一一对应关系。">
           <fieldset>
             <legend>结构图里有 12 个 Decoder 层，因此部署时必须启动 12 个进程？</legend>
-            <label><input type="radio" name="arch-views" value="a">是，层数就是进程数</label>
             <label><input type="radio" name="arch-views" value="b">否，需要另外给出设备与进程的映射方案</label>
+            <label><input type="radio" name="arch-views" value="a">是，层数就是进程数</label>
           </fieldset>
           <button type="submit" class="btn">检查</button>
           <p class="feedback"></p>
@@ -278,8 +278,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/llm-architecture-overview.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

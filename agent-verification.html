@@ -104,6 +104,9 @@
           <p>免邮门槛相同，但未满门槛时只收 500 分（5 元）。本章所有任务都按 2026-10-24 的现行政策验收，不过在实验里可以故意把检查器切成旧版，观察它会如何误导修订。</p>
         </div>
       </div>
+      <details><summary>书款正好 99 元，能直接说免邮吗？</summary>
+        <p>先问适用哪个地区、订单类型和政策版本。G.02 的 SH2 只给同城普通现货订单满 99 元免邮，G.03 的 B01 目录每单固定 8 元。本章另用 <code>qinghe-verification-v1</code> 目录和 <code>delivery-2026-10</code> 政策。单测这条规则时，99 元仍要加 8 元，100 元才免邮。这里单测门槛，不假设目录恰有一笔 99 元订单。</p>
+      </details>
       <div class="formula">书款小计 subtotal_fen = unit_fen × quantity<br>运费 shipping_fen = subtotal_fen &lt; 10000 ? 800 : 0<br>总金额 total_fen = subtotal_fen + shipping_fen<small>程序内部用整数“分”精确计算，数量为 1–10 的整数。例如 A 两本：3200 × 2 = 6400 分，未满门槛，总计 6400 + 800 = 7200 分（72 元）；B 三本：4500 × 3 = 13500 分，已满免邮门槛，总计 13500 分（135 元）。</small></div>
       <p>实验里还特意加入了两个干扰项——<strong>自述自信度</strong>和<strong>加长解释</strong>。你可以手动把修改后的自信度调到 95% 或 100%，也可以勾选拉长解释文字，亲眼确认：这些语言表面上的“把握感”既未经概率校准，也不会新增任何事实，更不会改变终局核验的结果。</p>
       <details>
@@ -179,7 +182,7 @@
       </figure>
       <!-- /cf-g06-revision-transitions -->
 
-      <p>先心算一下：在旧版运费政策下，外部检查器会把原本正确的 V2 和 V4 怎么改？改完之后，6 份里还剩几份符合现行政策？切换下面的路线，并点击矩阵里的数字按钮，就能直接跳转到下方工作台逐题核对。</p>
+      <p>先心算一下：在旧版运费政策下，外部检查器会把原本正确的 V2 和 V4 怎么改？改完之后，6 份里还剩几份符合现行政策？切换下面的路线，先点击矩阵里非零的数字，再点击展开的案例编号，跳到下方工作台逐题核对。</p>
       <details>
         <summary>核对自我修改与过期外部反馈的具体案例</summary>
         <p>自我修改修好了 V1，改坏了 V2：条件修复率为 1/4，破坏率为 1/2，在全部 6 题上净变化为 (1 − 1)/6 = 0。换成旧版 500 分运费后，检查器和修订器共用同一套过期规则，因此 6 份修改结果全部“通过检查”；但按现行 800 分条款重算，只有免邮的 V3（13500 分）碰巧正确，其余 5 份全错（V2、V4 由对变错，误接受高达 5/6）。</p>
@@ -206,6 +209,7 @@
       </div>
       <div id="avExamples" class="toolbar" aria-live="polite"></div>
       <div class="formula">净增正确数 = (错 → 对) − (对 → 错)<br>条件修复率 = (错 → 对) / 原错误数 ； 条件破坏率 = (对 → 错) / 原正确数</div>
+      <p>读论文时也可追问，反馈用在哪一次尝试？<a href="https://arxiv.org/abs/2303.17651v2">Self-Refine</a> 由同一模型给初稿提意见并反复修改。<a href="https://arxiv.org/abs/2303.11366v4">Reflexion</a> 把尝试后的反思存为文字经验，供后续尝试读取。本实验只演示固定规则的一次修订。</p>
       <p>衡量检查器本身准不准，同样需要独立的真值标签：把错答案放行叫<strong>误接受（false accept）</strong>，把正确答案拦下叫<strong>误拒绝（false reject）</strong>。绝不能用检查器自己的判定去给自己打分；遇到分歧样本时，应交由人工核对原始目录、现行政策和用户需求。</p>
     </section>
 
@@ -389,7 +393,14 @@
       <p>在运行配套的 Python 脚本之前，先动手写下你的预测：只检查字段格式会放过哪 4 个错误？把完整检查器换成旧运费政策后，会不会把原本正确的两份报价判错？</p>
       <pre class="foundation-code">python3 labs/agent_foundations/run.py --unit g06 --output lab-runs/g06-first
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations -p 'test_verification_recovery.py' -v</pre>
-      <p><a href="labs/agent_foundations/verification.py">本地验证源码（<code>verification.py</code>）</a>使用相同的 6 份初稿，在输出报告里完整记录转移矩阵、检查器版本（<code>checker_version</code>）、误接受 / 误拒绝计数，以及需要人工复查的分歧列表：现行外部路线达到 6/6（检查 6 次，实际触发修订 4 次）；自我修改仍为 2/6（修订 6 次）；过期外部路线跌到 1/6（2 题原本正确却被改坏）。</p>
+      <p>先打开 V1 的 <code>visible_feedback</code>，检查器只给出任务、检查结果、书价和运费规则。修订器据此算出 3200 × 2 + 800 = 7200 分，再看 <code>recheck</code>。对照旧版检查器的两轮结果，每行都统计同一批 6 题。</p>
+      <div class="table-scroll" tabindex="0"><table>
+        <caption>旧版检查结果与现行标准逐题对比</caption>
+        <thead><tr><th>判定对象</th><th>正确放行</th><th>误接受</th><th>正确拦截</th><th>误拒绝</th></tr></thead>
+        <tbody><tr><td>初稿 checker_calibration</td><td>0</td><td>1</td><td>3</td><td>2</td></tr>
+          <tr><td>改后 after_revision_calibration</td><td>1</td><td>5</td><td>0</td><td>0</td></tr></tbody>
+      </table></div>
+      <p><a href="labs/agent_foundations/verification.py">本地验证源码（<code>verification.py</code>）</a>使用相同的 6 份初稿，在输出报告里完整记录转移矩阵、检查器版本（<code>checker_version</code>）、误接受 / 误拒绝计数，以及需要人工复查的分歧列表：现行外部路线达到 6/6（每题改前和改后各检查一次，共 12 次，实际触发修订 4 次）；自我修改仍为 2/6（修订 6 次）；过期外部路线跌到 1/6（2 题原本正确却被改坏）。</p>
       <div class="foundation-flow" role="img" aria-label="采纳修订的验证边界">
         <span>留存初稿与数据版本</span>
         <span>记录新增反馈的来源</span>
@@ -498,8 +509,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <form class="choice-exercise quiz" id="av-feedback-exercise" data-answer="trace" data-explanation="要验证外部反馈确实起了作用，必须记录真实查到的资料、诊断信息和版本绑定，并在同一标准下对照改前与改后，绝不能把标准答案悄悄塞进反馈。">
         <h3>8 · 怎样记录才算可信的外部反馈？</h3>
         <p>如果要证明外部信息真正帮助提升了修订质量，最关键的是保留哪些记录？</p>
-        <label><input type="radio" name="av-feedback" value="oracle">直接把标准答案写进反馈里，并且只展示修改后的结果。</label>
         <label><input type="radio" name="av-feedback" value="trace">真实资料与诊断信息（<code>payload</code>）、数据版本、任务绑定，以及同一标准下的改前改后对照。</label>
+        <label><input type="radio" name="av-feedback" value="oracle">直接把标准答案写进反馈里，并且只展示修改后的结果。</label>
         <button class="btn primary">检查判断</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -526,8 +537,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     <footer>学习实验室 · G.06 · 每次修改都保留可核对的起点。</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/agent-verification.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

@@ -76,14 +76,14 @@
           <rect x="447" y="95" width="160" height="129" rx="8" fill="#fff0d6"/>
           <text x="460" y="126" font-size="16">按验证集 NLL 选型</text>
           <text x="460" y="155" font-size="14">两种方法各定 1 份</text>
-          <text x="460" y="183" font-size="14">选型前不看测试集</text>
+          <text x="460" y="183" font-size="14">测试分不参与选型</text>
           <rect x="650" y="95" width="100" height="129" rx="8" fill="#e6f4ee"/>
           <text x="661" y="129" font-size="15">任务测试</text>
           <text x="661" y="159" font-size="15">保留探针</text>
           <text x="661" y="189" font-size="15">独立重载</text>
           <path d="M390,41 H700 V93" stroke="#4673bd" stroke-width="2" fill="none" marker-end="url(#pa-arrow)"/>
         </svg>
-        <figcaption>三条路径共享同一底座与生成预算。验证集只用来挑选学习率，测试集和保留探针负责呈现最终收益与潜在退化。</figcaption>
+        <figcaption>三条路径共享同一底座与生成预算。冻结基线先跑测试和保留探针。两种微调方法只按验证 NLL 选学习率，均选定后才评估入选模型。</figcaption>
       </figure>
     </section>
 
@@ -175,7 +175,7 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
 
     <section class="article-section" id="comparison">
       <h2>04 · 先按验证集定方案，再拆开看收益与退化</h2>
-      <p>实验运行前就约定好候选网格：全参数 SFT 尝试学习率 <code>2e−5</code> 和 <code>8e−5</code>，LoRA-SFT 尝试 <code>2e−4</code> 和 <code>8e−4</code>（因为 LoRA 仅更新少量低秩因子，通常需要比全参数高一个数量级的学习率）。每种方法各自按验证集平均 NLL 选出更优的一档（若完全并列则选较小学习率），选定并锁定后，才去评测测试集与保留探针。</p>
+      <p>实验运行前就约定好候选网格：全参数 SFT 尝试学习率 <code>2e−5</code> 和 <code>8e−5</code>，LoRA-SFT 尝试 <code>2e−4</code> 和 <code>8e−4</code>（因为 LoRA 仅更新少量低秩因子，通常需要比全参数高一个数量级的学习率）。每种方法各自按验证集平均 NLL 选出更优的一档（若完全并列则选较小学习率），两种方法都锁定后，再评测入选模型的测试集与保留探针。<a href="labs/pretrained_adaptation/run.py">脚本</a>在搜索前已保存冻结基线的测试与保留结果，选型函数没有使用这些分数。</p>
       <div class="pa-table" tabindex="0">
         <table>
           <thead>
@@ -194,7 +194,7 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
           </tbody>
         </table>
       </div>
-      <p>上面耗时的参考环境是单机 2 线程 CPU，仅统计训练循环本身（不含模型加载与最终生成）；全流程 8 个子进程合计约 35.6 秒。可以看到，在相同的 32 次更新里，LoRA 只维护 23 万个参数的优化器状态，因此单步耗时不到全参数的三分之一。不过这只是单一种子、极小任务上的观察，不能直接外推为“LoRA 在所有任务上都优于全参数”。</p>
+      <p>上面耗时的参考环境是单机 2 线程 CPU，仅统计训练循环本身（不含模型加载与最终生成）；全流程 8 个子进程合计约 35.6 秒。可以看到，在相同的 32 次更新里，两档入选配置的耗时比为 2.080 / 6.202 ≈ 33.54%，LoRA 约为全参的三分之一。优化器状态规模和反向计算等同时变化，未做消融，无法把耗时差全部归因于某一项。不过这只是单一种子、极小任务上的观察，不能直接外推为“LoRA 在所有任务上都优于全参数”。</p>
 
       <div class="lab">
         <div class="lab-head">
@@ -274,7 +274,16 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
       <div class="pa-notice">
         <strong>为什么不能只报“测试集 8 / 8”？</strong>切到“通用能力保留探针”仔细看就会发现真实的能力退化：面对“2 + 2”，冻结基线回答 <code>2 + 2 is 4.</code>，事实完全正确，只是因为多了完整句子被严格规则判错；而经过微调的全参数模型和 LoRA 模型都学会了“只蹦一个极短词”，却异口同声地答成了 <code>2</code>。全参数模型甚至把“hot 的反义词”答成了 <code>hot</code>。尽管保留探针的严格匹配数从 0 / 6 涨到了 2 / 6 或 4 / 6，但这绝不意味着通用能力变强了——<strong>格式遵循和事实正确必须拆开检查</strong>。
       </div>
-      <p>测试集从 0 / 8 升到 8 / 8，只说明模型学会了在这个固定目录模板下按要求输出单个颜色词；它并没有测试更换措辞、遇到目录外物品时拒答或中文指令。如果在看到上述退化后打算改进训练数据（比如混入通用问答回放样本），应当另建新的验证集和测试集，不要盯着这 6 条探针反复调参后再宣称“未见测试通过”。</p>
+      <div class="lab" id="paired-probe">
+        <h3>贯通实验 1 · 不看问题也能得 8 / 8 吗？</h3>
+        <p>查看<a href="labs/pretrained_adaptation/data.py">原数据生成器</a>。只问 K，颜色按序循环，事实按奇偶交换。看到 red blue、green yellow 取第一色，否则取第二色（原题其余组合是 green blue、red yellow）。按这条规则重算 8 个测试编号，能全部命中。</p>
+        <p>固定同一份目录，分别问 K 和 Z。新例子把 12 种不同色的有序配对、两种事实顺序、两个编号独立交叉。下表只运行上述规则，没有调用模型。</p>
+        <label>切换目录（1–48）<input type="range" id="paPair" min="1" max="48" value="1"></label>
+        <p id="paFacts" aria-live="polite"></p>
+        <div class="pa-table" tabindex="0"><table><thead><tr><th>问题</th><th>应答</th><th>忽略问题的规则</th><th>结果</th></tr></thead><tbody id="paProbeResults"></tbody></table></div>
+        <p>同一对最多答对一道，规则得 48 / 96。若模型能成对答对，就能排除这条固定规则。原记录不足以证明模型采用了它。接着试 <a href="generative-rlvr.html#grading-contrast">E.17 同一答案换判分</a>。</p>
+      </div>
+      <p>测试集从 0 / 8 升到 8 / 8，只说明模型在这 8 题上返回了正确颜色词；它并没有测试更换措辞、遇到目录外物品时拒答或中文指令。如果在看到上述退化后打算改进训练数据（比如混入通用问答回放样本），应当另建新的验证集和测试集，不要盯着这 6 条探针反复调参后再宣称“未见测试通过”。</p>
     </section>
 
     <section class="article-section" id="delivery">
@@ -299,7 +308,7 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
           <text x="35" y="137" font-size="16">Adapter + 配置</text>
           <text x="248" y="76" font-size="16">新进程先核对绑定</text>
           <text x="248" y="104" font-size="14">再加载并跑固定探针</text>
-          <text x="248" y="130" font-size="14">逐位比对重载 logits</text>
+          <text x="248" y="130" font-size="14">核对首条提示末位 logits</text>
           <g stroke="#4673bd" fill="none" stroke-width="2" marker-end="url(#pa-arrow-save)">
             <path d="M195,55 H228"/>
             <path d="M195,132 H228"/>
@@ -313,8 +322,8 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
         <figcaption>这套流程验证的是<strong>推理交付</strong>。如果需要中断后继续训练，还必须保存优化器、随机状态与数据进度。</figcaption>
       </figure>
 
-      <p>两个入选模型在全新 Python 进程中重新加载后，对固定探针输入的下一 token logits 与训练进程末尾相比，最大绝对误差均为 <code>0</code>。接着对 LoRA 执行 <code>merge_and_unload(safe_merge=True)</code>，把低秩增量正式合并进底座权重 <code>W₀</code>：在 FP32 下，合并前后同一探针输出的 logits 最大绝对差为 <code>1.335 × 10⁻⁴</code>，落在预设的 <code>2 × 10⁻⁴</code> 容差之内（差异源于浮点加法结合律不同）。</p>
-      <p>线上部署时要特别小心<strong>重复合并</strong>：如果已经把增量加进 <code>W₀</code> 保存成了新权重，之后又把同一个 LoRA 适配器挂上去，增量就会被加两次，导致输出彻底跑偏。另外，由于本实验没有保存 AdamW 优化器状态和随机数状态，这里的验收只代表“推理重载通过”；完整的断点续训流程请参考 <a href="pytorch-decoder-lab.html">E.15</a> 和 <a href="training-diagnostics.html">B.14</a>。</p>
+      <p>两个入选模型在全新 Python 进程中重新加载后，对首个训练提示最后一个位置的下一 token logits 与训练进程末尾相比，最大绝对误差均为 <code>0</code>。接着对 LoRA 执行 <code>merge_and_unload(safe_merge=True)</code>，把低秩增量正式合并进底座权重 <code>W₀</code>：在 FP32 下，合并前后同一探针输出的 logits 最大绝对差为 <code>1.335 × 10⁻⁴</code>，落在预设的 <code>2 × 10⁻⁴</code> 容差之内（差异源于浮点加法结合律不同）。</p>
+      <p>线上部署时要特别小心<strong>重复合并</strong>：如果已经把增量加进 <code>W₀</code> 保存成了新权重，之后又把同一个 LoRA 适配器挂上去，增量就会被加两次，导致输出彻底跑偏。另外，由于本实验没有保存 AdamW 优化器状态和随机数状态，这里的验收只代表这条输入末位的推理重载通过，不能推出所有输入与位置都一致；完整的断点续训流程请参考 <a href="pytorch-decoder-lab.html">E.15</a> 和 <a href="training-diagnostics.html">B.14</a>。</p>
     </section>
 
     <section class="article-section" id="practice">
@@ -352,8 +361,8 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
 
       <form class="quiz choice-exercise" id="pa-q-retention" data-answer="separate" data-explanation="格式遵循和事实正确性是两件事。冻结基线可能表述偏长但事实正确，微调后可能变短却答错事实。">
         <h3>4 · 保留探针的严格匹配率从 0 / 6 升到 4 / 6，能否说明通用能力提升了？</h3>
-        <label><input type="radio" name="pa-retention" value="yes">可以，分数上涨已经证明能力提升。</label>
         <label><input type="radio" name="pa-retention" value="separate">不可以，必须把格式合规、事实正确与任务覆盖拆开检查。</label>
+        <label><input type="radio" name="pa-retention" value="yes">可以，分数上涨已经证明能力提升。</label>
         <button class="btn" type="submit">核对</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -385,8 +394,8 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/pretrained-adaptation-evidence.js"></script>
 <script src="assets/pretrained-adaptation.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

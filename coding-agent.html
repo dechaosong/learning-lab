@@ -52,10 +52,10 @@
 
     <section class="article-section" id="locate">
       <h2>02 · 两个同名函数，三条调用路径</h2>
-      <p>先按路径找入口文件，再按符号名找定义。这里的“符号”指代码里有名字的对象，例如函数 <code>freeShipping</code>。看到两个定义后，回到调用它的文件，核对开头的 <code>import</code> 指向哪个模块。最后，从入口逐行往下读，遇到 <code>return</code> 就停下，后面的语句不会再执行。</p>
+      <p>开场是只修了零售函数的 v1。下面先退回修补前的 v0，20 元在购物车和结算都收运费。先按路径找入口文件，再按符号名找定义。这里的“符号”指代码里有名字的对象，例如函数 <code>freeShipping</code>。看到两个定义后，回到调用它的文件，核对开头的 <code>import</code> 指向哪个模块。最后，从入口逐行往下读，遇到 <code>return</code> 就停下，后面的语句不会再执行。</p>
       <figure class="ca-map">
         <div class="ca-lane">
-          <strong>购物车</strong><span>直接调用</span><span class="ca-shop">零售 · freeShipping<small>rules/shop.js</small></span>
+          <strong>购物车</strong><span>直接调用</span><span class="ca-shop">零售 · freeShipping<small>v0 · total &gt; 20 · rules/shop.js</small></span>
         </div>
         <div class="ca-lane">
           <strong>结算</strong><span class="ca-guard">先查金额<small>≤ 20 元就收 6 元并结束</small></span><span class="ca-shop">零售 · freeShipping<small>其余金额才走到这里</small></span>
@@ -63,7 +63,7 @@
         <div class="ca-lane">
           <strong>批发</strong><span>直接调用</span><span class="ca-bulk">批发 · freeShipping<small>rules/bulk.js</small></span>
         </div>
-        <figcaption>图 1　初始版本的调用路径。沿箭头读，试着让 20 元分别走过三行。中间这行即使写着函数调用，也可能在调用前结束。</figcaption>
+        <figcaption>图 1　初始版本 v0 的调用路径。零售和批发函数此时都用 total &gt; 20。沿箭头读，试着让 20 元分别走过三行。中间这行即使写着函数调用，也可能在调用前结束。</figcaption>
       </figure>
       <p>“调用方”检索给出代码里写了调用的地方，实际运行还要看分支条件。两个定义一字不差，也可能各管一个业务。只看搜索命中数，既容易改到批发，又容易漏看结算里的提前返回。</p>
       <h3>编辑之前，把可写范围缩到具体位置</h3>
@@ -135,6 +135,11 @@
           <button type="button" class="btn primary" id="caFull">运行独立验收</button>
         </div>
         <pre id="caReports" aria-live="polite"></pre>
+        <h4 id="caProbe">单笔试算 · 当前已应用版本</h4>
+        <p class="small">输入非负金额，查看三个入口的调用路径。这里的结果单独核对，不改变上方 15 项的分母。</p>
+        <label>商品金额（元）<input id="caAmount" type="number" value="20" step="any" min="0"></label>
+        <button type="button" class="btn" id="caProbeReset">恢复 20 元</button>
+        <div id="caProbeResult" class="note" aria-live="polite"></div>
         <p id="caStatus" role="status">先运行独立验收，记录初始失败。</p>
         <details id="caCases" hidden>
           <summary>逐项查看预期、实际运费和执行路径</summary>
@@ -167,7 +172,7 @@
       <aside class="note"><strong>独立到什么程度？</strong>　本页的期望表固定在编辑器之外，不能用改条件的控件改掉。实际值由同一个页面里的小型解释器计算。它只懂这五个文件的结构，无法发现真实语言的编译、打包或运行环境问题。15 项全过也只覆盖这些输入。</aside>
       <details>
         <summary>反过来试试 · 能让 15 项全过，却仍然算错运费吗？</summary>
-        <p>保留修好的零售条件，把结算提前返回条件故意改为 <code>total &gt;= 42</code>。再跑一次独立验收。表里的最大金额只有 30 元，所有用例都会绕开这行。现在手算一笔 42 元的订单，结算会提前收取 6 元，违反工单。</p>
+        <p>保留修好的零售条件，把结算提前返回条件故意改为 <code>total &gt;= 42</code>。再跑一次独立验收。表里的最大金额只有 30 元，所有用例都会绕开这行。在<a href="#caProbe">单笔试算</a>输入 42 元，结算会提前收取 6 元，违反工单。</p>
         <p>这解释了为什么全过后还要读差异。看到补丁引入了新门槛，就在它的两侧和边界补用例，追问这个门槛的需求依据。试完记得回滚这次故意改错的条件并重验。</p>
       </details>
       <p>迁移到真实项目时，可以先在干净的隔离环境复现原问题，再用同一组输入检查补丁前后差异。运行测试前也要看清脚本会做什么，例如是否会访问外部服务。若必要环境缺失，就记录哪一项没跑、为何没跑，以及这会影响哪个结论。</p>
@@ -264,9 +269,9 @@
     <footer>学习实验室 · G.20 Coding Agent：从定位代码到独立验收</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/coding-agent.js?v=1af982582725"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/coding-agent.js?v=1c83489df938"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

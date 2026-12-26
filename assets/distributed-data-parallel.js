@@ -1,5 +1,15 @@
 (function () {
   'use strict';
+  function windowGradient(ignore0, ignore1) {
+    const rows = [ignore0 ? [] : [1, 3], ignore1 ? [] : [5, 7]];
+    const counts = rows.map(row => row.length);
+    const n = counts[0] + counts[1];
+    if (n === 0) return {counts, n, gradient: null};
+    const scaled = rows.map(row => row.reduce((sum, y) => sum - 2 * y, 0) * 2 / n);
+    return {counts, n, scaled, gradient: (scaled[0] + scaled[1]) / 2};
+  }
+  if (typeof module !== 'undefined') module.exports = {windowGradient};
+  if (typeof document === 'undefined') return;
   const byId = id => document.getElementById(id);
   function explain() {
     const uneven = byId('ddpSplit').value === 'unequal';
@@ -18,5 +28,18 @@
   }
   for (const id of ['ddpSplit', 'ddpWeight', 'ddpTail', 'ddpEpoch']) byId(id).addEventListener('change', explain);
   byId('ddpReset').addEventListener('click', explain);
+  function renderWindow() {
+    const r = windowGradient(byId('ddpIgnore0').checked, byId('ddpIgnore1').checked);
+    byId('ddpWindow').textContent = '两卡有效目标数为 ' + r.counts.join('、') + '，N = ' + r.n +
+      (r.n === 0 ? '。全组跳过本次更新，不能除以 0。' :
+        '。按 2/N 缩放的局部梯度和为 ' + r.scaled.join('、') +
+        '，两卡都参与同步，平均梯度为 ' + r.gradient + '。');
+  }
+  for (const id of ['ddpIgnore0', 'ddpIgnore1']) byId(id).addEventListener('change', renderWindow);
+  byId('ddpReset').addEventListener('click', () => {
+    byId('ddpIgnore0').checked = byId('ddpIgnore1').checked = false;
+    renderWindow();
+  });
+  renderWindow();
   explain();
 })();

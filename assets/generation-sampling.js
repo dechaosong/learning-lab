@@ -97,7 +97,9 @@ function renderDistribution(dist){
   try{
    const u=manualValue();
    selected=sample(dist.final,u);
-   hint.textContent='手动预览选「'+word(selected)+'」。自动生成使用种子。';
+   const left=dist.final.slice(0,selected).reduce((a,b)=>a+b,0);
+   const right=left+dist.final[selected];
+   hint.textContent='手动预览选「'+word(selected)+'」。实际比较 '+(u<right?left+' ≤ '+u+' < '+right:'累计舍入后回退到最后一个正概率项')+'。自动生成使用种子。';
   }catch(err){hint.textContent=err.message;$('genManual').disabled=true;}
  }
  const percent=p=>p===0?'0%':p===1?'100%':p<0.001?'&lt;0.1%':p>0.999?'&gt;99.9%':(p*100).toFixed(1)+'%';

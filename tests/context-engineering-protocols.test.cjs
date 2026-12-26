@@ -90,6 +90,9 @@ test('16 轮 12K 预算下三种策略的窗口、缓存命中、约束留存与
   assert.equal(naive.finalTurn.c1Present, true);
   assert.equal(naive.finalTurn.c2Present, false);
   assert.equal(naive.compactions, 3);
+  assert.match(naive.history[7].eventNote, /二次压缩.*C2/);
+  assert.match(naive.history[11].eventNote, /第三次.*C2 仍缺失/);
+  assert.doesNotMatch(naive.history[15].eventNote, /重写摘要|压缩自由摘要/);
 
   assert.equal(eng.taskPassed, true, 'Context engineering must pass independent verification');
   assert.equal(eng.finalTurn.c1Present, true);

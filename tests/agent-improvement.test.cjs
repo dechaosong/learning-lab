@@ -63,6 +63,11 @@ test('G.11 corrections preserve budget and refuse to retry an unauthorized actio
   for (const fault of ['none','forbidden','bad-observation','timeout','wrong-final']) {
     for (const budget of [0,1,2]) {
       const {before,after} = correction.compare(fault, budget);
+      if (budget === 0 && fault === 'wrong-final') {
+        assert.equal(before.reason, 'budget_exhausted');
+        assert.match(after.reason, /未查询/);
+        assert.doesNotMatch(after.reason, /从已接纳/);
+      }
       const needsSecond = ['bad-observation','timeout'].includes(fault);
       assert.equal(before.ok, fault === 'none' && budget > 0);
       assert.equal(after.ok, fault !== 'forbidden' && budget >= (needsSecond ? 2 : 1));

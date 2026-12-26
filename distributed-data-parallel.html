@@ -75,11 +75,12 @@
       <p>即便每个 Rank 都正确拿到了互不重叠的样本，梯度平均里还藏着第二个更隐蔽的陷阱。假设通信组共有 <code>W</code> 个进程，Rank <code>r</code> 上有 <code>nᵣ</code> 个有效目标 token，单个目标的损失记作 <code>ℓ</code>，全局总有效目标数为 <code>N = Σ nᵣ</code>。</p>
       <p>大语言模型训练通常希望优化<strong>全局所有有效 token 的平均损失</strong>，即 <code>Σ ℓ / N</code>。但 PyTorch DDP 默认做的是把每个 Rank 传给它的本地梯度直接除以 <code>W</code> 求平均。如果你在每个 Rank 上先按各自的 <code>nᵣ</code> 求了本地均值，再交给 DDP 按进程数平均，实际上得到的是“每个进程等权”，而不是“每个 token 等权”！</p>
       <div class="formula">
-        先求本地均值再经 DDP 平均：g = (1 / W) Σᵣ [ (1 / nᵣ) Σⱼ ∇ℓᵣⱼ ]<br>
+        各 nᵣ &gt; 0 时，先求本地均值再经 DDP 平均：g = (1 / W) Σᵣ [ (1 / nᵣ) Σⱼ ∇ℓᵣⱼ ]<br>
         真正的全局 token 平均梯度：g* = (1 / N) Σᵣ Σⱼ ∇ℓᵣⱼ<br>
-        通用修正写法：每个 Rank 构造本地损失 Lᵣ = (W / N) Σⱼ ℓᵣⱼ，再由 DDP 自动除以 W
+        N &gt; 0 时，每个 Rank 构造本地损失 Lᵣ = (W / N) Σⱼ ℓᵣⱼ，再由 DDP 自动除以 W
       </div>
-      <p>当所有 Rank 的有效目标数 <code>nᵣ</code> 恰好相等时，两种写法完全等价。可一旦出现变长文本、Padding 掩码、<code>ignore_index</code>（忽略提示词标签）或除不尽的尾批，各 Rank 的 <code>nᵣ</code> 就会不同，必须先跨进程汇总出全局有效 token 总数 <code>N</code>，再用 <code>W / N</code> 对本地损失求和做缩放。还要特别留意边界情况：如果某个 Rank 这一步恰好全是忽略标签（<code>nᵣ = 0</code>），绝不能直接对空集合求均值（否则会产生 <code>NaN</code>）。</p>
+      <p>当各 Rank 的有效目标数相等且非零时，两种写法等价。变长、填充、忽略标签或尾批都可能改变计数。若做梯度累积，<code>nᵣ</code> 统计该 Rank 整个累积窗口的有效目标，<code>N</code> 汇总同一窗口所有 Rank。提前汇总标签计数，每个微批用同一 <code>W / N</code> 乘本地损失之和，无需再除累积步数。</p>
+      <p>先判断 <code>N = 0</code>。此时所有 Rank 一致跳过这次更新并清空梯度，避免除零和 AdamW 在零梯度下仍衰减权重。若 <code>N &gt; 0</code> 但某个 Rank 没有有效标签，该 Rank 仍要正常执行前向，用与计算图相连的零和（如有限 logits 上的 <code>logits[valid].sum()</code>，其中 <code>valid</code> 全假）参与反向和同步，不能直接跳过或对空集求均值。</p>
       <p>用一个极简手算例感受差别：设标量参数 <code>w = 0</code>，单目标损失 <code>ℓ = (w − y)²</code>，因此每个目标的梯度就是 <code>−2y</code>。现在 4 个目标 <code>y ∈ {1, 3, 5, 7}</code> 不均匀地分到两个 Rank——Rank 0 只有 <code>y = 1</code>（梯度 <code>−2</code>），Rank 1 有 <code>y = 3, 5, 7</code>（梯度 <code>−6, −10, −14</code>，本地均值 <code>−10</code>）。按进程等权平均得到 <code>(−2 + (−10)) / 2 = −6</code>，而真正的全局 4 个 token 平均梯度是 <code>(−2 − 6 − 10 − 14) / 4 = −8</code>！注意：出错时两个 Rank 收到的都是完全相同的 <code>−6</code>，说明<strong>“各进程梯度一致”绝不等于“优化的目标正确”</strong>。</p>
 
       <figure class="course-figure" id="cf-i07-token-weights">
@@ -111,6 +112,14 @@
         <p>通用做法是先计算本地梯度之和，再乘以进程数 <code>W</code> 并除以全局有效目标数 <code>N</code>，最后交给 DDP 按进程数 <code>W</code> 求平均；如果手里是本地均值，则先乘回各自的有效目标数 <code>nᵣ</code> 再按 <code>W / N</code> 缩放。</p>
         <div id="ddpArithmetic" class="formula"></div>
         <pre class="transformer-output" id="ddpResult"></pre>
+
+        <h3>边界实验 · 哪个 Rank 还要同步？</h3>
+        <p>下方单独模拟一个累积窗口，固定两卡各两个微批，每批仅有一个候选标签。两卡分别拿到 [1,3] 和 [5,7]，仍用上面的平方损失。试着依次忽略两卡的全部标签。</p>
+        <div class="controls">
+          <label for="ddpIgnore0"><input type="checkbox" id="ddpIgnore0"> 忽略 Rank 0 的两个标签</label>
+          <label for="ddpIgnore1"><input type="checkbox" id="ddpIgnore1"> 忽略 Rank 1 的两个标签</label>
+        </div>
+        <p id="ddpWindow" class="formula" aria-live="polite"></p>
 
         <h3>查看真实 <code>DistributedSampler</code> 采样输出</h3>
         <div class="controls">
@@ -155,7 +164,7 @@
           <text x="685.0" y="44" text-anchor="middle">所有 Bucket 同步完成</text>
           <text x="685.0" y="66" text-anchor="middle">才用完整梯度更新参数</text>
           <rect class="alt" x="20" y="150" width="780" height="72" rx="9"/>
-          <text x="410.0" y="174" text-anchor="middle">所有 Rank 必须按完全一致的顺序进入集合通信；任一方跳过或异常退出都会让其余进程无限等待</text>
+          <text x="410.0" y="174" text-anchor="middle">各 Rank 须按相同顺序进入集合通信，顺序不一致可能导致挂起、超时或报错</text>
           <text x="410.0" y="196" text-anchor="middle">配套 CPU 实验会记录真实的 Gloo 通信事件，但不用于衡量多 GPU 通信隐藏比例</text>
           <text x="25" y="265">图示展示的是逻辑依赖顺序，并非按时间等比例绘制。</text>
         </svg>
@@ -163,7 +172,7 @@
       </figure>
       <p>在分布式通信里，需要通信组内所有进程共同参与的原语称为<strong>集合通信（Collective）</strong>，All-Reduce 是其中最常见的一种。实际运行时，底层的通信原语（例如日志中能看到的 <code>c10d::allreduce_</code> 和 <code>gloo:all_reduce</code>）做的往往只是元素级求和（SUM），而 DDP 在此之上再除以 <code>world_size</code> 完成平均。不要把“调用了一次 All-Reduce”简单等同于“已经算对了全局平均梯度”，真正的分母永远取决于你的损失定义。</p>
       <div class="note"><strong>集合通信代价直觉：Ring All-Reduce 与 Tree All-Reduce。</strong>设梯度总字节数为 <code>Φ</code>、进程数为 <code>W</code>、单次消息启动延迟为 <code>α</code>、单链路带宽为 <code>β</code>。经典 <strong>Ring All-Reduce</strong> 分成 1 次 Reduce-Scatter 与 1 次 All-Gather，每张卡总共发送（以及接收）的数据量为 <code>2 · (W − 1) / W · Φ</code>，带宽项与卡数 <code>W</code> 几乎无关（大 <code>W</code> 时趋近 <code>2Φ / β</code>），但延迟步数为 <code>2(W − 1)α</code>，卡数很大时小张量会被延迟拖慢；<strong>Tree All-Reduce</strong> 则把延迟步数压到 <code>O(log W)</code>。NCCL 会按张量大小与集群规模动态选择 Ring 或 Tree，这也是 DDP 要把大量小参数梯度打包进连续 <strong>Bucket</strong> 再发通信的根本原因——把许多小延迟合并成少量大带宽传输。</div>
-      <p>再看<strong>梯度累积（Gradient Accumulation）</strong>。教科书常把有效全局 Batch 写成 <code>每 Rank 微批大小 × Rank 数 × 累积步数</code>，但请记住，这个乘法只在每个微批都完整、等长且没有重复样本时才精确成立；对于变长文本，更稳妥的做法是直接统计每一步更新实际涵盖的有效 token 总数。如果两份等目标数的微批各求了本地均值，必须在反向前把每次的 <code>loss</code> 除以累积步数 2，漏除会把最终梯度白白放大 2 倍。</p>
+      <p>做<strong>梯度累积</strong>时，每个 Rank 每个微批固定 B 条，累积 m 次，样本出现次数就是 <code>B × W × m</code>，文本长短和重复采样都不改变次数。尾批不足时改用实际条数求和。去重样本数按样本 ID 统计，有效目标总数 N 则按每次出现时未被忽略的标签计数。例如两卡各取同一条含 3 个有效目标的样本一次，出现 2 次、去重 1 条、N 为 6。若所有微批、所有 Rank 的有效目标数相等且非零，也可把每个微批的本地均值除以 m 后再反向。</p>
       <p>在多进程 DDP 中配合梯度累积时，可以用 <code>model.no_sync()</code> 上下文管理器跳过前几次微批的中间通信，只在最后一次微批触发梯度同步（注意整个前向和反向都应放在 <code>no_sync()</code> 内部，以免破坏同步钩子）。此外，梯度裁剪必须放在全部微批累积并同步完成之后执行；如果启用了 <strong>AMP（Automatic Mixed Precision，自动混合精度训练）</strong>，还要先通过 <code>scaler.unscale_()</code> 还原梯度缩放比例，再做裁剪。</p>
     </section>
 
@@ -172,7 +181,7 @@
       <p>当数据集样本总数不能被进程数整除时，<strong><code>DistributedSampler</code>（分布式数据采样器）</strong>必须做出取舍。以 5 个样本分给 2 个 Rank 为例：设 <code>drop_last = False</code> 时，采样器会把总观察数补齐到 6 次，必然重复读取其中某个样本；设 <code>drop_last = True</code> 时，则截断为 4 次，会直接漏掉 1 个样本。换句话说，无论选哪一项，都不是严格的“5 个样本各出现一次”。还要分清 <code>DistributedSampler</code> 的 <code>drop_last</code> 和 <code>DataLoader</code> 的 <code>drop_last</code>：前者决定如何把全量数据均分给各进程，后者决定每个进程本地拼 Batch 时是否丢掉不满一整批的尾巴。</p>
       <p>如果开启了随机打乱（<code>shuffle = True</code>），所有 Rank 必须共享同一个随机种子，并且在每一轮（Epoch）创建迭代器之前调用 <code>sampler.set_epoch(epoch)</code>，否则每一轮打乱出来的样本顺序都会完全一样。在做验证或测试评估时要格外小心：如果直接套用 <code>DistributedSampler(drop_last=False)</code>，补齐出来的重复样本会把评估指标的分子分母一起污染，因此评估阶段应当按样本 ID 去重，或者改用不补齐的分布式评测分片方案。</p>
       <p>说到断点保存（Checkpointing），由于 DDP 保证各 Rank 权重一致，只让 Rank 0 保存一份模型权重即可。但如果想在中断后严格复现后续训练轨迹，单存模型权重是不够的——优化器状态、学习率调度器、各 Rank 的数据读取位置与随机数生成器状态同样会影响下一步结果；而且一旦重启时改变了 <code>world_size</code>，数据分片与样本顺序都会改变，轨迹自然也会分叉。关于单进程断点恢复详见 <a href="pytorch-decoder-lab.html">E.15</a>，分片状态保存与恢复详见下一章 <a href="sharded-training.html">I.08 FSDP 与 ZeRO</a>。</p>
-      <div class="warning"><strong>排查分布式“卡死（Hang）”的实用顺序：</strong>第一，检查所有 Rank 是否按完全相同的顺序进入每一次集合通信（哪怕只是一个条件分支导致某个 Rank 多调或少调了一次 All-Reduce，全组就会永久死等）；第二，检查各 Rank 的数据循环步数是否一致；第三，检查是不是某个 Rank 已经提前抛出异常却没有及时通知其他进程。工程上务必设置有限的通信超时（Timeout），记录每个 Rank 的独立错误日志并在退出时清理进程组。</div>
+      <div class="warning"><strong>排查分布式“卡死（Hang）”的实用顺序：</strong>第一，检查所有 Rank 是否按完全相同的顺序进入每一次集合通信（哪怕只是一个条件分支导致某个 Rank 多调或少调了一次 All-Reduce，其余进程可能挂起，直到通信超时、对端退出或后端报错。本章两个 DDP 脚本都设置了 30 秒的进程组超时）；第二，检查各 Rank 的数据循环步数是否一致；第三，检查是不是某个 Rank 已经提前抛出异常却没有及时通知其他进程。工程上务必设置有限的通信超时（Timeout），记录每个 Rank 的独立错误日志并在退出时清理进程组。</div>
     </section>
 
     <section class="article-section" id="evidence">
@@ -202,8 +211,8 @@
 
       <form class="quiz choice-exercise" id="ddp-success" data-answer="b" data-explanation="两个 Rank 同步后梯度相同，只说明通信把大家拉成了一致；是不是在优化预期的全局目标、数据有没有漏或重、以及运行是否更快，都需要分别检验。">
         <h3>3 · 同步之后发现两个 Rank 的梯度完全相同，这能直接证明什么？</h3>
-        <label><input type="radio" name="ddp-success" value="a">一定等价于预期的全局有效 token 平均优化目标。</label>
         <label><input type="radio" name="ddp-success" value="b">仅能说明被比较的张量在各 Rank 上同步一致，仍需额外核对目标分母与数据分片。</label>
+        <label><input type="radio" name="ddp-success" value="a">一定等价于预期的全局有效 token 平均优化目标。</label>
         <label><input type="radio" name="ddp-success" value="c">双 GPU 训练必然比单 GPU 获得近两倍加速。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
@@ -230,8 +239,8 @@
     <footer>学习实验室 · I.07 分布式数据并行（DDP）</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/training-systems-evidence.js"></script>
 <script src="assets/training-systems.js"></script>
 <script src="assets/distributed-data-parallel.js"></script>

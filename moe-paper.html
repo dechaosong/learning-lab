@@ -29,8 +29,8 @@
       <section class="article-section" id="problem">
         <h2>01 · 论文要解决的问题：模型变大，计算量也必须同比例暴涨吗？</h2>
         <p>建议先修：<a href="moe-routing.html">D.16 MoE 路由与容量</a>、<a href="softmax-classification.html">A.05 Softmax</a>；梯度推导可参考 <a href="backpropagation.html">B.02 反向传播</a>。第一次阅读可先通读第 01–03 节和第 05 节，第 04 节的正态条件概率推导可结合 <a href="probability-bayes.html">M.06 概率基础</a> 细看；读完后可前往 <a href="moe-systems.html">I.04 MoE 系统与通信</a>，追踪专家请求在多张卡之间的完整流转。</p>
-        <p>在传统的稠密前馈网络（Dense FFN）里，每个 token 都要乘遍整层权重——想把模型参数量扩大 10 倍，单步计算量往往也要跟着涨 10 倍。<strong>稀疏 MoE（Mixture of Experts，混合专家）</strong>给出了一条解耦思路：同一层里保留 N 位独立专家，但路由器只为每个 token 挑选其中 k 位执行（通常 k 远小于 N）。这样，<strong>模型可存储的参数容量</strong>与<strong>单个 token 的前馈计算量</strong>得以解耦；不过路由器、共享层、全部专家的显存占用以及跨卡通信依然需要单独核算。</p>
-        <p>本章精读的核心文献是 Shazeer 等人发表于 2017 年的《Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer》。混合专家的思想早在 1990 年代就已经出现，这篇论文的里程碑意义在于：它首次把可训练的稀疏门控、负载均衡损失与大规模分布式执行放进同一个工程框架，在语言建模与机器翻译任务上把网络规模推向千亿级参数。</p>
+        <p>在传统的稠密前馈网络（Dense FFN）里，每个 token 都要乘遍整层权重——想把模型参数量扩大 10 倍，单步计算量往往也要跟着涨 10 倍。<strong>稀疏 MoE（Mixture of Experts，混合专家）</strong>给出了一条解耦思路：同一层里保留 N 位独立专家，但路由器只为每个 token 挑选其中 k 位执行（通常 k 远小于 N）。这样，<strong>模型可存储的参数容量</strong>与<strong>单个 token 的前馈计算量</strong>得以解耦；不过路由器、共享层、全部专家的存储以及跨卡通信依然需要单独核算。</p>
+        <p>本章精读的核心文献是 Shazeer 等人发表于 2017 年的《Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer》。混合专家的思想早在 1990 年代就已经出现，这篇论文的里程碑意义在于：它首次把可训练的稀疏门控、负载均衡损失与大规模分布式执行放进同一个工程框架，但两项任务的规模不同。§5.2–5.4、表 2–5 中，语言建模的 MoE 层最大约 137B（1370 亿）参数，机器翻译表 2 中 2048 专家模型的总参数量为 8.7B（87 亿）。</p>
         <p>注意一个历史细节：这篇论文诞生于 Transformer 普及之前，原文是把 MoE 层插在堆叠 <strong>LSTM（Long Short-Term Memory，长短期记忆网络）</strong> 之间；为了方便衔接现代大模型，下文用大家熟悉的 FFN 接口来理解它，但不要误以为它是第一篇 Transformer MoE 论文。</p>
         <div class="mp-contract"><strong>阅读提示：</strong>本章用一组极简的 3 专家标量算例和 4 token 负载反例，让你直观看到解析梯度与辅助损失的变化；交互面板里使用固定扰动向量来隔离选路切换，不涉及随机抽样。如果想看真实 PyTorch Router 训练与多设备张量打包，可配合阅读 <a href="moe-routing.html#if-foundation">D.16 延伸实践</a> 与 <a href="moe-systems.html">I.04</a>。</div>
       </section>
@@ -83,8 +83,8 @@
       <section class="article-section" id="gradient">
         <h2>03 · top-1 路由为什么有时传不回梯度，有时却可以？</h2>
         <p>这是一个面试与工程实现中经常把人绕晕的问题。我们先假设当前入选集合 S 保持不变，把各位专家的输出简化为标量 eᵢ。</p>
-        <p><strong>情形一：在选中集合内归一化（2017 稀疏门控形式）。</strong>因为只对 S 里的元素做 Softmax，根据 Softmax 的求导法则，输出 y 对入选专家分数 Hⱼ 的导数为 ∂y/∂Hⱼ = Gⱼ(eⱼ − y)，而未入选专家的导数为 0。现在把 k = 1 代进去看看：集合里只有唯一一位专家 i*，归一化后必然有 Gᵢ* ≡ 1、y ≡ eᵢ*，因此 Gᵢ*(eᵢ* − y) = 1 × 0 = 0！也就是说，在 top-1 且集合内归一化时，<strong>主任务损失经门值传回路由分数的梯度恒为 0</strong>（不过被选中的专家本身仍能收到梯度，辅助均衡损失也能更新路由器）。</p>
-        <p><strong>情形二：保留全专家 Softmax 原概率（Switch Transformer 形式）。</strong>Switch（2021 预印本，2022 JMLR 正式版）换了一种写法：先对全部 N 位专家做完整的 p = softmax(z)，选出 i* = argmax p，再直接令 y = pᵢ* eᵢ*——<strong>不把 pᵢ* 重新归一化成 1</strong>。这样一来，门值 pᵢ* 依赖于全部 N 个分数 zⱼ，求导得到 ∂y/∂zⱼ = pⱼ(𝟙[j = i*] eⱼ − y)。哪怕是 top-1，不仅选中的 logit zᵢ* 能收到非零梯度，未选中的 logit 也会通过 Softmax 分母收到梯度！（当然，未选中专家的内部权重因为根本没参与前向计算，依然没有主任务梯度。）</p>
+        <p><strong>情形一：在选中集合内归一化（2017 稀疏门控形式）。</strong>因为只对 S 里的元素做 Softmax，根据 Softmax 的求导法则，输出 y 对入选专家分数 Hⱼ 的导数为 ∂y/∂Hⱼ = Gⱼ(eⱼ − y)，而未入选专家的导数为 0。现在把 k = 1 代进去看看：集合里只有唯一一位专家 i*，归一化后必然有 Gᵢ* ≡ 1、y ≡ eᵢ*，因此 Gᵢ*(eᵢ* − y) = 1 × 0 = 0！也就是说，在 top-1 且集合内归一化时，<strong>入选集合固定时，主任务损失经门值传回路由分数的局部梯度为 0</strong>（不过被选中的专家本身仍能收到梯度，可微的辅助均衡项也可能更新路由器）。</p>
+        <p><strong>情形二：保留全专家 Softmax 原概率（Switch Transformer 形式）。</strong>Switch（2021 预印本，2022 JMLR 正式版）换了一种写法：先对全部 N 位专家做完整的 p = softmax(z)，选出 i* = argmax p，再直接令 y = pᵢ* eᵢ*——<strong>不把 pᵢ* 重新归一化成 1</strong>。这样一来，门值 pᵢ* 依赖于全部 N 个分数 zⱼ，求导得到 ∂y/∂zⱼ = pⱼ(𝟙[j = i*] eⱼ − y)。即便 top-1，选中项和未选中项的 logit 都有可导路径，但任务梯度还要乘上游导数。把下方门值切为原概率、目标改为 1，默认输入下 y = 1，误差为零，三个任务梯度也都为零。（当然，未选中专家的内部权重因为根本没参与前向计算，依然没有主任务梯度。）</p>
         <p><strong>先猜再算：</strong>设三位专家的干净分数 z = [ln 3, ln 2, 0]（对应全 Softmax 概率 p = [1/2, 1/3, 1/6]），固定专家输出 e = [2, −1, 4]，目标值为 0，损失 L = y²/2。三种门值规则算出的结果截然不同：</p>
         <ul>
           <li><strong>top-1 集合内归一化：</strong>选中 E0，得 y = 2、L = 2、∂L/∂z = [0, 0, 0]。</li>
@@ -99,6 +99,9 @@
             <p>实时计算局部解析梯度（不含辅助损失）。固定扰动方向 ε = [0, 1, −1]，可调节尺度 s 观察 H = z + sε 越过切换阈值时的跳变。</p>
           </div>
           <div class="mp-controls">
+            <label for="mpTarget">损失目标 a
+              <select id="mpTarget"><option>0</option><option>1</option></select>
+            </label>
             <label for="mpK">每 token 专家数
               <select id="mpK">
                 <option value="1">top-1</option>
@@ -155,7 +158,7 @@
 
         <details>
           <summary>进阶细节：为什么不能直接对 top-k 索引求普通导数？</summary>
-          <p>只有当第 k 名与第 k + 1 名分数严格拉开差距时，微小扰动才不会改变入选集合 S，上面的解析导数才能成立。一旦两个分数发生名次互换，前向路径就发生了阶跃跳变，函数在该点不可微，也不能拿跨边界的中心差分当作梯度。</p>
+          <p>第 k 名与第 k + 1 名有严格分差时，微小扰动不改变入选集合。入选集合内部换序不改变加权和。若跨越入选边界，硬计数通常不可导，输出可能跳变，但换入换出的专家输出相同时也可能连续。跨边界的中心差分不能验证单侧区域内的局部梯度。</p>
         </details>
       </section>
 
@@ -164,7 +167,7 @@
         <p>很多人以为，只要让各位专家拿到的“门值总和”差不多，它们收到的请求数也就差不多了。Shazeer 等人在原论文 §4 中敏锐地指出：<strong>门值总量（Importance）</strong>与<strong>请求次数（Load）</strong>完全是两回事。</p>
         <p>论文先定义每位专家在一个批次上的重要性为稀疏门值之和 Iᵢ = Σₓ Gᵢ(x)，并加上惩罚项 L<sub>importance</sub> = w<sub>I</sub> · CV²(I)，其中 CV²(v) = 总体方差(v) / 均值(v)²（变异系数平方，均值为 0 时无定义）。</p>
         <p>但看下面这个反例：假设一个批次有 4 个 token，各自给三位专家的稀疏门值依次是 [1/3, 2/3, 0]、[1/3, 2/3, 0]、[1/3, 0, 2/3]、[1/3, 0, 2/3]。算一下每位专家的门值总量：三者都是 4/3，因此 CV²(I) = 0，看起来完美均衡！可数一数实际请求次数：E0 忙了 4 次，E1 和 E2 各只干了 2 次，硬负载为 [4, 2, 2]（CV² = 1/8）。E0 每次权重小一点，但每个 token 都找它，依然会拖慢整个并行批次。</p>
-        <p>既然硬计数直接求导处处为 0，论文在 Appendix A 里巧妙利用了第 02 节引入的高斯噪声：固定其他专家已经抽到的含噪分数，计算第 i 位专家“仅凭自身噪声分布，排进前 k 名的条件概率”，把它作为平滑可微的负载估计，再对估计负载加第二项 CV² 惩罚。</p>
+        <p>选中集合固定时硬计数的导数为零，跨入选边界时通常不可导。特别是 top-1 集合内归一化时，importance 也等于硬计数，局部不变。为给路由器提供平滑信号，论文在 Appendix A 里巧妙利用了第 02 节引入的高斯噪声：固定其他专家已经抽到的含噪分数，计算第 i 位专家“仅凭自身噪声分布，排进前 k 名的条件概率”，把它作为平滑可微的负载估计，再对估计负载加第二项 CV² 惩罚。</p>
         <details>
           <summary>进阶推导：条件入选概率 qᵢ(x) 与期望负载</summary>
           <div class="formula" tabindex="0">τᵢ = 其余 N − 1 个含噪分数中的第 k 大项（要求 k &lt; N 且 σᵢ &gt; 0）<br>qᵢ(x) = Pr[zᵢ + εᵢ σᵢ &gt; τᵢ] = Φ((zᵢ − τᵢ) / σᵢ)<br>估计负载 L̂ᵢ = Σₓ qᵢ(x)；L<sub>load</sub> = w<sub>L</sub> · CV²(L̂)</div>
@@ -223,7 +226,7 @@
 
       <section class="article-section" id="systems">
         <h2>06 · 论文里的算力优势，必须跨过系统与通信这关</h2>
-        <p>设共享模块参数为 S、路由器参数为 R、每位专家参数为 P<sub>e</sub>（暂不计共享专家）。整层总参数量为 S + R + N P<sub>e</sub>，单个 token 预计激活 S + R + k P<sub>e</sub>。但整批 token 往往会覆盖全部 N 位专家，所以显存仍需容纳整层参数。</p>
+        <p>设共享模块参数为 S、路由器参数为 R、每位专家参数为 P<sub>e</sub>（暂不计共享专家）。整层总参数量为 S + R + N P<sub>e</sub>，单个 token 预计激活 S + R + k P<sub>e</sub>。全部专家参数都要有存放处。本例假设不卸载，整层权重驻留设备，可跨卡分布。若按需从主存调入专家，还要核算搬运代价。</p>
         <p>Shazeer 等人在 2017 原论文 §3 就直面了一个工程矛盾：专家数 N 越多，分配到单个专家上的微批（micro-batch）就越小，GPU 矩阵乘法的算力利用率会随之下降；同时，把 token 跨卡发给对应专家并收回结果，还会带来不可忽视的 all-to-all（全对全）通信延迟。因此，“总参数扩大”“激活计算减少”与“端到端吞吐变快”是三件需要分别验证的事。关于训练算力估算为何不能把 MoE 总参数机械代入 Dense 的 6ND 公式，见 <a href="scaling-compute-budget.html#moe-budget">E.03 扩展律与算力预算</a>；前向派发、反向回传与并行通信组划分见 <a href="moe-systems.html#training-bridge">I.04 MoE 系统</a> 与 <a href="hybrid-parallelism.html#moe-groups">I.09 混合并行</a>。</p>
         <p>以后读任何 MoE 论文的评测表时，养成核对四个细节的习惯：① 对比基线是固定了“激活计算量”还是“总参数量”？② 训练数据与步数是否一致？③ 耗时是否计入了跨卡通信和容量丢弃？④ 专家微批大小与设备拓扑是怎样配置的？</p>
       </section>
@@ -237,7 +240,7 @@
             </thead>
             <tbody>
               <tr><td>Sparsely-Gated MoE（2017）</td><td>提出 noisy top-k 稀疏门控，以及 importance + 可微 load 双负载均衡损失</td><td>选中集合内归一化；实验架构以堆叠 LSTM 为主。</td></tr>
-              <tr><td>Switch Transformer（2021 / 2022）</td><td>简化为 top-1 路由、容量因子与单一项 f · P 辅助损失</td><td>直接保留未归一化的全 Softmax 原概率，避免 top-1 门控梯度归零。</td></tr>
+              <tr><td>Switch Transformer（2021 / 2022）</td><td>简化为 top-1 路由、容量因子与单一项 f · P 辅助损失</td><td>保留全 Softmax 的原概率，使门值对分数可导，具体任务梯度仍可能为零。</td></tr>
               <tr><td>Mixtral 8×7B（2024）</td><td>在现代 Decoder 中把每层 FFN 扩展为 8 位专家、每 token 选 2 位</td><td>注意力与词嵌入等模块共享，并非 8 个独立 7B 模型拼接；采用选中集合内 Softmax。</td></tr>
               <tr><td>DeepSeekMoE（2024）</td><td>拆分成更细粒度的专家，并设置始终激活的“共享专家”承接通用知识</td><td>细粒度提升专家组合空间，共享专家减少知识冗余；共享分支同样计入激活参数预算。</td></tr>
               <tr><td>DeepSeek-V3（2024 / 2025）</td><td>引入无辅助损失的动态偏置调均衡，并结合节点级路由限制控制跨机通信</td><td>主要靠动态偏置维持均衡，减轻辅助损失对语言建模的干扰；但仍保留极小权重的序列级均衡项，不可说成“完全没有辅助损失”。</td></tr>
@@ -245,7 +248,7 @@
           </table>
         </div>
         <p>DeepSeek-V3 的动态偏置有一个很精妙的设计——<strong>把“选路分数”和“输出权重”拆开</strong>：路由器先算出每个专家的 Sigmoid 亲和度 sᵢ，选 top-k 时用加上动态偏置后的 sᵢ + bᵢ 排名（热门专家的 bᵢ 调低、冷门专家的 bᵢ 调高），但算最终加权输出时，只用入选专家<strong>不含偏置的原亲和度 sᵢ</strong> 归一化！</p>
-        <p>举个小例子：设 s = [0.8, 0.6, 0.3]，动态偏置 b = [−0.4, 0, 0.2]，则选路分数 s + b = [0.4, 0.6, 0.5]，top-2 选出 E1 和 E2；而最终输出门值是按原亲和度 [0.6, 0.3] 归一化得 [2/3, 1/3]，而不是按 [0.6, 0.5] 归一化。这样既调节了负载，又不直接扭曲输出权重。</p>
+        <p>举个小例子：设 s = [0.8, 0.6, 0.3]，动态偏置 b = [−0.4, 0, 0.2]，则选路分数 s + b = [0.4, 0.6, 0.5]，top-2 选出 E1 和 E2；而相对门值按原亲和度 [0.6, 0.3] 归一化得 [2/3, 1/3]，而不是按 [0.6, 0.5] 归一化。这里只算 2∶1 的相对权重。复现推理时，<a href="https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/model.py#L556">官方实现</a>在归一化后还乘以 <a href="https://github.com/deepseek-ai/DeepSeek-V3/blob/main/inference/configs/config_671B.json#L13">671B 配置的 route_scale = 2.5</a>。</p>
         <p>最后，把视野拉回整个模型架构：<a href="architecture-evolution.html#moe-axis">I.03 架构演进</a> 把 MoE 与 GQA、MLA、状态空间模型并排放在同一张设计地图上——MoE 改变的是前馈层的条件计算，而 GQA / MLA / 线性递推改变的是历史记忆的读取与存储，它们完全可以正交组合（例如 DeepSeek-V3 就同时采用了 MLA 与细粒度 MoE）。</p>
       </section>
 
@@ -275,15 +278,15 @@
           <details><summary>推导</summary><p>均值为 8/3，总体方差为 ((4 − 8/3)² + 2 × (2 − 8/3)²) / 3 = 8/9，故 CV² = (8/9) / (64/9) = 1/8 = 0.125。</p></details>
         </form>
 
-        <form class="choice-exercise quiz" id="mp-q-gradient" data-answer="b">
+        <form class="choice-exercise quiz" id="mp-q-gradient" data-answer="b" data-explanation="单个选中项再做归一化，权重恒为 1。保留全体专家归一化后的原门值或加入辅助损失，路由器仍可能得到梯度。">
           <h3>4. 如何准确判断“top-1 路由器的梯度一定为 0”这一说法？</h3>
-          <label><input type="radio" name="mp-q-gradient" value="a">完全正确，任何 top-1 MoE 模型都无法训练路由器。</label>
           <label><input type="radio" name="mp-q-gradient" value="b">片面；只有在“选中集合内归一化”时，主任务经门值传回路由器的局部梯度才恒为 0，这不适用于 Switch 的原概率门值，也不涵盖辅助损失路径。</label>
+          <label><input type="radio" name="mp-q-gradient" value="a">完全正确，任何 top-1 MoE 模型都无法训练路由器。</label>
           <button class="btn" type="submit">核对</button>
           <output class="feedback" aria-live="polite"></output>
         </form>
 
-        <form class="choice-exercise quiz" id="mp-q-cost" data-answer="b">
+        <form class="choice-exercise quiz" id="mp-q-cost" data-answer="b" data-explanation="每个词元只计算所选专家。所有专家仍要存储，分发和收回词元也要通信。要看显存和延迟需核对实际设备与负载。">
           <h3>5. 如果一个 MoE 模型的单 token 激活参数量比同规模 Dense 模型小得多，由此能直接推出什么？</h3>
           <label><input type="radio" name="mp-q-cost" value="a">所有设备的显存占用、训练时间与推理延迟都会按相同比例下降。</label>
           <label><input type="radio" name="mp-q-cost" value="b">单个 token 预计触发的前馈参数计算量较少；但总显存占用、跨卡通信、微批利用率与最终模型效果都需要分别计算和实测。</label>
@@ -293,7 +296,7 @@
 
         <details>
           <summary>延伸思考题</summary>
-          <p>① 把第 03 节的损失目标从 0 改为 1（即 L = (y − 1)² / 2），在默认输入下验证 Switch 路径的任务梯度恰好也为 0，并解释“存在梯度通路”与“某个具体样本梯度非零”的区别；② 把第 04 节的四 token 门值反例画成连线图，分别标出每位专家的门值总量与请求数；③ 结合 <a href="moe-systems.html">I.04</a> 的一种多卡放置方案，区分哪些开销来自参数存储、哪些来自跨卡通信。</p>
+          <p>① 把第 03 节的损失目标从 0 改为 1（即 L = (y − 1)² / 2），保持默认分数与 top-1，切换到保留原概率，验证 Switch 路径的任务梯度恰好也为 0，并解释“存在梯度通路”与“某个具体样本梯度非零”的区别；② 把第 04 节的四 token 门值反例画成连线图，分别标出每位专家的门值总量与请求数；③ 结合 <a href="moe-systems.html">I.04</a> 的一种多卡放置方案，区分哪些开销来自参数存储、哪些来自跨卡通信。</p>
         </details>
         <p>本地代码与延伸实操：本页解析核源码见 <a href="assets/moe-paper-core.js">moe-paper-core.js</a>；真实 CPU 路由训练见 <a href="moe-routing.html#if-foundation">D.16 延伸实践</a> 与 <a href="labs/inference_foundations/README.md">运行指南</a>；多卡张量打包与合并见 <a href="labs/architecture_variants/README.md">I.04 实操说明</a>。</p>
       </section>
@@ -301,7 +304,7 @@
       <section class="article-section" id="sources">
         <h2>原论文阅读顺序与参考来源</h2>
         <ol class="source-list">
-          <li><a href="https://arxiv.org/html/1701.06538v1">Shazeer 等，Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer（2017，v1）</a>：建议先读 §2.1（式 1–5）理解含噪稀疏门控，再读 §4 与 Appendix A（式 6–11）看双均衡损失，最后读 §3 了解微批缩小与通信瓶颈。</li>
+          <li><a href="https://arxiv.org/pdf/1701.06538v1">Shazeer 等，Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer（2017，v1）</a>：建议先读 §2.1（式 1–5）理解含噪稀疏门控，再读 §4 与 Appendix A（式 6–11）看双均衡损失，最后读 §3 了解微批缩小与通信瓶颈。</li>
           <li><a href="https://jmlr.org/papers/v23/21-0998.html">Fedus 等，Switch Transformers（JMLR，2022；预印本 2021）</a>：对照 §2.1 的原概率门控与 §2.2 的容量因子和单一项辅助损失。</li>
           <li><a href="https://arxiv.org/html/2401.04088v1">Jiang 等，Mixtral of Experts（2024，v1）</a>：§2.1 展示了现代 Decoder 架构下的 8 选 2 稀疏 FFN 层设计。</li>
           <li><a href="https://arxiv.org/html/2401.06066v1">Dai 等，DeepSeekMoE（2024，v1）</a>：§3 提出细粒度专家切分与共享专家隔离机制。</li>
@@ -313,8 +316,8 @@
       <footer>学习实验室 · D.P2 · 稀疏 MoE 论文精读</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/moe-paper-core.js"></script>
   <script src="assets/moe-paper-ui.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="从真实模型配置读懂现代 Decoder 的结构细节：逐项手算 RMSNorm、LayerNorm、GELU、SiLU 与 SwiGLU，并在可复算的残差子块中核对张量形状、参数量与计算量。">
   <title>D.11 现代 Decoder 的结构细节 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/modern-decoder-details.css?v=5295772bb27f">
   <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -69,7 +69,7 @@
   "rms_norm_eps": 0.000001,
   "tie_word_embeddings": false
 }</code></pre>
-        <p>拿到这份 JSON 后，我们可以按步骤还原结构：先算出每个注意力头的维度为 4096 / 32 = 128；再看 FFN，中间宽度为 11008，说明前向包含两个 4096 → 11008 的投影和一个 11008 → 4096 的回投影。但光看 <code>hidden_act: "silu"</code> 还不足以断定它用了门控结构——必须打开同版本的 <a href="https://github.com/huggingface/transformers/blob/v4.31.0/src/transformers/models/llama/modeling_llama.py"><code>LlamaMLP.forward</code>、<code>LlamaDecoderLayer</code> 与 <code>LlamaRMSNorm</code></a>，才能确认它是三矩阵无偏置的 SwiGLU、Pre-Norm 布局且归一化不含偏置 β。</p>
+        <p>拿到这份 JSON 后，我们可以按步骤还原结构：先算出每个注意力头的维度为 4096 / 32 = 128；再看 FFN，<code>intermediate_size</code> 只给出中间宽度 11008。即使加上 <code>hidden_act: "silu"</code> 还不足以断定它用了门控结构——必须打开同版本的 <a href="https://github.com/huggingface/transformers/blob/v4.31.0/src/transformers/models/llama/modeling_llama.py"><code>LlamaMLP.forward</code>、<code>LlamaDecoderLayer</code> 与 <code>LlamaRMSNorm</code></a>，才能确认门控支路和内容支路各做一次 4096 → 11008 投影，逐元素相乘后再投影回 4096。这是三矩阵无偏置的 SwiGLU，搭配 Pre-Norm，归一化不含偏置 β。</p>
         <p>此外还需留意两处配置细节：<code>num_key_value_heads</code> 在构造器里默认为 <code>None</code>，初始化后会自动补成与 <code>num_attention_heads</code> 相同的 32；这里的 <code>rms_norm_eps = 1e−6</code> 与 Meta 原代码中 <code>1e−5</code> 的默认值也不相同，实际复现时必须以具体模型仓库的配置文件为准。</p>
       </details>
       <div class="note">
@@ -95,8 +95,8 @@
         </ol>
       </details>
       <p><strong>用几个边界反例加深直觉：</strong>如果一行输入全相等，比如 <code>[2, 2, 2, 2]</code>，那么 LN 的方差 v = 0，减完均值后分子全 0，最终输出就等于 β；而 RMSNorm 的均方 m₂ = 4，默认输出每项约为 2 / √4.00001 ≈ 1，不会消失。如果输入是全 0 向量 <code>[0, 0, 0, 0]</code>，两种归一化都依靠分母里的 ε 避免除零：LN 输出 β，RMSNorm 输出全 0。此外，因为计算严格按行独立，同一批里再多拼几个 Token，也不会影响原有行的归一化输出。</p>
-      <div class="formula">对任意正缩放因子 a &gt; 0，RMSNorm(a x)ⱼ = γⱼ xⱼ / √(m₂ + ε / a²)。<br>由于 ε 固定且大于 0，它一般不严格等于 RMSNorm(x)，仅当 m₂ 远大于 ε 时近似不变（LN 同样受 ε 影响）。<br>在实数算术下，LN 满足平移不变性 LN(x + c · 1) = LN(x)，而 RMSNorm 一般不满足；负缩放会翻转符号。</div>
-      <p>还有一个常见误区：不要把“LN 输出的均值为 0”套用到任意仿射变换之后——只要各维度的 γ 不全相等，或者 β 不为 0，归一化后的均值就不再是 0。RMSNorm 省去了一次均值中心化计算与偏置 β，但它在实际硬件上能快多少、对模型质量有何影响，仍须结合具体实现和任务评测来判断，相关动机可参阅 <a href="https://arxiv.org/html/1910.07467v1">RMSNorm 原论文 v1</a>。</p>
+      <div class="formula">对任意正缩放因子 a &gt; 0，RMSNorm(a x)ⱼ = γⱼ xⱼ / √(m₂ + ε / a²)。<br>由于 ε 固定且大于 0，它一般不严格等于 RMSNorm(x)，若 m₂ 和 a²m₂ 都远大于 ε，才可忽略两次计算中的 ε 来近似。LN 则要看 v 和 a²v。<br>把上面的行缩小到 a = 10⁻⁴，m₂ = 1.5，但 a²m₂ = 1.5 × 10⁻⁸，远小于 ε = 10⁻⁵。第一维从约 0.81649 降到 0.03160。下方“平移 / 缩放”对照可复算。<br>在实数算术下，LN 满足平移不变性 LN(x + c · 1) = LN(x)，而 RMSNorm 一般不满足；取相反数时，RMSNorm 输出反号，LN 则是减去 β 后的部分反号。</div>
+      <p>还有一个常见误区：不要把“LN 输出的均值为 0”套用到任意仿射变换之后——仿射后均值不保证为 0，也可能恰好为 0。例如常量行 [1, 1, 1, 1]，γ = [1, 2, 3, 4]，β = [1, −1, 0, 0]，输出恰为 β，均值仍是 0。RMSNorm 省去了一次均值中心化计算与偏置 β，但它在实际硬件上能快多少、对模型质量有何影响，仍须结合具体实现和任务评测来判断，相关动机可参阅 <a href="https://arxiv.org/html/1910.07467v1">RMSNorm 原论文 v1</a>。</p>
     </section>
 
     <section class="article-section" id="ffn">
@@ -143,19 +143,27 @@
       <div class="formula">d = 4 时：普通 FFN（h = 12）→ 4 × 12 + 12 × 4 = 96 个矩阵参数。<br>SwiGLU（h = 8）→ 4 × 8 + 4 × 8 + 8 × 4 = 96 个矩阵参数。<br>加上单个 RMSNorm 的 d = 4 个 γ 参数 → 共 100 个标量；若换为含 γ、β 的 LN → 共 104 个标量。<br>按 FP32（32 位单精度浮点数，每标量 4 B）估算：100 × 4 = 400 B（仅计纯权重存储，不含运行开销）。<br>T = 2 行的矩阵乘法工作量：MAC（乘加次数）= T × 矩阵参数数 = 2 × 96 = 192；每次乘加计 2 FLOP（浮点运算），共 384 FLOP。</div>
       <p><strong>层数多并不等于模型更大。</strong>举一个反例：仅统计普通 FFN 矩阵参数时，2 层、d = 4、h = 12 的模型共有 2 × 96 = 192 个参数；而只有 1 层、d = 8、h = 24 的模型却有 2 × 8 × 24 = 384 个参数——层数少了一半，参数反而翻倍。估算完整大模型时，还要逐一加上注意力投影矩阵、每层与最终归一化层、词表嵌入矩阵（以及是否共享输出头）；部署与训练显存还涉及梯度、优化器状态、中间激活和推理阶段的 KV 缓存，不能直接拿权重字节数或理论 FLOP 当成实际显存与运行速度。</p>
       <details>
-        <summary>前沿延伸（2024–2026）· QK-Norm、Peri-LN / Sandwich-LN 与 Logit Soft-Capping</summary>
-        <p>随着模型扩展到数十层乃至上百层、且训练普遍采用低精度 BF16/FP8，标准 Pre-Norm 仍可能出现深层残差范数持续膨胀或注意力 logits 骤增（引发 loss spike）。近年开源主力模型常见三类额外稳定机制：</p>
-        <div class="table-scroll">
+        <summary>从原始 Transformer 到现代模型 · 归一化放在哪里、沿哪一维算？</summary>
+        <p>2017 年的 <a href="transformer-paper.html">Transformer</a> 在子层相加之后做 LayerNorm。前面读到的 LLaMA 则在子层之前做 RMSNorm。继续跟进注意力分支，还会遇到 QK-Norm。它直接调整 Q 和 K 的尺度，目的是减少极端打分，不能保证训练一定稳定。<a href="https://arxiv.org/pdf/2010.04245">Henry 等（2020）的 QKNorm</a> 在每个头内按 L₂ 范数归一化 Q、K，再给点积乘上可学习的系数。下面两例来自 Transformers 4.57.1，都采用 RMSNorm，统计范围却有区别。</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="归一化与打分限制，窄屏可横向滚动">
           <table class="matrix-table">
             <thead>
-              <tr><th>结构细节</th><th>核心做法</th><th>解决的数值痛点与代表模型</th></tr>
+              <tr><th>结构细节</th><th>计算方法</th><th>实现与用途</th></tr>
             </thead>
             <tbody>
-              <tr><td><strong>QK-Norm</strong></td><td>对投影后的每个头 <code>Q</code> 与 <code>K</code> 分别做 RMSNorm/LayerNorm，再算点积</td><td>防止 QK 点积幅度失控引发注意力熵坍缩或 BF16 溢出（如 Qwen3、Gemma-3、OLMo-2）</td></tr>
+              <tr><td><strong>QK-Norm · 逐头</strong></td><td>先拆头，再对 Q、K 各自在每个头的 <code>head_dim</code> 上做 RMSNorm。</td><td><a href="https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/models/qwen3/modeling_qwen3.py#L169-L185">Qwen3</a> 的各头分别计算均方，同一投影的各头共享一组缩放参数。</td></tr>
+              <tr><td><strong>QK-Norm · 整个投影</strong></td><td>先分别对 Q 和 K 的整个投影做 RMSNorm，再拆头。两边的宽度分别是查询头数、键值头数乘以每头宽度。</td><td><a href="https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/models/olmo2/modeling_olmo2.py#L136-L153">OLMo-2</a> 同一投影的各头共用一个分母，Q 和 K 各算各的。</td></tr>
               <tr><td><strong>Peri-LN / Sandwich-LN</strong></td><td>在子层入口与出口均加归一化（或改在子层输出端归一化后再加回残差）</td><td>抑制纯 Pre-Norm 在超深层中残差分支范数无界增长（如 Gemma-2/3、OLMo-2）</td></tr>
               <tr><td><strong>Logit Soft-Capping</strong></td><td>用 <code>c · tanh(z / c)</code> 平滑封顶注意力打分或最终词表 logits</td><td>把极端 logits 限制在 (−c, c) 内，降低训练后期梯度尖刺（如 Gemma-2）</td></tr>
             </tbody>
           </table>
+        </div>
+        <div class="lab">
+          <h3>只放大第二个头，第一个头会跟着变吗？</h3>
+          <p>取一个位置的 Q，两个头各有两个坐标，γ 全为 1，ε = 10⁻⁵。两头都从 [1, 1] 开始。先猜第一个头会怎样变，再勾选放大。这里只演示归一化轴，不运行完整模型。</p>
+          <label><input type="checkbox" id="mdBoostHead"> 把第二个头放大到 [3, 3]</label>
+          <div id="mdAxisReadout" aria-live="polite"></div>
+          <p>沿同一行比较两种分母。逐头时只有第二个头的均方变大，整段计算时两个头共用的均方从 1 变成 (1 + 1 + 9 + 9) / 4 = 5。</p>
         </div>
       </details>
     </section>
@@ -231,7 +239,7 @@
 
     <section class="article-section" id="code">
       <h2>最小代码 · 从零算完默认示例</h2>
-      <p>下面这段约 20 行的 JavaScript 可直接在 Node.js 中运行，完整复现了默认配置（RMSNorm + SwiGLU + Pre-Norm）的所有中间矩阵。权重按确定性的取模公式生成，方便你逐格验算；包含完整校验与变体切换的实现可查看 <a href="assets/modern-decoder-details-core.js?v=89a14c0e75d5">纯计算核源码</a>。</p>
+      <p>下面这段约 20 行的 JavaScript 可直接在 Node.js 中运行，完整复现了默认配置（RMSNorm + SwiGLU + Pre-Norm）的所有中间矩阵。权重按确定性的取模公式生成，方便你逐格验算；包含完整校验与变体切换的实现可查看 <a href="assets/modern-decoder-details-core.js?v=8b3d1590e17d">纯计算核源码</a>。</p>
       <pre class="md-code" tabindex="0" aria-label="可运行的默认子块 JavaScript 代码"><code id="md-minimal-code">const X = [[1,-1,2,0],[0,2,-2,1]];
 const d = 4, h = 8, eps = 1e-5;
 const gamma = [1,1,1,1]; // RMSNorm has no beta
@@ -280,18 +288,18 @@ console.log(JSON.stringify(example,null,2));</code></pre>
       <form class="numeric-exercise quiz" id="md-q1" data-answer="0.5" data-tolerance="0.000001" data-explanation="沿本行 4 个特征求平均，不跨两个 Token。"><h3>1 · 行均值</h3><label for="md-a1">对于 x = [1, −1, 2, 0]，均值 μ 是多少？</label><input id="md-a1" inputmode="decimal" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>(1 − 1 + 2 + 0) / 4 = 0.5。归一化只在当前 Token 的特征维度内部进行。</p></details></form>
       <form class="numeric-exercise quiz" id="md-q2" data-answer="1.25" data-tolerance="0.000001" data-explanation="总体方差除以 d = 4；如果误除以 d − 1 = 3，就会混入无偏样本方差定义。"><h3>2 · 总体方差</h3><label for="md-a2">同一行在 LayerNorm 中使用的总体方差 v 是多少？</label><input id="md-a2" inputmode="decimal" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>四个偏差平方分别为 0.25、2.25、2.25、0.25，总和为 5，除以 d = 4 得 1.25。</p></details></form>
       <form class="numeric-exercise quiz" id="md-q3" data-answer="1.5" data-tolerance="0.000001" data-explanation="均方值 m₂ = v + μ²；RMSNorm 分母使用的是 m₂ 而不是方差 v。"><h3>3 · RMSNorm 的统计量</h3><label for="md-a3">同一行的均方值 m₂（加 ε 之前）是多少？</label><input id="md-a3" inputmode="decimal" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>(1² + (−1)² + 2² + 0²) / 4 = 1.5，也可以通过 v + μ² = 1.25 + 0.5² 验算。</p></details></form>
-      <form class="numeric-exercise quiz" id="md-q4" data-answer="8" data-tolerance="0" data-explanation="两个 2 × 8 的投影矩阵逐元素相乘，结果形状保持 2 × 8 不变。"><h3>4 · 补全 SwiGLU 形状</h3><label for="md-a4">当 T = 2、d = 4、h = 8 时，SiLU(Z Wg) ⊙ (Z Wu) 有 2 行，每行有多少列？</label><input id="md-a4" inputmode="numeric" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>Wg 与 Wu 都是 4 × 8，两条投影结果均为 2 × 8；逐元素相乘既不会拼接列数，也不会变成方阵。</p></details></form>
+      <form class="numeric-exercise quiz" id="md-q4" data-answer="8" data-tolerance="0" data-explanation="两块 4 × 8 权重分别投影，得到的两组 2 × 8 激活逐元素相乘，结果形状保持 2 × 8 不变。"><h3>4 · 补全 SwiGLU 形状</h3><label for="md-a4">当 T = 2、d = 4、h = 8 时，SiLU(Z Wg) ⊙ (Z Wu) 有 2 行，每行有多少列？</label><input id="md-a4" inputmode="numeric" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>Wg 与 Wu 都是 4 × 8，两条投影结果均为 2 × 8；逐元素相乘既不会拼接列数，也不会变成方阵。</p></details></form>
       <form class="numeric-exercise quiz" id="md-q5" data-answer="96" data-tolerance="0" data-explanation="三个权重矩阵各含 32 个参数，不含 Norm 参数；注意不要把中间激活元素数当成参数量。"><h3>5 · 三矩阵参数计算</h3><label for="md-a5">d = 4、h = 8 的无偏置 SwiGLU 共有多少个 FFN 矩阵参数？</label><input id="md-a5" inputmode="numeric" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>4 × 8 + 4 × 8 + 8 × 4 = 96。普通两矩阵 FFN 在 h = 12 时为 4 × 12 + 12 × 4 = 96，两者恰好等预算。</p></details></form>
       <form class="numeric-exercise quiz" id="md-q6" data-answer="400" data-tolerance="0" data-explanation="96 个 FFN 参数加 4 个 γ 共 100 个标量；FP32 每标量 4 B，共 400 B。未计激活、KV 缓存与优化器状态。"><h3>6 · 权重字节预算</h3><label for="md-a6">上述 SwiGLU 再加上本子块的一个 RMSNorm，按 FP32 纯权重估算共有多少字节（B）？</label><input id="md-a6" inputmode="numeric" type="text"><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>RMSNorm 只含 4 个缩放参数 γ、不含 β，因此总标量数为 96 + 4 = 100，按每标量 4 B 计算得 400 B。</p></details></form>
-      <form class="choice-exercise quiz" id="md-q7" data-answer="epsilon" data-explanation="输入放大 a 倍后，分母等效项中的 ε 会变成 ε / a²，因此仅当 ε = 0 时才严格尺度不变。"><h3>7 · 缩放不变性的边界</h3><p>给定固定的 ε &gt; 0 与 γ，RMSNorm(2x) 总是严格等于 RMSNorm(x) 吗？</p><label><input type="radio" name="md-q7" value="always" data-feedback="分母并不是简单乘以 2：√(4 m₂ + ε) 与 2√(m₂ + ε) 一般并不相等。">总是严格相等。</label><label><input type="radio" name="md-q7" value="epsilon">一般不严格相等，只有当 m₂ 远大于 ε 时才高度接近。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>分子分母同除以 2 可得 γ x / √(m₂ + ε / 4)。当 x 全为 0 时虽然碰巧相等，但这不代表对任意 x 恒成立。</p></details></form>
-      <form class="choice-exercise quiz" id="md-q8" data-answer="twopath" data-explanation="G 和 U 是同一输入的两次独立线性投影；SiLU(G) 既可为负也可大于 1，不是概率值。"><h3>8 · 门控的含义</h3><p>下面哪一项准确描述了 SwiGLU 的结构？</p><label><input type="radio" name="md-q8" value="prob" data-feedback="0 到 1 是 sigmoid 的值域，而 SiLU 还乘以了输入本身 t。">SiLU(G) 的取值在 0 到 1 之间，表示每个特征的通过概率。</label><label><input type="radio" name="md-q8" value="twopath">输入经两条独立的 d → h 投影后逐元素相乘，再用 h → d 矩阵投影回主干宽度。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
-      <form class="choice-exercise quiz" id="md-q9" data-answer="controlled" data-explanation="隔离单个标量激活函数的影响必须固定输入、权重、h、Norm 与位置；SwiGLU 改变了矩阵数量，不属于单一激活替换。"><h3>9 · 控制变量对照</h3><p>如果想单独评估把 GELU 换成 SiLU 的影响，应该怎样设计实验？</p><label><input type="radio" name="md-q9" value="bigger" data-feedback="同时改动多个超参数会混杂因果，而且前向输出数值更大并不代表模型质量更高。">一边调大中间宽度 h 一边换用 RMSNorm，输出向量范数越大越好。</label><label><input type="radio" name="md-q9" value="controlled">固定输入、权重、宽度与归一化配置，只替换普通 FFN 的激活函数，再用统一预算的任务指标评估质量。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+      <form class="choice-exercise quiz" id="md-q7" data-answer="epsilon" data-explanation="输入放大 a 倍后，分母等效项中的 ε 会变成 ε / a²，对一般非零输入这会改变结果。零输入或 γ 全零时仍可相等。"><h3>7 · 缩放不变性的边界</h3><p>给定固定的 ε &gt; 0 与 γ，RMSNorm(2x) 总是严格等于 RMSNorm(x) 吗？</p><label><input type="radio" name="md-q7" value="epsilon">一般不严格相等。这里放大 2 倍，若 m₂ 远大于 ε，放大前后结果接近。</label><label><input type="radio" name="md-q7" value="always" data-feedback="分母并不是简单乘以 2：√(4 m₂ + ε) 与 2√(m₂ + ε) 一般并不相等。">总是严格相等。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 推导</summary><p>分子分母同除以 2 可得 γ x / √(m₂ + ε / 4)。当 x 全为 0 时虽然碰巧相等，但这不代表对任意 x 恒成立。</p></details></form>
+      <form class="choice-exercise quiz" id="md-q8" data-answer="twopath" data-explanation="G 和 U 是同一输入的两次独立线性投影；SiLU(G) 既可为负也可大于 1，不是概率值。"><h3>8 · 门控的含义</h3><p>下面哪一项准确描述了 SwiGLU 的结构？</p><label><input type="radio" name="md-q8" value="twopath">输入经两条独立的 d → h 投影后逐元素相乘，再用 h → d 矩阵投影回主干宽度。</label><label><input type="radio" name="md-q8" value="prob" data-feedback="0 到 1 是 sigmoid 的值域，而 SiLU 还乘以了输入本身 t。">SiLU(G) 的取值在 0 到 1 之间，表示每个特征的通过概率。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+      <form class="choice-exercise quiz" id="md-q9" data-answer="controlled" data-explanation="隔离单个标量激活函数的影响必须固定输入、权重、h、Norm 与位置；SwiGLU 改变了矩阵数量，不属于单一激活替换。"><h3>9 · 控制变量对照</h3><p>如果想单独评估把 GELU 换成 SiLU 的影响，应该怎样设计实验？</p><label><input type="radio" name="md-q9" value="controlled">固定输入、权重、宽度与归一化配置，只替换普通 FFN 的激活函数，再用统一预算的任务指标评估质量。</label><label><input type="radio" name="md-q9" value="bigger" data-feedback="同时改动多个超参数会混杂因果，而且前向输出数值更大并不代表模型质量更高。">一边调大中间宽度 h 一边换用 RMSNorm，输出向量范数越大越好。</label><button class="btn primary" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
       <div class="quiz" id="md-open"><h3>10 · 开放思考：为什么“32 层”不等于“模型更大”？</h3><label for="md-open-answer">请自己构造一个“层数更少但参数更多”的反例，并列出对比两个真实模型时还需要核对的字段。</label><textarea id="md-open-answer" rows="4"></textarea><details><summary>参考要点</summary><p>先明确统计范围：例如仅计算无偏置普通 FFN 矩阵时，2 层、d = 4、h = 12 共 192 个参数，而 1 层、d = 8、h = 24 就有 384 个参数。对比完整模型时，还需核对 Attention 投影（含 KV 头数）、各层与最终 Norm、词表嵌入及是否共享输出头；比较模型效果则需要固定任务与训练预算，比较部署成本则需关注精度、上下文长度与 KV 缓存。</p></details></div>
     </section>
 
     <section class="article-section tf-bridge" id="tf-foundation">
       <h2>延伸实践 · 装回完整微型 Decoder 做控制变量训练对比</h2>
-      <p>看清单个子块的前向数值后，自然会想追问：把 RMSNorm、等预算 SwiGLU 或 Post-Norm 真正装回一个带有自注意力和梯度反向传播的完整 Decoder 里，训练结果会怎样？下面这组本地 CPU 实验沿用 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a> 的微型架构（d = 12、2 层、3 头、学习位置编码长度 16、词表大小 13），固定 Attention 与数据划分不变，每次只替换一个结构组件，跑完真实训练并检验留出集上的 <strong>NLL（Negative Log-Likelihood，负对数似然）</strong>。</p>
+      <p>看清单个子块的前向数值后，自然会想追问：把 RMSNorm、等预算 SwiGLU 或 Post-Norm 真正装回一个带有自注意力和梯度反向传播的完整 Decoder 里，训练结果会怎样？下面这组本地 CPU 实验复用 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a> 的代码，将主实验的 d = 64、4 头缩小为 d = 12、3 头（2 层、学习位置编码长度 16、词表大小 13）。四个版本使用相同的数据划分和 Attention 结构，同一种子下 Attention 初值相同，训练时其参数仍参与更新。每个变体从基线替换一个结构组件，跑完真实训练并检验留出集上的 <strong>NLL（Negative Log-Likelihood，负对数似然）</strong>。</p>
       <figure class="tf-figure" tabindex="0">
         <svg viewBox="0 0 820 290" role="img" aria-label="局部替换装回完整微型 Decoder：每次只改一个变量">
           <title>局部替换装回完整微型 Decoder：每次只改一个变量</title>
@@ -302,7 +310,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
           <text x="142.5" y="88" text-anchor="middle">最大长度 16 / 独立输出头</text>
           <path class="line" d="M265 70 L300 70" marker-end="url(#tf-arrow-0)"/>
           <rect class="box" x="300" y="20" width="220" height="94" rx="9"/>
-          <text x="410.0" y="44" text-anchor="middle">固定 Attention 不变</text>
+          <text x="410.0" y="44" text-anchor="middle">注意力同初值，参与训练</text>
           <text x="410.0" y="66" text-anchor="middle">LN → RMS：只换归一化</text>
           <text x="410.0" y="88" text-anchor="middle">Pre → Post：只换位置</text>
           <path class="line" d="M520 70 L560 70" marker-end="url(#tf-arrow-0)"/>
@@ -357,7 +365,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
           <p>每处减少 d = 12 个偏置参数 β，5 处共减少 5 × 12 = 60 个参数（总参数从 2928 降到 2868）。相同的主干宽度并不代表总参数量完全相等。</p>
         </details>
       </form>
-      <p>想在自己电脑上用 CPU 复现这组实验，或换一个新种子再跑一轮对比，可先参考 <a href="environment-setup.html">0.03 本地环境搭建</a>，再按 <a href="labs/decoder_foundations/README.md">本地实验说明</a> 运行脚本（无需 GPU）。若尝试给 FFN 加回偏置或修改硬件取整宽度，记得同步重新核算参数量与矩阵乘加次数。</p>
+      <p>想在自己电脑上用 CPU 复现这组实验，或换一个新种子再跑一轮对比，可先参考 <a href="environment-setup.html">0.03 本地环境搭建</a>，再按 <a href="labs/decoder_foundations/README.md">本地实验说明</a> 运行脚本（无需 GPU）。这份脚本会覆盖同目录的同名报告，保留旧结果时请用 <code>--out</code> 指定新目录。若尝试给 FFN 加回偏置或修改硬件取整宽度，记得同步重新核算参数量与矩阵乘加次数。</p>
     </section>
 
     <section class="article-section" id="review">
@@ -378,10 +386,10 @@ console.log(JSON.stringify(example,null,2));</code></pre>
     <footer>Learning Lab · D.11 · 现代 Decoder 的结构细节</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/modern-decoder-details-core.js?v=89a14c0e75d5"></script>
-<script src="assets/modern-decoder-details.js?v=eb51138a4a40"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/modern-decoder-details-core.js?v=8b3d1590e17d"></script>
+<script src="assets/modern-decoder-details.js?v=cf01aa6718bc"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>
 <script src="assets/text-foundations.js?v=e70c00307d35"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

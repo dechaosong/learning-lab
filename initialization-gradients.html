@@ -35,7 +35,7 @@
 <ul>
 <li><strong>激活值 A</strong>：前向传播经过激活函数后的输出，决定下一层的输入尺度。</li>
 <li><strong>反传信号 ∂L/∂A</strong>（及经过激活导数后的 <strong>δ = ∂L/∂Z</strong>）：从损失一路传回本层的误差灵敏度。</li>
-<li><strong>参数梯度 ∂L/∂W、∂L/∂b</strong>：真正用来更新权重的导数，它等于本层 δ 与上一层激活 A 的乘积。</li>
+<li><strong>参数梯度 ∂L/∂W、∂L/∂b</strong>：权重梯度是逐样本将本层 δ 与上一层激活做外积后求和，偏置梯度直接沿样本轴对 δ 求和。例如单个神经元的输入为 0、δ = −1 时，权重梯度为 0，偏置梯度为 −1。</li>
 </ul>
 <p>为了既方便观察深度效应又保持可手算核对，本章构造了 6 个二维训练点和 4 个固定验证点，均按简单规则 <code>y = 0.3 + 0.5 x₁ − 0.2 x₂ + 0.3 x₁ x₂</code> 生成（验证点只做前向评估）。网络结构为 <strong>2 维输入 → d 个宽为 6 的隐藏层 → 1 维线性输出</strong>（隐藏层数 d 可选 1–8，不含归一化、残差或动量）：</p>
 <div class="formula">A⁽⁰⁾ = X ∈ ℝ^(B×2)； Z⁽ˡ⁾ = A⁽ˡ⁻¹⁾ (W⁽ˡ⁾)ᵀ + b⁽ˡ⁾； A⁽ˡ⁾ = φ(Z⁽ˡ⁾)。<br>
@@ -87,7 +87,7 @@
 
 <details>
 <summary>可复现随机权重生成细节（LCG + Box–Muller）</summary>
-<p class="ig-policy">为了让同一组种子在任何浏览器里产生完全一致的初始权重，工作台内置了一个确定性 32 位线性同余生成器（LCG）：<code>uₜ₊₁ = (1664525 uₜ + 1013904223) mod 2³²</code>，映射到 <code>U = (u + 0.5) / 2³²</code> 避开 <code>log(0)</code>，再用两个均匀数通过 Box–Muller 变换得到正态样本 <code>N = √(−2 ln U₁) cos(2π U₂)</code>，按“层 → 输出行 → 输入列”依次填充（全零初始化不消耗随机数）。在层数、激活和种子相同时，切换 Xavier / He / 尺度 s 共用同一组基础标准正态样本，便于严格控制变量对比。</p>
+<p class="ig-policy">为了让同一种子重放相同的整数随机流，工作台内置了一个确定性 32 位线性同余生成器（LCG）：<code>uₜ₊₁ = (1664525 uₜ + 1013904223) mod 2³²</code>，映射到 <code>U = (u + 0.5) / 2³²</code> 避开 <code>log(0)</code>，再用两个均匀数通过 Box–Muller 变换得到正态样本 <code>N = √(−2 ln U₁) cos(2π U₂)</code>，按“层 → 输出行 → 输入列”依次填充（全零初始化不消耗随机数）。在层数、激活和种子相同时，切换 Xavier / He / 尺度 s 共用同一组基础标准正态样本，便于控制变量。不同浏览器计算 log、cos 时末位可能有差异，浮点结果应按容差核对。</p>
 </details>
 </section>
 
@@ -188,7 +188,7 @@
 
 <details>
 <summary>速查练习：为什么小批下降时，全训练损失反而可能上升？</summary>
-<p>沿用 <code>g = [3, 4]</code>、<code>τ = 2</code>、<code>η = 0.1</code>：范数为 5、系数 0.4、位移 [−0.12, −0.16]、步长 0.2。当你把工作台切到 <code>batch = 2</code> 点击“同起点单步裁剪对照”时，会看到有时“本批损失”下降了，但“全训练损失”或“固定验证损失”却上升了——因为只用 2 个样本算出的梯度方向并不总与全部 6 个样本的下降方向一致，观察对照表时要沿着同一列比较起点与候选。</p>
+<p>沿用 <code>g = [3, 4]</code>、<code>τ = 2</code>、<code>η = 0.1</code>：范数为 5、系数 0.4、位移 [−0.12, −0.16]、步长 0.2。当你把工作台切到 <code>batch = 2</code> 点击“同起点单步裁剪对照”时，会看到有时“本批损失”下降了，但“全训练损失”或“固定验证损失”却上升了——因为只用 2 个样本算出的梯度方向并不总与全部 6 个样本的下降方向一致，观察对照表时要沿着同一列比较起点与候选。试试 batch = 2、种子 0，其余默认，应用配置后看未裁剪候选。本批损失从 0.054858 降到 0.049360，全训练损失从 0.137813 升到 0.140691。</p>
 </details>
 
 <div class="warning">
@@ -220,7 +220,7 @@
 <tr><td>底层或全局梯度范数极大</td><td>初始残差大、权重过大、层数深或误用了 sum 归约</td><td>先确认平均归约、缩小 η，并用“同起点裁剪对照”试算</td></tr>
 <tr><td>全零 ReLU 网络</td><td>隐藏激活 A = 0、ReLU′(0) = 0 且输出权重 W = 0</td><td>只有输出偏置 b 能更新（因目标均值非零），其余权重保持 0</td></tr>
 <tr><td>全零 tanh 网络</td><td>虽然 tanh′(0) = 1，但输出权重 W = 0 挡住了反传</td><td>同样只有输出偏置移动，隐藏层与输出权重仍为 0</td></tr>
-<tr><td>全零 sigmoid 网络</td><td>隐藏激活 A = 0.5 非零，同层神经元完全相同</td><td>输出权重和隐藏层都能动，但同层神经元永久对称、无法分化</td></tr>
+<tr><td>全零 sigmoid 网络</td><td>隐藏激活 A = 0.5 非零，同层神经元完全相同</td><td>默认数据下第一步输出权重开始更新，第二步最后一层隐藏权重才开始更新，但同层神经元永久对称、无法分化</td></tr>
 <tr><td>训练损失降、验证损失升</td><td>样本量小导致过拟合，或步长 / 模型容量不匹配</td><td>查看训练与固定验证双曲线，切勿把训练下降等同于泛化</td></tr>
 </tbody>
 </table>
@@ -249,8 +249,9 @@ model = next;</code></pre>
 
 <h3 id="fd-B06-practice">延伸练习：用 PyTorch 在本地复现</h3>
 <p>想用 PyTorch 在 2 → 8 → 8 → 1 的 ReLU 网络上亲手用 hook 对比全零、Xavier 和 He 初始化以及梯度裁剪，请先按 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地环境，再从仓库根目录运行：</p>
+<p class="small">重跑会覆盖输出目录中的同名文件。本命令一次生成多章结果，已有报告可直接查阅。要保留旧结果，请把 <code>--output</code> 改为新目录，后续读取也用新路径。</p>
 <pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
-<p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B06</code> 字段（详细说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。你可以核对：在同一种初始化下开关全局裁剪，两者的原始梯度完全一致，只有实际位移发生变化。</p>
+<p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B06</code> 字段（详细说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。你可以核对：在同一种初始化下开关全局裁剪，两者的原始梯度完全一致，只有范数超过正阈值时，裁剪才会缩短本次 SGD 位移。</p>
 <p><strong>动手思考题：</strong>如果把这个网络的隐藏层宽度从 8 扩大到 32（变成 2 → 32 → 32 → 1），采用 He normal（fan_in）初始化时，第一层和第二层权重的标准差分别怎么变？另外，如果训练中看到某一层梯度很小，能不能直接断定“初始化写错了”？</p>
 <details>
 <summary>参考结果与思路</summary>
@@ -310,8 +311,8 @@ model = next;</code></pre>
 <form class="choice-exercise quiz" id="ig-q6" data-answer="keep" data-explanation="当 r = 0 时保持 c = 1 可避免 0/0，当 0 < r ≤ τ 时也保持原梯度不变，绝不强行放大。">
 <h3>6 · 梯度为零或小于阈值怎么处理？</h3>
 <p>开启全局裁剪（τ &gt; 0）后，如果当前批次算出的范数满足 r = 0 或 0 &lt; r &lt; τ，应该怎样处理？</p>
-<label><input type="radio" name="ig-q6" value="normalize">一律强制放大到范数恰好等于 τ。</label>
 <label><input type="radio" name="ig-q6" value="keep">保留原始梯度不变，公共缩放系数取 1。</label>
+<label><input type="radio" name="ig-q6" value="normalize">一律强制放大到范数恰好等于 τ。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
 </form>
@@ -325,11 +326,11 @@ model = next;</code></pre>
 <p class="feedback" aria-live="polite"></p>
 </form>
 
-<form class="choice-exercise quiz" id="ig-q8" data-answer="rule" data-explanation="裁剪只作用于更新器消费的向量，不改变当前损失函数和原始真实梯度。">
+<form class="choice-exercise quiz" id="ig-q8" data-answer="rule" data-explanation="裁剪只作用于更新器消费的向量，不改变当前损失函数和原始真实梯度。默认起点的范数约 0.685，试试阈值 1 和 0.1，只有后者触发缩放。">
 <h3>8 · 全局裁剪究竟改变了什么？</h3>
 <p>在相同旧模型、相同数据和相同平均损失下，仅把裁剪从关闭改为开启，下面哪项正确？</p>
 <label><input type="radio" name="ig-q8" value="objective">当前损失值变小了，原始真实梯度也变成了另一个导数。</label>
-<label><input type="radio" name="ig-q8" value="rule">当前损失与原始梯度完全相同，只有交给更新步的实际使用向量会被等比缩短。</label>
+<label><input type="radio" name="ig-q8" value="rule">当前损失与原始梯度完全相同，只有原始范数超过正阈值时，交给更新步的向量才会被等比缩短。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
 </form>
@@ -346,8 +347,8 @@ model = next;</code></pre>
 <form class="choice-exercise quiz" id="ig-q10" data-answer="limited" data-explanation="特定小数据集和单个种子上的结果只支持该具体设置，不能夸大成“任何任务都必胜”。">
 <h3>10 · 单组实验结果能推出多大结论？</h3>
 <p>在某个随机种子下，He + ReLU 跑 100 步后的验证损失低于 Xavier + tanh，这能说明什么？</p>
-<label><input type="radio" name="ig-q10" value="universal">He 初始化保证了每层方差严格恒定，并在所有任务上泛化最优。</label>
 <label><input type="radio" name="ig-q10" value="limited">仅说明在这份数据、这组层数、步长和种子下表现更好，更换条件后需重新核对逐层证据。</label>
+<label><input type="radio" name="ig-q10" value="universal">He 初始化保证了每层方差严格恒定，并在所有任务上泛化最优。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
 </form>
@@ -373,8 +374,8 @@ model = next;</code></pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/initialization-gradients-core.js?v=8cc993120f65"></script>
 <script src="assets/initialization-gradients.js?v=7cbfcc3848e6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

@@ -36,6 +36,17 @@ test('educational BPE uses actual merge IDs and cross-language independent expec
   assert.equal(memory.assemble(strategy,'2',memoryData).input_tokens_education,2);
  }
 });
+test('visible request and quote coverage govern the decision independently of constraint retention',()=>{
+ const absent=memory.assemble('summary',90,memoryData),empty=memory.assemble('retrieval',200,memoryData);
+ assert.equal(absent.constraints_retained,true);assert.equal(empty.constraints_retained,true);
+ assert.deepEqual(absent.answer,{status:'need_info',missing:['current_request']});
+ assert.deepEqual(empty.selected_ids,['m1','m2','m5','m8']);assert.equal(empty.input_tokens_education,195);
+ assert.deepEqual(empty.answer,{status:'need_info',missing:['quote_A','quote_B']});
+ assert.equal(memory.assemble('summary',125,memoryData).answer.total_fen,3300);
+ const low=memoryData.messages.map(m=>({...m,content:m.content.replace('3500','3200')}));
+ assert.deepEqual(memory.answerFromVisible(low.filter(m=>m.id!=='m6')),{status:'need_info',missing:['quote_B']});
+ assert.deepEqual(memory.answerFromVisible(low),{status:'no_feasible'});
+});
 test('decision exercise enforces budget before proposing another actual call',()=>{
  assert.equal(workflow.decide('stockout','1').next,'quote B');
  assert.equal(workflow.decide('stockout','0').next,'stop');
@@ -53,6 +64,8 @@ test('fusion is rank-based and reranking never invents missing evidence',()=>{
  assert.ok(Math.abs(rag.fusion(['a','b'],['b','a'])[0][1]-(1/61+1/62))<1e-12);
  assert.equal(rag.inspect('missing').can_answer,false);
  assert.equal(rag.inspect('present').can_answer,true);
+ assert.deepEqual(rag.inspect('present').reading,{top1:false,top2_all:true,top2_rerank_read1:true});
+ assert.deepEqual(rag.inspect('missing').reading,{top1:false,top2_all:false,top2_rerank_read1:false});
  assert.deepEqual(new Set(rag.inspect('missing').initial),new Set(rag.inspect('missing').reranked));
 });
 test('ambiguous or unsupported text cannot silently select another task',()=>{

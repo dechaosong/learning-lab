@@ -32,7 +32,7 @@
         </ul>
         <div class="lesson-meta">
           <span>建议 65–80 分钟</span>
-          <span>两阶段单步计算 / 4 种初始化对照 / 10 题</span>
+          <span>两阶段单步计算 / 5 种初始化对照 / 10 题</span>
           <span>公开合成无标签数据</span>
         </div>
         <p id="mg-prerequisites">承接 <a href="ensemble-learning.html">A.10 集成学习</a>，本章从有监督预测转向无标签数据的结构探索。先修：<a href="vectors-geometry.html">M.02 向量、范数、点积、夹角</a>、<a href="random-variables-moments.html">M.07 随机变量、期望、方差与协方差</a>、<a href="data-experiments.html">A.02 数据集、基线与有效实验</a>。本章同时提供浏览器交互实验和本地 Python 复现脚本。</p>
@@ -72,12 +72,12 @@
         </div>
         <p>把最后一列相加，分配完成后 SSE = 0 + 4 + 5 + 5 + 5 + 0 = 19，每样本平均平方距离为 19 / 6。接着进入更新阶段：保持 P1–P3 属于 C1、P4–P6 属于 C2，算出两个新均值中心：</p>
         <div class="formula">μ₁ = ((1 + 1 + 3) / 3, (1 + 3 + 2) / 3) = (5/3, 2)<br>μ₂ = ((7 + 8 + 9) / 3, (6 + 5 + 7) / 3) = (8, 6)<br>C1 簇内平方和 = 13/9 + 13/9 + 16/9 = 14/3<br>C2 簇内平方和 = 1 + 1 + 2 = 4<br>更新后 SSE = 26/3 ≈ 8.666667；SSE / n = 13/9 ≈ 1.444444</div>
-        <p>再执行一次重新分配，六本书的归属完全没有变化，算法随之停止。由于分配步给每条样本选最小距离、更新步给每个非空簇选最优均值，每一步都不会让目标 SSE 变大；再加上有限样本的划分总数有限，Lloyd 算法必定会在有限步内停止。但要清醒地记住：<strong>归属稳定只代表到达了一个局部稳定点，绝不保证找到了全局最优解</strong>。如果算法撞到了设定的最大更新轮数上限而归属仍在变化，本页会明确标注“上限，未证收敛”，此时中心未必等于最新归属的簇均值。</p>
+        <p>再执行一次重新分配，六本书的归属完全没有变化，算法随之停止。由于分配步给每条样本选最小距离、更新步给每个非空簇选最优均值，每一步都不会让目标 SSE 变大；在精确算术下，若任一非空簇的中心改变，上面的平方和恒等式说明 SSE 严格下降。若中心都没变，固定的并列规则使下一次分配不变。非空簇均值只有有限种，空簇保留旧中心，故不可能无限严格下降。但要清醒地记住：<strong>归属稳定只代表到达了一个局部稳定点，绝不保证找到了全局最优解</strong>。如果算法撞到了设定的最大更新轮数上限而归属仍在变化，本页会明确标注“上限，未证收敛”，此时中心未必等于最新归属的簇均值。</p>
       </section>
 
       <section class="article-section" id="experiment">
         <h2>03 · 自己走一轮：图上的中心必须对上表里的距离</h2>
-        <p>先在心里预测默认六本书第一轮的归属和更新后的 SSE，再点击一次“① 分配所有点”、一次“② 更新所有中心”。下方实验台实时执行标准 Lloyd 迭代；修改坐标、K、尺度、初始化或上限后，旧结果会自动隐藏。底部探针只计算新坐标到当前中心的距离，不参与拟合。</p>
+        <p>先在心里预测默认六本书第一轮的归属和更新后的 SSE，再点击一次“① 分配所有点”、一次“② 更新所有中心”。下方实验台实时执行 Lloyd 迭代；修改坐标、K、尺度、初始化或上限后，旧结果会自动隐藏。底部探针只计算新坐标到当前中心的距离，不参与拟合。</p>
         <div class="lab" id="clLab">
           <div class="lab-head">
             <h3>实验 · 两阶段 K-means 与初始化对照</h3>
@@ -87,7 +87,7 @@
             <div class="cl-controls">
               <label for="clPreset">预设数据集<select id="clPreset"><option value="books">六本书 · 默认</option><option value="rectangle">四角 · 局部解与尺度</option><option value="duplicate">全重复 · 空簇</option></select></label>
               <label for="clK">中心数 K<select id="clK"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
-              <label for="clInit">初始化方式<select id="clInit"><option value="farthest">确定性最远点</option><option value="first">前 K 行</option><option value="seeded">固定种子无放回抽行</option><option value="same">全部使用 P1（故障对照）</option></select></label>
+              <label for="clInit">初始化方式<select id="clInit"><option value="farthest">确定性最远点</option><option value="first">前 K 行</option><option value="seeded">固定种子无放回抽行</option><option value="same">全部使用 P1（故障对照）</option><option value="d2">K-means++（D² 抽样）</option></select></label>
             </div>
             <label for="clPoints">原始点坐标（每行 <code>x, y</code>；修改后立即生效）<textarea id="clPoints" rows="6" spellcheck="false">1, 1
 1, 3
@@ -98,21 +98,23 @@
             <div class="cl-controls">
               <label for="clScaleX">x 轴乘数（0.1–10）<input id="clScaleX" value="1" inputmode="decimal"></label>
               <label for="clScaleY">y 轴乘数（0.1–10）<input id="clScaleY" value="1" inputmode="decimal"></label>
-              <label for="clSeed">随机种子 uint32（仅抽行方式使用）<input id="clSeed" value="20261025" inputmode="numeric"></label>
+              <label for="clSeed">随机种子 uint32（用于抽行与 D² 抽样）<input id="clSeed" value="20261025" inputmode="numeric"></label>
               <label for="clMax">更新轮数上限（1–20）<input id="clMax" value="20" inputmode="numeric"></label>
             </div>
             <div class="cl-toolbar">
               <button class="btn primary" id="clNext">① 分配所有点</button>
               <button class="btn" id="clAll">运行至停止</button>
               <button class="btn" id="clReset">恢复全部默认</button>
-              <button class="btn" id="clCompare">同配置比较 4 种初始化</button>
+              <button class="btn" id="clCompare">同配置比较 5 种初始化</button>
               <button class="btn" id="clRectangle">载入四角局部解</button>
               <button class="btn" id="clDuplicate">载入全重复空簇</button>
             </div>
             <p class="cl-error" id="clError" role="alert"></p>
             <p class="cl-status" id="clStatus" aria-live="polite"></p>
+            <p class="small">小数运算会有舍入误差。网页分配和探针把与最小平方距离 m 相差不超过 8 × Number.EPSILON × m 的候选视为并列，取小号。Number.EPSILON 约为 2.22 × 10⁻¹⁶。若 m 为零，只与零并列。距离表标注并列，六位小数分不清的异值会显示更多位。重合标记旁的 × 表示数量，成员见表。</p>
             <div id="clResults" hidden>
               <p id="clInitReadout" class="small"></p>
+              <div id="clD2" class="cl-scroll" role="region" tabindex="0" aria-label="各轮 D² 概率与选择，可横向滚动" hidden></div>
               <p id="clSummary" class="cl-readout"></p>
               <p id="clDiagnostic" class="small"></p>
               <details>
@@ -139,10 +141,10 @@
                 <p id="clProbeResult" class="small" aria-live="polite"></p>
               </div>
             </div>
-            <div class="cl-scroll" id="clComparison" tabindex="0" role="region" aria-label="四种初始化独立运行的对照表，可横向滚动" hidden></div>
+            <div class="cl-scroll" id="clComparison" tabindex="0" role="region" aria-label="五种初始化独立运行的对照表，可横向滚动" hidden></div>
             <details>
-              <summary>展开 4 种初始化的确定规则与伪随机细节</summary>
-              <p>“确定性最远点”固定从 P1 出发，每次选择“到已选中心集合最近距离最大”的未选样本（并列取较小行号），不涉及随机抽签（与后文随机按 D² 采样的 K-means++ 不同）。“前 K 行”直接取输入的前 K 个样本；“全部使用 P1”刻意构造重合的初始中心；“固定种子抽行”则用 32 位线性同余生成器（LCG，递推公式 s ← (1664525s + 1013904223) mod 2³²）对行号做 Fisher–Yates 洗牌后取前 K 行，保证固定输入和种子下完全可复现。</p>
+              <summary>展开 5 种初始化的确定规则与伪随机细节</summary>
+              <p>“确定性最远点”固定从 P1 出发，每次选择“到已选中心集合最近距离最大”的未选样本（并列取较小行号），不涉及随机抽签（与后文随机按 D² 采样的 K-means++ 不同）。“前 K 行”直接取输入的前 K 个样本；“全部使用 P1”刻意构造重合的初始中心；“固定种子抽行”则用 32 位线性同余生成器（LCG，递推公式 s ← (1664525s + 1013904223) mod 2³²）对行号做 Fisher–Yates 洗牌后取前 K 行，保证固定输入和种子下完全可复现。</p><p>“K-means++”用同一生成器，每次更新后取 u = s / 2³²。首行取 ⌊nu⌋ + 1，之后每次按 D² 抽一行。网页的随机数只有 2³² 个格点，目标概率与实际抽中频率可有偏差，不承诺独立均匀。若总权重为零，按行号选首个未选行占位，不再抽签。</p>
             </details>
           </div>
         </div>
@@ -150,8 +152,8 @@
           <strong>推荐先预测再验证的三组实验：</strong>
           <ol>
             <li>默认数据下分步点击分配、更新与再次分配，核对 SSE 从 19 降到 26/3 后为什么不再变化。</li>
-            <li>点击“载入四角局部解”运行至停止，再点“同配置比较 4 种初始化”，对比 SSE = 36 和 SSE = 4 为什么都能保持归属稳定。</li>
-            <li>保持四角数据与 K = 2，只把 y 轴乘数改为 4 再比较 4 种初始化；最后载入“全重复空簇”，思考为什么 SSE = 0 并不意味着找到了 3 个有效群体。</li>
+            <li>点击“载入四角局部解”运行至停止，再点“同配置比较 5 种初始化”，对比 SSE = 36 和 SSE = 4 为什么都能保持归属稳定。</li>
+            <li>保持四角数据与 K = 2，只把 y 轴乘数改为 4 再比较 5 种初始化；最后载入“全重复空簇”，思考为什么 SSE = 0 并不意味着找到了 3 个有效群体。</li>
           </ol>
         </div>
       </section>
@@ -174,9 +176,9 @@
         <p>如果初始中心完全重合，所有样本到多个中心等距，按小簇号优先规则会全部归入 C1，其余簇变为空簇。在“全重复”预设里，4 个点全是 (2, 2)、K = 3，即使换用不同行号初始化，坐标依然重合，最终 C1 拿走全部 4 个点，C2、C3 保持空簇，总 SSE = 0——这清楚地说明“SSE 等于 0”不代表真的发现了 3 个不同群体。</p>
         <p>此外，平方距离对离群点极其敏感：在一维数据 [0, 0, 0, 10] 中取 K = 1，均值中心会被拉到 2.5（SSE = 75），偏离了绝大多数点所在的 0。几何上，标准 K-means 总是用线性垂直平分面划分空间，天然偏好大小相近、形状紧凑的球形团块；面对弯月形、同心圆或密度悬殊的数据结构，就需要改用层次聚类、密度聚类（DBSCAN）或高斯混合模型（GMM）等其他方法。</p>
 
-        <h3 id="mg-a11-seeding">K-means++：按剩余平方距离概率采样，避开糟糕起点</h3>
-        <p>为了减少掉进劣质局部解的风险，实践中最常用的初始化方法是 Arthur 与 Vassilvitskii 提出的 <strong>K-means++</strong>（也是 scikit-learn 的默认选项）：先均匀随机选第 1 个中心，随后计算每个样本 i 到“最近已选中心”的平方距离 Dᵢ²，以正比于 Dᵢ² / Σⱼ Dⱼ² 的概率随机抽取下一个中心，重复直到选满 K 个。距离已有中心越远的点被选中的概率越大，但并非像浏览器里的“确定性最远点”那样死板地必选最远点，因此既能把初始中心尽量铺开，又不像确定性最远点那样容易被单个极端离群点带偏。</p>
-        <p>手算一个一维例子就能记住它的规则：三个点位于 [0, 2, 6]，假设第 1 个中心选中了 0，则三点到最近中心的平方距离为 D² = [0, 4, 36]（总和 40），于是选下一个中心时各点的抽样概率分别为 [0, 0.1, 0.9]。文末配套的本地 Python 脚本实现了标准的 D² 概率采样，并在四角数据上用 6 组固定种子分别运行多次重启、选取最低 SSE；不过即便采用 K-means++ 并多次重启，依然只是大幅提高找到优质解的机会，不能保证 100% 拿到全局最优。</p>
+        <h3 id="mg-a11-seeding">K-means++：按到最近中心的平方距离抽样</h3>
+        <p>Arthur 与 Vassilvitskii 提出的标准 <strong>K-means++</strong> 先等概率抽一行，再以每行到最近已选中心的平方距离 Dᵢ² 为权重，每次按 Dᵢ² / Σⱼ Dⱼ² 抽一行，直到选满 K 个中心。网页新增的 D² 方法采用这个规则。scikit-learn 默认的同名实现采用贪心变体，每步会试多个候选再选优。</p>
+        <p>手算一个一维例子就能记住它的规则：三个点位于 [0, 2, 6]，假设第 1 个中心选中了 0，则三点到最近中心的平方距离为 D² = [0, 4, 36]（总和 40），于是选下一个中心时各点的抽样概率分别为 [0, 0.1, 0.9]。在上方按“恢复全部默认”后，把坐标改为 <code>0,0</code>、<code>2,0</code>、<code>6,0</code>（每行一组，不带括号）。保持 K = 2，选择 K-means++，种子设为 1。点击分配，核对第一个中心 P1、第二次抽样的概率表和选中的 P3。把最后一行的 6 换成 20，概率就升至 400/404。若纸上换成 200，概率为 40000/40004。D² 抽样不保证抗离群，也不保证全局最优。</p>
       </section>
 
       <figure class="course-figure" id="cf-a11-local-minima">
@@ -193,10 +195,9 @@
 const d2 = (a, b) =&gt; (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
 function assign(X, mu) {
   return X.map(x =&gt; {
-    let best = 0;
-    for (let j = 1; j &lt; mu.length; j++)
-      if (d2(x, mu[j]) &lt; d2(x, mu[best])) best = j;
-    return best;
+    const row = mu.map(c =&gt; d2(x, c));
+    const m = Math.min(...row);
+    return row.findIndex(d =&gt; d - m &lt;= 8 * Number.EPSILON * m);
   });
 }
 function update(X, labels, oldMu) {
@@ -204,7 +205,7 @@ function update(X, labels, oldMu) {
     const rows = X.filter((_, i) =&gt; labels[i] === j);
     if (!rows.length) return old.slice(); // 空簇保留旧中心
     return [0, 1].map(axis =&gt;
-      rows.reduce((sum, x) =&gt; sum + x[axis], 0) / rows.length);
+      rows[0][axis] + rows.reduce((sum, x) =&gt; sum + (x[axis] - rows[0][axis]), 0) / rows.length);
   });
 }
 // 交替执行 assign 与 update，直到重新 assign 后归属不再变化（或达到轮数上限）。</code></pre>
@@ -282,8 +283,8 @@ function update(X, labels, oldMu) {
           <h3>08 · 两个中心完全重合时</h3>
           <p>设 C1 = C2 = (2, 2)，样本坐标也是 (2, 2)，按本章规则它会被分到哪个簇？</p>
           <label><input type="radio" name="cl-c8" value="one">C1，因为距离并列时固定取较小簇号。</label>
-          <label><input type="radio" name="cl-c8" value="random">随机均摊给两个簇。</label>
-          <label><input type="radio" name="cl-c8" value="both">同时归入两簇并计入两遍距离。</label>
+          <label><input type="radio" name="cl-c8" value="random" data-feedback="固定并列规则能保证相同中心得到相同归属。这里不掷硬币。">随机均摊给两个簇。</label>
+          <label><input type="radio" name="cl-c8" value="both" data-feedback="每行只有一个簇号，计两次就改变了这行的权重。">同时归入两簇并计入两遍距离。</label>
           <button class="btn" type="submit">核对理解</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>解释</summary><p>硬聚类中每条样本只属于一个簇；并列规则会影响空簇出现，但不会复制样本。</p></details>
@@ -292,9 +293,9 @@ function update(X, labels, oldMu) {
         <form class="quiz choice-exercise" id="cl-q9" data-answer="retain" data-explanation="空簇没有样本，均值未定义；本章约定保留其旧中心并明确报告空簇，绝不除以 0 或凭空造样本。">
           <h3>09 · 遇到空簇如何更新</h3>
           <p>某一轮分配结束后，C3 没有分到任何样本，本章如何更新 C3 的中心？</p>
-          <label><input type="radio" name="cl-c9" value="zero">把均值默认定义成原点 (0, 0)。</label>
+          <label><input type="radio" name="cl-c9" value="zero" data-feedback="没有成员就没有可算的均值。这里沿用上一步中心。">把均值默认定义成原点 (0, 0)。</label>
           <label><input type="radio" name="cl-c9" value="retain">保留 C3 的旧中心，并在诊断信息里明确报告空簇。</label>
-          <label><input type="radio" name="cl-c9" value="invent">自动复制一个新点塞进 C3。</label>
+          <label><input type="radio" name="cl-c9" value="invent" data-feedback="额外插入样本会改变训练集和目标函数。本页保持原行数。">自动复制一个新点塞进 C3。</label>
           <button class="btn" type="submit">核对理解</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>解释</summary><p>空簇均值数学上无定义；工程中无论是保留旧中心还是重选最远点，都必须明确说明处理策略。</p></details>
@@ -303,18 +304,18 @@ function update(X, labels, oldMu) {
         <form class="quiz choice-exercise" id="cl-q10" data-answer="limited" data-explanation="归属稳定只说明本轮重新分配没有变化；仍需检验初始化敏感性、特征尺度与业务可解释性，簇编号本身不含真实类别语义。">
           <h3>10 · “归属稳定”能说明什么</h3>
           <p>运行明确显示“归属稳定”且分出 C1、C2 两簇时，哪项结论更恰当？</p>
-          <label><input type="radio" name="cl-c10" value="optimal">算法已经找到全局最优解，且 C1、C2 就是数据的真实类别。</label>
+          <label><input type="radio" name="cl-c10" value="optimal" data-feedback="四角例中，SSE 为 36 和 4 的两种划分都能稳定。">算法已经找到全局最优解，且 C1、C2 就是数据的真实类别。</label>
           <label><input type="radio" name="cl-c10" value="limited">已达到局部归属稳定条件，但仍需检查初始化、尺度选择与业务含义。</label>
-          <label><input type="radio" name="cl-c10" value="causal">已经证明输入特征是造成用户偏好的因果原因。</label>
+          <label><input type="radio" name="cl-c10" value="causal" data-feedback="聚类只用坐标和距离，没有偏好标签或干预结果。">已经证明输入特征是造成用户偏好的因果原因。</label>
           <button class="btn" type="submit">核对理解</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>解释</summary><p>四角例中 SSE = 36 和 SSE = 4 都能达到“归属稳定”，证明稳定不等于全局最优；簇号只是几何分组索引。</p></details>
         </form>
 
         <h3 id="mg-A11-practice">延伸练习：在本地运行 Python 代码</h3>
-        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，使用 PyTorch 的 <code>torch.cdist</code> 独立复核平方距离，并体验标准 K-means++（D² 概率采样）在两种尺度、6 组固定种子下的多次重启对比。详情见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A11</code> 小节）：</p>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，使用 PyTorch 的 <code>torch.cdist</code> 独立复核平方距离，并体验标准 K-means++（D² 概率采样）在四角数据上的重启对比。两种尺度各用 6 个种子，每个种子跑一次，按训练 SSE 最小选解。脚本用 NumPy 生成随机数，相同种子不要求与网页抽到相同行。详情见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A11</code> 小节）：</p>
         <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
-        <p>运行后请核对六本书第一轮 SSE 从 19 降到 26/3，并检查两种尺度下全部 6 次 K-means++ 初始化结果（保留所有重启记录，而不只挑最小值）。顺手思考：如果把所有样本的簇编号 0 和 1 整体互换，哪些量会变、哪些量保持不变？</p>
+        <p>运行后请核对六本书第一轮 SSE 从 19 降到 26/3，并检查两种尺度下各 6 次 K-means++ 初始化结果（保留所有重启记录，而不只挑最小值）。顺手思考：如果把所有样本的簇编号 0 和 1 整体互换，哪些量会变、哪些量保持不变？</p>
         <details>
           <summary>参考解析与自查要点</summary>
           <p>把簇编号 0/1 与对应的两个中心索引一并互换后，每个点到所属中心的距离、总 SSE 以及任意两点是否属于同一簇（共簇矩阵 1[cᵢ = cⱼ]）都完全不变，改变的只是人为贴上去的标签名或颜色（注意：如果只换样本簇号却忘了同步交换中心数组索引，就会把点配错中心）。因此在将结果与第三方聚类库核对时，应比较 SSE 与共簇关系，而非直接对比原始簇号。</p>
@@ -341,9 +342,9 @@ function update(X, labels, oldMu) {
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
-  <script src="assets/clustering.js?v=80982222eb5b"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+  <script src="assets/clustering.js?v=59757659685b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

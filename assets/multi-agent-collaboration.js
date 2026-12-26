@@ -12,7 +12,7 @@
     if(!Object.hasOwn(MODES,mode))throw Error('请选择三种公开调度模式之一。');
     if(!['none','duplicate','stale'].includes(fault))throw Error('请选择公开的故障场景。');
     if(typeof guard!=='boolean')throw Error('修复开关需为布尔值。');
-    return {mode,fault,guard,quantity:integer(raw.quantity===undefined?2:raw.quantity,1,4,'数量'),budget:integer(raw.budget===undefined?7000:raw.budget,100,50000,'预算（分）'),slots:integer(raw.slots===undefined?2:raw.slots,1,3,'并发工具槽'),maxCalls:integer(raw.maxCalls===undefined?4:raw.maxCalls,1,6,'工具调用上限')};
+    return {mode,fault,guard,quantity:integer(raw.quantity===undefined?2:raw.quantity,1,6,'数量'),budget:integer(raw.budget===undefined?7000:raw.budget,100,50000,'预算（分）'),slots:integer(raw.slots===undefined?2:raw.slots,1,3,'并发工具槽'),maxCalls:integer(raw.maxCalls===undefined?4:raw.maxCalls,1,6,'工具调用上限')};
   }
   function initial(options={}){
     const c=config(options);return {version:VERSION,config:c,task:{id:'quote-MA1',bookId:'MA1',region:'local',quantity:c.quantity,budget:c.budget,revision:2},phase:'plan',nodes:[],running:[],inbox:null,shared:{},receipts:[],messages:[],rejected:[],log:[],clock:0,calls:0,toolCost:0,coordCost:0,repairUsed:false,output:null,grade:null};

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="从字符、字节到子词，亲手训练一个透明的 BPE 分词器，追踪合并、词表、ID 与编码解码。">
   <title>D.03 Tokenizer 工坊 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/tokenizer.css?v=aa663e20bf17">
 <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403"><link rel="stylesheet" href="assets/course-figures.css"><link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
@@ -44,7 +44,7 @@
 
     <section class="article-section prose" id="bpe-principle">
       <h2>02 / BPE：把高频相邻片段合并成子词</h2>
-      <p>为了在“纯字符（词表小但序列太长）”与“纯整词（序列短但词表过大且容易遇到生词）”之间找到平衡，现代大模型广泛采用子词分词，其中最经典的就是 <strong>BPE（Byte Pair Encoding，字节对编码）</strong>。它的核心想法非常朴素：先用最小单位表示整份语料，每轮统计所有相邻 Token 对的出现次数，把最高频的那一对合并成一个新 Token；不断重复这一过程，高频常见词会逐渐合并成整块，而低频生僻词则自动保留为可复用的子词片段。名字里虽然带有 Byte，但算法本身既可以从字节起步，也可以从字符起步。</p><figure class="course-figure" id="cf-d03-bpe-merges"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留，可横向滚动"><img src="assets/course-figures/cf-d03-bpe-merges.svg" alt="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留。" loading="lazy" width="940" height="500"></div><figcaption><strong>图：BPE 的两轮合并——哪些片段真正合到了一起？</strong>顺着连线从上往下核对 9 → 5 → 3 的变化；本图用码点级 BPE 演示，实际工程中也常从 UTF-8 字节起步。<a class="course-figure-open" href="assets/course-figures/cf-d03-bpe-merges.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
+      <p>为了在“纯字符（词表小但序列太长）”与“纯整词（序列短但词表过大且容易遇到生词）”之间找到平衡，现代大模型广泛采用子词分词，其中最经典的就是 <strong>BPE（Byte Pair Encoding，字节对编码）</strong>。它的核心想法非常朴素：先用最小单位表示整份语料，每轮统计所有相邻 Token 对的出现次数，把最高频的那一对合并成一个新 Token；不断重复这一过程，高频常见词会逐渐合并成整块，而低频生僻词则自动保留为可复用的子词片段。<a href="https://aclanthology.org/P16-1162/">Sennrich 等（2016）</a>把 BPE 用于机器翻译，把罕见词拆成能复用的片段。下面先从字符起步，再看今天常用的字节级版本。对照时要分清两件事，初始单位是什么，哪些相邻单位可以合并。</p><figure class="course-figure" id="cf-d03-bpe-merges"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留，可横向滚动"><img src="assets/course-figures/cf-d03-bpe-merges.svg" alt="从 9 个码点 Token，经 a 与 b 合并得到 5 项，再合并两个 ab 得到 3 项；空格一直保留。" loading="lazy" width="940" height="500"></div><figcaption><strong>图：BPE 的两轮合并——哪些片段真正合到了一起？</strong>顺着连线从上往下核对 9 → 5 → 3 的变化；本图用码点级 BPE 演示，实际工程中也常从 UTF-8 字节起步。<a class="course-figure-open" href="assets/course-figures/cf-d03-bpe-merges.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 
       <p>要特别区分两个阶段：<strong>训练分词器</strong>是从语料统计频次、建立词表并记录合并规则；<strong>调用分词器</strong>则是用已经固定的词表和规则去编码新文本。整个过程完全发生在语言模型之前——此时还没有词向量查表（Embedding）、注意力机制（Attention）或反向传播。</p>
       <div class="formula">相邻对计数 C(a, b) = 当前 Token 序列中，a 后面紧跟 b 的位置数</div>
@@ -66,7 +66,7 @@
           <li>为保证浏览器交互流畅，训练语料上限设为 600 个码点、最多 40 轮合并；单次自动播放最多推进 6 步，随时可暂停。</li>
         </ul>
       </details>
-      <div class="note"><strong>生产分词器的关键前置步骤：正则预分词（Regex Pre-tokenization）与常见怪象。</strong>实际大模型（如 GPT-4 的 <code>cl100k_base</code>/<code>o200k_base</code>、Llama-3）在运行 BPE 之前，会先用正则表达式把文本按“空白+词”“标点”“数字（常按 1–3 位切分）”拆成互不跨越的片段，防止标点或换行和正文粘连成冗余词条。这也带来几类工程中常见的“分词怪象”：① <code>"apple"</code> 与 <code>" apple"</code>（带前导空格）往往对应完全不同的 ID，因此提示词末尾多一个尾随空格就可能改变下一个词的分布；② 多位数或拼写题（如数 <code>strawberry</code> 里有几个 <code>r</code>）在被合并成整块子词后，模型并不能直接“看见”单个字母；③ 多语言与代码在不同词表下的压缩率（字符/Token 比）差异显著，直接影响上下文有效容量与推理费用。</div>
+      <div class="note"><strong>生产分词器的关键前置步骤：正则预分词（Regex Pre-tokenization）与常见怪象。</strong>在 <a href="https://github.com/openai/tiktoken/blob/main/tiktoken/model.py">tiktoken 的映射表</a>里，GPT-4 对应 <code>cl100k_base</code>，GPT-4o 对应 <code>o200k_base</code>。两者在 BPE 前都用<a href="https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py">各自的正则规则</a>预切分，BPE 只能在片段内合并。标点可以连续成组，也可能和相邻字符同片。这也带来几类工程中常见的“分词怪象”：① <code>"apple"</code> 与 <code>" apple"</code>（带前导空格）往往对应完全不同的 ID，因此提示词末尾多一个尾随空格就可能改变下一个词的分布；② 多位数或拼写题（如数 <code>strawberry</code> 里有几个 <code>r</code>）在被合并成整块子词后，模型并不能直接“看见”单个字母；③ 多语言与代码在不同词表下的压缩率（字符/Token 比）差异显著，直接影响上下文有效容量与推理费用。</div>
     </section>
 
     <section class="article-section" id="workshop">
@@ -93,7 +93,7 @@
         </div>
         <div class="bpe-summary"><strong id="bpeRound">第 0 轮</strong><span id="bpeTrainingCount"></span><span id="bpeVocabCount"></span></div>
         <h4>当前训练序列：片段下方是 ID</h4>
-        <div class="table-scroll" id="bpeBefore" tabindex="0" role="region" aria-label="本轮合并前的起点，可横向滚动"></div><details><summary>小试牛刀：把语料换成 aaaaaa 并合并一次，词表增加几项？</summary><p><code>aaaaaa</code> 里虽然有 5 个相邻的 <code>(a, a)</code> 起点，但从左到右不重叠替换只会消耗第 (1, 2)、(3, 4)、(5, 6) 三对，生成 <code>aa | aa | aa</code>；由于三对产出的都是同一个片段 <code>aa</code>，词表只会新增 1 个条目。另外，回到默认例子合并两轮后，如果勾选添加 BOS/EOS 并把下方预算设为 4，被截掉的只是末尾的 EOS，正文依然完整；而交换基础字符 ID 后把 <code>abba</code> 解码成 <code>baab</code>，则直观展示了词表错配的后果。</p></details>
+        <div class="table-scroll" id="bpeBefore" tabindex="0" role="region" aria-label="本轮合并前的起点，可横向滚动"></div><details><summary>小试牛刀：把语料换成 aaaaaa 并合并一次，词表增加几项？</summary><p><code>aaaaaa</code> 里虽然有 5 个相邻的 <code>(a, a)</code> 起点，但从左到右不重叠替换只会消耗第 (1, 2)、(3, 4)、(5, 6) 三对，生成 <code>aa | aa | aa</code>；由于三对产出的都是同一个片段 <code>aa</code>，词表只会新增 1 个条目。另外，回到默认例子合并两轮后，如果勾选添加 BOS/EOS 并把下方预算设为 4，被截掉的只是末尾的 EOS，正文依然完整；而在另一份未经合并的独立词表中，交换基础字符 ID 后把 <code>abba</code> 解码成 <code>baab</code>，则直观展示了词表错配的后果。</p></details>
 <div class="token-strip" id="bpeTrainingTokens" aria-label="当前训练 Token 序列"></div>
         <h4>每轮重新统计相邻对</h4>
         <div class="table-scroll"><table class="matrix-table"><caption>出现次数和实际替换次数不一定相同</caption><thead><tr><th scope="col">相邻片段</th><th scope="col">左 ID，右 ID</th><th scope="col">出现次数</th><th scope="col">可替换次数</th><th scope="col">选择依据</th></tr></thead><tbody id="bpePairs"></tbody></table></div>
@@ -103,7 +103,7 @@
         </div>
         <hr>
         <h3>调用当前分词器：原文 → Token → ID → 原文</h3>
-        <p>修改下面的输入文本只会调用已学规则做编码，不会改写词表。试着在默认语料下输入 <code>abc</code>，分词器会立刻提示 <code>c</code> 不在基础字符集中；只有回到上方把 <code>c</code> 加入训练语料并重建，才是在更新分词器。</p>
+        <p>先预测 <code>abab abab</code> 有多少个码点、UTF-8 字节和词元，再比较默认语料合并前与两轮后的结果（不加特殊符号）。9 个 ASCII 码点占 9 字节，词元却从 9 个变成了 3 个。修改下面的输入文本只会调用已学规则做编码，不会改写词表。试着在默认语料下输入 <code>abc</code>，分词器会立刻提示 <code>c</code> 不在基础字符集中；只有回到上方把 <code>c</code> 加入训练语料并重建，才是在更新分词器。</p>
         <label for="bpeInput">待编码文本</label><textarea id="bpeInput" rows="3" spellcheck="false">abab abab</textarea>
         <label class="bpe-check"><input id="bpeSpecial" type="checkbox">显式添加 BOS / EOS（开头 ID 1，结尾 ID 2）</label>
         <p id="bpeMetrics" class="readout"></p><p id="bpeTokenCount" class="readout"></p>
@@ -134,7 +134,7 @@
       <h2>03 / WordPiece、Unigram 与 SentencePiece</h2>
       <p>BPE 只是子词分词的算法之一，并不是所有分词器的统称。对比其他主流方法时，抓住两个问题就够了：<strong>词表是如何学出来的</strong>，以及<strong>面对新文本时怎样切分</strong>。</p>
       <div class="cards">
-        <article class="card"><h3>WordPiece：按似然增益建词表，按最长匹配切词</h3><p>同样从小片段逐步合并扩充词表，但不一定选原始频次最高的相邻对，而是优先合并让整体语言模型似然提升最大的组合（在常见教学近似中，写作“相邻对频次除以左右两片段频次乘积”）。编码新词时通常从左到右做词表内最长前缀匹配，并用 <code>##</code> 标记词中接续片段。</p><p class="small">例如词表包含 <code>play</code> 与 <code>##ing</code> 时，<code>playing</code> 会被切为两块。这里的 <code>##</code> 只是位置标记，原文本里并没有井号。</p></article>
+        <article class="card"><h3>WordPiece：按似然增益建词表，按最长匹配切词</h3><p>同样从小片段逐步合并扩充词表，但不一定选原始频次最高的相邻对，而是优先合并让整体语言模型似然提升最大的组合（在常见教学近似中，写作“相邻对频次除以左右两片段频次乘积”）。编码新词时通常从左到右做词表内最长前缀匹配，并用 <code>##</code> 标记词中接续片段。</p><p class="small">例如词表包含 <code>play</code> 与 <code>##ing</code>，且开头没有更长的可用前缀时，<code>playing</code> 会被切为两块。这里的 <code>##</code> 只是位置标记，原文本里并没有井号。</p></article>
         <article class="card"><h3>Unigram：先建大词表，再按整句切分概率剪枝</h3><p>思路与 BPE 相反：先从一个较大的候选子词集合出发，给每个子词估计概率，再逐步剔除对语料拟合影响最小的片段，直到达到目标词表大小。编码新文本时，将各片段概率相乘作为整条切分路径的得分，寻找概率最高的切分方案（训练时也可按概率随机采样切分）。</p><p class="small">例如 <code>abc</code> 可切为 <code>ab | c</code> 或 <code>a | bc</code>；若对应得分分别是 0.3 × 0.1 = 0.03 与 0.2 × 0.4 = 0.08，就会选中后者。注意这里是在比较分词方案，不是在预测下一句话。</p></article>
       </div>
       <div class="note"><strong>别把工具框架和切分算法混为一谈：SentencePiece</strong> 是一套端到端的分词工具库，可以直接从原始文本训练，同时支持 BPE 和 Unigram 两种算法，并内置字符规范化与空白符编码处理。至于某款分词器是否严格可逆（无损还原原文），取决于其规范化与空白处理配置，不能把本工坊“原样保留字符”的设定直接套用到所有生产分词器上。</div>
@@ -143,7 +143,7 @@
     <section class="article-section prose" id="vocab-contract">
       <h2>04 / 词表是模型的接口，ID 不是文字本身</h2>
       <p><strong>词表（Vocabulary）</strong>保存着每个整数 ID 与文本片段的一一映射。模型收到 ID 后，会把它当作 <strong>Embedding 表</strong>（词向量查表矩阵，下一章详讲）的行号去查表。按 0 开始编号，ID 4 会取出 <code>E[4]</code>，即从上往下数的第 5 行。整数本身的大小没有任何语义含义——相邻的两个 ID 不代表意思相近；一旦把 <code>a</code> 和 <code>b</code> 的 ID 对调，却还沿用原来的模型权重，模型就会把 <code>a</code> 错读成 <code>b</code>。</p>
-      <div class="lab bpe-workshop"><h3>能骗过“范围检查”的错配错误</h3><p>先在心里预测一下：如果正确词表是 <code>4 = a，5 = b</code>，编码 <code>abba</code> 后，改用把 4 和 5 对调的词表去解码，会还原出什么？</p><button class="btn primary" id="bpeMismatch" type="button">执行词表错配对照</button><p id="bpeMismatchOutput" class="feedback" aria-live="polite">点击按钮，查看基础字符 a、b 的 ID 对调后会发生什么。</p></div>
+      <div class="lab bpe-workshop"><h3>能骗过“范围检查”的错配错误</h3><p>按钮单独从 <code>ab</code> 建表，不执行合并，也不改上面的工坊。工坊若已合并出 <code>ab</code>，它就有自己的 ID，交换 a、b 的 ID 不会交换这个整块。先在心里预测一下，若独立词表是 <code>4 = a，5 = b</code>，编码 <code>abba</code> 后，改用把 4 和 5 对调的词表去解码，会还原出什么？</p><button class="btn primary" id="bpeMismatch" type="button">执行词表错配对照</button><p id="bpeMismatchOutput" class="feedback" aria-live="polite">点击按钮，查看基础字符 a、b 的 ID 对调后会发生什么。</p></div>
       <p><strong>特殊 Token</strong> 用来表达序列结构与控制信号，而不是普通正文。常见的有句首符 <code>BOS</code>、句末符 <code>EOS</code>、批处理补齐用的填充符 <code>PAD</code>（Padding），以及未知词占位符 <code>UNK</code>。不同模型的特殊符号名称、ID 以及是否自动插入各不相同；本工坊固定约定 <code>PAD = 0、BOS = 1、EOS = 2、UNK = 3</code>。</p>
       <p>为了把“普通文字”与“控制信号”区分清楚，本工坊只通过勾选框显式注入 BOS / EOS；如果在输入框里直接键入 <code>&lt;BOS&gt;</code>，它会被当成普通的五个字符处理。另外，解码时如果勾选“跳过特殊 Token”，控制符会被有意过滤掉；而一旦序列里出现了 <code>UNK</code>，原本的生僻字信息就已丢失，无法无损还原原文。</p>
       <div class="warning">给已有模型配套 Tokenizer 时，绝不能只检查“词表大小相同”。每一个 ID 的映射、合并规则顺序、字符规范化方式、特殊 Token 编号乃至对话模板都必须完全一致；若要扩充词表，往往还要同步调整模型的输入 Embedding 与输出层并继续训练。此外，切出的 Token 数量更少也不自动代表下游任务更准。</div>
@@ -205,8 +205,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/tokenizer.js?v=a7bab1001b80"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script><script src="assets/text-foundations.js?v=e70c00307d35"></script><script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

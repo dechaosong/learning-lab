@@ -17,7 +17,7 @@
 <h1>一句好答案，<br>怎样成为可训练的样本？</h1>
 <p class="lede">把参考答案写对只是第一步。真正送进模型训练之前，谁在说话、回答从哪里开始、在哪里结束、序列超长时删掉了什么，都必须无损地编码进 Token 序列里。本章把一条两轮对话拆成 32 个 Token，带你逐格核查这条数据流水线。</p>
 <ul class="objectives"><li>把原始业务字段整理为带角色与轮次的 <code>messages</code> 结构，明确示范样本与目标任务的关系。</li><li>核查对话模板、词表 ID、答案范围与结束标记是否保持一致。</li><li>定位并修复角色错位、重复控制符与答案截断；厘清多样本拼接（packing）所需的边界隔离规则。</li></ul>
-<p class="small">先修：<a href="tokenizer.html">D.03 分词与编码</a>、<a href="language-model-training.html">D.12 语言模型训练</a>、<a href="training-data.html">E.01 预训练数据</a>。本章聚焦“样本如何变成可核验的 Token ID 序列”，下一章 <a href="sft-loss.html">E.06</a> 再把这些位置接入损失掩码与参数更新。</p>
+<p class="small">先修：<a href="tokenizer.html">D.03 分词与编码</a>、<a href="language-model-training.html">D.12 语言模型训练</a>、<a href="training-data.html">E.01 预训练数据</a>。本章聚焦“样本如何变成可核验的 Token ID 序列”，下一章 <a href="sft-loss.html">E.06</a> 改用六词元模型演示损失掩码与参数更新。</p>
 </header>
 <section class="article-section" id="demonstrations">
 <h2>01 · 示范数据究竟在教模型什么？</h2>
@@ -79,8 +79,8 @@
 <label for="sftFault">故障注入<select id="sftFault"><option value="none">无错误</option><option value="role">首个 assistant 误标 user</option><option value="bos">重复添加 BOS</option><option value="separator">首条消息重复 EOT</option><option value="truncate">截掉最后答案的末 Token</option></select></label>
 <label for="sftMax">最大保留 Token 数<input id="sftMax" type="number" min="1" max="2000" value="128"></label>
 </div>
-<div class="sft-editor"><div><h4><label for="sftRaw">0 · 原始 JSON（可编辑）</label></h4><textarea id="sftRaw" spellcheck="false" aria-describedby="sftRawHelp"></textarea><p class="small" id="sftRawHelp"><code>instruction</code> 可省略或留空；<code>turns</code> 支持 1–8 轮，每轮的 <code>question</code> 与 <code>answer</code> 须非空，总正文不超过 1200 个 UTF-8 字节。修改后点击“应用原始样本”。</p></div><div><h4>1 · 角色与消息顺序</h4><pre id="sftMessages"></pre></div></div>
-<div class="toolbar"><button class="btn" id="sftApply" type="button">应用原始样本</button><button class="btn primary" id="sftStep" type="button">下一步 / 下一格</button><button class="btn" id="sftAll" type="button">运行到末尾</button><button class="btn" id="sftRepair" type="button">修复配置与注入错误</button><button class="btn" id="sftReset" type="button">重置全部</button></div>
+<div class="sft-editor"><div><h4><label for="sftRaw">0 · 原始 JSON（可编辑）</label></h4><textarea id="sftRaw" spellcheck="false" aria-describedby="sftRawHelp"></textarea><p class="small" id="sftRawHelp"><code>instruction</code> 可省略或留空；<code>turns</code> 支持 1–8 轮，每轮的 <code>question</code> 与 <code>answer</code> 须非空，总正文不超过 1200 个 UTF-8 字节。修改后点击“应用原始样本”。试在首轮增加 <code>"tool_calls":[]</code>，查看诊断列出的忽略字段。本页只映射已知字段。<a href="labs/sft_contracts/run.py">真实模板实验</a>会拒绝含 role、content 以外字段的消息。</p></div><div><h4>1 · 角色与消息顺序</h4><pre id="sftMessages"></pre></div></div>
+<div class="toolbar"><button class="btn" id="sftApply" type="button">应用原始样本</button><button class="btn primary" id="sftStep" type="button">下一步 / 下一格</button><button class="btn" id="sftAll" type="button">运行到末尾</button><button class="btn" id="sftByteCut" type="button">预设 · 截断“猫”的 UTF-8 字节</button><button class="btn" id="sftRepair" type="button">修复配置与注入错误</button><button class="btn" id="sftReset" type="button">重置全部</button></div>
 <p id="sftError" class="sft-error" role="alert"></p>
 <p id="sftSummary" class="readout" aria-live="polite"></p>
 <h4>2 · 完整模板文本（截断之前）</h4><pre class="sft-text" id="sftText"></pre>
@@ -89,7 +89,7 @@
 <p>在“准备生成新回答”模式下，末尾本来就没有待学回答，因此答案截断会自动禁用；在“预填”模式下，只保留最后回答的首个 Unicode 字符（可能占多个字节）。做后面第 5 题时，可以切回完整训练模式并将上限设为 29，观察灰框中被裁掉的 <code>3</code>、<code>&lt;EOT&gt;</code> 和 <code>&lt;EOS&gt;</code>。</p>
 <div id="sftTokenStrip" class="sft-strip" aria-label="可逐格选择的 Token"></div>
 <p id="sftDetail" class="sft-detail" aria-live="polite"></p>
-<p class="small">颜色仅标明每个位置的结构归属，还不是最终的损失掩码（loss mask）；EOT 与 EOS 是否计入损失，会在下一章 E.06 中单独配置。</p>
+<p class="small">颜色仅标明每个位置的结构归属，还不是最终的损失掩码（loss mask）；对这条 32 格示范，若只监督两轮正文和 EOT，目标位置为 16、17、29、30，对应 logits 下标为 15、16、28、29。若再监督 EOS，加上目标 31。E.06 工作台换用六词元模型，只开关 EOS。</p>
 <details><summary>逐位置明细表（与上方已展开 Token 同步）</summary><div class="table-scroll sft-ledger"><table><thead><tr><th>位置</th><th>Token</th><th>ID</th><th>角色</th><th>消息序号</th><th>类型</th><th>归属</th></tr></thead><tbody id="sftRows"></tbody></table></div></details>
 <h4>答案范围与结构诊断</h4><p id="sftRanges" class="sft-status"></p><p id="sftDiagnostics" class="sft-status" aria-live="polite"></p>
 <h4>保留 ID 的解码核验</h4><pre id="sftDecoded" class="sft-text"></pre>
@@ -108,11 +108,11 @@
 <p id="sftPackSummary" class="readout" aria-live="polite"></p>
 <div class="table-scroll sft-ledger"><table><thead><tr><th>全局位置 k</th><th>所属样本</th><th>位置编号</th><th>Token</th><th>对固定 q</th><th>监督候选归属</th></tr></thead><tbody id="sftPackRows"></tbody></table></div>
 </div>
-<div class="prose"><p>切换下拉框就能看清差别：在隔离模式下，B 中的查询位置只看得到 B 自己前面的 3 个位置；而在朴素全局因果拼接下，它还能看到整条样本 A 的 11 个位置，这会悄悄改变模型计算的条件概率分布。有些持续预训练配方确实允许跨文档拼接，但那是有意采用的数据策略，不能和相互独立的对话微调混为一谈。</p><p>此外，样本 B 开头的 <code>&lt;BOS&gt;</code> 绝不能被样本 A 最后一个位置当成要预测的目标；即便每个 Token 的归属表写对了，进入下一词移位时仍需显式屏蔽跨样本边界，这正是下一章 E.06 要解决的核心问题。在工程框架里开启 packing 时，务必确认底层是否真正传入了块对角掩码或变长序列边界（如 FlashAttention 的 <code>cu_seqlens</code>）并重置了位置编码，而不能只看配置项写了 <code>packing=True</code> 就默认隔离生效。</p></div>
+<div class="prose"><p>切换下拉框就能看清差别：在隔离模式下，B 中的查询位置只看得到 B 的前两个位置和当前位（q = 13，可见 k = 11、12、13）；而在朴素全局因果拼接下，它还能看到整条样本 A 的 11 个位置，这会悄悄改变模型计算的条件概率分布。有些持续预训练配方确实允许跨文档拼接，但那是有意采用的数据策略，不能和相互独立的对话微调混为一谈。</p><p>此外，样本 B 开头的 <code>&lt;BOS&gt;</code> 绝不能被样本 A 最后一个位置当成要预测的目标；即便每个 Token 的归属表写对了，进入下一词移位时仍需显式屏蔽跨样本边界，这正是下一章 E.06 要解决的核心问题。在工程框架里开启 packing 时，务必确认底层是否真正传入了块对角掩码或变长序列边界（如 FlashAttention 的 <code>cu_seqlens</code>）并重置了位置编码，而不能只看配置项写了 <code>packing=True</code> 就默认隔离生效。</p></div>
 </section>
 <section class="article-section" id="quality">
 <h2>05 · 结构无误之后，再把关示范内容质量</h2>
-<div class="prose"><p>前面一整套结构检查只能保证“消息没丢、角色没串、边界没坏”，回答不了“这条回答本身值不值得让模型模仿”。比方说，哪怕你把默认样本里 <code>再加1?</code> 的标准答案故意改成 <code>9</code>，所有结构校验依然会绿灯通过——数据结构正确率绝不能拿来冒充任务正确率。</p><p>搭建微调数据验收流程时，建议从下面四个维度分别把关，并确保每条记录都能回溯到原始来源和修改依据；遇到标注分歧时，应回到任务定义与背景信息核实，而不是简单按少数服从多数覆盖掉正确样本。</p></div>
+<div class="prose"><p>前面的结构检查只核对本协议支持的字段、角色与边界，回答不了“这条回答本身值不值得让模型模仿”。比方说，哪怕你把默认样本里 <code>再加1?</code> 的标准答案故意改成 <code>9</code>，所有结构校验依然会绿灯通过——数据结构正确率绝不能拿来冒充任务正确率。</p><p>搭建微调数据验收流程时，建议从下面四个维度分别把关，并确保每条记录都能回溯到原始来源和修改依据；遇到标注分歧时，应回到任务定义与背景信息核实，而不是简单按少数服从多数覆盖掉正确样本。</p></div>
 <div class="cards"><div class="card"><h3>事实与逻辑正确性</h3><p>答案是否真正依据了给定上下文？数字、单位与引用能否核实？信息不足时有没有坦承未知？</p></div><div class="card"><h3>格式与风格一致性</h3><p>同类任务的输出规范是否前后统一？对于允许多种合理写法的题目，有没有避免把合法表达当噪声错删？</p></div><div class="card"><h3>来源许可与防泄漏</h3><p>数据来源、版权许可与敏感信息是否清理妥当？同源或改写对话是否按组切分，防止跨进验证或测试集？</p></div><div class="card"><h3>流水线统计指标</h3><p>持续监控模板和分词器版本、截断样本比例、截断后空目标样本比例以及各类任务占比，并写清统计分母是样本数还是 Token 数。</p></div></div>
 </section>
 <section class="article-section" id="sc-framework"><h2>延伸实测 · 真实分词器与对话模板会保留哪些字段？</h2><p>掌握了上面的透明字节协议后，再看看真实开源模型的分词器和模板在实战中容易冒出哪些细节。下面这组本地记录绑定了 <code>SmolLM2-135M-Instruct</code> 固定版本（revision <code>12fd25f77366fa6b3b4b768ec3050bf629380bac</code>）的官方分词器与 <code>chat_template</code>，使用 Transformers 4.57.1 实际渲染并编码了一组英文颜色对话样本。</p><div class="sc-contract"><strong>先看模板支持范围：</strong>这套官方模板只读取每条消息里的 <code>role</code> 和 <code>content</code> 两个纯文本字段。如果上游业务传入了工具调用字段、非文本内容、空回复或不符合交替规范的轮次，校验脚本会在进入训练前直接拦截，避免静默丢失信息。</div>
@@ -124,7 +124,7 @@
 <h2>练习 · 让每个边界结论都能手算核对</h2>
 <form class="quiz numeric-exercise" id="sftExerciseCount" data-answer="32" data-tolerance="0"><h3>1 · 计算默认样本总长</h3><p>在默认协议 A、完整训练模式且不截断时，这条两轮样本总共有多少个 Token？</p><label for="sftCountAnswer">Token 总数</label><input id="sftCountAnswer" type="text" inputmode="numeric"><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><p>5 条消息各带 2 个边界符，加上首尾 BOS 与 EOS 共 12 个；正文 UTF-8 字节数为 6 + 4 + 1 + 8 + 1 = 20，合计 32 个 Token。</p></details></form>
 <form class="quiz numeric-exercise" id="sftExerciseID" data-answer="82" data-tolerance="0"><h3>2 · 手算单字节编码</h3><p>字符 <code>2</code> 的 UTF-8 字节值为 50，按本章词表规则 ID = 32 + b，它对应的 Token ID 是多少？</p><label for="sftIDAnswer">Token ID</label><input id="sftIDAnswer" type="text" inputmode="numeric"><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案</summary><p>32 + 50 = 82。它是正文 Token，不属于控制标记。</p></details></form>
-<form class="quiz choice-exercise" id="sftExerciseRole" data-answer="b" data-explanation="角色字段决定了哪段文本归属助手回复。把答案误标为 user 会让仅监督助手的掩码直接漏掉这段答案，但本身不会改写正文数字。"><h3>3 · 只要答案文字还在，角色标错有关系吗？</h3><p>如果把回答 <code>2</code> 的 <code>role</code> 从 <code>assistant</code> 误改成了 <code>user</code>，以下哪个判断正确？</p><label><input type="radio" name="sftRoleQuiz" value="a">正文里的数字 2 没变，监督归属肯定也不受影响。</label><label><input type="radio" name="sftRoleQuiz" value="b">数字还在，但 <code>assistant</code> 正文范围已经丢失，必须修复角色映射。</label><label><input type="radio" name="sftRoleQuiz" value="c">模型一定会把后续所有计算结果都输出成 0。</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="quiz choice-exercise" id="sftExerciseRole" data-answer="b" data-explanation="角色字段决定了哪段文本归属助手回复。把答案误标为 user 会让仅监督助手的掩码直接漏掉这段答案，但本身不会改写正文数字。"><h3>3 · 只要答案文字还在，角色标错有关系吗？</h3><p>如果把回答 <code>2</code> 的 <code>role</code> 从 <code>assistant</code> 误改成了 <code>user</code>，以下哪个判断正确？</p><label><input type="radio" name="sftRoleQuiz" value="a">正文里的数字 2 没变，监督归属肯定也不受影响。</label><label><input type="radio" name="sftRoleQuiz" value="c">模型一定会把后续所有计算结果都输出成 0。</label><label><input type="radio" name="sftRoleQuiz" value="b">数字还在，但 <code>assistant</code> 正文范围已经丢失，必须修复角色映射。</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
 <form class="quiz choice-exercise" id="sftExerciseEnd" data-answer="c" data-explanation="本章协议用 EOT 关闭单条消息、用 EOS 关闭整条序列；而真实开源模型既可能共用同一个结束符，也可能细分不同标记，必须核查对应配置。"><h3>4 · 分清 EOT 与 EOS</h3><p>关于单条消息结束符（EOT）与完整序列结束符（EOS），以下哪种说法准确？</p><label><input type="radio" name="sftEndQuiz" value="a">所有语言模型的 EOS 和 EOT 必然是两个不同的 Token ID。</label><label><input type="radio" name="sftEndQuiz" value="b">只要出现 EOT，就说明后面绝不能再有下一轮对话。</label><label><input type="radio" name="sftEndQuiz" value="c">本节教学协议区分消息结束与序列结束，真实模型则需以具体模板与配置为准。</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
 <form class="quiz choice-exercise" id="sftExerciseCut" data-answer="a" data-explanation="全长 32 的序列下标为 0–31。最大长度设为 29 只保留下标 0–28，因此位于 29 的答案 3 以及 30、31 的 EOT 和 EOS 都会被切掉。"><h3>5 · 手算一次右截断</h3><p>把默认两轮样本的最大保留长度改为 29，最后一轮会发生什么？</p><label><input type="radio" name="sftCutQuiz" value="a">只保留了 <code>assistant</code> 开头标记，答案 <code>3</code>、<code>&lt;EOT&gt;</code> 和 <code>&lt;EOS&gt;</code> 全部丢失。</label><label><input type="radio" name="sftCutQuiz" value="b">只切掉了末尾的 <code>&lt;EOS&gt;</code>，答案 <code>3</code> 依然完整。</label><label><input type="radio" name="sftCutQuiz" value="c">答案 <code>3</code> 会自动前移到下标 28。</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
 <form class="quiz numeric-exercise" id="sftExercisePack" data-answer="11" data-tolerance="0"><h3>6 · 打包后的跨样本可见性</h3><p>样本 A 长 11 个 Token。在未做样本隔离的普通因果拼接中，样本 B 内的查询位置能看见样本 A 中的多少个位置？</p><label for="sftPackAnswer">来自样本 A 的可见位置数</label><input id="sftPackAnswer" type="text" inputmode="numeric"><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案</summary><p>11 个。因为样本 A 的全部位置都在 B 之前，普通下三角因果掩码不会区分样本边界；只有在隔离方案下才是 0 个。</p></details></form>
@@ -132,7 +132,7 @@
 </section>
 <section class="article-section" id="review">
 <h2>回顾 · 带着结构清晰的样本进入损失计算</h2>
-<p>走到这里，你已经能把原始业务字段、<code>messages</code> 角色、模板控制符和最终 Token ID 逐格对应起来：默认两轮样本全长 32 个 Token，两处 <code>assistant</code> 正文落在下标 16 和 29，对应的 <code>&lt;EOT&gt;</code> 落在 17 和 30。换错模板、标错角色、重复 BOS 或粗暴右截断，都会在进入训练前就破坏监督结构。下一章进入 <a href="sft-loss.html">E.06 SFT 损失与响应掩码</a>，亲自切换是否监督结束符，看同一条样本的有效目标数、损失值与参数梯度会怎样联动变化。</p>
+<p>走到这里，你已经能把原始业务字段、<code>messages</code> 角色、模板控制符和最终 Token ID 逐格对应起来：默认两轮样本全长 32 个 Token，两处 <code>assistant</code> 正文落在下标 16 和 29，对应的 <code>&lt;EOT&gt;</code> 落在 17 和 30。换错模板、标错角色、重复 BOS 或粗暴右截断，都会在进入训练前就破坏监督结构。下一章进入 <a href="sft-loss.html">E.06 SFT 损失与响应掩码</a>，换用六词元示范，切换是否监督 EOS，看新样本的有效目标数、损失值与参数梯度会怎样联动变化。</p>
 <ul><li>示范必须服务于明确的任务规范，JSON 语法通过不等于回答内容正确。</li><li><code>messages</code>、对话模板和分词器各司其职；角色与边界必须通过精确 Token ID 核查，而非肉眼观感。</li><li>训练示范、准备生成新回答与助手预填各自对应不同的尾部格式，切勿混用。</li><li>截断和样本打包（packing）必须同步守护任务上下文、注意力隔离、位置重置与监督归属。</li></ul>
 <h3>参考来源</h3>
 <ol class="source-list"><li><a href="https://huggingface.co/docs/transformers/v4.57.1/en/chat_templating">Hugging Face Transformers v4.57.1 · Chat templates</a>：系统说明对话模板序列化、特殊 Token 重复陷阱、<code>add_generation_prompt</code>、助手预填与训练用途的区别。</li><li><a href="https://huggingface.co/docs/trl/en/sft_trainer">Hugging Face TRL · SFT Trainer</a>：介绍 SFT 数据组织、<code>assistant-only</code> 与 <code>completion-only</code> 掩码差异以及 packing 配置入口。</li><li><a href="https://huggingface.co/docs/trl/dataset_formats">Hugging Face TRL · Dataset formats and types</a>：涵盖纯文本、对话列表、prompt–completion 以及包含工具调用的数据结构扩展。</li></ol>
@@ -140,6 +140,6 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 <footer>Learning Lab · E.05 · SFT 的样本、角色与对话模板</footer>
 </main></div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script><script src="assets/lesson.js?v=218786944f3a"></script><script src="assets/sft-samples.js?v=db3cc7541c32"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=f9063b6ce6c9"></script><script src="assets/sft-samples.js?v=6586265fbe66"></script>
 <script src="assets/sft-contracts-evidence.js"></script><script src="assets/sft-contracts.js"></script><script src="assets/study.js?v=52f1afed62d1"></script>
 </body></html>

@@ -30,3 +30,15 @@ const forms=[...html.matchAll(/<form class="(numeric-exercise|choice-exercise) q
 const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);for(const m of ui.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'missing UI id '+m[1]);for(const m of html.matchAll(/<label\b[^>]*\bfor="([^"]+)"/g))assert.ok(ids.includes(m[1]));for(const m of html.matchAll(/(?:href|src)="(assets\/[^"?]+)(?:\?v=([a-f0-9]{12}))?"/g)){const file=path.join(fs.existsSync(path.join(base,m[1]))?base:fixture,m[1]);assert.ok(fs.existsSync(file));if(m[2])assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0,12),m[2]);}assert.ok(!/setTimeout|setInterval|localStorage|fetch\(|XMLHttpRequest/.test(ui));assert.ok(!/\/Users\//.test(html+ui+css));assert.ok(!/max-width\s*:\s*none/.test(css));assert.ok(css.includes('overflow-wrap:anywhere'));assert.ok(/不称\s*Switch\s*原公式/.test(html));assert.ok(/不是\s*Switch\s*原论文默认调度器/.test(html));assert.ok(html.includes('选中集合内归一化'));assert.ok(html.includes('机制模拟'));assert.ok(ids.includes('mo-open'));
 for(const slug of ['moe-routing.css','moe-routing-core.js','moe-routing.js'])assert.ok(html.includes('assets/'+slug+'?v='),'own asset needs hash '+slug);
 console.log('D.16 PASS: '+cases+' independent routing/capacity/output scenarios; '+roundsChecked+' actual service-round checks; '+checks+' scalar checks; conservation, drop/queue, bounded completion, gate/tie/aux boundaries, parameters/MAC/payload, exact published code, UI events, 10×blank/wrong/right, preview zero storage.');console.log(JSON.stringify({cases,roundsChecked,scalarChecks:checks,default:{capacity:a.capacity,counts:a.diagnostics.counts,roundUsed:a.rounds.map(r=>r.used),y:a.final.y,budget:a.budget,ledger:l},previewStorage:{reads,writes},browserValidation:'not performed'},null,2));
+{
+ const {overflow}=require('../assets/router-capacity.js');
+ const {runs}=require('../assets/inference-foundations-evidence.js').main.router;
+ for(const run of runs){
+  const loads=run.final.pre_capacity_load;
+  assert.deepEqual(loads,[4,8,4]);
+  assert.deepEqual(overflow(loads,3),{drops:[1,5,1],total:7});
+  assert.deepEqual(overflow(loads,6),{drops:[0,2,0],total:2});
+ }
+ assert.equal(overflow([5,6,5],3).total,7);
+ assert.equal(overflow([5,6,5],6).total,0);
+}

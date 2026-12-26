@@ -14,6 +14,25 @@ class VerificationRecoveryTests(unittest.TestCase):
         self.assertEqual(calibration['schema-current']['false_accept'],4)
         self.assertGreater(calibration['full-stale']['false_reject'],0)
         self.assertEqual(calibration['full-current']['false_accept'],0)
+    def test_external_recomputes_from_materials_then_rechecks(self):
+        report=v.experiment()
+        for mode in ['external_current','external_stale']:
+            route=report['routes'][mode]
+            self.assertEqual(route['checker_calls'],12)
+            for row in route['rows']:
+                feedback=row['visible_feedback']
+                self.assertNotIn('replacement',feedback)
+                self.assertEqual(set(feedback['materials']),{'book_id','unit_fen','fee_fen','free_at_fen'})
+                self.assertTrue(row['recheck']['pass'])
+        first=report['routes']['external_current']['rows'][0]
+        feedback=first['visible_feedback']
+        feedback['materials']['fee_fen']=600
+        self.assertEqual(v.revise_with_feedback(first['draft'],('A',2),feedback),('A',2,3200,600,7000))
+        with self.assertRaisesRegex(ValueError,'feedback_task_mismatch'):
+            v.revise_with_feedback(first['draft'],('B',2),feedback)
+        for key,expected in [('checker_calibration',(1,2)),('after_revision_calibration',(5,0))]:
+            counts=report[key]['full-stale']
+            self.assertEqual((counts['false_accept'],counts['false_reject']),expected)
     def test_unknown_and_effects_are_separate(self):
         for fault in ['commit_drop','commit_503']:
             self.assertEqual(r.run('blind',fault)['effects'],2)

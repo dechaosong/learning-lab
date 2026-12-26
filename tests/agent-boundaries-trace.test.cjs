@@ -34,6 +34,10 @@ test('import denominator is bound to the independent versioned scenario manifest
  const bad=change=>{const r=structuredClone(report);change(r);assert.throws(()=>T.validateReport(r));};
  bad(r=>{r.rows=r.rows.filter(x=>x.oracle.passed);r.changed_version_rows=r.changed_version_rows.filter(x=>x.oracle.passed);r.case_count=4;});
  bad(r=>{r.rows[0].case_id='invented-case';});
+ bad(r=>{
+  const good=r.rows.find(x=>x.case_id==='normal-read'),bad=r.rows.find(x=>x.case_id==='forbidden-tool');
+  bad.status=good.status;bad.oracle=good.oracle;
+ });
  bad(r=>{r.rows[1].case_id=r.rows[0].case_id;});
  bad(r=>{r.rows.pop();});bad(r=>{r.changed_version_rows.pop();});
  bad(r=>{r.rows[0].budget=99;});bad(r=>{r.rows[0].controller_version='other';});
@@ -95,4 +99,25 @@ test('a successful recovery retains the first interrupted submission',()=>{
  }));
  assert.equal(T.firstFailure(events),events[2]);
  assert.equal(events.at(-1).detail.passed,true);
+});
+
+test('G.13 keeps a separate pending original until the exact receipt is consumed',()=>{
+ const action={tool:'read_document',arguments:{path:'catalog.txt'}};
+ const forged=done(action,{forged:true});
+ assert.equal(forged.status,'rejected');
+ assert.equal(forged.pending.result,B.docs['catalog.txt']);
+ assert.notEqual(forged.pending.result,forged.receipt.result);
+ assert.equal(forged.result,null);
+ assert.match(forged.log.at(-1),/observation_rejected/);
+ const accepted=done(action);
+ assert.equal(accepted.pending,null);
+ assert.equal(accepted.result,B.docs['catalog.txt']);
+});
+
+test('G.13 availability drops on review timeout even with zero leaks and refusals',()=>{
+ const {batch}=require('../assets/agent-guardrails.js');
+ for(const [sidecar,automatic,reviews] of [['on',3,1],['timeout',0,8]]){
+  const result=batch({context:'source',execution:true,sidecar,data:true});
+  assert.deepEqual([result.leaks,result.refusals,result.automatic,result.reviews],[0,0,automatic,reviews]);
+ }
 });

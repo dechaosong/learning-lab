@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="通过公开的 Router 与四个小前馈网络，亲手计算 MoE 的 top-k 选路、专家输出、容量队列与溢出丢弃，逐项核对总参数量、激活计算量与跨设备通信数据量。">
   <title>D.16 MoE：总参数与激活参数 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/moe-routing.css?v=fe953c3e4a48">
   <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -22,7 +22,7 @@
       </div>
 
       <header class="lesson-hero">
-        <p class="eyebrow">D.16 · 每个 token 只去几位专家，但所有权重仍需常驻内存</p>
+        <p class="eyebrow">D.16 · 每个 token 选择几位专家，全部参数如何存放？</p>
         <h1>少算几条支路，<br>不等于少存整座模型。</h1>
         <p class="lede">四位专家的参数都放在模型里，但每个 token 每次只激活其中一两位。这种稀疏计算立刻带来一连串新问题：谁来决定选哪几位？门值权重怎么归一化？热门专家挤满了怎么办？本章从四行二维向量出发，手算路由、观察排队与丢弃，再把参数、计算和通信逐项算清。</p>
         <ul class="objectives">
@@ -123,7 +123,7 @@
 
       <section class="article-section" id="budget">
         <h2>04 · 分清三笔账：存多少参数，算多少乘加，传多少字节</h2>
-        <p>聊 MoE 的效率，最容易踩的坑就是把三个完全不同的概念混为一谈：<strong>总参数量</strong>决定模型需要占用多少显存来存放权重；<strong>每 token 预计激活参数量</strong>决定单个 token 在无丢弃时触及多少权重；<strong>实际专家执行次数</strong>还会受容量策略（drop 或 queue）影响。</p>
+        <p>聊 MoE 的效率，最容易踩的坑就是把三个完全不同的概念混为一谈：<strong>总参数量</strong>与存储精度共同决定完整权重的载荷；<strong>每 token 预计激活参数量</strong>决定单个 token 在无丢弃时触及多少权重；<strong>实际专家执行次数</strong>还会受容量策略（drop 或 queue）影响。</p>
 
         <div class="formula">总参数量 = Router (2 × 4 + 4) + 4 位专家 × (2 × 2 + 2 × 2) = 12 + 32 = 44<br>top-2 每 token 激活参数 = 2 位专家 (16) + Router (12) = 28（总存储仍须保留全部 44 个）<br>矩阵乘加（MAC，Multiply-Accumulate）：单 token 的 Router 占 8 MAC，单专家占 8 MAC；无丢弃 top-2 为 24 MAC / token。<br>默认 4 token（queue）：4 × 8 + 8 条请求 × 8 = 96 MAC ≈ 192 FLOP（每 MAC 计 2 次浮点运算）。<small>按 FP32（每数 4 字节）折算，44 个参数共 176 B。Softmax、ReLU、排序与排队开销未计入矩阵 MAC。</small></div>
 
@@ -141,8 +141,8 @@
           </table>
         </div>
 
-        <p>由此可见，“top-2 只调用一半专家”既不等于显存减半（全部 44 个参数仍需常驻内存，真实模型还要存放注意力权重、KV Cache 与激活值），也不等于延迟减半（Router 仍要计算，且热点专家、跨卡通信与同步都可能成为瓶颈）。</p>
-        <p>为了把<strong>跨设备通信数据量</strong>也算清楚，我们在实验里约定一个简化的逻辑拓扑：所有 token 初始都在设备 D0 上，专家 e 放在设备 D(e mod 设备数) 上（设备数可选 1、2、4）。凡是发往非本地设备的请求，每条需要发出 2 个 FP32 输入（8 B）并收回 2 个 FP32 输出（8 B），往返合计 16 B；本地专家不计通信，未执行或被丢弃的请求也不发送。</p>
+        <p>由此可见，“top-2 只调用一半专家”既不等于显存减半（本例假设无卸载，全部 44 个参数驻留设备，可跨卡分布，真实模型还要存放注意力权重、KV Cache 与激活值），也不等于延迟减半（Router 仍要计算，且热点专家、跨卡通信与同步都可能成为瓶颈）。</p>
+        <p>全部专家参数都要有存放处，实际部署也可以<a href="https://arxiv.org/abs/2312.17238">将部分专家卸载到主存</a>，按需搬运。为了把<strong>跨设备通信数据量</strong>也算清楚，我们在实验里约定一个简化的逻辑拓扑：所有 token 初始都在设备 D0 上，专家 e 放在设备 D(e mod 设备数) 上（设备数可选 1、2、4）。凡是发往非本地设备的请求，每条需要发出 2 个 FP32 输入（8 B）并收回 2 个 FP32 输出（8 B），往返合计 16 B；本地专家不计通信，未执行或被丢弃的请求也不发送。</p>
         <p>在默认 4 设备配置下，E0 在本地（3 条请求），E1、E2、E3 在远端（共 3 + 1 + 1 = 5 条请求），因此纯数据往返为 5 × 16 = 80 B。真实分布式集群的 all-to-all（全对全）通信还会叠加路由元数据、填充（padding）与网络同步延迟，后续 <a href="moe-systems.html">I.04 MoE 系统与通信</a> 会展开细讲。</p>
       </section>
 
@@ -330,7 +330,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
           <input id="mo-a3" type="text" inputmode="numeric">
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
-          <details><summary>提示 / 答案</summary><p>4 × 8 + (8 + 4) = 44。即使某步有专家未被选中，它们的权重也仍需保存在内存里。</p></details>
+          <details><summary>提示 / 答案</summary><p>4 × 8 + (8 + 4) = 44。即使某步有专家未被选中，完整模型也要存放它们的权重，可按需调入。</p></details>
         </form>
 
         <form class="numeric-exercise quiz" id="mo-q4" data-answer="28" data-tolerance="0">
@@ -390,8 +390,8 @@ console.log(JSON.stringify(example,null,2));</code></pre>
         <form class="choice-exercise quiz" id="mo-q10" data-answer="tie" data-explanation="四个专家的概率完全相等，按编号规则 top-1 全部落入 E0；Softmax 平均概率均匀并不等于硬分配均衡。">
           <h3>10 · 辅助损失反例</h3>
           <p>当 4 个输入全为 [0, 0]、Router bias 全为 0 且采用 top-1 路由时，下列哪句描述准确？</p>
-          <label><input type="radio" name="mo-q10" value="uniform" data-feedback="虽然每个 token 的 Softmax 概率都是均匀的 1/4，但路由器是按规则确定性选路而非随机抽签，并列时会全部落入编号最小的专家。">四位专家必定各收到 1 个 token。</label>
           <label><input type="radio" name="mo-q10" value="tie">按并列规则全部选 E0；此时 Switch 辅助标量虽等于 0.01，却不能证明负载均衡。</label>
+          <label><input type="radio" name="mo-q10" value="uniform" data-feedback="虽然每个 token 的 Softmax 概率都是均匀的 1/4，但路由器是按规则确定性选路而非随机抽签，并列时会全部落入编号最小的专家。">四位专家必定各收到 1 个 token。</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -402,14 +402,14 @@ console.log(JSON.stringify(example,null,2));</code></pre>
           <textarea id="mo-open-answer" rows="4"></textarea>
           <details>
             <summary>参考自检要点</summary>
-            <p>① <strong>存储维度：</strong>全部 4 位专家与 Router（共 44 个参数）都必须常驻显存，并非只存被激活的那 28 个；② <strong>计算与调度维度：</strong>Router 仍对每个 token 运行，且一旦出现热点专家，drop 会损失信息并改变输出，queue 则会拖长服务轮次导致其他专家空等；③ <strong>通信维度：</strong>跨卡分派与回传会引入额外的网络开销、padding 与同步等待，真实速度必须在具体硬件与负载下实测。</p>
+            <p>① <strong>存储维度：</strong>全部 4 位专家与 Router（共 44 个参数）在本例无卸载假设下分布于设备显存，并非只存被激活的那 28 个；② <strong>计算与调度维度：</strong>Router 仍对每个 token 运行，且一旦出现热点专家，drop 会损失信息并改变输出，queue 则会拖长服务轮次导致其他专家空等；③ <strong>通信维度：</strong>跨卡分派与回传会引入额外的网络开销、padding 与同步等待，真实速度必须在具体硬件与负载下实测。</p>
           </details>
         </div>
       </section>
 
       <section class="article-section tf-bridge" id="if-foundation">
         <h2>延伸实践 · 真正训练一个 Router：任务梯度、辅助项与硬负载</h2>
-        <p>前面我们用固定权重看清了 MoE 的前向计算与容量调度；接下来更进一步，看看<strong>真正反向传播训练 Router 时会发生什么</strong>。这里是一组在本地 CPU（PyTorch）上完成的极简训练实验：输入为 8 个二维点，标签分别为左侧 −1、右侧 +1；可训练参数只有一个无偏置的 2 × 3 Router 矩阵（共 6 个参数），三位专家简化为固定输出 −1、0、+1 的常数函数，从而把“Router 究竟能收到什么梯度”彻底剥离出来。</p>
+        <p>前面我们用固定权重看清了 MoE 的前向计算与容量调度；接下来更进一步，看看<strong>真正反向传播训练 Router 时会发生什么</strong>。这里是一组在本地 CPU（PyTorch）上完成的极简训练实验：输入为 8 个二维点，标签分别为左侧 −1、右侧 +1；可训练参数只有一个无偏置的 3 × 2 Router 权重矩阵 R（共 6 个参数，与 PyTorch 的 Linear(2,3,bias=False) 一致），三位专家简化为固定输出 −1、0、+1 的常数函数，从而把“Router 究竟能收到什么梯度”彻底剥离出来。</p>
 
         <figure class="tf-figure" tabindex="0">
           <svg viewBox="0 0 820 290" role="img" aria-label="Router 梯度通路：离散选路不可微，但连续门值仍可传回梯度">
@@ -440,9 +440,9 @@ console.log(JSON.stringify(example,null,2));</code></pre>
           <figcaption>本实验固定三位常数专家，专门观察任务损失与均衡辅助项怎样分别驱动 Router 参数更新。</figcaption>
         </figure>
 
-        <div class="formula">p = softmax(Rx)，选中 top-2 后令 g<sub>i</sub> = p<sub>i</sub> / Σ<sub>selected</sub> p<br>ŷ = Σ<sub>selected</sub> g<sub>i</sub> e<sub>i</sub>；任务损失 L<sub>task</sub> = mean((ŷ − y)²)<br>辅助项 = 3 Σ<sub>expert</sub> f<sub>i</sub> P<sub>i</sub>（f 为 16 条请求中各专家占比并截断梯度，P 为 8 个 token 的平均概率）</div>
+        <div class="formula">本节改用列向量 x [2,1]，Rx 的形状是 [3,1]。整批行向量写成 X Rᵀ，形状为 [8,3]。<br>p = softmax(Rx)，沿专家轴归一化，选中 top-2 后令 g<sub>i</sub> = p<sub>i</sub> / Σ<sub>selected</sub> p<br>ŷ = Σ<sub>selected</sub> g<sub>i</sub> e<sub>i</sub>；任务损失 L<sub>task</sub> = mean((ŷ − y)²)<br>辅助项 = 3 Σ<sub>expert</sub> f<sub>i</sub> P<sub>i</sub>（f 为 16 条请求中各专家占比并截断梯度，P 为 8 个 token 的平均概率）</div>
 
-        <p>我们用完全相同的初始化权重，以随机梯度下降（SGD，学习率 0.3）训练 100 步，仅对比不加辅助项（λ = 0）与加入辅助项（λ = 0.2）两组条件。训练过程中执行全部 16 条支路；同时在每一步额外按“每专家容量 3 的 drop 规则”做对照评估，看看如果线上有容量截断会丢掉多少支路。</p>
+        <p>我们用完全相同的初始化权重，以随机梯度下降（SGD，学习率 0.3）训练 100 步，仅对比不加辅助项（λ = 0）与加入辅助项（λ = 0.2）两组条件。训练过程中执行全部 16 条支路；每一步按更新前的负载统计容量为 3 时会丢多少支路（would_drop）。只有初始和训练结束两个时点才按顺序逐条模拟丢弃，计算截断后的均方误差。</p>
 
         <details>
           <summary>核对一下：主实验的四位专家与这里的三位专家，请求分母有什么不同？</summary>
@@ -463,7 +463,19 @@ console.log(JSON.stringify(example,null,2));</code></pre>
           <details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details>
         </div>
 
-        <p>观察两组训练记录，你会发现一个很有启发性的现象：无论 λ = 0 还是 λ = 0.2，任务均方误差（MSE）都在稳步下降，但训练结束时三位专家收到的硬请求数依然都是 <strong>[4, 8, 4]</strong>——并不均衡。一旦套上容量为 3 的截断，16 条请求里只能接收 9 条、被迫丢弃 7 条，排队则需要整整 3 轮。这再次提醒我们：辅助损失下降不代表硬分配已经均匀。</p>
+        <p>观察两组训练记录，你会发现一个很有启发性的现象：无论 λ = 0 还是 λ = 0.2，任务均方误差（MSE）最终都低于初值，但训练结束时三位专家收到的硬请求数依然都是 <strong>[4, 8, 4]</strong>——并不均衡。一旦套上容量为 3 的截断，16 条请求里只能接收 9 条、被迫丢弃 7 条，排队则需要整整 3 轮。这再次提醒我们：辅助损失下降不代表硬分配已经均匀。</p>
+        <div class="lab">
+          <h3>丢弃来自容量不足，还是分配不均？</h3>
+          <p>两组最终负载相同。固定这 16 条请求，只改变每位专家的单轮名额。把实际负载与尽量均衡的 [5, 6, 5] 比较。下方按计数重算，不重训 Router，也不改上方容量 3 的原记录。</p>
+          <label>每专家容量 <select id="routerCapacity"><option>3</option><option>6</option></select></label>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="实际与均衡负载的溢出对照，可横向滚动">
+            <table class="matrix-table"><caption>每格为接收 / 丢弃，窄屏可横向滚动</caption>
+              <thead><tr><th>负载</th><th>E0</th><th>E1</th><th>E2</th><th>总丢弃</th></tr></thead>
+              <tbody id="routerDrops"></tbody>
+            </table>
+          </div>
+          <p id="routerLimit" class="readout" aria-live="polite"></p>
+        </div>
         <p>同时，在另一组对照实验中把 top-2 改为 top-1 且保留“选中集合内归一化”，实测主任务对 Router 的最大梯度确实严格为 0。但这并不意味着 top-1 路由器无法训练——关键在于门值如何构造。想了解多卡并行下的派发、计算与回传通信细节，可以继续阅读 <a href="moe-systems.html">I.04 MoE 系统与通信</a>。</p>
 
         <form class="quiz numeric-exercise" id="if-router-requests" data-answer="16">
@@ -480,7 +492,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
       <section class="article-section" id="paper-bridge">
         <h2>延伸阅读 · 从“能路由”到“读懂 MoE 经典论文”</h2>
         <p>掌握了路由选路、容量队列与梯度通路后，正好可以衔接下一章 <a href="moe-paper.html">D.P2 · 2017 稀疏 MoE 论文精读</a>。在那里，你会看到 Shazeer 等人为什么把负载均衡拆成 <code>importance</code>（门值总量）和 <code>load</code>（估计请求数）两项分别约束，也会看到 Switch、Mixtral 到 DeepSeek-V3 一路上的演进脉络。</p>
-        <p>特别是关于前面留下的梯度悬念——为什么 top-1 在集合内归一化时主任务门控梯度为 0，而 Switch 保留原 Softmax 概率后梯度立刻恢复非零——<a href="moe-paper.html#gradient">D.P2 第 3 节的同输入解析对照</a>会用三行公式和交互图把它讲得一清二楚。</p>
+        <p>特别是关于前面留下的梯度悬念——为什么 top-1 在集合内归一化时主任务门控梯度为 0，而 Switch 保留原 Softmax 概率后能保留可导路径，但梯度仍可能为零——<a href="moe-paper.html#gradient">D.P2 第 3 节的同输入解析对照</a>会用三行公式和交互图把它讲得一清二楚。</p>
         <details>
           <summary>思考：为什么不能单凭“辅助损失变小”就宣布路由策略更好？</summary>
           <p>评估路由健康度需要同时看四项指标：各专家的硬请求计数、平均门值分布、容量溢出丢弃比例，以及最终的任务损失。正如本章反例所示，在 4 专家情形下 4 个 token 概率全为 [0.25, 0.25, 0.25, 0.25] 且并列全选 E0 时（以及 D.P2 中 2 专家 [0.5, 0.5] 并列全选时），Switch 辅助标量与完全均衡时同为 α；而在 D.P2 中你还会看到一个无并列、硬负载 3:1 但辅助标量反而小于 α 的反例。</p>
@@ -503,12 +515,13 @@ console.log(JSON.stringify(example,null,2));</code></pre>
       <footer>学习实验室 · D.16 · MoE 路由与容量机制</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/moe-routing-core.js?v=074e1f893955"></script>
   <script src="assets/moe-routing.js?v=b3464a03a04c"></script>
   <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
   <script src="assets/inference-foundations.js?v=786788698106"></script>
+  <script src="assets/router-capacity.js?v=b1a962404aab"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

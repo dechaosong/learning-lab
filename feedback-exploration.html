@@ -47,7 +47,7 @@
       <p>我们可以用经典的<strong>检验假设（examination hypothesis）</strong>把点击拆成两步：一本书摆在第 k 位时，被读者看到的概率（查看率）是 qₖ；在“已经被看到”的前提下，它凭借自身吸引力被点击的概率是 rᵢ。这里假定 rᵢ 只取决于书籍本身、不随位置变化，且必须先被看到才可能被点击。由条件概率乘法公式可得：</p>
       <div class="formula">P(点击物品 i | 展示在位置 k) = qₖ × rᵢ<small>qₖ ∈ [0, 1] 为位置查看率，rᵢ ∈ [0, 1] 为被看见后的条件点击率。真实页面还可能存在相邻物品干扰与信任偏差，这里用最简洁的独立乘积模型说明位置偏差的本质。</small></div>
       <p>看一个手算例子：假设 A 的真实吸引率 r<sub>A</sub> = 0.4，B 更高，r<sub>B</sub> = 0.6。但当前展示把 A 放在第 1 位（查看率 q₁ = 1），把 B 放在第 2 位（查看率 q₂ = 0.25）。于是我们观测到的期望点击率（CTR，Click-Through Rate）分别为：A 为 1 × 0.4 = 0.40，B 仅为 0.25 × 0.6 = 0.15。只看原始点击率，A 似乎完胜 B；可一旦把两者交换位置，A 的期望点击率立刻跌到 0.10，B 则跃升至 0.60——两本书自身的吸引力根本没变，变的只是展示位置。</p>
-      <aside class="note">仅凭包含乘积 qₖ × rᵢ 的普通曝光日志，通常无法唯一反推出 qₖ 和 rᵢ——因为把所有 q 缩小一半、同时把所有 r 放大一倍，观测点击率完全相同。工程上往往需要通过随机换位实验、结果交错或专门的无偏学习建模来估计查看率，不能把原始 CTR 随便除以一个拍脑袋猜的系数就当成“无偏偏好”。</aside>
+      <aside class="note">仅凭包含乘积 qₖ × rᵢ 的普通曝光日志，通常无法唯一反推出 qₖ 和 rᵢ——若 q₁ 未知且没有固定为 1，取 q′ = (0.8, 0.2)、r′ = (0.5, 0.75)，四个位置与书的乘积都和上例相同。工程上往往需要通过随机换位实验、结果交错或专门的无偏学习建模来估计查看率，不能把原始 CTR 随便除以一个拍脑袋猜的系数就当成“无偏偏好”。</aside>
       <p>还要提前分清本章出现的两种概率：本节的 qₖ 是<strong>用户看见某个位置的概率</strong>；后面反事实评估里的 pₜ(a) 则是<strong>推荐策略主动选择某个动作的概率</strong>。它们刻画的是两条完全不同的随机链路，切勿混用。</p>
     </section>
 
@@ -77,14 +77,29 @@
       <h2>03 · 换一个策略，旧日志能回答吗</h2>
       <p>假设过去一段时间线上跑的是带探索的日志策略 π，现在团队想上线一个新策略“每轮都固定推荐 B”，能不能不冒线上流量风险，直接拿旧日志算一算新策略的期望点击率？这就是<strong>离线策略评估（Off-Policy Evaluation）</strong>要解决的核心问题。</p>
       <p>前提是日志里老老实实记下了每一轮展示的动作 aₜ、点击反馈 yₜ 以及当时日志策略选择各动作的真实概率（倾向分，propensity）pₜ。最经典的无偏估计方法叫做<strong>逆倾向加权（IPS，Inverse Propensity Scoring）</strong>：每当旧日志恰好选中了目标策略想选的动作 B，我们就用 1 / pₜ(B) 给这条样本加权——B 在旧策略里被选中的概率越低，它难得被抽中一次的记录，就越需要代表那些本来没抽到 B 的同类机会。</p>
-      <div class="formula">V̂<sub>IPS</sub>(总选 B) = (1 / T) Σₜ₌₁ᵀ 1[aₜ = B] · yₜ / pₜ(B)<small>分母 T 是全部日志总轮数，绝不是只数选中 B 的轮数！对于一般目标策略 π目标，分子中的指示函数替换为重要性权重比 π目标(aₜ | xₜ) / pₜ(aₜ | xₜ)。</small></div>
+      <div class="formula">V̂<sub>IPS</sub>(总选 B) = (1 / T) Σₜ₌₁ᵀ 1[aₜ = B] · yₜ / pₜ(B)<small>分母 T 是全部日志总轮数，绝不是只数选中 B 的轮数！对于一般目标策略 π目标，将整个 1[aₜ = B] / pₜ(B) 替换为 π目标(aₜ | xₜ) / pₜ(aₜ | xₜ)，乘 yₜ 后对全部 T 轮取平均。</small></div>
       <p>动手算一个极小例子：假设共有 4 条日志，每轮旧策略选 B 的概率都是 pₜ(B) = 0.25，实际结果里恰有 1 条选中了 B 且点击 y = 1，其余 3 条都选了 A。那条命中记录的加权贡献是 1 / 0.25 = 4，其余 3 条贡献为 0，加权总和为 4，除以总轮数 T = 4，得到 V̂<sub>IPS</sub> = 1。千万不要因此以为“B 的真实点击率一定是 100%”——这只是 4 条样本上的高方差估计。再比如，若那条 B 的历史选择概率是 0.1，算出来的 IPS 估计会高达 10 / 4 = 2.5，直接冲出 [0, 1] 区间！有限样本下普通 IPS 超出概率范围是完全正常的现象，不应悄悄截断成 1 来掩盖高方差。</p>
       <aside class="warning"><strong>先检查“支持集覆盖（support）”，再谈估计。</strong>如果新策略想选 B，但旧日志策略在某些场景下选 B 的概率严格为 0（比如前面 ε = 0 锁死的情况），那么日志里就彻底缺失了这部分反事实证据。此时公式里会出现除以 0——这不是写个 <code>if</code> 判断就能糊弄过去的代码问题，而是统计上的“不可识别（unidentifiable）”，必须明确拒绝估计，绝不能把未曝光当成 0 点击。</aside>
-      <p>要让 IPS 真正满足无偏性，还需要同时满足几条关键假设：记录的动作概率 pₜ 必须精确无误；日志策略做随机抽样时只依赖已观测到的历史或上下文，没有受未记录的隐藏因素影响；新旧策略关注同一指标定义与观测窗口；用户之间不存在严重的跨个体干扰。此外，只要日志中存在极小的倾向分 pₜ，单条记录就会产生几十上百倍的权重，把方差拉得极大。因此工程实践中不能只盯着 IPS 点估计，还要配套检查最大权重、有效样本量，或改用自归一化 IPS（SNIPS）与双重稳健估计（Doubly Robust）。</p>
+      <p>要让 IPS 真正满足无偏性，还需要同时满足几条关键假设：记录的动作概率 pₜ 必须精确无误；日志策略做随机抽样时只依赖已观测到的历史或上下文，没有受未记录的隐藏因素影响；评估同一上下文分布下的单步价值，新旧策略采用同一指标定义与观测窗口；用户之间不存在严重的跨个体干扰。此外，只要日志中存在极小的倾向分 pₜ，单条记录就会产生几十上百倍的权重，把方差拉得极大。因此工程实践中不能只盯着 IPS 点估计，还要配套检查最大权重、有效样本量，或改用自归一化 IPS（SNIPS）与双重稳健估计（Doubly Robust）。</p>
       <details>
         <summary>如何把单物品 IPS 连接到整张推荐列表？</summary>
         <p>当系统一次展示整张包含 K 本书的列表时，整个列表才是一次联合动作，其联合选择概率通常远小于单本书的边际曝光概率，且同屏不同位置之间还会互相抢夺注意力。因此，位置去偏、列表级反事实评估与单臂 Bandit IPS 是复杂度逐级递增的不同问题，不能直接拿单物品 IPS 公式硬套整屏列表。</p>
       </details>
+      <h3 id="policy-value">三步练习 · 从曝光日志评估另一种策略</h3>
+      <p>接 <a href="recommendation-benchmark.html#three-books">C.16 的评测抽样</a>。现在改问“每次都展示 B，用户会点击吗？”两类上下文各占一半，旧策略选 B 的概率 μ 分别为 0.1 和 0.9，选 B 后的真实点击率分别为 0.8 和 0.4。总选 B 的真值为 0.6，但旧日志的 B 曝光偏向第二类。每类 100 次机会，以下为手工构造的聚合日志，独立于后面的 Python 重复模拟。每行中 B 的曝光数可以偏离概率乘以机会数。</p>
+      <div class="lab">
+        <label for="feLogCase">① 先检查每类中 B 有无曝光机会</label>
+        <select id="feLogCase"><option value="balanced">按期望次数构造</option><option value="few">第一类只抽到 5 次 B</option><option value="none">第一类从不展示 B</option></select>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="旧策略日志，可横向滚动"><table class="matrix-table"><thead><tr><th>上下文</th><th>选 A</th><th>μ(B)</th><th>选 B</th><th>B 点击</th><th>单次 B 权重</th></tr></thead><tbody id="feLogRows"></tbody></table></div>
+        <p id="feCoverage"></p>
+        <label for="fePredict">② 独立给定的 B 点击率预测（第一类 / 第二类）</label>
+        <select id="fePredict"><option value="flat">0.5 / 0.5</option><option value="oracle">0.8 / 0.4（模拟真值）</option></select>
+        <div class="toolbar"><button class="btn primary" type="button" id="feValue">③ 比较四种估计</button><button class="btn" type="button" id="feRestore">恢复完整日志</button></div>
+        <p id="feEstimate" aria-live="polite"></p>
+      </div>
+      <div class="formula">记 w = 1[a = B] / μ(B | x)，m 是该上下文中对 B 的点击率预测，n = 200。<br>朴素平均 = B 点击数 / B 曝光数<br>IPS = Σ(wy) / n　·　自归一化 IPS（SNIPS）= Σ(wy) / Σw<br>双重稳健估计（DR）= Σ[m + w(y − m)] / n</div>
+      <p>将第一类改成 5 次 B。加权点击为 4 × 10 + 36 / 0.9 = 80，权重和为 150。IPS 得 0.40，SNIPS 得 80/150，后者用随机分母稳定尺度，有限样本仍可能有偏。预测均为 0.5 时，DR 在 0.5 上加 (80 − 150 × 0.5) / 200，得到 0.525。切换预测，哪些列会变？</p>
+      <details><summary>短读 · 为什么估计稳健，却不能补回零覆盖？</summary><p>读 <a href="https://arxiv.org/abs/1103.4601">Dudík 等的 Doubly Robust Policy Evaluation and Learning</a>，把模型预测与残差修正分开。在有覆盖、无未观测混杂且预测固定或独立拟合的条件下，倾向正确时加权残差在期望上纠正预测偏差，奖励模型正确时条件残差均值为零。双重稳健并不保证每批都准确。若第一类从不选 B，该类真实点击率取 0 或 1 都符合相同日志。固定第二类真值 0.4，目标价值可为 0.2 或 0.7。要区分它们，应在第一类随机探索 B 并记录概率和成熟反馈。仅靠模型外推无法验证。</p></details>
     </section>
 
     <section class="article-section" id="online">
@@ -104,10 +119,10 @@
       </div>
       <p>在下方 A/B 模拟面板里，我们设定了一个经典的“短期涨、长期跌”场景：对照组首日点击率 0.20、7 日回访率 0.40；实验组首日点击率升到 0.26，但 7 日回访率降到 0.35（比如标题党提升了即刻点击，却伤害了复访意愿）。在独立用户的二元结果上，我们可以用未合并方差的正态近似计算 95% 置信区间：</p>
       <div class="formula">Δ̂ = p̂<sub>B</sub> − p̂<sub>A</sub><br>SE = √[p̂<sub>A</sub>(1 − p̂<sub>A</sub>) / n<sub>A</sub> + p̂<sub>B</sub>(1 − p̂<sub>B</sub>) / n<sub>B</sub>]<br>近似 95% 置信区间 = Δ̂ ± 1.96 × SE<small>SE 为标准误（Standard Error）。通常要求每组的成功数与失败数均不少于 5，才适用这一大样本正态近似；遇到极稀疏比例或组内聚类数据时，需要改用精确区间或按随机化单位聚类计算方差（如用于比率指标的 Delta 方法，Delta Method）。</small></div>
-      <p>举个手算例子：若对照组 40 / 200（20%）、实验组 52 / 200（26%），两者的<strong>绝对差</strong>是 0.26 − 0.20 = 0.06，即 <strong>6 个百分点</strong>；而<strong>相对提升</strong>是 0.06 / 0.20 = 30%。两者完全不同，写报告时切忌把“提升 6 个百分点”说成“提升 6%”。如果算出的 95% 置信区间跨过了 0，说明当前样本量下还不足以排除“真实差异为 0”的可能——但也绝不意味着已经证明两策略完全等效（证明等效需要预先设定可接受的非劣边界并做专门检验）。</p>
-      <p>下方交互实验还特意设置了一个反面操作：把每名用户的同一条结果复制 4 次，再错误地按独立样本套公式。你会看到，点估计纹丝不动，但算出来的标准误 SE 却凭空减半（变成 1 / √4 = 0.5 倍），置信区间瞬间变窄一半！画面看起来仿佛“统计显著”了，实际上独立证据连半条都没增加。这就是按用户分流却按请求（曝光行）算方差的致命错觉。关于方差缩减 <strong>CUPED</strong> 与分流比例失衡检验 <strong>SRM</strong>，详见 <a href="industrial-rec-scaling.html#ab-guardrails">C.12 线上实验统计学底座</a>；而更深入的线上实验异常排查（流式延迟、特征穿越、辛普森悖论、超时降级与偷看/多重检验陷阱），将在 <a href="online-experiment-diagnostics.html">C.15 在线流式训练与线上实验故障侦探</a> 中逐案拆解。</p>
-      <details><summary>延伸方法 · 上下文老虎机（UCB / Thompson Sampling）与交叉评测（Interleaving）</summary><p><strong>从 ε-greedy 到智能探索：</strong>固定比例 ε-greedy 会持续给明显较差的臂分配均匀探索流量；生产系统常改用 <strong>UCB1 / LinUCB</strong>（按“均值 + 不确定性上界”优先探索高潜力且样本少的臂）或 <strong>Thompson Sampling</strong>（从每臂的后验分布如 Beta 分布采样决策，自动随不确定性收敛减少无效试错）。</p><p><strong>Team Draft Interleaving（交替混排评测）：</strong>比较两个排序模型时，与其让不同用户分别看到 A 或 B（承受巨大的用户间方差），不如把 A、B 的榜单按轮流抽取规则混排进同一位用户的同一次列表，只比较来自 A 和 B 的结果谁赢得更多点击——在排序迭代阶段常能以 1/10–1/100 的流量快速筛出优劣，再用完整 A/B 检验衡量最终业务收益。</p></details>
-      <aside class="note">这里的 95% 置信区间针对的是“预先固定终点、只检验单个主指标”的情形。如果实验跑到一半每天偷看一次、一看到显著就提前叫停，或者同时盯 20 个指标专挑显著的报喜，真实误报率会远高于 5%。同样，短期点击上涨而 7 日回访下降时，需要结合预先设定的护栏指标审慎权衡，不能单凭首日点击放量。</aside>
+      <p>举个手算例子：若对照组 40 / 200（20%）、实验组 52 / 200（26%），两者的<strong>绝对差</strong>是 0.26 − 0.20 = 0.06，即 <strong>6 个百分点</strong>；而<strong>相对提升</strong>是 0.06 / 0.20 = 30%。两者完全不同，写报告时切忌把“提升 6 个百分点”说成“提升 6%”。如果算出的 95% 置信区间跨过了 0，说明当前样本量下还不足以排除“真实差异为 0”的可能——但也绝不意味着已经证明两策略完全等效（等效检验要预设上下两侧边界，非劣检验通常只约束一侧）。</p>
+      <p>下方交互实验还特意设置了一个反面操作：把每名用户的同一条结果复制 4 次，再错误地按独立样本套公式。你会看到，点估计纹丝不动，但算出来的标准误 SE 却凭空减半（变成 1 / √4 = 0.5 倍），置信区间瞬间变窄一半！画面看起来仿佛“统计显著”了，实际上独立证据连半条都没增加。减半只适用于这里完全相同的四份副本，真实请求的相关性和每人请求数都会改变结果。这就是按用户分流却按请求（曝光行）算方差的致命错觉。关于方差缩减 <strong>CUPED</strong> 与分流比例失衡检验 <strong>SRM</strong>，详见 <a href="industrial-rec-scaling.html#ab-guardrails">C.12 线上实验统计学底座</a>；而更深入的线上实验异常排查（流式延迟、特征穿越、辛普森悖论、超时降级与偷看/多重检验陷阱），将在 <a href="online-experiment-diagnostics.html">C.15 在线流式训练与线上实验故障侦探</a> 中逐案拆解。</p>
+      <details><summary>延伸方法 · 上下文老虎机（UCB / Thompson Sampling）与交叉评测（Interleaving）</summary><p><strong>从 ε-greedy 到智能探索：</strong>固定比例 ε-greedy 会持续给明显较差的臂分配均匀探索流量；生产系统常改用 <strong>UCB1 / LinUCB</strong>（按“均值 + 不确定性上界”优先探索高潜力且样本少的臂）或 <strong>Thompson Sampling</strong>（从每臂的后验分布如 Beta 分布采样决策，自动随不确定性收敛减少无效试错）。</p><p><strong>Team Draft Interleaving（交替混排评测）：</strong>比较两个排序模型时，与其让不同用户分别看到 A 或 B（承受巨大的用户间方差），不如把 A、B 的榜单按轮流抽取规则混排进同一位用户的同一次列表，只比较来自 A 和 B 的结果谁赢得更多点击——在排序迭代阶段可用来筛选相对偏好，所需流量取决于点击噪声、榜单重合度与目标功效，再用完整 A/B 检验衡量最终业务收益。</p></details>
+      <aside class="note">这里的 95% 置信区间针对的是“预先固定终点、只检验单个主指标”的情形。如果实验跑到一半每天偷看一次、一看到显著就提前叫停，或者同时盯 20 个指标专挑显著的报喜，误报率可能超过 5%。同样，短期点击上涨而 7 日回访下降时，需要结合预先设定的护栏指标审慎权衡，不能单凭首日点击放量。</aside>
     </section>
 
     <section class="article-section" id="workbench">
@@ -176,7 +191,7 @@
           <p class="fe-error" id="feAbError" role="status"></p>
           <div class="table-scroll" id="feAbCounts"></div>
           <div class="table-scroll" id="feAbMetrics"></div>
-          <p class="fe-status" id="feAbNote">点击“生成并分析 A/B”生成固定种子的用户样本，观察真实用户级区间与错误复制后的虚假区间有多大差距。</p>
+          <p class="fe-status" id="feAbNote">点击“生成并分析 A/B”生成固定种子的用户样本，观察按用户与按日志行计算的区间在不同倍数下是否一致。</p>
         </div>
       </div>
 
@@ -206,8 +221,8 @@ y = 环境仅返回所选动作 a 的点击结果 (0 或 1)
 
     <section class="article-section rm-extension" id="rm-cpu-practice">
       <h2>延伸实践 · 用 Python 检验上下文日志的 IPS 偏差与方差</h2>
-      <p>网页里的两臂 Bandit 没有用户上下文。如果你想亲手检验带上下文日志中“朴素均值为什么会偏”“小倾向分如何引爆 IPS 方差”以及“权重截断如何换来低方差却引入偏差”，可以运行仓库提供的本地 Python 复现脚本。</p>
-      <svg viewBox="0 0 620 86" role="img" aria-label="记录上下文与真实倾向 → 检查支持集与权重 → 重复模拟保留未定义"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">记录上下文与真实倾向</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">检查支持集与权重</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">重复模拟保留未定义</text></svg>
+      <p>上方逐轮探索的两臂 Bandit 没有用户上下文。如果你想亲手检验带上下文日志中“朴素均值为什么会偏”“小倾向分如何引爆 IPS 方差”以及“权重截断如何换来低方差却引入偏差”，可以运行仓库提供的本地 Python 复现脚本。</p>
+      <div class="lesson-wide-plot" style="--natural-width:620px" tabindex="0" role="region" aria-label="记录上下文与真实倾向 → 检查支持集与权重 → 重复模拟保留未定义"><svg viewBox="0 0 620 86" role="img" aria-label="记录上下文与真实倾向 → 检查支持集与权重 → 重复模拟保留未定义"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">记录上下文与真实倾向</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">检查支持集与权重</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">重复模拟保留未定义</text></svg></div>
       <p>脚本构造了一个两类上下文各占 50% 的合成场景：在上下文 1 中动作 A / B 的点击概率为 [0.2, 0.8]，在上下文 2 中为 [0.6, 0.4]。因此目标策略“一律选 B”的真实期望价值为 V = 0.5 × 0.8 + 0.5 × 0.4 = 0.6。但历史日志策略在两类上下文中选 B 的倾向概率极不均衡，分别为 0.1 和 0.9——于是如果只把“历史上选过 B 的日志”拎出来求朴素平均，样本里有九成都来自点击率偏低的上下文 2，期望值被严重拉低到 0.44！</p>
       <div class="formula">V̂<sub>IPS</sub> = (1 / n) Σₜ [π(aₜ | xₜ) / μ(aₜ | xₜ)] · rₜ<br>目标恒选 B 时单条贡献 = 1[aₜ = B] · rₜ / μ(B | xₜ)<br>朴素条件均值期望 = (0.5 × 0.1 × 0.8 + 0.5 × 0.9 × 0.4) / 0.5 = 0.44</div>
       <p>在这套配置下，一条落在上下文 1、选中 B 且点击为 1（倾向 μ = 0.1）的记录，未平均的加权贡献是 1 / 0.1 = 10；如果整批共 400 条日志，它对最终 IPS 均值的贡献就是 10 / 400 = 0.025。别忘了，没选 B 的那些行依然必须留在总分母 400 中，而且分母里要用的是条件倾向 μ(B | xₜ)，绝不能事后拿总体曝光率 0.5 顶替。</p>
@@ -287,8 +302,8 @@ clipped = ips_estimate(logs, clip=10)
       <form class="choice-exercise quiz" id="fe-support-ex" data-answer="unsupported" data-explanation="历史策略从未给 B 分配正概率，日志中缺少识别所需支持，不能把未观测当成 0 点击率。">
         <h3>6 · 从未曝光过的书</h3>
         <p>如果旧策略在这类请求中选 B 的概率一直为 0，我们能否根据日志断言“总选 B”的点击率就是 0？</p>
-        <label><input type="radio" name="fe-support" value="zero">可以，日志里没有 B 的点击记录就说明点击率为 0。</label>
         <label><input type="radio" name="fe-support" value="unsupported">不可以，目标动作缺乏正概率支持，无法从旧日志中识别其真实效果。</label>
+        <label><input type="radio" name="fe-support" value="zero">可以，日志里没有 B 的点击记录就说明点击率为 0。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -338,9 +353,9 @@ clipped = ips_estimate(logs, clip=10)
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/feedback-exploration.js?v=3bde00595765"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/feedback-exploration.js?v=28c7b7bf30f5"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

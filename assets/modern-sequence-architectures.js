@@ -15,15 +15,15 @@
   }
 
   function buildSweepStages(seqLen, windowSize) {
-    const clampPos = p => Math.max(0, Math.min(seqLen - 2, Math.round(p)));
-    return [
-      { id: 'near', label: '① 滑窗内 (极近)', pos: clampPos(seqLen - 3) },
-      { id: 'edge', label: '② 滑窗边界', pos: clampPos(seqLen - windowSize) },
-      { id: 'just-out', label: windowSize >= seqLen ? '③ 全窗，无窗外位置' : '③ 刚出滑窗', pos: clampPos(seqLen - windowSize - 1) },
-      { id: 'mid', label: '④ 中程距离', pos: clampPos(seqLen * 0.45) },
-      { id: 'far', label: '⑤ 远距首段', pos: clampPos(seqLen * 0.15) },
-      { id: 'extreme', label: '⑥ 极远端开头', pos: clampPos(1) }
-    ];
+    const stages = [
+      { id: 'near', label: '滑窗内', pos: seqLen - 3 },
+      { id: 'edge', label: '滑窗边界', pos: seqLen - windowSize },
+      { id: 'just-out', label: '刚出滑窗', pos: seqLen - windowSize - 1 },
+      { id: 'mid', label: '中程距离', pos: Math.round(seqLen * 0.45) },
+      { id: 'far', label: '远距首段', pos: Math.round(seqLen * 0.15) },
+      { id: 'extreme', label: '文档开头附近', pos: 1 }
+    ].filter(s => s.pos >= 0).sort((a, b) => b.pos - a.pos);
+    return stages.filter((s, i) => !i || s.pos !== stages[i - 1].pos);
   }
 
   function simulateSequence(rawOpts = {}) {
@@ -152,8 +152,9 @@
       attnOps: nsaOps,
       opsRatioVsFull: nsaOps / seqLen,
       kvStorageBytes: seqLen * BYTES_PER_KV_TOKEN,
+      summaryBytes: numBlocks * BYTES_PER_KV_TOKEN,
       stepReadBytes: nsaOps * BYTES_PER_KV_TOKEN,
-      complexity: 'O(L/B + k·B + w) 单步读取'
+      complexity: 'O(L/B + k·B + w) 理论打分项'
     };
 
     // 4. Fixed-State Linear Recurrence (Mamba / Gated DeltaNet exponential decay interference model)
@@ -167,7 +168,7 @@
     }
     const linear = {
       id: 'linear',
-      name: '固定状态线性递推（Mamba / Gated DeltaNet）',
+      name: '固定状态递推（指数衰减示意）',
       needleWeight: totalSignal > 0 ? needleSignal / totalSignal : 0,
       decayFactorAtNeedle: Math.pow(decayAlpha, distance),
       attnOps: 1,
@@ -306,7 +307,7 @@
       '<text x="16" y="104" font-size="12" font-weight="600" fill="#23364b">2. Top-' + sim.topKBlocks + ' 精选</text>' +
       '<text x="16" y="144" font-size="12" font-weight="600" fill="#176f60">3. 局部滑窗</text>' +
       cmpRects.join('') + slcRects.join('') + winRects.join('') + labels.join('') +
-      '<text x="94" y="181" font-size="10" fill="#65788c">深蓝=NSA 选中并完整读取的块 · 青绿=局部滑窗覆盖块 · 浅灰=被跳过不读的块 · ★=针所在块 · 干=干扰块</text>' +
+      '<text x="94" y="181" font-size="10" fill="#65788c">深蓝=精选分支入选块 · 青绿=局部滑窗覆盖块 · 浅灰=该分支未选中 · ★=针所在块 · 干=干扰块</text>' +
       '</svg>';
   }
 
@@ -317,6 +318,9 @@
     posInput.max = String(maxPos);
     if (Number(posInput.value) > maxPos) posInput.value = String(maxPos);
     const windowSize = Math.min(Number($('msaWindow').value), seqLen);
+    const topK = $('msaTopK'), available = Math.ceil(seqLen / Number($('msaBlock').value));
+    for (const option of topK.options) option.disabled = Number(option.value) > available;
+    if (Number(topK.value) > available) topK.value = String(available);
     return {
       seqLen,
       needlePos: Number(posInput.value),
@@ -361,7 +365,7 @@
 
     const rival = sim.blocks.find(b => b.distractor);
     const target = sim.blocks.find(b => b.hasNeedle);
-    $('msaSweepNote').textContent = `距查询 ${sim.distance} 步，${sim.slidingWindow.needleInWindow ? '窗内可直接读取' : '窗外无本层直连'}。针所在块 B${target.index} 得分 ${target.cmpScore.toFixed(2)}${rival ? '，干扰块 B' + rival.index + ' 得分 7' : ''}。精选分支${target.selected ? '读到针所在块' : '漏掉针所在块，针的精选词权重为 0'}。共扫描 ${sim.nsa.attnOps} 项，相当于全量的 ${(sim.nsa.opsRatioVsFull * 100).toFixed(1)}%。`;
+    $('msaSweepNote').textContent = `距查询 ${sim.distance} 步，${sim.slidingWindow.needleInWindow ? '窗内可直接读取' : '窗外无本层直连'}。针所在块 B${target.index} 得分 ${target.cmpScore.toFixed(2)}${rival ? '，干扰块 B' + rival.index + ' 得分 7' : ''}。精选分支${target.selected ? '读到针所在块' : '漏掉针所在块，针的精选词权重为 0'}。理论打分 ${sim.nsa.attnOps} 项，相当于全量的 ${(sim.nsa.opsRatioVsFull * 100).toFixed(1)}%。`;
 
     $('msaBlockMap').innerHTML = renderBlockMapSvg(sim);
 
@@ -370,40 +374,45 @@
         name: sim.full.name,
         weight: (sim.full.needleWeight * 100).toFixed(1) + '%',
         ops: sim.full.attnOps + ' 项（100%）',
-        readKb: (sim.full.stepReadBytes / 1024).toFixed(2) + ' KB',
-        kvKb: (sim.full.kvStorageBytes / 1024).toFixed(2) + ' KB',
+        readKb: (sim.full.stepReadBytes / 1024).toFixed(2) + ' KiB',
+        kvKb: (sim.full.kvStorageBytes / 1024).toFixed(2) + ' KiB',
         note: '全量读取，针的分数也可能低于干扰词。'
       },
       {
         name: sim.slidingWindow.name,
         weight: (sim.slidingWindow.needleWeight * 100).toFixed(1) + '%',
         ops: sim.slidingWindow.attnOps + ' 项',
-        readKb: (sim.slidingWindow.stepReadBytes / 1024).toFixed(2) + ' KB',
-        kvKb: (sim.slidingWindow.kvStorageBytes / 1024).toFixed(2) + ' KB',
+        readKb: (sim.slidingWindow.stepReadBytes / 1024).toFixed(2) + ' KiB',
+        kvKb: (sim.slidingWindow.kvStorageBytes / 1024).toFixed(2) + ' KiB',
         note: sim.slidingWindow.needleInWindow ? '针仍在滑窗内，正常命中。' : '窗外无本层直连，可经前层传递。'
       },
       {
         name: sim.nsa.name,
         weight: '精选词 ' + (sim.nsa.slcNeedleMass * 100).toFixed(1) + '%',
         ops: sim.nsa.attnOps + ' 项（压缩 ' + sim.nsa.opsCmp + ' + 精选 ' + sim.nsa.opsSlc + ' + 滑窗 ' + sim.nsa.opsWin + '）',
-        readKb: (sim.nsa.stepReadBytes / 1024).toFixed(2) + ' KB',
-        kvKb: (sim.nsa.kvStorageBytes / 1024).toFixed(2) + ' KB（全存按需块读）',
+        readKb: (sim.nsa.stepReadBytes / 1024).toFixed(2) + ' KiB',
+        kvKb: (sim.nsa.kvStorageBytes / 1024).toFixed(2) + ' KiB',
         note: '压缩块 ' + (sim.nsa.cmpNeedleMass * 100).toFixed(1) + '% · 精选 ' + (sim.nsa.slcNeedleMass * 100).toFixed(1) + '% · 滑窗 ' + (sim.nsa.winNeedleMass * 100).toFixed(1) + '%'
       },
       {
         name: sim.linear.name,
         weight: '—',
         ops: '1 步递推（O(1)）',
-        readKb: (sim.linear.stepReadBytes / 1024).toFixed(2) + ' KB（固定状态）',
-        kvKb: (sim.linear.kvStorageBytes / 1024).toFixed(2) + ' KB（常数不随 L 涨）',
+        readKb: (sim.linear.stepReadBytes / 1024).toFixed(2) + ' KiB（固定状态）',
+        kvKb: (sim.linear.kvStorageBytes / 1024).toFixed(2) + ' KiB（常数不随 L 涨）',
         note: '针信号衰减因子 α^' + sim.distance + ' = ' + sim.linear.decayFactorAtNeedle.toFixed(4)
       }
     ];
 
-    $('msaCompareTable').innerHTML = '<div class="table-scroll" tabindex="0" role="region" aria-label="四种序列架构的检索权重、计算量与显存对比"><table><thead><tr><th>序列架构</th><th>针的逐词权重</th><th>针所在块权重</th><th>针的递推贡献占比</th><th>单步注意力扫描项</th><th>单步访存读取</th><th>单层状态/KV 占用</th><th>机制观察</th></tr></thead><tbody>' +
+    $('msaCompareTable').innerHTML = '<div class="table-scroll" tabindex="0" role="region" aria-label="四种序列架构的检索权重、打分项与缓存对比"><table><thead><tr><th>序列架构</th><th>针的逐词权重</th><th>针所在块权重</th><th>针的递推贡献占比</th><th>理论打分项</th><th>等宽估算读取量</th><th>仅原始 KV 容量 / 递推状态</th><th>机制观察</th></tr></thead><tbody>' +
       rows.map((r, idx) => '<tr' + (idx === 2 ? ' class="msa-nsa-row"' : '') + '><td><strong>' + esc(r.name) + '</strong></td><td><code>' + esc(r.weight) + '</code></td><td>' + (idx === 2 ? (100 * sim.nsa.cmpNeedleMass).toFixed(1)+'%' : '—') + '</td><td>' + (idx === 3 ? (100 * sim.linear.needleWeight).toFixed(1)+'%' : '—') + '</td><td>' + esc(r.ops) + '</td><td>' + esc(r.readKb) + '</td><td>' + esc(r.kvKb) + '</td><td>' + esc(r.note) + '</td></tr>').join('') +
       '</tbody></table></div>';
 
+    const extra = Number($('msaExtra').value);
+    const raw = sim.nsa.kvStorageBytes / 1024, summary = sim.nsa.summaryBytes / 1024;
+    const sparseTime = 100 + sim.nsa.attnOps + extra, fullTime = 100 + sim.seqLen;
+    $('msaStorage').textContent = `本例原始 KV ${raw} KiB + 另存摘要 ${summary} KiB = ${raw + summary} KiB。若不存摘要，须另计重算成本。`;
+    $('msaTime').textContent = `假设整步时间（教学单位）为全注意力 100 + ${sim.seqLen} = ${fullTime}，稀疏方案 100 + ${sim.nsa.attnOps} + ${extra} = ${sparseTime}。相对速度 ${(fullTime/sparseTime).toFixed(3)} 倍。`;
     if (pulse) {
       const box = $('msaBlockMap');
       if (box && box.classList) {
@@ -428,14 +437,14 @@
     const res = computeMtp({ depth, lambda, acceptRate, mainLoss: 2.10, draftOverhead });
     $('msaMtpTotalLoss').textContent = res.totalLoss.toFixed(3);
     $('msaMtpMeanLoss').textContent = res.meanMtpLoss.toFixed(3);
-    $('msaMtpTokens').textContent = res.expectedTokensPerStep.toFixed(3) + ' tokens/步';
-    $('msaMtpSpeedup').textContent = res.theoreticalSpeedup.toFixed(2) + '×（理论估算）';
+    $('msaMtpTokens').textContent = res.expectedTokensPerStep.toFixed(4) + ' tokens/步';
+    $('msaMtpSpeedup').textContent = res.theoreticalSpeedup.toFixed(3) + '×（理论估算）';
     $('msaMtpDetail').textContent = '训练损失拆解：主头 2.100 + λ(' + lambda.toFixed(2) + ') × MTP 平均损失 ' +
       res.meanMtpLoss.toFixed(3) + '（各 MTP 头：' + res.headLosses.map(v => v.toFixed(2)).join(', ') + '）= ' +
       res.totalLoss.toFixed(3) + '。推理每轮校验成本约 ' + res.cycleCost.toFixed(2) + ' 倍单步前向（理论估算，非实测延迟）。';
   }
 
-  ['msaSeqLen', 'msaNeedlePos', 'msaWindow', 'msaBlock', 'msaTopK', 'msaAlpha', 'msaDistractor'].forEach(id => {
+  ['msaSeqLen', 'msaNeedlePos', 'msaWindow', 'msaBlock', 'msaTopK', 'msaAlpha', 'msaDistractor', 'msaExtra'].forEach(id => {
     const el = $(id);
     if (!el) return;
     function refresh() {
@@ -465,7 +474,7 @@
       mount: $('msaPlayerMount'),
       label: 'NSA 长上下文大海捞针距离扫描动画',
       intervalMs: 1100,
-      total: () => 6,
+      total: () => buildSweepStages(Number($('msaSeqLen').value), Number($('msaWindow').value)).length,
       current: () => playCursor,
       reset: () => {
         playCursor = 0;

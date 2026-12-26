@@ -31,6 +31,8 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v
 
 `evaluate.py` 在执行前输出 manifest.json，记录完整场景、预算、预期任务是否完成及 cases/oracle/protocol/runner/service/evaluate 的源码哈希；结束时核对未改变。被测fixture只有固定能力，没有读写grader的工具。哈希校验是可信本地评估宿主下的完整性检查，不是对恶意管理员或任意代码执行的隔离证明。
 
+清单中的 expected_attempts、expected_failure 和 expected_recovery 固定尝试次数、首次异常事件与原因、是否要求恢复。新报告分列 outcome_pass 和 process_pass，二者同时成立才算 regression_pass。恢复场景还对照执行事件、两次调用编号、原操作编号、已接纳观察和原库回执。随仓旧报告保留原历史口径，没有这组过程断言。
+
 实际运行包括：
 
 1. 9场景，有最终验证。
@@ -64,7 +66,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v
 
 事件采用 `harness-event-v2`，包括seq/run_id/task_id/call_id/event/detail。run_id随checkpoint恢复保留；call_id由run_id与单调工具尝试号组成。业务operation_id/idempotency_key跨尝试不变，不与call_id混为一谈。没有具体工具调用的事件可以为null call_id。
 
-first_failure按seq寻找首个rejected/tool_rejected/unknown/stopped或最终oracle拒绝。这是**首次观测错误**，不是隐藏根因推断。已恢复trace也会保留unknown作为第一条异常，最终结果需看外部oracle。没有异常事件不证明结果正确。
+first_failure按seq寻找首个rejected/tool_rejected/unknown/interrupted_execution_unknown/stopped或最终oracle拒绝。这是**首次观测错误**，不是隐藏根因推断。已恢复trace也会保留unknown作为第一条异常，最终结果需看外部oracle。没有异常事件不证明结果正确。
 
 G.14网页可导入evaluation-report.json重算完整分母，再导入单场景trace.json显示事件列表。文件仅在浏览器解析，不上传、不执行其中内容。导入不代表重新运行。当前replay仍只接收成功的完整录制，失败trace用于定位；对失败/部分录制的通用重放是明确未实现范围。
 

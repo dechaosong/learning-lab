@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="以 PyTorch FSDP2 双进程实测为基础，拆解 ZeRO 与全分片数据并行中参数收集、释放、梯度汇总分片与分布式检查点恢复。">
   <title>I.08 分片训练：权重何时完整，峰值何时出现？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -115,17 +115,18 @@
             <text x="410.0" y="248" text-anchor="middle">下一步前向再次收集时，即得到更新后的完整参数</text>
             <text x="25" y="300">预取（prefetch）会让相邻两层同时处于完整状态；释放完整参数不等于释放激活与全部缓冲。</text>
           </svg>
-          <figcaption>本例包含 2 个全连接层（Linear）分组，每层在前向和反向各执行 1 次 All-Gather，共 4 次；每层在反向结束时执行 1 次 Reduce-Scatter，共 2 次。</figcaption>
+          <figcaption>本例包含 2 个全连接层（Linear）分组，图示为单层流程。每层在前向和反向各执行 1 次 All-Gather，共 4 次；每层在反向结束时执行 1 次 Reduce-Scatter，共 2 次。</figcaption>
         </figure>
 
+        <p>注意框架做了什么，以及求导用了什么。按行向量约定写作 <code>Y = XW</code>，反向算 <code>dX = dY Wᵀ</code> 要用 W，算 <code>dW = XᵀdY</code> 只要 X 和 dY。首层输入没有请求梯度，单算该层权重梯度不需要 W，但本次框架仍按模块执行了反向收集。</p>
         <p>理解 Reduce-Scatter 有一个关键点：<strong>汇总梯度与切分归属是两件不能省其一的事</strong>。每个进程处理的是不同的输入样本，如果只是把本地梯度直接切一半留给自己，就会丢失其他进程上样本的梯度贡献。只有在所有进程上先把同一参数的局部梯度相加（或按有效样本数加权平均），再把不同区间分给各自负责更新的进程，优化器更新才与单卡大批量训练等价。当各进程有效目标数不相等时，如何按总目标数加权仍适用 <a href="distributed-data-parallel.html">I.07</a> 讨论的规则。</p>
-        <p>从通信总量的角度看，这种设计也有很清晰的代价换算。设全模型参数总字节数为 <code>Φ</code>（在同精度通信下）：</p>
+        <p>先统一单位。设参数和梯度各为 <code>Φ = 120 B</code>，W 个进程同精度、均匀分片，采用理想环形算法，忽略填充和协议开销。下文只计<strong>每个进程发送的载荷</strong>。对全模型做一遍 Reduce-Scatter 或 All-Gather，各发 <code>C = Φ × (W − 1) / W</code>，另各收 C。收发相加时，以下各项都要翻倍。</p>
         <ul>
-          <li><strong>DDP</strong> 每步对梯度做一次 All-Reduce，通信量约为 <code>2Φ</code>（在环形算法中相当于 1 次 Reduce-Scatter 加 1 次 All-Gather）；</li>
-          <li><strong>ZeRO-1 / ZeRO-2</strong> 用 1 次梯度 Reduce-Scatter（<code>Φ</code>）加 1 次更新后参数的 All-Gather（<code>Φ</code>），总通信量仍约为 <code>2Φ</code>，<strong>与 DDP 持平</strong>；</li>
-          <li><strong>ZeRO-3 / FSDP2（开启 <code>reshard_after_forward=True</code>）</strong> 在前向 All-Gather（<code>Φ</code>）、反向再次 All-Gather（<code>Φ</code>）和反向梯度 Reduce-Scatter（<code>Φ</code>）三处通信，总通信量约为 <code>3Φ</code>，相当于用 <strong>1.5 倍通信量</strong> 换取参数本身也能分片。如果把 <code>reshard_after_forward</code> 设为 <code>False</code>，前向结束后会保留完整参数直到反向结束，省去反向那次 All-Gather（通信量回落到 <code>2Φ</code>），代价是参数占用持续更久。</li>
+          <li><strong>DDP</strong> 的梯度 All-Reduce 相当于一次 Reduce-Scatter 加一次 All-Gather，整步发 <code>2C</code>。</li>
+          <li><strong>ZeRO-1 / ZeRO-2</strong> 在本方案中先归约分片梯度，再收集更新后的参数，分别发 C，整步也发 <code>2C</code>。</li>
+          <li><strong>ZeRO-3 / FSDP2</strong> 前向收集参数后重新分片，反向再收集一次并归约分片梯度，整步发 <code>3C</code>。若前向后保留完整参数直到反向，少一次收集，回到 <code>2C</code>，但完整参数驻留更久。</li>
         </ul>
-        <div class="note"><strong>精确因子说明：</strong>上面的 <code>2Φ</code> 与 <code>3Φ</code> 是大集群下的渐近写法。在环形算法里，每次 All-Gather 或 Reduce-Scatter 每张卡实际收发的精确字节数为 <code>((W − 1) / W) · Φ</code>：因此 DDP 的精确单卡通信量是 <code>2 · ((W − 1) / W) · Φ</code>（当 <code>W = 2</code> 时恰好等于 <code>Φ</code>，当 <code>W → ∞</code> 时趋近 <code>2Φ</code>），ZeRO-3 的精确单卡通信量是 <code>3 · ((W − 1) / W) · Φ</code>（趋近 <code>3Φ</code>）。无论 <code>W</code> 取何值，两者的比值始终保持精确的 <strong>1.5 倍</strong>。</div>
+        <div class="note">W = 2 时，C = 60 B，三种方案每进程分别发 120、120、180 B。只有 W &gt; 1 时，3C 与 2C 的比值才是 1.5。W = 1 时全为零，比例无定义。<a href="https://arxiv.org/pdf/1910.02054#page=13">ZeRO §7</a> 的 2Φ 和 3Φ 对应大 W 的近似。按层拆分后，收集全模型一遍会产生多个事件，下面的 CPU 记录能核对事件次数，不能据此认定底层用了环形算法或实测了网络字节数。</div>
         <p>在代码实现上，PyTorch FSDP2 用 <strong>DTensor（Distributed Tensor，分布式张量）</strong> 表达分片状态，默认沿参数张量的第 0 维切分。包装模块时必须自底向上：先对两层 <code>Linear</code> 分别调用 <code>fully_shard</code>，最后再包装根模块，确保每个参数归属清晰。由于 PyTorch 2.9 对根模块和子模块的默认重分片策略不同，本例显式对所有包装层设置 <code>reshard_after_forward=True</code>，以便清晰观察每次收集与释放。</p>
         <p>对照本例的精确字节数，动态起伏一目了然：第 1 层有 20 个参数（80 B），第 2 层有 10 个参数（40 B），双进程稳态下每进程各持有 15 个元素（60 B）。当程序进入第 1 层前向时，第 1 层被临时拼成完整 80 B，第 2 层仍保持 20 B 分片，模型暴露出的参数总存储涨到 <strong>100 B</strong>；切到第 2 层前向时，第 1 层释放回 40 B、第 2 层拼成完整 40 B，暴露参数变为 <strong>80 B</strong>；前向结束后再次回到 <strong>60 B</strong>。</p>
 
@@ -150,10 +151,12 @@
             <path class="line" d="M55 35 V235 H780"/>
             <polyline points="55.0,149.9 55.0,122.0 57.0,122.0 117.8,94.1 118.0,122.0 120.8,94.1 141.7,94.1 142.0,94.1 142.2,122.0 152.1,99.7 152.7,94.1 155.9,94.1 196.4,82.9 204.8,105.2 205.1,110.8 211.2,99.7 211.5,110.8 219.4,96.9 219.9,96.9 225.3,96.9 229.6,82.9 246.8,82.9 247.1,96.9 253.7,85.7 254.2,82.9 256.2,82.9 261.0,110.8 287.7,105.2 291.8,116.4 292.1,119.2 298.0,133.1 299.0,127.6 299.2,133.1 300.0,127.6 301.0,126.2 301.7,123.4 302.0,122.0 302.4,126.2 302.5,131.7 328.6,130.3 355.3,127.6 355.6,126.2 355.9,122.0 356.1,124.8 356.9,119.2 357.3,116.4 357.8,115.0 357.9,110.8 358.1,113.6 358.3,130.3 358.8,130.3 366.7,116.4 367.2,116.4 372.4,116.4 373.9,102.4 388.7,102.4 389.0,102.4 389.2,116.4 395.6,105.2 395.9,102.4 397.9,102.4 402.1,116.4 408.2,88.5 408.7,88.5 412.9,88.5 414.2,60.6 430.7,60.6 431.0,60.6 431.2,88.5 439.6,77.3 440.2,66.2 440.7,63.4 441.2,69.0 443.9,69.0 450.3,80.1 450.6,82.9 457.9,69.0 461.4,80.1 461.9,73.1 465.1,59.2 497.5,59.2 497.7,56.4 498.0,55.0 498.2,59.2 500.2,73.1 507.7,75.9 511.1,64.8 511.3,87.1 514.6,64.8 515.1,59.2 517.1,59.2 521.5,87.1 523.5,64.8 524.0,59.2 524.4,70.3 531.2,92.7 531.4,98.3 533.6,112.2 535.9,84.3 536.8,84.3 537.8,106.6 538.3,92.7 539.6,64.8 571.5,62.0 571.9,60.6 572.1,64.8 573.4,64.8 573.9,92.7 580.3,98.3 583.8,126.2 585.8,127.6 621.1,124.8 621.3,124.8 621.6,123.4 621.8,124.8 621.9,127.6 622.3,124.8 632.0,122.0 632.3,120.6 632.5,122.0 632.7,124.8 633.5,127.6 638.6,127.6 639.6,124.8 644.6,122.0 644.8,120.6 644.9,122.0 645.1,124.8 645.4,127.6 649.6,127.6 654.5,116.4 657.2,113.6 660.2,110.8 660.4,109.4 660.5,98.3 660.7,102.4 662.4,105.2 662.6,116.4 662.7,113.6 666.4,110.8 666.6,110.8 666.8,109.4 666.9,113.6 667.3,116.4 671.1,116.4 672.0,113.6 672.1,112.2 672.3,116.4 672.5,113.6 675.3,110.8 675.7,109.4 675.8,113.6 676.2,116.4 679.4,116.4 679.9,113.6 682.5,110.8 682.7,109.4 682.9,113.6 683.2,116.4 686.4,116.4 689.8,113.6 691.4,110.8 694.1,108.0 694.3,106.6 694.5,108.0 696.0,110.8 696.1,113.6 696.3,110.8 698.8,108.0 699.0,106.6 699.2,110.8 699.5,113.6 699.7,124.8 702.9,124.8 703.4,122.0 703.5,120.6 703.7,124.8 703.9,122.0 706.9,119.2 707.1,119.2 707.2,119.2 707.4,122.0 707.7,124.8 710.8,124.8 711.3,122.0 713.8,119.2 713.9,119.2 714.1,122.0 714.5,124.8 717.6,124.8 721.0,119.2 722.7,116.4 725.5,113.6 725.7,112.2 725.9,110.8 727.6,119.2 727.7,116.4 730.4,113.6 730.6,112.2 730.7,116.4 731.1,122.0 734.4,122.0 734.9,119.2 735.1,119.2 735.3,117.8 735.4,122.0 735.6,119.2 738.0,116.4 738.1,115.0 738.3,119.2 738.6,122.0 741.5,122.0 742.2,119.2 744.8,116.4 745.0,119.2 745.4,122.0 748.5,122.0 751.7,120.6 753.4,117.8 755.9,115.0 756.1,113.6 756.3,116.4 757.8,120.6 757.9,117.8 760.6,115.0 760.8,113.6 761.0,117.8 761.3,126.2 764.5,126.2 765.0,127.6" fill="none" stroke="#3866d9" stroke-width="2"/>
             <text x="55" y="25">峰值 516 bytes</text>
+            <circle cx="498" cy="55" r="5" fill="#b44c26"/>
+            <text x="498" y="35" text-anchor="middle">第 83 点</text>
             <text x="55" y="265">横轴：单步训练内的相对时间（采样自 PyTorch Profiler 内存时间线）</text>
-            <text x="55" y="295">纵轴：剖析器追踪到的 CPU 张量分配字节（含临时通信缓冲，不等同于 CUDA 显存或进程 RSS）</text>
+            <text x="55" y="295">纵轴：剖析器追踪到的 CPU 张量分配字节（不等同于 CUDA 显存或进程 RSS）</text>
           </svg>
-          <figcaption>纵轴为 CPU 剖析器追踪到的张量字节数，横轴按事件时间归一到图宽。可以看到峰值出现在反向传播与通信缓冲区重叠存活的瞬间。</figcaption>
+          <figcaption>横轴按事件时间归一到图宽。第 83 个记录点达到整步峰值 516 B。折线只表示追踪到的 CPU 张量总量，未标阶段或缓冲种类，无法仅凭它判定是哪种分配造成峰值。</figcaption>
         </figure>
 
         <p>在工程配置里，有三个杠杆会直接拉高或压低训练时的瞬间峰值：</p>
@@ -167,7 +170,7 @@
         <div class="lab" id="shardLab">
           <div class="lab-head">
             <h3>选择分片方式，逐步观察每个进程保留什么</h3>
-            <p>切换 ZeRO-3 / FSDP2 实测回放与 ZeRO-2、ZeRO-1、DDP 对照，逐步查看各阶段的参数形态、梯度通信和持久状态变化。</p>
+            <p>设备图中的 FSDP2 回放固定为双进程。下方的通信估算随 W 和当前阶段切换，独立于回放。先选 W = 2、ZeRO-1、第 5 阶段，分清本阶段发送的 60 B 和整步的 120 B，再换 W = 1。</p>
           </div>
           <label for="shardWorld">估算进程数 W（FSDP2 实测回放固定为 2）<select id="shardWorld"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
           <div class="toolbar">
@@ -213,8 +216,8 @@
         <p>在实际项目中选择并行方案时，并不是“ZeRO 阶段号越大越好”：</p>
         <ul>
           <li>如果 <strong>DDP</strong> 已经放得下且吞吐理想，优先保持简单；</li>
-          <li>如果显存主要被 Adam 优化器状态和梯度吃掉，先尝试 <strong>ZeRO-1 / ZeRO-2</strong>（通信量与 DDP 相同）；</li>
-          <li>只有当模型权重本身在单卡放不下时，再开启 <strong>ZeRO-3 / FSDP</strong>（承担 1.5 倍通信量），或者与<a href="hybrid-parallelism.html">下一章（I.09 混合并行）</a>介绍的张量并行（TP）、流水线并行（PP）组合使用。</li>
+          <li>如果显存主要被 Adam 优化器状态和梯度吃掉，先尝试 <strong>ZeRO-1 / ZeRO-2</strong>（按上述方案发送量与 DDP 相同）；</li>
+          <li>若较浅分片后整步峰值仍超预算，可评估 <strong>ZeRO-3 / FSDP</strong>，核算临时缓冲与新增通信，必要时与<a href="hybrid-parallelism.html">下一章（I.09 混合并行）</a>的张量并行或流水线并行组合使用。</li>
         </ul>
 
         <form class="quiz numeric-exercise" id="shard-q1" data-answer="240">
@@ -225,17 +228,17 @@
           <details><summary>核对推导</summary><p>完整参数 120 B、梯度 120 B、Adam 两份动量 240 B，合计 480 B；2 个 rank 均匀分片得 <code>480 / 2 = 240 B</code>（不含 16 B 的 <code>step</code> 标量与临时缓冲）。</p></details>
         </form>
 
-        <form class="quiz choice-exercise" id="shard-q2" data-answer="b" data-explanation="全连接层的反向传播需要用完整权重计算对输入激活的梯度，因此在 reshard_after_forward=True 下必须再次执行 All-Gather。">
-          <h3>2 · 前向结束后参数已经重新分片释放，反向传播时可以只用本进程手里的那一片权重吗？</h3>
-          <label><input type="radio" name="shard-q2" value="a">总可以，无需再做任何跨进程通信</label>
-          <label><input type="radio" name="shard-q2" value="b">不可以，本例两层 Linear 在反向时都需要再次 All-Gather 拼出完整参数</label>
+        <form class="quiz choice-exercise" id="shard-q2" data-answer="b" data-explanation="按 Y = XW 记，算 dX = dY Wᵀ 要用 W，而 dW = XᵀdY 本身不需要 W。本例首层输入不求梯度，框架仍按模块在反向收集了两层的参数。">
+          <h3>2 · 前向后重新分片。本次 FSDP2 记录里，反向又执行了哪些参数收集？</h3>
+          <label><input type="radio" name="shard-q2" value="a">首层输入无需梯度，框架只收集了第二层</label>
+          <label><input type="radio" name="shard-q2" value="b">先收集第二层（模块 2），再收集第一层（模块 0）</label>
           <button class="btn primary" type="submit">检查判断</button>
           <output class="feedback" aria-live="polite"></output>
         </form>
 
         <details>
           <summary>延伸练习：读懂真实 Trace 与设计故障反例</summary>
-          <p>① 打开上面的通信事件摘录，找出 4 次 <code>gloo:all_gather</code> 与 2 次 <code>_reduce_scatter_base_</code>，标出哪两次全收集发生在反向传播阶段。② 根据两层权重形状 <code>[4, 4]</code>、<code>[4]</code>、<code>[2, 4]</code>、<code>[2]</code>，独立推算出稳态 60 B 参数和 136 B 优化器状态（120 B 一二阶矩 + 4 个 FP32 <code>step</code> 标量共 16 B），并解释为什么整步峰值 516 B 远大于 240 B 的静态估算。③ 试着思考两个恢复负例：如果续训时只加载权重不加载优化器状态，或者改变卡数后忘了调整每卡批大小，分别会破坏训练中的什么？</p>
+          <p>① 打开上面的通信事件摘录，按 <code>ts</code> 从小到大排序，找出 4 次 <code>gloo:all_gather</code> 与 2 次 <code>_reduce_scatter_base_</code>，标出哪两次全收集发生在反向传播阶段。② 根据两层权重形状 <code>[4, 4]</code>、<code>[4]</code>、<code>[2, 4]</code>、<code>[2]</code>，独立推算出稳态 60 B 参数和 136 B 优化器状态（120 B 一二阶矩 + 4 个 FP32 <code>step</code> 标量共 16 B），列出 240 B 静态估算遗漏的项目，说明若要归因到具体峰顶还缺什么证据。③ 试着思考两个恢复负例：如果续训时只加载权重不加载优化器状态，或者改变卡数后忘了调整每卡批大小，分别会破坏训练中的什么？</p>
         </details>
 
         <p><strong>本章回顾：</strong>能按时间顺序讲清参数归属、All-Gather 与 Reduce-Scatter 发生的时机；能区分静态持久估算、模型暴露张量与整步内存峰值；验证分布式检查点时，能检查跨进程数续训一步后的参数、梯度与优化器状态。当单层矩阵或超长序列大到单卡连一层计算都放不下时，就需要进入下一章 <a href="hybrid-parallelism.html">I.09 混合并行</a>，把矩阵、层深、序列长度与专家四个切分维度组合起来。</p>
@@ -254,10 +257,10 @@
       <footer>学习实验室 · I.08 分片训练（ZeRO 与 FSDP2）</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/sharded-training-evidence.js?v=3b723d23d0a6"></script>
-  <script src="assets/sharded-training.js?v=b742d3742a63"></script>
+  <script src="assets/sharded-training.js?v=685587846380"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -5,6 +5,17 @@ test('tool environment performs search and stateful substring lookup',()=>{
  const env=C.environment();const first=C.execute(env,{tool:'search',argument:'青港馆'});assert.equal(first.result.overview,'青港馆是一座合成展馆。');assert.equal(first.result.text,undefined);
  const found=C.execute(env,{tool:'lookup',argument:'设计者'});assert.equal(found.result.text,'设计者：林禾。');assert.equal(C.execute(env,{tool:'lookup',argument:'设计者'}).result.found,false);assert.equal(env.calls,3);
 });
+test('the five printed manual actions supply both relations in fourteen advances',()=>{
+ const html=require('node:fs').readFileSync(require.resolve('../react-paper.html'),'utf8');
+ const actions=html.match(/<pre class="react-output">([^<]+)<\/pre>/)[1].split('\n').map(line=>JSON.parse(line));
+ const s=new C.Session();
+ for(const action of actions){
+   s.step(action);s.step();if(action.tool!=='finish')s.step();
+ }
+ assert.equal(s.events.length,14);assert.equal(s.verdict.reason,'verified');
+ assert.deepEqual(s.observations.filter(o=>o.action.tool==='lookup').map(o=>[o.callId,o.result.text]),
+   [['call-2','设计者：林禾。'],['call-4','出生地：白石。']]);
+});
 test('observation-guided rule changes actions when document relation changes',()=>{
  const a=new C.Session().run(),b=new C.Session({variant:'changed'}).run();assert.equal(a.status,'succeeded');assert.equal(a.verdict.answer,'白石');assert.equal(b.status,'succeeded');assert.equal(b.verdict.answer,'南湾');assert.equal(a.env.calls,4);assert.equal(b.env.calls,4);
  const searches=b.events.filter(e=>e.event==='proposal'&&e.action.tool==='search').map(e=>e.action.argument);assert.deepEqual(searches,['青港馆','周岚']);

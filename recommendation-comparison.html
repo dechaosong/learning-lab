@@ -45,11 +45,11 @@
 
     <section class="article-section" id="protocol">
       <h2>01 · 先写清比较规则，再谈增强方式</h2>
-      <p>假设青禾书店要在一次请求中为读者挑出 3 本书。首先必须把<strong>任务定义</strong>写死：这里的任务是对请求时刻在架的目录进行排序；<strong>评价单位</strong>是单次请求；<strong>评价标签</strong>是这次请求之后一个固定时间窗口内实际记录到的阅读正反馈。这既不是评分预测，也不是下一句文本生成或推荐理由打分。<a href="llm-recommendation-map.html">F.01</a> 介绍的五条技术路线各有适用环节，但拿一个任务的指标去替代另一个任务，结果毫无意义。</p>
+      <p>假设青禾书店要在一次请求中为读者挑出 3 本书。首先必须把<strong>任务定义</strong>写死：这里的任务是对请求时刻在架的目录进行排序；<strong>评价单位</strong>是单次请求；<strong>评价标签</strong>是这次请求之后一个固定时间窗口内实际记录到的购买。这既不是评分预测，也不是下一句文本生成或推荐理由打分。<a href="llm-recommendation-map.html">F.01</a> 介绍的五条技术路线各有适用环节，但拿一个任务的指标去替代另一个任务，结果毫无意义。</p>
       <p>一份经得起复核的比较规则，至少要固定这几项：数据版本、训练/验证/测试划分、请求时刻、候选集与过滤条件、标签观察窗口、截断长度 K、指标公式、同分排序规则以及成本核算方式。只有当对照双方在同一份“考卷”上作答，分数差异才有明确含义。</p>
       <div class="rc-contract">
-        <p><strong>本章公共案例（请求 Q1 / 读者 U1）：</strong>请求发生在时刻 t = 40，模型只允许读取截至 t = 30 的历史行为统计；标签观察窗口为 (40, 50]，必须等到 t = 50 窗口结束才能评分。A–F 共 6 本书均在 t = 0 上架，允许重复推荐历史看过的书。窗口内记录到的完整正例是 <strong>C 和 E</strong>（标签为 1），其余 4 本书标签为 0。</p>
-        <p><strong>双方共同条件：</strong>评测截断 K = 3；两种方法都对 A–F 全目录排序；分数完全相同时按书目字母 ID 升序排列。增强权重 α = 0.6 是事先给定的教学参数，并未在当前测试样例上调参。同时请记住，标签 0 只表示在该窗口内没有观察到正反馈，并不等同于读者“明确讨厌”这本书。</p>
+        <p><strong>本章公共案例（请求 Q1 / 读者 U1）：</strong>请求发生在时刻 t = 40，模型只允许读取截至 t = 30 的历史行为统计；标签观察窗口为 (40, 50]，必须等到 t = 50 窗口结束才能评分。A–F 共 6 本书均在 t = 0 上架，允许重复推荐历史看过的书。窗口内记录到的购买正例是 <strong>C 和 E</strong>（标签为 1），其余 4 本书标签为 0。</p>
+        <p><strong>双方共同条件：</strong>评测截断 K = 3；两种方法都对 A–F 全目录排序；分数完全相同时按书目字母 ID 升序排列。增强权重 α = 0.6 是事先给定的教学参数，并未在当前测试样例上调参。同时请记住，标签 0 只表示在该窗口内没有记录到购买，并不等同于读者“明确讨厌”这本书。</p>
       </div>
 
       <h3>基线必须透明且具体，击败它才有说服力</h3>
@@ -104,7 +104,7 @@
 
     <section class="article-section" id="metrics">
       <h2>03 · 固定完整正例，候选变了也不能偷换分母</h2>
-      <p>计算排序指标时，最常见也最致命的偏差来自<strong>分母缩水</strong>。本章始终以<strong>完整任务中记录到的全部正例</strong> R = {C, E} 作为分母（|R| = 2）。哪怕上游召回漏掉了正例 E，导致排序器根本没机会给 E 打分，E 依然是这次请求里读者真正想买的书，不能从分母里悄悄删掉。</p>
+      <p>计算排序指标时，最常见也最致命的偏差来自<strong>分母缩水</strong>。本章始终以<strong>完整任务中记录到的全部正例</strong> R = {C, E} 作为分母（|R| = 2）。哪怕上游召回漏掉了正例 E，导致排序器根本没机会给 E 打分，E 依然是该窗口内记录到的购买正例，不能从分母里悄悄删掉。</p>
       <p>如果工程团队想单独衡量“精排阶段在已有候选内的排序能力”，当然可以另算一个“候选内指标”，但必须明确起不同的名字，并与候选召回覆盖率并排汇报，绝不能混充端到端效果。</p>
       <div class="formula">Recall@K = |Top-K ∩ R| / |R|<br>DCG@K = Σ<sub>j=1…min(K, n)</sub> yⱼ / log₂(j + 1)<br>IDCG@K = Σ<sub>j=1…min(K, |R|)</sub> 1 / log₂(j + 1)<br>NDCG@K = DCG@K / IDCG@K<small>其中 Recall@K 表示前 K 名找回的正例比例，DCG@K 表示按排名折损累加的收益，n 是实际返回的物品数，排序位置 j 从 1 开始。本章使用二元相关性标签 y ∈ {0, 1}（故 2ʸ − 1 = y）。理想折损累计增益 IDCG@K 始终基于完整正例数 |R| 计算，不因候选漏召回或列表变短而缩小。当 |R| = 0 时指标未定义；当 |R| &gt; 0 但返回为空列表时，Recall 与 NDCG 均为 0。</small></div>
 
@@ -131,7 +131,7 @@
         <li>缓存增强排序（离线算好语义特征，在线读缓存）：<code>[9, 10, 11, 11, 12, 12, 13, 13, 14, 35]</code></li>
         <li>逐请求在线调用语言阶段（在缓存排序耗时上叠加串行语言推理耗时 <code>[50, 55, 60, 65, 70, 75, 80, 85, 90, 200]</code>）：<code>[59, 65, 71, 76, 82, 87, 93, 98, 104, 235]</code></li>
       </ul>
-      <div class="formula">p 分位数 = 升序排列后的第 ceil(p × n) 项（最近秩法，nearest-rank）<br>每请求离线摊销 = 本目录版本离线总工作量 / 本版本服务请求数 N<br>每请求总工作量 = 在线平均耗时 + 每请求离线摊销<small>ceil 表示向上取整。对 n = 10 条记录，中位数 p50 取第 5 项，尾延迟 p95 取第 10 项。请特别留意：离线摊销反映的是分摊到单次请求的算力资源，不是用户在线等待时额外增加的延迟。</small></div>
+      <div class="formula">p 分位数 = 升序排列后的第 ceil(p × n) 项（最近秩法，nearest-rank）<br>每请求离线摊销 = 本目录版本离线总工作量 / 本版本服务请求数 N<br>每请求总工作量 = 在线平均耗时 + 每请求离线摊销<small>只有假设同档单资源串行占用，且在线耗时等于实际占用时间，才可按上式相加。含排队或并行的墙钟时间不能直接折算成资源工作量。ceil 表示向上取整。对 n = 10 条记录，中位数 p50 取第 5 项，尾延迟 p95 取第 10 项。请特别留意：离线摊销反映的是分摊到单次请求的算力资源，不是用户在线等待时额外增加的延迟。</small></div>
       <p>我们来算清两种架构的账：在<strong>缓存架构</strong>下，假设离线编码 6 本书一共消耗 6000 服务毫秒，产出 6 个可复用的语义标量。如果这个版本总共服务了 N = 1000 次请求，那么每请求分摊的离线工作量是 6000 / 1000 = <strong>6 ms</strong>；加上在线平均耗时 14 ms，每请求总工作量是 <strong>20 ms</strong>。此时用户感受到的在线中位数 p50 = 12 ms、尾延迟 p95 = <strong>35 ms</strong>——切记，<strong>绝不能把离线摊销的 6 ms 加到在线 p95 上变成 41 ms</strong>！</p>
       <p>反观<strong>逐请求在线调用架构</strong>：它不需要离线预处理（离线摊销为 0），但每次在线请求都要现场等待语言模型返回，10 条记录的在线平均耗时飙升至 97 ms，p50 升至 82 ms，尾延迟 p95 达到 <strong>235 ms</strong>，总调用量也随请求数 N 线性增长。调整服务请求数 N 会改变离线摊销和总调用量，却不会改变固定日志里的在线分位数。在真实上线评估中，除了延迟和调用次数，还应把超时、失败重试以及显存和费用单独列明，决不能为了报表好看而剔除慢请求。</p>
     </section>
@@ -239,7 +239,7 @@
           <li>按默认设置走完 4 步：两套方法的 Recall 相同（0.5），增强方法的 NDCG 约为基线的两倍，想一想这和“召回更多正例”有什么区别。</li>
           <li>把 α 改成 0 后重新运行，确认两路排序完全重合——这是每次上线前必做的最小消融检查。</li>
           <li>点击“演示候选池缩小”：基线的分数丝毫没变，Recall 却从 0.5 跳到了 1.0，再点“恢复默认”对比考题难度的变化。</li>
-          <li>点击“演示未来文本泄漏”：查看 E2 的可见时刻 55，观察增强分数与指标如何虚高，以及顶部为何给出无效诊断警告。</li>
+          <li>点击“演示未来文本泄漏”：查看 E2 的可见时刻 55，观察增强分数变化，检查候选池是否允许指标提高，以及顶部为何给出无效诊断警告。</li>
           <li>恢复默认后，依次测试“移除正例 E + K = 6”（分母仍保持 2）、“空候选池”以及“观察至 49（窗口未成熟）”，核对边界处理。</li>
           <li>恢复默认，把服务请求数 N 从 100 调到 1000：观察离线摊销从 60 降到 6，而在线 p95 始终是 35 ms；再切到“逐请求在线调用”，观察调用量与 p95 跳到 235 ms 的变化。</li>
         </ol>
@@ -248,7 +248,7 @@
 
     <section class="article-section lrf-extension" id="lrf-cpu-practice">
       <h2>延伸实践 · 在本地用 Python 落实现实时间切分与评测脚本</h2>
-      <svg viewBox="0 0 620 86" role="img" aria-label="t ≤ 30 拟合统计 → t = 35 前验证选型 → t ≥ 40 冻结测试">
+      <div class="lesson-wide-plot" style="--natural-width:620px" tabindex="0" role="region" aria-label="t ≤ 30 拟合统计 → t = 35 前验证选型 → t ≥ 40 冻结测试"><svg viewBox="0 0 620 86" role="img" aria-label="t ≤ 30 拟合统计 → t = 35 前验证选型 → t ≥ 40 冻结测试">
         <rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
         <text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">t ≤ 30 拟合统计</text>
         <text x="199" y="40" fill="#24314d">→</text>
@@ -257,7 +257,7 @@
         <text x="409" y="40" fill="#24314d">→</text>
         <rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
         <text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">t ≥ 40 冻结测试</text>
-      </svg>
+      </svg></div>
       <p>想把本章的比较规则搬进真实项目，最好的办法是亲手跑一遍端到端的本地评测脚本。配套的 Python 实验完全运行在普通 CPU 上，用词频-逆文档频率（TF-IDF）、行为统计与热门度基线来演练时间边界、验证集选型与完整分母报告（不含预训练大模型，因此报告中“预训练语料污染”一项标记为不适用；实际使用外部大模型时，若训练截止时间未知，则应如实标记为“未知”）。</p>
 
       <h3>在时间轴上，连“选超参数”也必须赶在测试之前</h3>
@@ -268,7 +268,7 @@
 
       <h3>分群评估、漏召回与作弊分支都要透明留档</h3>
       <p>报告按用户是否有历史记录拆分“热启动 / 冷启动”子群（切片），并把至少含有一个低频目标（训练用户数 ≤ 1）的请求标为“长尾”子群——由于子群之间允许重叠，各子群的计数不能简单相加。每条请求都会记录候选列表、完整正例、各路打分与指标：哪怕把正例 D 从候选里删去、C 排在第 1 位，因为完整正例仍是 C 和 D，Recall@2 仍为 0.5、NDCG@2 仍约为 0.613147。</p>
-      <p>在这组教学样本上，合法融合流程在验证集选出 α = 0.5，测试集宏平均 NDCG 达到 0.75（纯文本词频匹配与纯行为各为 0.5，热门基线约为 0.0967）。脚本里还故意保留了一个“偷看未来标签”的错误分支：给未来目标直接加 100 热度后分数直奔 1.0，但系统会自动将其标为 <code>INVALID</code> 并禁止参与选型，直观提醒你高分本身并不能自证清白。</p>
+      <p>v1–v3 与 t1–t3 的历史、显式文本和目标逐一相同，适合核对流程，无法检验新组合。脚本里的未来文本只检查可见时间，没有替换打分输入。网页故障演示才实际替换 E 的描述分。</p><p>在这组教学样本上，合法融合流程在验证集选出 α = 0.5，测试集宏平均 NDCG 达到 0.75（纯文本词频匹配与纯行为各为 0.5，热门基线约为 0.0967）。脚本里还故意保留了一个“偷看未来标签”的错误分支：给未来目标直接加 100 热度后分数直奔 1.0，但系统会自动将其标为 <code>INVALID</code> 并禁止参与选型，直观提醒你高分本身并不能自证清白。</p><p><strong>单独检验新历史。</strong>新版报告的 <code>semantic.novel_history</code> 在 t = 44 给出验证和原测试均未见的历史 B、F。保持 α = 0.5，排序为 A、E、C、D、G、H。正例 D、E 中只命中第二位 E，Recall@2 = 1/2，NDCG@2 = 0.63093 / 1.63093 ≈ 0.386853。这一条合成请求单列，不并入原四条均值。</p>
 
       <h3>实测耗时与模拟数据分开记录</h3>
       <p>本地脚本会实测离线拟合/编码耗时和每请求打分耗时（毫秒），而网页实验用的是固定模拟延迟数组，两者不能混为一谈。在真实大模型部署里，还应单独记录模型加载、预热、缓存命中、分词长度以及超时和重试开销，不能只挑成功且最快的请求报平均延迟。</p>
@@ -280,7 +280,7 @@ frozen = {"selection_time": 35, "alpha": chosen,
       <p>在仓库根目录运行：<code>.venv/bin/python labs/llm_rec_foundations/run.py</code>。配套文档：<a href="labs/llm_rec_foundations/README.md">中文指南与接口说明</a> · <a href="labs/llm_rec_foundations/VERIFICATION.md">运行核对记录</a>。</p>
       <details>
         <summary>查看本地脚本使用的示例数据与输出文件</summary>
-        <p><a href="labs/llm_rec_foundations/fixtures.json">示例数据</a> · <a href="labs/llm_rec_foundations/method-cards.json">方法接口卡</a> · <a href="labs/llm_rec_foundations/protocol.json">评测规则</a> · <a href="labs/llm_rec_foundations/evidence/report.json">汇总报告</a> · <a href="labs/llm_rec_foundations/evidence/requests.jsonl">720 条测试请求</a> · <a href="labs/llm_rec_foundations/evidence/permutations.jsonl">2160 条规则输出</a></p>
+        <p><a href="labs/llm_rec_foundations/fixtures.json">示例数据</a> · <a href="labs/llm_rec_foundations/method-cards.json">方法接口卡</a> · <a href="labs/llm_rec_foundations/protocol.json">评测规则</a> · <a href="labs/llm_rec_foundations/evidence-v2/report.json">汇总报告</a> · <a href="labs/llm_rec_foundations/evidence-v2/requests.jsonl">720 条测试请求</a> · <a href="labs/llm_rec_foundations/evidence/permutations.jsonl">2160 条规则输出</a></p>
       </details>
       <form class="numeric-exercise quiz" id="lrf-F02-transfer" data-answer="0.5" data-tolerance="0.000001">
         <h3>延伸检查 · 守住完整正例分母</h3>
@@ -372,8 +372,8 @@ frozen = {"selection_time": 35, "alpha": chosen,
       <form class="choice-exercise quiz" id="rc-q-time" data-answer="visible" data-explanation="虽然事件发生在 t = 38，但系统直到 t = 55 才能读到 E2，因此在 t = 40 时不可用。">
         <h3>9 · 判断时间边界</h3>
         <p>书目描述 E2 写的是 t = 38 发生的事情，但直到 t = 55 才发布到系统里。评估发生在 t = 40 的请求时，可以使用 E2 吗？</p>
-        <label><input type="radio" name="rc-time" value="event">可以，只要内容发生时间早于 40 就行。</label>
         <label><input type="radio" name="rc-time" value="visible">不可以；还必须满足它在请求时刻 40 之前已经对系统可见。</label>
+        <label><input type="radio" name="rc-time" value="event">可以，只要内容发生时间早于 40 就行。</label>
         <button class="btn primary">检查边界</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -381,8 +381,8 @@ frozen = {"selection_time": 35, "alpha": chosen,
       <form class="choice-exercise quiz" id="rc-q-claim" data-answer="scope" data-explanation="采样小池与模拟日志不能直接外推为真实线上收益与性能，必须在完整真实的评测环境下独立验证。">
         <h3>10 · 结论能推多远</h3>
         <p>如果在 3 本书的采样小池里测得增强方法 NDCG = 1，且模拟日志 p95 = 35 ms，可以直接宣布大模型推荐方案上线效果和性能都达标了吗？</p>
-        <label><input type="radio" name="rc-claim" value="win">可以，这两项数字已经足够说明问题。</label>
         <label><input type="radio" name="rc-claim" value="scope">不可以；必须在完整候选、成熟标签和真实线上测量环境中独立验证。</label>
+        <label><input type="radio" name="rc-claim" value="win">可以，这两项数字已经足够说明问题。</label>
         <button class="btn primary">检查结论</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -394,7 +394,7 @@ frozen = {"selection_time": 35, "alpha": chosen,
       <ul>
         <li>先立起清晰、可复现的传统基线，再用 α = 0 消融确认增强代码能准确退回基线。</li>
         <li>事件发生时刻、系统可见时刻、训练截止时刻、请求时刻和标签成熟时刻含义各不相同，不能互相替代。</li>
-        <li>缩小候选池会让老算法凭空涨分；端到端评测必须守住完整正例分母，空返回与未成熟窗口也要如实处理。</li>
+        <li>缩小候选池可能使旧算法涨分，也可能因漏掉正例而降分；端到端评测必须守住完整正例分母，空返回与未成熟窗口也要如实处理。</li>
         <li>离线摊销属于资源平均，不能加到在线尾延迟上；性能报告要把失败、超时与重试开销一起纳入。</li>
       </ul>
       <p>下一章 <a href="semantic-behavior.html">F.03 语义表示与行为表示</a> 将在这套公平比较框架下深入一个核心问题：文字很像的两本书，为什么用户行为偏好却可能截然相反？如果你想巩固传统排序打分与特征交互，也可以回看 <a href="ranking-feature-interactions.html">C.08 排序与特征交互</a>。</p>
@@ -414,8 +414,8 @@ frozen = {"selection_time": 35, "alpha": chosen,
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/recommendation-comparison.js?v=035fde03f9ff"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

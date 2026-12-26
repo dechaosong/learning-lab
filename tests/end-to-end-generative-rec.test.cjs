@@ -233,7 +233,10 @@ test('UI mount, slider updates, dynamic compute SVG XML, and attachPlayer animat
   for (let i = 0; i < 4; i++) {
     playerConfig.step();
     recalls.push(elements.get('e2eRecall').textContent);
+    assert.equal(elements.get('e2ePoolStat').hidden,i!==0);
+    if(i===0) assert.equal(elements.get('e2ePoolRecall').textContent,'50% (2/4)');
   }
+  assert.equal(recalls[0],'25% (1/4)');
   assert.match(recalls[1], /^25% \(1\/4\)/);
   assert.match(recalls[2], /^75% \(3\/4\)/);
   assert.match(recalls[3], /^100% \(4\/4\)/);

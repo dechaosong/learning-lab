@@ -104,7 +104,7 @@
     </div>
     <figcaption>这四步之间任何一处都可能失败。凡是在 validate 阶段就被拦下的越权或非法动作，工具尝试次数必须严格保持为 0。</figcaption>
   </figure>
-  <p>为了准确表达不同阶段的事实，运行框架把状态明确分为五种：<code>pending</code>（待处理）、<code>executing</code>（已发起调用，可能正在运行或等待返回）、<code>succeeded</code>（满足当前层的完成条件）、<code>failed</code>（明确停止，如越权或预算耗尽）以及 <code>unknown</code>（无法确认外部副作用是否已经生效）。此外，<strong>整次任务的状态</strong>与<strong>单笔操作的状态</strong>必须分开保存——整个任务最终停在 <code>failed</code>，并不意味着此前发出的写操作都没有生效。</p>
+  <p>为了准确表达不同阶段的事实，运行框架把状态明确分为五种：<code>pending</code>（待处理）、<code>executing</code>（已占用一次尝试，可能尚未发送。Python 先保存记录再发请求）、<code>succeeded</code>（满足当前层的完成条件）、<code>failed</code>（明确停止，如越权或预算耗尽）以及 <code>unknown</code>（无法确认外部副作用是否已经生效）。此外，<strong>整次任务的状态</strong>与<strong>单笔操作的状态</strong>必须分开保存——整个任务最终停在 <code>failed</code>，并不意味着此前发出的写操作都没有生效。</p>
 </section>
 
 <section class="article-section" id="loop-lab">
@@ -167,7 +167,7 @@
       <div class="card"><h3>首次失败就停</h3><p id="correction-before" aria-live="polite"></p></div>
       <div class="card"><h3>最多一次纠正</h3><p id="correction-after" aria-live="polite"></p></div>
     </div>
-    <p>选“观察证据缺失”，把预算从 1 改成 2。再改为“最终集合混入超价商品 D”，用 1 次预算试试。这次为什么不用第二次查询？</p>
+    <p>选“观察证据缺失”，把预算从 1 改成 2。再改为“最终集合混入超价商品 D”，用 1 次预算试试。这次为什么不用第二次查询？再把预算降到 0。执行在查询前停止，D 还没生成，此时能从哪些证据重建结果？</p>
   </div>
   <p>扩展策略只对只读查询做一次重试，预设第二次恢复正常。已有证据时只重建结果并复核。这里仅按工具调用计费，零次追加查询仍可能有模型推理成本。写操作超时要先查回执，下一章会单独演练。</p>
   <p class="small muted">延伸阅读 · 李博杰《深入理解 AI Agent：设计原理与工程实践》v2.0，§1.2.6。</p>
@@ -181,11 +181,14 @@
     <div class="harness-flow">
       <span>运行框架检查点：执行进度 / 待办操作 / 剩余预算</span>
       <b aria-hidden="true">→</b>
-      <span>上下文视图：任务说明 + 已核验观察</span>
+      <span>构造给模型的上下文视图 · 任务说明 + 已核验观察</span>
+    </div>
+    <div class="harness-flow">
+      <span>运行框架按检查点中的操作编号回查</span>
       <b aria-hidden="true">→</b>
       <span>服务端业务存储：业务效果 / 幂等键 / 回执</span>
     </div>
-    <figcaption>三个方框分别代表不同的数据所有者，箭头表示构造或核查关系：客户端检查点不能改写服务端业务记录，服务端提交也不会自动更新客户端进度。</figcaption>
+    <figcaption>上路构造上下文，下路由宿主通过工具核查业务事实，模型不能直接访问业务库。客户端检查点不能改写服务端业务记录，服务端提交也不会自动更新客户端进度。</figcaption>
   </figure>
   <p>完整的<strong>执行轨迹（trace）</strong>会按顺序记录每一步的模型原始响应、校验结论和工具返回，方便排查“任务为什么停在这里”。不过要注意，本地普通 JSON 日志只能帮助调试和回归，本身并非防篡改审计系统；同时，日志里切勿混入 API 密钥、真实用户隐私或模型隐藏思考链。</p>
   <figure class="harness-diagram">
@@ -223,8 +226,8 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <div class="quiz">
     <form class="choice-exercise" id="ah-evidence" data-answer="yes" data-explanation="任务同时要求商品集合正确与具备对应版本的查询证据；仅靠猜对商品 ID 不能算通过。">
       <p><strong>2 · 控制器跳过查询步骤，直接提议 <code>finish</code> 并给出了 <code>A、B、C</code>，独立核验器应该怎么判？</strong></p>
-      <label><input type="radio" name="ah-evidence" value="no">商品集合恰好正确，直接判为成功。</label>
       <label><input type="radio" name="ah-evidence" value="yes">拒绝通过，因为缺少对应版本的查询证据。</label>
+      <label><input type="radio" name="ah-evidence" value="no">商品集合恰好正确，直接判为成功。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>如果系统允许靠猜答案过关，一旦目录价格或库存发生变化就会出错。任务验收不仅检查最终结果，也检查是否拿到当前版本的真实观察证据。</p></details>
@@ -233,8 +236,8 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <div class="quiz">
     <form class="choice-exercise" id="ah-p03" data-answer="yes" data-explanation="面向固定规则基线的检查器（例如 P.03 的 validateAction / executionMatches）会要求每一步都与唯一规则完全一致；接真实大模型时，必须把规则一致检查、通用接口合法性校验和最终业务核验拆开。">
       <p><strong>3 · 如果把某个确定性规则基线（如 P.03 推荐助手项目）里的规则一致性检查器直接拿来验收真实大模型，可靠吗？</strong></p>
-      <label><input type="radio" name="ah-p03" value="no">可靠；凡是跟固定规则 <code>propose(view(state))</code> 不一样的动作都该直接判错。</label>
       <label><input type="radio" name="ah-p03" value="yes">不可靠；应当把“是否忠实于固定规则”“是否符合通用接口规范”和“最终业务结果是否正确”拆开评估。</label>
+      <label><input type="radio" name="ah-p03" value="no">可靠；凡是跟固定规则 <code>propose(view(state))</code> 不一样的动作都该直接判错。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>真实大模型可能采用多种同样合法且正确的调用路径。把“是否按某条死规则出牌”当成通用验收标准，会误判大量合理的模型路线；接口合法性与最终业务正确性应该各自独立检验。</p></details>
@@ -267,11 +270,11 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/agent-harness-core.js"></script>
 <script src="assets/agent-harness-labs.js"></script>
-<script src="assets/agent-correction.js?v=f7ec7fbec688"></script>
+<script src="assets/agent-correction.js?v=35ca30ac75d5"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

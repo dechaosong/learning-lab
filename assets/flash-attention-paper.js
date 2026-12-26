@@ -36,13 +36,60 @@
     return {rows, output:a/l, reference, error:Math.abs(a/l - reference)};
   }
 
-  const api = {trace};
+  function recoverEqualScores(q) {
+    const f = Math.fround;
+    const m = f(q), l = 2;
+    const lse = f(m + f(Math.log(l)));
+    const merged = f(Math.exp(f(m - lse)));
+    const split = f(Math.exp(f(m - m)) / l);
+    return {lse, correction: lse - m, merged, split};
+  }
+
+  function ioTerms(capacity) {
+    const d = 64, n = 4096;
+    if (!Number.isInteger(capacity) || capacity < d || capacity > n * d) {
+      throw new RangeError('片上容量须在 d 到 Nd 个标量之间');
+    }
+    const small = d / Math.sqrt(capacity), tiled = d * d / capacity;
+    return {small, tiled, minimum: Math.min(small, tiled)};
+  }
+
+  const api = {trace, recoverEqualScores, ioTerms};
   if (typeof module !== 'undefined') module.exports = api;
   root.FlashPaper = api;
   if (typeof document === 'undefined') return;
   const byId = id => document.getElementById(id);
   const next = byId('flashNext');
   if (!next) return;
+  const shift = byId('flashShift'), capacity = byId('flashCapacity');
+  function renderShift() {
+    const {lse, correction, merged, split} = recoverEqualScores(Number(shift.value));
+    const prob = merged.toFixed(7);
+    byId('flashShiftResult').textContent =
+      '合存 LSE = ' + lse + '，实际保留的校正量为 ' + correction.toFixed(7) +
+      '（应约为 0.6931472）。恢复的 dV = [' + prob + ', ' + prob + ']，和为 ' +
+      (2 * merged).toFixed(7) + '。分存 m、l 得 dV = [' + split + ', ' + split +
+      ']，和为 ' + 2 * split + '。';
+  }
+  function renderIO() {
+    const {small, tiled, minimum} = ioTerms(Number(capacity.value));
+    const max = Math.max(small, tiled);
+    byId('flashSmallValue').textContent = small;
+    byId('flashTiledValue').textContent = tiled;
+    byId('flashSmallBar').style.width = 100 * small / max + '%';
+    byId('flashTiledBar').style.width = 100 * tiled / max + '%';
+    const regime = small === tiled ? 'Mₛ = d²，两项相等' :
+      small < tiled ? 'Mₛ < d²，第一项更小' : 'Mₛ > d²，初代分块项更小';
+    byId('flashIOResult').textContent = regime + '。取较小项得到 ' + minimum +
+      ' × N²，初代分块项是它的 ' + tiled / minimum + ' 倍。';
+  }
+  shift.addEventListener('change', renderShift);
+  capacity.addEventListener('change', renderIO);
+  byId('flashShiftReset').addEventListener('click', () => { shift.value = '0'; renderShift(); });
+  byId('flashCapacityReset').addEventListener('click', () => { capacity.value = '4096'; renderIO(); });
+  renderShift();
+  renderIO();
+
   let step = 0;
   const format = x => Number(x.toFixed(3)).toString();
 

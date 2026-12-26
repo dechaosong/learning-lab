@@ -28,6 +28,17 @@ class RecommendationTests(unittest.TestCase):
         with patch.dict(run.PROTOCOL,k=2):
             with self.assertRaises(ValueError):run.ranking(np.array([[.2,.1,.9]]),np.array([[True,True,False]]))
 
+    def test_only_finite_unseen_scores_can_fill_k(self):
+        scores=np.ones((1,12))
+        seen=np.zeros_like(scores,dtype=bool)
+        seen[0,0]=True
+        scores[0,:3]=-np.inf
+        with self.assertRaisesRegex(ValueError,'Fewer than K'):run.ranking(scores,seen)
+        scores[0,2]=.3
+        for bad in (-np.inf,np.inf,np.nan):
+            scores[0,1]=bad
+            self.assertEqual(run.ranking(scores,seen).tolist(),[list(range(3,12))+[2]])
+
     def test_mean_pool_and_normalization(self):
         # PAD activation is intentionally huge; it must not affect valid mean.
         h=np.array([[[1.,0.],[0.,1.],[100.,100.]]]);mask=np.array([[[1],[1],[0]]])

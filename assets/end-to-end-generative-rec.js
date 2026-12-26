@@ -22,13 +22,13 @@
     Object.freeze({
       id: 'funnel-retrieval',
       stepLabel: '① 漏斗 · 召回 (10→6)',
-      title: '传统四级漏斗 · 召回阶段（按预设召回分取 Top-6）',
+      title: '教学漏斗 · 召回阶段（按预设召回分取 Top-6）',
       note: '高价值内容 V03（相关度 3）与 V09（相关度 2）因召回分偏低，在第一阶段就被不可逆截断，后续精排永远见不到它们。'
     }),
     Object.freeze({
       id: 'funnel-final',
       stepLabel: '② 漏斗 · 粗排→精排 (6→4)',
-      title: '传统四级漏斗 · 粗排 Top-5 再精排 Top-4',
+      title: '教学漏斗 · 粗排 Top-5 再精排 Top-4',
       note: '高价值内容 V07（相关度 3）在粗排排第 6 被淘汰，精排只能在剩下的 5 条候选中选出 4 条。'
     }),
     Object.freeze({
@@ -396,12 +396,13 @@
       const poolHits = funnel.retrievalPass.filter(item => item.trueRel >= 2).length;
       $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。6 条召回池共保留高价值 ' + poolHits + '/' + metrics.relevantTotal +
         '（前四位 ' + order.slice(0, 4).map(item => item.id).join(' → ') + ' 含 ' + metrics.hits + '/' + metrics.relevantTotal + '）。';
-      $('e2eRecall').textContent = (poolHits / metrics.relevantTotal * 100).toFixed(0) + '% 召回池 (' + poolHits + '/' + metrics.relevantTotal + '；前4位 ' + metrics.hits + '/' + metrics.relevantTotal + ')';
+      $('e2ePoolRecall').textContent = (poolHits / metrics.relevantTotal * 100).toFixed(0) + '% (' + poolHits + '/' + metrics.relevantTotal + ')';
     } else {
       $('e2eStageNote').textContent = stage.note + ' V09 ' + v09 + '。前四名 ' +
         order.slice(0, 4).map(item => item.id).join(' → ') + '，命中 ' + metrics.hits + '/' + metrics.relevantTotal + '。' + cost;
-      $('e2eRecall').textContent = (metrics.recallAtK * 100).toFixed(0) + '% (' + metrics.hits + '/' + metrics.relevantTotal + ')';
     }
+    $('e2ePoolStat').hidden = stage.id !== 'funnel-retrieval';
+    $('e2eRecall').textContent = (metrics.recallAtK * 100).toFixed(0) + '% (' + metrics.hits + '/' + metrics.relevantTotal + ')';
     $('e2eNdcg').textContent = metrics.ndcgAtK.toFixed(4);
     $('e2eDurationReward').textContent = metrics.totalDurationReward.toFixed(2) + '（预计观看 ' + metrics.totalWatchSec + 's）';
     $('e2eComputeMetric').textContent = stage.id === 'onerec-v1'

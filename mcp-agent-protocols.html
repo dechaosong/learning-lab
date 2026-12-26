@@ -89,7 +89,7 @@
             </tr>
             <tr>
               <td>客户端 <code>sampling</code> / <code>roots</code> 等</td>
-              <td>服务端反向请求客户端执行采样或访问文件根目录</td>
+              <td>服务端可向客户端请求采样，或用 <a href="https://modelcontextprotocol.io/specification/2025-11-25/client/roots">roots/list</a> 查询根目录列表。返回路径不授予文件访问权</td>
               <td>客户端 <code>capabilities</code> 为空，不开放反向调用能力</td>
             </tr>
           </tbody>
@@ -173,7 +173,7 @@
 
     <section class="article-section" id="mcp-lab">
       <h2>03 · 交互实验：单步观察错误在哪一层发生</h2>
-      <p>在实际排查问题时，最容易踩的坑是把“收到了合法的 JSON 响应”当成“工具调用成功”，或者把“工具没报错”当成“业务结果正确”。下面可以在浏览器里逐条观察七种典型情境：先试“未初始化就请求”，预测服务端会不会执行查询；再依次比较“服务端参数越界”“工具执行失败”和“响应串错请求 ID”的差异。其中“参数越界”特意模拟绕过宿主直达服务端的坏请求，以检验服务端自身也会做范围校验。</p>
+      <p>在实际排查问题时，最容易踩的坑是把“收到了合法的 JSON 响应”当成“工具调用成功”，或者把“工具没报错”当成“业务结果正确”。下面可以在浏览器里逐条观察九种典型情境：先试“未初始化就请求”，预测服务端会不会执行查询；再依次比较“服务端参数越界”“工具执行失败”和“响应串错请求 ID”的差异。其中“参数越界”特意模拟绕过宿主直达服务端的坏请求，以检验服务端自身也会做范围校验。</p>
       <div class="protocol-lab">
         <div class="protocol-controls">
           <label for="protocolCase">情境
@@ -182,6 +182,8 @@
               <option value="preinit">未初始化就请求</option>
               <option value="version">客户端不支持服务端版本</option>
               <option value="forbidden">宿主拒绝删除工具</option>
+              <option value="envelope">调用结构错 · arguments 为数组</option>
+              <option value="type">工具输入错 · 字符串 "20"</option>
               <option value="scope">服务端参数越界：max_price = 30</option>
               <option value="wrong-id">响应串错请求 ID</option>
               <option value="tool-error">工具执行失败</option>
@@ -225,14 +227,21 @@
           </thead>
           <tbody>
             <tr>
-              <td>未知方法 / 未知工具 / 参数结构非法</td>
+              <td>未知方法 / 未知工具 / arguments 是数组而非对象</td>
               <td>JSON-RPC <code>error</code>，错误码 <code>−32601</code> / <code>−32602</code></td>
               <td>协议调用层出错，请求没有进入工具逻辑</td>
             </tr>
             <tr>
-              <td>业务范围不符 / 模拟服务不可用</td>
+              <td>arguments 是对象，但 max_price 是字符串 "20"</td>
+              <td>result.isError = true</td><td>工具输入类型不符，查询 0 次</td>
+            </tr>
+            <tr>
+              <td>max_price 为数值 30</td><td>result.isError = true</td><td>超出本题允许范围，查询 0 次</td>
+            </tr>
+            <tr>
+              <td>数值 20，模拟服务不可用</td>
               <td>正常 <code>result</code> 中返回 <code>isError: true</code></td>
-              <td>协议层往返合法，但工具明确报告执行失败</td>
+              <td>已尝试查询 1 次，工具报告执行失败</td>
             </tr>
             <tr>
               <td>响应带回别的请求编号</td>
@@ -247,7 +256,7 @@
           </tbody>
         </table>
       </div>
-      <p>补充两个实现细节：未初始化时返回的 <code>−32000</code> 属于 JSON-RPC 预留给服务端自定义的应用错误码，并非 MCP 强制统一的初始化错误号；同时，参数字段类型校验与业务取值范围校验也应当分开——本例中调用结构本身不合法走 JSON-RPC <code>error</code>，而已经进入工具逻辑的非法价格则通过 <code>isError: true</code> 返回（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling">MCP 2025-11-25：Tools 错误分层</a>）。</p>
+      <p>补充两个实现细节：未初始化时返回的 <code>−32000</code> 属于 JSON-RPC 预留给服务端自定义的应用错误码，并非 MCP 强制统一的初始化错误号；同时，本例中 <code>arguments</code> 本身不是对象走 JSON-RPC <code>error</code>。对象内部字段的类型错误和范围错误均通过 <code>isError: true</code> 返回（参见 <a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling">MCP 2025-11-25：Tools 错误分层</a>）。</p>
     </section>
 
     <section class="article-section" id="local">
@@ -331,7 +340,7 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
             <tr>
               <td>这条回复对应哪次请求？</td>
               <td>请求 / 响应 <code>id</code></td>
-              <td>严格核对编号，拒绝迟到或串错的回复</td>
+              <td>严格核对编号，隔离串错或无法归属的回复。迟到的写回执交恢复流程核验</td>
             </tr>
             <tr>
               <td>对端能提供什么能力？</td>
@@ -354,6 +363,7 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
       <p>如果你要把本章的只读查询换成带副作用的写工具，务必先回到 <a href="durable-agent-execution.html">G.12 持久恢复</a> 设计好业务幂等键与状态查证接口。重开新会话、换个新消息 ID，或者发一条取消通知，都不能代替持久化业务状态里的真实执行证明。</p>
     </section>
 
+    <aside class="note" id="reservation"><strong><a href="agent-trace-evaluation.html#reservation">接续 T19</a></strong>　预留超时后收到取消。另一任务 T20 的响应也写着“成功”，能接纳吗？先核对调用编号，再核对任务和业务键。隔离 T20，保留 T19 的原键。本章目录工具不能写。<a href="long-running-agents.html#reservation">去 G.16 留下恢复记录</a>。</aside>
     <section class="article-section" id="practice">
       <h2>练习与动手检验</h2>
       <div class="quiz">
@@ -413,8 +423,8 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/mcp-agent-protocols-core.js"></script>
 <script src="assets/mcp-agent-protocols.js"></script>
 <script src="assets/agent-guardrails-practice.js?v=26074b9c1d65"></script>

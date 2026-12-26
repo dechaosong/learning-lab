@@ -91,7 +91,11 @@
   function moments(prepared, centered) {
     const rows = prepared.points, n = rows.length;
     const xx = rows.reduce((s,p) => s+p[0]*p[0],0), xy = rows.reduce((s,p) => s+p[0]*p[1],0), yy = rows.reduce((s,p) => s+p[1]*p[1],0);
-    return {scatter:[[xx,xy],[xy,yy]],matrix:[[xx/(n-1),xy/(n-1)],[xy/(n-1),yy/(n-1)]],totalEnergy:xx+yy,kind:centered?'covariance':'second-moment'};
+    const scatter=[[xx,xy],[xy,yy]];
+    const divideBy=divisor=>scatter.map(row=>row.map(value=>value/divisor));
+    // Keep the same denominator for both eigensystems. Only the empirical moment divides by n.
+    return {scatter,matrix:divideBy(n-1),empiricalMoment:centered?null:divideBy(n),
+            totalEnergy:xx+yy,kind:centered?'covariance':'second-moment'};
   }
   function symmetricEigen2(matrix) {
     if (!Array.isArray(matrix) || matrix.length !== 2 || matrix.some(row => !Array.isArray(row) || row.length !== 2)) throw new Error('Expected a symmetric 2x2 matrix');

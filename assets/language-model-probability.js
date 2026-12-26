@@ -67,6 +67,7 @@
     return '上一前缀的概率 × 这一步的条件概率 ≈ 新前缀的概率：' +
       probabilityText(previous) + ' × ' + format(edge.p) + ' ≈ ' + probabilityText(edge.logProbability);
   }
+  const defaultVocab = train(DEFAULT).vocab;
   let result, model, shown = 0;
   function el(tag, content, className) { const x = document.createElement(tag); if (content !== undefined) x.textContent = content; if (className) x.className = className; return x; }
   function render() {
@@ -91,9 +92,13 @@
   function rebuild() {
     try {
       model = train($('corpusInput').value);
+      const added = model.vocab.filter(t => !defaultVocab.includes(t));
+      const removed = defaultVocab.filter(t => !model.vocab.includes(t));
+      $('probVocab').textContent = 'V = ' + model.vocab.length + '。与默认训练语料相比，新增 ' +
+        (added.join('、') || '无') + '，移除 ' + (removed.join('、') || '无') + '。';
       result = score(model, $('sequenceInput').value, Number($('ngramOrder').value), Number($('smoothing').value), $('includeEOS').checked);
       shown = 0; render();
-    } catch (e) { result = null; $('probStatus').textContent = e.message; $('probNext').disabled = true; $('probReadout').textContent = '输入无效，未计算。'; $('probProduct').textContent = ''; $('distributionBody').replaceChildren(); $('probPath').replaceChildren(); $('probSteps').replaceChildren(); $('probContext').textContent = '请修正输入。'; }
+    } catch (e) { $('probVocab').textContent = ''; result = null; $('probStatus').textContent = e.message; $('probNext').disabled = true; $('probReadout').textContent = '输入无效，未计算。'; $('probProduct').textContent = ''; $('distributionBody').replaceChildren(); $('probPath').replaceChildren(); $('probSteps').replaceChildren(); $('probContext').textContent = '请修正输入。'; }
   }
   $('probApply').addEventListener('click', rebuild);
   $('probNext').addEventListener('click', () => { if (result) { shown++; render(); } });

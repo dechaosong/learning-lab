@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>A.13 上线后为什么变差？分布变化与监控 · 学习实验室</title>
+  <meta name="description" content="把两周请求按长度分组，在新标签到达前预测错误率，再用实测分解构成变化与组内变化，找到无法估算的新组。">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+  <link rel="stylesheet" href="assets/distribution-shift.css?v=eae2d1f759d5">
+  <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+</head>
+<body data-chapter="A.13">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+  <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+  <main class="lesson-main" id="main-content">
+    <div class="topbar"><a href="index.html#module-ml">学习实验室 / 机器学习</a><span>A.13 · 选修</span></div>
+    <header class="lesson-hero">
+      <p class="eyebrow">A.13 · 分布变化与监控</p>
+      <h1>上线后为什么变差？</h1>
+      <p class="lede">书店的问答助手突然接到很多长问题。今天就能数清问题有多长，人工复核却要到下周才回来。现在能判断回答变差了吗？</p>
+      <ul class="objectives">
+        <li>在标签到达前区分能直接观察的变化和需要假设的预测。</li>
+        <li>收到标签后，拆出两周总错误率差异的两个部分。</li>
+        <li>发现新群体，决定先去哪里补标签。</li>
+      </ul>
+      <div class="lesson-meta"><span>建议 20–30 分钟</span><span>合成数据 · 离线实验</span><span>两周各 2,000 条</span></div>
+      <p>可接在 <a href="classification-metrics.html">A.06 分类指标</a> 和 <a href="error-analysis.html">A.08 错误分析</a> 后阅读。先会算“错了几条 ÷ 复核了几条”即可。</p>
+    </header>
+    <section class="article-section" id="groups">
+      <h2>01 · 先把分母找回来</h2>
+      <p>每条请求只算一次，按固定分词器计数。至多 32 个词元归入短问答，其余归入长问答。第一周已全部复核，短问答错了 80/1,600，长问答错了 100/400。简单平均两个错误率会得到 15%，可这周明明只错了 180/2,000 = 9%。</p>
+      <div class="formula">总错误率 R = Σ<sub>g</sub> w<sub>g</sub> r<sub>g</sub><br>第一周 R₁ = 80% × 5% + 20% × 25% = 9%</div>
+      <p>g 表示组别，w 是该组占全部请求的比例，r 是组内错误率。每个乘积等于“这一组的错误数 ÷ 全部请求数”。给两组各一半权重，回答的是另一种请求构成下的问题。</p>
+    </section>
+    <section class="article-section" id="lab">
+      <h2>02 · 标签还没来，先动请求</h2>
+      <p>两周的条带一样宽，每一小格代表 100 条请求。拖动滑块，把一部分短问答换成长问答。先假设组内错误率沿用第一周，猜第二周会错多少。每次改变请求构成，都要重新预测。若拉到两端，有一组会消失，试试还能否交换分解顺序。</p>
+      <div class="lab shift-lab">
+        <div class="shift-key"><span>短问答</span><span>长问答</span><span>斜线为错误</span></div>
+        <div id="shiftCohorts"></div>
+        <label for="shiftShare">第二周长问答占比 <output id="shiftRatio" for="shiftShare"></output></label>
+        <input type="range" id="shiftShare" min="0" max="100" step="5" value="50">
+        <div class="toolbar">
+          <button class="btn" id="shiftSame" type="button">沿用第一周构成</button>
+          <button class="btn" id="shiftReset" type="button">重置到各半</button>
+        </div>
+        <label for="shiftPrediction">沿用旧组内错误率，我预测总错误率为百分之几？</label>
+        <div class="toolbar"><input id="shiftPrediction" inputmode="decimal" placeholder="填百分数，如 9"><button class="btn primary" type="button" id="shiftCheck">核对预测</button></div>
+        <p role="status" id="shiftForecast"></p>
+        <fieldset id="shiftOutcomes" disabled>
+          <legend>标签到达 · 切换两种可能的复核结果</legend>
+          <div class="toolbar">
+            <button type="button" data-reveal="25" class="btn">甲 · 组内不变</button>
+            <button type="button" data-reveal="35" class="btn">乙 · 长问答错得更多</button>
+          </div>
+          <label><input type="checkbox" id="shiftReference" disabled> 交换顺序，先换组内错误率</label>
+        </fieldset>
+        <div id="shiftBridge" aria-live="polite"></div>
+      </div>
+      <details><summary>先核对默认请求各半的情况</summary>
+        <p>先估短问答 1,000 × 5% = 50 条错，长问答 1,000 × 25% = 250 条错。合计 300/2,000 = 15%。甲恰好如此。乙中长问答实际错了 350 条，合计 400/2,000 = 20%。两种情形在复核前看起来完全一样。</p>
+      </details>
+    </section>
+    <section class="article-section" id="decomposition">
+      <h2>03 · 同样的 11 个百分点，为什么能拆出两组数？</h2>
+      <p>先选乙。默认各半时，总率从 9% 升到 20%，增加 11 个百分点。插入一个只换请求构成的中间状态，9% → 15% → 20%。第一段增加 6 点，第二段增加 5 点。</p>
+      <div class="formula">R₂ − R₁ = Σ<sub>g</sub> (w₂ − w₁) r₁ + Σ<sub>g</sub> w₂ (r₂ − r₁)</div>
+      <p>每一项里的 w 和 r 都指同一组，下标 1、2 指周次。勾选“交换顺序”，中间状态用第一周的构成和第二周的组内率，变成 9% → 11% → 20%。先算组内多 2 点，再算构成多 9 点。两种拆法都把两项同时变化的部分计入第二段。</p>
+      <aside class="note"><strong>哪些解释还缺证据？</strong>长问答里可能多了跨书比较，目录也可能过期，甚至复核员换了标准。组内错误率变化本身不能证明模型权重变差。要考察换模型的作用，可固定一批题、目录、评判标准和解码条件，配对比较两个版本。要推断真实线上效果，还要考虑流量分配和反馈。</aside>
+    </section>
+    <section class="article-section" id="missing">
+      <h2>04 · 旧记录里没有这一组</h2>
+      <p>另取一批独立的 2,000 条请求。短问答和长问答各占 45%，另 10% 是新上线的图文咨询。分组时先识别图文，剩下的纯文本才按长度划分。第一周从未开放图片。</p>
+      <div class="lab shift-lab">
+        <div class="missing-strip"><span>短 45%</span><span>长 45%</span><span>?</span></div>
+        <p>沿用纯文本旧率，已能估计 900 × 5% + 900 × 25% = 270 条错误。图文部分最少错 0 条，最多错 200 条。总错误率只能先给出 13.5% 到 23.5% 的范围。</p>
+        <label for="shiftSample">哪组的旧数据不足以估算，必须优先补标签？</label>
+        <select id="shiftSample"><option value="">选择一组</option><option value="short">短问答</option><option value="new">图文咨询</option><option value="long">长问答</option></select>
+        <p role="status" id="shiftMissing"></p>
+      </div>
+      <p>上面的范围依赖“纯文本两组沿用旧率”。如果连这一点都不能假设，三组都需要新标签。现实中只复核一部分时，应覆盖每组并记录抽样方式。只抽投诉单会高估出错风险的情形很常见。报告时附上各组样本数和不确定性，比较同样已经收齐标签的窗口。</p>
+    </section>
+    <section class="article-section" id="practice">
+      <h2>05 · 换一组数据，自己判断</h2>
+      <form class="quiz numeric-exercise" id="shift-weight" data-answer="13">
+        <h3>1 · 请求构成</h3><p>长问答占 40%，两组仍分别错 5% 和 25%。总错误率是百分之几？</p>
+        <label for="shift-weight-in">填百分数<input id="shift-weight-in" inputmode="decimal"></label>
+        <button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p>
+        <details><summary>提示</summary><p>0.6 × 5 + 0.4 × 25 = 13。此处已用百分数代入，无须再乘 100。</p></details>
+      </form>
+      <form class="quiz numeric-exercise" id="shift-within" data-answer="4">
+        <h3>2 · 增量</h3><p>保持上题的 40%，长问答错误率变为 35%，短问答不变。总错误率额外增加几个百分点？</p>
+        <label for="shift-within-in">填百分点<input id="shift-within-in" inputmode="decimal"></label>
+        <button class="btn primary">检查答案</button><p class="feedback" aria-live="polite"></p>
+        <details><summary>提示</summary><p>只影响 40% 的请求。0.4 × (35 − 25) = 4。</p></details>
+      </form>
+      <form class="quiz choice-exercise" id="shift-identify" data-answer="mix" data-explanation="长度分布可以由输入直接统计。判断错误要有可靠的答案或复核记录。">
+        <h3>3 · 监控告警</h3><p>第二周只有请求文本，没有任何标签。分词规则相同，日志完整。哪一项能直接确认？</p>
+        <label><input type="radio" name="shift-id" value="mix">长问答所占的比例是否上升</label>
+        <label><input type="radio" name="shift-id" value="quality">长问答的回答质量是否下降</label>
+        <button class="btn primary">检查理解</button><p class="feedback" aria-live="polite"></p>
+      </form>
+    </section>
+    <section class="article-section" id="recap">
+      <h2>06 · 把这张检查单带到下一章</h2>
+      <p>先检查日志、分组定义和标签是否到齐，再并排写下各组份额与各组错误率。找出旧数据未覆盖的组。最后才决定补哪批标签、做哪项对照。</p>
+      <ul>
+        <li><a href="online-experiment-diagnostics.html">C.15 线上实验</a>　分流异常时，先核对实际进组的用户。</li>
+        <li><a href="typed-agent-decisions.html">G.17 决策</a>　请求构成变化后，旧置信度还能直接用于拒答吗？</li>
+        <li><a href="reliability.html">H.07 可靠性</a>　固定任务和评判规则，另留一组分布外输入。</li>
+      </ul>
+    </section>
+    <section class="article-section" id="sources">
+      <h2>选读 · 怎样发现变化，又能证明什么</h2>
+      <p>本章两周的数字是教学算例。读 <a href="https://arxiv.org/abs/2012.07421">WILDS</a> 时找一组来自不同时间或地点的训练集与测试集。读 <a href="https://arxiv.org/abs/1810.11953">Failing Loudly</a> 时区分“检测到分布差异”和“测到任务损失”。在 <a href="https://fullstackdeeplearning.com/course/2022/lab-8-model-monitoring/">Full Stack Deep Learning 2022 的模型监控实验</a> 中，找出哪些监控量在标签晚到时仍可计算。</p>
+    </section>
+    <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/distribution-shift.js?v=ad79a6b89d5d"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
+</body>
+</html>

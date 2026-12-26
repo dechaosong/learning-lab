@@ -155,9 +155,10 @@ COMMIT            -- 业务效果与幂等回执要么同时生效，要么同�
 <section class="article-section" id="process">
   <h2>04 · 延伸实践：真正杀死两端进程，再核对数据库</h2>
   <p>纸上谈兵很容易低估崩溃恢复的细节。配套的本地 Python 实验会真实拉起独立服务端与客户端进程，依次测试只读、规则对照、正常写入、提交后丢回执、重启恢复和录制回放；专项单元测试还会进一步模拟事务前崩溃、客户端发请求前崩溃、客户端刚拿到回执还没来得及存盘就崩溃、同键并发碰撞以及参数冲突。</p>
-  <pre class="harness-code">python3 labs/agent_harness/demo.py --output /tmp/harness-demo
+  <p>已做 G.10 且代码与参数一致时，可直接用那次的目录核验。重新演练请换未占用的新目录，下面三处路径一起改，保留原记录。</p>
+  <pre class="harness-code">python3 labs/agent_harness/demo.py --output /tmp/g12-harness-demo
 python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v
-python3 labs/agent_harness/oracle.py --trace /tmp/harness-demo/recovered.json --ledger /tmp/harness-demo/business.sqlite</pre>
+python3 labs/agent_harness/oracle.py --trace /tmp/g12-harness-demo/recovered.json --ledger /tmp/g12-harness-demo/business.sqlite</pre>
   <p>如果你想亲手在两个终端里体验“手杀进程再拉起恢复”，可以查看 <a href="labs/agent_harness/README.md">分终端操作命令</a>。实验服务只监听本机回环地址 <code>127.0.0.1</code>，全部产物都写在你指定的新目录里。</p>
   <div class="table-scroll">
     <table class="harness-table">
@@ -198,30 +199,30 @@ python3 labs/agent_harness/oracle.py --trace /tmp/harness-demo/recovered.json --
     </form>
   </div>
   <div class="quiz">
-    <form class="choice-exercise" id="de-unknown" data-answer="yes" data-explanation="原幂等键与原参数正是查清未知状态、避免双写的唯一依据；重新生成新键会把同一次意图做成两笔业务。">
+    <form class="choice-exercise" id="de-unknown" data-answer="yes" data-explanation="沿用原键和参数才能取回原回执。网页反例允许新键重复写入，Python 服务则拒绝新键。">
       <p><strong>2 · 崩溃重启后，发现客户端检查点停在 <code>executing</code>，而服务端数据库里其实已经存有该笔回执。客户端应该怎么做？</strong></p>
       <label><input type="radio" name="de-unknown" value="no">生成一个新的幂等键重新提交，免得旧请求状态不清楚。</label>
       <label><input type="radio" name="de-unknown" value="yes">从检查点读出原来的幂等键与参数，按幂等规则发起恢复，不让模型重新创建意图。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
-      <details><summary>推理与答案</summary><p>换新键等于向服务端声明一笔全新业务，会直接造成重复写入；必须沿用原幂等键与原参数去核实并取回原回执。</p></details>
+      <details><summary>推理与答案</summary><p>网页反例把新键看成另一笔业务，可能重复写入。本章 Python 服务会以 task_scope 拒绝新键。必须沿用原幂等键与原参数去核实并取回原回执。</p></details>
     </form>
   </div>
   <div class="quiz">
     <form class="choice-exercise" id="de-budget" data-answer="yes" data-explanation="客户端因预算耗尽而停止，不会回滚服务端已经提交的事务；遗留的 unknown 操作必须明确上报。">
       <p><strong>3 · 处于 <code>unknown</code> 状态时工具预算耗尽，运行框架最终报告 <code>failed</code>。这是否说明业务一定没有发生？</strong></p>
-      <label><input type="radio" name="de-budget" value="no">是的，只要报告 <code>failed</code> 就代表服务端是 0 笔效果。</label>
       <label><input type="radio" name="de-budget" value="yes">不是；任务终止不代表服务端未提交，遗留的 <code>unknown</code> 必须列出并交由后续查证或人工处理。</label>
+      <label><input type="radio" name="de-budget" value="no">是的，只要报告 <code>failed</code> 就代表服务端是 0 笔效果。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>客户端任务状态与服务端业务事实分属两处：客户端停在 <code>failed</code> 只能说明本次尝试耗尽了预算，并不能撤销已经落库的事务。</p></details>
     </form>
   </div>
   <h3>延伸设计题</h3>
-  <p>假设把写工具改成“追加一条通知记录”，并且同一个任务里需要连续发送两条内容不同的通知。请你为这两次意图设计各自的幂等键、参数规范化规则和崩溃恢复策略。然后再思考：如果服务端先在第一个事务里写入业务表 <code>effects</code>，再在第二个事务里写入幂等表 <code>operations</code>，崩溃发生在哪一刻会导致重复发送？</p>
+  <p>假设把写工具改成“追加一条通知记录”，并且同一个任务里需要连续发送两条内容不同的通知。请你为这两次意图设计各自的幂等键、参数规范化规则和崩溃恢复策略。然后再思考：如果服务端先在第一个事务里写入业务表 <code>effects</code>，再在第二个事务里写入幂等表 <code>operations</code>，断在两次提交之间会留下什么？对比保留本章表约束与向无去重能力的外部服务发通知两种情况。</p>
   <details>
     <summary>参考检查要点</summary>
-    <p>两条不同的通知属于两个独立意图，必须在各自首次发送前分配并持久化不同的唯一幂等键（例如 <code>task-001:notify:1</code> 与 <code>task-001:notify:2</code>），而对同一条通知的重试必须沿用原键。此外，通知正文是有序文本，规范化时绝不能像集合那样对字符排序或随意删改有意义的空白。如果服务端把写 <code>effects</code> 和写 <code>operations</code> 拆成两个事务，一旦进程在第一个事务提交后、第二个事务提交前崩溃，业务记录已经写进去了，幂等表里却查不到这个键，下次重试就会把通知再发一遍——这就是为什么两者必须绑在同一个原子事务里。</p>
+    <p>两条不同的通知属于两个独立意图，必须在各自首次发送前分配并持久化不同的唯一幂等键（例如 <code>task-001:notify:1</code> 与 <code>task-001:notify:2</code>），而对同一条通知的重试必须沿用原键。此外，通知正文是有序文本，规范化时绝不能像集合那样对字符排序或随意删改有意义的空白。如果服务端把写 <code>effects</code> 和写 <code>operations</code> 拆成两个事务，启用本章声明的外键检查时，先写子表可能在第一步就失败。若未启用，第一笔提交后崩溃可能留下效果却缺少操作记录和回执；同键重插仍会撞上 effects 的主键约束。若外部服务已发送通知却不按键去重，记录回执前崩溃，再发才可能造成重复。数据库事务可同时提交本地两张表，无法单独保证外部投递恰好一次。</p>
   </details>
 </section>
 
@@ -238,8 +239,8 @@ python3 labs/agent_harness/oracle.py --trace /tmp/harness-demo/recovered.json --
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/agent-harness-core.js"></script>
 <script src="assets/agent-harness-labs.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

@@ -20,8 +20,22 @@ const next=T.update(model,a,0.2),after=T.evaluate(seqs,next);assert.ok(after.los
  for(let i=0;i<4;i++)click();
  assert.match(getElementById('trainingUpdate').textContent,/W0.*2\.116132.*W1.*2\.005541/);
  assert.equal(getElementById('shiftCompare').innerHTML.split('2.116132').length,3);
+ assert.match(getElementById('trainingUpdate').textContent,/实际数值改变 24 项，底座 188 项冻结/);
+ const grid=getElementById('trainingGradient'),view=getElementById('trainingView');
+ assert.equal((grid.innerHTML.match(/<button/g)||[]).length,24);
+ grid.querySelector=()=>({focus(){}});
+ grid.click({target:{closest:()=>({dataset:{d:'0',v:'1'}})}});
+ assert.match(getElementById('trainingCell').textContent,/W\[0,1\].*0\.123636.*0\.111245/);
+ for(const [mode,matrix] of [['old',model.lmHead],['new',next.lmHead],['gradient',a.gradient]]){
+  view.value=mode;view.change();
+  assert.deepEqual([...grid.innerHTML.matchAll(/>(-?\d+\.\d+)<\/button>/g)].map(m=>m[1]),matrix.flat().map(x=>x.toFixed(6)));
+ }
  click();
  assert.equal(getElementById('shiftCompare').innerHTML.split('2.005541').length,3);
+ getElementById('trainingIgnoreAll').change({target:{checked:true}});
+ assert.match(getElementById('trainingContract').textContent,/屏蔽前 labels = \[1, 2, 3, 5\].*最终配对标签 = \[-100, -100, -100, -100\]/);
+ for(let i=0;i<3;i++)click();
+ assert.equal(getElementById('trainingNext').disabled,true);
 }
 const noEOS=T.evaluate(seqs,model,{ignoreEOS:true});assert.equal(noEOS.count,4);close(noEOS.loss,noEOS.rows.filter(r=>!r.ignored).reduce((s,r)=>s+r.loss,0)/4);
 const empty=T.evaluate(seqs,model,{allIgnored:true});assert.equal(empty.loss,null);assert.equal(empty.sum,0);assert.equal(empty.count,0);assert.ok(empty.gradient.flat().every(x=>x===0));assert.throws(()=>T.update(model,empty,.2),/零个/);assert.equal(T.evaluate([[0]],model).loss,null);assert.equal(T.evaluate([[]],model).loss,null);

@@ -58,3 +58,65 @@ test('单请求准入下界和存档延迟截止点', () => {
   assert.equal(rows.sort((a,b) => a.e2e - b.e2e)[39].e2e, 1375250);
   assert.equal(rows.sort((a,b) => a.release - b.release)[39].release, 1375875);
 });
+
+test('六请求固定输出，输入位置数和时钟分别核对', () => {
+  let incremental = 0, recomputed = 0;
+  for (const q of e.normal.requests) {
+    q.outputs.forEach((_, i) => {
+      incremental += i ? 1 : q.prompt_ids.length;
+      recomputed += q.prompt_ids.length + i;
+    });
+  }
+  assert.deepEqual([incremental,recomputed], [53,238]);
+  const q = e.normal.requests[0];
+  const release = e.normal.events.find(x => x.request === q.id && x.event === 'release');
+  assert.deepEqual([q.arrival_ns,q.token_times_ns.at(-1),q.end_ns,release.time_ns], [209,282167,283625,284209]);
+  assert.deepEqual(e.cutoff.events.filter(x => x.event === 'execute_start').map(x => x.request), ['R0','R1']);
+});
+
+test('只改变到达时刻，按双槽轮次补位并保留空闲时间', () => {
+  const original = JSON.stringify(e.normal);
+  const burst = p.arrivals(e.normal, 0);
+  assert.deepEqual(burst.requests[0].times, [38375,116124,116124 + 38667 + 36458,263582]);
+  assert.equal(burst.requests[1].longest, 77750);
+  assert.equal(burst.requests[1].tpot, 66391.4);
+  assert.equal(burst.requests[5].queue, 890206);
+  assert.equal(burst.requests[5].ttft, 965748);
+  const spaced = p.arrivals(e.normal, 150);
+  assert.equal(spaced.requests[5].queue, 140332);
+  assert.equal(spaced.requests[5].ttft, 215874);
+  assert.equal(spaced.duration - burst.duration, 150000 - 149874);
+  for (const [gap, passed] of [[0,2],[50,3],[100,4],[150,6]]) {
+    const r = p.arrivals(e.normal, gap);
+    assert.equal(r.passed, passed);
+    assert.equal(r.duration, gap === 150 ? 1325874 : 1325748);
+    assert.equal(r.goodput, passed * 1e9 / r.duration);
+    assert.deepEqual(r.requests.map(q => q.costs), burst.requests.map(q => q.costs));
+    for (const q of r.requests) {
+      assert.equal(q.times.length, e.normal.requests.find(t => t.id === q.id).max_new);
+      assert.ok(q.arrival <= q.admit && q.admit < q.times[0]);
+    }
+  }
+  assert.equal(JSON.stringify(e.normal), original);
+  assert.throws(() => p.arrivals(e.normal,-1), RangeError);
+});
+
+test('排队拒绝、取消和截止保留分母，未交付的词不进入间隔', () => {
+  for (const gap of [0,50,100,150]) {
+    const r = p.arrivals(e.normal, gap, true);
+    assert.deepEqual(r.counts, {completed:3,rejected:gap ? 0 : 1,cancelled:1,unfinished:gap ? 2 : 1});
+    assert.equal(r.duration, 800000);
+    assert.equal(r.requests[2].times.length, 2);
+    assert.equal(r.requests[2].status, 'cancelled');
+    assert.equal(r.requests[5].ttft, ({0:null,50:497456,100:247456,150:null})[gap]);
+    assert.equal(r.requests[5].longest, null);
+    assert.equal(r.requests[5].queue, ({0:null,50:421914,100:171914,150:33083})[gap]);
+    for (const q of r.requests) {
+      assert.ok(q.times.every(t => t <= r.duration));
+      if (q.status !== 'completed') {
+        assert.equal(q.toLast, null);
+        assert.equal(q.passed, false);
+      }
+    }
+  }
+});

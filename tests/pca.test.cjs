@@ -137,6 +137,9 @@ test('uncentered second moment retains origin energy, not sample variance',()=>{
   const state=fit({center:false}),p=C.project(state,0);
   nearArray(state.prepared.mean,[4,5]);nearArray(state.prepared.offset,[0,0]);
   nearArray(state.prepared.points,C.PRESETS.default);assert.equal(state.moments.kind,'second-moment');
+  nearArray(state.moments.matrix,[[118/5,26],[26,172/5]]);
+  nearArray(state.moments.empiricalMoment,[[118/6,130/6],[130/6,172/6]]);
+  nearArray(fit({scale:[10,1]}).moments.matrix,[[440,20],[20,4.4]]);
   nearArray(state.moments.scatter,[[118,130],[130,172]]);near(state.moments.totalEnergy,290);
   near(p.retainedEnergy,118);near(p.sse,172);near(p.ratio,59/145);assert.equal(p.sampleVariance,null);near(p.trueVariance,22/5);
   const standardized=fit({center:false,standardize:true});
@@ -249,7 +252,8 @@ els.pcDims.value='0';els.pcDims.fire('change');assert.match(els.pcMetrics.textCo
 els.pcDims.value='2';els.pcDims.fire('change');assert.match(els.pcMetrics.textContent,/SSE=0/);assert.equal(els.pcCurveArea.hidden,true);
 els.pcDims.value='1';els.pcDims.fire('change');assert.equal(els.pcAngle.disabled,false);els.pcAngle.value='NaN';els.pcAngle.fire('input');assert.equal(els.pcProjection.hidden,true);assert.ok(els.pcAngleError.textContent);assert.equal(els.pcResults.hidden,false);
 els.pcScaleX.value='2';els.pcScaleX.fire('input');assert.equal(els.pcResults.hidden,true);assert.equal(els.pcProjection.hidden,true);for(let i=1;i<=4;i++)assert.equal(els['pcStage'+i].hidden,true);
-click('pcReset');click('pcUncentered');assert.equal(current.config.center,false);assert.match(els.pcMatrixNote.textContent,/不是样本方差/);assert.match(els.pcMetrics.textContent,/原点能量比例/);
+click('pcReset');click('pcUncentered');assert.equal(current.config.center,false);assert.match(els.pcMatrixNote.textContent,/不是样本方差/);
+assert.match(els.pcMatrixNote.textContent,/6\/5 倍。以左上角为例，M₁₁ = 23\.6，经验二阶矩为 19\.666667。/);assert.match(els.pcMetrics.textContent,/原点能量比例/);
 click('pcUnits');assert.equal(current.config.scale[0],10);els.pcStandardize.value='yes';els.pcStandardize.fire('change');assert.equal(els.pcResults.hidden,true);click('pcAll');click('pcBest');near(current.eigen.angle,45);
 for(const preset of ['rank1','isotropic','constant','outlier']){els.pcPreset.value=preset;els.pcPreset.fire('change');assert.equal(els.pcResults.hidden,true);click('pcAll');if(preset==='constant'){assert.match(els.pcMetrics.textContent,/未定义/);assert.match(els.pcEigenNote.textContent,/方向不唯一/);}}
 click('pcReset');els.pcPoints.value='1,2\n3,1e-999';els.pcPoints.fire('input');click('pcAll');assert.equal(els.pcResults.hidden,true);assert.ok(els.pcError.textContent);

@@ -5,3 +5,12 @@ test('independent fixed official parameter reference and KV arithmetic',()=>{con
 test('tying removes exactly one V by D parameter matrix; batch changes no weights',()=>{const r=ledger(),u=ledger({...snapshot.config,tie_word_embeddings:false});assert.equal(u.total-r.total,151936*896);assert.equal(ledger(undefined,{batch:2}).total,r.total);assert.equal(BigInt(ledger(undefined,{batch:2}).cacheBytes),2n*BigInt(r.cacheBytes));});
 test('MHA cache ratio is query heads over KV heads, not parameter ratio',()=>{const r=ledger(),m=ledger({...snapshot.config,num_key_value_heads:14});assert.equal(BigInt(m.cacheBytes),7n*BigInt(r.cacheBytes));assert.notEqual(m.total,7*r.total);});
 test('invalid shapes and unsafe counts fail before displaying a number',()=>{assert.throws(()=>ledger({...snapshot.config,num_key_value_heads:3}),RangeError);assert.throws(()=>ledger(undefined,{tokens:0}),RangeError);assert.throws(()=>ledger(undefined,{tokens:32769}),RangeError);assert.throws(()=>ledger(undefined,{batch:NaN}),RangeError);});
+test('B=2, T=16 MQA changes only K/V projections and halves cache',()=>{
+  const options={batch:2,tokens:16};
+  const base=ledger(snapshot.config,options),mqa=ledger({...snapshot.config,num_key_value_heads:1},options);
+  assert.equal(base.cacheBytes,'393216');
+  assert.equal(mqa.cacheBytes,'196608');
+  assert.deepEqual(mqa.kv,[2,1,16,64]);
+  assert.equal(mqa.total,491277184);
+  assert.equal(base.total-mqa.total,24*2*(896+1)*64);
+});

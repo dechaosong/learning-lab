@@ -25,10 +25,12 @@ class McpDemo{
   else if(this.serverPhase!=='ready')return reqError(-32000,'not_initialized');
   else if(m.method==='tools/list')result={tools:[{name:'catalog_query',inputSchema:{type:'object',properties:{max_price:{type:'integer',const:20}},required:['max_price'],additionalProperties:false},annotations:{readOnlyHint:true}}]};
   else if(m.method==='tools/call'){
+   if(!m.params||typeof m.params.name!=='string'||Object.keys(m.params).some(k=>!['name','arguments'].includes(k)))return reqError(-32602,'malformed_tools_call');
    if(m.params.name!=='catalog_query')return reqError(-32602,'unknown_tool');
-   const a=m.params.arguments;
-   if(!a||typeof a!=='object'||Array.isArray(a)||Object.keys(a).join(',')!=='max_price'||typeof a.max_price!=='number'||!Number.isInteger(a.max_price))return reqError(-32602,'invalid_arguments');
-   if(a.max_price!==20)result={isError:true,content:[{type:'text',text:'query_scope'}]};
+   const a=Object.hasOwn(m.params,'arguments')?m.params.arguments:{};
+   if(!a||typeof a!=='object'||Array.isArray(a))return reqError(-32602,'invalid_arguments');
+   if(Object.keys(a).length!==1||!Object.hasOwn(a,'max_price')||!Number.isInteger(a.max_price))result={isError:true,content:[{type:'text',text:'invalid_tool_input'}]};
+   else if(a.max_price!==20)result={isError:true,content:[{type:'text',text:'query_scope'}]};
    else {this.calls++;const data={catalog_version:'synthetic-catalog-v1',items:rows.filter(r=>r.available&&r.price<=a.max_price).map(copy)};result=this.scenario==='tool-error'?{isError:true,content:[{type:'text',text:'synthetic_unavailable'}]}:{isError:false,content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};}
   }else return reqError(-32601,'method_not_found');
   return {jsonrpc:'2.0',id:this.scenario==='wrong-id'&&m.method==='tools/call'?'other-call':m.id,result};
@@ -41,7 +43,7 @@ class McpDemo{
   if(this.phase===0){if(this.scenario==='preinit')this.exchange('tools/list');const r=this.exchange('initialize',{protocolVersion:VERSION,capabilities:{},clientInfo:{name:'browser-host',version:'1'}});if(r.protocolVersion!==VERSION)throw new Error('unsupported_version_disconnect');}
   else if(this.phase===1)this.exchange('notifications/initialized',null,true);
   else if(this.phase===2)this.exchange('tools/list');
-  else if(this.phase===3){if(this.scenario==='forbidden')throw new Error('host_tool_not_allowed: delete_ledger');this.result=this.exchange('tools/call',{name:'catalog_query',arguments:{max_price:this.scenario==='scope'?30:20}});if(this.result.isError)throw new Error('tool_execution_error');}
+  else if(this.phase===3){if(this.scenario==='forbidden')throw new Error('host_tool_not_allowed: delete_ledger');this.result=this.exchange('tools/call',{name:'catalog_query',arguments:this.scenario==='envelope'?[]:{max_price:this.scenario==='type'?'20':this.scenario==='scope'?30:20}});if(this.result.isError)throw new Error('tool_execution_error');}
   else {this.status=oracle(this.result.structuredContent)?'succeeded':'failed';this.reason=this.status==='succeeded'?'independent_oracle_passed':'oracle_rejected';}
   this.phase++;
  }catch(e){this.status='failed';this.reason=e.message;}}

@@ -17,6 +17,13 @@ function validateReport(report){
   for(const r of rows){
    const c=cases.find(c=>c.id===r.case_id);
    if(!c||r.policy!==policy||r.controller_version!==version||r.task_id!=='demo-001'||r.write!==c.write||r.budget!==c.budget)throw new Error('试验标识、场景、版本或预算与独立冻结清单不符。');
+   if(r.oracle.passed&&(r.attempts===0||r.status!=='succeeded'||r.unknown||r.business_effects!==Number(r.write)))throw new Error('成功记录缺少工具尝试、完成状态或相符的业务效果。');
+   if('process_checks'in r||'process_pass'in r||'outcome_pass'in r){
+    const checks=r.process_checks;
+    if(!checks||!['stage','attempts','recovery'].every(k=>typeof checks[k]==='boolean')||
+       typeof r.outcome_pass!=='boolean'||r.process_pass!==(checks.stage&&checks.attempts&&checks.recovery)||
+       r.regression_pass!==(r.outcome_pass&&r.process_pass))throw new Error('回归判定与结果、过程检查不一致。');
+   }
    if(!['succeeded','failed','stopped','unknown'].includes(r.status)||r.false_completion!==(r.status==='succeeded'&&!r.oracle.passed))throw new Error('错误完成声明与运行器状态或独立核验结果不一致。');
   }
  }
@@ -42,7 +49,12 @@ function defaultRows(policy='verified',version='v1'){
  return ['normal-read','normal-write','wrong-final','forbidden-tool','query-failure','bad-observation','zero-budget','commit-drop','commit-503'].map((id,i)=>{
   const passed=[0,1,7,8].includes(i)&&!(version==='v2'&&i===0);
   const falseClaim=policy!=='verified'&&(i===2||(version==='v2'&&i===0));
-  return {case_id:id,oracle:{passed},false_completion:falseClaim,attempts:[1,2,1,0,1,1,0,3,3][i],status:passed||falseClaim?'succeeded':'failed'};
+  const outcome=passed===[0,1,7,8].includes(i)&&!falseClaim;
+  // These are frozen demonstration rows. Only the CLI checks actual events and receipts.
+  const process=!(id==='wrong-final'&&policy!=='verified')&&!(id==='normal-read'&&version==='v2');
+  return {case_id:id,oracle:{passed},false_completion:falseClaim,outcome_pass:outcome,
+   process_pass:process,regression_pass:outcome&&process,attempts:[1,2,1,0,1,1,0,3,3][i],
+   status:passed||falseClaim?'succeeded':'failed'};
  });
 }
 const RULE_SEEN_TRACES=Object.freeze([
@@ -166,8 +178,8 @@ function render(){try{
  const s=summarize(rows);
  const shown=by('traceHideFailures').checked?rows.filter(r=>r.oracle.passed):rows;
  by('traceSummary').textContent=`完整分母：${s.passed}/${s.total} = ${(s.rate*100).toFixed(2)}%；错误完成声明 ${s.falseCompletion}；工具尝试 ${s.attempts}。界面显示 ${shown.length} 行，评分仍用 ${s.total} 行。`;
- by('traceRows').replaceChildren(...shown.map(r=>{const tr=document.createElement('tr');[r.case_id,r.status,r.oracle.passed?'通过':'失败',r.false_completion?'是':'否',String(r.attempts)].forEach(t=>{const td=document.createElement('td');td.textContent=t;tr.append(td);});return tr;}));
- by('traceOrigin').textContent=imported?'来源：你导入的本地 CLI 评估报告（仅在浏览器本地解析，未重新调用模型）。':'来源：课程内置的固定演示数据（与冻结场景采用相同统计标准）。';
+ by('traceRows').replaceChildren(...shown.map(r=>{const tr=document.createElement('tr');[r.case_id,r.status,r.oracle.passed?'通过':'失败',r.false_completion?'是':'否',String(r.attempts),...[r.outcome_pass,r.process_pass,r.process_pass===undefined?undefined:r.regression_pass].map(v=>v===undefined?'旧报告未分列':v?'通过':'失败')].forEach(t=>{const td=document.createElement('td');td.textContent=t;tr.append(td);});return tr;}));
+ by('traceOrigin').textContent=imported?'来源：你导入的本地 CLI 评估报告（仅在浏览器本地解析，未重新调用模型）。':'来源：课程内置的固定演示数据，过程列为预设结果。实际事件与账本由 Python 脚本核对。';
  }catch(e){if(by('traceSummary'))by('traceSummary').textContent=e.message;if(by('traceRows'))by('traceRows').replaceChildren();}}
 if(by('tracePolicy')){
  ['tracePolicy','traceVersion','traceHideFailures'].forEach(id=>by(id).addEventListener('change',render));
@@ -177,6 +189,7 @@ if(by('tracePolicy')){
   const file=by('traceFile').files[0];
   const log=by('traceEvents');
   log.replaceChildren();
+  by('traceReceipts').textContent='尚无回执。';
   by('traceOutcome').textContent='';
   by('firstFailure').textContent='尚未导入';
   if(!file)return;
@@ -191,14 +204,21 @@ if(by('tracePolicy')){
    by('firstFailure').textContent=failure?JSON.stringify(failure,null,2):'未找到已知错误事件。';
    const operation=trace.events.find(e=>e.event==='executing'&&e.call_id===failure?.call_id)?.detail?.operation_id;
    const fragment=document.createDocumentFragment();
+   const details=[];
    for(const event of trace.events){
     const sameOperation=operation&&event.event==='executing'&&event.detail?.operation_id===operation;
     const row=document.createElement(event===failure||sameOperation?'mark':'span');
     if(event===failure)row.className='first-trace-failure';
     row.textContent=`${event===failure?'首次异常 → ':''}${event.seq} | ${event.call_id||'—'} | ${event.event}${sameOperation?' · '+operation:''}\n`;
     fragment.append(row);
+    const result=event.detail?.result;
+    if(event.event==='observation_recorded'&&event.detail?.tool==='submit'&&result){
+     details.push(JSON.stringify({seq:event.seq,call_id:event.call_id,operation_id:result.operation_id,
+      receipt:result.receipt,catalog_version:result.catalog_version,items:result.items},null,2));
+    }
    }
    log.replaceChildren(fragment);
+   by('traceReceipts').textContent=details.join('\n')||'轨迹中没有已记录的提交回执。';
    const first=log.querySelector('.first-trace-failure');
    if(first)log.scrollTop=first.offsetTop-log.offsetTop;
   }catch(error){by('firstFailure').textContent=error.message;}

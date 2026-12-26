@@ -89,12 +89,18 @@ def inspect_context(records):
 
 def answer_from_visible(records):
     import re
+    if not any(r['role']=='user' and r['content']=='Select one book now.' for r in records):
+        return {'status':'need_info','missing':['current_request']}
     fields=inspect_context(records)
     if any(v is None for v in fields.values()):return {'status':'need_info','missing':[k for k,v in fields.items() if v is None]}
     text=' '.join(r['content'] for r in records)
+    if fields['topic']!='math':return {'status':'need_info','missing':['matching_catalog']}
+    missing={'A','B'}
     for book,price,stock in re.findall(r'([AB]) price_fen=(\d+); stock=(\d+)',text):
+        missing.discard(book)
         total=int(price)*fields['quantity']+fields['shipping_fen']
         if int(stock)>=fields['quantity'] and total<=fields['budget_fen']:return {'status':'answer','book_id':book,'quantity':fields['quantity'],'total_fen':total}
+    if missing:return {'status':'need_info','missing':['quote_'+book for book in sorted(missing)]}
     return {'status':'no_feasible'}
 
 def oracle(records,answer):
@@ -116,8 +122,10 @@ def experiment():
         ('stale_budget',source_summary(MESSAGES,stale_budget=True),MESSAGES,2),
         ('expired_policy',source_summary(MESSAGES),MESSAGES,3),
         ('source_changed',source_summary(MESSAGES),[{**m,'content':m['content'].replace('800','900')} if m['id']=='m2' else m for m in MESSAGES],2)]:
-        errors=validate_summary(summary,source,now);candidate=answer_from_visible([summary])
-        audit=oracle([summary],candidate)
+        errors=validate_summary(summary,source,now)
+        records=pack(source,tokenizer,'summary',budget,summary)['selected']
+        candidate=answer_from_visible(records)
+        audit=oracle(records,candidate)
         failures.append({'case':name,'provenance_errors':errors,'candidate_before_gate':candidate,'oracle':audit,
                          'release_allowed':not errors and audit['constraints_retained'] and audit['answer_correct']})
     return {'unit':'G.05','messages':MESSAGES,'tokenizer':{'version':tokenizer.version,'merges':tokenizer.merges,'sha256':tokenizer.sha256,

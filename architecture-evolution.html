@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="在同一序列长度下对比全注意力、滑动窗口、稀疏注意力，以及 GQA 共享、MLA 潜在压缩、线性注意力、Mamba 与 Gated DeltaNet 等状态机制。">
   <title>I.03 架构演进：先定约束，再比较状态 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/architecture-variants.css?v=5744ae43b7e4">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/sequence-state-bridges.css">
@@ -69,9 +69,9 @@
       <ul>
         <li><strong>全因果注意力（Full Causal）</strong>：允许每个位置 <code>i</code> 访问所有历史位置 <code>j ≤ i</code>，合法的 query-key 配对共有 <code>1 + 2 + … + 8 = 36</code> 对，末行可以直接读取全部 8 个位置；</li>
         <li><strong>滑动窗口注意力（Sliding Window，窗口大小 w = 3）</strong>：每个位置只看最近 3 步 <code>max(0, i − 2) ≤ j ≤ i</code>。前 3 行各有 1、2、3 个可见位置，后 5 行各看 3 个位置，总配对数为 <code>1 + 2 + 3 + 5 × 3 = 21</code> 对，末行仅直连位置 5、6、7；</li>
-        <li><strong>窗口 + 全局保留位（稀疏注意力示例）</strong>：在窗口 3 的基础上，额外允许所有位置始终访问序列开头 <code>key 0</code>（实践中常称为全局注意力汇聚位 / attention sink）。第 3 到 7 行各自多出一条指向位置 0 的边，总配对数增加 5 条变成 26 对，末行可读位置为 0、5、6、7。</li>
+        <li><strong>窗口 + 全局保留位（稀疏注意力示例）</strong>：在窗口 3 的基础上，额外允许所有位置始终访问序列开头 <code>key 0</code>。这是人为指定的可见性规则。模型实际把大量注意力概率集中到某些位置的现象称为 attention sink（注意力汇聚），仅看掩码无法判断是否发生。第 3 到 7 行各自多出一条指向位置 0 的边，总配对数增加 5 条变成 26 对，末行可读位置为 0、5、6、7。</li>
       </ul>
-      <p>需要注意的是，多层滑动窗口可以通过中间层的隐状态把远处信息一步步向右“接力”传递，扩大感受野，但这种间接传递无法保证原始内容无损保留。在工程实现上，如果训练时依然完整构造出 <code>T × T</code> 的稠密打分矩阵再乘以掩码，那么只改变了数学语义，并不会真正节省显存和算力——必须配合专用的稀疏或滑窗算子，才能把理论上的边数减少兑现成实际加速。</p>
+      <p>需要注意的是，多层滑动窗口可以通过中间层的隐状态把远处信息一步步向右“接力”传递，扩大感受野，但这种间接传递无法保证原始内容无损保留。图中的 0 表示禁止访问。若把分数 <code>[0,0]</code> 乘以 <code>[1,0]</code>，Softmax 后仍为 <code>[0.5,0.5]</code>，会读到未来。应在 Softmax 前把禁止项置为 <code>−∞</code>，得到 <code>[1,0]</code>。如果训练时依然完整构造出 <code>T × T</code> 的稠密打分矩阵再做遮挡，那么只改变了数学语义，并不会真正节省显存和算力——必须配合专用的稀疏或滑窗算子，才能把理论上的边数减少兑现成实际加速。</p>
       <p>看一个直观的反例（可用第 05 节的本地脚本复现）：把 <code>value 0</code> 设为 8、其余所有位置的 value 设为 0，并用同一组 Q/K 跑三种掩码。末行输出在全因果下约为 <code>0.0961</code>，在窗口 3 下严格为 <code>0</code>（完全丢失了位置 0 的信号），而在“窗口 + key 0”下约为 <code>0.1870</code>。这里稀疏注意力的数值比全因果更大，是因为 Softmax 归一化的分母变小了（只对 4 个位置而非 8 个位置归一化），并不代表模型更准确。</p>
     </section>
 
@@ -222,15 +222,15 @@
       <h2>04 · 状态空间模型（SSM）与混合架构</h2>
       <p>状态空间模型（SSM，State Space Model）将序列建模写为递推更新 <code>h<sub>t</sub> = A<sub>t</sub> h<sub>t−1</sub> + b<sub>t</sub></code> 与状态读取 <code>y<sub>t</sub> = C<sub>t</sub> h<sub>t</sub></code>。把任意长的历史压缩进固定维度的状态向量 <code>h<sub>t</sub></code>，在长文本解码阶段极具显存优势，但“压缩”必然伴随着信息取舍。举个极简例子：在固定系数递推 <code>h<sub>t</sub> = 0.5 h<sub>t−1</sub> + x<sub>t</sub></code>（<code>h<sub>0</sub> = 0</code>）中，输入序列 <code>[2, 0]</code> 和 <code>[0, 1]</code> 走完两步后的最终状态都是 <code>h<sub>2</sub> = 1</code>，单看终态已无法分辨历史究竟发生了哪一种输入。</p>
       <p>早期固定系数 SSM 对所有 token 一视同仁地衰减，难以完成“记住关键信息、跳过无关填充词”的精确复制任务。Mamba（Gu &amp; Dao，2023）的核心突破在于引入<strong>选择性（Selectivity）</strong>：让离散化步长 <code>Δ<sub>t</sub></code>、写入矩阵 <code>B<sub>t</sub></code> 与读取矩阵 <code>C<sub>t</sub></code> 动态依赖当前输入 <code>x<sub>t</sub></code>，使模型能根据内容主动决定保留、写入还是遗忘。同时，尽管推理时按步递推，训练时依然可以借助结合律使用并行前缀扫描（Parallel Scan）算法在 GPU 上高效并行计算，而不必像传统循环神经网络（RNN）那样逐时间步串行等待。</p>
-      <p>在实际大模型设计中，还可以将注意力层与状态空间/递推层<strong>交替混合（Hybrid Architecture）</strong>：少数层保留完整的逐位置 KV 缓存以保证精确的远距离检索能力，大多数层使用定长递推状态来压低总体显存和解码带宽开销。核算这类混合模型的推理缓存时，务必按层类型分别累加——只有全注意力层按序列长度 <code>T</code> 增长 KV，递推层则只贡献固定大小的状态缓存（如下文 <a href="#gated-delta">Qwen3.5 的混合结构</a> 所示）。</p>
+      <p>在实际大模型设计中，还可以将注意力层与状态空间/递推层<strong>交替混合（Hybrid Architecture）</strong>：少数层保留完整的逐位置 KV 缓存，让远处的键值仍可直接访问，能否检索到目标还取决于学到的权重，大多数层使用定长递推状态来压低总体显存和解码带宽开销。核算这类混合模型的推理缓存时，务必按层类型分别累加——只有全注意力层按序列长度 <code>T</code> 增长 KV，递推层则只贡献固定大小的状态缓存（如下文 <a href="#gated-delta">Qwen3.5 的混合结构</a> 所示）。</p>
       <div class="table-scroll" tabindex="0">
         <table>
           <thead><tr><th>架构选择</th><th>核心收益</th><th>代价与必查项</th></tr></thead>
           <tbody>
-            <tr><td>滑动窗口 / 稀疏注意力</td><td>减少直接参与打分的历史位置数</td><td>远距信息易丢失；需保留全局位并依赖专用稀疏算子才能真正提速</td></tr>
+            <tr><td>滑动窗口 / 稀疏注意力</td><td>减少直接参与打分的历史位置数</td><td>可选全局位保留部分远距直连，提速取决于算子能否跳过不可见位置</td></tr>
             <tr><td>GQA / MQA</td><td>成倍削减 KV 头数与 KV 缓存</td><td>共享 KV 过多可能影响特定任务的表达精度</td></tr>
             <tr><td>MLA（低秩潜在 KV）</td><td>大幅压缩每个位置的缓存维度</td><td>需解耦位置编码路径、推导矩阵吸收与重建工作区开销</td></tr>
-            <tr><td>递推 / SSM / 混合架构</td><td>递推层解码状态定长、与长度无关</td><td>定长状态存在记忆覆盖与检索瓶颈；训练需依赖并行扫描算子</td></tr>
+            <tr><td>递推 / SSM / 混合架构</td><td>递推层解码状态定长、与长度无关</td><td>定长状态存在记忆覆盖与检索瓶颈；可串行递推训练，支持并行扫描的更新可借此加速</td></tr>
           </tbody>
         </table>
       </div>
@@ -266,7 +266,7 @@
           <text class="m-small" x="687" y="213" text-anchor="middle">仅绘出 SSM 核心</text>
           <path class="m-line" d="M460 60H490V136H687V147" marker-end="url(#ssMambaArrow)"/>
           <text class="m-small" x="510" y="124">Cₜ</text>
-          <text x="20" y="276">训练时各位置并行生成更新参数，再借助仿射变换结合律做并行扫描（Parallel Scan）。</text>
+          <text x="20" y="276">训练时可在各位置并行生成更新参数，再借助仿射变换结合律做并行扫描（Parallel Scan）。</text>
           <text class="m-small" x="20" y="301">图示省略了 Mamba 块内的短卷积、门控支路、残差连接与输出投影。</text>
         </svg>
         <figcaption>注意不要把 <code>Δ<sub>t</sub></code> 简单理解成一个遗忘概率：它与 <code>A</code>、<code>B<sub>t</sub></code> 经零阶保持（ZOH）等离散化公式共同决定本步的状态衰减与新输入权重。</figcaption>
@@ -277,7 +277,7 @@
     <section class="article-section mechanism-bridge" id="gated-delta">
       <p class="note"><strong>符号方向说明：</strong>前文核线性注意力将外积写作 <code>φ(k) v<sup>⊤</sup></code>（行对应键、列对应值）；本节沿用 Gated DeltaNet 原论文的记法，将增量修正项写作 <code>(v − M̄ k) k<sup>⊤</sup></code>（行对应值、列对应键）。当值是一维标量时，前者是列向量，后者是行向量。</p>
       <h2>同一把键来了新值，记忆如何定向改写？（Gated DeltaNet）</h2>
-      <p>回顾刚才的核线性注意力：它的更新只有“加法累加”，如果同一把键 <code>e<sub>1</sub></code> 之前存了旧值 2、现在需要改写成 6，简单相加只会导致新旧值混杂在一起。<strong>Gated DeltaNet</strong>（门控增量网络）把“全局门控衰减”与“增量纠错（Delta Rule）”结合起来：先用保留门 <code>α</code> 适度衰减整份旧记忆，再用当前键 <code>k</code> 从记忆中读出旧预测 <code>M̄ k</code>，最后只把<strong>目标值与旧预测的残差</strong>沿键方向写回。这样一来，即使旧值非零甚至偏大，模型也能精准擦除旧值并覆盖写入新值。</p>
+      <p>回顾刚才的核线性注意力：它的更新只有“加法累加”，如果同一把键 <code>e<sub>1</sub></code> 之前存了旧值 2、现在需要改写成 6，简单相加只会导致新旧值混杂在一起。<strong>Gated DeltaNet</strong>（门控增量网络）把“全局门控衰减”与“增量纠错（Delta Rule）”结合起来：先用保留门 <code>α</code> 适度衰减整份旧记忆，再用当前键 <code>k</code> 从记忆中读出旧预测 <code>M̄ k</code>，最后只把<strong>目标值与旧预测的残差</strong>沿键方向写回。对本例的单位键，取 <code>β = 1</code> 才能一步写足非零残差。默认先把 2 衰减到 1，再用 <code>β = 0.5</code> 修正到 <code>1 + 0.5 × (6 − 1) = 3.5</code>。</p>
       <div class="formula">M̄ = α M<sub>旧</sub>　　旧预测 = M̄ k<br>M<sub>新</sub> = M̄ + β (v − M̄ k) k<sup>⊤</sup>　　读取 y = M<sub>新</sub> q</div>
       <p>下面我们在二维平面上直观感受这一步更新。令值维度为 1、键维度为 2，因此状态矩阵 <code>M</code> 退化为一个二维行向量，其两个分量恰好分别对应使用正交基 <code>e<sub>1</sub> = [1, 0]</code> 和 <code>e<sub>2</sub> = [0, 1]</code> 查询该状态时得到的读数。保留门 <code>α</code> 控制保留多少旧状态，纠错步长 <code>β</code> 控制按误差修正的幅度（真实模型中 <code>α, β</code> 由输入动态产生，这里由你手动调节以观察边界行为）。</p>
       <div id="gatedDeltaLab" class="lab gdr-lab">
@@ -386,8 +386,8 @@
     <footer>学习实验室 · I.03 架构演进与状态比较</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/architecture-evolution.js?v=2f20d8d5d075"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>
 <script src="assets/sequence-state-core.js"></script>
