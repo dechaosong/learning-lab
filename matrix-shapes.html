@@ -109,7 +109,14 @@
       <h2>04 · 按轴汇总（axis）与广播规则</h2>
       <p>当我们对一张二维表求总和或平均值时，必须说清楚“沿着哪个方向加总”。在代码中，这种把某一条轴压缩成单个统计量的操作称为<strong>按轴汇总（文档中也常称为沿 axis 聚合 / reduction）</strong>。对形状为 (2, 3) 的矩阵 X，<code>axis = 0</code> 指行方向（<code>batch</code> 轴），<code>axis = 1</code> 指列方向（<code>features</code> 轴）；负数编号从最右边倒数，所以 <code>axis = −1</code> 等价于 <code>1</code>（最后一轴），<code>axis = −2</code> 等价于 <code>0</code>。</p>
       <p>初学者最容易看反的一句话是：“沿 <code>axis = 0</code> 求和”。它的意思是<strong>让第 0 轴的索引变化、固定其他轴</strong>，因此是把第 1 行和第 2 行的同一列加在一起，得到每个特征的总和 [5, 7, 9]；反过来，沿 <code>axis = 1</code> 求和是让列索引变化，把同一行的 3 个特征加在一起，得到每条样本的总和 [6, 15]。千万不要把“<code>axis = 0</code>”误读成“保留第 0 轴”——恰恰相反，被指定的那条轴是被汇总掉的轴。</p>
-      <div class="table-scroll">
+    <figure class="visual-pair" id="cf-m03-reduce">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-m03-reduce-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m03-reduce-1.svg" alt="axis = 0 · 合并两行。按列分组，1 加 4、2 加 5、3 加 6。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-m03-reduce-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m03-reduce-2.svg" alt="axis = 1 · 合并三列。按行分组，第一行加得 6，第二行加得 15。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>被消去的是哪条轴？</strong>从左上角的 1 出发。沿第 0 轴换行，和它相加的是 4。沿第 1 轴换列，和它相加的是 2、3。<a href="#msAxis">切换汇总轴试算</a>，统计量选 sum，keepdims 选 false。右图的求和已经完成，若再从 X 逐行减去这两个数，记得保留长度为 1 的列轴。</figcaption>
+    </figure>
+    <div class="table-scroll">
         <table class="matrix-table">
           <caption>以 X = [[1, 2, 3], [4, 5, 6]] 为例，对比不同轴与 keepdims 的结果</caption>
           <thead>
@@ -390,7 +397,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/matrix-shapes.js?v=4b2b09591cfe"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

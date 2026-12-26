@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/recommendation-benchmark.css?v=71969e965f34">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="C.16">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -56,7 +57,14 @@
       <h2>02 · 只要拿走一本排在目标前面的书，胜负就可能翻转</h2>
       <p>在百万级商品库里，早期学术论文常为了省算力采用<strong>负采样评测（sampled evaluation）</strong>：保留真实正例，再从其余物品里随机抽少量负例一起排序。可这么做真的只是“加了一点抽样误差”吗？</p>
       <p>以小周借走 C 为例：在全库中，乙只把 B 排在了 C 的前面。现在保留 C，再从其余 5 本负例里等概率、无放回地抽取 2 本。只要这 2 本里抽中了 B，乙依然排错；可一旦没抽中 B，挡路的唯一对手消失，C 就会顺势升到第 1 名！不妨先在心里算一算 B 会缺席多少次，再在下方工作台里从第 1 组逐组翻看。</p>
-      <div class="lab" id="benchLab">
+    <figure class="visual-pair" id="cf-c16-books">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-c16-books-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-c16-books-1.svg" alt="抽到了 B，挡在 C 前面。棕色 B 在绿色 C 之前，余下的一本在 C 之后。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-c16-books-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-c16-books-2.svg" alt="没有抽到 B，C 升到首位。C 成为第一名。变的是候选集，模型打分没变。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>只换一本候选书，为什么命中结果就变了？</strong>小周实际借的是 C，模型乙只把 B 排在 C 前面。图中的灰蓝色书代表其余候选，按原排序排列。从 5 本里抽 2 本，10 种无序组合中有 6 种缺少 B。</figcaption>
+    </figure>
+    <div class="lab" id="benchLab">
         <div class="lab-head">
           <div><h3>逐题删候选，核对整张榜单</h3><p>模型甲与乙共用完全相同的候选子集，下方总表精确枚举全部等概率组合。</p></div>
           <button id="benchReset" class="btn" type="button">恢复示例</button>
@@ -183,7 +191,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/recommendation-comparison.js?v=035fde03f9ff"></script>
 <script src="assets/recommendation-benchmark.js?v=22aa069a329a"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

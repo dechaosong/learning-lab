@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>P.02 一个可训练、可恢复、可评估的小语言模型 · 学习实验室</title>
 <meta name="description" content="在独立小语料上从零真实训练 212 参数语言模型，逐位置核对标签与因果掩码，实践完整 checkpoint 恢复、当前权重采样、SFT/LoRA 对比与PyTorch 交付包重建。">
-<link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
 <link rel="stylesheet" href="assets/tiny-language-model-project.css?v=7eac75310dc1">
 <link rel="stylesheet" href="assets/project-delivery.css?v=1e50af33046c">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="P.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -50,8 +51,14 @@
 <h2>02 · 一行输入，只承担一个明确目标</h2>
 <p>语言模型训练最容易埋坑的地方，就是输入序列与目标标签的错位。以训练短文 T1（完整序列 <code>[0, 1, 2, 3, 5]</code>）为例：第 t 行预测第 t+1 个词元。用 <code>X = ids[:-1]</code>、<code>Y = ids[1:]</code> 对齐一次，去掉最后一个元素作为输入 <code>X = [0, 1, 2, 3]</code>，去掉第一个元素作为标签 <code>Y = [1, 2, 3, 5]</code>。</p>
 <p>这样一来，第 2 行（从 0 开始计数）的输入是“喜欢”，在因果注意力掩码（causal mask）约束下，这一行只能看到前缀 <code>&lt;BOS&gt; / 我 / 喜欢</code>（列 <code>j ≤ t</code>），它的预测目标是下一词“猫”。虽然所有位置可以并行算出概率分布，但因果掩码保证了前面的位置绝不会偷看到后面的词。</p>
-
-<div class="formula" tabindex="0" role="region" aria-label="项目损失定义，可键盘滚动">z[b, t, v]：第 b 篇文档第 t 个位置对词表第 v 个词的未归一化打分（logit）；y[b, t]：该位置的真实下一词标签<br>单位置负对数似然 ℓ[b, t] = log Σ<sub>v</sub> exp(z[b, t, v]) − z[b, t, y[b, t]]<br>平均损失 L = (Σ<sub>有效位置</sub> ℓ[b, t]) / N；困惑度 PPL = exp(L)<small>对数采用自然对数（单位 nat），N 为本批全部有效目标数。数值实现中先减去每行最大 logit 再求指数以防溢出；未启用标签平滑或类别加权。若有效目标数 N = 0，损失无定义，禁止执行更新。</small></div>
+    <figure class="visual-pair" id="cf-p02-shift">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-p02-shift-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-p02-shift-1.svg" alt="把标签向左移一格。输入为 0、1、2、3，目标为 1、2、3、5，竖箭头把同一行的输入和目标配对。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-p02-shift-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-p02-shift-2.svg" alt="读取可见前缀。起始符、我和喜欢可以进入当前行，猫这一列被遮挡。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>哪一行负责预测“猫”？</strong>从 0 开始编号。深色框对应 X[2] = 2 和 Y[2] = 3。生成这行分数时，注意力只能读到“喜欢”为止。编号 3 是要比较的正确答案。</figcaption>
+    </figure>
+    <div class="formula" tabindex="0" role="region" aria-label="项目损失定义，可键盘滚动">z[b, t, v]：第 b 篇文档第 t 个位置对词表第 v 个词的未归一化打分（logit）；y[b, t]：该位置的真实下一词标签<br>单位置负对数似然 ℓ[b, t] = log Σ<sub>v</sub> exp(z[b, t, v]) − z[b, t, y[b, t]]<br>平均损失 L = (Σ<sub>有效位置</sub> ℓ[b, t]) / N；困惑度 PPL = exp(L)<small>对数采用自然对数（单位 nat），N 为本批全部有效目标数。数值实现中先减去每行最大 logit 再求指数以防溢出；未启用标签平滑或类别加权。若有效目标数 N = 0，损失无定义，禁止执行更新。</small></div>
 
 <p>为什么变长批次必须按有效 Token 总数求平均？我们来手算一个简单例子：假设 A 篇只有 1 个目标，模型给正确词的概率为 <code>0.5</code>；B 篇有 3 个目标，模型给每个正确词的概率都是 <code>0.8</code>。4 个目标的损失总和为 <span class="p02-number">−ln(0.5) − 3 ln(0.8) = 1.362578</span>。按有效 Token 平均是 <span class="p02-number">1.362578 / 4 ≈ 0.340644</span>；如果先算两篇各自均值再平均，结果则是 <span class="p02-number">(0.693147 + 0.223144) / 2 ≈ 0.458145</span>。两种算法优化的权重完全不同。本项目每批可能同时包含 2 目标短句和 4 目标长句，不能简单地除以“文档数 × 4”。</p>
 <p>在工作台第 7 阶段，我们专门准备了三个常见“翻车”对照实验：<strong>重复 shift</strong>（把标签多移了一位，让 <code>&lt;BOS&gt;</code> 去预测“喜欢”）、<strong>关闭因果掩码</strong>（让模型偷看未来词），以及<strong>把留出集混入训练</strong>。协议出错也可能得到有限损失，数值未必更低。默认训练 60 步后，在下一批上正常 NLL 约 0.800263，允许看到未来时约 0.805170。后者只做前向，无法比较下降速度。第 7 阶段会在当前权重的独立副本上实算这些错误对照，帮助你用数字看清“损失变低”为什么并不等于“训练正确”。</p>
@@ -309,7 +316,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/decoder-core.js?v=966595704140"></script>
 <script src="assets/pretraining-core.js?v=ef686371b217"></script>
 <script src="assets/tiny-language-model-project-core.js?v=83f1ebed690a"></script>

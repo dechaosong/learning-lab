@@ -154,6 +154,13 @@
         <small>使用自然对数时，信息量的单位称为 nat（奈特，以自然对数底数 e 定义的单位），平均每项记为 nat / 项。在语言模型里，当分词器、有效 Token 范围和条件定义都固定后，把每 Token 平均 NLL 再取指数 exp(平均 NLL)，就是常见的困惑度（Perplexity）；比较困惑度前，必须确认数据和分母定义一致。</small>
       </div>
       <p>如果把这条链拉长到几千步，很多小于 1 的数连乘起来会变得极小。计算机的浮点数精度有限，连乘结果很快会跌进精度大幅下降的极小浮点数区域（IEEE 754 浮点数标准里的亚正规数区域），甚至直接被舍入成 0；有时连续舍入还会让乘积卡在某个极小非零数上不再变化。改写成对数和以后，乘法变成加法，结果依然是清晰可算的有限数。要注意的是，取对数并没有把真实概率变大，它只是换了一种更稳健的数值表示；把对数和再取 exp 仍可能下溢回 0，不能因此以为真实事件不可能发生。</p>
+    <figure class="visual-pair" id="cf-m01-log-chain">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-m01-log-chain-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m01-log-chain-1.svg" alt="每次只保留上一段的一部分。等长的灰条表示 1，三步累计概率依次是 0.5、0.125、0.0125。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-m01-log-chain-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m01-log-chain-2.svg" alt="同一条链，换成相加的长度。三段长度分别约为 0.693、1.386、2.303，合计约 4.382。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>为什么越乘越小，损失却越加越大？</strong>从概率 1 开始，三个条件概率依次相乘。改用负对数后，每步都在增加一段代价，越难猜的一步增加得越多。用自然对数时，单位记作 nat。</figcaption>
+    </figure>
     </section>
 
     <section class="article-section" id="workbench">
@@ -358,7 +365,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/math-notation.js?v=20533590b8a9"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

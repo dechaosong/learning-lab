@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>A.13 上线后为什么变差？分布变化与监控 · 学习实验室</title>
   <meta name="description" content="把两周请求按长度分组，在新标签到达前预测错误率，再用实测分解构成变化与组内变化，找到无法估算的新组。">
-  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
   <link rel="stylesheet" href="assets/distribution-shift.css?v=eae2d1f759d5">
   <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="A.13">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -67,7 +68,14 @@
       <p>先选乙。默认各半时，总率从 9% 升到 20%，增加 11 个百分点。插入一个只换请求构成的中间状态，9% → 15% → 20%。第一段增加 6 点，第二段增加 5 点。</p>
       <div class="formula">R₂ − R₁ = Σ<sub>g</sub> (w₂ − w₁) r₁ + Σ<sub>g</sub> w₂ (r₂ − r₁)</div>
       <p>每一项里的 w 和 r 都指同一组，下标 1、2 指周次。勾选“交换顺序”，中间状态用第一周的构成和第二周的组内率，变成 9% → 11% → 20%。先算组内多 2 点，再算构成多 9 点。两种拆法都把两项同时变化的部分计入第二段。</p>
-      <aside class="note"><strong>哪些解释还缺证据？</strong>长问答里可能多了跨书比较，目录也可能过期，甚至复核员换了标准。组内错误率变化本身不能证明模型权重变差。要考察换模型的作用，可固定一批题、目录、评判标准和解码条件，配对比较两个版本。要推断真实线上效果，还要考虑流量分配和反馈。</aside>
+    <figure class="visual-pair" id="cf-a13-mix">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-a13-mix-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-a13-mix-1.svg" alt="先换请求构成，再换组内率。按第一周错误率换构成，先从 9% 到 15%，再升到 20%。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-a13-mix-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-a13-mix-2.svg" alt="先换组内率，再换请求构成。按第一周请求比例换错误率，先从 9% 到 11%，再升到 20%。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>同样多错了 11 个百分点，为什么两次拆法不同？</strong>以乙为例。橙色对应构成变化，绿色对应组内错误率变化。第二步使用的权重或错误率已经更新，两种拆法的中间点不同，起点与终点相同。</figcaption>
+    </figure>
+    <aside class="note"><strong>哪些解释还缺证据？</strong>长问答里可能多了跨书比较，目录也可能过期，甚至复核员换了标准。组内错误率变化本身不能证明模型权重变差。要考察换模型的作用，可固定一批题、目录、评判标准和解码条件，配对比较两个版本。要推断真实线上效果，还要考虑流量分配和反馈。</aside>
     </section>
     <section class="article-section" id="missing">
       <h2>04 · 旧记录里没有这一组</h2>
@@ -119,7 +127,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/distribution-shift.js?v=ad79a6b89d5d"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

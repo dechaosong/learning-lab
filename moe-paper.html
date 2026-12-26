@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/moe-paper.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="D.P2">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -38,7 +39,7 @@
       <section class="article-section" id="routing">
         <h2>02 · 从含噪打分（Noisy Top-k）到稀疏门值</h2>
         <p>把单个 token 的隐藏表示记作行向量 x ∈ ℝᵈ，每位专家 Eᵢ 都把 d 维向量映射回 d 维；路由器包含两个形状均为 [d, N] 的投影矩阵 W<sub>g</sub> 与 W<sub>noise</sub>。路由器先算出每位专家的干净打分 zᵢ，再叠加一项尺度可学习的高斯噪声得到含噪分数 Hᵢ；接着用 <code>KeepTopK</code> 只保留最大的 k 项（其余置为 −∞），最后通过 Softmax 变成稀疏门值 G：</p>
-        <div class="formula" tabindex="0">zᵢ = (x W<sub>g</sub>)ᵢ；σᵢ = softplus((x W<sub>noise</sub>)ᵢ)；Hᵢ = zᵢ + εᵢ σᵢ，εᵢ ~ N(0, 1)<br>G = softmax(KeepTopK(H, k))；y = Σᵢ Gᵢ Eᵢ(x)<br>记入选集合为 S，则 Gᵢ = exp(Hᵢ) / Σ<sub>j ∈ S</sub> exp(Hⱼ)（i ∈ S），其余专家 Gᵢ = 0。<small>其中 softplus(t) = ln(1 + eᵗ) 保证噪声标准差 σᵢ 恒为正。</small></div>
+    <div class="formula" tabindex="0">zᵢ = (x W<sub>g</sub>)ᵢ；σᵢ = softplus((x W<sub>noise</sub>)ᵢ)；Hᵢ = zᵢ + εᵢ σᵢ，εᵢ ~ N(0, 1)<br>G = softmax(KeepTopK(H, k))；y = Σᵢ Gᵢ Eᵢ(x)<br>记入选集合为 S，则 Gᵢ = exp(Hᵢ) / Σ<sub>j ∈ S</sub> exp(Hⱼ)（i ∈ S），其余专家 Gᵢ = 0。<small>其中 softplus(t) = ln(1 + eᵗ) 保证噪声标准差 σᵢ 恒为正。</small></div>
 
         <figure class="mp-figure" tabindex="0">
           <svg viewBox="0 0 820 240" role="img" aria-label="分数加噪声后选 top-k，仅运行选中专家，再按稀疏门值合并">
@@ -76,6 +77,13 @@
           </svg>
           <figcaption>对应 2017 原论文 §2.1 的稀疏门控流程。注意噪声加在路由 logits 上，用于探索与平滑负载估计，并不是加在最终输出上。</figcaption>
         </figure>
+    <figure class="visual-pair" id="cf-dp2-top-two">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-dp2-top-two-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-dp2-top-two-1.svg" alt="先选分数最高的两位。分数依次为 ln 3、ln 2 和 0。只有前两位被选中，权重分别为 0.6 和 0.4。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-dp2-top-two-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-dp2-top-two-2.svg" alt="同一个 x 送入两位专家。第一位输出 2，第二位输出负 1。加权后相加，结果是 0.8。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>三位专家都有分数，谁实际处理这个词元？</strong>先把噪声设为 0。三个分数取指数后是 3、2、1。取 top-2，只在选中集合内归一化，分母就是 3 + 2。<a href="#mpK">在下方实验把 top-1 改成 top-2</a>，看输出怎样从 2 变成 0.8。</figcaption>
+    </figure>
 
         <p>为什么要在打分上专门加一项可学习的噪声？一方面，它能帮冷门专家在训练初期也有机会获得输入，避免“赢家通吃”；另一方面，第 04 节会看到，正是这项高斯噪声让论文能够构造出一个可微的负载估计损失。但加噪声本身并不能自动让专家按语义分工，还必须配合负载均衡损失一起工作。</p>
       </section>
@@ -317,7 +325,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+  <script src="assets/lesson.js?v=3132333bcbae"></script>
   <script src="assets/moe-paper-core.js"></script>
   <script src="assets/moe-paper-ui.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

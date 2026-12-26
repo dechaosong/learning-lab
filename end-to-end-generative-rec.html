@@ -35,6 +35,7 @@
     }
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/course-figures.css">
 </head>
 <body data-chapter="F.11">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -68,10 +69,17 @@
         <h2>01 · 为什么四级漏斗会过早过滤掉高价值内容？</h2>
         <p>工业界经典的四级级联漏斗（召回 → 粗排 → 精排 → 重排）很像一场<strong>四轮标准各异的招聘筛选</strong>：第一轮只凭简历关键词初筛（召回），第二轮按毕业院校与硬指标再砍一刀（粗排），第三轮技术负责人深度评估实际项目能力（精排），第四轮综合考量团队多样性与互补性（重排）。</p>
         <p>这套分层架构在工程上非常成熟，能够在毫秒级延迟内从亿级候选库里挑出几十条内容；但它存在两项写死在串联结构里的固有局限：</p>
-        <ul>
+    <ul>
           <li><strong>阶段目标不一致（Objective Mismatch）：</strong>召回模型受限于海量候选的检索成本，通常只能用轻量向量内积拟合浅层点击或共现信号，看不到复杂的实时上下文与长时观看体验；粗排、精排、重排各自优化略有差异的目标函数，上游阶段并不真正了解下游最看重什么。</li>
           <li><strong>不可逆的早期截断丢失（Irreversible Early Drop）：</strong>哪怕一条深度长视频在精排模型眼里能拿 0.96 的高分，只要它的浅层关键词或热门特征不够突出、在召回或粗排阶段被截断在候选池之外，它进入最终展示列表的概率就是<strong>严格的 0</strong>——下游精排模型再精密，也永远见不到这条候选。</li>
         </ul>
+    <figure class="visual-pair" id="cf-f11-cascade">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-f11-cascade-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-f11-cascade-1.svg" alt="粗排把 D 挡在外面。D 在粗排被丢弃，精排选出 A 和 C。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-f11-cascade-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-f11-cascade-2.svg" alt="对照 · 粗排保留 D。把候选 C 换成 D，精排选出 D 和 A。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>如果精排很喜欢 D，为什么结果里没有它？</strong>用五个物品演示阶段截断。固定精排规则，假设只要 D 进入精排就能排第一。两边只改粗排送入精排的名单，看看 D 在哪里消失。</figcaption>
+    </figure>
         <p>此外，团队还必须长期维护四套异构模型、数千条特征管道和跨服务通信链路。算力被层层冗余消耗，研发迭代也容易陷入“召回改好了，粗排或精排却没接住”的协同阻力。</p>
 
         <figure class="e2e-svg-box" tabindex="0">
@@ -483,7 +491,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+  <script src="assets/lesson.js?v=3132333bcbae"></script>
   <script src="assets/end-to-end-generative-rec.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -126,12 +126,19 @@
     <section class="article-section" id="accumulate">
       <h2>05 · 每条路内部相乘，到同一输入处相加</h2>
       <p>把矩阵乘积 J<sub>h</sub>ᵀ c 按 J<sub>h</sub> 的三行拆开，就能一步步看清反向传播在干什么：经 h₁ 返回 1 × [−1, 2] = [−1, 2]；经 h₂ 返回 (−2) × [1, 1] = [−2, −2]；经 h₃ 返回 3 × [4, 1] = [12, 3]。输入梯度累加器必须从 [0, 0] 开始，按 [a, b] 的顺序把这三路贡献逐条加起来：</p>
-      <div class="formula">
+    <div class="formula">
         初始化：g<sub>x</sub> ← [0, 0]<br>
         经 h₁：g<sub>x</sub> += [−1, 2] → [−1, 2]<br>
         经 h₂：g<sub>x</sub> += [−2, −2] → [−3, 0]<br>
         经 h₃：g<sub>x</sub> += [12, 3] → [9, 3]
       </div>
+    <figure class="visual-pair" id="cf-m05-branches">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-m05-branches-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m05-branches-1.svg" alt="a 的梯度累加器。第一条路径贡献负 1，第二条负 2，第三条正 12。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-m05-branches-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-m05-branches-2.svg" alt="b 的梯度累加器。第一条路径贡献正 2，第二条负 2，第三条正 3。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>三条反向路径，分别给 a、b 留下多少？</strong>从虚线 0 开始，在每幅图中从上往下累加。橙色向左，绿色向右。b 的前两项恰好抵消，a 的前两项却相加到 −3。两侧横轴刻度不同。<a href="#experiment">逐步累加三条路径</a>，再试试漏掉 h₃ 会怎样。</figcaption>
+    </figure>
       <p>现在看看两个极其隐蔽的代码缺陷：如果不小心把累加 <code>+=</code> 写成了覆盖 <code>=</code>，依次处理完 h₁、h₂、h₃ 后只剩下最后一路的 [12, 3]；如果漏掉了 h₃ 分支，则只剩下 [−3, 0]。最容易麻痹人的是：<strong>这两个错误结果的形状依然是合法的 (2,)</strong>，而且覆盖错误里的第 2 个分量 b 还碰巧等于正确答案 3！这说明单看张量形状、只抽查某一个分量，或者只拿零种子测试，都不足以验证反向传播是否正确。</p>
       <p>甚至在单个节点内部也是如此：如果把 h₃ 里的 a² 拆成乘法节点 a × a，那么这个乘法节点有两条输入边指向同一个变量 a，每条边的局部导数都是 a，合起来累加才是 2a——绝不能因为“两条边来自同一个父节点”就去重只留一条。真实自动微分引擎会按照<strong>反向拓扑顺序</strong>（从最终输出倒着往回算，确保处理一个节点前，它下游所有分叉传回的梯度都已收齐）逐节点累加，从而避免把深层网络展开成指数级数量的完整路径。</p>
       <p>在 <a href="batch-tensors.html">B.03 批量与张量</a> 中，一批样本共享同一套模型参数 θ，本质上就是同一个参数分叉流向了 B 条样本。设 B 条样本各自的标量输出组成向量 z ∈ ℝ<sup>B</sup>，依赖 P 个参数 θ，则 J<sub>z,θ</sub> 的形状是 (B, P)。若损失取平均（<code>mean</code>），上游余切 c 的形状是 (B,)，里面的 1 / B 系数已经放进 c 了；反向计算 Jᵀc 得到形状 (P,)，其中第 k 个参数的梯度是 Σᵢ cᵢ · (∂zᵢ / ∂θ<sub>k</sub>)——最后是对样本轴<strong>求和</strong>，切记不要再除以一次 B。</p>
@@ -341,7 +348,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/chain-rule-jacobian.js?v=2e30b7eb1263"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

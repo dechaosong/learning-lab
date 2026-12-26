@@ -6,7 +6,7 @@
 <meta name="description" content="把每一步的求导位置、历史缓冲与实际位移分开，亲手核对动量写法、Nesterov 前瞻更新与典型失败轨迹。">
 <title>B.10 SGD、Momentum 与 Nesterov 动量 · 学习实验室</title>
 <link rel="stylesheet" href="assets/lesson.css">
-<link rel="stylesheet" href="assets/momentum-nesterov.css?v=d98b2e234dbc">
+<link rel="stylesheet" href="assets/momentum-nesterov.css?v=220fe8816d4b">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
@@ -67,8 +67,14 @@
 <li><strong>对照普通动量</strong>：普通动量仍在 <code>x₁ = 1.8</code> 求导，得 <code>g₂ = 1.8</code>、<code>v₂ = −0.28</code>、<code>x₂ = 1.52</code>。</li>
 </ul>
 <p>可以看到，因为前瞻点更靠近谷底、坡度更平缓，NAG 在第 2 步主动“踩了一点刹车”，反而没有普通动量迈得远。这也提醒我们：NAG 的优势在于抑制过冲和改善整体收敛特性，并不是保证每一步的瞬时损失都比普通动量低。</p>
-
-<figure class="optimizer-figure"><svg viewBox="0 0 680 175" role="img" aria-label="NAG 先沿历史速度到达前瞻点，在前瞻点求梯度，再沿负梯度移动到新位置"><defs><marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><path d="M0,0L10,3.5L0,7" fill="#3866d9"/></marker></defs><path d="M80 90H300L480 135" fill="none" stroke="#3866d9" stroke-width="3" marker-mid="url(#arrow)" marker-end="url(#arrow)"/><circle cx="80" cy="90" r="5"/><circle cx="300" cy="90" r="5"/><circle cx="480" cy="135" r="5"/><text x="40" y="60">当前位置 θ</text><text x="155" y="75">历史位移 μv</text><text x="270" y="60">前瞻点 y = θ + μv</text><text x="345" y="120">−η ∇f(y)</text><text x="490" y="145">新位置 θ′</text></svg><figcaption>NAG 的两段矢量合成：先沿历史惯性到达前瞻点 y，再按前瞻点梯度迈向新位置 θ′；具体数值可在下方实验表中逐行核对。</figcaption></figure>
+    <figure class="visual-pair" id="cf-b10-lookahead">
+      <div class="pair-art">
+        <a href="assets/course-figures/cf-b10-lookahead-1.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-b10-lookahead-1.svg" alt="普通动量 · 在当前位置求导。在 1.8 求导得到 1.8，学习率为 0.1。" width="380" height="216" loading="lazy"></a>
+        <a href="assets/course-figures/cf-b10-lookahead-2.svg" target="_blank" rel="noopener" title="单独打开这幅图"><img src="assets/course-figures/cf-b10-lookahead-2.svg" alt="NAG · 在前瞻点求导。在 1.7 求导得到 1.7，学习率相同。" width="380" height="216" loading="lazy"></a>
+      </div>
+      <figcaption><strong>两种动量在什么位置量坡度？</strong>沿数轴从 1.8 向左读。蓝箭头是共同的惯性位移，绿箭头是 −ηg。对 f(x) = x²/2，前瞻点的斜率较小，所以这次 NAG 的修正量也较小。</figcaption>
+    </figure>
+    <figure class="optimizer-figure"><svg viewBox="0 0 680 175" role="img" aria-label="NAG 先沿历史速度到达前瞻点，在前瞻点求梯度，再沿负梯度移动到新位置"><defs><marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><path d="M0,0L10,3.5L0,7" fill="#3866d9"/></marker></defs><path d="M80 90H300L480 135" fill="none" stroke="#3866d9" stroke-width="3" marker-mid="url(#arrow)" marker-end="url(#arrow)"/><circle cx="80" cy="90" r="5"/><circle cx="300" cy="90" r="5"/><circle cx="480" cy="135" r="5"/><text x="40" y="60">当前位置 θ</text><text x="155" y="75">历史位移 μv</text><text x="270" y="60">前瞻点 y = θ + μv</text><text x="345" y="120">−η ∇f(y)</text><text x="490" y="145">新位置 θ′</text></svg><figcaption>NAG 的两段矢量合成：先沿历史惯性到达前瞻点 y，再按前瞻点梯度迈向新位置 θ′；具体数值可在下方实验表中逐行核对。</figcaption></figure>
 
 <details><summary>深入一步：为什么 PyTorch 的 Nesterov 代码看起来没有“前瞻点”？</summary><p>如果在框架里每次更新都要先临时修改权重去前瞻点做一次前向和反向，工程实现会非常繁琐。因此，PyTorch 的 <code>SGD(..., nesterov=True)</code>（无阻尼 <code>dampening = 0</code>）做了一个巧妙的变量代换：直接维护前瞻坐标 <code>qₜ = θₜ + μ vₜ</code>，令 <code>bₜ = −vₜ / η</code>。当 <code>η</code>、<code>μ</code> 恒定、零初速且无权重衰减时，只需在当前参数 <code>q<sub>t−1</sub></code> 上求梯度 <code>gₜ</code>，然后执行 <code>bₜ = μ b<sub>t−1</sub> + gₜ</code>、<code>qₜ = q<sub>t−1</sub> − η(gₜ + μ bₜ)</code>，就能在数学上与显式前瞻完全等价。需要特别留意的是：这样存下来的 <code>qₜ</code> 对应的是下一步的前瞻点 <code>θₜ + μ vₜ</code>，而非当前步的 <code>θₜ</code>，所以第一步结束后 <code>q₁</code> 与 <code>θ₁</code> 不等完全正常。一旦引入动态学习率、阻尼系数或 L2 惩罚，这个变量代换的精确等价条件会发生变化，需要重新核对。</p></details>
 
@@ -155,7 +161,7 @@
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
 <script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
 <script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
 <script src="assets/momentum-nesterov.js?v=51a64a1076b2"></script>
