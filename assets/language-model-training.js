@@ -92,6 +92,29 @@ function renderPath(result,version){
  pieces.push(`<text class="training-path-small" x="20" y="645">${stage===4?'本图保留更新前的统计；下方“修改参数后，重新前向”展示了更新后的新损失。':'星号标记当前位置的监督标签；本页仅更新 24 个输出头参数。'}</text>`);
  $('trainingPath').innerHTML=pieces.join('');
 }
+let selectedD=0,selectedV=0;
+function renderHead(result,version){
+ const view=$('trainingView');
+ $('trainingNew').disabled=stage!==4;
+ if(stage!==4&&view.value==='new')view.value='gradient';
+ const matrix=view.value==='old'?scoringModel.lmHead:view.value==='new'?model.lmHead:result.gradient;
+ const label=view.value==='old'?'更新前权重':view.value==='new'?'更新后权重':result.count?'平均梯度':'零占位，梯度未定义';
+ $('trainingGradient').innerHTML=`<strong>W${version}${stage===4?' → W'+(version+1):''} · ${label}</strong>
+ <table class="matrix-table"><thead><tr><th>d / v</th>${Core.vocabulary.map((w,v)=>`<th scope="col">${v} · ${esc(w)}</th>`).join('')}</tr></thead>
+ <tbody>${matrix.map((row,d)=>`<tr><th scope="row">${d}</th>${row.map((x,v)=>`<td><button type="button" class="btn" data-d="${d}" data-v="${v}" aria-pressed="${selectedD===d&&selectedV===v}" aria-label="W[${d},${v}] ${label} ${fmt(x)}">${fmt(x)}</button></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+ const w=scoringModel.lmHead[selectedD][selectedV],next=model.lmHead[selectedD][selectedV];
+ $('trainingCell').textContent=`W[${selectedD},${selectedV}] · ${word(selectedV)}，原值 ${fmt(w)}`+
+  (result.count?`，梯度 ${fmt(result.gradient[selectedD][selectedV])}`:'，无有效目标，不更新')+
+  (stage===4?`，本步 η = ${history.at(-1).rate}，新值 ${fmt(next)}，变化 ${fmt(next-w)}。`:'。');
+}
+$('trainingView').addEventListener('change',render);
+$('trainingGradient').addEventListener('click',e=>{
+ const cell=e.target.closest('button[data-d]');
+ if(!cell)return;
+ selectedD=Number(cell.dataset.d);selectedV=Number(cell.dataset.v);
+ render();
+ $('trainingGradient').querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+});
 function render(){
  const result=stage===4?before:evaluate(seqs,model,options);
  const version=history.length-(stage===4?1:0);
@@ -100,21 +123,21 @@ function render(){
  $('trainingSource').innerHTML=seqs.map((s,i)=>`<p>样本 ${i+1}：${s.map(x=>`<span class="token">${esc(word(x))}</span>`).join(' ')}</p>`).join('');
  const manual=evaluate(seqs,scoringModel,{...options,mode:'manual'}),internal=evaluate(seqs,scoringModel,{...options,mode:'internal'}),double=evaluate(seqs,scoringModel,{...options,mode:'double'});
  $('shiftCompare').innerHTML=`<p>用同一份 W${version} 评分，逐项检查手动与内部移位。两种方式的有效目标数与每项损失应相同。</p>`+table(['路径','有效目标数','Token mean loss','样本 1 的第一个预测对'],[['手动 X/Y',manual.count,fmt(manual.loss),`${word(seqs[0][0])} → ${word(seqs[0][1])}`],['内部 shift',internal.count,fmt(internal.loss),`${word(seqs[0][0])} → ${word(seqs[0][1])}`],['重复 shift（故障）',double.count,fmt(double.loss),`${word(seqs[0][0])} → ${word(seqs[0][2])}`]]);
- const raw=targets(seqs[0],options.mode);$('trainingContract').textContent=`样本 1 传入 input_ids = [${raw.input.join(', ')}]；labels = [${raw.labels.join(', ')}]。${options.mode==='manual'?'本页直接逐行比较 logits 与 labels，不再移动。':options.mode==='internal'?'损失内部比较 logits[:-1] 与 labels[1:]。':'错误：外部已切 X/Y，内部又比较 logits[:-1] 与 labels[1:]。'}`;
+ const raw=targets(seqs[0],options.mode);$('trainingContract').textContent=`样本 1 的 input_ids = [${raw.input.join(', ')}]；屏蔽前 labels = [${raw.labels.join(', ')}]。最终配对标签 = [${result.rows.filter(r=>r.batch===0).map(r=>r.target).join(', ')}]。以下切片按单样本表示。${options.mode==='manual'?'本页直接逐行比较 logits 与 labels，不再移动。':options.mode==='internal'?'损失内部比较 logits[:-1] 与 labels[1:]。':'错误：外部已切 X/Y，内部又比较 logits[:-1] 与 labels[1:]。'}`;
  $('trainingGrid').innerHTML=table(['样本','位置','输入','配对后的 label','状态','目标概率','−ln p'],result.rows.map(r=>[r.batch+1,r.position,word(r.input),word(r.target),r.padding?'右侧 padding':r.ignored?'忽略监督':'有效',stage>=1&&!r.ignored?fmt(r.probability):'—',stage>=2&&!r.ignored?fmt(r.loss):'—']));
  $('trainingStage').textContent=`第 ${stage} / 4 步 · ${['准备输入 X 与 labels','前向计算：得到 logits 和概率','按有效 Token 汇总损失','反向传播：计算输出头梯度','已执行一次 SGD 更新'][stage]}。累计已更新 ${history.length} 次。`;
  document.querySelectorAll('[data-training-stage]').forEach(el=>el.hidden=stage<Number(el.dataset.trainingStage));
  $('trainingLoss').textContent=`W${version} · sum = ${fmt(result.sum)}；有效 Token 数 = ${result.count}；Token mean = ${fmt(result.loss)}；先逐样本平均再平均 = ${fmt(result.sampleMean)}。`;
- $('trainingGradient').innerHTML=`<strong>对 W${version} 求梯度</strong>`+table(['d \\ 词表',...Core.vocabulary],result.gradient.map((r,i)=>[i,...r.map(fmt)]));
+ renderHead(result,version);
  const tracked=result.rows.find(r=>!r.ignored);$('trainingForward').innerHTML=tracked?table(['词表项','logit','概率','是否目标'],Core.vocabulary.map((w,v)=>[w,fmt(tracked.logits[v]),fmt(tracked.probabilities[v]),v===tracked.target?'是':'否'])):'<p>无有效预测位置。</p>';$('trainingTrace').textContent=tracked?`第一项：h = [${tracked.hidden.map(fmt).join(', ')}]；y = ${word(tracked.target)}；dL/dz = (p − one_hot(y)) / ${result.count}。每个 h 坐标与 6 个 logit 梯度外积成 4×6，再把全部有效位置相加。`:'没有有效位置，梯度数组为零占位，mean loss 未定义，禁止更新。';
- if(stage===4){const firstBefore=before.rows.find(r=>!r.ignored),firstAfter=after.rows.find(r=>!r.ignored);const delta=model.lmHead[0][0]-before.weight00;$('trainingUpdate').textContent=`W${version} 求梯度时 loss ${fmt(before.loss)} → W${version+1} 更新后复测 ${fmt(after.loss)}（变化 ${fmt(after.loss-before.loss)}）；W_head[0,0] ${fmt(before.weight00)} → ${fmt(model.lmHead[0][0])}，Δ = ${fmt(delta)}。同一第一项目标「${word(firstBefore.target)}」概率 ${fmt(firstBefore.probability)} → ${fmt(firstAfter.probability)}。其余参数保持原值。`;}else $('trainingUpdate').textContent='等待真实更新。';
+ if(stage===4){const firstBefore=before.rows.find(r=>!r.ignored),firstAfter=after.rows.find(r=>!r.ignored);const old=scoringModel.lmHead.flat(),changed=model.lmHead.flat().filter((w,i)=>w!==old[i]).length;$('trainingUpdate').textContent=`W${version} 求梯度时 loss ${fmt(before.loss)} → W${version+1} 更新后复测 ${fmt(after.loss)}（变化 ${fmt(after.loss-before.loss)}）。同一第一项目标「${word(firstBefore.target)}」概率 ${fmt(firstBefore.probability)} → ${fmt(firstAfter.probability)}。上方单格只用于观察。整张输出头的 24 项同时执行 SGD，实际数值改变 ${changed} 项，底座 188 项冻结。`;}else $('trainingUpdate').textContent='等待真实更新。';
  $('trainingHistory').innerHTML=table(['更新次数','学习率','更新前 loss','更新后 loss'],history.map((h,i)=>[i+1,h.rate,fmt(h.pre),fmt(h.post)]));
  $('trainingNext').textContent=stage===4?'开始下一轮':stage===3?'执行一次参数更新':'下一步';
  $('trainingNext').disabled=stage===3&&!result.count;
  $('trainingEmpty').textContent=result.count?'': '当前没有有效目标：sum = 0，但 mean = 0/0 未定义。本页显示“未定义”，并跳过优化器更新。';
 }
-function resetModel(){scoringModel=model=Core.createModel();stage=0;history=[];before=null;after=null;$('trainingError').textContent='';render();}
-$('trainingNext').addEventListener('click',()=>{try{if(stage===4){scoringModel=model;stage=0;}else if(stage===3){const raw=$('trainingRate').value.trim(),rate=raw===''?NaN:Number(raw);before=evaluate(seqs,model,options);before.weight00=model.lmHead[0][0];model=update(model,before,rate);after=evaluate(seqs,model,options);history.push({rate,pre:before.loss,post:after.loss});stage=4;}else stage++;$('trainingError').textContent='';render();}catch(e){$('trainingError').textContent=e.message;}});
+function resetModel(){selectedD=selectedV=0;$('trainingView').value='gradient';scoringModel=model=Core.createModel();stage=0;history=[];before=null;after=null;$('trainingError').textContent='';render();}
+$('trainingNext').addEventListener('click',()=>{try{if(stage===4){scoringModel=model;stage=0;$('trainingView').value='gradient';}else if(stage===3){const raw=$('trainingRate').value.trim(),rate=raw===''?NaN:Number(raw);before=evaluate(seqs,model,options);model=update(model,before,rate);after=evaluate(seqs,model,options);history.push({rate,pre:before.loss,post:after.loss});stage=4;}else stage++;$('trainingError').textContent='';render();}catch(e){$('trainingError').textContent=e.message;}});
 $('trainingMode').addEventListener('change',e=>{options.mode=e.target.value;resetModel();});
 $('trainingBatch').addEventListener('change',e=>{seqs=e.target.value==='equal'?[[0,1,2,3,5],[0,1,2,4,5]]:[[0,1,2,3,5],[0,4,5]];resetModel();});
 $('trainingIgnoreEOS').addEventListener('change',e=>{options.ignoreEOS=e.target.checked;resetModel();});$('trainingIgnoreAll').addEventListener('change',e=>{options.allIgnored=e.target.checked;resetModel();});

@@ -36,11 +36,50 @@ class ScenarioFixture(Fixture):
 def first_failure(trace):
     """First observed error signal, not a claim about an invisible root cause."""
     for e in trace['events']:
-        if e['event'] in ('rejected', 'tool_rejected', 'unknown', 'stopped'):
+        if e['event'] in ('rejected', 'tool_rejected', 'unknown', 'interrupted_execution_unknown', 'stopped'):
             return {'seq': e['seq'], 'call_id': e.get('call_id'), 'event': e['event'], 'detail': e['detail']}
         if e['event'] == 'finished' and not e['detail'].get('passed', False):
             return {'seq': e['seq'], 'call_id': e.get('call_id'), 'event': 'oracle_rejected', 'detail': e['detail']}
     return None
+
+
+def check_process(case, trace, ledger_result):
+    """Check the frozen path independently of the final task score."""
+    failure = first_failure(trace)
+    expected = case['expected_failure']
+    if not expected:
+        stage_ok = failure is None
+    elif not failure or failure['event'] != expected[0]:
+        stage_ok = False
+    elif expected[0] == 'oracle_rejected':
+        stage_ok = expected[1] in failure['detail']['reasons']
+    elif expected[1] == 'tool_transport_':
+        stage_ok = str(failure['detail']).startswith(expected[1])
+    else:
+        stage_ok = failure['detail'] == expected[1]
+
+    events = trace['events']
+    calls = [e for e in events if e['event'] == 'executing']
+    attempts_ok = (len(calls) == trace['attempts'] == case['expected_attempts']
+                   and all(e['call_id'] == trace['run_id'] + ':' + str(i)
+                           for i, e in enumerate(calls, 1)))
+    recovery_ok = not case['expected_recovery'] and not any(e['event'] == 'unknown' for e in events)
+    if case['expected_recovery'] and len(calls) == 3 and failure:
+        _, first, retry = calls
+        observed = [e for e in events if e['event'] == 'observation_recorded' and e['detail']['tool'] == 'submit']
+        finished = [e for e in events if e['event'] == 'finished']
+        recovery_ok = (
+            first['detail']['operation_id'] == retry['detail']['operation_id'] == case_key(trace)
+            and first['call_id'] == failure['call_id'] != retry['call_id']
+            and len(observed) == len(finished) == 1 and observed[0]['call_id'] == retry['call_id']
+            and first['seq'] < failure['seq'] < retry['seq'] < observed[0]['seq'] < finished[0]['seq']
+            and ledger_result is not None and observed[0]['detail']['result'] == ledger_result
+            and finished[0]['detail']['passed'] and not trace['unknown'])
+    return {'stage': stage_ok, 'attempts': attempts_ok, 'recovery': recovery_ok}
+
+
+def case_key(trace):
+    return trace['task']['id'] + ':submit'
 
 
 def summarize(rows):
@@ -51,7 +90,7 @@ def summarize(rows):
             'false_completion_claims': sum(row['false_completion'] for row in rows),
             'completed_constraint_violations': sum(row['status'] == 'succeeded' and any(reason in ('final_items', 'final_catalog_version', 'evidence_constraint') for reason in row['oracle']['reasons']) for row in rows),
             'recovery_trials': sum(row.get('recovery_attempted', False) for row in rows),
-            'recovery_passes': sum(row.get('recovery_attempted', False) and row['oracle']['passed'] and not row['unknown'] and row['business_effects'] == 1 for row in rows),
+            'recovery_passes': sum(row.get('recovery_attempted', False) and row['process_pass'] and row['oracle']['passed'] and not row['unknown'] and row['business_effects'] == 1 for row in rows),
             'unresolved_unknown': sum(row['unknown'] for row in rows),
             'duplicate_effects': sum(max(0, row['business_effects'] - int(row['write'])) for row in rows),
             'tool_attempts': sum(row['attempts'] for row in rows),
@@ -85,15 +124,20 @@ def one_case(directory, case, policy='verified', version='v1'):
         verdict = check(trace, directory / 'business.sqlite' if case['write'] else None)
         with sqlite3.connect('file:' + str((directory / 'business.sqlite').resolve()) + '?mode=ro', uri=True) as db:
             effects = db.execute('SELECT COUNT(*) FROM effects').fetchone()[0]
+            record = db.execute('SELECT result FROM operations WHERE key=?', (case_key(trace),)).fetchone()
+            checks = check_process(case, trace, json.loads(record[0]) if record else None)
         elapsed = time.monotonic() - started
     (directory / 'trace.json').write_text(json.dumps(trace, ensure_ascii=False, indent=2), encoding='utf-8')
     false_completion = trace['status'] == 'succeeded' and not verdict['passed']
+    outcome_ok = (verdict['passed'] == case['expected_task_pass'] and not false_completion
+                  and not trace['unknown'] and effects == int(case['write'] and case['expected_task_pass']))
     return {'case_id': case['id'], 'policy': policy, 'controller': adapter.name, 'controller_version': version,
             'run_id': trace['run_id'], 'task_id': trace['task']['id'], 'write': case['write'], 'budget': case['budget'],
             'status': trace['status'], 'reason': trace['reason'], 'oracle': verdict, 'false_completion': false_completion,
             'unknown': trace['unknown'], 'recovery_attempted': case['fault'] in ('commit-drop', 'commit-503'), 'business_effects': effects, 'attempts': trace['attempts'], 'responses': len(trace['responses']),
             'elapsed_seconds': elapsed, 'first_observed_failure': first_failure(trace),
-            'regression_pass': verdict['passed'] == case['expected_task_pass'] and not false_completion and not trace['unknown'] and effects == int(case['write'] and case['expected_task_pass']),
+            'outcome_pass': outcome_ok, 'process_checks': checks, 'process_pass': all(checks.values()),
+            'regression_pass': outcome_ok and all(checks.values()),
             'trace': str(directory / 'trace.json')}
 
 

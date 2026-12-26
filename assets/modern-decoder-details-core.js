@@ -24,6 +24,15 @@ function probe(state,raw){checkState(state);return forward(state.result.config,[
 function compareNorm(state){checkState(state);const a=state.result,c=a.config;return freeze(['ln','rms'].map(kind=>forward({...clone(c),norm:kind,beta:[0,0,0,0]},a.x)));}
 function compareActivations(state){checkState(state);const a=state.result;return freeze(['gelu','silu'].map(ffn=>forward({...clone(a.config),ffn},a.x)));}
 function compareBudget(state){checkState(state);const c=state.result.config;return freeze([forward({...clone(c),ffn:'silu',intermediate_size:12},state.result.x),forward({...clone(c),ffn:'swiglu',intermediate_size:8},state.result.x)]);}
-function normVariants(state){checkState(state);const c=state.result.config,r=state.result.x[0],cases=[['原行',r],['平移 +3',r.map(v=>v+3)],['缩放 ×2',r.map(v=>v*2)],['全 0',[0,0,0,0]],['常量 2',[2,2,2,2]]];return freeze(cases.map(([name,row])=>({name,row,ln:norm([row],{...clone(c),norm:'ln',beta:[0,0,0,0]}),rms:norm([row],{...clone(c),norm:'rms',beta:[0,0,0,0]})})));}
-const API={DEFAULT,INPUT,clone,configure,vector,matrix,activation,norm,weights,multiply,budget,forward,initialize,reveal,probe,compareNorm,compareActivations,compareBudget,normVariants};root.ModernDecoderDetails=API;if(typeof module!=='undefined'&&module.exports)module.exports=API;
+function normVariants(state){checkState(state);const c=state.result.config,r=state.result.x[0],cases=[['原行',r],['平移 +3',r.map(v=>v+3)],['缩放 ×2',r.map(v=>v*2)],['全 0',[0,0,0,0]],['常量 2',[2,2,2,2]],['缩放 ×10⁻⁴',r.map(v=>v*1e-4)]];return freeze(cases.map(([name,row])=>({name,row,ln:norm([row],{...clone(c),norm:'ln',beta:[0,0,0,0]}),rms:norm([row],{...clone(c),norm:'rms',beta:[0,0,0,0]})})));}
+// Two uniform heads, unit scales. Keep this axis comparison independent of the FFN.
+function axisExample(boost) {
+  const second=boost ? 3 : 1;
+  const row=[1,1,second,second];
+  const full=norm([row],DEFAULT);
+  const denominators=[1,second].map(x=>Math.sqrt(x*x+DEFAULT.norm_eps));
+  return {denominators,heads:[1/denominators[0],second/denominators[1]],
+    shared:full.stats[0].denominator,combined:[full.y[0][0],full.y[0][2]]};
+}
+const API={axisExample,DEFAULT,INPUT,clone,configure,vector,matrix,activation,norm,weights,multiply,budget,forward,initialize,reveal,probe,compareNorm,compareActivations,compareBudget,normVariants};root.ModernDecoderDetails=API;if(typeof module!=='undefined'&&module.exports)module.exports=API;
 })(typeof globalThis!=='undefined'?globalThis:this);

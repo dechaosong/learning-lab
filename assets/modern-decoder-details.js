@@ -26,7 +26,16 @@ function compare(fn){if(!active)return;try{fn();$('mdError').textContent='';}cat
 $('mdCompareNorm').addEventListener('click',()=>compare(()=>comparison('控制变量对照：LN / RMSNorm', '保持当前 X、γ、ε、FFN、h 和位置不变。为对比统计公式本身，两者的 β 均固定为全 0，但 LN 仍包含 4 个可学习的 β 参数。',C.compareNorm(state))));
 $('mdCompareActivation').addEventListener('click',()=>compare(()=>comparison('固定矩阵权重：GELU_tanh / SiLU', '两个普通 FFN 共享完全相同的 W1、W2、h、Norm、输入和位置，只替换标量激活函数（GELU 为 tanh 近似）。SwiGLU 额外引入了 Wu 矩阵，不能当成单一激活替换来对比。',C.compareActivations(state))));
 $('mdCompareBudget').addEventListener('click',()=>compare(()=>comparison('等参数预算对照：普通 FFN (h = 12) / SwiGLU (h = 8)', '无偏置、d = 4 时，2 × 4 × 12 = 3 × 4 × 8 = 96，当前 '+state.result.x.length+' 行均为 '+(state.result.x.length*96)+' MAC。尽管矩阵参数预算相同，两种结构计算的并不是同一个函数，因此输出一般不同。',C.compareBudget(state))));
-$('mdVariants').addEventListener('click',()=>compare(()=>{const rows=C.normVariants(state);$('mdComparison').innerHTML='<h4>归一化性质检验：只改第 0 行，不影响主实验</h4><p>固定当前 γ 和 ε（LN 的 β 设为 0），分别对第 0 行做平移 +3、缩放 ×2、全 0 和常量 2，直接比较 N(row)。因为 ε &gt; 0，正缩放通常只是近似不变。</p><div class="table-scroll" tabindex="0" aria-label="平移缩放零常量反例">'+table(['输入变体','行输入','LN 输出','RMSNorm 输出'],rows.map(r=>[r.name,vec(r.row),vec(r.ln.y[0]),vec(r.rms.y[0])]))+'</div><p>LN 的平移不变性来自先减去均值；对常量行 [2, 2, 2, 2]，LN 输出全 0，而 RMSNorm 每维为 γⱼ · 2 / √(4 + ε)。若 γ 全 0，缩放层会把上述差异全部抹平。</p>';$('mdComparison').hidden=false;}));
+$('mdVariants').addEventListener('click',()=>compare(()=>{const rows=C.normVariants(state);$('mdComparison').innerHTML='<h4>归一化性质检验：只改第 0 行，不影响主实验</h4><p>固定当前 γ 和 ε（LN 的 β 设为 0），分别对第 0 行做平移 +3、缩放 ×2、全 0、常量 2 和缩放 ×10⁻⁴，直接比较 N(row)。对比两次缩放。缩小到均方与 ε 相当或更小时，ε 的影响就不能忽略了。</p><div class="table-scroll" tabindex="0" aria-label="平移缩放零常量反例">'+table(['输入变体','行输入','LN 输出','RMSNorm 输出'],rows.map(r=>[r.name,vec(r.row),vec(r.ln.y[0]),vec(r.rms.y[0])]))+'</div><p>LN 的平移不变性来自先减去均值；对常量行 [2, 2, 2, 2]，LN 输出全 0，而 RMSNorm 每维为 γⱼ · 2 / √(4 + ε)。若 γ 全 0，缩放层会把上述差异全部抹平。</p>';$('mdComparison').hidden=false;}));
+function showAxes() {
+  const r=C.axisExample($('mdBoostHead').checked);
+  $('mdAxisReadout').innerHTML=statsTable(['统计范围','分母','头 1 首坐标','头 2 首坐标'],[
+    ['逐头',vec(r.denominators),...r.heads.map(f)],
+    ['整个投影',f(r.shared),...r.combined.map(f)]
+  ],'两种归一化轴的结果，窄屏可横向滚动');
+}
+$('mdBoostHead').addEventListener('change',showAxes);
+showAxes();
 function runProbe(){if(!active)return;try{const a=C.probe(state,$('mdProbe').value);$('mdProbeOutput').textContent='单行只读前向结果：Y = '+vec(a.y[0])+'（沿用当前配置的权重与结构，没有写入主输入或影响揭示阶段）。';$('mdProbeResult').hidden=false;}catch(e){$('mdProbeResult').hidden=true;$('mdProbeOutput').textContent='';$('mdProbeStatus').textContent='探针未计算：'+e.message;return;}$('mdProbeStatus').textContent='';}
 $('mdProbeRun').addEventListener('click',runProbe);$('mdProbe').addEventListener('input',()=>{$('mdProbeResult').hidden=true;$('mdProbeStatus').textContent='探针输入已修改，请重新计算。';});$('mdProbe').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();runProbe();}});
 function activationPlot(probe){const scaleX=x=>65+(x+4)*70,scaleY=y=>205-y*37;let lines='';for(const [kind,color]of [['gelu','#3866d9'],['silu','#16858d']]){let points=[];for(let i=0;i<=160;i++){const x=-4+i/20;points.push(scaleX(x)+','+scaleY(C.activation(x,kind)));}if(Math.abs(probe)<=4)lines+=`<circle cx="${scaleX(probe)}" cy="${scaleY(C.activation(probe,kind))}" r="${kind==='silu'?4:8}" fill="none" stroke="${color}" stroke-width="3"/>`;

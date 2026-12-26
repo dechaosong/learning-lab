@@ -14,8 +14,8 @@
       ranked:ids(ranked), hits:ranked.filter(item=>item.trueRel>=2).length};
   }
 
+  const mass = {A:40,B:8,C:28,D:24};
   function codes(layout, width) {
-    const mass = {A:40,B:8,C:28,D:24};
     const groups = {uneven:['ABC','D'], even:['AB','CD'], other:['AD','BC']}[layout];
     const buckets = groups.map(group=>({
       name:group, probability:[...group].reduce((sum,id)=>sum+mass[id],0) / 100
@@ -44,9 +44,10 @@
     return {mean, sigma, weights, weighted, population, miss:(1-mean)**draws};
   }
 
+  const rates = [[0.6,0.1],[0.9,0]];
   function coverage(k) {
     const average = probabilities => probabilities.reduce((sum,p)=>sum + (1-(1-p)**k),0) / probabilities.length;
-    return [average([0.6,0.1]),average([0.9,0])];
+    return rates.map(average);
   }
 
   function ordering(boost) {
@@ -161,12 +162,30 @@
   });
   experiment('codes', ({layout,width}) => {
     const r = codes(layout.value,count(width));
-    return `<p>${r.buckets.map(b=>b.name+' 桶有 '+b.name.length+' 本，概率 '+percent(b.probability)).join('。')}。</p>
+    const tree = r.buckets.map(b=>{
+      const live = r.kept.includes(b);
+      const leaves = [...b.name].map(id=>`<span class="${id===r.winner?'leaf-win':''}">${id} · ${mass[id]}%${id===r.winner?' ✓':''}</span>`);
+      return `<div class="book-branch ${live?'':'pruned'}">
+        <button type="button" data-path="${b.name}" aria-pressed="false">${b.name} · ${percent(b.probability)}<br>${live?'保留':'剪去'}</button>
+        <div>${leaves.join('')}</div></div>`;
+    });
+    return `<div class="book-tree">${tree.join('')}</div>
+      <p class="book-why">点分支看加法。切换到 AB / CD，把宽度从 1 调到 2，观察 A 的路径。</p><p>${r.buckets.map(b=>b.name+' 桶有 '+b.name.length+' 本，概率 '+percent(b.probability)).join('。')}。</p>
       保留 ${r.kept.map(b=>b.name).join('、')}，最终选 <strong>${r.winner}</strong>。${r.winner==='A'?'命中 A。':'第一层已经丢掉 A。试着把搜索宽度改为 2。'}`;
+  });
+  $('codes').addEventListener('click',event=>{
+    const branch = event.target.closest('button[data-path]');
+    if (!branch) return;
+    const name = branch.dataset.path;
+    const totals = [...name].map(id=>mass[id]);
+    $('codes').querySelectorAll('button[data-path]').forEach(b=>b.setAttribute('aria-pressed',String(b===branch)));
+    $('codes').querySelector('.book-why').textContent =
+      name + ' 的分支概率为 ' + totals.join('% + ') + '% = ' + totals.reduce((s,n)=>s+n,0) +
+      '%。' + (branch.closest('.pruned')?'这条路径已被剪去，下一层无法选中其中任何一本。':'该分支可以继续展开，下一层按叶子的联合概率排序。');
   });
   experiment('critical', ({branch,suffix}) => {
     const r = preference(count(branch),count(suffix));
-    const describe = x => x > 0 ? '偏向喜欢的路径' : x < 0 ? '偏向另一条路径' : '持平';
+    const describe = x => x > 0 ? '偏好路径的概率比相对参考模型升高' : x < 0 ? '偏好路径的概率比相对参考模型降低' : '概率比与参考模型相同';
     return `<p>第二位 ${r.branch.toFixed(1)}，第三位 ${r.suffix.toFixed(1)}。整条路径的差为 <strong>${r.total.toFixed(1)}</strong>，${describe(r.total)}。分叉处${describe(r.branch)}。</p>
       <p>损失 = ln(1 + exp(−差值))。整条为 ${r.fullLoss.toFixed(3)}，只取分叉为 ${r.branchLoss.toFixed(3)}。移动第三位，看哪一项保持原值。</p>`;
   });
@@ -179,7 +198,14 @@
   experiment('coverage', ({attempts}) => {
     const pair = coverage(count(attempts));
     const bars = pair.map((p,i)=>`<div><span>${['训练前','训练后'][i]}</span><meter aria-label="${i?'训练后':'训练前'}覆盖率" min="0" max="1" value="${p}"></meter><b>${percent(p)}</b></div>`);
-    return `每题尝试 ${attempts.value} 次，至少答对一次的平均概率<div class="stats">${bars.join('')}</div>
+    const k = count(attempts);
+    const rows = rates[0].map((_,j)=>`<p><b>题 ${j+1}</b></p>`+rates.map((group,i)=>{
+      const p=group[j];
+      const trail=Array.from({length:k},(_,n)=>`<i style="width:${100*p*(1-p)**n}%" title="首次在第 ${n+1} 次成功的概率 ${percent(p*(1-p)**n)}"></i>`);
+      return `<div class="coverage-row">${i?'训练后':'训练前'}<div class="success-trail" aria-hidden="true">${trail.join('')}</div><b>${percent(1-(1-p)**k)}</b></div>`;
+    }).join(''));
+    return `<p>从左向右，每段增加的面积表示首次在第 i 次答对的概率 (1−p)ⁱ⁻¹p。灰色为全错。百分数保留一位小数，接近 100% 时可能显示为 100.0%，仍有失败的可能。下面用已知 p 计算，和 H.06 用有限样本估计 pass@k 的条件不同。</p>
+      ${rows.join('')}每题尝试 ${attempts.value} 次，至少答对一次的平均概率<div class="stats">${bars.join('')}</div>
       ${pair[1]>pair[0]?'训练后更高。再把尝试次数拉到 10。':'训练前更高。第二题训练后单次成功率为 0，重复采样也找不回。'}`;
   });
   experiment('evidence', ({question,position,reader}) => {

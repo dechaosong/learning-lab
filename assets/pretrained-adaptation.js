@@ -12,7 +12,21 @@
   function choose(trials, mode) {
     return trials.filter(t => t.mode === mode).sort((a, b) => a.validation_nll - b.validation_nll || a.lr - b.lr)[0];
   }
-  const api = {audit, choose};
+  // Cross the factors independently so the order cannot predict the question.
+  function pairedCases() {
+    const colors = ['red', 'blue', 'green', 'yellow'], pairs = [];
+    for (const k of colors) for (const z of colors) if (k !== z) {
+      for (const reversed of [false, true]) for (const id of [91, 38]) {
+        const facts = [['K' + id, k], ['Z' + id, z]];
+        if (reversed) facts.reverse();
+        const key = facts.map(row => row[1]).join(' ');
+        const guess = facts[['red blue', 'green yellow'].includes(key) ? 0 : 1][1];
+        pairs.push({facts: facts.map(row => row.join(': ')).join('; '), id, k, z, guess});
+      }
+    }
+    return pairs;
+  }
+  const api = {audit, choose, pairedCases};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PretrainedAdaptation = api;
   if (typeof document === 'undefined') return;
@@ -59,10 +73,20 @@
       ? '该集合检验同一合成模板下的 8 个新物品编号；因为训练、验证和测试共享颜色词与句式，这只衡量窄任务上的适配效果。'
       : '未严格匹配不代表事实答错。例如冻结基线回答“2 + 2 is 4.”，事实正确却因多余文字被严格规则判错；而两种微调模型都只输出“2”，格式简短却答错了事实。请对照完整回答判断退化。';
   }
+  const pairs = pairedCases();
+  function renderPair() {
+    const p = pairs[Number($('paPair').value) - 1];
+    $('paFacts').textContent = 'Catalog: ' + p.facts + '.';
+    tableRows('paProbeResults', ['k','z'].map(key => [
+      'What color is ' + key.toUpperCase() + p.id + '?', p[key], p.guess, p.guess === p[key] ? '命中' : '失败'
+    ]));
+  }
+  $('paPair').addEventListener('input', renderPair);
+  renderPair();
   $('paAuditMode').addEventListener('change', renderAudit);
   ['paSplit', 'paModel'].forEach(id => $(id).addEventListener('change', renderScores));
   $('paReset').addEventListener('click', () => {
-    $('paAuditMode').value = 'normal'; $('paSplit').value = 'test'; $('paModel').value = 'frozen'; renderAudit(); renderScores();
+    $('paPair').value = '1'; renderPair(); $('paAuditMode').value = 'normal'; $('paSplit').value = 'test'; $('paModel').value = 'frozen'; renderAudit(); renderScores();
   });
   renderAudit(); renderScores();
 })(typeof globalThis !== 'undefined' ? globalThis : this);

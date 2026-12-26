@@ -28,7 +28,7 @@
     // avoiding cancellation in (trace-gap)/2. This is a bounded teaching solver.
     const N=A.map(r=>r.map(x=>x/scale)),G=mul(transpose(N),N),p=G[0][0],q=G[0][1],r=G[1][1];
     const gap=Math.hypot(p-r,2*q),trace=p+r,theta=.5*Math.atan2(2*q,p-r);
-    const v1=[Math.cos(theta),Math.sin(theta)];
+    const v1=q===0?(p>=r?[1,0]:[0,1]):[Math.cos(theta),Math.sin(theta)];
     if(v1[Math.abs(v1[0])>=Math.abs(v1[1])?0:1]<0){v1[0]*=-1;v1[1]*=-1;}
     const v2=perp(v1),av=mv(N,v1),s1=Math.hypot(...av),det=N[0][0]*N[1][1]-N[0][1]*N[1][0],s2=Math.abs(det)/s1;
     const u1=av.map(x=>x/s1),u2=perp(u1).map(x=>x*(det<0?-1:1)),U=columns(u1,u2),V=columns(v1,v2),singular=[s1*scale,s2*scale],threshold=rtol*singular[0];
@@ -57,7 +57,7 @@
   function toggle(prefix,count,step){for(let i=1;i<=count;i++)$(prefix+i).hidden=step<i;}
   function fail(id,fn){try{fn();text(id,'');}catch(e){text(id,e.message);}}
   function invalidate(){state=null;stage=0;toggle('lrPanel',4,0);$('lrView').hidden=true;$('lrComparison').hidden=true;['lrNext','lrAll','lrCompare'].forEach(id=>$(id).disabled=true);text('lrStatus','矩阵或容差已修改，旧分解已清空，请点击“应用矩阵”。');text('lrError','');text('lrProbeResult','请先点击“应用矩阵”。');}
-  function updateProbe(){if(!state)return;fail('lrProbeError',()=>{const p=probe(state,[$('lrX0').value,$('lrX1').value]);text('lrProbeResult','x = '+vec(p.x)+' → Vᵀx = '+vec(p.rotated)+' → ΣVᵀx = '+vec(p.scaled)+' → UΣVᵀx = '+vec(p.result)+'；直接 Ax='+vec(p.direct)+'。探针只计算当前向量的映射，不改动分解结果。');});}
+  function updateProbe(){if(!state)return;fail('lrProbeError',()=>{const p=probe(state,[$('lrX0').value,$('lrX1').value]);text('lrProbeResult','x = '+vec(p.x)+' → Vᵀx = '+vec(p.rotated)+' → ΣVᵀx = '+vec(p.scaled)+' → UΣVᵀx = '+vec(p.result)+'；直接 Ax='+vec(p.direct)+'。探针只计算当前向量的映射，不改动分解结果。尺度相差很大时，舍入误差可能盖过较小分量，请对照直接 Ax 和第 4 步的实际残差。');});}
   function renderPlot(){
     const svg=$('lrDrawing');svg.replaceChildren();const svgNS='http://www.w3.org/2000/svg';
     function add(tag,attrs,label){const n=document.createElementNS(svgNS,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));if(label!==undefined)n.textContent=label;svg.append(n);return n;}
@@ -72,13 +72,13 @@
     }
     const v1=[state.V[0][0],state.V[1][0]],v2=[state.V[0][1],state.V[1][1]];
     panel(165,'输入：单位圆与右方向 v',x=>x,[[v1,'#3866d9','v₁'],[v2,'#168d8a','v₂']]);
-    panel(505,'输出：A 映射后的椭圆',x=>mv(state.A,x),[[v1,'#3866d9','Av₁'],[v2,'#168d8a','Av₂']]);
+    panel(505,'输出：A 映射后的椭圆',x=>mv(state.A,x),state.zero?[[v1,'#3866d9','Av₁=Av₂=0']]:[[v1,'#3866d9','Av₁'],[v2,'#168d8a','Av₂']]);
     $('lrView').hidden=false;
   }
   function render(){
     toggle('lrPanel',4,stage);text('lrStatus',stage+'/4 · '+['已应用；从第一阶段开始','把单位圆送进 A','从 AᵀA 找正交输入方向','拆成旋转/反射、缩放、旋转/反射','比较保留 0、1、2 项'][stage]);$('lrNext').disabled=stage===4;$('lrAll').disabled=stage===4;
     if(stage>=1){text('lrMap','A='+mat(state.A)+'；列向量 Ae₁='+vec([state.A[0][0],state.A[1][0]])+'，Ae₂='+vec([state.A[0][1],state.A[1][1]])+'。');renderPlot();}
-    if(stage>=2){text('lrGram','AᵀA = '+mat(state.gram)+'；特征值 λ = '+vec(state.eigenvalues)+'；右奇异向量矩阵 V = '+mat(state.V)+'（每一列为一个 vᵢ）。');text('lrUniqueness',state.zero?'全零矩阵：任意正交基都可以作为输入/输出方向，这里取单位基，没有唯一主方向。':state.repeated?'两个奇异值在数值精度内重合，对应平面内任何正交基都等效，方向不唯一；这里展示其中一组数值正交方向。':'本例两个奇异值互不相等，主方向唯一（仅允许每对 uᵢ、vᵢ 同时翻转正负号，外积不变）。');}
+    if(stage>=2){text('lrGram','AᵀA = '+mat(state.gram)+'；特征值 λ = '+vec(state.eigenvalues)+'；右奇异向量矩阵 V = '+mat(state.V)+'（每一列为一个 vᵢ）。');text('lrUniqueness',state.zero?'全零矩阵：任意正交基都可以作为输入/输出方向，这里取单位基，没有唯一主方向。':state.repeated?'两个奇异值在数值精度内重合，对应平面内任何正交基都等效，方向不唯一；这里展示其中一组数值正交方向。':'两个奇异值互不相等。非零奇异值对应的 uᵢ、vᵢ 可同时翻转正负号，零奇异值对应的两侧符号可以独立选择。');}
     if(stage>=3){text('lrFactors','U = '+mat(state.U)+'；Σ = diag'+vec(state.singular)+'；Vᵀ = '+mat(state.VT)+'。\nσᵢ = √λᵢ；非零奇异值满足 Avᵢ = σᵢuᵢ，零奇异值则补选正交输出基（不做 0/0）。\n数值秩 = '+state.rank+'（按 σᵢ > τ 计数，其中 τ = rtol × σ₁ = '+fmt(state.threshold)+'，rtol = '+fmt(state.rtol)+'）。数值秩取决于容差选择，不是代数证明。');}
     if(stage>=4){const k=Number($('lrKeep').value),r=state.approximations[k];
       $('lrResiduals').innerHTML='<table class="matrix-table"><caption>残差矩阵 A − Aₖ · 四格平方相加核对重构误差</caption><tbody>'+state.A.map((row,i)=>

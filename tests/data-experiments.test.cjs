@@ -288,6 +288,10 @@ test('A.02 DOM测试看过后恢复默认仍保留已知和探索标记；未看
 test('A.02 DOM全量fit故障真实改变数值且标注违规，重置后恢复训练范围',()=>{
   const {$}=mount();$('deRun').fire('click');assert.match($('dePreprocess').textContent,/μ=2.*总体方差=0\.5/);
   $('deLeak').fire('click');hiddenPanels($);assert.equal($('deScope').value,'all');$('deRun').fire('click');assert.match($('dePreprocess').textContent,/μ=5.*总体方差=11/);assert.match($('deAudit').textContent,/预处理范围违规/);assert.match($('deSelection').textContent,/13\.861633/);
+  assert.match($('deBaseline').textContent,/测试特征已泄漏.*测试标签未用于拟合/);
+  $('deReveal').fire('click');$('deTestPick').fire('click');
+  assert.match($('deTestMisuse').textContent,/仍选λ=0.*测试已经参与选择/);
+  assert.doesNotMatch($('deTestMisuse').textContent,/更小|改选/);
   $('deReset').fire('click');$('deRun').fire('click');assert.match($('dePreprocess').textContent,/μ=2.*总体方差=0\.5/);assert.match($('deSelection').textContent,/0\.125/);assert.doesNotMatch($('deAudit').textContent,/预处理范围违规/);
 });
 const numericAnswers={
@@ -305,9 +309,12 @@ test('A.02 10道练习元数据符合6项独立手算与4项协议判断，ID与
 function mountExercises(){
   const mounted=forms.map(source=>{const form=new Element('form');form.id=source.id;form.dataset={answer:attr(source.attrs,'data-answer'),explanation:attr(source.attrs,'data-explanation')};const tolerance=attr(source.attrs,'data-tolerance');if(tolerance!==null)form.dataset.tolerance=tolerance;const input=new Element('input'),feedback=new Element('p');let checked=null;
     form.querySelector=selector=>selector==='input'?input:selector==='.feedback'?feedback:selector==='input[type=radio]:checked'?checked:null;
-    return {source,form,input,feedback,select(value){checked=value===null?null:{value,dataset:{}};}};
+    const radios=[...source.body.matchAll(/<input[^>]*type="radio"[^>]*>/g)].map(([tag])=>({
+      value:attr(tag,'value'),dataset:{feedback:attr(tag,'data-feedback')}
+    }));
+    return {source,form,input,feedback,select(value){checked=value===null?null:radios.find(r=>r.value===value);}};
   });
-  const document={body:{dataset:{chapter:'A.02'}},getElementById:()=>null,querySelectorAll(selector){if(selector==='.numeric-exercise')return mounted.filter(item=>item.source.id in numericAnswers).map(item=>item.form);if(selector==='.choice-exercise')return mounted.filter(item=>item.source.id in choiceAnswers).map(item=>item.form);return [];}};
+  const document={createElement:tag=>new Element(tag),body:{dataset:{chapter:'A.02'}},getElementById:()=>null,querySelectorAll(selector){if(selector==='.numeric-exercise')return mounted.filter(item=>item.source.id in numericAnswers).map(item=>item.form);if(selector==='.choice-exercise')return mounted.filter(item=>item.source.id in choiceAnswers).map(item=>item.form);return [];}};
   const context={document,location:{search:'?preview=1'},URLSearchParams,addEventListener(){}};context.globalThis=context;vm.runInNewContext(fs.readFileSync(require.resolve('../assets/lesson.js'),'utf8'),context);return mounted;
 }
 test('A.02 六数值题通过真实公共submit监听拒绝空/错/非数值并接受独立正确值',()=>{
@@ -319,7 +326,9 @@ test('A.02 六数值题通过真实公共submit监听拒绝空/错/非数值并�
 test('A.02 四选择题通过真实公共submit监听分别检查未选、错误与正确答案',()=>{
   const mounted=mountExercises();
   for(const [id,answer] of Object.entries(choiceAnswers)){const item=mounted.find(item=>item.form.id===id);item.select(null);item.form.fire('submit');assert.equal(item.feedback.dataset.state,'incorrect');assert.match(item.feedback.textContent,/先选择/);
-    item.select('wrong');item.form.fire('submit');assert.equal(item.feedback.dataset.state,'incorrect');item.select(answer);item.form.fire('submit');assert.equal(item.feedback.dataset.state,'correct');assert.match(item.feedback.textContent,/判断正确/);
+    item.select('wrong');item.form.fire('submit');assert.equal(item.feedback.dataset.state,'incorrect');
+    assert.match(item.feedback.textContent,({'de-fit-ex':/填补值/,'de-group-ex':/实体/,'de-selection-ex':/测试分数/,'de-reset-ex':/重置/})[id]);
+    item.select(answer);item.form.fire('submit');assert.equal(item.feedback.dataset.state,'correct');assert.match(item.feedback.textContent,/判断正确/);
   }
 });
 console.log(`\n${tests} data experiments core and UI checks passed.`);

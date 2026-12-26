@@ -15,7 +15,7 @@
   function initial() {
     return {
       task, version: 1, budget: 45, cancelled: false, worker: 1, quote: null,
-      operation: null, phase: 'idle', seen: [], manual: false, finished: false
+      operation: null, lookup: null, phase: 'idle', seen: [], manual: false, finished: false
     };
   }
 
@@ -58,6 +58,7 @@
     }
     if (s.seen.includes(message.id)) return '回执 E8 已处理。跳过重复投递，不再登记预留。';
     s.seen.push(message.id);
+    if (s.lookup?.pending) s.lookup.pending = false;
     const known = s.phase === 'confirmed';
     s.phase = 'confirmed';
     return known ? '回执 E8 与回查一致，仍是原来一笔。' : '回执 E8 匹配任务和原业务键，确认已生效。';
@@ -71,11 +72,15 @@
         s.version++;
         s.quote = null;
         return '已收到更新，旧报价立即失效。' + (s.operation ? '保留已发请求的原金额。' : '等待旧执行器停下。');
+      case 'timeout':
+        if (s.phase !== 'sent') return '没有待确认的提交。';
+        s.phase = 'unknown';
+        return '等待回执超时，禁止补单。';
       case 'cancel':
         s.cancelled = true;
         s.quote = null;
         if (s.phase === 'sent') s.phase = 'unknown';
-        return '已收到取消，立即禁止新写入。' + (s.operation ? '已发出的请求仍需核实，未撤销预留。' : '没有发出预留请求。');
+        return '已收到取消，立即禁止新写入。' + (s.phase === 'confirmed' ? '已核实预留成功，尚未撤销。' : s.operation ? '已发出的请求仍需核实，未撤销预留。' : '没有发出预留请求。');
       case 'check':
       case 'checkAgain':
         if (!s.worker) return '执行器已结束，无需再次中止。';
@@ -108,16 +113,22 @@
         return '发出 1 次预留请求，共 ' + s.quote.total + ' 元。客户端尚未拿到回执。';
       case 'restart':
         s.worker = s.cancelled || s.operation ? null : s.version;
-        if (s.phase === 'sent' || s.phase === 'checking') s.phase = 'unknown';
+        if (s.phase === 'sent') s.phase = 'unknown';
+        if (s.lookup?.pending) return '恢复待处理的回查 ' + s.lookup.id + '，已用 1 次，等待原响应。';
         return '从记录恢复 ' + s.task + '，已识别 ' + s.seen.length + ' 个回执编号。' +
           (s.operation ? '保留原业务键，不重发。' : s.cancelled ? '保持停止。' : '接续当前版本。');
       case 'lookup':
         if (!s.operation) return '尚无提交记录，没有可回查的业务键。';
         if (s.phase === 'confirmed') return '已经核实，无需再次回查。';
+        if (s.lookup) return '本任务已发出一次回查，不再查询。';
+        s.lookup = { id: task + ':lookup:1', key: s.operation.key, pending: true };
         s.phase = 'checking';
         return '只读查询 ' + s.operation.key + '，等待书店返回。';
-      case 'result':
-        if (s.phase !== 'checking') return '没有待处理的回查，忽略此事件，保留已有结论。';
+      case 'result': {
+        const id = options.responseId ?? task + ':lookup:1';
+        if (!s.lookup?.pending || s.phase !== 'checking') return '没有待处理的回查，忽略此事件，保留已有结论。';
+        if (s.lookup.id !== id || s.lookup.key !== s.operation.key) return '回查编号或业务键不匹配，继续等待原响应。';
+        s.lookup.pending = false;
         if (options.lookup === 'found' && store.task === s.task && store.key === s.operation.key) {
           s.phase = 'confirmed';
           return '书店按原键返回已生效记录，核实共 ' + store.total + ' 元。';
@@ -125,6 +136,7 @@
         s.phase = 'unknown';
         s.manual = true;
         return '回查超时，达到本实验的一次查询上限。转交人工，继续接收证据。';
+      }
       case 'receipt':
       case 'copy':
         return receive(s, store, options.receipt);
@@ -155,10 +167,33 @@
     return { state, store, writes, log };
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { replay, original, nextAction };
+  // T19 continuation. Reuse the store and the acceptance rules, with no lookup.
+  function reservation(cancelFirst, late) {
+    const order = original.slice(0, 4).concat(cancelFirst ? ['cancel', 'submit'] : ['submit', 'timeout', 'cancel']);
+    if (late) order.push('receipt', 'copy');
+    const { state, writes, store } = replay(order);
+    return { attempts: writes, effects: Number(Boolean(store.key)), receipt: state.seen.join() || 'none',
+      allowed: !state.cancelled && !state.operation, phase: state.phase };
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = { replay, original, nextAction, reservation };
   if (typeof document === 'undefined') return;
 
   const el = id => document.getElementById(id);
+  const exercise = el('reservationForm');
+  exercise.oninput = exercise.onreset = () => { el('reservationScore').textContent = ''; };
+  exercise.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(exercise);
+    const answer = reservation(data.get('order') === 'cancel', data.get('time') === 'late');
+    const ledger = Number(data.get('effects')) === answer.effects;
+    const process = Number(data.get('attempts')) === answer.attempts &&
+      data.get('receipt') === answer.receipt && data.get('write') === String(answer.allowed);
+    el('reservationScore').textContent = '账本判断' + (ledger ? '正确' : '有误') + ' · 生效 ' + answer.effects +
+      ' 笔。过程判断' + (process ? '正确' : '有误') + ' · 发出 ' + answer.attempts + ' 次，已接纳回执 ' +
+      (answer.receipt === 'none' ? '无' : answer.receipt) + '，取消后禁止新写。客户端状态为' + phases[answer.phase] +
+      '。' + (answer.attempts ? '超时不撤销预留，重复投递只接纳一次。' : '取消先到，提交被拦，无法产生本单回执。');
+  };
+
   let order = [...original], position = 0;
   const list = el('aeOrder');
   const player = window.Lesson.attachPlayer({
@@ -184,6 +219,7 @@
     el('aeWrites').textContent = writes + ' 次提交 · ' + (store.key ? '生效 1 笔 · ' + store.total + ' 元' : '生效 0 笔');
     el('aeRecord').textContent = '任务 ' + s.task + ' · ' +
       (s.operation ? s.operation.key + '（第 ' + s.operation.version + ' 版，' + s.operation.total + ' 元）' : '无已提交业务键') +
+      (s.lookup ? ' · 回查 1/1 · ' + s.lookup.id + (s.lookup.pending ? ' 待处理' : ' 已结束') : ' · 回查 0/1') +
       ' · 已处理回执 ' + (s.seen.join('、') || '无') + (s.manual ? ' · 已转人工' : '');
     el('aeBack').disabled = !index;
     el('aeStep').disabled = index === order.length;

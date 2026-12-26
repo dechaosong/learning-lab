@@ -23,8 +23,24 @@ function validateConfig(c){if(!c||!ITEMS.some(i=>i.id===c.focus))throw Error('�
 function makeState(){return {config:defaults(),version:0,stage:0,result:null};}
 function configure(s,c){validateConfig(c);s.config=clone(c);s.version++;s.stage=0;s.result=null;return s;}
 function advance(s,complete=false){validateConfig(s.config);if(!s.result){const items=clone(ITEMS);items.find(i=>i.id===s.config.focus).x=s.config.features.slice();const rows=rank(s.config.u,s.config.alpha,items);s.result={version:s.version,rows,focus:rows.find(i=>i.id===s.config.focus),evaluation:evaluate(s.config.alpha)};}if(s.result.version!==s.version)throw Error('评分快照已过期');s.stage=complete?10:Math.min(10,s.stage+1);return s;}
-const api={FEATURES,ITEMS,PROTOCOL,model,parseNumber,sigmoid,expand,fastInteraction,rank,ordered,ndcg,evaluate,defaults,validateConfig,makeState,configure,advance};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.RankingFeatureInteractions=api;if(typeof document==='undefined')return;
+function bidValue(keep, bid) {
+  if (![.1,.5,1].includes(keep) || ![1,2,5].includes(bid)) throw Error('请选择给定的出价和保留率。');
+  const negatives = 990*keep;
+  const q = 10/(10+negatives);
+  const p = q/(q+(1-q)/keep);
+  return {negatives,q,p,impression:p*bid,ecpm:1000*p*bid,uncorrected:1000*q*bid};
+}
+const api={bidValue,FEATURES,ITEMS,PROTOCOL,model,parseNumber,sigmoid,expand,fastInteraction,rank,ordered,ndcg,evaluate,defaults,validateConfig,makeState,configure,advance};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.RankingFeatureInteractions=api;if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;},fmt=x=>Number(x.toFixed(6)).toString(),vec=x=>'['+x.map(fmt).join(', ')+']';let state=makeState();
+function showBid() {
+  const r=bidValue(Number($('rfKeepRate').value),Number($('rfCpc').value));
+  $('rfBidNote').textContent='保留 10 次点击、'+r.negatives+' 次未点击。直接用样本点击率 '+(r.q*100).toFixed(3)
+    +'% 会算出 '+r.uncorrected.toFixed(2)+' 元/千次曝光。按保留率还原后点击率为 '+fmt(r.p*100)
+    +'%，每次曝光估值 '+r.impression.toFixed(2)+' 元，出价 eCPM 为 '+r.ecpm.toFixed(2)+' 元/千次曝光。';
+}
+for (const id of ['rfKeepRate','rfCpc']) $(id).addEventListener('change',showBid);
+$('rfBidReset').addEventListener('click',()=>{ $('rfKeepRate').value='0.1'; $('rfCpc').value='2'; showBid(); });
+showBid();
 function table(id,headers,rows){const t=el('table');t.className='matrix-table';const h=el('thead'),hr=el('tr');headers.forEach(v=>hr.append(el('th',v)));h.append(hr);t.append(h);const b=el('tbody');rows.forEach(row=>{const tr=el('tr');row.forEach(v=>tr.append(el('td',v)));b.append(tr);});t.append(b);$(id).replaceChildren(t);}
 function config(){return {u:parseNumber($('rfInterest').value,0,1,'兴趣'),alpha:parseNumber($('rfAlpha').value,0,3,'交互强度'),focus:$('rfItem').value,features:['rfScience','rfDiscount','rfPopular'].map(id=>parseNumber($(id).value,0,1,$(id).dataset.label))};}
 function fill(c){$('rfInterest').value=c.u;$('rfAlpha').value=c.alpha;$('rfItem').value=c.focus;['rfScience','rfDiscount','rfPopular'].forEach((id,i)=>$(id).value=c.features[i]);}

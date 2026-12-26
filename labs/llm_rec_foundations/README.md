@@ -9,6 +9,12 @@
 
 从仓库根运行；只用已固定的 NumPy 与标准库。核心实验本机约0.061秒（不含解释器/NumPy导入；共享负载可变），完整命令通常秒级；证据约4.5MB，无 GPU 需求。未测峰值RSS，无硬件速度或费用排名。默认契约固定切分/K/失败处理，入口拒绝不支持的改动；`alpha_grid` 可调整，但不得看测试后反复选择。
 
+## 当前实验与旧存档
+
+新版 [报告](evidence-v2/report.json)、[摘要](evidence-v2/summary.json) 与 [720 条冻结输入](evidence-v2/requests.jsonl) 使用 v2 协议。每条输入明确 K、偏好 ID 与字段、类型和可选值。新旧输入哈希不同，不能混用响应。2,160 条规则输出重算后逐条 JSON 内容相同，沿用原 [排列输出](evidence/permutations.jsonl)。[旧报告](evidence/report.json) 的重复 C 故障曾错误计入两个覆盖位置。新版对无效输出保留可查事实，排名计 0，覆盖为 null。
+
+F.02 与 F.03 在原四条测试外增加一条新历史诊断。t5 在 44 时刻输入 B、F，45 时刻标签 D、E 可见。在冻结的 α = 0.5 下前两名为 A、E，Recall@2 为 0.5，NDCG@2 约为 0.386853。该请求只写入 `semantic.novel_history`，不参与选型或原汇总。
+
 ## F.01 接口地图
 
 `fixtures.json.routes` 保留原网页七类情境的模型来源、输出、更新对象与边界；包括五条语言能力路线与传统/从零生成等对照。`method-cards.json` 是读取原论文后整理的 TIGER/HSTU/OneRec v1/v2 方法卡。程序将它们和数值报告一并输出，不声称执行这些论文模型。
@@ -39,7 +45,7 @@ A/B共享“星空”词，词面相似度1/3，行为相似度0；A/C没有词�
 
 另存8类故障：语法、schema、池外ID、重复、遗漏、错误字段值、真实但无关引用、空解释。语法/schema/ID错误按预注册策略NDCG=0，并保留全部请求分母；事实错误独立于排名合法性，排名满分也可能解释事实率0。解释为空的事实率null；循环pairwise B>C>D>B真实检测并拒绝声称存在一致全序。若选择确定性回退，需要单列回退率和指标，不能把回退结果当模型原输出。
 
-[requests.jsonl](evidence/requests.jsonl) 是720条冻结请求，含input_sha和提示/候选/schema。真实运行由F.10在事先声明预算、模型和生成参数后执行；也可事先固定其中一个子集并单独保存请求文件，不能根据响应结果选子集。本目录只提供对已有响应的离线评估：
+[requests.jsonl](evidence-v2/requests.jsonl) 是当前 720 条冻结请求，含input_sha和提示/候选/schema。真实运行由F.10在事先声明预算、模型和生成参数后执行；也可事先固定其中一个子集并单独保存请求文件，不能根据响应结果选子集。本目录只提供对已有响应的离线评估：
 
 ```sh
 .venv/bin/python labs/llm_rec_foundations/evaluate_responses.py \
@@ -51,6 +57,6 @@ A/B共享“星空”词，词面相似度1/3，行为相似度0；A/C没有词�
 
 评估器先重算每条冻结请求的 `digest(input)`，与声明的 `input_sha` 不一致时以 `request_input_identity_mismatch` 拒绝整批；不能在输入已漂移时继续产生成绩。请求完整性通过后，响应每行必须有 `request_id,input_sha,raw_output`；manifest必须有 `model_id,revision,tokenizer_revision,prompt_version,dtype,device,generation_config`。缺失响应、重复响应、身份错误均记失败，未知请求ID直接拒绝整批。SHA一致只证明内容一致性，不能证明请求或模型来源真实；提供manifest不等于独立验证模型来源，报告明确标记此边界。评估器只读这些文件并写指定输出，不会启动模型或发网络请求。无真实模型响应时只能标not_run。
 
-[验收记录](VERIFICATION.md) · [完整报告](evidence/report.json) · [摘要](evidence/summary.json) · [协议](protocol.json) · [固定数据](fixtures.json)。
+[验收记录](VERIFICATION.md) · [新版报告](evidence-v2/report.json) · [新版摘要](evidence-v2/summary.json) · [协议](protocol.json) · [固定数据](fixtures.json)。
 
 原始来源：[TIGER](https://arxiv.org/html/2305.05065v3)、[HSTU](https://arxiv.org/html/2402.17152v3)、[OneRec](https://arxiv.org/abs/2502.18965)、[OneRec-V2](https://arxiv.org/html/2508.20900v4)、[采样评估](https://research.google/pubs/on-sampled-metrics-for-item-recommendation/)、[Sentence-BERT](https://aclanthology.org/D19-1410/)、[Recformer](https://arxiv.org/abs/2305.13731)、[Zero-shot推荐重排](https://arxiv.org/html/2305.08845v2)、[Pairwise Ranking Prompting](https://aclanthology.org/2024.findings-naacl.97/)。只用于概念和接口核对，不迁移论文性能声明。

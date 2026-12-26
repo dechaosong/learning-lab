@@ -382,6 +382,17 @@
     classify, compare, decision, evidenceResult
   };
   if (typeof document === 'undefined') return;
+  if (by('tauLab')) {
+    const order = by('tauOrder'), verdict = by('tauVerdict');
+    order.onchange = () => { verdict.textContent = ''; };
+    by('tauReset').onclick = () => { order.value = 'approve'; order.onchange(); };
+    by('tauCheck').onclick = () => {
+      const trace = order.value === 'approve' ? ['approve','submit','report'] : ['submit','approve','report'];
+      const approved = trace.indexOf('approve') < trace.indexOf('submit');
+      verdict.textContent = '终态与回复 1 × 1 = 1。' + (approved
+        ? '过程通过，提交前已有确认。' : '过程失败，提交时尚未确认。事后确认不能改变当时的权限。');
+    };
+  }
   if (by('prefixLab')) initPrefix();
   if (by('assistantLab')) initAssistant(root.RecommenderAssistantProject, root.CapstoneEvidence.assistant);
 })(typeof globalThis !== 'undefined' ? globalThis : this);

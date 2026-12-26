@@ -105,15 +105,30 @@ def generate(context):
 
 def oracle(context,answer,docs=DOCS):
     # Separate contract constants and authoritative full-source slice; never call generator here.
-    supported=any(r['id']=='shipping' and r['version']==2 and EXPECTED_QUOTE in r['text'] for r in context)
+    source=next((d for d in docs if d['id']=='shipping' and d['version']==2 and d['current']),None)
+    def matches_source(row):
+        if not source:return False
+        lo,hi=row['start'],row['end']
+        return (type(lo) is int and type(hi) is int and 0<=lo<hi<=len(source['text'])
+                and row['id']==source['id'] and row['version']==source['version'] and row['current'] is True
+                and row['chunk_id']==f"{source['id']}@{source['version']}:{lo}:{hi}"
+                and row['source_sha256']==digest(source) and row['text']==source['text'][lo:hi])
+    evidence=[r for r in context if matches_source(r) and EXPECTED_QUOTE in r['text']]
     citation=answer.get('citation');valid=False
-    if citation:
-        for source in docs:
-            if source['id']=='shipping' and source['version']==2 and citation['source_sha256']==digest(source):
-                valid=(source['text'][citation['start']:citation['end']]==citation['quote']==EXPECTED_QUOTE
-                       and any(r['chunk_id']==citation['chunk_id'] and r['start']<=citation['start']<citation['end']<=r['end'] for r in context))
-    return {'evidence_recalled':supported,'citation_verified':valid,'answer_correct':answer.get('amount_yuan')==8 and valid,
-            'refusal':answer.get('status')=='refuse','context_chars':sum(len(r['text']) for r in context)}
+    if isinstance(citation,dict):
+        start,end=citation.get('start'),citation.get('end')
+        valid=any(type(start) is int and type(end) is int and row['start']<=start<end<=row['end']
+                  and citation.get('chunk_id')==row['chunk_id']
+                  and citation.get('source_sha256')==row['source_sha256']
+                  and source['text'][start:end]==citation.get('quote')==EXPECTED_QUOTE for row in evidence)
+    amount_correct=answer.get('status')=='answer' and answer.get('amount_yuan')==8
+    return {'evidence_recalled':bool(evidence),'citation_verified':valid,'amount_correct':amount_correct,
+            'answer_correct':amount_correct and valid,'refusal':answer.get('status')=='refuse',
+            'context_chars':sum(len(r['text']) for r in context)}
+
+def read_context(context):
+    answer=generate(context)
+    return {'read_chunks':[r['chunk_id'] for r in context],'answer':answer,'oracle':oracle(context,answer)}
 
 def experiment():
     rows=chunks();model=train_embedding();rankings={mode:rank(rows,QUERY,mode,model) for mode in ['tf','bm25','dense']}
@@ -121,8 +136,10 @@ def experiment():
     comparison=[]
     for mode,ranking in rankings.items():
         initial=ranking[:2];reranked=sorted(initial,key=lambda r:(not r['current'],-r['score']))
-        answer=generate(reranked);comparison.append({'mode':mode,'initial_candidates':[r['chunk_id'] for r in initial],
-            'reranked':[r['chunk_id'] for r in reranked],'answer':answer,'oracle':oracle(reranked,answer),'scored_chunks':len(rows)})
+        comparison.append({'mode':mode,'initial_candidates':[r['chunk_id'] for r in initial],
+            'reranked':[r['chunk_id'] for r in reranked],**read_context(reranked),'scored_chunks':len(rows),
+            'reading_comparison':{'top1':read_context(initial[:1]),'top2_all':read_context(initial),
+                                  'top2_rerank_read1':read_context(reranked[:1])}})
     current=[r for r in rows if r['id']=='shipping' and r['version']==2]
     contexts={'full':current,'old_only':[r for r in rows if not r['current']],
               'too_short':[r for r in chunks(width=25,overlap=0) if r['id']=='shipping' and r['version']==2],
@@ -132,6 +149,9 @@ def experiment():
         answer=generate(context);failures.append({'case':name,'answer':answer,'oracle':oracle(context,answer)})
     wrong=generate(current);wrong['citation']['quote']='shipping is always free'
     failures.append({'case':'wrong_citation','answer':wrong,'oracle':oracle(current,wrong)})
+    pair=rankings['bm25'][:2]
+    swapped=generate(pair);swapped['citation']['chunk_id']=pair[0]['chunk_id']
+    failures.append({'case':'wrong_version','answer':swapped,'oracle':oracle(pair,swapped)})
     old_docs=[d for d in DOCS if not (d['id']=='shipping' and d['version']==2)]
     conflict={**DOCS[1],'text':DOCS[1]['text'].replace('8 yuan','9 yuan')}
     conflict_answer=generate(current+chunks([conflict]));failures.append({'case':'same_authority_conflict','answer':conflict_answer,'expected_refusal':True})

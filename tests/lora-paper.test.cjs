@@ -2,7 +2,10 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {hand}=require('../assets/lora-paper.js');
 test('one-step LoRA uses independently calculated scalar gradients and merged values',()=>{
- const r=hand();assert.equal(r.z,11);assert.equal(r.base,-1);assert.equal(r.loss,4.5);
+ const r=hand();assert.equal(r.mergedOutput,3*r.merged[0]+4*r.merged[1]);
+ assert.equal(r.actual,r.mergedOutput);
+ assert.ok(r.error<1e-14);
+ assert.equal(r.z,11);assert.equal(r.base,-1);assert.equal(r.loss,4.5);
  assert(r.gradA.every(x=>x===0));assert.equal(r.gradB,-33);assert.equal(r.nextB,.033);
  assert(r.merged.every((x,i)=>Math.abs(x-[1.033,-.934][i])<1e-14));assert(Math.abs(r.expected+.637)<1e-14);
 });

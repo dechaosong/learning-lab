@@ -156,10 +156,10 @@
       <p><strong>第一条维度：系统是否使用了预训练语言模型？</strong>注意，这里的“预训练语言模型”不仅指能聊天的对话模型，也包括只负责把文本编成向量的预训练文本编码器（如 BERT、Sentence-T5）。此外，就算冻结了语言模型的权重，也只是它的参数不再变动，输入的文本、构建好的向量索引和下游排序模型依然可能随时更新。</p>
       <!-- cf-f01-two-axes -->
       <figure class="course-figure" id="cf-f01-two-axes">
-        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="LLM 与生成式推荐是两条独立轴，可横向滚动">
+        <div class="course-figure-scroll" tabindex="0" role="region" aria-label="LLM 与生成式 ID 检索是两条独立轴，可横向滚动">
           <img src="assets/course-figures/cf-f01-two-axes.svg" alt="二维坐标把是否使用预训练语言模型与结果由打分检索还是 ID 解码产生分开。" loading="lazy" width="960" height="530">
         </div>
-        <figcaption><strong>图：LLM 与生成式推荐是两条独立轴。</strong>纵轴看是否使用预训练语言模型，横轴看结果是通过打分/向量检索得出，还是通过逐位生成物品编码得出。 <a class="course-figure-open" href="assets/course-figures/cf-f01-two-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+        <figcaption><strong>图：LLM 与生成式 ID 检索是两条独立轴。</strong>纵轴看是否使用预训练语言模型，横轴看结果是通过打分/向量检索得出，还是通过逐位生成物品编码得出。 <a class="course-figure-open" href="assets/course-figures/cf-f01-two-axes.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
       </figure>
       <!-- /cf-f01-two-axes -->
       <p><strong>第二条维度：系统是否以“物品编码序列”作为检索目标？</strong>本章讨论“生成式检索”时采用这个清晰的定义：模型不再给海量候选逐一算相似度，而是像写句子一样，按条件概率逐个 token（词元）预测目标物品的离散编码，最后把完整编码映射回目录里的商品。只要记住这一点，就能一眼分辨：给用户写一段自然语言推荐理由，或者给已有候选打分，都没有把编码序列当作检索目标。</p>
@@ -230,7 +230,7 @@
       <h2>04 · 同一批候选，先把语义分与行为分摊开算</h2>
       <p>回到路线图的第一步：“引入语言语义表示能改善推荐”是一个需要检验的假设，而不是默认前提。为了先看清语义信息和行为信号是怎样在一个接口里汇合的，我们暂时不引入复杂模型，而是用青禾书店的 5 本书做一次透明手算。</p>
       <p>每本书带有两个公开数值：一个是二维<strong>语义特征向量</strong> x = [科普, 故事]，用来刻画内容偏向；另一个是已给定的<strong>行为模型分</strong> b，代表历史交互算出的热度或偏好得分。面对一个请求向量 q，我们先算语义匹配分 mᵢ = q · xᵢ，再按权重 α 把它和行为分 bᵢ 线性融合：</p>
-      <div class="formula">q<sub>科普</sub> = [1, 0]，q<sub>故事</sub> = [0, 1]<br>mᵢ = q · xᵢ<br>sᵢ = α mᵢ + (1 − α) bᵢ，其中 0 ≤ α ≤ 1<small>这里把 q、x、b 都设在 [0, 1] 区间，因此融合分 sᵢ 也落在 [0, 1] 之间；α 是便于调节的对照权重，用来观察语义和行为各自如何拉动排序。</small></div>
+      <div class="formula">q<sub>科普</sub> = [1, 0]，q<sub>故事</sub> = [0, 1]<br>mᵢ = q · xᵢ<br>sᵢ = α mᵢ + (1 − α) bᵢ，其中 0 ≤ α ≤ 1<small>这里 q 是独热向量，点积只取 xᵢ 的一个分量。该分量和 bᵢ 均在 [0, 1]，凸组合 sᵢ 也在 [0, 1]。仅靠分量范围不够，例如 [1, 1] 与自身点积为 2；α 是便于调节的对照权重，用来观察语义和行为各自如何拉动排序。</small></div>
       <div class="table-scroll">
         <table class="matrix-table">
           <thead>
@@ -269,13 +269,13 @@
       <p>如果把束搜索的宽度（beam width）提高到 2，第一层会同时保留 <code>0</code> 和 <code>1</code> 两个分支，第二层按累计联合概率比较全部候选，就能把 C 找回来。需要注意的是，本例树深只有 2 层，束宽 2 恰好覆盖全部根分支；在真实成千上万分支的词表里，束宽 2 远不足以保证全局最优，增大束宽又会带来成倍的搜索开销。</p>
       <div class="formula">P(0/0) = P(0) × P(0 | 0)<br>≈ 0.5223830590 × 0.5709465969 = 0.2982528298<small>每一步的条件概率都从同一组叶子概率推出，因此沿路径相乘必然精准还原该物品的完整概率。对比完整叶子枚举、贪心和束搜索，看的是同一分布下的搜索误差。</small></div>
       <p><strong>还要把“编码合法”和“推荐有效”区分开。</strong>编码 <code>0/9</code> 在目录里根本没有对应书目，校验环节必须直接拒绝；编码 <code>1/0</code> 虽然对应 C，但如果 C 已经下架或不在当前候选池中，也不能返回；如果目录中两本书意外分到了同一个编码，查表就会出现歧义，系统应当直接报错。即便一串编码通过了全部合法性检查，也只说明“目录里确实有这本书”，并不证明读者喜欢它。</p>
-      <aside class="warning"><strong>从教学编码到真实语义 ID 的距离：</strong>这里的 <code>0/0</code>、<code>1/2</code> 是为了方便手算而人工指定的，并非 RQ-VAE 学出来的语义 ID。真实 TIGER 论文（见 <a href="https://arxiv.org/html/2305.05065v3#S4.SS5" target="_blank" rel="noreferrer">Section 4.5</a>）采用束搜索并在生成后过滤无效 ID，同时将前缀树匹配列为可扩展方向。编码如何从连续向量中学出来、如何处理编码碰撞与新书上架，将在 <a href="semantic-id-quantization.html">F.06</a> 与 <a href="valid-item-generation.html">F.07</a> 逐步展开。</aside>
+      <aside class="warning"><strong>从教学编码到真实语义 ID 的距离：</strong>这里的 <code>0/0</code>、<code>1/2</code> 是为了方便手算而人工指定的，并非 RQ-VAE 学出来的语义 ID。真实 TIGER 论文（见 <a href="https://arxiv.org/html/2305.05065v3#S4.SS5" target="_blank" rel="noreferrer">Section 4.5</a>）报告束搜索产生的无效 ID 比例，提出可扩大束宽再过滤，也可在出错后按前缀匹配相似物品。F.07 用前缀树逐步屏蔽非法分支，是本课程的实现选择。编码如何从连续向量中学出来、如何处理编码碰撞与新书上架，将在 <a href="semantic-id-quantization.html">F.06</a> 与 <a href="valid-item-generation.html">F.07</a> 逐步展开。</aside>
       <p>最后，评估搜索成本时要算清完整开销：在这个小实验里，我们已经先遍历全部 5 本书算出了融合分，解码过程再额外查看前缀树的边——贪心查看 4 条边，束宽 2 查看 7 条边。这里的边数只是算法工作量的直观度量，不能直接等同于线上推理的毫秒延迟，也不意味着生成式检索天然比向量检索更快。</p>
     </section>
 
     <section class="article-section lrf-extension" id="lrf-cpu-practice">
       <h2>延伸实践 · 在本地用代码核对五类推荐接口</h2>
-      <svg viewBox="0 0 620 86" role="img" aria-label="输入数据与时间点 → 模型与更新对象 → 候选结果与验证">
+      <div class="lesson-wide-plot" style="--natural-width:620px" tabindex="0" role="region" aria-label="输入数据与时间点 → 模型与更新对象 → 候选结果与验证"><svg viewBox="0 0 620 86" role="img" aria-label="输入数据与时间点 → 模型与更新对象 → 候选结果与验证">
         <rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
         <text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">输入数据与时间点</text>
         <text x="199" y="40" fill="#24314d">→</text>
@@ -284,7 +284,7 @@
         <text x="409" y="40" fill="#24314d">→</text>
         <rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/>
         <text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">候选结果与验证</text>
-      </svg>
+      </svg></div>
       <p>在写代码或做技术选型之前，最好把论文名词翻译成可检查的工程接口。下面的本地 Python 练习在普通 CPU 上就能运行（只涉及规则、TF-IDF 词频-逆文档频率加权与行为计数，不依赖大型显卡），帮助你把方法卡片、固定请求、基础表示和失败排查串成一条完整脚本。动手前，先分清三个常被混为一谈的事实：“网络结构用了 Transformer”、“某个子模块用了预训练文本编码器”以及“直接用预训练语言模型生成物品编码”。</p>
 
       <h3>五条路线的接口与最低对照基线</h3>
@@ -341,13 +341,13 @@
       <h3>本地动手：核对一份结构化的方法接口卡</h3>
       <p>在配套脚本的 <code>method-cards.json</code> 中，每个方法都登记了输入、输出、训练更新对象、候选空间、对照基线与原始出处。你可以挑一条具体请求顺着检查三个工程问题：商品简介更新时是否需要重新编码？模型参数变化后旧向量索引是否失效？生成的编码在当前目录里是否真实存在？</p>
       <details>
-        <summary>思考题：离线用文本编码器、在线只做向量近邻检索，算生成式检索吗？</summary>
-        <p>按本章“逐位预测物品编码序列”的定义，不算。它确实使用了预训练语言表示（第一条维度为“是”），但找回物品靠的是向量相似度检索而非编码解码（第二条维度为“否”）。反过来，如果把检索换成从零训练的编码序列预测器，则第二条维度成立、第一条维度不成立。两条维度应当分别核对。</p>
+        <summary>思考题：离线用预训练文本编码器、在线只做向量近邻检索，算生成式检索吗？</summary>
+        <p>按本章“逐位预测物品编码序列”的定义，不算。它确实使用了预训练语言表示（第一条维度为“是”），但找回物品靠的是向量相似度检索而非编码解码（第二条维度为“否”）。反过来，如果用人工编码、从零训练编码序列预测器，且上游也不用预训练语言组件，则只有第二条成立。仅换在线检索器仍可能保留离线 Sentence-T5 制码，此时两条都成立。两条维度应当分别核对。</p>
       </details>
       <p>在仓库根目录运行：<code>.venv/bin/python labs/llm_rec_foundations/run.py</code>。配套文档：<a href="labs/llm_rec_foundations/README.md">中文指南与接口说明</a> · <a href="labs/llm_rec_foundations/VERIFICATION.md">运行核对记录</a>。</p>
       <details>
         <summary>查看本地脚本使用的示例数据与输出文件</summary>
-        <p><a href="labs/llm_rec_foundations/fixtures.json">示例数据</a> · <a href="labs/llm_rec_foundations/method-cards.json">方法接口卡</a> · <a href="labs/llm_rec_foundations/protocol.json">评测规则</a> · <a href="labs/llm_rec_foundations/evidence/report.json">汇总报告</a> · <a href="labs/llm_rec_foundations/evidence/requests.jsonl">720 条测试请求</a> · <a href="labs/llm_rec_foundations/evidence/permutations.jsonl">2160 条规则输出</a></p>
+        <p><a href="labs/llm_rec_foundations/fixtures.json">示例数据</a> · <a href="labs/llm_rec_foundations/method-cards.json">方法接口卡</a> · <a href="labs/llm_rec_foundations/protocol.json">评测规则</a> · <a href="labs/llm_rec_foundations/evidence-v2/report.json">汇总报告</a> · <a href="labs/llm_rec_foundations/evidence-v2/requests.jsonl">F.04 的 720 条排列请求</a> · <a href="labs/llm_rec_foundations/evidence/permutations.jsonl">2160 条规则输出</a></p>
       </details>
       <form class="numeric-exercise quiz" id="lrf-F01-transfer" data-answer="4" data-tolerance="0.000001">
         <h3>延伸检查 · 拆清两条路线维度</h3>
@@ -469,10 +469,10 @@
         </div>
         <div class="lm-panel" id="lmPanel3" hidden>
           <h3>3 · 第一位：累加分支质量</h3>
-          <p>先猜一猜：在默认科普请求、α = 0.5、全候选池下，如果只把温度 T 从 0.1 调到 0.35 再调到 2，贪心解码的结果会切换几次？下方三张对比卡片展示了不同温度下的前缀质量（蓝条表示前缀 <code>0</code> 的概率占比）。</p>
+          <p>先猜一猜：在默认科普请求、α = 0.5、全候选池下，如果只把温度 T 从 0.1 调到 0.35 再调到 2，贪心解码的结果会切换几次？下方三张卡片随当前请求、α 和候选池重算不同温度下的前缀质量（蓝条表示前缀 <code>0</code> 的概率占比）。</p>
           <div class="lm-tree" id="lmTree"></div>
           <details>
-            <summary>核对答案后，试着把束宽改为 2 再跑一次</summary>
+            <summary>默认题解 · 仅限科普、α = 0.5、全池。试把束宽改为 2</summary>
             前缀 <code>0</code> 的总质量依次约为 0.335 → 0.522 → 0.442，因此贪心结果会经历 <strong>C → A → C</strong> 两次切换，但概率最高的叶子始终是 C。温度升高会让叶子概率趋向均匀，此时分支下叶子数越多（前缀 <code>1</code> 有三片叶子，前缀 <code>0</code> 只有两片），总质量反而更容易占优。把束宽设为 2 后，两侧分支都能进入下一轮，C 就不会在第一层被提前剪掉。注意，这里是对完整叶子先做 Softmax 再按前缀求和，与逐位自回归模型直接对每一步 logits（未归一化的原始分数）调温度有所不同。
           </details>
           <div class="table-scroll" id="lmRootTable"></div>
@@ -584,8 +584,8 @@ prefix_mass = 对共享前缀的叶子概率求和
       <form class="choice-exercise quiz" id="lm-axes-ex" data-answer="separate" data-explanation="是否使用预训练语言模型，与是否逐位预测物品编码，是两条彼此独立的维度。">
         <h3>7 · 生成式检索不等于聊天模型</h3>
         <p>一个系统采用人工物品编码，并从零训练序列预测器来逐位生成编码，整个流程没有任何预训练文本编码器或语言模型。下面哪句话准确？</p>
-        <label><input type="radio" name="lm-axes" value="same">只要在生成物品编码，就一定是在调用预训练对话大模型。</label>
         <label><input type="radio" name="lm-axes" value="separate">它可以属于生成式检索，同时并不使用预训练语言模型。</label>
+        <label><input type="radio" name="lm-axes" value="same">只要在生成物品编码，就一定是在调用预训练对话大模型。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -646,10 +646,10 @@ prefix_mass = 对共享前缀的叶子概率求和
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/llm-recommendation-core.js?v=1d0285268eb4"></script>
-<script src="assets/llm-recommendation-map.js?v=e3021203ccdc"></script>
+<script src="assets/llm-recommendation-map.js?v=67b920f5d183"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

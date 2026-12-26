@@ -13,3 +13,18 @@ test('首块全遮时部分输出未定义，已累积后的全遮块只保留�
   const masked = trace([0, 0, -Infinity, -Infinity], [4, 6, 9, 8]).rows[1];
   assert.deepEqual([masked.carriedL, masked.blockL, masked.output], [2, 0, 5]);
 });
+test('FP32 equal-score recovery loses the LSE correction at 1e8',()=>{
+  const {recoverEqualScores}=require('../assets/flash-attention-paper.js');
+  assert.equal(recoverEqualScores(0).merged,0.5);
+  assert.ok(Math.abs(recoverEqualScores(10000).merged-0.4998939)<1e-7);
+  assert.deepEqual(recoverEqualScores(1e8),{lse:1e8,correction:0,merged:1,split:.5});
+  for(const q of [0,10000,1e8])assert.equal(recoverEqualScores(q).split,.5);
+});
+test('IO terms normalized by N² cross at d², down to Nd at capacity Nd',()=>{
+  const {ioTerms}=require('../assets/flash-attention-paper.js');
+  assert.deepEqual(ioTerms(1024),{small:2,tiled:4,minimum:2});
+  assert.deepEqual(ioTerms(4096),{small:1,tiled:1,minimum:1});
+  assert.deepEqual(ioTerms(16384),{small:.5,tiled:.25,minimum:.25});
+  assert.equal(ioTerms(262144).minimum*4096**2,4096*64);
+  for(const n of [63,262145,NaN])assert.throws(()=>ioTerms(n),RangeError);
+});

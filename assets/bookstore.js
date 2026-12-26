@@ -85,7 +85,7 @@
     const pool = full ? ['D','E'] : ['D'];
     const ids = {ok:['E','D'],repeat:['E','E'],other:['D'],invent:['E','D']}[reply];
     const valid = ids.length === pool.length && pool.every(id => ids.includes(id));
-    return {ids, valid, hit:ids[0] === 'E', inList:ids.includes('E'),
+    return {ids, valid, hit:ids[0] === 'E', validHit:valid && ids[0] === 'E', inList:ids.includes('E'),
       grounded:reply !== 'invent', reason:reply === 'invent' ? 'E 获得文学大奖' : 'E 是故事类'};
   }
 
@@ -187,7 +187,7 @@
     const full = controls.pool.selectedIndex === 0;
     const a = checkAnswer(full,controls.reply.value);
     $('answerResult').innerHTML = `<p>排序和理由　${a.ids.join(' → ')}。${a.reason}。</p><p>结构化输出　<code>${JSON.stringify({ids:a.ids})}</code></p>
-      <p>榜首命中 E　${a.hit?'是':'否'}　｜　候选完整无重复　${a.valid?'是':'否'}　｜　理由有资料支持　${a.grounded?'是':'否'}　｜　解释对象在榜　${a.inList?'是':'否'}</p>
+      <p>原始首位是 E　${a.hit?'是':'否'}　｜　有效榜首命中 E　${a.validHit?'是':'否'}　｜　候选完整无重复　${a.valid?'是':'否'}　｜　理由有资料支持　${a.grounded?'是':'否'}　｜　解释对象在榜　${a.inList?'是':'否'}</p>
       <strong>${full ? '能解析书号后，还要逐项检查内容。' : '重排只能使用 D。若要找回 E，须重新召回，或允许生成端查询含 E 的全目录。'}</strong>`;
     const retry = controls.retry.value;
     const count = retry === 'new' ? 2 : 1;

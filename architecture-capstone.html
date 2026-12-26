@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="在普通电脑上走通“定约束 → 选架构 → 算预算 → 训练验证 → 推理服务实测”的完整流程，用可复现的数据交付一个微型端到端系统方案。">
   <title>I.12 综合架构练习：用约束、预算和实测交付一个方案 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
@@ -29,7 +29,7 @@
     <section class="article-section" id="contract">
       <h2>01 · 先定验收目标，再敲定架构</h2>
       <p>建议先学习 <a href="model-config-architecture.html">I.02 模型配置与参数计算</a>、<a href="single-device-training.html">I.06 单设备训练测量</a>、<a href="inference-service-architecture.html">I.10 推理服务架构</a>、<a href="inference-performance.html">I.11 推理性能分析</a>、<a href="method-selection.html">E.04 方法选择</a> 与 <a href="llm-evaluation.html">H.06 模型评估</a>。好的工程方案不是事后挑一条最好看的曲线，而是事前把目标和约束写死，让另一位读者可以独立复算与证伪。</p>
-      <div class="architecture-contract"><strong>本次方案的目标与约束：</strong>在普通电脑单线程 CPU 上，训练一个能预测 <code>mod 8</code> 数列下一项的小模型并接入推理循环。预先固定的验收标准为：① <strong>质量</strong>：留出验证集 token 准确率 ≥ 50%，且平均负对数似然（<strong>NLL，Negative Log-Likelihood</strong>）低于训练集上的二元语法（<strong>Bigram</strong>）基线；② <strong>延迟</strong>：6 请求基准全部完成，7 轮合计 42 个混合请求的最近秩 <strong>P95 E2E &lt; 5 ms</strong>；③ <strong>逻辑载荷预算</strong>：FP32 权重与预留逻辑 KV Cache 之和 ≤ <strong>64 KiB</strong>（65,536 B，仅约束这两项张量载荷，不等同于操作系统进程总内存）。</div>
+      <div class="architecture-contract"><strong>本次方案的目标与约束：</strong>在普通电脑单线程 CPU 上，训练一个能预测 <code>mod 8</code> 数列下一项的小模型并接入推理循环。预先固定的验收标准为：① <strong>质量</strong>：留出验证集 token 准确率 ≥ 50%，且平均负对数似然（<strong>NLL，Negative Log-Likelihood</strong>）低于二元语法（<strong>Bigram</strong>）在同一验证集的 NLL。Bigram 用训练集计数并做加一平滑；② <strong>延迟</strong>：6 请求基准全部完成，7 轮合计 42 个混合请求的最近秩 <strong>P95 E2E &lt; 5 ms</strong>；③ <strong>逻辑载荷预算</strong>：FP32 权重与预留逻辑 KV Cache 之和 ≤ <strong>64 KiB</strong>（65,536 B，仅约束这两项张量载荷，不等同于操作系统进程总内存）。</div>
       <p>数据准备方面，共有 24 条 <code>mod 8</code> 数列模板，按起始数字分组切分：起点为 2 和 6 的 6 条模板留作验证集，其余 18 条模板用于训练（词表大小 13，训练与验证有效目标分别为 180 个与 60 个 token）。整个流程固定批大小 8、训练 200 步，不做基于验证集的超参数搜索，也没有额外划分独立最终测试集——严格守住训练集与验证集的隔离边界，避免数据泄漏。</p>
       <figure class="architecture-figure" tabindex="0">
         <svg viewBox="0 0 820 240" role="img" aria-label="交付图 1：10,336 参数的微型解码器架构">
@@ -91,12 +91,23 @@
           <text x="400" y="178" text-anchor="middle">6 条验证模板：绕过参数更新，仅用于冻结评估</text>
           <rect class="box" x="20" y="235" width="780" height="72" rx="9"/>
           <text x="410" y="259" text-anchor="middle">训练共采样读取 1,600 条次（来自 18 条模板的重复采样），并非 1,600 条独立模板</text>
-          <text x="410" y="281" text-anchor="middle">标准单步右移标签：X = s[:-1]，Y = s[1:]；训练与验证分别为 180 与 60 个目标 token</text>
+          <text x="410" y="281" text-anchor="middle">用下一词作标签：X = s[:-1]，Y = s[1:]；训练与验证分别为 180 与 60 个目标 token</text>
           <text x="25" y="345">验证集不参与调参；如需评估断点重启恢复能力，可对照 E.15 的检查点恢复实验。</text>
         </svg>
-        <figcaption>固定模型随机种子 73、数据采样种子 2026、训练 200 步并保存权重检查点。训练与验证严格隔离，确保评估分数真实反映未见起点的泛化表现。</figcaption>
+        <figcaption>固定模型随机种子 73、数据采样种子 2026、训练 200 步并保存权重检查点。起点 2、6 留给验证，数字 2、6 仍可在训练数列的其他位置出现。</figcaption>
       </figure>
-      <p>固定 200 步训练完成后，留出验证集的准确率达到 <strong>46 / 60 ≈ 76.67%</strong>（远超 ≥ 50% 的目标），平均负对数似然 <code>NLL = 1.14233</code>、困惑度（<strong>PPL，Perplexity</strong>，即 <code>exp(NLL)</code>）约 <code>3.134</code>；作为对照，训练集统计出的二元语法（Bigram）基线在验证集上只有 <code>NLL = 1.86947</code>、<code>PPL ≈ 6.485</code>。这说明小模型确实在未见起点上泛化出了数列规律；当然，这一结果仅限于当前合成任务，不能外推为通用自然语言能力。</p>
+      <p>固定 200 步后，模型在 6 条验证数列上的平均负对数似然为 <code>1.14233</code>，困惑度 <code>exp(NLL) ≈ 3.134</code>。Bigram 对每个前词的 13 种可能后词各加一次计数，再按行归一化。在同一验证集上，基线 NLL 为 <code>1.86947</code>，困惑度约 <code>6.485</code>。</p>
+      <h3>答对 46 个位置，能续对几整条？</h3>
+      <p>把每条序列拆成起始符 BOS、步长、起点、后续七个数字和结束符 EOS。只给 BOS 时，输入里没有提示要选哪个步长。给定步长，也不能唯一确定起点。</p>
+      <div class="table-scroll" tabindex="0"><table>
+        <thead><tr><th>任务</th><th>给模型什么</th><th>正确数</th></tr></thead>
+        <tbody>
+          <tr><th>所有下一词目标</th><td>每次都给真实前缀。步长 2/6，起点 0/6，后续数字 38/42，EOS 6/6</td><td>46/60 ≈ 76.67%</td></tr>
+          <tr><th>只看后续数字</th><td>仍给真实前缀，只取上一行中七个数字的位置</td><td>38/42</td></tr>
+          <tr><th>整条续写</th><td>只给 BOS、步长和起点，贪心续写七步，后一步读自己的预测。七个数字全对才计一条，不考 EOS</td><td>4/6</td></tr>
+        </tbody>
+      </table></div>
+      <p>例如起点 2、步长 1 时，第一个数应续 3，模型却续了 6。50% 的门槛只验收首行的混合目标，不能凭它断言模型掌握了完整规则。后两行是按存档配置重训并核对权重摘要后的补充实验，可用<a href="labs/inference_service/test_service.py">测试中的 test_validation_tasks</a> 复算。</p>
     </section>
 
     <section class="article-section" id="budget">
@@ -176,7 +187,7 @@
           <rect class="box" x="20" y="20" width="240" height="94" rx="9"/>
           <text x="140.0" y="44" text-anchor="middle">固定 6 请求突发负载</text>
           <text x="140.0" y="66" text-anchor="middle">贪心解码固定输出 36 token</text>
-          <text x="140.0" y="88" text-anchor="middle">忽略 EOS 保持算量一致</text>
+          <text x="140.0" y="88" text-anchor="middle">忽略 EOS 固定输出量</text>
           <path class="line" d="M260 65 L300 65" marker-end="url(#arch-arrow-2)"/>
           <rect class="alt" x="300" y="20" width="220" height="94" rx="9"/>
           <text x="410.0" y="44" text-anchor="middle">单进程 CPU 调度循环</text>
@@ -193,14 +204,14 @@
         </svg>
         <figcaption>这套实测记录精确绑定在当前微型模型、CPU 单线程循环与 6 请求突发负载上；更换硬件或并发模型后必须重新测量。</figcaption>
       </figure>
-      <p>把刚才训练好的权重接入服务循环后，先验证因果掩码与增量 KV 缓存的数值等价性，预热 1 轮，再连续执行 7 轮固定 6 请求突发负载。全部 <strong>42 / 42</strong> 个请求顺利完成，完成请求吞吐的轮次中位数为 <strong>26,270.99 token/s</strong>。</p>
-      <p>重点核对尾延迟目标：把 42 个完成请求的端到端延迟按升序排列，按最近秩法（Nearest-Rank）取第 <code>⌈0.95 × 42⌉ = 40</code> 条作为 P95——从提交计到进入清理为 <strong>1.375250 ms</strong>；如果改按释放事件时间戳重新排序，第 40 条为 <strong>1.375875 ms</strong>。两种计时方式都稳稳低于 5 ms 的预设目标。需要留意的是，这里的 42 条样本混合了不同提示长度和输出长度的请求，且 7 轮短窗口样本有限，生产环境还需要分长度桶做更长时间的压力测试。</p>
+      <p>把刚才训练好的权重接入服务循环后，先验证因果掩码与增量 KV 缓存的数值等价性，预热 1 轮，再连续执行 7 轮固定 6 请求突发负载。全部 <strong>42 / 42</strong> 个请求顺利完成，已完成请求的输出 token/s 的轮次中位数为 <strong>26,270.99 token/s</strong>。</p>
+      <p>重点核对尾延迟目标：把 42 个完成请求的端到端延迟按升序排列，按最近秩法（Nearest-Rank）取第 <code>⌈0.95 × 42⌉ = 40</code> 条作为 P95——从提交计到进入清理为 <strong>1.375250 ms</strong>；如果改按释放事件时间戳重新排序，第 40 条为 <strong>1.375875 ms</strong>。两种计时方式都稳稳低于 5 ms 的预设目标。需要留意的是，这里的 42 条样本混合了不同提示长度和输出长度的请求，且 7 轮短窗口样本有限，生产环境还需要分长度桶做更长时间的压力测试。<a href="inference-performance.html#arrival-lab">I.11 的到达时间实验</a>使用另一组随机权重的执行跨度，只用于分析排队，不计入本章验收。</p>
       <p>至此，质量、内存预算与延迟三项事前目标全部通过。顺便对照一下上一章：<a href="inference-performance.html">I.11</a> 的 42 次计时用的是随机初始化权重，而本章用的是训练后的权重，二者来自两组独立运行——工程交付中绝不能悄悄把一套实验的速度拼到另一套实验的质量上。</p>
     </section>
 
     <section class="article-section" id="handoff">
       <h2>05 · 动手在本地复现，并提前写好排查预案</h2>
-      <p>一份扎实的架构方案还要交代“万一不达标怎么办”：如果<strong>验证质量不达标</strong>，优先排查标签右移、模板隔离、因果掩码和训练损失曲线，确实需要增加数据或训练步数时应记录为新版本实验，绝不能事后偷偷放宽门槛；如果<strong>延迟超标</strong>，先检查线程绑定、计时边界和各阶段耗时拆解，不能靠剔除长请求来美化 P95；如果<strong>容量预算超额</strong>，应减少最大并发或截断长度并明确入口拒绝策略，而不能只在纸面上假想把精度改小就宣称达标。</p>
+      <p>一份扎实的架构方案还要交代“万一不达标怎么办”：如果<strong>验证质量不达标</strong>，优先排查下一词标签对齐、模板隔离、因果掩码和训练损失曲线，确实需要增加数据或训练步数时应记录为新版本实验，绝不能事后偷偷放宽门槛；如果<strong>延迟超标</strong>，先检查线程绑定、计时边界和各阶段耗时拆解，不能靠剔除长请求来美化 P95；如果<strong>容量预算超额</strong>，应减少最大并发或截断长度并明确入口拒绝策略，而不能只在纸面上假想把精度改小就宣称达标。</p>
       <p>在仓库根目录运行以下两条命令，即可亲自在本地完整复现本节的训练、预算校验和服务压测：</p>
       <pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.inference_service.capstone --out lab-runs/inference-service/capstone
 .venv/bin/python -m unittest labs.inference_service.test_service -v</pre>
@@ -234,8 +245,8 @@
     <footer>学习实验室 · I.12 综合架构实践</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
 <script src="assets/architecture-capstone.js?v=6dfa60d7b68d"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>

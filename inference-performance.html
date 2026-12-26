@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="用固定请求、重复计时和完整请求分母，厘清 TTFT、TPOT、ITL、E2E 与吞吐指标，并理解内核优化如何传导到真实推理服务。">
   <title>I.11 推理性能：每一个数字都带上负载与时钟 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -30,15 +30,16 @@
     <section class="article-section" id="start">
       <h2>01 · 看懂性能数字：先明确负载与计时范围</h2>
       <p>建议先阅读 <a href="inference-service-architecture.html">I.10 推理服务架构</a>、<a href="quantization.html">H.03 量化</a>、<a href="single-device-training.html">I.06 单设备测量</a> 与 <a href="generation-sampling.html">D.13 生成采样</a>。<a href="inference-throughput.html">H.02 推理吞吐</a> 帮我们建立了调度直觉，本章则用真实的本地计时记录去逐项核对。</p>
-      <p>为了让不同配置具有可比性，我们先固定一组基准负载：一次性突发提交（Burst）6 个请求，提示词长度依次为 <code>[3, 5, 2, 4, 3, 6]</code>，每个请求计划生成的新 token 数为 <code>[4, 6, 8, 4, 6, 8]</code>（合计 36 个输出 token）；采用贪心解码（Greedy）、随机种子 73、FP32 精度、单线程 CPU，以及同一个 10,336 参数的小模型。为了保证各配置的计算量完全一致，基准脚本刻意忽略序列结束符（<strong>EOS，End of Sequence</strong>），让每条请求都恰好生成满 <code>max_new</code> 个 token。</p>
+      <p>为了让不同配置具有可比性，我们先固定一组基准负载：一次性突发提交（Burst）6 个请求，提示词长度依次为 <code>[3, 5, 2, 4, 3, 6]</code>，每个请求计划生成的新 token 数为 <code>[4, 6, 8, 4, 6, 8]</code>（合计 36 个输出 token）；采用贪心解码（Greedy）、随机种子 73、FP32 精度、单线程 CPU，以及同一个 10,336 参数的小模型。为了固定各配置的输出量，基准脚本刻意忽略序列结束符（<strong>EOS，End of Sequence</strong>），让每条请求都恰好生成满 <code>max_new</code> 个 token。计算量仍有差异。提示长度 P、输出长度 G 时，增量 KV 只处理 P + G − 1 个输入位置，完整重算要处理 P 到 P + G − 1 的逐项和。六条合计分别是 <strong>53 和 238 个输入位置</strong>。</p>
       <p>接下来把推理服务最常用的四个时间与吞吐指标写清楚：<strong>TTFT（Time to First Token，首词延迟）</strong>衡量用户等多久看到第一个字；<strong>TPOT（Time Per Output Token，平均逐词间隔）</strong>衡量后续吐字的平均速度；<strong>ITL（Inter-Token Latency，单步词间延迟）</strong>指每两个相邻输出 token 之间的具体间隔；<strong>E2E（End-to-End，端到端总延迟）</strong>覆盖从请求进入服务到结束的完整耗时。</p>
       <div class="formula">
         TTFT = 首 token 发出时刻 − 请求提交时刻<br>
         TPOT = (末 token 发出时刻 − 首 token 发出时刻) / (输出 token 数 − 1)，输出不足 2 个时未定义<br>
         存档 E2E = 进入清理时刻 end_ns − 提交时刻 arrival_ns<br>
-        完成请求吞吐 = 成功完成请求的全部输出 token 数 / 整个观测窗口秒数
+        已完成请求的输出 token/s = 成功完成请求的全部输出 token 数 / 整个观测窗口秒数<br>
+        完成请求数/s = 成功完成的请求数 / 同一窗口秒数
       </div>
-      <p>解读这些指标时，有两条红线绝不能踩：第一，平均 TPOT 掩盖了每次实际间隔（ITL）的波动，更不能拿它冒充尾延迟（如 P95）；第二，中途被取消或到截止时刻仍未完成的请求，它们吐出的半截内容可以记进“全部已发 token”统计，但绝不能混进“完成请求吞吐”，更不能把慢请求从样本里删掉后再汇报整体延迟。在线服务容量规划时，工程上更常用<strong>有效吞吐（Goodput）</strong>——只统计<strong>同时满足 TTFT 与 TPOT 服务水平目标（SLO）</strong>的请求吞吐，避免出现“总 token/s 很高，但半数用户都在忍受超时卡顿”的假繁荣。</p>
+      <p>解读这些指标时，有两条红线绝不能踩：第一，平均 TPOT 掩盖了每次实际间隔（ITL）的波动，更不能拿它冒充尾延迟（如 P95）；第二，中途被取消或到截止时刻仍未完成的请求，它们吐出的半截内容可以记进“全部已发 token”统计，但绝不能混进“已完成请求的输出 token/s”，更不能把慢请求从样本里删掉后再汇报整体延迟。在线服务容量规划时，工程上更常用<strong>有效吞吐（Goodput）</strong>——按整个观察窗口统计<strong>满足预先约定的服务水平目标（SLO）并完成的请求数/s</strong>。目标可以约束 TTFT 和 TPOT，也可以像下方实验那样单独限制最长 ITL，避免出现“总 token/s 很高，但半数用户都在忍受超时卡顿”的假繁荣。</p>
 
       <figure class="course-figure" id="cf-i11-request-clocks">
         <div class="course-figure-scroll" tabindex="0" role="region" aria-label="三个性能指标各量哪一段，可横向滚动">
@@ -49,7 +50,7 @@
 
       <details>
         <summary>算一算 · 双槽增量缓存第 1 次运行时，请求 R0 的 E2E 是多少纳秒？</summary>
-        <p>日志显示 R0 在 <code>209 ns</code> 提交，在 <code>283,625 ns</code> 生成完最后一个 token 并进入清理，两者相减得到 <code>283,416 ns</code>。随后服务归还 KV 块、清空请求引用，在 <code>284,209 ns</code> 记下释放事件——若把释放完成当作终点，延迟会多出 <code>584 ns</code>。在 42 次运行共 252 个请求里，释放时间戳都晚于各自的 <code>end_ns</code>，因此对比任何延迟数字前都必须先确认终点定义。</p>
+        <p>日志显示 R0 在 <code>209 ns</code> 提交，在 <code>282,167 ns</code> 生成最后一个 token，至 <code>283,625 ns</code> 才进入清理。用进入清理时刻减去提交时刻得到 <code>283,416 ns</code>。随后服务归还 KV 块、清空请求引用，在 <code>284,209 ns</code> 记下释放事件——若把释放完成当作终点，延迟会多出 <code>584 ns</code>。在 42 次运行共 252 个请求里，释放时间戳都晚于各自的 <code>end_ns</code>，因此对比任何延迟数字前都必须先确认终点定义。</p>
       </details>
     </section>
 
@@ -73,7 +74,7 @@
           <path class="line" d="M160 300 V306 M290 300 V306 M420 300 V306 M550 300 V306 M680 300 V306"/>
           <path class="line" d="M89 255 H95 M89 165 H95 M89 75 H95"/>
           <text x="427" y="356" text-anchor="middle">7 次运行的请求平均 E2E 中位数（ms，计至清理开始）→</text>
-          <text x="16" y="22">7 次完成词元吞吐中位数（词元/秒）</text>
+          <text x="16" y="22">7 次已完成请求的输出 token/s 中位数</text>
           <text x="160" y="326" text-anchor="middle">0.7</text>
           <text x="290" y="326" text-anchor="middle">0.8</text>
           <text x="420" y="326" text-anchor="middle">0.9</text>
@@ -119,9 +120,38 @@
         </div>
         <p>以下 E2E 计时截至进入清理，吞吐分母覆盖整次运行窗口；每组包含 7 次重复、每次 6 个请求。</p>
         <div id="perfSummary" aria-live="polite"></div>
+        <p id="perfRates"></p>
         <details><summary>查看原始记录</summary><pre class="architecture-output" id="perfOutput"></pre></details>
       </div>
       <p>从图和表里能读出一个非常反直觉却极重要的事实：在这套逐请求循环的 CPU 实现里，把活跃槽从 1 扩到 4，确实能让更多请求更早拿到第一个 token（压低排队的 TTFT），但大家轮流等待彼此吐字，反而把平均 TPOT 和 E2E 拉高了，而且因为没有把多条请求合并成大矩阵并行计算（Tensor Batching），吞吐几乎没有随槽数增长！同样地，开启增量 KV Cache 省去了重复算历史前缀，但在短序列与 Python 框架开销并存时，实际提升约 11%，远不如长序列大矩阵下那么夸张。</p>
+    </section>
+
+    <section class="article-section" id="arrival-lab">
+      <h2>对照实验 · 把同样六条请求错开提交，谁少等了？</h2>
+      <p>先猜 R5 的首词延迟会怎样变。实验固定上面双槽、增量 KV 的第一次 CPU 记录，每次派发耗时取该请求的 <code>execute_start</code> 到对应 <code>token_times_ns</code> 的差。保留六条输入、输出长度、模型和单线程执行顺序规则。第一组同时到达，第二组只改到达间隔。</p>
+      <div class="lab">
+        <div class="service-controls">
+          <label>分时提交间隔<select id="arrivalGap"><option value="50">50 μs</option><option value="100">100 μs</option><option value="150" selected>150 μs</option></select></label>
+          <label>两组使用相同规则<select id="arrivalPolicy"><option value="normal">正常运行</option><option value="stress">缩短队列、取消与截止</option></select></label>
+          <label>展开逐请求明细<select id="arrivalTrace"><option value="burst">同时到达</option><option value="spaced">分时到达</option></select></label>
+          <button class="btn" type="button" id="arrivalReset">重置到达实验</button>
+        </div>
+        <p>假设服务目标为首词 ≤ 300 μs、最长单次间隔 ≤ 80 μs、到末词 ≤ 700 μs。三项都满足且成功完成才算达标。分母从第一条到达计到整组结束，包含空闲。</p>
+        <div class="table-scroll" tabindex="0"><table>
+          <thead><tr><th>到达方式</th><th>完成 / 拒绝 / 取消 / 截止</th><th>窗口 μs</th><th>达标 / 提交</th><th>达标请求数/s</th></tr></thead>
+          <tbody id="arrivalTotals"></tbody>
+        </table></div>
+        <p id="arrivalNote" aria-live="polite"></p>
+        <div class="table-scroll" tabindex="0"><table>
+          <thead><tr><th>请求</th><th>到达</th><th>排队</th><th>首词延迟</th><th>平均间隔</th><th>最长间隔</th><th>到末词</th><th>结果</th></tr></thead>
+          <tbody id="arrivalRows"></tbody>
+        </table></div>
+        <p class="small">时间单位为 μs，判定用未舍入值。“—”表示没有该观测。排队计至准入或排队截止，拒绝未入队。取消或截止只保留已观察到的首词和间隔。</p>
+        <details><summary>模拟如何处理到达和截止？</summary>
+          <p>按到达顺序入队（同时到达按 R0 到 R5 排），每轮开始先接收已到达请求，再按顺序补到两个活跃槽，每槽串行发一个词。正常队列上限 8。切换第二组规则后，两边队列上限均为 5，满时拒绝，R2 发两词后取消，到 800 μs 停机，跨过截止的词不交付。用六条请求核对四种状态之和。</p>
+          <p>双槽最多同时预留 8 块，16 块足够。这里固定逐词成本，忽略分词、清理和调度开销，也不重新运行模型。结果是模拟，不能用来推断线上容量。把间隔要求假想收紧到 75 μs。看正常突发的 R1，平均间隔和最长一次等待会给出相同判断吗？</p>
+        </details>
+      </div>
     </section>
 
     <section class="article-section" id="kernel">
@@ -159,7 +189,7 @@
       <ul>
         <li><strong>连续批处理（Continuous Batching）：</strong>静态批处理必须傻等批里最长的那条请求结束，连续批处理则允许在每个解码步结束时立刻把新请求补进空位，但它也带来了不同长度拼接、KV 块碎片和显存容量调度的复杂度。</li>
         <li><strong>权重量化与 KV 量化：</strong>把权重压缩到更低精度能减少显存读写，却可能引入反量化计算和量化参数元数据开销；只有配合专用的低精度算子与硬件支持，体积缩小才能真正兑现成速度提升，且必须同步守住生成质量底线。</li>
-        <li><strong>推测解码（Speculative Decoding）与 PD 分离（Prefill / Decode Disaggregation）：</strong>前者引入了草稿模型前向和批量验证开销，一旦接受率偏低反而可能拖慢速度；后者虽然隔离了长输入对流式吐字的干扰，却把跨节点 KV 传输塞进了首词延迟。</li>
+        <li><strong>推测解码（Speculative Decoding）与 PD 分离（Prefill / Decode Disaggregation）：</strong>前者引入了草稿模型前向和批量验证开销，一旦接受率偏低反而可能拖慢速度；后者让长预填充与解码分开运行。若等 D 端收齐 KV 才交付首词，串行传输时间全部计入 TTFT。若 P 端先流出首词，传输等待可能落在第一、二词的间隔里。</li>
         <li><strong>CUDA Graphs 与 <code>torch.compile</code>：</strong>在小批量 Decode 阶段，单步 GPU 计算时间极短，CPU 逐个向 GPU 下发数百个小 kernel 的<strong>启动开销（launch overhead）</strong>甚至可能超过计算本身。CUDA Graphs 把一整步解码的 kernel 序列预先录制成一张执行图，运行时只需一次轻量提交即可重放；代价是要求输入张量形状和内存地址固定（推理引擎通常按常见批大小如 1、2、4、8、16… 分桶捕获多张图，并在需要时补零对齐）。</li>
       </ul>
       <figure class="architecture-figure" tabindex="0">
@@ -197,7 +227,7 @@
 
     <section class="article-section" id="practice">
       <h2>05 · 保留未完成请求，避免被片面指标误导</h2>
-      <p>如果压测只跑固定时长就强行截断，怎么算吞吐才不会欺骗自己？在配套的截断对照实验里，调度器只运行 2 轮便停机：6 条请求全部处于未完成（Unfinished）状态，但系统确实已经吐出了 2 个 token。此时，如果统计<strong>完成请求吞吐</strong>，分子为 0，吞吐为 <code>0 token/s</code>；而统计<strong>全部已发 token 吞吐</strong>，分子是 2，数值为正——两者分母都是同一段观测窗口时长，差别完全在分子定义上。同样，所有被取消、被入口拒绝或超时的请求，都必须按总提交请求数完整列出。</p>
+      <p>如果压测只跑固定时长就强行截断，怎么算吞吐才不会欺骗自己？在配套的截断对照实验里，上限是 2 次单请求派发，两个槽各执行一次，共 1 轮便停机：6 条请求全部处于未完成（Unfinished）状态，但系统确实已经吐出了 2 个 token。此时，如果统计<strong>已完成请求的输出 token/s</strong>，分子为 0，吞吐为 <code>0 token/s</code>；而统计<strong>全部已发 token 吞吐</strong>，分子是 2，数值为正——两者分母都是同一段观测窗口时长，差别完全在分子定义上。同样，所有被取消、被入口拒绝或超时的请求，都必须按总提交请求数完整列出。</p>
 
       <form class="quiz numeric-exercise" id="perf-tpot" data-answer="4">
         <label for="perf-tpot-answer">1 · 某请求在 0 ms 提交，先后在 4 ms、7 ms、12 ms 发出 3 个输出 token。它的平均 TPOT 是多少 ms？</label>
@@ -229,10 +259,10 @@
     <footer>学习实验室 · I.11 推理性能分析</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
-<script src="assets/inference-performance.js?v=326d774cfe23"></script>
+<script src="assets/inference-performance.js?v=471ddbe9434d"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

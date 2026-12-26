@@ -26,4 +26,13 @@ test('真实UI梯度四步、实际候选应用与重新求导一致',()=>{const
 test('真实UI零方向/过大η/候选越界均保留数学意义与禁用边界',()=>{const h=harness(),n=h.n;h.click('dgStationary');assert.match(n.dgDirection.textContent,/单位方向=未定义.*单位负梯度方向未定义/);h.click('dgOvershoot');assert.match(n.dgStep.textContent,/q新=4\.24.*函数上升/);h.change('dgU',10);h.change('dgV',10);h.change('dgEta',1);h.click('dgGAll');assert.equal(n.dgApply.disabled,true);assert.match(n.dgStep.textContent,/超出可应用坐标范围/);});
 test('真实UI两实验互不失效，非法输入隐藏对应旧结果并可恢复',()=>{const h=harness(),n=h.n;h.click('dgAll');h.click('dgGAll');h.change('dgX','');h.click('dgAll');assert.equal(n.dgSResult.hidden,true);assert.equal(n.dgGResult.hidden,false);assert.match(n.dgSError.textContent,/不能为空/);h.click('dgReset');h.click('dgAll');h.change('dgU','NaN');h.click('dgGAll');assert.equal(n.dgGResult.hidden,true);assert.equal(n.dgSResult.hidden,false);h.click('dgGReset');h.click('dgGAll');assert.equal(n.dgGError.textContent,'');});
 test('10题元数据与独立手算一致，唯一ID/labels/公共契约有效',()=>{const expected=[0,2.75,1.25,1,3,-1,-1,.7,1.16,'local'];const forms=[...html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)];assert.equal(forms.length,10);forms.forEach(([,attrs],i)=>{const answer=attrs.match(/data-answer="([^"]+)"/)[1];typeof expected[i]==='number'?near(Number(answer),expected[i]):assert.equal(answer,expected[i]);});const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);assert.equal(ids.length,new Set(ids).size);for(const [,id]of html.matchAll(/<label\b[^>]*for="([^"]+)"/g))assert.ok(ids.includes(id),id);assert.match(html,/data-chapter="M\.04"/);assert.ok(ids.includes('lessonNav')&&ids.includes('chapterPagination'));assert.doesNotMatch(script,/fetch\(|localStorage|sessionStorage|Math\.random/);});
+test('尖点图例、重合的横坐标和固定差分间隔的舍入提示',()=>{
+ const h=harness(),n=h.n;
+ h.click('dgAbs');assert.match(n.dgCurve.textContent,/左斜率/);assert.doesNotMatch(n.dgCurve.textContent,/解析切线/);
+ h.click('dgReset');h.change('dgX','3');h.change('dgH','1e-16');h.click('dgAll');
+ assert.match(n.dgCentral.textContent,/ = 0.*重合/);assert.doesNotMatch(n.dgCurve.textContent,/割线/);
+ assert.deepEqual(n.dgCurve.children[0].children.filter(e=>e.tagName==='polyline').map(e=>e.attrs.stroke),['#3866d9','#7e49a4']);
+ h.change('dgU','1e-80');h.change('dgV','-1e-80');h.click('dgGAll');assert.match(n.dgQ.textContent,/间隔与坐标尺度不匹配/);
+});
+
 console.log(checks+' derivatives and gradients checks passed.');

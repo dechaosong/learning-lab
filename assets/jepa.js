@@ -13,12 +13,24 @@
     const loss = error[0] ** 2 + error[1] ** 2;
     const gradient = position ? 2 * error[0] * action : 0;
 
+    const reference = [1,2,3,4].map(p => encode(p, 1));
+    const guesses = [1,2,3,4].map(p => {
+      const [x, y] = encode(p, -1);
+      const distances = reference.map(([a,b]) => (a - x) ** 2 + (b - y) ** 2);
+      return distances.indexOf(Math.min(...distances)) + 1;
+    });
+    const vectors = reference.concat([1,2,3,4].map(p => encode(p,-1)));
+    const variance = [0,1].map(i => {
+      const mean = vectors.reduce((s,v) => s + v[i], 0) / vectors.length;
+      return vectors.reduce((s,v) => s + (v[i] - mean) ** 2, 0) / vectors.length;
+    });
+    const probe = {variance, guesses, correct: guesses.filter((p,i) => p === i+1).length};
     const states = new Set();
     for (let p = 1; p <= 4; p++) {
       states.add(encode(p, 1).join(','));
       states.add(encode(p, -1).join(','));
     }
-    return {context, target, prediction, error, loss, gradient, states: states.size, position};
+    return {context, target, prediction, error, loss, gradient, states: states.size, position, probe};
   }
 
   if (typeof module === 'object' && module.exports) module.exports = {evaluate};
@@ -49,6 +61,10 @@
       format(result.error[0] ** 2) + ' + ' + format(result.error[1] ** 2) + ' = ' + format(result.loss);
     byId('jepaGradient').textContent = '更新 ' + steps + ' 次　w = ' + format(weight) +
       '　∂L/∂w = ' + format(result.gradient);
+    const {variance, guesses, correct} = result.probe;
+    byId('jepaProbe').textContent = '八幅图的逐维总体方差 ' + vector(variance) +
+      '。真实位置 [1, 2, 3, 4]，读出 ' + vector(guesses) + '，命中 ' + correct + '/4。' +
+      (!result.position ? '四个参考向量相同，唯一命中来自并列规则。' : '换纹理后仍能定位。');
     byId('jepaStates').textContent = result.states + ' / 8';
     byId('jepaLocation').textContent = result.position ? '第 ' + result.target[0] + ' 格' : '位置已丢失';
     byId('jepaStep').disabled = !result.position || steps === 4;

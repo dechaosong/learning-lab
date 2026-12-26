@@ -55,7 +55,7 @@
   const $=id=>document.getElementById(id),esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=(x,n=5)=>x===null?'—':Number(x).toFixed(n),tok=x=>x===null?'忽略':C.vocabulary[x];
   let model=base(),batch=build(),steps=0,reveal=0,selected=0,last=null,sftPlayer=null;
-  const stageLabels=()=>[(batch.cfg.mode==='response'&&batch.cfg.fault!=='ignore'?'1. Prompt 区域 mask=0 忽略':'1. 提示词目标'),'2. 首答目标','3. 后续回答','4. EOS、补齐与分母'];
+  const stageLabels=()=>[(batch.cfg.mode==='response'&&batch.cfg.fault!=='ignore'?'1. 目标在 Prompt 区域 mask=0 忽略':'1. 提示词目标'),'2. 首答目标','3. 后续回答','4. EOS、补齐与分母'];
   function config(){return {mode:$('sftMode').value,owner:$('sftOwner').value,fault:$('sftFault').value,eos:$('sftEOS').checked,reduction:$('sftReduction').value};}
   function scores(m){return {train:evaluate(m,batch).loss,held:evaluate(m,build(VALID)).loss,old:P.evaluate(m,P.VALID).loss};}
   let history=[scores(model)];

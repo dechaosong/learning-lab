@@ -27,6 +27,16 @@ const API={sigmoid,softplus,pairFromScores,features,score,pair,batch,update,veri
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),esc=s=>root.Lesson.escape(s),fmt=n=>Number(n).toFixed(5);
 let data=initial(),weights=[0,0],steps=0,stage=0,selected=0;
+document.addEventListener('DOMContentLoaded',()=>{
+ const votes=[$('ptVoteA'),$('ptVoteB')];
+ function showLabels(){
+  const result=root.PreferenceTraining.annotation(...votes.map(v=>v.value));
+  $('pl-vote-labels').textContent=!result.train?'暂不分配 chosen / rejected。':
+    result.label==='chosen'?'候选 A → chosen，候选 B → rejected。':'候选 B → chosen，候选 A → rejected。';
+ }
+ votes.forEach(v=>v.addEventListener('change',showLabels));
+ showLabels();
+});
 function status(s){$('pl-status').textContent=s;}
 function resetModel(){weights=[0,0];steps=0;stage=0;$('pl-trace').textContent='尚未更新。可以依次点击下方按钮查看损失、梯度，并执行一次权重更新。';}
 function editor(){const row=data.train[selected];$('pl-row').innerHTML=data.train.map((r,i)=>`<option value="${i}">${esc(r.id)} · ${esc(r.prompt)}</option>`).join('');$('pl-row').value=String(selected);$('pl-prompt').textContent=row.prompt;$('pl-a').value=row.a;$('pl-b').value=row.b;$('pl-label').value=row.label;}

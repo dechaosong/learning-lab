@@ -198,7 +198,13 @@ class HarnessTest(unittest.TestCase):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 self.server.payloads.append(payload)
                 body = canonical({'id': 'synthetic-request', 'model': 'local-contract-fixture', 'usage': {'prompt_tokens': 5, 'completion_tokens': 3}, 'choices': [{'finish_reason': self.finish_reason, 'message': {'content': canonical({'tool': 'query', 'arguments': {'max_price': 20}})}}]}).encode()
+                if len(self.server.payloads) == 2:
+                    data = json.loads(body)
+                    del data['model']
+                    body = canonical(data).encode()
                 self.send_response(200)
+                if len(self.server.payloads) == 1:
+                    self.send_header('x-request-id', 'trace-1')
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -213,6 +219,13 @@ class HarnessTest(unittest.TestCase):
             self.assertEqual(meta['tokens']['completion_tokens'], 3)
             self.assertEqual(meta['model'], 'local-contract-fixture')
             self.assertEqual(server.payloads[0]['stream'], False)
+            self.assertEqual(meta['request_id'], 'trace-1')
+            self.assertEqual(meta['response_id'], 'synthetic-request')
+            _, missing = adapter.respond({'task': TASK}, 1)
+            self.assertIsNone(missing['model'])
+            self.assertIsNone(missing['request_id'])
+            self.assertEqual(missing['requested_model'], 'local-test')
+            self.assertEqual(missing['response_id'], 'synthetic-request')
             Handler.finish_reason = 'length'
             with self.assertRaisesRegex(ContractError, 'incomplete'):
                 adapter.respond({'task': TASK}, 1)

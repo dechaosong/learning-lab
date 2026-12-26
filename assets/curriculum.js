@@ -947,6 +947,21 @@ globalThis.COURSE = {
           ],
           "kind": "chapter",
           "href": "pca.html"
+        },
+        {
+          "code": "A.13",
+          "title": "上线后为什么变差？分布变化与监控",
+          "prerequisites": [
+            "A.06",
+            "A.08"
+          ],
+          "practicePrerequisites": [],
+          "tags": "分组加权错误率 标签晚到时的预测 分布偏移与监控 构成和组内率的两种分解 旧数据未覆盖的新组",
+          "kind": "chapter",
+          "description": "能在标签迟到时做有条件的预测，拆解总体变化，识别数据缺口与因果解释边界。",
+          "level": "",
+          "status": "ready",
+          "href": "distribution-shift.html"
         }
       ]
     },

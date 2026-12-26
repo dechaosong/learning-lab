@@ -119,7 +119,7 @@
 
       <section class="article-section" id="walkthrough">
         <h2>03 · 先做两次独立查询，再做一次依赖报价</h2>
-        <p>下面走一遍完整场景。青禾书店当前目录有两本书：<code>B01</code>《花园观察笔记》单价 19 元、库存 12 册；<code>B02</code>《城市散步地图》单价 29 元、库存 5 册。每单固定运费 8 元，无优惠，单位均为人民币元。用户问：“买 7 册，在两本里挑库存够且更便宜的那本，含运费一共多少钱？只问价不下单。”</p>
+        <p>下面走一遍完整场景。青禾书店当前目录有两本书：<code>B01</code>《花园观察笔记》单价 19 元、库存 12 册；<code>B02</code>《城市散步地图》单价 29 元、库存 5 册。这份独立目录每单固定收 8 元，不套用 G.02 的 SH2 免邮条件。即使 7 本 B01 的书款达到 133 元，仍收运费。用户问：“买 7 册，在两本里挑库存够且更便宜的那本，含运费一共多少钱？只问价不下单。”</p>
         <!-- cf-g03-tool-call-swimlane -->
         <figure class="course-figure" id="cf-g03-tool-call-swimlane">
           <div class="course-figure-scroll" tabindex="0" role="region" aria-label="调用 ID 连接提议、执行与回执，可横向滚动">
@@ -212,6 +212,7 @@
       <section class="article-section" id="foundation-receipts">
         <h2>回执绑定 · 调用 ID 必须准确指回原参数</h2>
         <p>收到工具返回时，只检查“有没有一个 <code>callId</code>”还不够。宿主在发出调用时，应把调用 ID、工具名与规范化参数记进待核验列表；回执到达后，先匹配尚未接纳的原请求，再逐项比对工具名与参数信息，全部一致才写入模型可见的观察记录。否则，一旦回执 ID 被错配或复用，就会把 B 书的价格安到 A 书头上。</p>
+        <p>先换到 Python 的 A/B 目录，各查 1 本，A 含运费 3800 分，B 含运费 3300 分，每单运费 800 分。小练习分别展示逐条匹配与整批接纳两种结果。Python 宿主逐条接纳，主工作台则要求整批通过，仍使用 B01、B02。</p>
         <label for="afToolFault">切换回执场景</label>
         <select id="afToolFault">
           <option value="reverse">正常乱序：B 先返回，ID 正确</option>
@@ -253,7 +254,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <p>脚本用 Python 标准库的 <code>ThreadPoolExecutor</code> 并发提交两项报价，并用同步事件确定性地让 B 先完成回填、再放行 A（不依赖不稳定的 <code>sleep</code> 碰运气）。这套本地脚本使用独立的示例目录（与本页工作台的 19 / 29 元书目分开），全程执行 1 次 <code>search_books</code> 加 2 次 <code>quote</code>，记录共 3 次只读调用，结果 B = 3300 分、A = 3800 分（均含 800 分运费）。同时配套的负面用例会验证字符串数量、越界书号、未授权工具和多余指令字段全部在执行前被拒（<code>execution_delta = 0</code>），以及 <code>read_timeout</code> 超时回执依然记作 1 次已发起的执行。</p>
         <details>
           <summary>延伸思考：把回执绑定迁移到新工具并接入真实模型</summary>
-          <p>设想把工具换成查资料包页数：<code>call x</code> 查包 R（120 页），<code>call y</code> 查包 S（80 页），结果 y 先返回、x 后返回。请先画出待核验表，再按调用 ID 归位——只按到达顺序存成 <code>[120, 80]</code> 而不绑定 ID 是不合格的；如果模型多提议了一个未知包 T，应在执行前拦截。学完 G.10 接上真实语言模型后，只需把模型接入“提出调用建议”这一环，完整保留宿主的登记、校验、执行、回填与独立核验即可。</p>
+          <p>设想把工具换成查资料包页数：<code>call x</code> 查包 R（120 页），<code>call y</code> 查包 S（80 页），结果 y 先返回、x 后返回。请先画出待核验表，再按调用 ID 归位——按到达顺序是 <code>[80, 120]</code>，按 x、y 归位才是 <code>[120, 80]</code>；如果模型多提议了一个未知包 T，应在执行前拦截。学完 G.10 接上真实语言模型后，只需把模型接入“提出调用建议”这一环，完整保留宿主的登记、校验、执行、回填与独立核验即可。</p>
         </details>
       </section>
 
@@ -295,8 +296,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="tc-structure" data-answer="type" data-explanation="quantity 要求是数值整数，字符串 '7' 虽然在语法上合法，但不符合 Schema 规定的字段类型。">
             <p><strong>3 · 参数校验：</strong>调用参数 <code>{"bookId":"B01","quantity":"7"}</code> 的问题出在哪里？</p>
-            <label><input type="radio" name="tc-structure" value="syntax" data-feedback="这段 JSON 的引号与逗号语法完全合法，问题出在 Schema 定义的字段类型。">它不是合法的 JSON。</label>
             <label><input type="radio" name="tc-structure" value="type">JSON 语法合法，但 <code>quantity</code> 的字段类型不符合本工具的参数规范。</label>
+            <label><input type="radio" name="tc-structure" value="syntax" data-feedback="这段 JSON 的引号与逗号语法完全合法，问题出在 Schema 定义的字段类型。">它不是合法的 JSON。</label>
             <button class="btn primary">检查结构</button>
             <p class="feedback" aria-live="polite"></p>
           </form>
@@ -313,8 +314,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="tc-dependency" data-answer="later" data-explanation="决定给哪本书报价依赖查书返回的价格与库存，因此 quote 必须等查书结果核验后再在下一轮提出。">
             <p><strong>5 · 调用依赖：</strong>任务要求“先找出库存够且更便宜的书，再对它报价”。<code>quote</code> 调用应当安排在哪一轮？</p>
-            <label><input type="radio" name="tc-dependency" value="parallel" data-feedback="在第一批查书请求刚发出时，价格和库存尚未返回，无法预先选定书号。">和两个 <code>lookup_book</code> 放进同一批并行发出。</label>
             <label><input type="radio" name="tc-dependency" value="later">等两次查书结果返回并核验后，再在下一轮提出。</label>
+            <label><input type="radio" name="tc-dependency" value="parallel" data-feedback="在第一批查书请求刚发出时，价格和库存尚未返回，无法预先选定书号。">和两个 <code>lookup_book</code> 放进同一批并行发出。</label>
             <button class="btn primary">检查依赖</button>
             <p class="feedback" aria-live="polite"></p>
           </form>
@@ -330,8 +331,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="tc-limits" data-answer="local" data-explanation="本页只验证了固定目录和规则下的本地查表、算术与回执校验，并未运行在线 LLM 或真实交易系统。">
             <p><strong>7 · 结论范围：</strong>在工作台顺利跑出 141 元后，最准确的表述是什么？</p>
-            <label><input type="radio" name="tc-limits" value="llm" data-feedback="本页由固定规则模拟助手，并未调用真实大语言模型。">证明某个真实大语言模型已经可靠掌握了书店报价业务。</label>
             <label><input type="radio" name="tc-limits" value="local">证明在此固定目录和输入下，本地查表、算术与回执校验链路均按预期通过。</label>
+            <label><input type="radio" name="tc-limits" value="llm" data-feedback="本页由固定规则模拟助手，并未调用真实大语言模型。">证明某个真实大语言模型已经可靠掌握了书店报价业务。</label>
             <button class="btn primary">检查结论</button>
             <p class="feedback" aria-live="polite"></p>
           </form>
@@ -352,8 +353,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/tool-calling.js"></script>
   <script src="assets/agent-foundations-tools.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

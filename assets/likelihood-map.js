@@ -19,7 +19,7 @@
   function invalidate(){frozen=null;stage=0;$('lmResults').hidden=true;$('lmError').textContent='';$('lmStatus').textContent='0/4 · 输入尚未锁定或已被修改，请重新揭示；旧结果与探针已清空。';clearProbe();}
   function read(){return {s:$('lmS').value,f:$('lmF').value,alpha:$('lmAlpha').value,beta:$('lmBeta').value};}
   function plot(q,probe){
-    const points=C.curve(q);
+    const points=C.curve(q,probe?.theta);
     function panel(low,high,title){
       const x=t=>50+660*(t-low)/(high-low);
       const visible=t=>t!==null&&t>=low&&t<=high;
@@ -38,10 +38,8 @@
         <text x="710" y="249" text-anchor="end">${high}</text></svg>`;
     }
     let html=panel(0,1,'相对似然');
-    if(q.mle.kind==='boundary'&&q.n>12){
-      const width=12/q.n;
-      html+=q.mle.value===1?panel(1-width,1,'右端放大'):panel(0,width,'左端放大');
-    }
+    const {low,high}=C.peakWindow(q);
+    if(high-low<1)html+=panel(low,high,low===0?'左端放大':high===1?'右端放大':'峰顶放大');
     return html;
   }
   function render(){const q=frozen,{s,f,alpha,beta}=q.input,best=C.probe(q,q.mle.value===null?.5:q.mle.value);$('lmResults').hidden=false;for(let i=1;i<=4;i++)$('lmStage'+i).hidden=i>stage;

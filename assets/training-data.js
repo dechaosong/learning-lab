@@ -19,7 +19,29 @@ function shingles(text){const t=tokenize(normalize(text));return new Set(t.lengt
 function jaccard(a,b){const A=shingles(a),B=shingles(b);const union=new Set([...A,...B]).size;if(!union)return 0;let intersection=0;for(const x of A)if(B.has(x))intersection++;return intersection/union;}
 function same(a,b,mode='near'){const x=normalize(a.text),y=normalize(b.text);return x!==''&&(x===y||(mode==='near'&&jaccard(x,y)>=.6));}
 function config(options={}){const c={...defaults,...options,weights:{...defaults.weights,...options.weights}};if(typeof c.clean!=='boolean'||typeof c.isolate!=='boolean'||!['none','exact','near'].includes(c.dedup)||!dateValid(c.cutoff)||!Number.isInteger(c.draws)||c.draws<0||c.draws>200)throw Error('配置不合法：抽取次数须为 0–200 整数，截止日须有效。');for(const s of sources)if(!Number.isFinite(c.weights[s])||c.weights[s]<0||c.weights[s]>100)throw Error('各来源权重须为 0–100 的有限数。');return c;}
-function allocate(pool,weights,n){const counts=Object.fromEntries(sources.map(s=>[s,0])),active=sources.filter(s=>weights[s]>0&&pool.some(d=>d.source===s)),sum=active.reduce((t,s)=>t+weights[s],0);if(!sum)return counts;const fractions=[];let used=0;for(const s of active){const exact=n*weights[s]/sum;counts[s]=Math.floor(exact);used+=counts[s];fractions.push({s,remainder:exact-counts[s]});}fractions.sort((a,b)=>b.remainder-a.remainder||sources.indexOf(a.s)-sources.indexOf(b.s));for(let i=0;i<n-used;i++)counts[fractions[i].s]++;return counts;}
+function allocate(pool,weights,n){
+ const counts=Object.fromEntries(sources.map(s=>[s,0]));
+ const active=sources.filter(s=>weights[s]>0&&pool.some(d=>d.source===s));
+ if(!active.length)return counts;
+ // Align decimal exponents before dividing. Equal remainders stay equal, even for 4/3 and 1/3.
+ const parts=active.map(s=>{
+   const [mantissa,exp=0]=String(weights[s]).split('e'),[whole,fraction='']=mantissa.split('.');
+   return {s,digits:BigInt(whole+fraction),power:Number(exp)-fraction.length};
+ });
+ const unit=Math.min(...parts.map(p=>p.power));
+ const integers=parts.map(p=>p.digits*10n**BigInt(p.power-unit));
+ const sum=integers.reduce((a,b)=>a+b);
+ let left=n;
+ const fractions=active.map((s,i)=>{
+   const numerator=BigInt(n)*integers[i];
+   counts[s]=Number(numerator/sum);
+   left-=counts[s];
+   return {s,remainder:numerator%sum};
+ });
+ fractions.sort((a,b)=>a.remainder===b.remainder?sources.indexOf(a.s)-sources.indexOf(b.s):a.remainder>b.remainder?-1:1);
+ for(let i=0;i<left;i++)counts[fractions[i].s]++;
+ return counts;
+}
 function pipeline(text,options={}){const c=config(options),raw=parse(text),removed=[],cleaned=[];for(const d of raw){const row={...d,text:c.clean?normalize(d.text):d.text};if(c.clean&&tokenize(row.text).length<2)removed.push({id:d.id,reason:'清洗：正文少于 2 Token'});else cleaned.push(row);}
  const valid=cleaned.filter(d=>d.split==='valid'),candidates=cleaned.filter(d=>d.split==='train');
  // Group connected components using provenance OR textual resemblance, independent of dedup mode.
@@ -48,7 +70,8 @@ function render(){try{run=pipeline($('dataCorpus').value,readConfig());$('dataEr
  $('dataRemoved').textContent=stage>=3?'已移除记录：'+(run.removed.map(x=>x.id+' → '+x.reason).join('；')||'无'):'继续点击“下一步”，查看隔离与去重阶段移除了哪些记录。';
  $('dataSummary').textContent=stage<4?'当前展示 '+rows.length+' 条记录；尚未进入抽取阶段。':'训练池 '+run.pool.length+' 条（'+run.poolContents+' 种规范化正文）；共抽取 '+run.sample.length+' 次，累计读取 '+run.tokens+' 个 Token，覆盖 '+run.uniqueRecords+' 条唯一记录 / '+run.uniqueContents+' 种正文；池内记录覆盖率 '+percent(run.coverage)+'。';
  const totalWeight=Object.values(run.config.weights).reduce((sum,w)=>sum+w,0);
- $('dataSourceTable').innerHTML=stage>=4?table(['来源','池中记录','配置权重','权重份额','实际抽取次数','Token 出现次数'],run.sourceStats.map(s=>[s.source,s.pool,run.config.weights[s.source],totalWeight?percent(run.config.weights[s.source]/totalWeight):'—',s.draws,s.tokens])):'';
+ const effective=run.sourceStats.reduce((sum,s)=>sum+(s.pool?run.config.weights[s.source]:0),0);
+ $('dataSourceTable').innerHTML=stage>=4?table(['来源','池中记录','配置权重','原配置份额','有效份额','实际抽取次数','Token 出现次数','Token 份额'],run.sourceStats.map(s=>[s.source,s.pool,run.config.weights[s.source],totalWeight?percent(run.config.weights[s.source]/totalWeight):'—',percent(effective?(s.pool?run.config.weights[s.source]:0)/effective:null),s.draws,s.tokens,percent(run.tokens?s.tokens/run.tokens:null)])):'';
  $('dataTrace').textContent=stage>=4?'实际抽取顺序：'+(run.sample.map(d=>d.id).join(' → ')||'无（预算为 0，或非空来源权重均为 0）。') :'';
  $('dataTokens').innerHTML=stage>=5?run.frequencies.map(([token,count])=>'<span class="token">'+esc(token)+'<small>'+count+' 次</small></span>').join(''):'';
  $('dataRisk').textContent=stage>=5?'验证记录共 '+run.valid.length+' 条；训练池内污染 '+run.contaminated.length+' / '+run.valid.length+'（'+percent(run.contaminationRate)+'）；本轮实际抽取暴露 '+run.exposed.length+' / '+run.valid.length+'（'+percent(run.exposureRate)+'）。受污染验证 ID：'+(run.contaminated.join('、')||'无')+'；超过截止日的训练记录：'+(run.future.join('、')||'无')+'。连通分组在清洗后建立，后续去重不会抹去同源关联。':'';

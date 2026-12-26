@@ -19,7 +19,7 @@
   function preset(id) { const c=CASES[id]; if (!c) throw new Error('未知场景'); return {...clone(c), caseId:id, update:'full'}; }
   function normalize(input) {
     const p=input || {};
-    return {task:String(p.task||'').trim(), methods:[...new Set((Array.isArray(p.methods)?p.methods:[]).filter(m=>Object.prototype.hasOwnProperty.call(METHODS,m)))], needs:{...p.needs}, resources:{...p.resources}, update:p.update==='lora'?'lora':'full', baseline:String(p.baseline||'').trim(), hypothesis:String(p.hypothesis||'').trim(), validation:String(p.validation||'').trim(), retention:String(p.retention||'').trim()};
+    return {task:String(p.task||'').trim(), methods:[...new Set((Array.isArray(p.methods)?p.methods:[]).filter(m=>Object.prototype.hasOwnProperty.call(METHODS,m)))], needs:{...p.needs}, resources:{...p.resources}, update:p.update==='lora'?'lora':'full', baseline:String(p.baseline||'').trim(), hypothesis:String(p.hypothesis||'').trim(), validation:String(p.validation||'').trim(), source:String(p.source||'').trim(), budget:String(p.budget||'').trim(), rollback:String(p.rollback||'').trim(), retention:String(p.retention||'').trim()};
   }
   function audit(input) {
     const p=normalize(input), m=new Set(p.methods), r=p.resources, n=p.needs, issues=[];
@@ -51,7 +51,7 @@
   function stageNext(stage) { return Math.min(4,Math.max(0,Number.isInteger(stage)?stage:0)+1); }
   function card(input) {
     const a=audit(input),p=a.plan;
-    return ['任务方案卡 · 工程审查清单',`任务：${p.task||'待补'}`,`基线：${p.baseline||'待补'}`,`候选：${p.methods.map(m=>METHODS[m].name).join(' + ')||'待选'}`,`参数更新：${a.training?(p.update==='lora'?'LoRA 适配器更新；有效模型改变，底座矩阵冻结':'按训练配置全量更新'):'没有训练，参数不变'}`,`可证伪预期：${p.hypothesis||'待补'}`,`独立验证：${p.validation||'待补'}`,`能力保持：${p.retention||'待补'}`,`退化风险：${a.flows.map(f=>f.risk).join('；')||'待分析'}`,`证据缺口：${a.gaps.map(i=>i.text).join('；')||'声明字段齐全，仍需审查记录质量并实际实验'}`, '结论：仅形成待验证方案；本页未测量收益、成本或模型能力。'].join('\n\n');
+    return ['任务方案卡 · 工程审查清单',`任务：${p.task||'待补'}`,`基线：${p.baseline||'待补'}`,`候选：${p.methods.map(m=>METHODS[m].name).join(' + ')||'待选'}`,`参数更新：${a.training?(p.update==='lora'?'LoRA 适配器更新；有效模型改变，底座矩阵冻结':'按训练配置全量更新'):'没有训练，参数不变'}`,`可证伪预期：${p.hypothesis||'待补'}`,`独立验证：${p.validation||'待补'}`,`数据来源与版本：${p.source||'待补'}`,`预算与成本明细：${p.budget||'待补'}`,`回退阈值与动作：${p.rollback||'待补'}`,`能力保持：${p.retention||'待补'}`,`退化风险：${a.flows.map(f=>f.risk).join('；')||'待分析'}`,`证据缺口：${a.gaps.map(i=>i.text).join('；')||'声明字段齐全，仍需审查记录质量并实际实验'}`, '结论：仅形成待验证方案；本页未测量收益、成本或模型能力。'].join('\n\n');
   }
   function compare(input) { const candidate=audit(input), baseline=audit({...input,methods:['prompt'],update:'full'}); return {candidate,baseline}; }
   const api={METHODS,CASES,preset,normalize,audit,stageNext,card,compare};
@@ -62,7 +62,7 @@
   let stage=0,showCompare=false;
   const needIds=['fresh','format','domain','arithmetic'],resourceIds=['baseline','docs','provenance','corpus','demos','validation','retention','conflict'];
   function read() {
-    return {task:$('msTask').value, methods:Object.keys(METHODS).filter(k=>$('ms-'+k).checked), needs:Object.fromEntries(needIds.map(k=>[k,$('ms-need-'+k).checked])), resources:Object.fromEntries(resourceIds.map(k=>[k,$('ms-data-'+k).checked])), update:$('msUpdate').value, baseline:$('msBaseline').value,hypothesis:$('msHypothesis').value,validation:$('msValidation').value,retention:$('msRetention').value};
+    return {task:$('msTask').value, methods:Object.keys(METHODS).filter(k=>$('ms-'+k).checked), needs:Object.fromEntries(needIds.map(k=>[k,$('ms-need-'+k).checked])), resources:Object.fromEntries(resourceIds.map(k=>[k,$('ms-data-'+k).checked])), update:$('msUpdate').value, baseline:$('msBaseline').value,hypothesis:$('msHypothesis').value,validation:$('msValidation').value,source:$('msSource').value,budget:$('msBudget').value,rollback:$('msRollback').value,retention:$('msRetention').value};
   }
   function fill(id) {
     const p=preset(id); $('msTask').value=p.task;
@@ -70,7 +70,7 @@
     needIds.forEach(k=>$('ms-need-'+k).checked=Boolean(p.needs[k]));
     resourceIds.forEach(k=>$('ms-data-'+k).checked=Boolean(p.resources[k]));
     $('msUpdate').value=p.update;
-    [['msBaseline','baseline'],['msHypothesis','hypothesis'],['msValidation','validation'],['msRetention','retention']].forEach(([id,k])=>$(id).value=p[k]);
+    [['msBaseline','baseline'],['msHypothesis','hypothesis'],['msValidation','validation'],['msRetention','retention'],['msSource','source'],['msBudget','budget'],['msRollback','rollback']].forEach(([id,k])=>$(id).value=p[k]||'');
     stage=0;showCompare=false;render();
   }
   function list(items) { return `<ul>${items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`; }

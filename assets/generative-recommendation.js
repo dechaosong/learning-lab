@@ -153,6 +153,24 @@
     }));
     return { loss:tokensCount ? loss/tokensCount : null, tokens:tokensCount, samples:rows.length };
   }
+  // Public diagnostics after the original holdout, never passed to fitOne.
+  const PROBES = ['ABE','BAA','EDB','BCC','CED'].map((s,i) => ({
+    id:'n'+(i+1), time:51+i, visible:51+i, history:s.slice(0,2).split(''), target:s[2]
+  }));
+  function historyAudit(model, extra=false) {
+    const groups=['历史与目标配对见过','历史见过，配对未见','历史未见'].map(label=>({label, rows:[]}));
+    for(const row of extra ? HOLDOUT.concat(PROBES) : HOLDOUT) {
+      const same=TRAIN.filter(t=>t.history.join('')===row.history.join(''));
+      const repeats=same.filter(t=>t.target===row.target).length;
+      const order=leaves(model,contextOf(row.history,model.cat)).slice(0,2).map(x=>x.id);
+      const rank=order.indexOf(row.target)+1;
+      groups[!same.length?2:repeats?0:1].rows.push({...row, repeats, order, rank});
+    }
+    return groups.map(({label,rows})=>({
+      label,rows,hits:rows.filter(r=>r.rank).length,
+      ndcg:rows.length?rows.reduce((sum,r)=>sum+(r.rank?1/Math.log2(1+r.rank):0),0)/rows.length:null
+    }));
+  }
   function evaluate(model, pool) {
     const modes=['完整AR叶子','同分数候选检索','约束beam-2','一步分类（不同目标）'];
     return modes.map((mode,j) => {
@@ -189,7 +207,7 @@
     return {...state,stage:Math.min(5,state.stage+1)};
   }
   function runState(state) { let out=state; for(let j=0;j<32&&out.stage<5;j++) out=stepState(out); return out; }
-  const API={VOCAB,ITEMS,TRAIN,HOLDOUT,DEFAULT,catalog,validateCatalog,validateConfig,number,contextOf,targets,createModel,fitOne,conditional,path,leaves,classify,decode,enumerate,nll,evaluate,verifyCode,initialState,editState,stepState,runState};
+  const API={historyAudit,PROBES,VOCAB,ITEMS,TRAIN,HOLDOUT,DEFAULT,catalog,validateCatalog,validateConfig,number,contextOf,targets,createModel,fitOne,conditional,path,leaves,classify,decode,enumerate,nll,evaluate,verifyCode,initialState,editState,stepState,runState};
   if (typeof module !== 'undefined' && module.exports) module.exports=API;
   root.GenerativeRecommendation=API;
   if (typeof document === 'undefined') return;
@@ -268,10 +286,16 @@
     $('grWork').textContent='贪心共扩展 '+greedy.expansions+' 条边；当前束搜索共扩展 '+beam.expansions+' 条边。';
     if(state.stage<5)return;
     const metrics=evaluate(model,c.pool);
+    const audit=historyAudit(model,$('grIncludeProbes').checked);
+    $('grGroups').innerHTML=table(['相对训练集','请求数','命中数','宏 Recall@2','宏 NDCG@2'],
+      audit.map(g=>[g.label,g.rows.length,g.hits,g.rows.length?fmt(g.hits/g.rows.length):'无法估计',g.ndcg===null?'无法估计':fmt(g.ndcg)]));
+    $('grProbes').innerHTML=table(['请求','历史 → 目标','该配对训练次数','全目录 Top-2','目标名次'],
+      audit.flatMap(g=>g.rows.map(r=>[r.id,r.history.join('、')+' → '+r.target,r.repeats,r.order.join('、'),r.rank||'未进前二'])));
     $('grMetrics').innerHTML=table(['方法（固定 K = 2）','命中数 / 完整正例','Recall@2','平均 NDCG@2'],metrics.map(x=>[x.mode,x.hits+' / '+x.positives,fmt(x.recall),fmt(x.ndcg)]));
     $('grEvaluation').innerHTML=table(['留出请求 / 正例','完整自回归 Top-2','同分数池内 Top-2','约束 beam-2','一步分类 Top-2'],HOLDOUT.map((x,i)=>[x.id+' / '+x.target,...metrics.map(m=>m.rows[i].ids.join(' / ')||'空')]));
     $('grPoolNote').textContent='当前检索候选池为 {'+c.pool.join(', ')+'}。对照只改变候选池，物品的自回归概率、训练参数与完整正例分母 4 保持不变。表格中的约束 beam-2 面向全目录搜索（独立于上方可调宽度），而一步分类则是在五类物品上独立拟合的分布。';
   }
+  $('grIncludeProbes').addEventListener('change',render);
   function action(kind) {
     try {
       const c=readConfig(); validateConfig(c);
@@ -286,7 +310,7 @@
     state=initialState();hideResults();$('grError').textContent='';$('grStage').textContent='输入已编辑：旧模型、曲线、解码与指标全部作废；重新运行。';
   }));
   $('grStep').addEventListener('click',()=>action('step')); $('grRun').addEventListener('click',()=>action('run')); $('grFitAll').addEventListener('click',()=>action('fit'));
-  $('grReset').addEventListener('click',()=>{split='train';state=initialState();setControls(state.config);$('grCode').value='1/0/EOS';render();});
+  $('grReset').addEventListener('click',()=>{$('grIncludeProbes').checked=false;split='train';state=initialState();setControls(state.config);$('grCode').value='1/0/EOS';render();});
   $('grGreedyFailure').addEventListener('click',()=>{state=initialState({...DEFAULT,beam:1});setControls(state.config);action('run');});
   $('grEarlyEOS').addEventListener('click',()=>{state=initialState({...DEFAULT,alpha:5,beam:3});setControls(state.config);action('run');});
   $('grCollisionFailure').addEventListener('click',()=>{$('grCollision').checked=true;action('run');});

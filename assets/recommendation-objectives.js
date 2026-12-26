@@ -43,8 +43,34 @@
   }
   function finish(state){let next=copy(state);for(let i=0;i<62&&next.phase!=='done';i++)next=advance(next);if(next.phase!=='done')throw Error('超出有限步预算。');return next;}
   function compare(raw={}){const c=config(raw);return Object.keys(NAMES).map(objective=>finish(create({...c,objective})));}
-  const api={VERSION,CUTOFF,IDS,ITEMS,EVENTS,EVALUATION,NAMES,DEFAULT,number,scores,config,sigmoid,softplus,trainingSnapshot,random,sample,objective,evaluate,create,advance,finish,compare};root.RecommendationObjectives=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  function sampledContrast(q) {
+    if (!(q > 0 && q < 1) || !Number.isFinite(q)) throw Error('两本负例都要有正抽样概率。');
+    const rows = [q, 1-q].map((prob,i) => {
+      const z = 1 + [1,3][i] / prob;
+      return [prob,z,Math.log(z),1/z,1/z-1];
+    });
+    return [...rows, rows[0].map((v,i) => i ? v*q + rows[1][i]*(1-q) : 1), [1,5,Math.log(5),.2,-.8]];
+  }
+  const api={sampledContrast,VERSION,CUTOFF,IDS,ITEMS,EVENTS,EVALUATION,NAMES,DEFAULT,number,scores,config,sigmoid,softplus,trainingSnapshot,random,sample,objective,evaluate,create,advance,finish,compare};root.RecommendationObjectives=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof document==='undefined')return;const $=id=>document.getElementById(id);if(!$('roLab'))return;let state=null;
+  function showContrast() {
+    const rows = sampledContrast(Number($('roProposal').value || .5));
+    $('roProposalRows').replaceChildren(...rows.map((row,i) => {
+      const tr = document.createElement('tr');
+      for (const value of [['AB','AC','按概率平均','全库 ABC'][i], ...row.map(n => +n.toFixed(6))]) {
+        const td = document.createElement('td');
+        td.textContent = value;
+        tr.append(td);
+      }
+      return tr;
+    }));
+    $('roProposalNote').textContent = '平均分母都是 5。' + (rows[0][1] === rows[1][1]
+      ? '两次可能的分母都等于 5，损失与正例梯度也一致。'
+      : '逐次取对数和倒数后再平均，损失与正例梯度都有偏。');
+  }
+  $('roProposal').addEventListener('change',showContrast);
+  $('roProposalReset').addEventListener('click',() => { $('roProposal').value='0.5'; showContrast(); });
+  showContrast();
   function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);return node;}
   const fmt=x=>Number(x.toFixed(6)).toString();
   function table(id,headers,rows){const t=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');t.className='ro-table';headers.forEach(x=>hr.append(el('th',x)));head.append(hr);t.append(head);rows.forEach(row=>{const tr=el('tr');row.forEach(x=>tr.append(el('td',x)));body.append(tr);});t.append(body);$(id).replaceChildren(t);}

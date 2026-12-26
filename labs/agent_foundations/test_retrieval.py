@@ -26,6 +26,27 @@ class RetrievalTests(unittest.TestCase):
         old=[r for r in chunks() if not r['current']]
         self.assertEqual(generate(old)['status'],'refuse')
         self.assertFalse(oracle(old,answer)['evidence_recalled'])
+    def test_same_offsets_do_not_make_versions_interchangeable(self):
+        pair=rank(chunks(),QUERY,'bm25')[:2]
+        self.assertEqual([r['version'] for r in pair],[1,2])
+        answer=generate(pair)
+        for key,value in [('chunk_id','shipping@1:0:57'),('source_sha256',pair[0]['source_sha256']),('start',False)]:
+            wrong=copy.deepcopy(answer);wrong['citation'][key]=value
+            audit=oracle(pair,wrong)
+            self.assertTrue(audit['amount_correct'] and audit['evidence_recalled'])
+            self.assertFalse(audit['citation_verified'] or audit['answer_correct'])
+        for key,value in [('id','pickup'),('version',1),('text',pair[1]['text']+'!'),('source_sha256',''),('end',57)]:
+            self.assertFalse(oracle([{**pair[1],key:value}],answer)['citation_verified'])
+    def test_reranking_changes_which_single_chunk_is_read(self):
+        report=experiment()
+        for row in report['comparison']:
+            cases=row['reading_comparison']
+            self.assertTrue(cases['top1']['oracle']['refusal'])
+            for mode,count in [('top2_all',2),('top2_rerank_read1',1)]:
+                self.assertEqual(len(cases[mode]['read_chunks']),count)
+                self.assertTrue(cases[mode]['oracle']['answer_correct'])
+        swapped=next(r for r in report['failure_matrix'] if r['case']=='wrong_version')
+        self.assertFalse(swapped['oracle']['citation_verified'])
     def test_short_chunks_conflict_and_fusion(self):
         self.assertEqual(generate(chunks(width=25,overlap=0))['status'],'refuse')
         altered={**DOCS[1],'text':DOCS[1]['text'].replace('8 yuan','9 yuan')}

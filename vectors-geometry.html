@@ -88,14 +88,14 @@
         <small>这里夹角 θ 取 [0, π] 弧度（即 [0°, 180°]）的无符号夹角，不区分顺时针或逆时针。π rad = 180°，cos 与 arccos 在此区间内互为反函数。余弦相似度无单位，恒落在 [−1, 1] 内。</small>
       </div>
       <p>两向量同向时 cos θ = 1，垂直时 cos θ = 0，完全反向时 cos θ = −1。如果把 b 放大成 2b = [8, 0]，点积会跟着翻倍成 24，但 b 的长度也翻倍成 8，两相抵消，余弦仍然是 24 / (5 × 8) = 0.6。反过来，如果把 b 乘以 −2，箭头调转方向，余弦变成 −0.6，夹角变成 126.869898°。因此，“缩放不改变余弦”有一个前提：必须是<strong>正数缩放</strong>；乘负数会让方向反转，乘 0 则会让余弦失去定义。</p>
-      <aside class="warning">零向量并不“与谁都垂直”。当 a = [0, 0] 时，它的长度是 0，归一化会出现除以 0，余弦和夹角在数学上都是<strong>未定义</strong>的。工程代码里有时会为检索加一个回退规则，但必须把回退值与真正的余弦 0 区分开。对于极小的非零向量，数学上依然有明确方向；本页实验会先做尺度缩放再归一化，以保留其真实方向。</aside>
+      <aside class="warning">按点积为 0 的定义，零向量与任意向量正交，但不能据此说它们的夹角是 90°。当 a = [0, 0] 时，它的长度是 0，归一化会出现除以 0，余弦和夹角在数学上都是<strong>未定义</strong>的。工程代码里有时会为检索加一个回退规则，但必须把回退值与真正的余弦 0 区分开。对于极小的非零向量，数学上依然有明确方向；本页实验会先做尺度缩放再归一化，以保留其真实方向。</aside>
       <p>还要记住：余弦高不等于“语义一定正确”。向量来自哪个编码模型、是否同一版本、训练目标是否利用了向量长度，都会影响分数的解释方式。归一化会刻意丢掉长度信息；如果长度本身承载了有用信号（例如流行度或置信程度），盲目归一化反而可能改变排序效果。</p>
     </section>
 
     <section class="article-section" id="projection">
       <h2>04 · 投影把“沿着它走多少”单独取出来</h2>
       <p>想象非零向量 b 在平面上确定了一条直线和正方向。如果我们把向量 a 沿着垂直于 b 的方向“拍”到这条直线上，落在 b 方向上的位置有多远？这个数叫做 a 沿 b 方向的<strong>带符号投影长度</strong>，计算上就是 a 与单位方向 b̂ 的点积：s = a · b̂。再把标量 s 乘回单位方向 b̂，就得到了真正的<strong>投影向量</strong> proj<sub>b</sub>(a) = s b̂。</p>
-      <p>在默认例子里，b = [4, 0] 指向正 x 轴，所以 a = [3, 4] 投影到 b 方向上得到投影向量 [3, 0]，剩下的垂直余项 a − proj<sub>b</sub>(a) = [0, 4] 恰好与 b 垂直。注意区分投影与余弦：这里带符号投影长度是 3，而余弦是 0.6——余弦去掉了 a 的长度，投影则保留了 a 的长度。</p>
+      <p>在默认例子里，b = [4, 0] 指向正 x 轴，所以 a = [3, 4] 投影到 b 方向上得到投影向量 [3, 0]，剩下的垂直余项 a − proj<sub>b</sub>(a) = [0, 4] 恰好与 b 垂直。注意区分投影与余弦：这里带符号投影长度是 3，而余弦是 0.6——余弦去掉了 a 的长度，投影保留的是 a 沿该方向的分量，随 a 同比例缩放。这里长度从 5 变成了 3。</p>
       <div class="formula">
         s = a · b̂ = (a · b) / ‖b‖₂ = 12 / 4 = 3<br>
         proj<sub>b</sub>(a) = s b̂ = [3, 0] = ((a · b) / (b · b)) b<br>
@@ -134,7 +134,7 @@
 
       <h3 id="mf-M02-transfer">延伸练习：用 Python 在本地复算</h3>
       <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令核对本节的算例：</p>
-      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p><small>M.01–06 与 B.09 共用这条命令，运行一次即可。重跑会覆盖同名结果，保留旧结果请换用新的 <code>--output</code> 目录。</small></p><p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
       <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 查看 <code>report.json</code> 中的 <code>M02</code> 字段。建议你先自己手算一个小对照：取 a = [1, 0]，分别与 b = [1, 0]、c = [1, 1] 计算点积和余弦——它们的点积都是 1，余弦还一样吗？再把上面的三维/二维距离表复算一遍，并结合 <a href="pca.html">A.12 降维与 PCA</a> 思考：一张二维散点图能支持什么结论，又不能支持什么结论？</p>
       <details>
         <summary>参考答案与解析</summary>
@@ -314,8 +314,8 @@
       <form class="quiz choice-exercise" id="vg-scale-ex" data-answer="same" data-explanation="把非零 b 正缩放 2 倍，点积与 b 的长度同时翻倍，余弦保持不变。若乘 0 则余弦未定义，乘负数则方向反转。">
         <h3>10 · 同向缩放对照</h3>
         <p>保持非零向量 a 不变，把非零向量 b 换成 2b，会发生什么？</p>
-        <label><input type="radio" name="vg-scale" value="both"> 点积与余弦都翻倍。</label>
         <label><input type="radio" name="vg-scale" value="same"> 点积翻倍，余弦保持不变。</label>
+        <label><input type="radio" name="vg-scale" value="both"> 点积与余弦都翻倍。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -325,9 +325,9 @@
       <h2>回顾 · 比较分数之前，先说清比较什么</h2>
       <ul>
         <li>向量是有顺序的坐标列表；L2 范数是坐标平方和开方，平方范数不是长度本身。</li>
-        <li>点积同时包含长度与方向；只有把非零向量先归一化，点积才等于余弦相似度。</li>
+        <li>点积同时包含长度与方向；把两个非零向量分别归一化后，点积一定等于原余弦。即使没有归一化，两者也可能相等，例如 [2, 0] 与 [0.5, 0] 的点积和余弦都是 1。</li>
         <li>点积为 0 既可能是两支非零向量垂直，也可能其中一个是零向量；零向量的余弦与夹角必须标为未定义。</li>
-        <li>投影向量、带符号投影长度和余弦是三种不同的量，单位和定义域也各自不同。</li>
+        <li>投影向量和带符号投影长度的单位都与 a 相同，只需 b 非零。余弦没有单位，要求两个向量都非零。</li>
         <li>正数缩放保持余弦不变；双方同角旋转保持长度与点积不变；只旋转一方通常会改变相对方向。</li>
       </ul>
       <p>接下来可以进入 <a href="matrix-shapes.html">M.03 矩阵、形状与乘法</a>，把“一次点积”扩展到多行多列的批量运算；或者前往 <a href="positional-encoding.html">D.08 位置编码与 RoPE</a>，看看二维旋转如何把相对位置写进注意力分数。更多专题见 <a href="index.html#module-mathematics">数学工具箱</a>。</p>
@@ -346,9 +346,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/vectors-geometry.js?v=21b2ba89f6f1"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/vectors-geometry.js?v=985363f6db57"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

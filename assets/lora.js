@@ -34,7 +34,9 @@
       const effective=mode==='head'?s.head:mode==='lora'?merged(s):s.W;dx.push(mv(transpose(effective),g));
     });return {loss:e.loss,dW,dA,dB,dx};
   }
-  function step(s,data=features(TRAIN)){validate(s);if(s.step>=200)throw Error('已达到本次实验 200 步上限，请重置。');const h=gradients(s,data,'head'),l=gradients(s,data,'lora'),next=clone(s),rate=s.config.rate;next.head=next.head.map((r,i)=>r.map((v,j)=>v-rate*h.dW[i][j]));next.A=next.A.map((r,i)=>r.map((v,j)=>v-rate*l.dA[i][j]));next.B=next.B.map((r,i)=>r.map((v,j)=>v-rate*l.dB[i][j]));next.step++;validate(next);return {state:next,gradients:l,headGradients:h};}
+  function step(s,data=features(TRAIN)){validate(s);if(s.step>=200)throw Error('已达到本次实验 200 步上限，请重置。');const h=gradients(s,data,'head'),l=gradients(s,data,'lora'),next=clone(s),rate=s.config.rate;next.head=next.head.map((r,i)=>r.map((v,j)=>v-rate*h.dW[i][j]));next.A=next.A.map((r,i)=>r.map((v,j)=>v-rate*l.dA[i][j]));next.B=next.B.map((r,i)=>r.map((v,j)=>v-rate*l.dB[i][j]));next.step++;validate(next);const changed={};
+    for(const key of ['A','B','head'])changed[key]=next[key].reduce((sum,row,i)=>sum+row.filter((v,j)=>v!==s[key][i][j]).length,0);
+    return {state:next,gradients:l,headGradients:h,changed};}
   function mergeError(s,data=features([...TRAIN,...VALID])){const m=merged(s);return Math.max(...data.flatMap(d=>logits(s,d.x).map((v,i)=>Math.abs(v-mv(m,d.x)[i]))));}
   function serialize(s){validate(s);return JSON.stringify({format:'teaching-head-lora-v1',base:BASE,rank:s.config.rank,alpha:s.config.alpha,A:s.A,B:s.B},null,2);}
   function restore(text){if(typeof text!=='string'||text.length>30000)throw Error('adapter 文本为空或太长。');let a;try{a=JSON.parse(text);}catch(_){throw Error('adapter 不是有效 JSON。');}if(!a||a.format!=='teaching-head-lora-v1'||!a.base||Object.keys(BASE).some(k=>JSON.stringify(a.base[k])!==JSON.stringify(BASE[k])))throw Error('adapter 底座版本、权重指纹、词表或目标层不匹配。');const s=make({rank:a.rank,alpha:a.alpha});matrixCheck(a.A,a.rank,4,'A');matrixCheck(a.B,6,a.rank,'B');s.A=clone(a.A);s.B=clone(a.B);
@@ -70,8 +72,14 @@
   function render(){const c=state.config,values=metrics(),names={frozen:'全部冻结',head:'仅完整 head 更新',lora:'LoRA head'};$('loraActive').textContent=`当前配置：r = ${c.rank}，α = ${c.alpha}，缩放 α/r = ${c.alpha/c.rank}，学习率 η = ${c.rate}，初始化：${c.init==='zero'?'A = B = 0（反例）':'非零 A、B = 0'}；已完成 ${state.step} / 200 步。`;
     $('loraCounts').textContent=`底座共 212 个参数，其中输出头（LM head）为 6 × 4 = 24。冻结分支可训练参数 0 个，完整 head 为 24 个，LoRA 的 A(${c.rank} × 4) + B(6 × ${c.rank}) = ${10*c.rank} 个${10*c.rank>=24?'（已不比完整 head 少）':'（比完整 head 少 '+(24-10*c.rank)+' 个）'}。`;
     $('loraMetrics').innerHTML=table(['分支','训练 NLL / Token','观察验证 NLL / Token','head / 底座状态'],values.map(v=>[names[v.mode],fmt(v.train),fmt(v.valid),v.mode==='head'?'仅 head 更新，其余 188 参数冻结':v.mode==='lora'?'底座 212 全部冻结，仅更新 A / B':'底座 212 全部冻结']));
-    const g=last?last.gradients:gradients(state,train),gh=last?last.headGradients:gradients(state,train,'head');$('loraGradients').innerHTML=table(['梯度项','L2 范数','非零项 / 总项'],[['LoRA ∂L/∂A',fmt(norm(g.dA)),nonzero(g.dA)+' / '+4*c.rank],['LoRA ∂L/∂B',fmt(norm(g.dB)),nonzero(g.dB)+' / '+6*c.rank],['完整 head ∂L/∂W',fmt(norm(gh.dW)),nonzero(gh.dW)+' / 24'],['LoRA ∂L/∂hidden（仅观察，不更新底座）',fmt(norm(g.dx)),nonzero(g.dx)+' / 8']]);$('loraGradientTime').textContent=last?'上表展示第 '+state.step+' 步更新前算出的梯度；下方矩阵展示更新后的当前参数。':'上表展示当前参数对应的待更新梯度，尚未执行更新。';
-    $('loraA').innerHTML=matrix(state.A);$('loraB').innerHTML=matrix(state.B);$('loraDelta').innerHTML=matrix(delta(state));$('loraMerge').textContent='在全部 4 个输入上，并行式 W₀x + (α/r)B(Ax) 与合并式 [W₀ + (α/r)BA]x 的最大 logit 差 = '+mergeError(state).toExponential(3)+'（双精度浮点舍入误差通常在 10⁻¹² 以内）。';
+    const g=last?last.gradients:gradients(state,train),gh=last?last.headGradients:gradients(state,train,'head');const status=(name,key,grad)=>[name,'是',fmt(norm(grad)),nonzero(grad)+' / '+grad.flat().length,last?last.changed[key]:'待更新'];
+    $('loraGradients').innerHTML=table(['分支与参数','可训练','梯度 L2 范数','非零项 / 总项','本步改变项'],[
+      status('LoRA A','A',g.dA),status('LoRA B','B',g.dB),status('完整 head W','head',gh.dW),
+      ['LoRA 底座 W₀','否',fmt(norm(g.dW)),nonzero(g.dW)+' / 24',last?'0':'待更新'],
+      ['LoRA hidden（中间量）','非参数',fmt(norm(g.dx)),nonzero(g.dx)+' / 8','—']
+    ]);
+    $('loraGradientTime').textContent=last?'上表展示第 '+state.step+' 步更新前算出的梯度；下方矩阵展示更新后的当前参数。':'上表展示当前参数对应的待更新梯度，尚未执行更新。';
+    $('loraA').innerHTML=matrix(state.A);$('loraB').innerHTML=matrix(state.B);$('loraDelta').innerHTML=matrix(delta(state));$('loraMerge').textContent='在全部 4 个输入上，并行式 W₀x + (α/r)B(Ax) 与合并式 [W₀ + (α/r)BA]x 的最大 logit 差 = '+mergeError(state).toExponential(3)+'（本页小算例以 10⁻¹² 为容差示例）。';
     $('loraSamples').innerHTML=table(['角色','前缀 → 单个监督目标','底座 P(目标)','head P(目标)','LoRA P(目标)'],[...train,...valid].map((d,i)=>[i<2?'训练：参与每一步梯度':'观察验证：不参与梯度',esc(d.ids.map(id=>C.vocabulary[id]).join(' ')+' → '+C.vocabulary[d.target]),...['frozen','head','lora'].map(m=>fmt(evaluate(state,[d],m).rows[0].probability))]));
     $('loraHistory').innerHTML=table(['更新步','冻结训练','head 训练','LoRA 训练','冻结验证','head 验证','LoRA 验证'],history.map(r=>[r.step,...r.values.map(v=>fmt(v.train)),...r.values.map(v=>fmt(v.valid))]));$('loraStep').disabled=$('loraRun').disabled=state.step>=200;plot();
   }

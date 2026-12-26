@@ -57,11 +57,11 @@
     <li><strong>人工智能（AI，Artificial Intelligence）</strong>是最宽泛的研究与工程领域，涵盖感知、语言理解、推理与决策等各类智能行为。</li>
     <li><strong>机器学习（ML，Machine Learning）</strong>强调不靠人工把所有规则写死，而是让程序从数据中拟合出规律。</li>
     <li><strong>深度学习（DL，Deep Learning）</strong>是机器学习的一个重要分支，它通过多层神经网络（例如最基础的多层感知机 <strong>MLP</strong>，Multi-Layer Perceptron）自动学习数据表示与复杂映射。</li>
-    <li><strong>语言模型</strong>的核心任务是对文本序列的下一个 <strong>Token（词元，模型切分文本的基本单位，可能是一个汉字、一个英文单词或词片段）</strong>做概率建模；<strong>大语言模型（LLM，Large Language Model）</strong>则是其中参数和数据规模都很庞大的一类，不过“多大才算大”并没有一条放之四海而皆准的硬界线。</li>
+    <li><strong>语言模型</strong>学习文本中 <strong>Token（词元，可能是一个汉字、一个单词或词片段）</strong> 之间的统计关系。先看自回归语言模型，它用左侧前文预测下一个词元。换成掩码语言模型，训练时就能借助空缺两边的文字来填空。参见 <a href="model-families.html">D.10 模型家族</a> 和 <a href="diffusion-language-models.html">D.17 迭代去噪</a>。<strong>大语言模型（LLM，Large Language Model）</strong>则是其中参数和数据规模都很庞大的一类，不过“多大才算大”并没有一条放之四海而皆准的硬界线。</li>
     <li><strong>聊天、检索、推荐</strong>描述的是具体的任务与产品用途——单看一个聊天窗口，你并不能直接反推出背后究竟用了哪一种模型结构。</li>
   </ul>
   <p>因此，同一个系统完全可以同时拥有好几个标签。例如，一个多层神经网络用用户点击记录训练好，再拿来做书籍排序，它就同时属于机器学习、深度学习和推荐系统。又比如，一个由参数固定的对话模型加上工具控制器组成的书店助手，既是大语言模型应用，也是一个 <strong>Agent（智能体，能观察外部反馈并分步调用工具完成任务的系统）</strong>。要注意的是，系统里的控制器、目录查询、权限检查和结果校验通常都是普通程序代码，没必要也不可能全都交给神经网络来完成；而且，仅仅看到一个 Agent 会调用工具，绝不能直接推断它正在做强化学习。</p>
-  <aside class="note">同一个词往往会在不同层次上被使用：语言模型在内部每一步只是预测“下一个 Token 是什么”，但在产品层面上，它呈现出来的任务却是“回答问题”或“决定调用哪个工具”。讨论问题时，最好先说清你正在看模型内部的一步计算、训练阶段的目标，还是整个应用的最终输出。</aside>
+  <aside class="note">同一个词往往会在不同层次上被使用：自回归语言模型在生成时，每一步预测“下一个 Token 是什么”，但在产品层面上，它呈现出来的任务却是“回答问题”或“决定调用哪个工具”。讨论问题时，最好先说清你正在看模型内部的一步计算、训练阶段的目标，还是整个应用的最终输出。</aside>
   <p>反过来也要小心误贴标签。比如一条固定规则“库存等于 0 时自动隐藏该书”，它确实是推荐系统里非常实用的组件，但只要这条规则是工程师预先写定、从未从数据中学习拟合出来的，就不能因为它出现在 AI 产品里，就把它叫做机器学习。</p>
 </section>
 
@@ -69,7 +69,7 @@
   <h2>03 · 学习方式由训练信号决定</h2>
   <p>既然“模型怎么学”是核心问题，我们就可以直接按照<strong>训练反馈信号从哪来</strong>，把最常见的四种学习方式区分开来：</p>
   <p><strong>监督学习（Supervised Learning）</strong>使用“输入与目标配对”的数据：模型先给出预测，再对照标准答案计算误差并调整参数。销量数值预测（回归）和曝光点击判断（分类）都是典型的监督学习。相比之下，<strong>无监督学习（Unsupervised Learning）</strong>并不提供预设的类别标签，而是按照某种数据结构目标去整理样本——例如经典的 <strong>K-means（K 均值聚类）</strong>算法，会反复把数据点分配给距离最近的中心，再更新中心位置以缩小每组内部的距离。无监督学习同样有明确的优化目标，只是分出来的组未必天然对应人类心里想要的业务类别。</p>
-  <p><strong>自监督学习（Self-Supervised Learning）</strong>则是大语言模型崛起的关键：它直接从原始数据自身构造出“输入与目标”。比如给定一句原文 <code>[春, 风, 来]</code>，系统可以自动切出“看到‘春’预测‘风’”和“看到‘春 风’预测‘来’”两条训练样本。虽然没有人逐条手写答案，但每一步依然有清晰的目标位置、预测概率和损失函数。在数学计算上，自监督和监督学习共享同一套损失形式；这里把它单独列出来，是为了帮你一眼看清“标签来自人工/业务记录，还是来自原始数据本身”。</p>
+  <p><strong>自监督学习（Self-Supervised Learning）</strong>则是大语言模型崛起的关键：它直接从原始数据自身构造出“输入与目标”。比如给定一句原文 <code>[春, 风, 来]</code>，系统可以自动切出“看到‘春’预测‘风’”和“看到‘春 风’预测‘来’”两条训练样本。虽然没有人逐条手写答案，但每一步依然有清晰的目标位置、预测概率和损失函数。自监督和有监督任务都可以用交叉熵。请圈出这两条样本里的目标词，再想想标签由谁提供。如果目标换成人工标注的情感类别，标签的来源怎么变了？</p>
   <p><strong>强化学习（RL，Reinforcement Learning）</strong>面对的是连续决策问题：策略根据当前环境状态采取动作，环境会给出奖励并进入下一个状态，训练的目标是让长期期望累计回报越来越高。这里的奖励往往不是每一步的“标准答案”，还可能滞后很久才出现；走对一步也不保证整个策略长期有效。因此，拿历史点击日志训练一个点击率预测器，依然属于监督学习而不是强化学习；而让一个已经训练好的策略去执行任务，也只是推理而不是当场训练。</p>
   <div class="formula">监督学习：输入 x + 已知标签 y → 预测并计算损失 → 更新参数<br>自监督学习：原始数据 → 自动构造 (x, y) → 预测并计算损失 → 更新参数<br>无监督聚类：样本向量 → 按距离分配并评估紧凑度 → 更新聚类中心<br>强化学习：当前状态 → 采取动作 → 获得奖励与新状态 → 更新策略参数</div>
   <p>更有趣的是，一个现代模型往往在不同阶段会接力使用好几种学习方式。比如一个大语言模型，通常会先用海量文本做自监督预训练，再用人工整理的高质量问答做监督微调，最后借助奖励信号做偏好优化；等到真正上线服务用户时，它的参数又会被固定下来，只做推理。因此，绝不能只看最终输出是一段文字，就以为它从头到尾只用了一种训练方式。</p>
@@ -161,24 +161,24 @@
   </form>
   <form class="quiz choice-exercise" id="task-q5" data-answer="overlap" data-explanation="领域、模型方法、训练信号和运行阶段属于不同维度，深度学习完全可以用于推荐系统。">
     <h3>5 · 把同一个系统同时称为“深度学习推荐系统”，这种说法矛盾吗？</h3>
-    <label><input type="radio" name="task-q5" value="exclusive"> 矛盾，一个系统只能归入一个领域</label>
     <label><input type="radio" name="task-q5" value="overlap"> 不矛盾，深度学习描述方法，推荐系统描述任务场景</label>
+    <label><input type="radio" name="task-q5" value="exclusive"> 矛盾，一个系统只能归入一个领域</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>领域、模型方法、训练信号和运行阶段属于不同维度，深度学习完全可以用于推荐系统。</p></details>
   </form>
   <form class="quiz choice-exercise" id="task-q6" data-answer="fixed" data-explanation="判断是否在训练，要看是否计算损失并更新权重；在提示词里放几条示例本身并不等同于微调。">
     <h3>6 · 参数固定的模型在读入两条对话示例后给出回答，它的权重会自动更新吗？</h3>
-    <label><input type="radio" name="task-q6" value="updated"> 会，示例只要进入上下文就会更新模型权重</label>
     <label><input type="radio" name="task-q6" value="fixed"> 不会，这只改变了当前输入上下文，权重保持固定</label>
+    <label><input type="radio" name="task-q6" value="updated"> 会，示例只要进入上下文就会更新模型权重</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>判断是否在训练，要看是否计算损失并更新权重；在提示词里放几条示例本身并不等同于微调。</p></details>
   </form>
   <form class="quiz choice-exercise" id="task-q7" data-answer="no" data-explanation="执行工具动作和训练策略是两件事：工具回执改变的是当前任务状态，并没有更新模型参数。">
     <h3>7 · 一个 Agent 成功调用了一次外部工具，这足以说明它正在做强化学习吗？</h3>
-    <label><input type="radio" name="task-q7" value="yes"> 足以说明，成功就是奖励，所以一定是强化学习</label>
     <label><input type="radio" name="task-q7" value="no"> 不能，还要看是否用奖励信号去更新策略参数；单看工具调用循环本身不够</label>
+    <label><input type="radio" name="task-q7" value="yes"> 足以说明，成功就是奖励，所以一定是强化学习</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>执行工具动作和训练策略是两件事：工具回执改变的是当前任务状态，并没有更新模型参数。</p></details>
@@ -196,7 +196,7 @@
 
 <section class="article-section" id="component-map">
   <h2>06 · 把一个推荐助手拆成组件来看</h2>
-  <p>学完上面的原则，我们再回头看一个更接近真实产品的例子：读者对青禾书店助手说“帮我找三本适合入门的书”。此时，大语言模型先提出一条查询建议，由程序校验参数并读取书店目录，再把查到的结果作为新一轮观察送回给模型。下图展示了这个简化的工作流：模型权重保持固定，工具只执行查询，不会修改模型参数，也不会替用户自动下单。</p>
+  <p>学完上面的原则，我们再回头看一个更接近真实产品的例子：读者对青禾书店助手说“帮我找三本适合入门的书，只列在售有货的”。此时，大语言模型先提出一条查询建议，由程序校验参数并读取书店目录，再把查到的结果作为新一轮观察送回给模型。下图展示了这个简化的工作流：模型权重保持固定，工具只执行查询，不会修改模型参数，也不会替用户自动下单。</p>
   <div class="table-scroll">
     <svg viewBox="0 0 760 215" width="760" height="215" style="max-width:none" role="img" aria-labelledby="component-title component-desc">
       <title id="component-title">模型、执行器与目录的不同责任</title>
@@ -227,6 +227,7 @@
     </svg>
   </div>
   <p>拆开来看，每个方框的职责就非常清楚了：语言模型在训练历史上可能经历过自监督预训练和奖励优化，但图中这一轮交互只在做推理；中间工具执行器的参数白名单检查是普通程序逻辑，而不是神经网络训练。哪怕工具准确返回了三本书的信息，只要其中一本刚好缺货，最终交给读者的推荐依然没有满足需求。</p>
+  <div class="card"><strong>固定排序，只换交付条件</strong><p>按入门程度排出的四本书依次为 A、B、C、D，只有 B 暂时缺货。先猜哪一本会补位。</p><label><input type="checkbox" id="guideStock" checked> 只列在售有货的书</label><p id="guideDelivery" role="status">A → C → D　跳过缺货的 B，由 D 补位。</p></div>
   <h3>同样收到了反馈，到底谁在“学习”？</h3>
   <div class="table-scroll">
     <table class="matrix-table">
@@ -239,7 +240,7 @@
   </div>
   <details>
     <summary>想一想：库存查询失败后，助手主动换了一本书，哪一项变了？</summary>
-    <p>变的是模型的<strong>输入上下文</strong>——工具回执被拼进了对话记录。要说明一个系统正在“学习”，必须明确看到它计算了损失或奖励，并用优化算法更新了模型参数。</p>
+    <p>变的是模型的<strong>输入上下文</strong>——工具回执被拼进了对话记录。若声称这次请求还触发了在线梯度训练，应该能找到对应的训练目标、梯度和参数更新记录。仅凭这份回执无法作此判断。其他学习方法也可能不依赖梯度。</p>
   </details>
   <h3>动手迁移：拆解你身边的系统</h3>
   <p>试着在草稿纸上为“销量预测”“文本续写”和“带工具的问答助手”各写一张四维任务卡，再画一张至少包含两个组件的系统草图。在图上标出：哪一步会更新参数，哪一步只改变上下文或业务状态；再为每张卡片想一个“输入拿不到信息”或“输出不满足任务要求”的反例。</p>
@@ -248,7 +249,7 @@
     <ul>
       <li>输入在预测那一刻确实能拿到，没有偷偷塞进未来才会产生的标签。</li>
       <li>层次分明：把模型输出、工具回执和最终业务目标分开写清楚。</li>
-      <li>没有参数更新的步骤不要写成“正在学习”；Agent 会循环调用工具并不自动等于强化学习。</li>
+      <li>不要把一次查询写成梯度训练。Agent 会循环调用工具并不自动等于强化学习。</li>
       <li>判断任务成败要看客观约束和结果，而不是轻信模型自己说“已完成”。</li>
     </ul>
   </details>
@@ -279,8 +280,8 @@
 
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/ai-task-map.js?v=6e7b156b31e5"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/ai-task-map.js?v=c5bcb457d0c1"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body></html>

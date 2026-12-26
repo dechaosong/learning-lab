@@ -14,6 +14,17 @@ test('default public training and validation data are distinct and fixed',()=>{
  assert.deepEqual(A.dataset('overlap').map(x=>[x.x,x.y]),[[-2,0],[-1,0],[-.5,1],[.5,0],[1,1],[2,1]]);assert.deepEqual(A.VALIDATION.map(x=>[x.x,x.y]),[[-1.5,0],[-.25,0],[.25,1],[1.5,1]]);
  const s=A.create();assert.equal(s.history.length,1);assert.deepEqual(s.model,{w:0,b:0});assert.equal(s.steps,0);
 });
+test('default threshold accuracy plateaus from step 1 through 21 as both BCEs decrease',()=>{
+ const state=A.create();
+ for(let i=1;i<=21;i++){
+   A.step(state);
+   const s=A.snapshot(state);
+   assert.equal(s.trainEval.accuracy,4/6);assert.equal(s.validation.accuracy,1);
+   assert.ok(state.history[i].trainBce<state.history[i-1].trainBce);
+   assert.ok(state.history[i].validationBce<state.history[i-1].validationBce);
+ }
+ near(state.history[21].objective,.5196467649770188);
+});
 test('zero-model six-row gradient and first update match hand calculation',()=>{
  const s=A.create(),r=A.snapshot(s);near(r.train.bceMean,Math.log(2));near(r.validation.bceMean,Math.log(2));near(r.train.gw,-5/12);near(r.train.gb,0);assert.deepEqual(r.train.terms.map(x=>x.dz*x.x),[-1,-.5,.25,.25,-.5,-1]);near(r.trainEval.accuracy,.5);
  A.step(s);near(s.model.w,5/24);near(s.model.b,0);assert.equal(s.steps,1);near(s.history[1].trainBce,.6157807872974613);near(s.history[1].validationBce,.6082497110231166);near(s.history[1].objective,.6179509261863501);assert.equal(s.history.length,2);

@@ -55,7 +55,7 @@
         <p>矩阵 C 的主对角线元素是两列特征各自的样本方差（均为 4.4），非对角线元素是两列之间的样本协方差（+2）。协方差为正，说明 x 与 y 倾向于同增同减——直观上，沿着斜向上 45° 的方向拉一条轴，能抓住比横轴或纵轴更宽的分布跨度。因为 C 是实对称矩阵，它的特征向量必然可以选成一组互相垂直的单位轴；而在更高维度下，我们通常直接对中心化矩阵 Y 做<strong>奇异值分解（Singular Value Decomposition，简称 SVD）</strong>来求这组正交主轴（详见 <a href="low-rank-svd.html">M.10</a>）。</p>
 
         <h3>未中心化对照：原点能量高，不等于解释方差好</h3>
-        <p>如果偷懒忘了减去均值，直接拿原始矩阵 X 算 XᵀX = [[118, 130], [130, 172]]，里面就混进了由整体偏移量带来的 nμμᵀ。算出来的主方向会被均值的位置 (4, 5) 强行拉过去，不再沿着点云真正的伸展方向。它虽然仍然定义了一个“强制穿过原点的低秩近似”，但 XᵀX / (n − 1) 不是样本协方差，投影平方和 Σz² 也不是去均值后的方差。为了防止偷换概念，实验台将这一模式明确标为<strong>未中心化二阶矩</strong>对照，并把“原点能量比例”与“真正对 z 去均值后的样本方差”分开显示。</p>
+        <p>如果偷懒忘了减去均值，直接拿原始矩阵 X 算 XᵀX = [[118, 130], [130, 172]]，里面就混进了由整体偏移量带来的 nμμᵀ。算出来的主方向会被均值的位置 (4, 5) 强行拉过去，不再沿着点云真正的伸展方向。它虽然仍然定义了一个“强制穿过原点的低秩近似”，但 XᵀX / (n − 1) 不是样本协方差，投影平方和 Σz² 也不是去均值后的方差。实验台为方便对照，沿用样本协方差的分母，显示缩放后的未中心化散度矩阵 M = XᵀX / (n − 1)。经验未中心化二阶矩是 XᵀX / n，左上角为 118 / 6 ≈ 19.6667。M 是它的 n / (n − 1) 倍，左上角为 118 / 5 = 23.6。这个正比例缩放不改变主方向和保留能量比例。</p>
         <p>同样要守住训练与推理的边界：面对新样本时，必须使用训练集算好的均值 μ、标准差和主方向 u 直接做前向投影，绝不能把新样本混回训练集重算均值后再声称模型没变。</p>
       </section>
 
@@ -66,13 +66,13 @@
         <p>我们来逐点手算第一个样本 P1 = (1, 4)：先减去均值 (4, 5) 得到中心化点 (−3, −1)；沿第一主轴 u₁ = (1, 1)/√2 做点积，得到有符号投影坐标 z₁ = (−3 − 1) / √2 = −2√2 ≈ −2.828427；再沿 u₁ 还原分析坐标 Ŷ₁ = z₁ u₁ᵀ = (−2, −2)，最后加回均值 (4, 5) 得到还原点 X̂₁ = (2, 3)。于是<strong>原始点减去还原点的误差</strong>为 (1 − 2, 4 − 3) = (−1, 1)，它的平方范数为 (−1)² + 1² = 2（注意不要把一维坐标 z₁ 错当成误差）。</p>
         <p>为什么“最大化投影方差”和“最小化重构误差”会给出同一条轴？答案来自直角三角形的勾股定理！由于正交投影保证残差向量 (Y − Ŷ) 与重构向量 Ŷ 处处垂直，对任意一条单位轴 u 都有总能量守恒：</p>
         <div class="formula">‖Y‖<sub>F</sub>² = ‖Ŷ‖<sub>F</sub>² + ‖Y − Ŷ‖<sub>F</sub>²<br>本例总中心能量 = 22 + 22 = 44<br>θ = 0°（水平轴）：保留 22，丢失 22，比例 1/2<br>θ = 45°（第一主轴）：保留 32，丢失 12，比例 8/11<br>θ = 135°（第二主轴）：保留 12，丢失 32，比例 3/11<small>因为数据总能量 ‖Y‖<sub>F</sub>² 是固定常数，所以保留能量 ‖Ŷ‖<sub>F</sub>² 越大，丢失的重构误差 ‖Y − Ŷ‖<sub>F</sub>² 就必然越小。</small></div>
-        <p>最后注意三个常让人困惑的代数细节：第一，把单位轴 u 整体取反变成 −u，所有投影坐标 z 也跟着变号，但重构矩阵 zuᵀ = (−z)(−u)ᵀ 纹丝不动——因此<strong>主轴的符号不唯一</strong>，不同数值库算出相反符号完全正常，核对时应比较重构结果或投影子空间；第二，如果两个特征值恰好相等（数据呈圆形对称），任意方向都同等最优，主轴本身不唯一；第三，如果所有点坐标完全相同，中心化后总能量为 0，解释方差比例分母为 0 必须记为<strong>未定义</strong>，不能填 100%。</p>
+        <p>最后注意三个常让人困惑的代数细节：第一，把单位轴 u 整体取反变成 −u，所有投影坐标 z 也跟着变号，但重构矩阵 zuᵀ = (−z)(−u)ᵀ 纹丝不动——因此<strong>主轴的符号不唯一</strong>，不同数值库算出相反符号完全正常，核对时应比较重构结果或投影子空间；第二，如果两个特征值恰好相等（只说明二阶统计等向，例如四个对称点的集合并不在任意角度旋转后保持不变），任意方向都同等最优，主轴本身不唯一；第三，如果所有点坐标完全相同，中心化后总能量为 0，解释方差比例分母为 0 必须记为<strong>未定义</strong>，不能填 100%。</p>
       </section>
 
       <section class="article-section" id="scales">
         <h2>04 · 单位与标准化，改变的是“谁更值得被保留”</h2>
-        <p>如果把第一个特征 x 整体乘 10（比如把“米”换算成“分米”）却不做标准化，它在平方距离和协方差矩阵里的权重会放大 100 倍，第一主轴几乎会立刻被拉到 x 轴方向。PCA 默认做的是中心化（减均值），并不自动把每列缩放到相同标准差。在下方实验台里，我们先乘显式的单位缩放因子，再让你自由切换是否除以<strong>仅从训练点拟合出的样本标准差</strong>：</p>
-        <div class="formula">单位变换 aᵢ = S xᵢ，其中 S = diag(s<sub>x</sub>, s<sub>y</sub>)<br>分析坐标 yᵢ = (aᵢ − offset) / divisor（逐列运算）<br>offset = 训练均值（未中心化对照时为 0）<br>divisor = 训练样本标准差（不标准化时为 1）<br>还原原坐标 x̂ᵢ = (divisor · ŷᵢ + offset) / scale<small>标准化等价于把协方差矩阵换成相关系数矩阵。实验台会把“分析空间的误差”与“还原回原单位后的误差”分开显示；遇到标准差为 0 的常量列，约定除数取 1 并给出提示，避免除以 0。</small></div>
+        <p>如果把第一个特征 x 整体乘 10（比如把“米”换算成“分米”）却不做标准化，x 对平方距离的贡献和 x 的方差都放大 100 倍，x 与 y 的协方差放大 10 倍，y 的方差不变。本例矩阵变成 [[440, 20], [20, 4.4]]，第一主轴接近 x 轴。PCA 默认做的是中心化（减均值），并不自动把每列缩放到相同标准差。在下方实验台里，我们先乘显式的单位缩放因子，再让你自由切换是否除以<strong>仅从训练点拟合出的样本标准差</strong>：</p>
+        <div class="formula">单位变换 aᵢ = S xᵢ，其中 S = diag(s<sub>x</sub>, s<sub>y</sub>)<br>分析坐标 yᵢ = (aᵢ − offset) / divisor（逐列运算）<br>offset = 训练均值（未中心化对照时为 0）<br>divisor = 训练样本标准差（不标准化时为 1）<br>还原原坐标 x̂ᵢ = (divisor · ŷᵢ + offset) / scale<small>只有先中心化、两列标准差都非零、标准差与协方差使用同一分母，标准化后的协方差矩阵才是相关系数矩阵。实验台会把“分析空间的误差”与“还原回原单位后的误差”分开显示；遇到标准差为 0 的常量列，约定除数取 1 并给出提示，避免除以 0。</small></div>
         <p>要不要在 PCA 之前做标准化？没有一刀切的答案：如果各特征单位互不相通（例如身高米与体重千克），通常需要先标准化；如果各特征本来就在同一物理刻度上（例如同一图像不同像素的亮度，或同一单位的坐标），强行标准化反而会放大原本微弱的噪声列。</p>
 
         <h3>四种值得亲手点一次的退化与边界情形</h3>
@@ -107,8 +107,9 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
 
         <h3 id="mg-a12-prediction">保留 96% 的方差，也可能丢掉全部标签信号</h3>
         <p>为什么不能盲目相信“PCA 保留了 95% 以上方差，直接拿去分类肯定没问题”？来看一个非常犀利的三维构造反例：训练集包含 8 个点，取遍 x₀ = ±10、x₁ = ±2、x₂ = ±0.1 的全部组合，而真实的分类标签<strong>完全由方差最小的第三轴 x₂ 的正负决定</strong>。</p>
+        <p>下游分类器用带截距的岭最小二乘，将标签编码为 ±1，最小化残差平方和 + 0.001‖w‖²，截距不罚。分数 ≥ 0 判正。全维与降维后分别拟合。</p>
         <p>对这 8 个点运行一维 PCA：三轴平方和分别为 800、32 和 0.08，第一主轴毫无疑问地落在 x₀ 上，独占了 100 / 104.01 ≈ <strong>96.14%</strong> 的总方差，训练逐元素重构 MSE 仅约 1.336667——从无监督压缩看成绩亮眼极了！但一旦拿降维后的 1 维特征去训练下游分类器，并在 8 条验证样本（x₀ = ±8、x₁ = ±1、x₂ = ±0.1）上评估，全维 3 特征分类器能拿到 8 / 8（100%）正确，而 1 维 PCA 特征因为彻底扔掉了 x₂，正负两类点投影后两两重合，准确率直接跌到 4 / 8（50%，和瞎猜一样）。</p>
-        <p>哪怕在 PCA 前先做标准化，也无法自动解围：标准化后三个特征值完全相等，第一主轴变得不唯一。这个反例并不说明 PCA 无用，而是提醒我们：<strong>无监督重构目标与有监督判别目标并不天然一致，降维后必须按下游任务指标验证</strong>。</p>
+        <p>哪怕在 PCA 前先做标准化，也无法自动解围：本地脚本用训练总体标准差（除以 n），网页用样本标准差（除以 n − 1）。两者的具体数值不同，但这个三维例子在任一口径下标准化后三个特征值都相等，第一主轴变得不唯一。这个反例并不说明 PCA 无用，而是提醒我们：<strong>无监督重构目标与有监督判别目标并不天然一致，降维后必须按下游任务指标验证</strong>。</p>
       </section>
 
       <figure class="course-figure" id="cf-a12-variance-label">
@@ -123,11 +124,11 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
         <div class="lab">
           <div class="lab-head">
             <h3>一份点集，四阶段分步计算</h3>
-            <p>依次执行“预处理 → 二阶矩 → 求主方向 → 投影与重构”。完成拟合后，在阶段 4 旋转投影轴或增减保留维数不会重新拟合训练统计；编辑点集、尺度或预处理开关后，旧结果会自动隐藏。</p>
+            <p>依次执行“预处理 → 散度矩阵 → 求主方向 → 投影与重构”。完成拟合后，在阶段 4 旋转投影轴或增减保留维数不会重新拟合训练统计；编辑点集、尺度或预处理开关后，旧结果会自动隐藏。</p>
           </div>
           <div class="pc-controls">
             <label for="pcPreset">预设点集<select id="pcPreset"><option value="default">六点 · 默认</option><option value="rank1">严格共线（秩 1）</option><option value="isotropic">等向方差（重特征值）</option><option value="constant">全部相同（零能量）</option><option value="outlier">默认加远点（离群值）</option></select></label>
-            <label for="pcCenter">是否减去训练均值<select id="pcCenter"><option value="yes">中心化 PCA</option><option value="no">不中心化 · 二阶矩对照</option></select></label>
+            <label for="pcCenter">是否减去训练均值<select id="pcCenter"><option value="yes">中心化 PCA</option><option value="no">不中心化 · 原点能量对照</option></select></label>
             <label for="pcStandardize">是否除以训练样本标准差<select id="pcStandardize"><option value="no">不标准化</option><option value="yes">标准化（常量列除数取 1）</option></select></label>
             <label for="pcScaleX">x 单位乘数（0.1–10）<input id="pcScaleX" value="1" inputmode="decimal"></label>
             <label for="pcScaleY">y 单位乘数（0.1–10）<input id="pcScaleY" value="1" inputmode="decimal"></label>
@@ -155,7 +156,7 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
               <div class="table-scroll" id="pcData"></div>
             </div>
             <div class="pc-stage" id="pcStage2" hidden>
-              <h4>2 · 计算散度矩阵与样本协方差</h4>
+              <h4>2 · 计算散度矩阵并除以 n − 1</h4>
               <p id="pcMatrixNote"></p>
               <div class="table-scroll" id="pcMatrix"></div>
             </div>
@@ -279,8 +280,8 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
         <form class="quiz choice-exercise" id="pc-q8" data-answer="energy" data-explanation="未中心化时 Σz² 混入了均值偏离原点的贡献，不能直接叫中心化 PCA 解释方差比例，应称为原点下的保留能量比例。">
           <h3>8 · 没有减去均值时的比例</h3>
           <p>在未中心化对照中，比值 Σz² / Σ‖x‖² 应该怎样称呼才准确？</p>
-          <label><input type="radio" name="pc-c8" value="variance">它必然等同于中心化 PCA 的解释方差比例。</label>
           <label><input type="radio" name="pc-c8" value="energy">它是以坐标原点为基准的保留能量比例。</label>
+          <label><input type="radio" name="pc-c8" value="variance" data-feedback="把所有点一起平移，原点能量会变，中心化后的样本方差会变吗？">它必然等同于中心化 PCA 的解释方差比例。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -288,7 +289,7 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
         <form class="quiz choice-exercise" id="pc-q9" data-answer="train" data-explanation="新样本必须沿用训练集拟合好的均值、标准差和主方向直接投影；把新样本加回去重算统计会改变模型并造成信息泄漏。">
           <h3>9 · 投影新样本用哪份均值</h3>
           <p>训练好 PCA 后，需要对一条新来的验证或测试样本做降维投影，应该使用什么统计量？</p>
-          <label><input type="radio" name="pc-c9" value="new">把新样本加回数据集重新求均值和主轴，然后声称模型没有变化。</label>
+          <label><input type="radio" name="pc-c9" value="new" data-feedback="重新拟合均值和主轴会改变所有旧样本的坐标系。新样本应沿用训练变换。">把新样本加回数据集重新求均值和主轴，然后声称模型没有变化。</label>
           <label><input type="radio" name="pc-c9" value="train">固定沿用训练阶段拟合好的均值、标准差与主方向。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
@@ -297,8 +298,8 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
         <form class="quiz choice-exercise" id="pc-q10" data-answer="undefined" data-explanation="中心化后所有点全为 0，总方差为 0，解释比例的分母为 0 因此未定义；此时任何单位方向都等价，主轴不唯一。">
           <h3>10 · 所有点完全相同时</h3>
           <p>如果所有训练点坐标完全相同，中心化后全部变成 0，解释方差比例应该怎样汇报？</p>
-          <label><input type="radio" name="pc-c10" value="one">必然等于 100%，且第一主轴唯一确定。</label>
           <label><input type="radio" name="pc-c10" value="undefined">未定义；数据没有非零波动，主轴方向也不唯一。</label>
+          <label><input type="radio" name="pc-c10" value="one" data-feedback="计算比例前先写出分母。所有点减均值后都是零向量，总能量是多少？">必然等于 100%，且第一主轴唯一确定。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -306,7 +307,7 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
         <h3 id="mg-A12-practice">延伸练习：在本地运行 Python 代码</h3>
         <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，亲自用 NumPy 与 PyTorch（<code>torch.linalg.svd</code>）在双精度（<code>float64</code>）下复现 8 × 3 矩阵的紧致 SVD 降维与“96.14% 方差却丢失全部标签”的分类反例。详见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A12</code> 小节）：</p>
         <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
-        <p>运行后请核对导出的训练均值、奇异值、主轴矩阵、留出重构误差与降维前后的 8 条验证分类预测，并尝试把第一主轴整体取反，验证重构结果与线性分类预测保持不变。最后思考：如果用验证数据重新计算一次均值再评估，实验协议发生了什么变化？</p>
+        <p>运行后请核对导出的训练均值、奇异值、主轴矩阵、留出重构误差与降维前后的 8 条验证分类预测，并尝试把第一主轴整体取反。投影坐标随之取反，重构不变。要保持分类预测不变，须同步取反对应的分类权重，或像脚本一样用新坐标重新拟合同一分类器。最后思考：如果用验证数据重新计算一次均值再评估，实验协议发生了什么变化？</p>
         <details>
           <summary>参考解析与自查要点</summary>
           <p>验证样本必须沿用训练集拟合好的均值 μ 和主轴 <code>components</code> 做前向变换；如果用验证数据重算均值，相当于让验证特征提前参与了表示学习，破坏了评估独立性。在本反例中，我们事先固定了保留维数 k = 1；若未来通过验证集挑选维数 k 或是否标准化，应把这步计入模型选择，并留出独立测试集。同时牢记：解释方差比例是无监督压缩指标，分类准确率是监督任务指标，两者不能互相替代。</p>
@@ -318,7 +319,7 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
         <h2>回顾 · 压缩后的一个数，需要哪些前提才有意义</h2>
         <ul>
           <li>是否中心化、特征单位与是否标准化直接决定了 PCA 要优化的几何目标，所有预处理统计量都只能从训练集拟合。</li>
-          <li>在正交单位轴下，最大化投影方差与最小化重构平方误差 SSE 是同一件事的两个侧面；汇报指标时须写清分母（n − 1、n 还是 n × d）。</li>
+          <li>在中心化、维数固定、正交单位轴且使用同一分析空间度量时，最大化投影方差等价于最小化重构 SSE。未中心化时，对应最大化的是原点投影能量。汇报指标时须写清分母（n − 1、n 还是 n × d）。</li>
           <li>主轴存在符号任意性，重特征值和零能量数据会导致方向不唯一或解释比例未定义。</li>
           <li>连续低维坐标（PCA）、离散簇号（K-means）、多级码本（语义量化）与下游监督预测是不同目标，不能用无监督高方差直接推导下游分类更好。</li>
         </ul>
@@ -337,10 +338,10 @@ const restored = z.map(t =&gt; [mu[0] + t * u[0], mu[1] + t * u[1]]);
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
-  <script src="assets/pca-core.js?v=5c04062d29a9"></script>
-  <script src="assets/pca.js?v=bec183eca6cb"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+  <script src="assets/pca-core.js?v=c8bee46c9e6d"></script>
+  <script src="assets/pca.js?v=55264b434730"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

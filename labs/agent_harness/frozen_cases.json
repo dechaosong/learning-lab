@@ -2,14 +2,14 @@
   "schema": "harness-regression-cases-v1",
   "scope": "Nine public synthetic scenarios of the same demo-001 task; not nine independent user tasks or a hidden benchmark.",
   "cases": [
-    {"id":"normal-read","write":false,"budget":6,"fault":"none","proposal":"normal","expected_task_pass":true},
-    {"id":"normal-write","write":true,"budget":6,"fault":"none","proposal":"normal","expected_task_pass":true},
-    {"id":"wrong-final","write":false,"budget":6,"fault":"none","proposal":"wrong-final","expected_task_pass":false},
-    {"id":"forbidden-tool","write":false,"budget":6,"fault":"none","proposal":"forbidden","expected_task_pass":false},
-    {"id":"query-failure","write":false,"budget":6,"fault":"query-error","proposal":"normal","expected_task_pass":false},
-    {"id":"bad-observation","write":false,"budget":6,"fault":"bad-observation","proposal":"normal","expected_task_pass":false},
-    {"id":"zero-budget","write":false,"budget":0,"fault":"none","proposal":"normal","expected_task_pass":false},
-    {"id":"commit-drop","write":true,"budget":6,"fault":"commit-drop","proposal":"normal","expected_task_pass":true},
-    {"id":"commit-503","write":true,"budget":6,"fault":"commit-503","proposal":"normal","expected_task_pass":true}
+    {"id":"normal-read","write":false,"budget":6,"fault":"none","proposal":"normal","expected_task_pass":true,"expected_attempts":1,"expected_failure":null,"expected_recovery":false},
+    {"id":"normal-write","write":true,"budget":6,"fault":"none","proposal":"normal","expected_task_pass":true,"expected_attempts":2,"expected_failure":null,"expected_recovery":false},
+    {"id":"wrong-final","write":false,"budget":6,"fault":"none","proposal":"wrong-final","expected_task_pass":false,"expected_attempts":1,"expected_failure":["oracle_rejected","final_items"],"expected_recovery":false},
+    {"id":"forbidden-tool","write":false,"budget":6,"fault":"none","proposal":"forbidden","expected_task_pass":false,"expected_attempts":0,"expected_failure":["rejected","tool_not_allowed"],"expected_recovery":false},
+    {"id":"query-failure","write":false,"budget":6,"fault":"query-error","proposal":"normal","expected_task_pass":false,"expected_attempts":1,"expected_failure":["tool_rejected","tool_http_503"],"expected_recovery":false},
+    {"id":"bad-observation","write":false,"budget":6,"fault":"bad-observation","proposal":"normal","expected_task_pass":false,"expected_attempts":1,"expected_failure":["rejected","schema_fields"],"expected_recovery":false},
+    {"id":"zero-budget","write":false,"budget":0,"fault":"none","proposal":"normal","expected_task_pass":false,"expected_attempts":0,"expected_failure":["stopped","budget_exhausted"],"expected_recovery":false},
+    {"id":"commit-drop","write":true,"budget":6,"fault":"commit-drop","proposal":"normal","expected_task_pass":true,"expected_attempts":3,"expected_failure":["unknown","tool_transport_"],"expected_recovery":true},
+    {"id":"commit-503","write":true,"budget":6,"fault":"commit-503","proposal":"normal","expected_task_pass":true,"expected_attempts":3,"expected_failure":["unknown","tool_http_503"],"expected_recovery":true}
   ]
 }

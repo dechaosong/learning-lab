@@ -88,7 +88,7 @@
       </div>
       <p>本章把“已提交”定义为客户端已发出写请求。“结果未知”表示原来的等待已中断，手里缺少最终证据。即使旧执行器停止，独立接收回执的程序仍要工作。若取消时还没发请求，结果就一直是“未提交”，无需回查。</p>
       <div class="formula">允许提交 = 未取消 且 尚未提交<br>且 执行版本 = 报价版本 = 当前版本<br>且 总价 ≤ 当前预算
-        <small>本例假设用户已明确授权在限额内预留指定两本书，预算更新只替换上限。若只授权询价，即使全部条件满足，也还需要取得预留授权。</small>
+        <small>T19 单独授权，不继承 G.07 的草案确认或 G.10 的 O9。本例假设用户已明确授权在限额内预留指定两本书，预算更新只替换上限。若只授权询价，即使全部条件满足，也还需要取得预留授权。</small>
       </div>
       <p>把检查放到<strong>真正准备发出写请求时</strong>。如果先检查、再排队几十秒、最后无条件发出，取消仍能从中间穿过去。真实系统可以让同一任务的取消登记和写入放行竞争同一条持久记录，按版本做条件更新。放行后到书店确认前仍有不确定区间，需用业务键查证。</p>
     </section>
@@ -165,6 +165,7 @@
       </ul>
     </section>
 
+    <aside class="note">再试一次重启。恢复默认后只交换第 8、9 步，让回查先发出去，选择晚回执“均未送达”。重启应恢复回查编号、原键和待处理状态，回查额度已用 1/1。原响应仍可确认成功；若回查超时则转人工，不再查第二次。若晚回执先确认，后到的超时也不能推翻它。</aside>
     <section class="article-section" id="recovery">
       <h2>06 · 重启后，这份回执该交给谁？</h2>
       <p>想象窗口已经切到另一位顾客，系统突然收到“预留成功”。按当前打开的聊天窗口分配消息，就会把上一个人的结果告诉下一个人。需要把三个问题分开回答。</p>
@@ -180,6 +181,22 @@
       <p>若接管后晚回执到了，把证据补给同一位接手人。向用户可说“已核实两本书预留成功，正在确认能否撤销”。撤销会再次改变库存，需要独立的权限、业务记录和结果核验。</p>
     </section>
 
+    <section class="article-section" id="reservation">
+      <h2>接续 G.14 · 取消和提交换个顺序</h2>
+      <p>沿用<a href="agent-trace-evaluation.html#reservation">那笔 T19 预留</a>，本题独立复用上方前四步、37 元预算和书店记账规则。原键 T19-R01-2。若写请求已发出，等回执超时后才收到取消；若取消先到，尝试提交时先查取消标记。这里不发回查，只看取消后和处理晚回执后。书店仅在有预留时投递 E8，并重复投递一次。</p>
+      <form id="reservationForm" class="lab">
+        <div class="controls">
+          <label>事件顺序<select name="order"><option value="submit">先提交后取消</option><option value="cancel">先取消后提交</option></select></label>
+          <label>核对时点<select name="time"><option value="early">两步结束，尚未处理晚回执</option><option value="late">晚回执投递阶段结束</option></select></label>
+          <label>实际发出的写请求数<input name="attempts" type="number" required min="0" step="1"></label>
+          <label>书店生效笔数<input name="effects" type="number" required min="0" step="1"></label>
+          <label>已接纳回执<select name="receipt" required><option value="">请选择</option><option value="none">无</option><option>E8</option><option>E8、E8</option></select></label>
+          <label>能继续写吗<select name="write" required><option value="">请选择</option><option value="true">能</option><option value="false">不能</option></select></label>
+        </div>
+        <div class="toolbar"><button type="submit" class="btn primary">分别判分</button><button type="reset" class="btn">重置本题</button></div>
+        <p id="reservationScore" aria-live="polite"></p>
+      </form>
+    </section>
     <section class="article-section" id="practice">
       <h2>07 · 练习：能说到哪一步？</h2>
       <form class="quiz numeric-exercise" id="ae-q1" data-answer="1" data-tolerance="0" data-explanation="两本共 18 × 2 = 36 元，36 − 35 = 1 元。超出上限时提交应被拦住。">
@@ -227,8 +244,8 @@
         <h3>6 · 回查也超时了</h3>
         <p>用户已取消，提交结果未知，自动查证达到上限。下一步怎样处理？</p>
         <label><input type="radio" name="ae-q6" value="a" data-feedback="撤销本身要改变库存，还缺少原预留的状态和撤销授权。">直接发一笔反向操作释放库存。</label>
-        <label><input type="radio" name="ae-q6" value="b">保留未知状态，附原键和查证记录交人工，继续接收匹配证据。</label>
         <label><input type="radio" name="ae-q6" value="c" data-feedback="没有回执不足以断定书店没有预留。">把任务记成未提交并清空原记录。</label>
+        <label><input type="radio" name="ae-q6" value="b">保留未知状态，附原键和查证记录交人工，继续接收匹配证据。</label>
         <button type="submit" class="btn primary">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -246,9 +263,9 @@
     <footer>学习实验室 · G.19 异步 Agent · 离线事件模拟</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/async-agent-events.js?v=c6d1487ea95a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/async-agent-events.js?v=8381c6ed3f8e"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

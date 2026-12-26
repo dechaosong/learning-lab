@@ -96,7 +96,7 @@
 <button class="btn" id="opMany">再走 10 步</button>
 <button class="btn" id="opReset">本配置归零</button>
 <button class="btn" id="opDefault">恢复默认</button>
-<button class="btn" id="opFailure">载入发散大步长</button>
+<button class="btn" id="opFailure">载入发散大步长</button><span class="small">恢复默认起点 [−2, 2] 与默认超参数，再用窄谷全梯度和 η = 1 试跑 8 步。</span>
 </div>
 <p id="opError" class="feedback" role="alert"></p>
 <p id="opStatus" aria-live="polite"></p>
@@ -122,22 +122,23 @@
 </div>
 <p>推荐带着以下三个预测动手验证：</p>
 <ol>
-<li><strong>曲率发散界</strong>：在窄谷地形里，普通 SGD 在纵坐标上的误差每步乘以 <code>(1 − 16η)</code>，因此只有 <code>0 &lt; η &lt; 1/8 = 0.125</code> 时才会收敛，<code>η = 0.125</code> 会等幅来回震荡，点击“载入发散大步长”即可看到失控并在数值超限时保留最后完整状态；注意这个阈值不能直接照搬到动量法或非凸地形。</li>
+<li><strong>曲率发散界</strong>：在窄谷地形里，普通 SGD 在纵坐标上的误差每步乘以 <code>(1 − 16η)</code>，因此只有 <code>0 &lt; η &lt; 1/8 = 0.125</code> 时才保证从任意起点收敛。初始纵坐标恰为 −1 时，纵向误差一直为零。若纵向误差非零，<code>η = 0.125</code> 会等幅来回震荡，点击“载入发散大步长”即可看到失控并在数值超限时保留最后完整状态；注意这个阈值不能直接照搬到动量法或非凸地形。</li>
 <li><strong>非凸鞍点停滞</strong>：切换到“非凸双井”，将初始 <code>(x, y)</code> 设为 <code>(0, 0)</code> 后单步更新，此时梯度恰好是 <code>[0, 0]</code>，三种确定性方法都会停在鞍点一动不动；把初始 <code>x</code> 稍微挪到 <code>0.01</code> 再试，就能看到参数顺着不稳定方向滑入井底。</li>
 <li><strong>核对坐标与速度</strong>：继续保持“非凸双井”地形，将初始坐标设为 <code>(0, 2)</code>，梯度为 <code>[0, 2]</code>，在 <code>η = 0.05</code> 下第一步 <code>y</code> 会落到 <code>1.9</code>（留意符号：速度 <code>v</code> 与纵坐标 <code>y</code> 是两个量）。</li>
 </ol>
-<p class="small">理论直觉：在条件数为 <code>κ = λ<sub>max</sub> / λ<sub>min</sub></code>（见 <a href="curvature-hessian.html">M.11 曲率与 Hessian</a>）的二次狭谷上，普通 SGD 的收敛步数随 <code>O(κ)</code> 线性恶化，而 Polyak 重球动量与 Nesterov 加速在最优参数附近可把迭代复杂度压低到 <code>O(√κ)</code>。</p>
+<p class="small">理论直觉：在条件数为 <code>κ = λ<sub>max</sub> / λ<sub>min</sub></code>（见 <a href="curvature-hessian.html">M.11 曲率与 Hessian</a>）的光滑强凸二次目标上，采用确定性全梯度并合适调参，固定目标精度、只看条件数依赖时，普通梯度下降需要 O(κ) 量级的迭代，Polyak 重球法与 Nesterov 加速可达到 O(√κ) 量级。持续带噪声的 SGD 不能直接套用这个结论。</p>
 </div>
 </section>
 
 <section class="article-section" id="practice">
 <h2>5 · 迁移练习与回顾</h2>
 <div class="prose">
-<form class="quiz choice-exercise" id="mn-fixed" data-answer="b" data-explanation="不成立：不同优化器更新后会走到不同的参数位置，真实训练时必须在各自当前位置重新求导；喂同一串外部梯度只能检验状态递推公式，不能比较优化效果。"><p>给 SGD、Momentum 和 NAG 喂同一串预先存好的梯度，就是严格公平的真实目标优化比较。</p><label><input type="radio" name="mn-fixed" value="a">成立</label><label><input type="radio" name="mn-fixed" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：不同优化器会到达不同参数点，从而看到不同的真实梯度；固定外部梯度序列只能核对递推算法实现是否正确。</p></details></form>
+<form class="quiz choice-exercise" id="mn-fixed" data-answer="b" data-explanation="不成立：不同优化器更新后会走到不同的参数位置，真实训练时必须在各自当前位置重新求导；喂同一串外部梯度只能检验状态递推公式，不能比较优化效果。"><p>给 SGD、Momentum 和 NAG 喂同一串预先存好的梯度，就是严格公平的真实目标优化比较。</p><label><input type="radio" name="mn-fixed" value="b">不成立</label><label><input type="radio" name="mn-fixed" value="a">成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：不同优化器会到达不同参数点，从而看到不同的真实梯度；固定外部梯度序列只能核对递推算法实现是否正确。</p></details></form>
 <p><strong>独立手算迁移题：</strong>对二维目标 <code>f(x, y) = ½(x² + 4y²)</code>，从 <code>θ₀ = [1, 1]</code>、<code>v₀ = [0, 0]</code> 出发，取 <code>η = 0.1</code>、<code>μ = 0.5</code>，请手算两步 NAG 的前瞻点、梯度、速度与新位置；再说明如果把目标函数换成圆形地形，为什么不能直接沿用旧表里的梯度。</p>
-<details><summary>参考答案与自检要点</summary><p>第 1 步：前瞻点 <code>[1, 1]</code>，梯度 <code>[1, 4]</code>，速度 <code>v₁ = [−0.1, −0.4]</code>，新位置 <code>θ₁ = [0.9, 0.6]</code>。第 2 步：前瞻点 <code>y₂ = [0.9, 0.6] + 0.5[−0.1, −0.4] = [0.85, 0.4]</code>，梯度 <code>g₂ = [0.85, 1.6]</code>，速度 <code>v₂ = [−0.135, −0.36]</code>，新位置 <code>θ₂ = [0.765, 0.24]</code>。目标函数曲率一旦改变，任意点上的梯度都随之变化，必须重新求导。理解了 <code>q</code> 与 <code>θ</code> 的换算关系后，可以继续学习 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>。</p></details>
+<details><summary>参考答案与自检要点</summary><p>第 1 步：前瞻点 <code>[1, 1]</code>，梯度 <code>[1, 4]</code>，速度 <code>v₁ = [−0.1, −0.4]</code>，新位置 <code>θ₁ = [0.9, 0.6]</code>。第 2 步：前瞻点 <code>y₂ = [0.9, 0.6] + 0.5[−0.1, −0.4] = [0.85, 0.4]</code>，梯度 <code>g₂ = [0.85, 1.6]</code>，速度 <code>v₂ = [−0.135, −0.36]</code>，新位置 <code>θ₂ = [0.765, 0.24]</code>。更换目标后必须重新求导，梯度一般不同。若两个目标共享驻点，在该点梯度都为零。理解了 <code>q</code> 与 <code>θ</code> 的换算关系后，可以继续学习 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>。</p></details>
 </div>
 <p id="mn-reference-contract"><strong>延伸实践：在本地运行 PyTorch 对照代码。</strong>配套的 <a href="labs/optimizers/README.md">本地优化器实操指南</a> 提供了两项独立检验：一是用固定 <code>η = 0.05</code>、<code>μ = 0.8</code>、零初速、无阻尼/衰减的设置，核对 PyTorch Nesterov 参数 <code>q</code> 与显式前瞻公式 <code>θ + μv</code> 的精确对应；二是用 <code>θ₀ = [1, −1]</code>、<code>η = 0.1</code>、<code>μ = 0.5</code> 复现本页三步外部梯度递推。两者配置不同，核对时请先确认各自参数设定。</p>
+<p class="small">重跑本地实验会覆盖同名输出。要保留原报告，请为 <code>--output</code> 指定新路径。</p>
 </section>
 
 <section class="article-section" id="sources">
@@ -153,11 +154,11 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
 <script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
-<script src="assets/momentum-nesterov.js?v=9242afdcc957"></script>
+<script src="assets/momentum-nesterov.js?v=51a64a1076b2"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

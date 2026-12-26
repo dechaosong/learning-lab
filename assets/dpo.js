@@ -59,7 +59,28 @@
     const next = weights.map((r, i) => r.map((v, j) => v - rate * before.gradient[i][j]));
     return { weights: next, before, after: evaluate(next, reference, pair, beta) };
   }
-  const api = { vocab, initial: clone(initial), train, held, clone, softplus, sigmoid, objective, four, distribution, sequence, evaluate, update };
+  function ablation(weights, reference, beta, group) {
+    const rows = {both:[0,1], simple:[2], detail:[3]}[group];
+    const copy = clone(weights);
+    for (const i of rows) copy[i] = reference[i].slice();
+    return evaluate(copy, reference, held, beta).loss;
+  }
+  const ratio = v => v.chosen.probability / v.rejected.probability;
+  const display = n => n !== 0 && (Math.abs(n) < 1e-6 || Math.abs(n) >= 1e6) ? n.toExponential(5) : n.toFixed(6);
+  function feedback(before, after) {
+    function change(name, a, b) {
+      const trend = b > a ? '上升' : b < a ? '下降' : '不变';
+      const percent = Math.abs((b - a) / a) * 100;
+      const format = a !== b && display(a) === display(b) ? String : display;
+      return name + ' ' + format(a) + ' → ' + format(b) + '（' + trend + (a === b ? '' : ' ' + Number(percent.toPrecision(5)) + '%') + '）';
+    }
+    return [
+      change('chosen 绝对概率', before.chosen.probability, after.chosen.probability),
+      change('rejected 绝对概率', before.rejected.probability, after.rejected.probability),
+      change('两者概率比', ratio(before), ratio(after))
+    ].join('，');
+  }
+  const api = { ablation, feedback, vocab, initial: clone(initial), train, held, clone, softplus, sigmoid, objective, four, distribution, sequence, evaluate, update };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DPO = api;
   if (typeof document === 'undefined') return;
@@ -84,19 +105,21 @@
     $('dpoTokenRows').innerHTML = rowsHTML(v.chosen, 'chosen',v.refChosen) + rowsHTML(v.rejected, 'rejected',v.refRejected);
     $('dpoMarginText').textContent = '当前策略：ln π(y⁺|x) = ' + f(v.chosen.logp) + '；ln π(y⁻|x) = ' + f(v.rejected.logp) + '\n固定参考：ln π_ref(y⁺|x) = ' + f(v.refChosen.logp) + '；ln π_ref(y⁻|x) = ' + f(v.refRejected.logp) + '\n相对优势 Δ = (' + f(v.chosenRatio) + ') − (' + f(v.rejectedRatio) + ') = ' + f(v.margin) + '\nz = ' + f(v.z) + '；loss = ' + f(v.loss) + '；梯度系数 −βσ(−z) = ' + f(v.factor);
     $('dpoParameterRows').innerHTML = weights.map((r, i) => r.map((w, j) => '<tr><td>' + names[i] + ' → ' + vocab[j].replace('<EOS>', '&lt;EOS&gt;') + '</td><td>' + f(reference[i][j]) + '</td><td>' + f(w) + '</td><td>' + f(v.gradient[i][j]) + '</td><td>' + f(w - rate * v.gradient[i][j]) + '</td></tr>').join('')).join('');
-    $('dpoMetrics').innerHTML = [[v, '训练集'], [h, '留出集']].map(([a, name]) => '<tr><th>' + name + '</th><td>' + f(a.chosen.probability) + '</td><td>' + f(a.rejected.probability) + '</td><td>' + f(a.margin) + '</td><td>' + f(a.loss) + '</td><td>' + f(1 - a.chosen.probability - a.rejected.probability) + '</td></tr>').join('');
+    $('dpoMetrics').innerHTML = [[v, '训练集'], [h, '留出集']].map(([a, name]) => '<tr><th>' + name + '</th><td>' + display(a.chosen.probability) + '</td><td>' + display(a.rejected.probability) + '</td><td>' + display(ratio(a)) + '</td><td>' + display(a.refChosen.probability/a.refRejected.probability) + '</td><td>' + f(a.margin) + '</td><td>' + f(a.loss) + '</td><td>' + f(1 - a.chosen.probability - a.rejected.probability) + '</td></tr>').join('');
     $('dpoReveal').disabled = phase >= 3; $('dpoUpdate').disabled = phase < 3 || step >= 60; $('dpoRepeat').disabled = step >= 60;
-    $('dpoLast').textContent = last || '尚未更新。当当前策略等于参考策略时，尽管两条响应长度和绝对概率不同，Δ 仍为 0，损失为 ln 2。';
+    const restored = ablation(weights, reference, beta, $('dpoAblate').value);
+    $('dpoAblation').textContent = '第 ' + step + ' 步，留出 loss ' + display(h.loss) + ' → ' + display(restored) + '（恢复后）。初始 ln 2 ≈ ' + f(Math.LN2) + '。';
+    $('dpoLast').textContent = last || '尚未更新。当前策略等于参考策略时，尽管两条响应长度和绝对概率不同，Δ 仍为 0，损失为 ln 2。';
   }
   function takeStep() {
     const oldHeld = evaluate(weights, reference, held, beta), u = update(weights, reference, train, beta, rate);
     weights = u.weights; step++; const newHeld = evaluate(weights, reference, held, beta);
     if(step===30){
-      const ratio=x=>x.chosen.probability/x.rejected.probability;
-      $('dpoPinned').textContent=`第 29 → 30 步现象记录：chosen 绝对概率 ${f(u.before.chosen.probability)} → ${f(u.after.chosen.probability)}（略有下降），rejected 绝对概率 ${f(u.before.rejected.probability)} → ${f(u.after.rejected.probability)}（降幅更大），两者概率比仍从 ${f(ratio(u.before))} 升至 ${f(ratio(u.after))}。`;
+      $('dpoPinned').textContent = '第 29 → 30 步现象记录：' + feedback(u.before, u.after) + '。';
     }
-    last = '第 ' + (step - 1) + ' → ' + step + ' 步：训练 Δ ' + f(u.before.margin) + ' → ' + f(u.after.margin) + '；训练 loss ' + f(u.before.loss) + ' → ' + f(u.after.loss) + '；chosen 绝对概率 ' + f(u.before.chosen.probability) + ' → ' + f(u.after.chosen.probability) + '；rejected 绝对概率 ' + f(u.before.rejected.probability) + ' → ' + f(u.after.rejected.probability) + '；留出 loss ' + f(oldHeld.loss) + ' → ' + f(newHeld.loss) + '。';
+    last = '第 ' + (step - 1) + ' → ' + step + ' 步：训练 Δ ' + f(u.before.margin) + ' → ' + f(u.after.margin) + '；训练 loss ' + f(u.before.loss) + ' → ' + f(u.after.loss) + '；' + feedback(u.before, u.after) + '；留出 loss ' + f(oldHeld.loss) + ' → ' + f(newHeld.loss) + '。';
   }
+  $('dpoAblate').addEventListener('change',render);
   $('dpoReveal').addEventListener('click', () => { phase = Math.min(3, phase + 1); render(); });
   $('dpoUpdate').addEventListener('click', () => { if (step < 60 && phase === 3) { takeStep(); render(); } });
   $('dpoRepeat').addEventListener('click', () => { for (let i = 0; i < 5 && step < 60; i++) takeStep(); phase = 3; render(); });
@@ -104,7 +127,7 @@
     try { const b = number('dpoBeta'), r = number('dpoRate'); update(initial, initial, train, b, r); beta = b; rate = r; reset(); }
     catch (e) { $('dpoError').textContent = e.message; }
   });
-  function reset() { $('dpoPinned').textContent='';weights = clone(initial); reference = clone(initial); step = 0; phase = 0; last = null; $('dpoError').textContent = ''; render(); }
+  function reset() { $('dpoAblate').value = 'both'; $('dpoPinned').textContent='';weights = clone(initial); reference = clone(initial); step = 0; phase = 0; last = null; $('dpoError').textContent = ''; render(); }
   $('dpoReset').addEventListener('click', () => { beta = 0.5; rate = 0.3; $('dpoBeta').value = beta; $('dpoRate').value = rate; reset(); });
   hand(); render();
 })(typeof globalThis !== 'undefined' ? globalThis : this);

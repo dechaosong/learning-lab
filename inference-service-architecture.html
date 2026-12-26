@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="把请求队列、准入控制、连续批调度、KV 块管理与释放接成真实的 CPU 服务循环，沿时间戳追踪每个请求的完整生命周期。">
   <title>I.10 推理服务：让每个请求有清楚的生命周期 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -49,7 +49,7 @@
             <rect class="box" x="290" y="20" width="230" height="94" rx="9"/>
             <text x="405.0" y="44" text-anchor="middle">等待队列 / 准入控制</text>
             <text x="405.0" y="66" text-anchor="middle">校验长度、词表与容量</text>
-            <text x="405.0" y="88" text-anchor="middle">本实验队列上限 8</text>
+            <text x="405.0" y="88" text-anchor="middle">队列上限 8，ID 唯一</text>
             <path class="line" d="M520 56 L560 56" marker-end="url(#arch-arrow-0)"/>
             <rect class="box" x="560" y="20" width="240" height="94" rx="9"/>
             <text x="680.0" y="44" text-anchor="middle">调度器（Scheduler）</text>
@@ -69,7 +69,7 @@
             <path class="line" style="stroke-dasharray:6 4" d="M610 114 V142 H405 V168" marker-end="url(#arch-arrow-0)"/>
             <text x="30" y="320">说明：本章实验在单进程 CPU 上逐请求执行，逻辑块池用来清晰展示准入、占用与释放机制。</text>
           </svg>
-          <figcaption>实线表示请求、token 与 KV 读写路径，虚线表示调度器向 KV 管理器查询与预留容量的控制路径。实验中的真实 KV 仍采用连续 PyTorch 张量存储，逻辑块池用于演示分页容量记账。</figcaption>
+          <figcaption>实线表示请求、token 与 KV 读写路径，虚线表示调度器向 KV 管理器查询与预留容量的控制路径。实验用普通 PyTorch 张量保存 KV，可能是非连续视图。历史报告 <code>block_scope</code> 中“连续张量”的描述已在现行脚本中更正。逻辑块池只记录准入时预留的容量。</figcaption>
         </figure>
       </section>
 
@@ -109,7 +109,7 @@
           每缓存 1 个 token 的 KV 字节数：2 (K 与 V) × 1 层 × 4 头 × 8 维 × 4 字节 = 256 B<br>
           例如 R0 最大缓存 3 + 4 − 1 = 6 个位置 → ⌈6 / 4⌉ = 2 块 → 预留 8 个槽位（1 块 = 4 槽 = 1,024 B）
         </div>
-        <p>需要区分的是：分页块管理优化的是存储映射与显存碎片，<strong>并不改变自注意力的数学计算结果</strong>。在本实验中，每块 4 槽用来做准入容量预留，实际模型前向仍按需把每个位置写入连续 KV 张量，因此预留 8 槽并不意味着准入瞬间就创建了 8 个位置的空张量。</p>
+        <p>需要区分的是：分页块管理优化的是存储映射与显存碎片，<strong>并不改变自注意力的数学计算结果</strong>。在本实验中，每块 4 槽用来做准入容量预留，Prefill 的 K、V 是同一 QKV 张量的视图，增量 Decode 再用 <code>torch.cat</code> 拼接新张量，因此预留 8 槽并不意味着准入瞬间就创建了 8 个位置的空张量。</p>
       </section>
 
       <section class="article-section" id="lifecycle">
@@ -118,7 +118,7 @@
         <ul>
           <li><strong>前缀缓存命中（Prefix Caching）</strong>：本实验的前缀缓存池最多保存 2 条完整提示词对应的 logits 和克隆 KV。当后续请求的提示词完全一致时，直接取出缓存跳过提示前向。注意前缀缓存池独立于 16 块的活跃请求预留池。在生产环境中，前缀缓存键（cache key）必须同时绑定模型版本、LoRA 适配器、分词器与位置语义，不能只拿原始字符串做比对。主流推理引擎的两种代表实现是 <strong>vLLM Automatic Prefix Caching</strong>（将每个完整物理 KV 块的 token 序列连同前序块哈希映射为唯一键值，命中即直接复用物理页）与 <strong>SGLang RadixAttention</strong>（用基数树 / Radix Tree 统一索引多轮对话、系统提示与 Few-shot 样本的共享前缀，并按 LRU 策略自动淘汰冷分支）。</li>
           <li><strong>中途取消与入口拒绝</strong>：客户端中途取消的请求已经消耗了算力和时间，统计完成率时<strong>绝不能把取消和拒绝的请求从总提交数（<code>offered</code>）里删掉</strong>。在“命中、取消和拒绝”记录里，共提交 7 条请求：<code>R2</code> 生成 2 个 token 后被取消，非法输入请求在入口被拒绝，最终完成 5 条。</li>
-          <li><strong>调度截止与抢占恢复</strong>：如果达到最大调度步数限制，仍在队列或执行中的请求会被标记为 <code>unfinished</code>（截止未完成），保留已生成的部分输出，并立刻归还所有预留块与活跃 KV。它们既不算成功完成，也不能拿截止时刻冒充端到端完成延迟。当生产集群遭遇显存压力需要抢占（preemption）时，常见做法有两种：直接驱逐低优先级请求的 KV、等有空位再重算 Prefill（省带宽但多算力），或者把 KV 换出到主机内存（省重算但占 PCIe 带宽）；分布式迁移时还必须同步每层 KV、绝对位置与请求版本号，防止重复释放或错位写入。</li>
+          <li><strong>调度截止与抢占恢复</strong>：如果达到单请求派发次数上限（双槽各执行一次就算两次派发），仍在队列或执行中的请求会被标记为 <code>unfinished</code>（截止未完成），保留已生成的部分输出，并立刻归还所有预留块与活跃 KV。它们既不算成功完成，也不能拿截止时刻冒充端到端完成延迟。当生产集群遭遇显存压力需要抢占（preemption）时，常见做法有两种：直接驱逐低优先级请求的 KV、等有空位再重算 Prefill（省带宽但多算力），或者把 KV 换出到主机内存（省重算但占 PCIe 带宽）；分布式迁移时还必须同步每层 KV、绝对位置与请求版本号，防止重复释放或错位写入。</li>
         </ul>
 
         <figure class="course-figure" id="cf-i10-request-lifecycle">
@@ -131,14 +131,15 @@
         <div class="lab">
           <h3>沿真实事件回放请求状态与预留块</h3>
           <div class="service-controls">
-            <label>记录<select id="serviceTrace"><option value="normal">图中的 6 请求 · 增量 KV</option><option value="lifecycle">命中、取消和拒绝</option><option value="cutoff">只允许 2 次调度</option></select></label>
+            <label>记录<select id="serviceTrace"><option value="normal">图中的 6 请求 · 增量 KV</option><option value="lifecycle">命中、取消和拒绝</option><option value="cutoff">只允许 2 次派发</option></select></label>
             <label>事件索引<input id="serviceEvent" type="range" min="0" value="0"></label>
             <button class="btn" id="serviceNext">下一事件</button>
             <button class="btn" id="serviceHit">跳到命中后 R1 首词</button>
             <button class="btn" id="serviceLast">跳到结束</button>
             <button class="btn" id="serviceReset">重置</button>
           </div>
-          <p>拖动事件索引，观察 16 个逻辑块的归属变化。先看看 <code>R0</code> 准入时拿走了哪两块，完成后又是哪条请求接手了这些块；再切换到“只允许 2 次调度”，看看尚未准入的排队请求如何走完截止路径。</p>
+          <p>同一次 <code>serve</code> 调用用请求 ID 追踪块归属。新版入口发现重复 ID 会在准入前报错，提示词相同而 ID 不同则允许共享前缀。</p>
+          <p>拖动事件索引，观察 16 个逻辑块的归属变化。先看看 <code>R0</code> 准入时拿走了哪两块，完成后又是哪条请求接手了这些块；再切换到“只允许 2 次派发”，看看尚未准入的排队请求如何走完截止路径。</p>
           <div id="serviceSharing" aria-live="polite"></div>
           <div id="serviceSummary" aria-live="polite"></div>
           <details><summary>查看原始记录</summary><pre class="architecture-output" id="serviceTraceOutput"></pre></details>
@@ -147,7 +148,7 @@
 
       <details>
         <summary>思考题：前缀命中那一刻，“活跃 KV + 前缀 KV”等于内存里的实际张量总字节吗？</summary>
-        <p>在“命中、取消和拒绝”记录里，<code>R1</code> 的提示词与 <code>R0</code> 完全相同（都是 3 个词元）。<code>R0</code> 持有原始 KV，前缀缓存池保存了一份克隆，而 <code>R1</code> 刚命中时直接引用了前缀池里的那份克隆张量——所以这一帧虽然有三处引用，底层实际只存在两份 KV 张量。进入后续 Decode 步后，<code>R1</code> 拼接出新张量，才会与前缀池彻底分开。</p>
+        <p>在“命中、取消和拒绝”记录里，<code>R1</code> 的提示词与 <code>R0</code> 完全相同（都是 3 个词元）。<code>R0</code> 持有原始 KV，前缀缓存池保存了一份克隆，而 <code>R1</code> 刚命中时直接引用了前缀池里的那份克隆张量——每份逻辑 KV 占 3 × 32 × 2 × 4 = 768 B。按引用相加为 2,304 B，去重后为 1,536 B。若按 <code>untyped_storage().data_ptr()</code> 去重、累计 <code>nbytes()</code>，原视图还保留了 Q 那一段，故为 1,152 + 384 + 384 = 1,920 B。以上均不含 logits、分配器和其他运行时开销。进入后续 Decode 步后，<code>R1</code> 拼接出新张量，才会与前缀池彻底分开。</p>
       </details>
 
       <section class="article-section" id="practice">
@@ -175,7 +176,7 @@
 
         <details>
           <summary>延伸练习：预测块位并核对资源释放</summary>
-          <p>尝试在本地代码中修改某条请求的提示长度或生成长度，在运行前先手算它需要预留多少块，再对比运行日志中的等待时间、首词时刻和块回收记录；然后把 <code>max_dispatches</code> 设为 <code>2</code>，解释为什么服务明明发出了 2 个 token，但“完成请求吞吐”却是 <code>0</code>，并确认服务关闭后 16 个逻辑块全部归还且前缀缓存池已清空。</p>
+          <p>尝试在本地代码中修改某条请求的提示长度或生成长度，在运行前先手算它需要预留多少块，再对比运行日志中的等待时间、首词时刻和块回收记录；然后把 <code>max_dispatches</code> 设为 <code>2</code>，解释为什么服务明明发出了 2 个 token，但“已完成请求的输出 token/s”却是 <code>0</code>，并确认服务关闭后 16 个逻辑块全部归还且前缀缓存池已清空。</p>
         </details>
 
         <p><a href="labs/inference_service/README.md">CPU 运行指南</a> · <a href="labs/inference_service/evidence/report.json">42 次完整事件记录</a> · <a href="labs/inference_service/evidence/proposal.json">综合方案实测记录</a> · <a href="environment-setup.html">0.03 本地实操环境</a></p>
@@ -187,17 +188,17 @@
           <li><a href="https://arxiv.org/abs/2309.06180">Efficient Memory Management for Large Language Model Serving with PagedAttention (vLLM)</a>：提出分页 KV 块管理以消除显存碎片并支持前缀共享。</li>
           <li><a href="https://docs.vllm.ai/en/latest/design/arch_overview/">vLLM 官方架构文档</a> 与 <a href="https://docs.vllm.ai/en/latest/design/prefix_caching/">Prefix Caching 设计文档</a>：展示生产级推理服务中 EngineCore、调度器、KV 管理器与 Worker 的职责划分。</li>
         </ul>
-        <p>理清每条请求的生命周期后，下一章 <a href="inference-performance.html">I.11 推理性能</a> 将用同一套固定负载来核对延迟时钟、重复测量与吞吐指标。</p>
+        <p>理清每条请求的生命周期后，下一章 <a href="inference-performance.html">I.11 推理性能</a> 将用同一套固定负载来核对延迟时钟、重复测量与吞吐指标。再试试<a href="inference-performance.html#arrival-lab">只改这六条请求的到达时刻</a>，看哪条请求排队最久。</p>
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
       <footer>学习实验室 · I.10 推理服务架构与请求生命周期</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
-  <script src="assets/inference-service-architecture.js?v=bbde3ded274b"></script>
+  <script src="assets/inference-service-architecture.js?v=e7a3c6d66106"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

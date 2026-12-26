@@ -95,13 +95,24 @@
         <p id="benchSummary" class="note" aria-live="polite"></p>
       </div>
 
+      <div class="lab" id="three-books">
+        <h3>三本书，第二步 · 只换评测抽样</h3>
+        <p>接 <a href="recommendation-objectives.html#sampling-contrast">C.06</a>，模型保持不变，A、B、C 的指数分数仍为 1、1、3，同分按字母升序，A 是唯一正例。只看第 1 名，删去哪一本会把未命中变成命中？</p>
+        <label for="benchSubset">评测候选</label>
+        <select id="benchSubset"><option value="ABC">全库</option><option value="AB">抽到 B</option><option value="AC">抽到 C</option></select>
+        <button class="btn" type="button" id="benchRestore">恢复全库</button>
+        <div class="bench-order" id="benchThreeOrder" aria-label="三本书排名"></div>
+        <p id="benchThreeResult" aria-live="polite"></p>
+        <p>等概率抽一个负例时，Recall@1 的期望为 1/2。若 B 被抽中的概率是 3/4，期望就变为 3/4。全库始终为 0。这里没更新模型，也没减 log q。</p>
+        <a href="feedback-exploration.html#policy-value">第三步 · 换到两种上下文，遮掉从未曝光的动作，判断策略价值</a>
+      </div>
       <h3>就算彻底排除抽签运气，结论依然会被扭曲</h3>
       <p>从 5 本负例里选 2 本共有 <code>C(5, 2) = 5 × 4 / 2 = 10</code> 种组合，其中恰好避开那 1 本“挡路书”的组合有 <code>C(4, 2) = 4 × 3 / 2 = 6</code> 种。由于乙在 4 道题里全排第 2 名，每一题都有 6 / 10 的概率“捡漏”升到第 1 名，4 题合起来命中 24 / 40 = 60%！反观甲，虽然前两题稳稳排第 1（20 / 20 命中），但后两题分别排第 5 和第 6，排在目标后面的书最多只有 1 本，抽 2 本负例时必定会抽进至少一个更强对手，因此后两题永远 0 命中，总分停留在 20 / 40 = 50%：</p>
       <div class="formula">全库 Recall@1：甲 2 / 4 = 50%　vs　乙 0 / 4 = 0%（甲大幅领先）<br>抽 2 本负例：甲 20 / 40 = 50%　vs　乙 24 / 40 = 60%（乙反超夺冠！）</div>
       <p>请注意两件事：第一，这 40 次判分全都来自同一批 4 位读者，绝不能当成 40 位独立样本去算显著性检验；第二，即便我们穷举了全部 10 种组合、彻底消除了随机抽签的方差，<strong>负采样本身依然系统性地改变了原题的评分函数</strong>（Krichene 与 Rendle 在 KDD 2020 论文中系统证明了采样指标与全库指标不具备保序一致性）。不妨在上方把负例数滑到 3 本，看甲如何重新反超；滑到 5 本（全库），两种评法便逐项完全重合。</p>
       <details>
         <summary>推广到任意目录大小 N 与任意名次 r，如何手算采样期望？</summary>
-        <p>当目录共有 N 本书且目标书真实排在第 r 名时，排在它后面的书有 <code>N − r</code> 本。若等概率、无放回地抽取 m 本负例，目标书要想在子集里排到第 1 名，这 m 本负例必须全部落在那 <code>N − r</code> 本更弱的书里。因此，采样后 Recall@1 的精确期望为 <code>C(N − r, m) / C(N − 1, m)</code>（其中 <code>C(n, m)</code> 为组合数，当 <code>n &lt; m</code> 时取 0）。如果评测改用按热门度加权抽样，则须按真实抽样概率重新加权，且对热门模型与长尾模型的影响会更不对称。</p>
+        <p>当目录共有 N 本书且目标书真实排在第 r 名时，排在它后面的书有 <code>N − r</code> 本。若等概率、无放回地抽取 m 本负例，目标书要想在子集里排到第 1 名，这 m 本负例必须全部落在那 <code>N − r</code> 本更弱的书里。因此，采样后 Recall@1 的精确期望为 <code>C(N − r, m) / C(N − 1, m)</code>（其中 <code>C(n, m)</code> 为组合数，当 <code>n &lt; m</code> 时取 0）。如果评测改用按热门度加权抽样，采样指标期望应对每个子集 S 求和 Σ P(S) × 指标(S)。无放回时要把产生同一子集的不同抽取顺序的概率相加。这不能保证还原全库的非线性指标。一般地，均匀抽 m 本时恰有 j 本比目标靠前的概率是 C(r−1,j) C(N−r,m−j) / C(N−1,m)。对 j &lt; K 累加得期望 Recall@K，每项再乘 1/log₂(j+2) 后累加即单正例的期望 NDCG@K。</p>
       </details>
     </section>
 
@@ -112,7 +123,7 @@
       <div class="cards">
         <article class="card">
           <h3>近似向量检索</h3>
-          <p>固定读者向量与全库物品向量，以暴力精确扫描的前 K 本为参照真值。用近似结果与精确 Top-K 的交集大小除以 K，衡量索引结构保留了多少真实近邻（见 <a href="ann-vq-retrieval.html#vq-retrieval">C.13 图索引与 VQ 召回</a>）。</p>
+          <p>固定读者向量与全库物品向量，以暴力精确扫描的前 K 本为参照真值。用近似结果与精确 Top-K 的交集大小除以精确参照的实际长度（参照满 K 项才除以 K，近似结果欠填也不缩分母，参照为空则单列未定义），衡量索引结构保留了多少真实近邻（见 <a href="ann-vq-retrieval.html#vq-retrieval">C.13 图索引与 VQ 召回</a>）。</p>
         </article>
         <article class="card">
           <h3>生成式召回</h3>
@@ -131,7 +142,7 @@
         <li><strong>核对算力与服务资源：</strong>固定每次返回的条数、延迟超时与硬件规格，同步披露各路线的计算预算、P99 延迟（99% 请求的耗时上限）和失败率。如果是大语言模型评测，还要公开提示词模板、少样本示例、可用工具、采样次数与裁判模型版本。</li>
         <li><strong>回到逐题明细做切片分析：</strong>保留每道题的输入、两路模型的原始输出与判分依据；除了看总体平均，还要拆开冷启动与热门物品切片，并按独立用户做配对检验来估计差异的不确定性（见 <a href="llm-evaluation.html#extended">H.06 语言模型配对评测</a>）。</li>
       </ol>
-      <p>举一个跨越推荐与大语言模型的例子：如果对话式推荐助手推荐了一本读者很可能会点击的书，却违反了用户提出的“价格不超过 50 元”限制，那么在“下一本点击预测”指标上它能得分，在“指令遵循”指标上却应当判为失败。因此，前沿评测正从单一点击率走向多维度综合基准——例如 OpenOneRec 提出的 <strong>RecIF-Bench（推荐指令遵循基准）</strong>把评测扩展到 8 项任务（覆盖预测、交互与推理），大语言模型领域的 <strong>HELM（Holistic Evaluation of Language Models，全景评测框架）</strong>也提倡先明确应用场景，再分别呈现准确性、鲁棒性与效率等多维证据（延伸体验：<a href="papers.html#paper-2512.24762">动手核对价格约束示例</a>）。</p>
+      <p>举一个跨越推荐与大语言模型的例子：如果对话式推荐助手推荐了一本读者很可能会点击的书，却违反了用户提出的“价格不超过 50 元”限制，那么在“下一本点击预测”指标上它能得分，在“指令遵循”指标上却应当判为失败。因此，前沿评测正从单一点击率走向多维度综合基准——例如 OpenOneRec 提出的 <strong>RecIF-Bench（推荐指令遵循基准）</strong>把评测扩展到 8 项任务（<a href="https://arxiv.org/pdf/2512.24762v1#page=8">表 2</a> 分为语义对齐、基础推荐、指令遵循、推理四层），大语言模型领域的 <strong>HELM（Holistic Evaluation of Language Models，全景评测框架）</strong>也提倡先明确应用场景，再分别呈现准确性、鲁棒性与效率等多维证据（延伸体验：<a href="papers.html#paper-2512.24762">动手核对价格约束示例</a>）。</p>
     </section>
 
     <section class="article-section" id="practice">
@@ -151,8 +162,8 @@
       <form class="quiz choice-exercise" id="bench-audit-q" data-answer="b" data-explanation="端到端评测必须保留全部 4 次请求作为分母，同时单独报告非法输出的比例。">
         <h3>4 次请求中，有 2 次生成了非法书号，其余 2 次都命中了目标书。上线时没有回退策略，首位命中率应该怎么报？</h3>
         <label><input type="radio" name="audit" value="a" data-feedback="剔除失败请求只反映了“合法输出子集”的表现，会严重掩盖生成失败带来的线上损失。">只统计合法书号，报 100%</label>
-        <label><input type="radio" name="audit" value="b">以全部 4 次请求为分母，报 50%，并额外报告 2 次非法输出</label>
         <label><input type="radio" name="audit" value="c" data-feedback="强行把目标书补进候选会彻底扭曲真实的线上候选池。">先把目标书强制补进每次候选，再重新评分</label>
+        <label><input type="radio" name="audit" value="b">以全部 4 次请求为分母，报 50%，并额外报告 2 次非法输出</label>
         <button type="submit" class="btn">核对</button><p class="feedback" aria-live="polite"></p>
       </form>
     </section>
@@ -171,10 +182,10 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/recommendation-comparison.js?v=035fde03f9ff"></script>
-<script src="assets/recommendation-benchmark.js?v=03dbbc3151c1"></script>
+<script src="assets/recommendation-benchmark.js?v=22aa069a329a"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

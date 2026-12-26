@@ -28,30 +28,30 @@
     Object.freeze({
       id: 'dlrm',
       stepLabel: '① 传统 DLRM',
-      name: '传统 DLRM（稀疏查表 + 浅层 MLP）',
+      name: 'DLRM 档 · 线性加权示例',
       mfu: 0.045,
-      summary: '90% 以上参数集中在稀疏 ID 嵌入表，后续 MLP 较薄且算子零散，GPU 算力利用率仅约 4.5%；简单均值池化会丢失历史频次并忽略反馈正负，容易被热门内容带偏。'
+      summary: '静态画像、均值历史、交叉特征与热度线性加权，均值忽略反馈正负。'
     }),
     Object.freeze({
       id: 'hstu',
       stepLabel: '② HSTU 序列转导',
-      name: 'HSTU（逐点门控序列转导）',
+      name: 'HSTU 档 · 逐点强度与标量门控',
       mfu: 0.24,
-      summary: '用 SiLU 逐点聚合替代 Softmax，累计用户 3 次科普正反馈的强度并扣减娱乐划走负反馈；但纯序列主干舍弃了高价值的人工实时交叉特征。'
+      summary: '强度加权的 SiLU 和除以 3，乘 sigmoid 门值，再加热度项。'
     }),
     Object.freeze({
       id: 'mtgr',
       stepLabel: '③ MTGR 特征融合',
-      name: 'MTGR（HSTU + 交叉特征 + GLN 分组归一化）',
+      name: 'MTGR 档 · 跨候选标准化',
       mfu: 0.30,
-      summary: '在 HSTU 主干中保留实时交叉特征 Token，通过分组层归一化（GLN）平衡不同特征域的量纲，并用用户级历史压缩让同一请求内的多个候选共享前缀计算。'
+      summary: '序列和交叉信号各沿六候选标准化。分项含常数 1，未实现 GLN。'
     }),
     Object.freeze({
       id: 'rankmixer',
       stepLabel: '④ RankMixer 硬件友好',
-      name: 'RankMixer（Multi-Head Token Mixing + Per-Token MoE）',
+      name: 'RankMixer 档 · 两路加权',
       mfu: 0.45,
-      summary: '用高并行度的多头 Token 混合替代二次复杂度注意力，再通过逐 Token 前馈网络或稀疏 MoE 扩展容量，在论文基准中将 MFU 从约 4.5% 提升到约 45%。'
+      summary: '根据交叉特征为两路打分分配非零权重。这里没有 Token 重排或稀疏路由。'
     })
   ]);
 
@@ -59,6 +59,14 @@
     let s = 0;
     for (let i = 0; i < a.length; i++) s += a[i] * b[i];
     return s;
+  }
+
+  function copyContrast(science, stories) {
+    const total = science + stories;
+    const z = [science, stories, 0].map(n => n*silu(1));
+    const mean = z.reduce((a,b)=>a+b,0)/3;
+    const variance = z.reduce((a,b)=>a+b*b,0)/3 - mean*mean;
+    return {share:science/total, weight:total*silu(1), z, normalized:z.map(x=>(x-mean)/Math.sqrt(variance+1e-5))};
   }
 
   function silu(x) {
@@ -136,19 +144,19 @@
       } else if (archId === 'mtgr') {
         const staticBonus = 0.15 * dot(USER_STATIC, cand.vec);
         score = 1.0 + 0.65 * zSeq[idx] + 0.45 * zCross[idx] + staticBonus;
-        breakdown = `GLN(序列) ${(0.65 * zSeq[idx]).toFixed(3)} + GLN(交叉) ${(0.45 * zCross[idx]).toFixed(3)} + 画像 ${staticBonus.toFixed(3)}`;
+        breakdown = `常数 1 + 标准化序列项 ${(0.65 * zSeq[idx]).toFixed(3)} + 标准化交叉项 ${(0.45 * zCross[idx]).toFixed(3)} + 画像 ${staticBonus.toFixed(3)}`;
       } else {
-        // RankMixer: 4 semantic tokens, 2-head token mixing + Per-Token Sparse-MoE (2 experts)
+        // Two scalar signals for the illustrative score, independent of the tensor lab.
         const head0SeqCand = dot(weightedHist.slice(0, 2), cand.vec.slice(0, 2)) + dot(weightedHist.slice(2, 4), cand.vec.slice(2, 4));
         const head1CrossCtx = cand.crossFeature * (0.65 + 0.5 * dot(USER_STATIC, cand.vec));
-        // Deterministic MoE router over 2 specialized experts (Expert A: sequence-dominant; Expert B: cross-dominant)
+        // Both branches contribute to every candidate.
         const gateLogit = 1.8 * (cand.crossFeature - 0.60);
         const wCrossExpert = sigmoid(gateLogit);
         const wSeqExpert = 1 - wCrossExpert;
         const expertSeq = 0.72 * silu(head0SeqCand) + 0.32 * head1CrossCtx;
         const expertCross = 0.48 * silu(head0SeqCand) + 0.88 * head1CrossCtx;
         score = 0.55 + wSeqExpert * expertSeq + wCrossExpert * expertCross + 0.08 * zSeq[idx];
-        breakdown = `Token混洗(序列=${head0SeqCand.toFixed(2)}, 交叉=${head1CrossCtx.toFixed(2)}) · MoE门(${wSeqExpert.toFixed(2)}/${wCrossExpert.toFixed(2)})`;
+        breakdown = `0.55 + 序列侧 ${(wSeqExpert*expertSeq).toFixed(3)} + 交叉侧 ${(wCrossExpert*expertCross).toFixed(3)} + 标准化项 ${(0.08*zSeq[idx]).toFixed(3)}（权重 ${wSeqExpert.toFixed(2)}/${wCrossExpert.toFixed(2)}）`;
       }
       return {
         id: cand.id,
@@ -234,14 +242,29 @@
     };
   }
 
+  // Cumulative counts for the same two cohorts. Each user contributes four identical request rows.
+  function stoppingStudy(requests=false, twoLooks=false, both=false) {
+    const rows = [[500,'点击',100,129],[500,'回访',200,180],[1000,'点击',200,225],[1000,'回访',400,355]]
+      .map(([n,metric,c,t])=>{
+        const a=c/n, b=t/n, delta=b-a;
+        const se=Math.sqrt((a*(1-a)+b*(1-b))/(n*(requests?4:1)));
+        const p=Math.min(1,erfc(Math.abs(delta)/(Math.SQRT2*se)));
+        return {n,metric,c,t,delta,se,p,eligible:(twoLooks||n===1000)&&(both||metric==='点击')};
+      });
+    const planned=rows.filter(row=>row.eligible);
+    const cutoff=.05/planned.length;
+    return {rows,cutoff,first:planned.find(row=>row.p<.05),corrected:planned.find(row=>row.p<cutoff)};
+  }
+
   function computeCuped(rawOpts = {}) {
+    if (rawOpts.rho === null || (typeof rawOpts.rho === 'string' && !rawOpts.rho.trim())) throw new RangeError('相关系数不能为空');
     const rho = Number(rawOpts.rho === undefined ? 0.7 : rawOpts.rho);
     const baseStd = Number(rawOpts.baseStd === undefined ? 0.12 : rawOpts.baseStd);
     const nPerGroup = Number(rawOpts.nPerGroup === undefined ? 50000 : rawOpts.nPerGroup);
 
     if (!Number.isFinite(rho) || Math.abs(rho) > 0.99) throw new RangeError('相关系数 ρ 须在 [-0.99, 0.99] 之间');
     if (!Number.isFinite(baseStd) || baseStd <= 0 || baseStd > 1000) throw new RangeError('原始标准差须为正有限数');
-    if (!Number.isFinite(nPerGroup) || nPerGroup < 10) throw new RangeError('每组样本量须不小于 10');
+    if (!Number.isSafeInteger(nPerGroup) || nPerGroup < 10) throw new RangeError('每组样本量须为不小于 10 的安全整数');
 
     const varianceReduction = rho * rho;
     const remainingVarianceRatio = 1 - varianceReduction;
@@ -294,6 +317,9 @@
   }
 
   function computeSrm(rawOpts = {}) {
+    for (const value of [rawOpts.controlCount,rawOpts.treatmentCount,rawOpts.expectedTreatmentRatio]) {
+      if (value === null || (typeof value === 'string' && !value.trim())) throw new RangeError('样本量与预期占比不能为空');
+    }
     const controlCount = Number(rawOpts.controlCount === undefined ? 50800 : rawOpts.controlCount);
     const treatmentCount = Number(rawOpts.treatmentCount === undefined ? 49200 : rawOpts.treatmentCount);
     const expectedTreatmentRatio = Number(rawOpts.expectedTreatmentRatio === undefined ? 0.5 : rawOpts.expectedTreatmentRatio);
@@ -301,6 +327,7 @@
     if (!Number.isInteger(controlCount) || controlCount < 0) throw new RangeError('对照组样本量须为非负整数');
     if (!Number.isInteger(treatmentCount) || treatmentCount < 0) throw new RangeError('实验组样本量须为非负整数');
     const total = controlCount + treatmentCount;
+    if (!Number.isSafeInteger(total)) throw new RangeError('样本总数超出安全整数范围');
     if (total < 2) throw new RangeError('总样本量至少为 2');
     if (!Number.isFinite(expectedTreatmentRatio) || expectedTreatmentRatio <= 0 || expectedTreatmentRatio >= 1) {
       throw new RangeError('预期实验组流量占比须在 (0, 1) 内');
@@ -308,16 +335,21 @@
 
     const expectedT = total * expectedTreatmentRatio;
     const expectedC = total * (1 - expectedTreatmentRatio);
+    if (Math.min(expectedC,expectedT) < 5) {
+      return {controlCount,treatmentCount,total,expectedTreatmentRatio,observedTreatmentRatio:treatmentCount/total,
+        expectedC,expectedT,chi2:null,pValue:null,status:'insufficient',
+        verdict:'至少一组期望人数不足 5，暂停卡方判定。请改用精确二项检验。'};
+    }
     const chi2 = Math.pow(controlCount - expectedC, 2) / expectedC + Math.pow(treatmentCount - expectedT, 2) / expectedT;
     // For df=1 chi-squared, P(X >= chi2) = erfc(sqrt(chi2 / 2)).
-    const pValue = erfc(Math.sqrt(chi2 / 2));
+    const pValue = Math.min(1, erfc(Math.sqrt(chi2 / 2)));
     const observedTreatmentRatio = treatmentCount / total;
     const status = pValue < 0.001 ? 'fail' : pValue < 0.01 ? 'warn' : 'pass';
     const verdict = status === 'fail'
-      ? '触发 SRM 拦截（p < 0.001）：分流或埋点存在高度显著失衡，当前实验结论不可采信！'
+      ? '触发 SRM 拦截（p < 0.001）：样本比例显著失衡，暂停判读，核查分流、过滤与漏报。'
       : status === 'warn'
         ? '轻度异常预警（0.001 ≤ p < 0.01）：建议核对分桶哈希、过滤逻辑与客户端丢日志情况。'
-        : '通过 SRM 护栏（p ≥ 0.01）：样本比例与预期流量分配一致。';
+        : '通过 SRM 护栏（p ≥ 0.01）：未发现比例异常，仍不能排除等比例漏报。';
 
     return {
       controlCount,
@@ -592,7 +624,7 @@
       updateGrad = [baseA.grad[0] * effectivePrimaryShare, baseA.grad[1] * effectivePrimaryShare];
       eNext = [COTRAIN_E0[0] - lr * updateGrad[0], COTRAIN_E0[1] - lr * updateGrad[1]];
       lossAfter = evalDomainLossGrad(eNext, COTRAIN_DOMAINS.primary, null).loss;
-      diagnosis = '数据混合稀释（并非梯度冲突）：更新方向与主域完全一致（cos = +1.0000），但 80% 的批次容量被零损失辅域占用，导致主域有效步长缩水为 1/5，损失下降明显放缓。';
+      diagnosis = '数据混合稀释（并非梯度冲突）：更新方向与主域完全一致（cos = +1.0000），但 80% 的批次容量被零损失辅域占用，按联合批次平均时主域有效步长缩水为 1/5，损失下降明显放缓。';
       state = 'warn';
     } else if (mode === 'cotrain') {
       effectivePrimaryShare = nA / (nA + nB);
@@ -666,6 +698,8 @@
     COTRAIN_DOMAINS,
     silu,
     sigmoid,
+    stoppingStudy,
+    copyContrast,
     computeNdcgAtK,
     rankCandidates,
     computeHardwareLedger,
@@ -719,7 +753,7 @@
     return '<svg viewBox="0 0 780 236" role="img" aria-label="四种工业精排架构的 GPU MFU 与单卡模拟吞吐对比">' +
       '<rect x="0" y="0" width="780" height="236" rx="8" fill="#f8faff" stroke="#dae3ed"/>' +
       '<text x="16" y="24" font-size="13" font-weight="600" fill="#23364b">架构</text>' +
-      '<text x="172" y="24" font-size="13" font-weight="600" fill="#3866d9">GPU 算力利用率 (MFU)</text>' +
+      '<text x="172" y="24" font-size="13" font-weight="600" fill="#3866d9">计算阶段利用率</text>' +
       '<text x="420" y="24" font-size="13" font-weight="600" fill="#188778">单卡模拟有效吞吐 (QPS，300 TFLOPS 基准)</text>' +
       rows + '</svg>';
   }
@@ -764,15 +798,15 @@
         ? '已启用用户级历史压缩：历史前缀只算 1 遍，节省约 ' + ledger.compressionSavedPct.toFixed(1) + '% 计算量。'
         : '未启用用户压缩：每个候选重复扫描整条历史，长序列下算力迅速膨胀。')
       : (arch.id === 'rankmixer'
-        ? 'RankMixer 将特征映射为固定语义 Token 做密集混洗，无二次序列注意力瓶颈。'
-        : '传统 DLRM 算力虽小，但受限于稀疏查表内存带宽，MFU 长期停留在低位。');
+        ? '模拟预算假定固定数量的语义 Token，计算量随候选数和历史长度线性增加。'
+        : '本档预设较低的计算阶段利用率，另计稀疏查表等访存开销。');
 
     const tbody = res.ranked.map((item, idx) => {
       const rankBadge = idx < 3 ? 'Top-' + (idx + 1) : '#' + (idx + 1);
       const rowCls = idx < 3 ? ' class="irs-top-row"' : '';
       return '<tr' + rowCls + '><td>' + rankBadge + '</td><td><strong>' + esc(item.id) + '</strong> ' + esc(item.title) + '</td><td>' + esc(item.category) + '</td><td>' + item.rel + '</td><td>' + item.score.toFixed(3) + '</td><td>' + esc(item.breakdown) + '</td></tr>';
     }).join('');
-    $('irsRankTable').innerHTML = '<div class="table-scroll" tabindex="0" role="region" aria-label="6 候选排序结果与分项拆解"><table><thead><tr><th>名次</th><th>候选内容</th><th>类别</th><th>真实相关度</th><th>模型打分</th><th>本架构打分拆解</th></tr></thead><tbody>' + tbody + '</tbody></table></div>';
+    $('irsRankTable').innerHTML = '<div class="table-scroll" tabindex="0" role="region" aria-label="6 候选排序结果与分项拆解"><table><thead><tr><th>名次</th><th>候选内容</th><th>类别</th><th>真实相关度</th><th>预设分数</th><th>模拟打分拆解</th></tr></thead><tbody>' + tbody + '</tbody></table></div>';
     $('irsHwChart').innerHTML = renderBarSvg(allLedgers, arch.id);
 
     if (pulse) {
@@ -787,29 +821,38 @@
 
   function renderStatsLab() {
     const err = $('irsStatsError');
+    function read(id) {
+      const input = $(id);
+      if (!input.value.trim() || input.validity?.valid === false) throw new RangeError('请按输入范围和步长填写完整数值。');
+      return Number(input.value);
+    }
     try {
-      const rho = Number($('irsRho').value);
-      const baseStd = Number($('irsBaseStd').value);
-      const nPerGroup = Number($('irsSampleN').value);
+      const rho = read('irsRho');
+      const baseStd = read('irsBaseStd');
+      const nPerGroup = read('irsSampleN');
       $('irsRhoVal').textContent = rho.toFixed(2);
       const cuped = computeCuped({ rho, baseStd, nPerGroup });
       $('irsCupedVarRed').textContent = (cuped.varianceReduction * 100).toFixed(1) + '%';
       $('irsCupedRemVar').textContent = (cuped.remainingVarianceRatio * 100).toFixed(1) + '%';
       $('irsCupedMult').textContent = cuped.sampleMultiplier.toFixed(2) + '×';
-      $('irsCupedMde').textContent = (cuped.rawMde * 100).toFixed(3) + '% → ' + (cuped.cupedMde * 100).toFixed(3) + '%';
+      $('irsCupedMde').textContent = cuped.rawMde.toPrecision(4) + ' → ' + cuped.cupedMde.toPrecision(4);
 
-      const controlCount = Number($('irsSrmC').value);
-      const treatmentCount = Number($('irsSrmT').value);
-      const expectedTreatmentRatio = Number($('irsSrmRatio').value);
+      const controlCount = read('irsSrmC');
+      const treatmentCount = read('irsSrmT');
+      const expectedTreatmentRatio = read('irsSrmRatio');
       const srm = computeSrm({ controlCount, treatmentCount, expectedTreatmentRatio });
-      $('irsSrmChi2').textContent = srm.chi2.toFixed(3);
-      $('irsSrmP').textContent = srm.pValue < 1e-4 ? srm.pValue.toExponential(2) : srm.pValue.toFixed(4);
+      $('irsSrmChi2').textContent = srm.chi2 === null ? '暂停' : srm.chi2.toFixed(3);
+      $('irsSrmP').textContent = srm.pValue === null ? '不适用' : srm.pValue === 0 ? '低于浮点表示范围' : srm.pValue < 1e-4 ? srm.pValue.toExponential(2) : srm.pValue.toFixed(4);
       $('irsSrmObs').textContent = (srm.observedTreatmentRatio * 100).toFixed(2) + '%（预期 ' + (srm.expectedTreatmentRatio * 100).toFixed(1) + '%）';
       const vEl = $('irsSrmVerdict');
       vEl.textContent = srm.verdict;
       vEl.dataset.state = srm.status;
       if (err) err.textContent = '';
     } catch (e) {
+      for (const id of ['irsCupedVarRed','irsCupedRemVar','irsCupedMult','irsCupedMde','irsSrmChi2','irsSrmP','irsSrmObs','irsSrmVerdict']) {
+        $(id).textContent = '—';
+      }
+      $('irsSrmVerdict').dataset.state = 'pending';
       if (err) err.textContent = '参数校验未通过：' + e.message;
     }
   }
@@ -846,13 +889,51 @@
 
   // Optional Lab A UI wiring
   const fmtVec = v => '[' + v.map(x => x.toFixed(2)).join(', ') + ']';
+  function renderStudy() {
+    const requests = $('irsUnit').value === 'request';
+    const {rows,cutoff,first,corrected} = stoppingStudy(requests,$('irsLooks').value === 'two',$('irsFamily').value === 'both');
+    $('irsLookRows').innerHTML = rows.map(r =>
+      '<tr>' + [r.n,r.metric,r.c+' / '+r.t,(100*r.delta).toFixed(1),(100*r.se).toFixed(2),r.p.toFixed(4),r.eligible?'是':'仅复盘']
+        .map(value=>'<td>'+value+'</td>').join('') + '</tr>').join('');
+    const describe = r => r ? '每组 '+r.n+' 人的'+r.metric+(r.delta>0?'上升':'下降') : '无';
+    const stop = -100*rows[3].delta > Number($('irsPlanGuard').value);
+    $('irsLookNote').textContent = (requests?'误把请求独立计算，方差缩为四分之一，以下 p 值无效。':'按独立用户计算。')
+      + '逐次用 0.05，首次显著项为'+describe(first)+'。按计划次数校正后阈值为 '+cutoff+'，首次显著项为'+describe(corrected)
+      + '。表内保留全部时点以便复盘。终点回访降 4.5 个百分点，'+(stop?'触发所选护栏，暂停。':'未触发所选护栏，仍需看主指标和区间。');
+  }
+  const planFields = ['irsPlanMde','irsPlanStop','irsPlanGuard'];
+  const comparisons = ['irsUnit','irsLooks','irsFamily'];
+  comparisons.forEach(id=>$(id).addEventListener('change',renderStudy));
+  $('irsReveal').addEventListener('click',()=>{
+    const note = $('irsPlanNote');
+    if (planFields.some(id=>!$(id).value)) { note.textContent='先填 MDE，选择停止条件和回访护栏。'; return; }
+    const target = computeCuped({rho:0,baseStd:.4,nPerGroup:1000}).rawMde;
+    if (Number($('irsPlanMde').value)!==Number((100*target).toFixed(1))) {
+      note.textContent='检查每组人数与单位。先算比例差，再乘 100 换成百分点。'; return;
+    }
+    if ($('irsPlanStop').value!=='fixed') { note.textContent='普通固定终点检验不允许看到显著就停止。改用预定终点，再对照提前停止。'; return; }
+    planFields.forEach(id=>$(id).disabled=true);
+    $('irsReveal').disabled=true;
+    note.textContent='固定终点设计已记录在本次练习中，MDE 约 5.0 个百分点。下方切换仅供事后复盘。';
+    $('irsPlanOutput').hidden=false;
+    renderStudy();
+  });
+  $('irsPlanReset').addEventListener('click',()=>{
+    planFields.forEach(id=>{ $(id).disabled=false; $(id).value=''; });
+    comparisons.forEach(id=>$(id).selectedIndex=0);
+    $('irsReveal').disabled=false;
+    $('irsPlanOutput').hidden=true;
+    for (const id of ['irsPlanNote','irsLookNote','irsLookRows']) $(id).textContent='';
+  });
+
   let traceRevealed = false;
   function showCopies(science, stories) {
-    const share = science / (science + stories);
+    const {share,weight,z,normalized} = copyContrast(science,stories);
+    const vector = values => '['+values.map(x=>x.toFixed(4)).join(', ')+']';
     $('irsShares').innerHTML = `<svg viewBox="0 0 300 16" aria-hidden="true">
       <rect width="300" height="16" fill="#3866d9"/>
       <rect width="${300 * share}" height="16" fill="#188778"/></svg>
-      <p>科普（绿）${science} 次，故事（蓝）${stories} 次。科普总权重 ${science}/${science + stories} = ${(100 * share).toFixed(2)}%。</p>`;
+      <p>科普（绿）${science} 次，故事（蓝）${stories} 次。Softmax 科普份额 ${science}/${science + stories} = ${(100 * share).toFixed(2)}%。</p><p>SiLU 权重和 ${weight.toFixed(4)}，Z = ${vector(z)}<br>LayerNorm(Z) = ${vector(normalized)}</p>`;
   }
   $('irsCopyOne').addEventListener('click', () => showCopies(20, 1));
   $('irsCopyAll').addEventListener('click', () => showCopies(20, 20));
@@ -883,7 +964,7 @@
     $('irsTraceLossStep').textContent = r.avgLoss.toFixed(4) + ' → ' + r.avgLossNext.toFixed(4);
 
     const mixSemanticNote = axisBug
-      ? '⚠ 错位布局：Head 0 只拿到原始 [e_u, e_i]；Head 1 被塞进 [e_u⊙e_i, |e_u−e_i|]，导致绝对差 |e_u−e_i| 误乘了正权重！'
+      ? '⚠ 错位布局：Head 0 只拿到原始 [e_u, e_i]；Head 1 被塞进 [e_u⊙e_i, |e_u−e_i|]，绝对差前两维被奖励，后两维仍扣分。Head 0 也扣除物品的后两维。'
       : '✅ 正确布局：Head 0 汇总 4 个 Token 的主题维度 [科技, 美食]，Head 1 汇总 4 个 Token 的风格维度 [深度, 轻量]。';
 
     $('irsTraceSteps').innerHTML =

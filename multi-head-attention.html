@@ -52,7 +52,7 @@
         </div>
       </div>
       <div class="prose">
-        <p>以英译中为例：假设目标端已经生成了两个词“我 / 喜欢”，而源句包含 3 个 Token。此时就有 2 个 Query、3 组 Key 和 Value。每个目标位置都会去读取源句的 3 个位置，最终输出 2 行向量——输出行数始终跟随 Query 的数量，不会因为源句有 3 个词就变成 3 行。同时，K 和 V 必须按来源位置一一对应：第 j 个 Key 算出的权重，只能去乘第 j 个 Value。</p>
+        <p>以英译中为例：忽略 BOS，对目标端两个输入位置“我 / 喜欢”做完整前向。源句有 3 个 Token，因此每个头有 2 个 Query、3 组 Key 和 Value。若用缓存逐词解码，单步通常只处理 1 个新 Query。每个目标位置都会去读取源句的 3 个位置，最终输出 2 行向量——输出行数始终跟随 Query 的数量，不会因为源句有 3 个词就变成 3 行。同时，K 和 V 必须按来源位置一一对应：第 j 个 Key 算出的权重，只能去乘第 j 个 Value。</p>
         <p>在 <a href="https://arxiv.org/html/1706.03762v7#S3.SS2.SSS3">Transformer 原论文 §3.2.3</a> 中，这两类连接被分别用于编码器、解码器自注意力以及编码器–解码器交互。“自注意力 / 交叉注意力”决定的是<strong>信息来源</strong>，“单头 / 多头”决定的是<strong>并行读取的视角数</strong>，二者相互独立：自注意力和交叉注意力都可以使用多头结构。</p>
       </div>
     </section>
@@ -112,7 +112,7 @@
     <section class="article-section" id="axes">
       <h2>04 · 四维张量的四个轴，各自回答一个问题</h2>
       <div class="prose">
-        <p>前面手算时只有一条句子、一个头，用二维矩阵就够了。但在实际训练和推理中，我们会把多条独立样本拼成一个<strong>批次（Batch）</strong>同时运算。下文统一采用 <code>[B, H, T, d]</code> 的轴顺序：B 是样本数，H 是头数，T 是序列长度，d 是单个头的特征宽度。批量矩阵乘法会在每一个 (样本, 头) 切片内独立执行，不同句子之间不会互相串扰。</p>
+        <p>前面逐头手算时，每次只看一条样本的一个头，用二维矩阵就够了。但在实际训练和推理中，我们会把多条独立样本拼成一个<strong>批次（Batch）</strong>同时运算。下文统一采用 <code>[B, H, T, d]</code> 的轴顺序：B 是样本数，H 是头数，T 是序列长度，d 是单个头的特征宽度。批量矩阵乘法会在每一个 (样本, 头) 切片内独立执行，不同句子之间不会互相串扰。</p>
       </div>
       <div class="table-scroll">
         <table>
@@ -135,8 +135,27 @@
       </div>
       <div class="prose">
         <p>做 Softmax 时，必须沿着权重矩阵 A 的<strong>最后一轴 T<sub>k</sub></strong> 归一化，表示每个 Query 在所有可读 Key 上分配总和为 1 的权重。如果误沿 T<sub>q</sub> 轴归一化，就会变成多个 Query 争抢同一个 Key；如果把 Batch 轴卷进转置，甚至会让不同样本彼此混合。尤其要注意：当 T<sub>q</sub> = T<sub>k</sub> 时，注意力矩阵是方阵，某些转置错误不会触发报错。因此调试多头注意力代码时，用 T<sub>q</sub> ≠ T<sub>k</sub> 的交叉注意力用例来测试非常有效。</p>
-        <p>另外，查询序列与来源序列的原始宽度也可以不同：若 X<sub>q</sub> 形状为 T<sub>q</sub> × d<sub>q</sub>、X<sub>kv</sub> 形状为 T<sub>k</sub> × d<sub>s</sub>，只需让 W<sub>Q</sub> 为 d<sub>q</sub> × d<sub>k</sub>、W<sub>K</sub> 为 d<sub>s</sub> × d<sub>k</sub>、W<sub>V</sub> 为 d<sub>s</sub> × d<sub>v</sub> 即可。只要投影后的 Q 和 K 具有相同的特征维度 d<sub>k</sub>，就能做点积；为了便于手算，本页交互计算台把两个输入宽度都设成了 2。</p>
+        <p>另外，查询序列与来源序列的原始宽度也可以不同：若 X<sub>q</sub> 形状为 T<sub>q</sub> × d<sub>q</sub>、X<sub>kv</sub> 形状为 T<sub>k</sub> × d<sub>s</sub>，对第 h 个头只需让 W<sub>Q</sub><sup>h</sup> 为 d<sub>q</sub> × d<sub>k</sub>、W<sub>K</sub><sup>h</sup> 为 d<sub>s</sub> × d<sub>k</sub>、W<sub>V</sub><sup>h</sup> 为 d<sub>s</sub> × d<sub>v</sub> 即可。只要投影后的 Q 和 K 具有相同的特征维度 d<sub>k</sub>，就能做点积；为了便于手算，本页交互计算台把两个输入宽度都设成了 2。</p>
       </div>
+      <p>再画一次交叉注意力。把英译中例子改为 2 个目标查询和 4 个源位置。先画一张打分表，再为第 2 个头复制一张空表。在图上标出 Q、K 和 V 的来源。</p>
+      <details>
+        <summary>展开核对两张表的行列</summary>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="两头交叉注意力打分，窄屏可横向滚动">
+          <table class="matrix-table">
+            <caption>每格表示本头内的缩放点积，Sᵢⱼ = Qᵢ · Kⱼ / √dₖ。每个头单独计算。</caption>
+            <thead><tr><th>目标端</th><th>源 K₁ / V₁</th><th>源 K₂ / V₂</th><th>源 K₃ / V₃</th><th>源 K₄ / V₄</th></tr></thead>
+            <tbody>
+              <tr><th>头 1 · Q₁</th><td>S₁₁</td><td>S₁₂</td><td>S₁₃</td><td>S₁₄</td></tr>
+              <tr><th>头 1 · Q₂</th><td>S₂₁</td><td>S₂₂</td><td>S₂₃</td><td>S₂₄</td></tr>
+            </tbody>
+            <tbody>
+              <tr><th>头 2 · Q₁</th><td>S₁₁</td><td>S₁₂</td><td>S₁₃</td><td>S₁₄</td></tr>
+              <tr><th>头 2 · Q₂</th><td>S₂₁</td><td>S₂₂</td><td>S₂₃</td><td>S₂₄</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>两头共 16 格。相同的下标只代表相同的位置，投影矩阵不同，分数也可以不同。每行沿四个来源做 Softmax，再用各列权重汇总对应的 V。</p>
+      </details>
     </section>
 
     <section class="article-section" id="af-framework">
@@ -156,8 +175,8 @@
         <p>我们可以用一个简单的编号数组直观看到“漏掉 transpose”的后果：把 <code>0, 1, …, 23</code> 依次填入形状为 <code>[2, 3, 4]</code> 的张量（对应 B = 2、T = 3、H × d = 4）。先 <code>reshape</code> 再 <code>transpose</code> 后，第 0 条样本、第 1 个头、第 0 个词元取出的元素是 <code>[2, 3]</code>；但如果直接 <code>reshape</code> 成 <code>[2, 2, 3, 2]</code>，同一索引位置取出的却是 <code>[6, 7]</code>——两者形状完全一致，只打印 shape 根本发现不了问题。在本地测试脚本的固定非对称输入下，漏掉 <code>transpose</code> 会让最终输出产生 <code>0.019732</code> 的最大绝对误差。</p>
         <p>在配套的本地脚本中，我们用完全相同的一组权重对比了三种实现：逐头 <code>for</code> 循环、合并张量的缩放点积注意力（SDPA，Scaled Dot-Product Attention）以及 PyTorch 官方的 <code>nn.MultiheadAttention</code>。三者在无偏置（bias）和无 Dropout（随机失活）的配置下，最大输出误差仅为 <code>5.55 × 10⁻¹⁷</code>（浮点舍入级别）。</p>
         <p>需要留意一个常见的工程细节：数学公式习惯把线性投影写成 XW，而 PyTorch 的线性层权重按 <code>[out_features, in_features]</code> 存储。因此写入官方模块时，<code>in_proj_weight</code> 要依次纵向拼接 W<sub>Q</sub>ᵀ、W<sub>K</sub>ᵀ、W<sub>V</sub>ᵀ，输出层权重也要填入 W<sub>O</sub>ᵀ；同时必须复用同一组权重才能检验等价性，随机重新初始化的模块无法直接对比数值。</p>
-        <p>如果你已完成 <a href="environment-setup.html">0.03 环境准备</a>，可以在项目根目录运行下面的命令亲自复现，并对照 <a href="labs/attention_foundations/README.md">D.06 实验说明</a> 和 <a href="labs/attention_foundations/evidence/report.json">参考输出记录</a> 核对每一项形状与数值：</p>
-        <p><code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code></p>
+        <p>可对照 <a href="labs/attention_foundations/README.md">D.06 实验说明</a> 和 <a href="labs/attention_foundations/evidence/report.json">参考输出记录</a> 核查脚本中各算例的形状与数值。</p>
+        <p>已在 <a href="attention.html#af-framework">D.05</a> 运行过实验的读者，直接打开 <code style="overflow-wrap:anywhere">lab-runs/my-attention-foundations/report.json</code>，找到顶层的 <code>D06</code>。首次运行请按 D.05 的命令一次生成四章结果。重跑时指定新的输出子目录，脚本会拒绝已有目录。</p>
         <p>延伸思考：如果要把 2 头改成 3 头，应该先检查模型总宽度能否被 3 整除，再重新写出每头投影矩阵、拼接后张量与 W<sup>O</sup> 的形状，而不是仅仅修改 <code>reshape</code> 里的数字。PyTorch 官方接口说明可查阅 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">PyTorch 2.9 nn.MultiheadAttention 文档</a>；完整原始论文架构将在 <a href="transformer-paper.html">D.P1 精读原始 Transformer</a> 进一步展开。</p>
       </div>
     </section>
@@ -203,7 +222,7 @@
           <h3>第 2 步 · 每个头独立打分并做 Softmax</h3>
           <details>
             <summary>把头 2 复制成头 1 后，只看第 1 行能发现异常吗？</summary>
-            <p>默认算例中第 1 行两头的汇总输出恰好都是 1.689275，仅看第 1 行的最终数值不易察觉。但切到第 2 行就会立刻看出区别：原本头 2 的 Query 为 0，输出是 4/3 ≈ 1.333333；复制头 1 后变成 1.689275，经 W<sup>O</sup> 投影后的第 2 维差值从约 0.356 直接归零。</p>
+            <p>默认算例中第 1 行两头的汇总输出恰好都是 1.689275，仅看第 1 行的最终数值不易察觉。比较权重时，第 1 行就能分辨。原来头 1 偏重来源 1、2，头 2 偏重 1、3，复制后两行权重相同。若只看输出，切到第 2 行就会看出区别：原本头 2 的 Query 为 0，输出是 4/3 ≈ 1.333333；复制头 1 后变成 1.689275，经 W<sup>O</sup> 投影后的第 2 维差值从约 0.356 直接归零。</p>
           </details>
           <label>查看某一行的加权求和过程
             <select id="mhaRow">
@@ -287,7 +306,7 @@
         <span>W<sup>O</sup> 投影混合</span>
       </div>
       <div class="prose">
-        <p>回顾整章，抓住四条主线即可：输出位置数永远跟 Query 走，可读来源跟 Key / Value 走；多头拼接发生在特征维而不是序列维；批次中的不同样本互不干扰；Softmax 始终沿 Key 轴归一化。虽然多头允许模型学习多种关注模式，但头数本身并不自动保证分工不同。</p>
+        <p>回顾整章，抓住四条主线即可：输出位置数永远跟 Query 走，可读来源跟 Key / Value 走；多头拼接发生在特征维而不是序列维；批次中的不同样本互不干扰；Softmax 始终沿 Key 轴归一化。多头允许模型学习不同的关注模式，但不能保证每个头都学出不同的分工。2017 年原始 Transformer 给每个头配一套 Q、K、V。后来的<a href="https://arxiv.org/abs/2305.13245">分组查询注意力（GQA，2023）</a>让一组查询头共享 K、V，减少生成时要缓存的内容。回看复制头的实验，若只共享 K、V，Q 仍然不同，权重还一定相同吗？可到 <a href="grouped-query-attention.html">D.15</a> 验证。</p>
         <p>到目前为止，每个位置仍然可以读取整条序列里的所有来源，尚未阻止自回归预测时“偷看未来”。下一章 <a href="attention-masks.html">D.07 Mask：哪些位置可以看到信息</a> 会把每个 Query 的可见范围画成一张可编辑的网格，并通过“改动未来词元、验证过去输出不变”来检验因果性。</p>
       </div>
     </section>
@@ -304,8 +323,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/multi-head-attention.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

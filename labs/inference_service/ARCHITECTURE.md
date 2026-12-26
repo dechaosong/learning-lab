@@ -4,7 +4,7 @@
 
 用10,336参数Pre-Norm Decoder学习合成数列。普通电脑CPU单线程、不依赖GPU。固定一次200步全量训练；任务不需要检索库，无预训练底座，因而不采用RAG/LoRA。本结论仅适用于这个任务和资源约束。
 
-预先固定门槛：验证accuracy≥0.5，验证NLL低于训练集bigram基线；7次服务均6/6完成，42个完成请求混合nearest-rank p95<5ms；FP32权重+逻辑预留KV≤64KiB。最后一个约束不是程序总内存上限。无独立最终test，无验证调参搜索。
+预先固定门槛：验证accuracy≥0.5，验证NLL低于用训练集拟合并加一平滑的bigram在同一验证集的NLL；7次服务均6/6完成，42个完成请求混合nearest-rank p95<5ms；FP32权重+逻辑预留KV≤64KiB。最后一个约束不是程序总内存上限。无独立最终test，无验证调参搜索。
 
 ## 三图
 
@@ -41,7 +41,7 @@ flowchart LR
   G --> D
 ```
 
-实际连续张量KV，无tensor batching、HTTP或vLLM。固定36个输出token，greedy、忽略EOS。训练后服务先完整预热一次，再7次重复。
+KV使用普通张量，Prefill的K/V可能是非连续视图，无tensor batching、HTTP或vLLM。固定36个输出token，greedy、忽略EOS。训练后服务先完整预热一次，再7次重复。
 
 ## 可复算账本
 

@@ -283,6 +283,10 @@ function renderSearch(){
  const valid=session.beams.filter(b=>b.done&&tokensItem(state,b.tokens).status==='unique'),reference=exact.rows.slice(0,session.width).map(r=>r.id),returned=valid.map(b=>tokensItem(state,b.tokens).items[0]),matches=session.done&&JSON.stringify(reference)===JSON.stringify(returned);
  box.append(el('p','搜索深度 '+session.depth+'/'+session.budget+'；已计算模型行 '+session.rows+'；已评分候选边 '+session.edges+'。合法完成叶子 '+valid.length+'/'+exact.rows.length+'；精确合法叶子概率总和 '+fmt(exact.mass)+'（枚举参考另需 '+exact.work+' 次条件概率乘法）。'));
  box.append(el('p',session.done?'终止原因：'+(session.reason==='eos'?'保留路径均已遇到 EOS':'token预算耗尽，未完成路径不可交付为物品')+'；当前宽度下的 Top 列表与精确枚举'+(matches?'完全一致。':'不一致（发生了搜索剪枝或无效输出）。'):'搜索进行中，尚未到达终止条件。'));
+ if(session.done){
+  const target=exact.rows.slice(0,4).map(r=>r.id);
+  box.append(el('p','与精确枚举对照 · 榜首 '+(target.length===0?'无合法叶子':returned[0]===target[0]?'一致':'未找回')+' · '+(target.length===4?'前四名及顺序 '+(returned.slice(0,4).join()===target.join()?'一致':'未找齐或顺序不同'):'当前前缀下不足四项')+'。'));
+ }
  if(session.history.length){const latest=session.history[session.history.length-1],rows=[];latest.events.forEach(event=>VOCAB.forEach(t=>{if(event.probabilities[t]>0||event.allowed.includes(t))rows.push([event.prefix.join(' ')||'∅',t,fmt(event.probabilities[t]),event.allowed.includes(t)?'合法':'目录不允许',edgeStatus(event,t,latest.beams)]);}));box.append(table('最近一步：各活动前缀的掩码状态',['前缀','候选 token','原始概率 P','前缀树约束','本轮结果'],rows));}
  $('vigStatus').textContent=session.done?'搜索已完成；修改预算、约束或目录后需重新应用参数。':'参数已生效；每次点击“单步”向前生成一个 token。';$('vigStep').disabled=session.done;$('vigRun').disabled=session.done;
  renderAnim();if(vigPlayer)vigPlayer.sync();

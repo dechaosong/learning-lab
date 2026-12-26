@@ -10,11 +10,21 @@ test('Muon parameter ownership table labels Muon weights as Muon rather than Muo
   assert.match(html,/<aside id="lessonNav" class="lesson-nav" aria-label="章节导航">/);
   assert.match(html,/<div class="topbar">/);
   assert.match(html,/转置回原形状/);
-  const nodes={};for(const id of ['lrFactor','lrFactors','lrApproximation','lrFactorVerdict','lrRows','lrCols','lrMemory','lrMemoryError','lrMethod','lrSeed','lrReset','lrMetrics','lrCandidates','lrGroups','lrCurve','lrRaw']){nodes[id]={value:'',innerHTML:'',textContent:'',listeners:{},addEventListener(t,fn){(this.listeners[t]??=[]).push(fn);}};}
-  nodes.lrFactor.value='general';nodes.lrRows.value='32';nodes.lrCols.value='64';nodes.lrMethod.value='muon';nodes.lrSeed.value='11';
+  const nodes={};for(const id of ['lrFactor','lrFactors','lrApproximation','lrFactorVerdict','lrRows','lrCols','lrMemory','lrMemoryError','lrMethod','lrSeed','lrReset','lrMetrics','lrCandidates','lrGroups','lrCurve','lrRaw','lrStep','lrComparison']){nodes[id]={value:'',innerHTML:'',textContent:'',listeners:{},addEventListener(t,fn){(this.listeners[t]??=[]).push(fn);}};}
+  nodes.lrStep.value='1';nodes.lrFactor.value='general';nodes.lrRows.value='32';nodes.lrCols.value='64';nodes.lrMethod.value='muon';nodes.lrSeed.value='11';
   const ctx={document:{getElementById:id=>nodes[id]}};ctx.globalThis=ctx;
   vm.runInNewContext(fs.readFileSync('assets/llm-optimizer-evidence.js','utf8'),ctx);
   vm.runInNewContext(fs.readFileSync('assets/llm-optimizer-recipes.js','utf8'),ctx);
+  const max=nodes.lrCurve.innerHTML.match(/y="45">([^<]+)/)[1];
+  nodes.lrFactor.value='zero';nodes.lrFactor.listeners.change[0]();
+  assert.deepEqual(c.factor([[0,0,0],[0,0,0]]).estimate,[[0,0,0],[0,0,0]]);
+  assert.match(nodes.lrFactorVerdict.textContent,/全零/);
+  for(const seed of [11,22,33])for(const step of [1,50,100]){
+    nodes.lrSeed.value=String(seed);nodes.lrStep.value=String(step);nodes.lrStep.listeners.input[0]();
+    assert.equal(nodes.lrCurve.innerHTML.match(/y="45">([^<]+)/)[1],max);
+    for(const t of ctx.LLMOptimizerEvidence.trials.filter(t=>t.method==='muon'&&t.seed===seed))
+      assert.ok(nodes.lrComparison.textContent.includes(t.history[step-1].loss_before_update.toFixed(6)));
+  }
   assert.match(nodes.lrMetrics.innerHTML,/<td>Muon \+ AdamW<\/td>/);
   assert.match(nodes.lrGroups.innerHTML,/<td>Muon<\/td>/);
   assert.doesNotMatch(nodes.lrGroups.innerHTML,/Muon \+ AdamW/);

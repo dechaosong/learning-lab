@@ -85,7 +85,7 @@
         <small>3 条样本对应 3 个有效平方项，平方误差与 MSE 的单位都是“本²”。求和与求平均差了一个分母；不同代码库里都叫 loss，但有的默认求平均、有的默认求和，读代码时一定要确认。</small>
       </div>
       <p>分母永远要跟着“真正参与求和的有效项数”走。如果只评估其中 2 条样本，分母就必须是 2，不能把没算进去的样本也留在分母里。同理，带权均值写作 Σ aᵢvᵢ / Σ aᵢ，分母是权重总和而非样本条数，且前提是权重非负、权重总和大于 0。至于训练集、验证集、测试集各自应该在哪些样本上求和，则由 <a href="data-experiments.html">A.02 数据划分与实验</a> 中的划分规则决定。</p>
-      <p>展开 Σ 时，有两条高频易错点值得牢记：第一，在同一套下标集合上，和的求和可以拆开，即 Σ(aᵢ + bᵢ) = Σaᵢ + Σbᵢ；但乘积的求和通常<strong>不能</strong>拆成两个求和相乘，也就是说 Σaᵢbᵢ 一般不等于 (Σaᵢ)(Σbᵢ)。第二，“先平方再求平均”不等于“先求平均误差再平方”——如果把正负误差先加起来，它们会互相抵消，掩盖真实的预测偏差，而平方之后每一项都是非负的。</p>
+      <p>展开 Σ 时，有两条高频易错点值得牢记：第一，在同一套下标集合上，和的求和可以拆开，即 Σ(aᵢ + bᵢ) = Σaᵢ + Σbᵢ；但乘积的求和通常<strong>不能</strong>拆成两个求和相乘，也就是说 Σaᵢbᵢ 一般不等于 (Σaᵢ)(Σbᵢ)。第二，“先平方再求平均”一般不等于“先求平均误差再平方”（所有误差相同时才相等）——如果把正负误差先加起来，它们会互相抵消，掩盖真实的预测偏差，而平方之后每一项都是非负的。</p>
 
       <h3 id="mf-m01-code">同一个 Σ，三种可互相核对的写法</h3>
       <p>数学符号和代码其实一一对应。我们换一组数据来做个对照：在 Python 中先导入 <code>import numpy as np</code>，创建 <code>x = np.array([1, 2, 3])</code> 和 <code>y = np.array([2, 5, 8])</code>，并用函数 f<sub>θ</sub>(x) = 2x + 1 做预测（下标 θ 常用来统称模型的所有参数，这里就是斜率 2 和截距 1，在所有样本间共享）。数学下标 i = 1, 2, 3 分别对应 Python 索引 0, 1, 2；三条误差为 [1, 0, −1]，平方后为 [1, 0, 1]，均值为 2 / 3。</p>
@@ -121,11 +121,11 @@
 
       <h3 id="mf-M01-transfer">延伸练习：用 Python 在本地复算</h3>
       <p>如果你已经配好了 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a>，可以在仓库根目录运行以下命令，把这一节的算式放到本地 Python 中亲自核对：</p>
-      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
-      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 查看输出目录里的 <code>report.json</code> 中的 <code>M01</code> 字段。建议你先自己动手把上面三个式子分别手算、写循环、写数组算一遍，记下有效项数、分母和单位；再顺手算一条由 5000 个 0.8 组成的概率链，比较直接连乘 0.8<sup>5000</sup> 与对数和 5000 × ln(0.8) 的区别。最后想一个小问题：如果从样本里删掉一条有效记录，分母还能继续沿用原来的 N 吗？</p>
+      <p><small>M.01–06 与 B.09 共用这条命令，运行一次即可。重跑会覆盖同名结果，保留旧结果请换用新的 <code>--output</code> 目录。</small></p><p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 查看输出目录里的 <code>report.json</code> 中的 <code>M01</code> 字段。建议你先自己动手把上面三个式子分别手算、写循环、写数组算一遍，记下有效项数、分母和单位；再顺手算一条由 5000 个 0.8 组成的概率链，在<a href="#workbench">工作台</a>只填 0.8，重复 5000 轮，对照 Python 的幂运算、逐次连乘与对数和。最后想一个小问题：如果从样本里删掉一条有效记录，分母还能继续沿用原来的 N 吗？</p>
       <details>
         <summary>参考答案与解析</summary>
-        <p>不能。删掉一条有效记录后，参与集合和有效分母都发生了变化，除非你在公式定义里明确规定把这条记录按 0 贡献保留下来。当输入本身无单位时，平方误差也没有单位；自然对数对应的信息量单位称为 nat。对于 5000 个 0.8 连乘，数学上 0.8<sup>5000</sup> 严格大于 0，但在 64 位浮点数（float64）中直接连乘会下溢成 0.0，而 5000 × ln(0.8) ≈ −1115.72 仍是正常的有限数——千万不要把浮点下溢出来的 0 误解成“事件不可能发生”。如果某一步本身就是真实的零概率，那么实数对数无定义，在扩展实数里记为 −∞。</p>
+        <p>不能。删掉一条有效记录后，参与集合和有效分母都发生了变化，除非你在公式定义里明确规定把这条记录按 0 贡献保留下来。平方误差的单位取决于预测与目标。例如用无量纲特征预测销量（本），平方误差的单位仍是本²；自然对数对应的信息量单位称为 nat。对于 5000 个 0.8 连乘，数学上 0.8<sup>5000</sup> 严格大于 0。在本例的 float64 运算中，<code>0.8**5000</code>（power）下溢为 0，逐次连乘（loop_product）却停在约 1e−323。每步都要舍入，剩下两个最小正亚正规数单位时，再乘 0.8 得到 1.6 个单位，仍舍回两个。两种结果都已失去精度，5000 × ln(0.8) ≈ −1115.717757 仍是正常的有限数——千万不要把浮点下溢出来的 0 误解成“事件不可能发生”。如果某一步本身就是真实的零概率，那么实数对数无定义，在扩展实数里记为 −∞。</p>
       </details>
     </section>
 
@@ -146,7 +146,7 @@
         <small>在实数域里，ln(0) 与负数的对数都没有定义。写概率损失时，人们常按 p → 0⁺ 的极限把 ln(0) 记为 −∞、把 −ln(0) 记为 +∞，注意这代表发散极限，并不是一个有限实数。</small>
       </div>
       <p>在语言模型或序列预测中，为什么要费心取对数？看一个三步序列的例子：模型依次给实际发生的三个词赋的条件概率是 0.5、0.25、0.1。按条件概率的链式法则，整条序列的联合概率是 P(a) P(b | a) P(c | a, b) = 0.5 × 0.25 × 0.1 = 0.0125。注意两点：第一，这个分解<strong>不需要假设三步互相独立</strong>（只有误写成三个无条件概率 P(a)P(b)P(c) 相乘时才需要独立）；第二，这三个数来自不同上文条件下的预测，不是同一分布里的三个互斥选项，所以它们完全不需要加起来等于 1。</p>
-      <p>因为概率总是落在 0 到 1 之间，取自然对数后是负数；加上负号就得到常用的<strong>负对数似然（NLL, Negative Log-Likelihood）</strong>——概率越低，损失越大。</p>
+      <p>当 0 &lt; p &lt; 1 时，ln p &lt; 0。ln 1 = 0，ln 0 在实数中无定义，p 从右趋于 0 时 ln p 趋于 −∞。给对数概率加上负号就得到常用的<strong>负对数似然（NLL, Negative Log-Likelihood）</strong>——概率越低，损失越大。</p>
       <div class="formula">
         ln P(整条链) = ln 0.5 + ln 0.25 + ln 0.1 ≈ −4.382027<br>
         总 NLL = −Σ ln pᵢ ≈ 4.382027<br>
@@ -327,8 +327,8 @@
       <form class="quiz choice-exercise" id="mn-chain-ex" data-answer="conditional" data-explanation="链式法则把联合概率拆成逐步条件概率之积，并不需要独立性；只有改写成边缘概率连乘 P(a)P(b)P(c) 时才需要独立假设。">
         <h3>10 · 连乘的前提</h3>
         <p>为什么可以用 P(a) P(b | a) P(c | a, b) 描述三步序列的联合概率？</p>
-        <label><input type="radio" name="mn-chain" value="wrong"> 必须先假设三步完全独立。</label>
         <label><input type="radio" name="mn-chain" value="conditional"> 这是条件概率的链式分解，不要求各步独立。</label>
+        <label><input type="radio" name="mn-chain" value="wrong"> 必须先假设三步完全独立。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -357,9 +357,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/math-notation.js?v=d0c67f4f3446"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/math-notation.js?v=20533590b8a9"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

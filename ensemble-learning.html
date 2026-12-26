@@ -58,7 +58,7 @@
         <p>代入数字立刻能看出差别：设 σ² = 1、B = 5，如果各棵树彼此独立（ρ = 0），平均方差降为 0.2；但如果各棵树高度相似（ρ = 0.8），平均方差仍高达 0.8 + 0.2 / 5 = 0.84。极端情况下，如果把重抽样关掉，让 8 棵确定性树读取一模一样的 16 条训练样本，每棵树会长得完全一样（ρ = 1），平均结果与单棵树分毫不差——下方实验台的“取消重抽样对照”按钮就能直观验证这一点。</p>
 
         <h3>袋外（OOB）样本：顺手得到的免费诊断工具</h3>
-        <p>在每轮有放回抽样中，总有一部分原训练样本恰好一次也没被抽中，它们相对于这棵树就称为<strong>袋外（Out-of-Bag，简称 OOB）</strong>样本。一次 16 抽之后，某条样本落入袋外的概率为 (15 / 16)¹⁶ ≈ 0.356（样本量大时趋近于 1/e ≈ 36.8%）。给某条训练样本 Tᵢ 做袋外预测时，只把“训练时没见过 Tᵢ 的那些树”的预测拿来取平均。</p>
+        <p>有放回抽样后，通常有一部分原训练样本恰好一次也没被抽中，它们相对于这棵树就称为<strong>袋外（Out-of-Bag，简称 OOB）</strong>样本。袋外集合也可能为空。保留有放回抽样，种子填 44366，点击“训练下一轮”。第一轮恰好抽到全部 16 个不同的行号，两种重抽样方法的袋外覆盖都是 0/16，袋外 MSE 未定义。理想独立均匀抽样下，这种全排列的概率为 16! / 16¹⁶。一次 16 抽之后，某条样本落入袋外的概率为 (15 / 16)¹⁶ ≈ 0.356（样本量大时趋近于 1/e ≈ 36.8%）。给某条训练样本 Tᵢ 做袋外预测时，只把“训练时没见过 Tᵢ 的那些树”的预测拿来取平均。</p>
         <p>如果在有限轮数里恰好所有树都抽中过 Tᵢ，那么 Tᵢ 就没有可用的袋外树，它的 OOB 预测与平方误差必须记为<strong>未定义</strong>，不能补 0 稀释分母——汇报袋外 MSE 时要同时写清“已覆盖样本数 / 16”。同时也要记住，袋外评估仍基于原训练集，反复盯着 OOB 挑超参数同样会让它失去独立性。</p>
       </section>
 
@@ -96,21 +96,49 @@ for (let m = 0; m &lt; B; m++) {
 }
 // 新样本预测：F0 + eta * Σ predictTree(h, point)</code></pre>
         </details>
-        <p>学习率 η 决定了每轮向残差迈出多大的步子。较小的 η 往往更稳健、不易过拟合，但需要配合更多轮数 B；如果只把 η 调小却不增加轮数，模型可能还没拟合到位。反过来，若把步长调得过大——比如实验台里的“η = 2 反例”——对平方损失下的精确叶均值树，第一步修正就会直接把预测甩到残差另一侧的对称位置，导致训练 MSE 停滞不降、验证误差反而恶化。</p>
+        <p>学习率 η 决定了每轮向残差迈出多大的步子。较小的 η 往往更稳健、不易过拟合，但需要配合更多轮数 B；如果只把 η 调小却不增加轮数，模型可能还没拟合到位。反过来，若把步长调得过大——比如实验台里的“η = 2 反例”——对平方损失下的精确叶均值树，每个叶内的残差均值会变号，离均值的偏差不变，所以训练 MSE 不变。以第一轮为例，左叶预测从 1.75 到 −0.75，关于叶内标签均值 0.5 对称，并不关于 T1 的标签 0 对称。默认数据上训练 MSE 保持 2.9375，验证 MSE 在 2.5625 与 1.3125 之间往返。</p>
 
         <h3 id="gbdt-to-modern">从基础 GBDT 到工业级实现：XGBoost 与 LightGBM 做了哪些升级？</h3>
-        <p>在表格数据竞赛和工业界的风控、排序、预估系统里，大家真正调用的往往不是上面这种最朴素的一阶残差树，而是 <strong>XGBoost</strong>、<strong>LightGBM</strong> 等现代梯度提升树库。它们共享本章讲的“加法模型 + 顺序建树”骨架，但在数学目标和工程算法上做了三项关键升级：</p>
-        <ul>
-          <li><strong>一阶 + 二阶泰勒近似：</strong>基础 GBDT 只用损失函数的一阶负梯度来拟合残差；而 XGBoost 与 LightGBM 把任意二阶可微损失（如二元交叉熵、排序损失）在当前预测 F<sub>m−1</sub>(xᵢ) 处做二阶泰勒展开：
-            <div class="formula">ℓ(yᵢ, F<sub>m−1</sub>(xᵢ) + f<sub>m</sub>(xᵢ)) ≈ ℓ(yᵢ, F<sub>m−1</sub>(xᵢ)) + gᵢ f<sub>m</sub>(xᵢ) + ½ hᵢ f<sub>m</sub>(xᵢ)²<small>其中一阶梯度 gᵢ = ∂ℓ / ∂F，二阶梯度（曲率）hᵢ = ∂²ℓ / ∂F²。对平方损失而言 hᵢ = 1，直接退化回本章的残差拟合；对对数损失等非二次目标，引入 hᵢ 相当于在叶节点做了一步牛顿法，能更准确地确定步长。</small></div>
+        <p>沿着 <a href="https://arxiv.org/pdf/1603.02754" target="_blank" rel="noreferrer">XGBoost 论文 §2.2</a>，看看加上曲率和正则项后，叶子的输出怎样改变。记 Fᵢ 为上一轮给第 i 行的分数，fᵢ 为新树对这一行的修正量。</p>
+        <ol>
+          <li><strong>逐行展开。</strong>假设损失是逐行标量损失之和，每项对分数二阶可微，曲率非负。令 gᵢ、hᵢ 分别是当前分数处的一阶和二阶导数。
+            <div class="formula">ℓ(yᵢ, Fᵢ + fᵢ) ≈ ℓ(yᵢ, Fᵢ) + gᵢ fᵢ + ½ hᵢ fᵢ²<small>半平方损失 ½(yᵢ − Fᵢ)² 的 gᵢ = Fᵢ − yᵢ，hᵢ = 1，此时展开精确。二元交叉熵用 logit 作分数，pᵢ = sigmoid(Fᵢ)，gᵢ = pᵢ − yᵢ，hᵢ = pᵢ(1 − pᵢ)，此时是局部近似。</small></div>
           </li>
-          <li><strong>显式叶子权重正则化与解析最优叶值：</strong>为了防止单棵树给稀疏叶子输出极端数值，现代 GBDT 在每轮目标里直接加入叶数惩罚 γT 和叶子输出权重的 L2 正则项 ½λ Σ wⱼ²。对二次近似目标求导即可得到每片叶子 j 的闭式最优输出权重：
-            <div class="formula">wⱼ* = − (Σ<sub>i∈Iⱼ</sub> gᵢ) / (Σ<sub>i∈Iⱼ</sub> hᵢ + λ)<small>分母里的 +λ 会把样本稀少（Σhᵢ 很小）的叶子权重平滑拉向 0；同时切分增益也会自动扣除新增加一片叶子的复杂度代价 γ，增益为负就直接停止分裂。</small></div>
+          <li><strong>固定树结构求叶值。</strong>同一叶 j 的 fᵢ 都等于 wⱼ。对该叶内的行求和，记 Gⱼ = Σgᵢ、Hⱼ = Σhᵢ。只加叶值惩罚 ½λwⱼ²（λ ≥ 0），忽略常数项。若 Hⱼ + λ &gt; 0，令导数为零得到近似目标的唯一最优叶值。
+            <div class="formula">Jⱼ = Gⱼwⱼ + ½(Hⱼ + λ)wⱼ²<br>wⱼ* = −Gⱼ / (Hⱼ + λ)<small>本例左叶 8 条，半平方损失下 G = 10、H = 8。λ = 0 得残差均值 −1.25，λ = 2 得 −1。实际加到模型上还要乘 η。若另有叶数惩罚 γT，固定叶数 T 时它与叶值无关，多切出一片叶时收益要扣 γ。</small></div>
           </li>
-          <li><strong>直方图分桶加速（Histogram-based Splitting）与生长策略：</strong>当数据达到百万行、数百列特征时，像本章这样在每个节点对连续特征排序并枚举全部中点开销极高。LightGBM（以及现代 XGBoost 的 <code>hist</code> 模式）先把连续特征离散成固定数量（例如 256 个）的分桶直方图，建树时只需累加每个桶内的梯度和 Σgᵢ、Σhᵢ，就能把寻找分裂点的复杂度从“样本数级”降到“分桶数级”，同时大幅节省内存。在此基础上，LightGBM 还引入了<strong>按叶生长（leaf-wise）</strong>——优先分裂全局增益最大的那片叶子（配合最大深度约束防止过拟合），并与列采样、行采样及缺失值自动路由相结合，成为表格任务中兼顾精度与速度的主力工具。</li>
-        </ul>
-        <p>理解了本章的一阶平方残差树，你已经掌握了 GBDT 的全部核心直觉；当你下次在项目里调 XGBoost 的 <code>reg_lambda</code>、<code>gamma</code> 或 LightGBM 的 <code>max_bin</code>、<code>num_leaves</code> 时，就能立刻把这些超参数和上面三条原理一一对应起来。</p>
-        <aside class="note"><strong>补充两处高频实战细节：</strong>① <strong>分类 GBDT 拟合的不是原始 0/1 残差，而是对数几率（logit）上的负梯度</strong>——在二元交叉熵损失下，设当前概率预测 pᵢ = σ(F<sub>m−1</sub>(xᵢ))，一阶负梯度恰好是 <code>−gᵢ = yᵢ − pᵢ</code>、二阶曲率是 <code>hᵢ = pᵢ(1 − pᵢ)</code>，结构与回归完全统一。② <strong>特征重要性陷阱</strong>：树模型默认的分裂不纯度下降（MDI / Gain）偏向取值基数高的连续特征或共线特征，且在训练集上统计；更稳妥的做法是在<strong>独立验证集</strong>上使用<strong>排列重要性（Permutation Importance）</strong>，测量打乱单个特征列后验证误差的上升幅度。</aside>
+          <li><strong>遇到排序先检查分数是否耦合。</strong>例如成对损失 ln(1 + exp(Fⱼ − Fᵢ)) 的二阶项含 (fⱼ − fᵢ)²，展开后还有 −2fᵢfⱼ 的交叉项。把两行各自的曲率相加会漏掉它。要另外说明怎样按样本对构造梯度和近似曲率，才能套用逐叶求解。</li>
+        </ol>
+        <h3 id="lightgbm-reading">读图题 · 减少桶数，建直方图的工作也会减半吗？</h3>
+        <p><a href="https://papers.nips.cc/paper_files/paper/2017/file/6449f44a102fde848669bdd9eb6b76fa-Paper.pdf" target="_blank" rel="noreferrer">LightGBM 论文 §2 的算法 1</a>回顾了已有的直方图算法。先把连续特征离散化。一个节点有 n 行、d 列、每列 b 个桶，建图要把每行每列的梯度和曲率累加到对应桶，工作量为 O(nd)。再逐列按桶序累加，扫描切点，工作量为 O(bd)。<a href="https://lightgbm.readthedocs.io/en/stable/Features.html" target="_blank" rel="noreferrer">按叶生长</a>则决定下一步分裂哪片叶，优先选择可分裂叶中收益最大的那片。</p>
+        <div class="lab">
+          <p>假设已分桶，节点有 10000 行、40 列，每列 16 桶。先手算两项工作量，再依次切换条件。每根条以该项原始工作量为满格。这里只数建图时访问的单元格和扫过的桶，不含预处理、排序、抽样等成本，也不测运行时间。</p>
+          <div class="el-controls">
+            <label for="elHistogram">改变一个条件
+              <select id="elHistogram">
+                <option value="base">原始节点</option>
+                <option value="bins">每列减到 8 桶</option>
+                <option value="goss">GOSS · 留下 3000 行</option>
+                <option value="efb">EFB · 两两捆成 20 列</option>
+              </select>
+            </label>
+          </div>
+          <div class="el-scroll" tabindex="0" role="region" aria-label="两项工作量相对各自原始值，窄屏可横向滚动">
+            <svg viewBox="0 0 560 110" width="560" height="110" role="img" aria-label="建图和扫描工作量，精确计数见下方">
+              <text x="8" y="32" fill="#23364b">建图</text><text x="8" y="82" fill="#23364b">扫描</text>
+              <rect x="64" y="13" width="400" height="26" fill="#edf2f8"/><rect x="64" y="63" width="400" height="26" fill="#edf2f8"/>
+              <rect id="elBuildBar" x="64" y="13" width="400" height="26" fill="#3866d9"/><rect id="elScanBar" x="64" y="63" width="400" height="26" fill="#188778"/>
+              <text id="elBuildRatio" x="476" y="32" fill="#23364b"></text><text id="elScanRatio" x="476" y="82" fill="#23364b"></text>
+            </svg>
+          </div>
+          <p class="el-contract" id="elHistogramRead" aria-live="polite"></p>
+          <details><summary>对照论文 §3–4，为什么两根条不一起缩短？</summary>
+            <p>只减桶数，建图仍访问全部 400000 个单元格，扫描从 640 桶降到 320 桶。桶变粗也可能错过更好的切点。</p>
+            <p><strong>基于梯度的单边采样（GOSS）</strong>保留绝对梯度大的行，从其余行中随机抽样并加权补偿。例如保留前 2000 行，从剩余 8000 行抽 1000 行，抽中部分权重乘 8。建图只访问 120000 个单元格，桶数不变。</p>
+            <p><strong>互斥特征捆绑（EFB）</strong>把不会同时非零的稀疏列合编码。假设每两列完全互斥，各有一个零桶和 15 个非零桶，给非零桶分配不同编号，共用一个零桶。每束只读一列，建图访问量减半，但每束有 1 + 15 + 15 = 31 个桶，扫描仍需 620 桶。这里按合编码后的桶数估算，不把原来不同特征的编号当成一个有序特征来切分。</p>
+          </details>
+        </div>
+        <aside class="note"><strong>特征重要性怎样误导人？</strong>训练集上按不纯度下降量统计的重要性可能偏向可选切点多的高基数特征。相关列则可能互相替代，分摊或抢占贡献。在独立验证集上打乱一列、观察误差增加多少，也可能因另一列仍提供同类信息而低估它。可对相关列用同一行顺序做成组置换，再与单列结果对照。参见 <a href="https://scikit-learn.org/stable/auto_examples/inspection/plot_permutation_importance_multicollinear.html" target="_blank" rel="noreferrer">相关特征的置换实验</a>。</aside>
       </section>
 
       <figure class="course-figure" id="cf-a10-aggregate">
@@ -304,7 +332,7 @@ for (let m = 0; m &lt; B; m++) {
         <form class="choice-exercise quiz" id="el-q7" data-answer="node" data-explanation="随机森林在每个待搜索节点重新抽取候选特征子集，而不是整棵树只抽一次。">
           <h3>7 · 特征子集在何时抽取</h3>
           <p>随机森林在树深度为 2 时，各节点的候选特征是如何确定的？</p>
-          <label><input type="radio" name="el-c7" value="tree">每棵树建树前只抽一次特征，整棵树所有节点都用同一特征。</label>
+          <label><input type="radio" name="el-c7" value="tree" data-feedback="追踪同一棵树的两个节点。本章的候选特征在每个待切分节点重新抽取。">每棵树建树前只抽一次特征，整棵树所有节点都用同一特征。</label>
           <label><input type="radio" name="el-c7" value="node">每个待分裂的节点各自独立重新抽取候选特征子集。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
@@ -313,8 +341,8 @@ for (let m = 0; m &lt; B; m++) {
         <form class="choice-exercise quiz" id="el-q8" data-answer="missing" data-explanation="没有袋外树覆盖的样本无法做袋外预测，必须保留为未定义，不计入已覆盖 MSE 的分母。">
           <h3>8 · 样本没有袋外树时怎么算</h3>
           <p>如果所有已训练的树都抽中了训练样本 T1，应该怎样处理 T1 的袋外（OOB）误差？</p>
-          <label><input type="radio" name="el-c8" value="zero">把误差填成 0，代表这条样本表现很好。</label>
           <label><input type="radio" name="el-c8" value="missing">记为未定义，不进入已覆盖样本的 OOB MSE 分母，同时汇报覆盖数。</label>
+          <label><input type="radio" name="el-c8" value="zero" data-feedback="没有树能给这条样本做袋外预测，就没有可计算的残差。先报告覆盖率。">把误差填成 0，代表这条样本表现很好。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -322,8 +350,8 @@ for (let m = 0; m &lt; B; m++) {
         <form class="choice-exercise quiz" id="el-q9" data-answer="count" data-explanation="自助抽样中某样本的重复次数是权重的一部分，去重会直接改变叶均值、SSE 与最优切分。">
           <h3>9 · 同一条样本被抽中三次</h3>
           <p>某轮有放回抽样中，T11 出现了 3 次，拟合这棵树时应该怎样处理？</p>
-          <label><input type="radio" name="el-c9" value="dedup">先去重成 1 条，避免它权重过大。</label>
           <label><input type="radio" name="el-c9" value="count">保留全部 3 条记录（或等价地赋予整数权重 3）参与拟合。</label>
+          <label><input type="radio" name="el-c9" value="dedup" data-feedback="一次抽样就是一次计入。去重会改变叶均值与切分时的误差权重。">先去重成 1 条，避免它权重过大。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -331,14 +359,14 @@ for (let m = 0; m &lt; B; m++) {
         <form class="choice-exercise quiz" id="el-q10" data-answer="work" data-explanation="树数相同不等于候选特征数、节点搜索次数、叶数和内存开销相同，比较时必须把控制条件与工作量一同说明。">
           <h3>10 · 同样 8 棵树，算完全公平吗</h3>
           <p>横向对比单树、Bagging、随机森林与 Boosting 时，哪种汇报方式更严谨？</p>
-          <label><input type="radio" name="el-c10" value="equal">只要每种集成都取 8 棵树，说明它们的耗时与计算成本完全一致。</label>
           <label><input type="radio" name="el-c10" value="work">在固定数据、树深度与轮数的基础上，同时报告叶数、阈值评分次数等实际工作量差异。</label>
+          <label><input type="radio" name="el-c10" value="equal" data-feedback="同样训练八棵树，每个节点要比较的特征数和合法切点数也相同吗？">只要每种集成都取 8 棵树，说明它们的耗时与计算成本完全一致。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
 
         <h3 id="mg-A10-practice">延伸练习：在本地运行 Python 代码</h3>
-        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，导出 10 组集成配置的误差与计算工作量表（<code>ensemble-costs.csv</code>）及逐行 OOB 统计。脚本使用 PyTorch 基础张量运算（<code>float64</code>），详见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A10</code> 小节）：</p>
+        <p>完成 <a href="environment-setup.html">0.03 实验环境准备</a> 后，可以在本地 CPU 上运行配套脚本，导出 10 组集成配置的误差与计算工作量表（<code>ensemble-costs.csv</code>）及逐行 OOB 统计。这里用 NumPy 手写回归树与集成训练（<code>float64</code>），详见 <a href="labs/ml_generalization/README.md">A.07–A.12 本地实验指南</a>（查看报告中的 <code>A10</code> 小节）：</p>
         <pre><code>.venv/bin/python labs/ml_generalization/run.py --out lab-runs/ml_generalization</code></pre>
         <p>运行后请核对第一轮 Boosting 的手动更新（F₀ → r → F₁），并思考一题：如果在 16 条样本中有 15 条存在袋外预测且平方误差之和为 30，第 16 条没有可用袋外树，应该如何汇报袋外 MSE？</p>
         <details>
@@ -352,7 +380,7 @@ for (let m = 0; m &lt; B; m++) {
         <ul>
           <li><strong>Bagging</strong> 通过有放回重抽样（保留重复样本）并行拟合多棵树再取平均，核心目的是降低模型方差。</li>
           <li><strong>随机森林</strong> 在每个节点进一步随机限制候选特征子集，降低树间相关性 ρ，效果取决于单树强度与树间多样性的权衡。</li>
-          <li><strong>梯度提升（GBDT）</strong> 顺序拟合当前损失的负梯度（平方损失下即残差），最终预测是 F₀ + η Σ h<sub>m</sub>，而非各树平均；现代库（XGBoost / LightGBM）进一步引入二阶泰勒展开、叶子权重正则化与直方图分桶加速。</li>
+          <li><strong>梯度提升（GBDT）</strong> 顺序拟合当前损失的负梯度（半平方损失下即残差），最终预测是 F₀ + η Σ h<sub>m</sub>，而非各树平均；现代库（XGBoost / LightGBM）进一步引入二阶泰勒展开、叶子权重正则化与直方图分桶加速。</li>
           <li>评估集成时要核对 OOB 覆盖分母与计算工作量，不要把“树数更多”直接等同于效果更好。</li>
         </ul>
         <p>至此，我们完成了监督学习（有目标标签 y）的主线。下一章 <a href="clustering.html">A.11 聚类与无标签结构</a> 将视角转向无标签数据，看看没有答案 y 时如何按距离把样本分组；随后的 <a href="pca.html">A.12 降维与 PCA</a> 则讨论连续低维投影。你也可以回看 <a href="decision-trees.html">A.09 决策树</a> 或前往 <a href="statistical-evidence.html">M.12 统计证据</a>。</p>
@@ -365,18 +393,18 @@ for (let m = 0; m &lt; B; m++) {
           <li><a href="https://scikit-learn.org/stable/modules/ensemble.html" target="_blank" rel="noreferrer">scikit-learn · Ensemble methods</a>：系统介绍 Bagging、随机森林与梯度提升的核心原理与适用边界。</li>
           <li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html" target="_blank" rel="noreferrer">scikit-learn · RandomForestRegressor</a>：节点候选特征抽样、自助抽样与 OOB 评估细节。</li>
           <li><a href="https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.GradientBoostingRegressor.html" target="_blank" rel="noreferrer">scikit-learn · GradientBoostingRegressor</a>：负梯度、学习率与平方损失提升树的经典实现。</li>
-          <li><a href="https://arxiv.org/abs/1603.02754" target="_blank" rel="noreferrer">Chen &amp; Guestrin (2016) · XGBoost: A Scalable Tree Boosting System</a>：提出二阶梯度近似、显式叶子权重正则化与稀疏感知分裂查找。</li>
-          <li><a href="https://papers.nips.cc/paper/6907-lightgbm-a-highly-efficient-gradient-boosting-decision-tree" target="_blank" rel="noreferrer">Ke et al. (2017) · LightGBM: A Highly Efficient Gradient Boosting Decision Tree</a>：提出直方图分桶加速、按叶生长（leaf-wise）与基于梯度的单边采样。</li>
+          <li><a href="https://arxiv.org/abs/1603.02754" target="_blank" rel="noreferrer">Chen &amp; Guestrin (2016) · XGBoost: A Scalable Tree Boosting System</a>：推导二阶近似目标和叶值，介绍显式叶子权重正则化与稀疏感知分裂查找。</li>
+          <li><a href="https://papers.nips.cc/paper/6907-lightgbm-a-highly-efficient-gradient-boosting-decision-tree" target="_blank" rel="noreferrer">Ke et al. (2017) · LightGBM: A Highly Efficient Gradient Boosting Decision Tree</a>：回顾直方图算法，提出基于梯度的单边采样（GOSS）和互斥特征捆绑（EFB）。</li>
         </ul>
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/ensemble-learning-core.js?v=7d03d3eb78b2"></script>
-  <script src="assets/ensemble-learning.js?v=abcaf7ca1907"></script>
+  <script src="assets/ensemble-learning.js?v=636558c8d231"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

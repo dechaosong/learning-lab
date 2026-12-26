@@ -1,5 +1,14 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const c=require('../assets/transformer-paper.js');
+test('paper drawing exercise uses one query per shifted target',()=>{
+  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../transformer-paper.html'),'utf8');
+  const example=html.match(/源长 S = (\d+)、目标输入长 T = (\d+)、头数 H = (\d+).*?目标序列 <code>\[([^\]]+)\].*?交叉注意力打分形状应为 <code>\[B, ([\d, ]+)\]/);
+  assert.ok(example);
+  const [,s,t,h,sequence,shape]=example, shifted=c.alignment(sequence.split(', '));
+  assert.deepEqual(shifted,{x:['BOS','A','B'],y:['A','B','EOS'],tokens:3});
+  assert.equal(Number(t),shifted.tokens);
+  assert.deepEqual(shape.split(', ').map(Number),[Number(h),shifted.tokens,Number(s)]);
+});
 test('independent two-key pencil result: 2/3,1/3 and [4/3,1]',()=>{const r=c.experiment('cross',0,2,false);assert.ok(Math.abs(r.weights[0]-2/3)<1e-14);assert.ok(Math.abs(r.weights[1]-1/3)<1e-14);assert.equal(r.weights[2],0);assert.ok(Math.abs(r.output[0]-4/3)<1e-14);assert.equal(r.output[1],1);});
 test('changing only the value width preserves scores and appends a weighted output',()=>{
   const narrow=c.experiment('cross',0,2,false);

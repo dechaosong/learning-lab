@@ -49,4 +49,15 @@ test('UI区分5000轮正概率下溢、明确零概率及非零亚正规停滞',
 test('UI非法序列/重复次数拒绝且不保留显示，reset回默认但不自动计算',()=>{
  for(const [id,value]of [['mnProbabilities',''],['mnProbabilities','.5,'],['mnProbabilities','1.1'],['mnProbabilities','1e-400'],['mnRepeat','0'],['mnRepeat','5001']]){const {$}=mount();$('mnSequenceRun').fire('click');$(id).value=value;$(id).fire('input');$('mnSequenceRun').fire('click');assert.equal($('mnSequenceResult').hidden,true);assert.ok($('mnSequenceError').textContent);$('mnSequenceReset').fire('click');assert.equal($('mnProbabilities').value,'.5,.25,.1');assert.equal($('mnRepeat').value,'1');assert.equal($('mnSequenceError').textContent,'');assert.equal($('mnSequenceResult').hidden,true);$('mnSequenceRun').fire('click');assert.equal($('mnSequenceResult').hidden,false);assert.match($('mnLogSummary').textContent,/直接连乘=0\.0125/);}
 });
+test('single repeated factor distinguishes a rounded power from stepwise multiplication',()=>{
+ const r=M.sequence('.8',5000);
+ assert.equal(.8**5000,0);
+ assert.equal(r.product,2*Number.MIN_VALUE);
+ assert.equal(r.underflow,true);
+ near(r.logSum,-1115.7177565710485);
+ const {$}=mount();
+ $('mnProbabilities').value='.8';$('mnRepeat').value='5000';$('mnSequenceRun').fire('click');
+ assert.match($('mnLogSummary').textContent,/幂运算=0；直接连乘=9\.881313e-324；Σ ln p=-1115\.717757/);
+});
+
 console.log(n+' math notation core and UI checks passed.');

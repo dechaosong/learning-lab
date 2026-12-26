@@ -57,8 +57,8 @@
         <div class="quiz">
           <form class="choice-exercise" id="la-precheck" data-answer="context" data-explanation="把价格表放入请求只是增加了本次可见的上下文资料；只有经过明确的训练更新，才能说模型参数发生了变化。">
             <p><strong>先猜一猜：</strong>在请求里附上价格表后，助手开始报对金额。由此可以直接推出什么？</p>
-            <label><input type="radio" name="la-precheck" value="trained">模型已经把这份价格表永久写进了权重参数里。</label>
             <label><input type="radio" name="la-precheck" value="context">本次请求为模型提供了可见的价格资料。</label>
+            <label><input type="radio" name="la-precheck" value="trained">模型已经把这份价格表永久写进了权重参数里。</label>
             <button class="btn primary">检查理解</button>
             <p class="feedback" aria-live="polite"></p>
           </form>
@@ -122,7 +122,7 @@
       <section class="article-section" id="foundation-prompts">
         <h2>消息设计 · 让每条指令对应一项可核验的约束</h2>
         <p>把笼统的“帮我算一下价格”改写成“只依据给定目录输出四字段 JSON；金额单位为分；缺数量时 <code>quantity</code> 为 <code>null</code>、<code>status</code> 为 <code>need_info</code>”，你增加的是清晰的<strong>输出约束</strong>，而不是给模型灌输新知识。实操中建议用明确的起止标记包住参考资料，顺手标明目录版本号（<code>catalog_version</code>），再把用户问题单独放一条消息，避免资料和问题缠成一团。</p>
-        <p>如果单纯文字描述不够稳妥，可以在上下文里加入少量输入—输出示例，也就是<strong>少样本示例（Few-shot）</strong>。例如给出“QH01 2 本 → 7800 分”的同时，再配一条“QH03 2 本 → <code>total_fen: null</code>”。好的示例一定要同时覆盖正常路径与缺资料路径，不能只展示“全部成功”的例子。另外要记住：示例只改变本次输入，不会更新模型权重，更绝不能把评测题的答案塞进示例里，否则测出来的只是答案泄漏。</p>
+        <p>如果单纯文字描述不够稳妥，可以在上下文里加入少量输入—输出示例，也就是<strong>少样本示例（Few-shot）</strong>。另取一份只用于示范的目录，DE01 每本 1500 分，DE02 缺价。示范“DE01 3 本 → 4500 分”和“DE02 1 本 → <code>total_fen: null</code>”。好的示例一定要同时覆盖正常路径与缺资料路径，不能只展示“全部成功”的例子。另外要记住：示例只改变本次输入，不会更新模型权重，更绝不能把评测题的答案塞进示例里，否则测出来的只是答案泄漏。</p>
         <div class="foundation-flow" role="img" aria-label="提示词对比实验的受控变量设计">
           <span>固定：目录、6 道题、独立答案</span>
           <span>只改一项：指令措辞或示例</span>
@@ -161,11 +161,11 @@
         </details>
         <pre><code>{"book_id":"QH02","quantity":2,"total_fen":7800,"status":"quoted"}</code></pre>
         <p>看看上面这条候选输出：JSON 语法完全正确，四个字段的名称、类型和取值范围也全部符合 Schema，但它依然没有完成“QH01 两本”的任务——书号错写成了 <code>QH02</code>，金额却沿用了 <code>QH01</code> 的单价。因此，独立验证器必须同时比对书号、数量、状态和金额，不能只看格式合法就放行。</p>
-        <aside class="warning"><strong>结构化输出约束 ≠ 任务正确。</strong>受限解码或 JSON 模式能显著降低第一、二层的格式错误，但无法保证事实、算术与业务语义正确。本章这六道固定题有明确的标准答案可以直接程序比对；面对开放式问答时，则需要额外设计证据核验或人工评审，不能用字段相等检查冒充语义理解。</aside>
+        <aside class="warning"><strong>结构化输出约束 ≠ 任务正确。</strong><a href="https://platform.openai.com/docs/guides/structured-outputs#json-mode">JSON 模式</a>只约束第一层的 JSON 格式。第二层需要支持相应 Schema 的结构化输出或程序校验。即使两层都通过，仍须核对事实与算术。本章这六道固定题有明确的标准答案可以直接程序比对；面对开放式问答时，则需要额外设计证据核验或人工评审，不能用字段相等检查冒充语义理解。</aside>
         <details>
           <summary>工程延伸：文法约束解码（Grammar-Constrained Decoding）与“先推理后给结论”</summary>
-          <p><strong>① 文法约束解码怎样保证 JSON 不出错？</strong>主流接口的 <em>Structured Outputs / JSON Schema</em> 模式会把 Schema 编译成有限状态机（FSM）或上下文无关文法（CFG），在每一步采样前把违反语法与字段类型的词元 logits 直接屏蔽为 <code>−∞</code>，从而在推理层几乎消除第一、二层格式报错（原理见 <a href="valid-item-generation.html">F.07 合法物品生成与约束解码</a>）。</p>
-          <p><strong>② 为什么字段顺序会影响判断准确率（Reason-Before-Label）？</strong>由于自回归模型是逐词从左到右生成的，如果 Schema 把结论字段（如 <code>status</code> 或 <code>total_fen</code>）排在最前面，模型必须在尚未展开中间核对之前就把答案定死；在包含复杂分类或核对的任务中，让模型先输出简短的核对依据字段（如 <code>reasoning</code> / <code>evidence</code>），再输出最终标签或数值字段，往往能在不改变下游解析契约的前提下明显提升第三层任务准确率。</p>
+          <p><strong>① 文法约束解码怎样保证 JSON 不出错？</strong>一种实现是把支持的 Schema 编译成有限状态机（FSM）或上下文无关文法（CFG），在每一步采样前把违反语法与字段类型的词元 logits 直接屏蔽为 <code>−∞</code>，从而在推理层几乎消除第一、二层格式报错（原理见 <a href="valid-item-generation.html">F.07 合法物品生成与约束解码</a>）。</p>
+          <p><strong>② 能否先列依据再报总额？</strong>由于自回归模型是逐词从左到右生成的，后生成的金额可以利用前面已写出的书号和价格。试着在工作台的合法报价里加上 <code>"evidence":"目录第 1 行"</code>，第二层会因多余字段而拒绝。若想比较输出顺序，应另设内部格式，先核对依据与目录，再只取原来的四个字段交给下游。用相同的独立题集和生成预算比较任务准确率，不能预设一定提升。</p>
         </details>
       </section>
 
@@ -284,12 +284,12 @@ console.log(JSON.stringify(answer));</code></pre>
             </tbody>
           </table>
         </div>
-        <p>下一章我们继续留在青禾书店，把“目录直接塞进输入”换成“从多份文档中检索当前生效的条款”。保持任务与验证思路一致，只引入“检索”这一个新变量，你就能清楚看到它解决了什么问题、又会带来哪些新故障。</p>
+        <p>下一章我们继续留在青禾书店，改问运费政策。先从多份文档中检索当前生效的条款，再沿用分层核验思路，分别检查是否找到现行条款、金额是否正确、引用能否支持答案。</p>
       </section>
 
       <section class="article-section" id="foundation-local">
         <h2>动手实践 · 解析可编辑的自然语言请求</h2>
-        <p>前面的工作台为了隔离三层校验，规则 B 直接读取了案例预标注字段。现在我们换上一个真正读取文本的简单规则解析器，把“输入文字的变化”直接带进候选结果。先做个小预测：规则只认识阿拉伯数字配“本”（例如“3 本”），那么面对默认句、“QH02 三本”和“QH02 3 册”三条输入，它能准确解析出几条的数量？</p>
+        <p>前面的工作台为了隔离三层校验，规则 B 直接读取了案例预标注字段。下方解析器与 Python 实验沿用六道题的意图和目录，但 Python 简化了问法，去掉了书名等文字。把工作台第一题原句复制过来，冒号和书名会让数量留空。简版 6/6 不能当成原句解析成绩。现在换上一个真正读取文本的简单规则解析器，把“输入文字的变化”直接带进候选结果。先做个小预测：规则只认识阿拉伯数字配“本”（例如“3 本”），那么面对默认句、“QH02 三本”和“QH02 3 册”三条输入，它能准确解析出几条的数量？</p>
         <label for="afQuestion">编辑请求文本</label>
         <textarea id="afQuestion" class="foundation-input">请报价 QH02 3 本，只算书款。</textarea>
         <div class="controls">
@@ -389,8 +389,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/llm-application.js?v=72cb0c9564f7"></script>
   <script src="assets/agent-foundations-application.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

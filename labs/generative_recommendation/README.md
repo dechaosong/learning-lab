@@ -22,6 +22,12 @@
 
 小GRU训练共9次×100更新；适配9次×30更新；核心实验约秒级。无GPU需求；不要把CPU结果外推GPU/MPS性能。完整报告保留全部失败/无效生成与原始向量。
 
+## 时间留出与未见历史
+
+原 h1–h4 虽晚于训练截止，历史与目标配对分别在训练中出现 3、2、6、4 次。F.08 的 p1–p4 同样逐条复用了这些历史和目标。原 [归档](evidence/report.json) 的未见历史组为空，仅能观察重复情境。
+
+当前脚本在原评测之外加入 t = 51–55 的独立合成请求。AB → E 属于已见历史的新配对，BA → A、ED → B、BC → C、CE → D 属于未见历史，所有目标物品均已见过。训练后见 `trials[].history_probes`，适配对照见 `adaptation[].probes_before` 和 `probes_after`。两组分别报告请求、完整顺序、命中数与宏 Recall/NDCG@2，绝不混入原测试、选型或参数更新。网页同题使用全目录计数模型，不能代替 GRU 结果。
+
 ## F.05 相同样本，三种编码
 
 `fixtures.json`复制网页公开24条训练转移、4条固定留出、目录A–E；训练time/visible≤40，留出time=50。均为原创合成、历史长度2、相同上下文可有不同结果；不是独立真实用户泛化数据。固定种子11/22/33、SGD lr=.1、100步，无超参选型、无早停；初始/最终留出均作诊断，未用于调整预算。协议中不支持的固定约定会拒绝，更新预算/种子/正学习率实际消费。
@@ -74,3 +80,9 @@ RQ输出模型另用五层身份：model/vocabulary/codebook/mapping/catalog SHA
 [验收记录](VERIFICATION.md) · [完整报告](evidence/report.json) · [向量及真实底座前向](evidence/text-vectors.json) · [摘要](evidence/summary.json) · [协议](protocol.json)。
 
 原始来源：[DSI](https://arxiv.org/abs/2202.06991)、[TIGER §3](https://arxiv.org/html/2305.05065v3)、[EnCodec残差量化实现](https://github.com/facebookresearch/encodec/blob/main/encodec/quantization/core_vq.py)、[BPR](https://arxiv.org/abs/1205.2618)、[DPO](https://arxiv.org/abs/2305.18290)、[固定SmolLM2快照](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac)。源码及说明为原创教学，不复用论文实验成绩。
+
+### 五条诊断请求的 CPU 复核
+
+使用上方 `--vectors` 命令，复用已有的 12 条文本向量。脚本训练三种编码各三个种子的小型 GRU，再从手工编码快照做三种偏好或监督目标的对照。输出目录中的 `history-probes.json` 只抽取这五条诊断请求的结果、参数摘要、协议及源码版本，见 [单独存档](evidence/history-probes.json)。旧训练结果和文本模型前向记录保持原样。
+
+先查种子 11 的 DPO 对照，找到 `new_history` 里 n5 对应的完整顺序。目标 D 从第 2 名跌出前二，分组命中数由 2 变为 1。另两个种子并未出现同样的命中回退。四条合成新历史只能用于定位行为，不能代表线上人群。

@@ -11,6 +11,9 @@ for(const w of [Math.PI/2,1,.01])for(const [m,n] of [[0,1],[2,5],[-4,7],[20,20]]
  near(a.score,a.relative);near(a.score,b.score);near(a.qNorm,Math.hypot(...q));near(a.kNorm,Math.hypot(...k));
 }
 near(P.ropePair([1,0],[1,1],0,1,Math.PI/2).score,-1);
+near(P.ropePair([1,0],[1,1],1,2,Math.PI/2).score,-1);
+near(P.ropePair([1,0],[1,1],1,1,Math.PI/2).score,1);
+near(P.ropePair([1,0],[1,2],1,1,Math.PI/2).score,1);
 assert.deepEqual(P.sinusoidal(0,4),[0,1,0,1]);
 P.sinusoidal(1,4).forEach((x,i)=>near(x,[Math.sin(1),Math.cos(1),Math.sin(.01),Math.cos(.01)][i]));
 assert.throws(()=>P.rotate([1],0),RangeError);assert.throws(()=>P.rotate([1,2],NaN),RangeError);assert.throws(()=>P.sinusoidal(1,3),RangeError);

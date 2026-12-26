@@ -105,7 +105,7 @@
     const svgW=Math.max(520,padX*2+Math.max(1,totalSlots)*colW+rightSummary),svgH=280;
     const slotX=idx=>padX+idx*colW+colW/2;
     const parts=[];
-    parts.push('<svg viewBox="0 0 '+svgW+' '+svgH+'" role="img" aria-label="序列推荐右移监督与因果可见性实时图示" style="--sequence-width:'+svgW+'px;display:block;width:100%;max-width:'+svgW+'px;height:auto;background:#fbfdff;border:1px solid '+(leakOn?'#e2a09a':'#d5deeb')+';border-radius:9px">');
+    parts.push('<svg viewBox="0 0 '+svgW+' '+svgH+'" role="img" aria-label="序列推荐下一项监督与因果可见性实时图示" style="--sequence-width:'+svgW+'px;display:block;width:100%;max-width:'+svgW+'px;height:auto;background:#fbfdff;border:1px solid '+(leakOn?'#e2a09a':'#d5deeb')+';border-radius:9px">');
     parts.push('<defs><marker id="sqArrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#3866d9"/></marker><marker id="sqArrTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#188778"/></marker><marker id="sqArrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c93b32"/></marker></defs>');
     const bannerText=leakOn?'⚠ 未来泄漏模式（双向可见）：红色回流箭允许早期位置偷看后续目标':'✓ 因果模式（j ≤ t 可见）：蓝色箭头仅读当前及过去，绿箭预测下一目标';
     parts.push('<rect x="12" y="10" width="'+(svgW-24)+'" height="26" rx="6" fill="'+(leakOn?'#fdecec':'#edf4ff')+'" stroke="'+(leakOn?'#e2a09a':'#c5d6f5')+'"/><text x="22" y="27" font-size="12" font-weight="600" fill="'+(leakOn?'#a3312a':'#234ba4')+'">'+bannerText+'</text>');
@@ -121,7 +121,7 @@
     }
     const validIndices=[];
     for(let i=0;i<totalSlots;i++)if(r.history[i]!==null)validIndices.push(i);
-    if(session.stage>=2){
+    if(session.stage>=1){
       for(let vi=0;vi<validIndices.length;vi++){
         const i=validIndices[vi],xTo=slotX(i);
         for(let vj=0;vj<=vi;vj++){
@@ -162,7 +162,7 @@
         parts.push('<line x1="'+cx+'" y1="130" x2="'+cx+'" y2="162" stroke="'+arrowColor+'" stroke-width="2" marker-end="'+arrowMark+'"/>');
         const tgtFill=!targetId?'#edf2f8':(tNum===validIds.length?'#e6f6f0':'#f0f9f6');
         const tgtStroke=arrowColor;
-        parts.push('<rect x="'+(cx-36)+'" y="166" width="72" height="44" rx="8" fill="'+tgtFill+'" stroke="'+tgtStroke+'" stroke-width="1.4"/><text x="'+cx+'" y="184" text-anchor="middle" font-size="10.5" fill="'+(leakedHere?'#a3312a':'#176f60')+'">'+(targetId?'右移目标':'下一本')+'</text><text x="'+cx+'" y="202" text-anchor="middle" font-size="13.5" font-weight="700" fill="'+(leakedHere?'#a3312a':'#145b4f')+'">'+(targetId||'未知')+'</text>');
+        parts.push('<rect x="'+(cx-36)+'" y="166" width="72" height="44" rx="8" fill="'+tgtFill+'" stroke="'+tgtStroke+'" stroke-width="1.4"/><text x="'+cx+'" y="184" text-anchor="middle" font-size="10.5" fill="'+(leakedHere?'#a3312a':'#176f60')+'">'+(targetId?'下一项':'下一本')+'</text><text x="'+cx+'" y="202" text-anchor="middle" font-size="13.5" font-weight="700" fill="'+(leakedHere?'#a3312a':'#145b4f')+'">'+(targetId||'未知')+'</text>');
       }
     }
     const x = slotX(r.last);
@@ -184,10 +184,12 @@
     host.innerHTML=parts.join('');
     if(note){
       const maxBi=r.diagnostics.length?Math.max(...r.diagnostics.map(d=>d.bidirectionalDelta)):0;
-      if(leakOn){
+      if(session.stage<4){
+        note.textContent='图中箭头表示可读位置。'+(r.diagnostics.length?'第 4 步再比较扰动末项前后的早期状态。':'当前没有可比较的早期位置。');
+      }else if(leakOn){
         note.textContent=r.diagnostics.length?'未来泄漏已激活：扰动末项后，早期双向状态最大变动 Δ='+fmt(maxBi)+'（因果模式下严格为 0）。':'当前有效历史不足 2 条，无法形成跨时间步的未来泄漏。';
       }else{
-        note.textContent='右移 1 位监督：'+validIds.map((id,idx)=>'t='+(idx+1)+'('+id+')→'+(r.targets[idx]||'下一本未知')).join('，')+'。'+(padCount?'左侧 '+padCount+' 个 PAD 权重为 0，不污染有效位置。':'')+(r.diagnostics.length?' 勾选上方开关可对比未来泄漏（Δ='+fmt(maxBi)+'）。':'');
+        note.textContent='预测下一次事件：'+validIds.map((id,idx)=>'t='+(idx+1)+'('+id+')→'+(r.targets[idx]||'下一本未知')).join('，')+'。'+(padCount?'左侧 '+padCount+' 个 PAD 权重为 0，不污染有效位置。':'')+(r.diagnostics.length?' 勾选上方开关可对比未来泄漏（Δ='+fmt(maxBi)+'）。':'');
       }
     }
     if(animate)pulseEl(box);
@@ -255,11 +257,11 @@
       },
       describe:(idx,max)=>{
         const notes=[
-          '准备就绪 · 点击播放，逐步查看右移监督 → 因果 Mask → 泄漏对照 → 兴趣排序',
-          '① 构造右移 1 位的 (输入, 目标) 对与有效位置编号',
-          '② 计算均值池化与近期加权，并施加因果 Mask',
-          '③ 查看候选条件权重，并检查填充位隔离与未来泄漏风险',
-          '④ 计算最终兴趣表示，验证因果零泄漏与全目录排序'
+          '准备就绪 · 点击播放，逐步查看下一项监督 → 均值与近期性 → 候选条件兴趣 → 因果与扰动对照',
+          '① 配对输入与下一次事件，核对有效位置编号',
+          '② 计算均值池化与近期加权',
+          '③ 查看每本候选书对应的兴趣权重',
+          '④ 对照因果状态与双向状态的未来扰动差值，核对全目录排序'
         ];
         return idx+' / '+max+' · '+(notes[idx]||'');
       },

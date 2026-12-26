@@ -117,6 +117,13 @@
       else roleFaultSkipped = true;
     }
     const issues = roleIssues(messages);
+    const ignored = Object.keys(raw).filter(k => !['instruction', 'turns'].includes(k));
+    raw.turns.forEach((turn, i) => {
+      for (const key of Object.keys(turn)) {
+        if (!['question', 'answer'].includes(key)) ignored.push('turns[' + i + '].' + key);
+      }
+    });
+    if (ignored.length) issues.push('映射时忽略字段：' + ignored.join('、') + '。训练前请检查模板是否支持这些字段。');
     if (roleFaultSkipped) issues.push('角色错误未注入：当前输入没有 assistant 消息可改写（单轮生成前缀属于正常情况）。');
     if (o.template !== o.expected) issues.push('模板与期望协议不一致：ID 本身合法，但角色与边界 ID 已不符合约定。');
     if (o.fault === 'bos') issues.push('重复 BOS：模板已添加开头符，模拟后续分词再次添加。');
@@ -178,7 +185,7 @@
   function detail() {
     const t = result && result.tokens[selected];
     if (!t || shown <= selected || phase < 3) { $('sftDetail').textContent = '先推进到 Token 阶段，再点选一格。'; return; }
-    $('sftDetail').textContent = '位置 ' + t.index + ' · ID ' + t.id + ' · ' + t.display + ' · 角色 ' + t.role + ' · 消息 ' + (t.message < 0 ? '协议' : t.message) + ' · 类型 ' + t.kind + (t.char ? ' · 来自 ' + JSON.stringify(t.char) + ' 的第 ' + (t.byteIndex + 1) + '/' + t.byteCount + ' 个 UTF-8 字节' : '') + ' · ' + (t.answer ? (result.options.mode === 'train' ? 'assistant 示范正文候选位置' : '历史回答/预填正文，不是本次新生成答案') : t.kind === 'eot' ? '消息结束符；是否监督取决于下一章配置' : '非答案正文') + '。';
+    $('sftDetail').textContent = '位置 ' + t.index + ' · ID ' + t.id + ' · ' + t.display + ' · 角色 ' + t.role + ' · 消息 ' + (t.message < 0 ? '协议' : t.message) + ' · 类型 ' + t.kind + (t.char ? ' · 来自 ' + JSON.stringify(t.char) + ' 的第 ' + (t.byteIndex + 1) + '/' + t.byteCount + ' 个 UTF-8 字节' : '') + ' · ' + (t.answer ? (result.options.mode === 'train' ? 'assistant 示范正文候选位置' : '历史回答/预填正文，不是本次新生成答案') : t.kind === 'eot' ? '消息结束符；是否监督由训练协议决定' : '非答案正文') + '。';
   }
   function render() {
     $('sftMessages').textContent = result && phase >= 1 ? JSON.stringify(result.messages, null, 2) : '待执行：原始字段 → messages';
@@ -224,6 +231,16 @@
   $('sftAll').addEventListener('click', () => { phase = 3; shown = result.tokens.length; render(); });
   $('sftApply').addEventListener('click', restart);
   $('sftReset').addEventListener('click', () => { $('sftSample').value = '0'; $('sftRaw').value = JSON.stringify(samples[0], null, 2); $('sftTemplate').value = 'a'; $('sftExpected').value = 'a'; $('sftMode').value = 'train'; $('sftFault').value = 'none'; $('sftMax').value = '128'; restart(); });
+  $('sftByteCut').addEventListener('click', () => {
+    $('sftSample').value = '1';
+    $('sftRaw').value = JSON.stringify(samples[1], null, 2);
+    $('sftTemplate').value = $('sftExpected').value = 'a';
+    $('sftMode').value = 'train';
+    $('sftFault').value = 'none';
+    $('sftMax').value = '16'; // Keep only the first byte of 猫 at position 15.
+    restart();
+    $('sftAll').click();
+  });
   $('sftRepair').addEventListener('click', () => { $('sftFault').value = 'none'; $('sftTemplate').value = $('sftExpected').value; $('sftMax').value = '2000'; restart(); });
   $('sftSample').addEventListener('change', () => { $('sftRaw').value = JSON.stringify(samples[Number($('sftSample').value)], null, 2); restart(); });
   ['sftTemplate', 'sftExpected', 'sftMode', 'sftFault', 'sftMax'].forEach(id => $(id).addEventListener('change', restart));

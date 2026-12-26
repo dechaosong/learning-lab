@@ -2,6 +2,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const D=require('../assets/training-data.js'),Lesson=require('../assets/lesson.js');
 const base=D.pipeline(D.defaultCorpus),initial=JSON.stringify(D.defaults);
+for(const w of [1,0.1,1e-8,Number.MIN_VALUE]){
+ const weights={web:4*w,book:w,code:w};
+ assert.deepEqual(D.pipeline(D.defaultCorpus,{weights,draws:2}).quotas,{web:2,book:0,code:0});
+}
+assert.deepEqual(D.allocate(base.pool,{web:3.9999999999999996,book:1,code:1},2),{web:1,book:1,code:0});
 assert.equal(base.raw.length,9);assert.equal(base.cleaned.length,8);
 assert.deepEqual(base.pool.map(d=>d.id),['w1','w2','b1','b2','c1','c2']);
 assert.deepEqual(base.sample.map(d=>d.id),['w1','w2','w1','w2','w1','w2','b1','b2','b1','c1','c2','c1']);

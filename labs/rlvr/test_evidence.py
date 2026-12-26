@@ -7,6 +7,20 @@ from audit import audit_report
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):self.report=json.loads((Path(__file__).parent/'evidence/rollout-log.json').read_text())
+    def test_preflight_regrade(self):
+        from preflight import PROBES, strict_reward
+        tasks={key:{'a':a,'op':op,'b':b} for key,a,op,b in PROBES}
+        self.assertEqual(strict_reward(tasks['p2'],'05'),0)
+        for name,total in [('chat',0),('fewshot',4)]:
+            rows=json.loads((Path(__file__).parent/f'evidence/preflight-{name}.json').read_text())['rows']
+            self.assertEqual(len(rows),16)
+            if name=='chat':
+                self.assertEqual(sum(row['stop']=='length_limit' for row in rows),14)
+                self.assertEqual(sum(row['stop']=='eos' for row in rows),2)
+            scores=[strict_reward(tasks[row['id']],row['text']) for row in rows]
+            self.assertEqual(scores,[row['strict_reward'] for row in rows])
+            self.assertEqual(sum(scores),total)
+
     def test_real_recorded_losses_and_zero_group(self):
         result=audit_report(self.report);self.assertTrue(result['passed']);self.assertLess(result['max_loss_error'],1e-6)
         zero=self.report['batches'][2];self.assertTrue(zero['zero_variance']);self.assertEqual([r['advantage'] for r in zero['rows']],[0]*4)

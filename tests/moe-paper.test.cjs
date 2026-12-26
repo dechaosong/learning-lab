@@ -75,3 +75,11 @@ test('Switch load examples distinguish uniform baseline from hard balance and a 
 test('CV squared uses population variance and marks all-zero input undefined',()=>{
  close(cvSquared([1,2,3]),1/6);close(cvSquared([2,2,2]),0);assert.equal(cvSquared([0,0]),null);
 });
+test('Switch admits a gradient path even when matching target gives zero task gradient',()=>{
+ const hit=analyze({gateMode:'probability',target:1});
+ close(hit.loss,0);vector(hit.gradient,[0,0,0]);
+ const miss=analyze({gateMode:'probability',target:1,offset:1});
+ const epsilon=1e-6;
+ const loss=offset=>analyze({gateMode:'probability',target:1,offset}).loss;
+ close(miss.gradient[0],(loss(1+epsilon)-loss(1-epsilon))/(2*epsilon),1e-8);
+});

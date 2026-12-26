@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>读者接下来会选哪本书？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
-  <link rel="stylesheet" href="assets/workshops.css?v=8bba64ea212f">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+  <link rel="stylesheet" href="assets/workshops.css?v=323bcbac656e">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body>
@@ -66,7 +66,7 @@
       <div class="reading" id="stepResult" role="status"></div>
     </form>
     <details><summary>手算第一条样本对 C 的贡献</summary><p>初始预测值是 2/3，残差是 2/3 − 1 = −1/3。两位读者取平均要除以 2，小林的三本历史取平均又要除以 3，因此第一条样本对 C 的梯度贡献是 (−1/3) × [0.2, 0.8] ÷ 2 ÷ 3。另一条历史只有两本书，补齐位没有权重；先把两条样本的贡献相加，再去更新书表中 C 对应的同一行。</p>
-      <p>再换个场景：两段回答各词元的损失分别为 [1] 和 [2, 2, 2]。逐词平均得到 (1 + 2 + 2 + 2) / 4 = 7/4，逐条平均得到 (1 + 2) / 2 = 3/2。哪种平均方式会让长回答对梯度的影响更大？</p></details>
+      <p>再换个场景：两段回答各词元的损失分别为 [1] 和 [2, 2, 2]。逐词平均得到 (1 + 2 + 2 + 2) / 4 = 7/4，逐条平均得到 (1 + 2) / 2 = 3/2。长回答的平均损失在两种算法中各占多少权重？逐词平均占 3/4，逐条平均占 1/2。实际梯度还取决于每一项的大小和方向，甚至可能互相抵消。</p></details>
     <p class="continue">继续学 <a href="batch-tensors.html">B.03 张量</a> · <a href="embeddings-representation.html">B.09 查表</a> · <a href="matrix-factorization.html">C.05 因子更新</a> · <a href="two-tower-retrieval.html">C.07 双塔</a> · <a href="sequence-recommendation.html">C.09 序列</a> · <a href="industrial-rec-scaling.html">C.12 联合训练</a> · <a href="attention-masks.html">D.07 遮罩</a> · <a href="language-model-training.html">D.12 训练</a> · <a href="sft-loss.html">E.06 监督位置</a></p>
   </section>
 
@@ -104,7 +104,7 @@
 
   <section class="article-section" id="answer">
     <h2>推荐了 E，就能说“已预留”吗？</h2>
-    <p>回到最初的书店目录。用户希望先看故事类，并要求列出当前全部候选、每本只出现一次。已知 D 的资料是“自然观察，科普”，E 的资料是“旅途随笔，故事”；榜首是否正确用已经发生的点击 E 来核对。</p>
+    <p>回到最初的书店目录。用户希望先看故事类，并要求列出当前全部候选、每本只出现一次。已知 D 的资料是“自然观察，科普”，E 的资料是“旅途随笔，故事”；先比对原始首位和历史点击 E，再核验列表是否符合本次候选范围。只有完整、无重复的合法列表才能计有效榜首命中。</p>
     <form class="lab">
       <div class="toolbar">
         <label>候选 <select name="pool"><option>D、E</option><option>仅 D</option></select></label>
@@ -136,9 +136,9 @@
   </section>
   <nav class="topbar"><a href="#main-content">返回实验开头</a><a href="index.html#llmrecStart">进入 LLM4Rec 路线 →</a></nav>
 </main>
-<script src="assets/sequence-recommendation.js?v=e5d151ba23dc"></script>
-<script src="assets/bookstore.js?v=389292214931"></script>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/sequence-recommendation.js?v=8ea33ceae1b6"></script>
+<script src="assets/bookstore.js?v=6da4c5904868"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

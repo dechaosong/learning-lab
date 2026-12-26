@@ -54,7 +54,7 @@ def audit(raw, expected):
     try:result=strict_json(raw)
     except (ValueError,TypeError):return {'syntax':False,'schema':None,'task':None}
     schema=(isinstance(result,dict) and set(result)=={'book_id','quantity','total_fen','status'}
-       and isinstance(result['book_id'],str) and bool(result['book_id'])
+       and isinstance(result['book_id'],str) and bool(result['book_id'].strip())
        and (result['quantity'] is None or type(result['quantity']) is int and 1<=result['quantity']<=10)
        and (result['total_fen'] is None or type(result['total_fen']) is int and 0<=result['total_fen']<=100000000)
        and result['status'] in ('quoted','need_info'))

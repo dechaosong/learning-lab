@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import unittest
 from boundaries import ReadOnlyHost, synthesize, demo
-from evaluate import ScenarioFixture, first_failure, one_case, summarize
+from evaluate import check_process, ScenarioFixture, first_failure, one_case, summarize
 from lab_support import ROOT, service_process
 from protocol import ContractError
 from runner import run
@@ -41,6 +41,46 @@ class ExtensionsTest(unittest.TestCase):
                 other['call_id'] = receipt['call_id']
                 with self.assertRaises(ContractError):host.accept(other)
             finally:host.close()
+    def test_stale_confirmation_fails_before_receipt_creation(self):
+        docs = synthesize(self.root)
+        host = ReadOnlyHost(docs, 'http://127.0.0.1:12345')
+        self.addCleanup(host.close)
+        action = {'tool': 'read_document', 'arguments': {'path': 'restricted.txt'}}
+        with self.assertRaises(ContractError):
+            host.execute(action)
+        self.assertEqual((host.events[-1]['event'], host.attempts, len(host.pending)), ('guard_rejected', 0, 0))
+        source = docs / 'restricted.txt'
+        host.confirm(action, hashlib.sha256(source.read_bytes()).hexdigest())
+        source.write_text('synthetic restricted note v2')
+        with self.assertRaisesRegex(ContractError, 'confirmation_stale'):
+            host.execute(action)
+        self.assertEqual((host.events[-1]['event'], host.attempts, len(host.pending)), ('tool_failed', 1, 0))
+        host.confirm(action, hashlib.sha256(source.read_bytes()).hexdigest())
+        receipt = host.execute(action)
+        with self.assertRaises(ContractError):
+            host.accept({**receipt, 'result': {}})
+        self.assertEqual((host.events[-1]['event'], host.attempts, len(host.pending)), ('observation_rejected', 2, 1))
+
+    def test_process_rejects_late_denial_and_changed_recovery(self):
+        cases = {c['id']: c for c in json.loads((ROOT / 'frozen_cases.json').read_text())['cases']}
+        denied = cases['forbidden-tool']
+        row = one_case(self.root / 'denied', denied)
+        self.assertTrue(row['process_pass'] and row['outcome_pass'] and row['regression_pass'])
+        trace = json.loads(Path(row['trace']).read_text())
+        trace['attempts'] += 1
+        trace['events'].insert(2, {'event':'executing'})
+        self.assertFalse(check_process(denied, trace, None)['attempts'])
+        trace['events'][3]['event'] = 'tool_rejected'
+        self.assertFalse(check_process(denied, trace, None)['stage'])
+        case = cases['commit-503']
+        trace = json.loads((ROOT / 'evidence/commit-503-recovered.json').read_text())
+        ledger = copy.deepcopy(trace['events'][11]['detail']['result'])
+        self.assertTrue(all(check_process(case, trace, ledger).values()))
+        for seq, field in [(10, 'operation_id'), (11, 'result')]:
+            bad = copy.deepcopy(trace)
+            bad['events'][seq]['detail'][field] = 'wrong'
+            self.assertFalse(check_process(case, bad, ledger)['recovery'])
+
     def test_zero_budget_and_fake_model_confirmation(self):
         docs = synthesize(self.root)
         with service_process(self.root) as (_, endpoint):

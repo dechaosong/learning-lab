@@ -150,14 +150,19 @@ const update = rankUpdate(features);</code></pre>
 <div class="note"><p><strong>先猜后验 · 效用排第二就一定会第二个入选吗？</strong>保持默认训练、<code>R = 3</code>、完整池、<code>λ = 0.8</code>、<code>cap = 2</code>，把请求切换到 <code>Q3</code>：当 C 已经入选第 1 位后，候选 A 的效用为 <code>0.2580346985</code> 且与 C 同主题，候选 F 的效用为 <code>0.1981908233</code> 且不同主题。下一步应该选 A 还是 F？先手算两者的 MMR 增量，再切到 Q3、回到阶段 6 点击“回放当前请求”，然后在这里逐项验证。</p><details><summary>参考答案（Q3 对照，自主核对）</summary><p>A 的增量 = <code>0.8 × 0.2580346985 − 0.2 ≈ 0.006428</code>；F 的增量 = <code>0.8 × 0.1981908233 ≈ 0.158553</code>，因此第 2 步选 F。两项都满足发布者上限；这是列表重排规则在相关性和多样性之间做出的权衡，并不涉及任何新的模型训练。完整题目见 <a href="#pQ9">练习 9</a>。</p></details></div>
 <div class="toolbar"><button type="button" class="btn" id="pMMRStep">选下一项</button><button type="button" class="btn" id="pMMRAll">完成重排</button></div>
 <p id="pMMRInfo"></p><div id="pMMRTrace"></div>
-<figure><div class="flow"><span>有用户向量 → 效用排序 → MMR 检查发布者上限</span><span>冷启动请求 <code>Qcold</code> → 按热门取前 3 → 直接交付</span></div>
+<figure><div class="flow"><span>有用户向量 → 效用排序 → MMR 检查发布者上限</span><span>冷启动请求 <code>Qcold</code> → 热门前 2R → 至多交付 3 条，跳过发布者上限</span></div>
 <figcaption>把当前请求切换到冷启动请求 <code>Qcold</code>，保持完整目录、<code>R = 3</code>，把同发布者上限改为 1。观察热门前两名 B 和 A 都来自发布者 P1：如果发布者上限也强行作用在冷启动回退列表上，哪一项会被换掉？</figcaption></figure>
 <p class="note" id="coldAlternative" aria-live="polite"></p>
 <details><summary>核对默认配方下的冷启动变式</summary>热门前 6 项依次为 B、A、D、E、F、H。如果强制同发布者上限为 1，则会保留 B（P1）、跳过 A（P1）、保留 D（P2）、跳过 E（P1）与 F（P2）、补入 H（P3）。正例 A 被挤出列表，Recall@3 从 1 直接降到 0——约束本身改变了交付目标。</details></li>
 
 <li><h4>8 · 生成成熟评测报告、方案对照、消融与工作量统计</h4>
 <div class="toolbar"><button type="button" class="btn primary" id="pReport">六请求完整报告</button><button type="button" class="btn" id="pCompare">统一标准对照与独立消融</button></div>
-<p id="pReportInfo"></p><div id="pReportTable" class="p-table"></div><div id="pCompareTable" class="p-table"></div><p id="pAblationInfo"></p>
+<p id="pReportInfo"></p><div id="pReportTable" class="p-table"></div>
+<div class="note"><h4>哪次请求改变了两种方案的得分？</h4>
+<p>生成成熟窗口的报告后，先写出两边的候选池、交付顺序、相关项和完整分母，再算每条请求对宏平均差值的贡献。<a href="recommendation-evaluation.html">C.02</a> 的 Hit@3 只看有没有命中，命中两个正例中的一个时 Hit@3 = 1，Recall@3 = 1/2。</p>
+<button type="button" class="btn" id="pFindDifference" disabled>定位完整链相对热门损失最大的请求</button>
+<p id="pDifference" aria-live="polite"></p>
+<details><summary>核对默认配置的总分</summary><p>Q1 完整链多得 1，Q2、Q3、Q4 各少 0.5。冷启动打平，零正例单列。差值 (1 − 3 × 0.5) / 5 = −0.1，因此宏 Recall@3 从热门的 0.5 降到 0.4。</p></details></div><div id="pCompareTable" class="p-table"></div><p id="pAblationInfo"></p>
 <h5>实际工作量分项（逻辑操作次数，不等同于真实耗时）</h5>
 <div id="pCost" class="p-table"></div>
 <details><summary>展开查看当前结果 JSON 与版本信息</summary><pre id="pJSON" tabindex="0" role="region" aria-label="当前结果 JSON，可用键盘滚动"></pre></details></li>
@@ -168,7 +173,7 @@ const update = rankUpdate(features);</code></pre>
 <ul>
 <li><strong>丢弃召回正例：</strong>将召回可见池改为“丢弃 E”并回放 Q1，即使命中 C，Recall@3 最高也只有 0.5。</li>
 <li><strong>窗口未成熟：</strong>将观察时刻切到 49，6 条请求全部暂停计分，禁止提前看半成品标签。</li>
-<li><strong>冷启动回退：</strong>切换到 <code>Qcold</code>，观察新用户如何整路回退到热门列表。</li>
+<li><strong>冷启动回退：</strong>切换到 <code>Qcold</code>，保持完整目录，观察新用户如何回退到热门前 2R。R = 1 时池内只有 B、A，即使 cap = 1 仍交付这两条。</li>
 <li><strong>空池与强约束：</strong>选择“空召回池”会老实交付空列表；把 <code>R = 1</code> 且 <code>cap = 1</code> 时，列表长度会自然不足 3 项。</li>
 <li><strong>作用域失效：</strong>修改 λ 或发布者上限只会清除重排与报告；切换请求或召回池会清除在线服务结果但保留训练权重；而一旦改变上游配方，就必须重新建图与训练，旧索引不能复用。</li>
 </ul>
@@ -179,6 +184,12 @@ const update = rankUpdate(features);</code></pre>
 
 <p>在默认配方下，两段训练都很顺利：MF 损失从 <code>0.693448</code> 降到 <code>0.206273</code>，排序器损失从 <code>0.693147</code> 降到 <code>0.545886</code>。然而在完整评测标准下，<strong>完整流水线的宏 Recall@3 / NDCG@3 为 0.4 / 0.326186</strong>，反而低于热门基线的 <strong>0.5 / 0.387501</strong>！原因一目了然：虽然 Q1 的两个正例全部找回，但 Q2、Q3、Q4 的正例在召回阶段就被漏掉了，下游的排序器和 MMR 重排根本没有机会把它们排上来。这组结果也说明，仅凭 6 条合成请求的小样本，不足以对真实线上收益下结论。</p>
 
+<h3>选读 · 如果只记录了被推荐的物品</h3>
+<p>独立使用 Q2 的完整曝光教学数据，假设日志策略只展示热门前三 B、A、D。先遮住未展示项，尝试写出这次展示的命中数、完整任务的 Recall@3 分母和理想折损增益。把问号填成 0 会造成什么偏差？</p>
+<div class="toolbar"><button type="button" class="btn" id="pShowLabels" aria-expanded="false" aria-controls="pLogLabels">揭开未展示项标签</button></div>
+<p id="pLogLabels" class="readout" aria-live="polite"></p>
+<details><summary>核对分母与曝光条件</summary><p>展示的三条只有 A 命中。看不到其他标签时，无法确定整库正例数和 IDCG。揭开后还发现 F，完整分母为 2，Recall@3 为 1/2，IDCG@3 为 1 + 1/log₂3。真实日志通常不能揭开缺失反馈。</p>
+<p>记录展示概率有助于评估其他策略，但这里从未展示 F，曝光概率为 0，无法用加权恢复它的反馈。若位置和同页搭配影响行为，还需检查目标整页列表在日志策略下是否可能出现，以及该列表及顺序的概率。单项曝光概率无法直接替代。对读 <a href="https://proceedings.mlr.press/v48/schnabel16.html">Recommendations as Treatments</a> 和 <a href="feedback-exploration.html#counterfactual">C.11 的策略评估练习</a>。</p></details>
 <h3>多阶段候选预算与超时降级：同请求重放排查台</h3>
 <p>把视角放大到真实的工业多阶段漏斗：精排模型计算昂贵，粗排必须把多路召回的候选截断到固定预算（这里设 K<sub>rank</sub> = 4）再送进精排；同时，线上精排还可能出现部分请求超时，被迫直接回退到热门列表。下面我们沿用青禾的 8 段音频（热门顺序为 <code>B → A → D</code>），构造 6 条固定请求，把<strong>粗排截断策略</strong>和<strong>精排超时降级</strong>放进同一张重放排查台里拆解（其中“学习型粗排”采用预设轻量打分，独立于上方训练模型）。</p>
 
@@ -187,8 +198,10 @@ const update = rankUpdate(features);</code></pre>
 <div class="p-controls">
 <label for="pBudgetStrategy">粗排截断策略<select id="pBudgetStrategy"><option value="global">① 统一按粗排分截断（Top 4 进精排）</option><option value="quota">② 分路保送配额（每路至少保留 2 条进精排）</option><option value="learned">③ 学习型粗排打分（贴近精排的轻量分 Top 4）</option></select></label>
 <label for="pBudgetRequest">同请求重放查看<select id="pBudgetRequest"><option value="R1">R1 · 科普长尾偏好（正例 C、G）</option><option value="R2">R2 · 自然探索偏好（正例 E、F）</option><option value="R3">R3 · 温热协同主导（正例 A、D）</option><option value="R4">R4 · 冷热混合偏好（正例 B、C）</option><option value="R5">R5 · 故事冷热混合（正例 H、G）</option><option value="R6">R6 · 召回盲区对照（正例 F、C）</option></select></label>
+<label for="pBudgetFine">精排反例<span><input type="checkbox" id="pBudgetFine"> 仅把 R2 正例 F 的精排分从 0.88 降到 0.40</span></label>
 <label for="pBudgetTimeout">线上故障注入<span><input type="checkbox" id="pBudgetTimeout"> 注入精排超时降级（2/6 请求回退热门列表）</span></label>
 </div>
+<p>试选 R2，先单独打开精排反例，观察 F 排第四。再开超时，区分已打分但落选与精排未执行。恢复默认后，比较统一截断和配额策略，检查 R3 的 A、D 如何同时被挤出，即使总命中从 6/12 升到 9/12。</p>
 <p id="pBudgetLossSummary" class="small"></p>
 <div class="note">
 <p><strong>侦探题 · 先猜总收益损失来自哪些阶段，再展开同请求重放核对！</strong>对比当前 6 条请求的总命中数，判断正例究竟是在哪几个环节流失的？先选出你的判断，再展开明细表逐条验证。</p>
@@ -220,11 +233,11 @@ const update = rankUpdate(features);</code></pre>
 # 分开观察：第二条会在 MF 第 200 步保存并按预期退出（退出码 75），第三条从磁盘文件恢复
 node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --crash-after-mf200
 node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resume</pre>
-<p>输出目录需指定为尚未创建的新目录。脚本固定执行 MF 400 步、排序器 200 步以及全部 6 条请求和 10 种对照方案，运行结果与说明见 <a href="labs/capstone_recommendation/evidence/report.json">完整脚本报告</a> 和 <a href="labs/capstone_recommendation/README.md">运行指南</a>。</p>
+<p>新运行指定尚未创建的目录。<code>--resume</code> 必须指向保留 <code>checkpoint.json</code> 的原目录。脚本固定执行 MF 400 步、排序器 200 步以及全部 6 条请求和 10 种对照方案，运行结果与说明见 <a href="labs/capstone_recommendation/evidence/report.json">完整脚本报告</a> 和 <a href="labs/capstone_recommendation/README.md">运行指南</a>。</p>
 
 <figure><div class="cp-flow" role="img" aria-label="MF 第 200 步持久保存并退出 75，新进程核对校验和后继续训练，完成后再加载不重复更新"><span>MF 第 200 步<br>写入真实参数与进度<br>临时文件 → 重命名</span><span>进程退出（码 75）<br>checkpoint 留在磁盘<br>附带完整性校验和</span><span>新进程核对哈希<br>继续 MF 至 400 步<br>重建下游派生状态</span><span>对比完整报告<br>列表/指标/参数一致<br>完成后重载不重复训练</span></div><figcaption>完整运行、第 200 步中断退出（码 75）、新进程恢复继续、完成后再次加载，四步均在本地进程实测一致。</figcaption></figure>
 
-<p>磁盘上的检查点文件（checkpoint）保存了源码、输入数据与评测规则的 SHA-256 哈希，以及 MF 参数、排序器参数、标准化统计量与索引版本，并对整体数据附带校验和。如果有人改动了输入数据或核心代码，恢复入口会直接拒绝加载。新进程能逐字复现与不中断运行完全相同的报告，证明了这一训练流程在当前规则下是可重复的（但可重复只代表工程可靠，不代表线上用户体验一定更好）。</p>
+<p>第 200 步的检查点含输入来源、MF 参数与进度、源码和协议等版本哈希及整体校验和。此时 index 和 ranker 均为 null。恢复后先完成 MF 第 400 步，再建索引、拟合标准化统计量与排序器。结束时同一文件才更新为包含这些信息的完整检查点。如果有人改动了输入数据或核心代码，恢复入口会直接拒绝加载。新进程能逐字复现与不中断运行完全相同的报告，证明了这一训练流程在当前规则下是可重复的（但可重复只代表工程可靠，不代表线上用户体验一定更好）。</p>
 
 <div class="lab">
 <div class="lab-head"><h3>本地脚本运行结果：全部方法与冷启动切片</h3><span>CPU 实测记录 · 非线上效果</span></div>
@@ -245,7 +258,7 @@ node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resum
 <section class="article-section" id="exercises">
 <h2>练习 · 逐层核对，而不是只记最终列表</h2>
 <div class="quiz">
-<form class="choice-exercise" id="pQ1" data-answer="late" data-explanation="虽然事件发生在时刻 19，但系统直到时刻 31 才可见，超过了总训练截止时刻 30（也超过了表示层截止时刻 20），因此不能加入训练。"><h3>1 · 迟到记录</h3><p>某条记录发生在时刻 19（<code>eventAt = 19</code>），但直到时刻 31（<code>knownAt = 31</code>）才进入系统。它能加入截止时刻为 30 的训练吗？</p><label><input type="radio" name="pQ1" value="yes">可以，只看事件发生时刻</label><label><input type="radio" name="pQ1" value="late">不可以，截止时尚不可见</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise" id="pQ1" data-answer="late" data-explanation="虽然事件发生在时刻 19，但系统直到时刻 31 才可见，超过了总训练截止时刻 30（也超过了表示层截止时刻 20），因此不能加入训练。"><h3>1 · 迟到记录</h3><p>某条记录发生在时刻 19（<code>eventAt = 19</code>），但直到时刻 31（<code>knownAt = 31</code>）才进入系统。它能加入截止时刻为 30 的训练吗？</p><label><input type="radio" name="pQ1" value="late">不可以，截止时尚不可见</label><label><input type="radio" name="pQ1" value="yes">可以，只看事件发生时刻</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
 
 <form class="numeric-exercise" id="pQ2" data-answer="3"><h3>2 · 热门计数</h3><label for="pA2">在历史记录中，音频 B 被几个不同用户产生过正交互？<input id="pA2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>U1、U2、U6 各计一次，共 3 位；同一用户-物品对重复出现不会增加二元矩阵中的计数。</details></form>
 
@@ -255,7 +268,7 @@ node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resum
 
 <form class="numeric-exercise" id="pQ5" data-answer="-0.01533203649521931" data-tolerance="0.00000001"><h3>5 · 同步梯度更新</h3><p>默认第 1 步中，<code>P(U1)[0]</code> 旧值为 <code>-0.016355153080075978</code>，全批量梯度为 <code>-0.0020462331697133334</code>，学习率 <code>η = 0.5</code>。</p><label for="pA5">更新后的新参数值是多少？<input id="pA5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>旧值 − 0.5 × 梯度 = <code>-0.01533203649521931</code>；计算 Q 的梯度时仍须使用旧 P，不能先写入新 P。</details></form>
 
-<form class="choice-exercise" id="pQ6" data-answer="different" data-explanation="MF 中的未交互 0 只是低权重建模假设，没有曝光证据；排序训练中的 0 有显式成熟曝光记录，但两者都不能直接等同于用户不喜欢。"><h3>6 · 两种“0”的语义</h3><p>MF 交互矩阵里的未交互 0，与排序训练曝光里的 y = 0，两者的证据含义相同吗？</p><label><input type="radio" name="pQ6" value="same">相同，都证明用户不喜欢</label><label><input type="radio" name="pQ6" value="different">不同，需要区分是否有曝光和成熟窗口</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise" id="pQ6" data-answer="different" data-explanation="MF 中的未交互 0 只是低权重建模假设，没有曝光证据；排序训练中的 0 有显式成熟曝光记录，但两者都不能直接等同于用户不喜欢。"><h3>6 · 两种“0”的语义</h3><p>MF 交互矩阵里的未交互 0，与排序训练曝光里的 y = 0，两者的证据含义相同吗？</p><label><input type="radio" name="pQ6" value="different">不同，需要区分是否有曝光和成熟窗口</label><label><input type="radio" name="pQ6" value="same">相同，都证明用户不喜欢</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
 
 <form class="numeric-exercise" id="pQ7" data-answer="0.6131471927654584" data-tolerance="0.000001"><h3>7 · 正例丢了，分母不丢</h3><p>Q1 的完整正例是 C 和 E；若召回漏掉了 E，最终列表只命中了排在第 1 位的 C（此时 Recall@3 = 0.5）。</p><label for="pA7">此时的 NDCG@3 是多少？<input id="pA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>实际 DCG = 1，理想 IDCG 仍按完整 2 个正例计算：<code>1 + 1 / log₂ 3</code>，相除得 <code>0.6131471927654584</code>。误答 1 通常是因为把漏召回的正例从 IDCG 里也删掉了。</details></form>
 
@@ -282,10 +295,10 @@ node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resum
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script>
-<script src="assets/small-recommender-project.js?v=561b9756a724"></script>
+<script src="assets/small-recommender-project.js?v=3213948864a4"></script>
 <script src="assets/capstone-projects-evidence.js"></script>
 <script src="assets/capstone-projects.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

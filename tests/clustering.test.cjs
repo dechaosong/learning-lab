@@ -100,7 +100,7 @@ test('equal distances prefer the smaller cluster ID, including identical centers
 });
 
 test('duplicate coordinates cannot fill K; no fake observations or divide-by-zero',()=> {
-  for(const mode of ['first','farthest','seeded','same']) {
+  for(const mode of ['first','farthest','seeded','same','d2']) {
     const s=C.run(C.create(cfg({points:C.PRESETS.duplicate,k:3,mode})));
     assert.equal(s.points.length,4);assert.equal(s.sse,0);assert.equal(s.reason,'stable');
     assert.deepEqual(s.counts,[4,0,0]);assert.deepEqual(s.empty,[1,2]);
@@ -137,7 +137,7 @@ test('round limit includes final nearest assignment and does not falsely claim c
 
 test('all small data/mode/K/scale cases preserve phase contracts and nonincreasing objective',()=> {
   let count=0;
-  for(const points of Object.values(C.PRESETS))for(const k of [1,2,3])for(const mode of ['first','farthest','seeded','same'])for(const scale of [[1,1],[1,4],[.1,10]]) {
+  for(const points of Object.values(C.PRESETS))for(const k of [1,2,3])for(const mode of ['first','farthest','seeded','same','d2'])for(const scale of [[1,1],[1,4],[.1,10]]) {
     let s=C.create(cfg({points,k,mode,scale}));
     while(!s.done) {
       const old=s;s=C.step(s);
@@ -154,7 +154,7 @@ test('all small data/mode/K/scale cases preserve phase contracts and nonincreasi
     if(s.reason==='stable')close(s.sse,partitionCost(s.points,s.labels,k));
     count++;
   }
-  assert.equal(count,108);
+  assert.equal(count,135);
 });
 
 test('independent probe applies fitted scale and leaves complete training state unchanged',()=> {
@@ -238,4 +238,45 @@ test('full reset restores the independent probe and keyboard Enter only performs
  $('clProbeX').value='3';$('clProbeY').value='2';$('clProbeX').fire('keydown',{key:'Enter'});
  assert.match($('clProbeResult').textContent,/最近C/);assert.equal($('clHistory').innerHTML,history);
  $('clReset').fire();assert.equal($('clProbeX').value,'4');assert.equal($('clProbeY').value,'4');assert.equal($('clResults').hidden,true);assert.equal($('clProbeResult').textContent,'');
+});
+
+test('decimal midpoint, a close non-tie, constant centers and duplicate markers',()=>{
+  const centers=[[.1,0],[.3,0]];
+  const initial=C.step(C.create(cfg({points:[...centers,[.2,0]],mode:'first'})));
+  assert.deepEqual(initial.labels,[0,1,0]);
+  assert.deepEqual(C.probe(initial,[.2,0]).labels,[0]);
+  assert.deepEqual(C.probe(initial,[.200000001,0]).labels,[1]);
+  const all=C.run(C.create(cfg({points:[[.1,0],[.1,0],[.1,0]],mode:'first'})));
+  assert.equal(all.reason,'stable');assert.equal(all.round,1);
+  assert.deepEqual(all.centers,[[.1,0],[.1,0]]);assert.equal(all.sse,0);
+  assert.deepEqual(all.labels,[0,0,0]);
+  const $=ui();
+  $('clPoints').value='0.1,0\n0.3,0\n0.2,0';
+  $('clInit').value='first';$('clNext').fire();
+  assert.match($('clDistances').innerHTML,/P3.*并列.*并列.*C1/);
+  $('clDuplicate').fire();$('clAll').fire();
+  assert.match($('clScatter').innerHTML,/P × 4/);
+  assert.match($('clScatter').innerHTML,/C × 3/);
+  assert.match($('clDistances').innerHTML,/P1.*P2.*P3.*P4/);
+});
+
+test('D² sampling records weights and chosen rows, handles zero mass, reset hides trace',()=>{
+  const points=[[0,0],[2,0],[6,0]];
+  const {init}=C.create(cfg({points,mode:'d2',seed:1,k:3}));
+  assert.deepEqual(init.indices,[0,2,1]);
+  assert.deepEqual(init.trace[0].weights,[0,4,36]);
+  assert.deepEqual(init.trace[0].probabilities,[0,.1,.9]);
+  assert.equal(init.trace[0].u,1586005467/4294967296);
+  assert.deepEqual(init.trace[1].probabilities,[0,1,0]);
+  assert.equal(init.draws,3);
+  const duplicate=C.create(cfg({points:C.PRESETS.duplicate,mode:'d2',seed:1,k:3}));
+  assert.deepEqual(duplicate.init.indices,[0,1,2]);
+  assert.equal(duplicate.init.draws,1);
+  assert.ok(duplicate.init.trace.every(t=>t.probabilities===null && t.u===null));
+  const $=ui();
+  $('clPoints').value='0,0\n2,0\n6,0';$('clSeed').value='1';$('clInit').value='d2';$('clNext').fire();
+  assert.match($('clInitReadout').textContent,/P1 → P3/);
+  assert.match($('clD2').innerHTML,/P2.*0\.1.*P3.*0\.9.*选中/);
+  $('clCompare').fire();assert.match($('clComparison').innerHTML,/D²/);
+  $('clReset').fire();$('clNext').fire();assert.equal($('clD2').hidden,true);
 });

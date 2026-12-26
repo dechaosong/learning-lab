@@ -70,6 +70,24 @@ for(let n=0;n<60;n++) {
   for(const pair of [d.train,d.held]){const v=d.evaluate(current,reference,pair,.5);assert.ok(Number.isFinite(v.loss));assert.ok(v.chosen.probability+v.rejected.probability<=1);}
 }
 assert.equal(JSON.stringify(reference),saved);assert.equal(JSON.stringify(d.initial),saved);
+for(const [beta,trend,prev,now] of [[.1,'上升',.217802,.219513],[.5,'下降',.266983,.266897]]){
+  let step, w=d.clone(d.initial);
+  for(let i=0;i<30;i++){step=d.update(w,reference,d.train,beta,.3);w=step.weights;}
+  near(step.before.chosen.probability,prev,5e-7);
+  near(step.after.chosen.probability,now,5e-7);
+  const text=d.feedback(step.before,step.after);
+  assert.ok(text.includes('chosen 绝对概率 '+prev+' → '+now+'（'+trend));
+  assert.match(text,/rejected 绝对概率 [^，]+下降/);
+  if(beta===.5)assert.match(text,/下降 0.032194%.*下降 8.3697%/);
+  const held=d.evaluate(w,reference,d.held,beta), snapshot=JSON.stringify(w);
+  if(beta===.5)near(held.loss,.939272,5e-7);
+  near(d.ablation(w,reference,beta,'detail'),Math.LN2);
+  near(d.ablation(w,reference,beta,'both'),held.loss);
+  near(d.ablation(w,reference,beta,'simple'),held.loss);
+  assert.equal(JSON.stringify(w),snapshot);
+  assert.equal(JSON.stringify(reference),saved);
+  assert.match(d.feedback(held,held),/不变/);
+}
 const extreme=[[1000,-1000,0],[0,0,0],[0,0,0],[0,0,0]];
 assert.ok(d.distribution(extreme,1,null).logs.every(Number.isFinite));
 assert.ok(Number.isFinite(d.evaluate(extreme,reference,d.train,.5).loss));

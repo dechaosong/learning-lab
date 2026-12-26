@@ -55,16 +55,16 @@
       <h2>03 · 连续潜变量路线：潜在扩散、Flow Matching 与 DiT</h2>
       <p>把图像硬生生离散化成有限编号，往往会在压缩时丢失精细纹理，而且高分辨率图像的图码序列动辄数千格，逐格生成步骤很长。因此，另一条路线选择保留图像的<strong>连续潜变量（Continuous Latent）</strong>表示，让整张画布在每一步里并行演进。</p>
       <p>直接对百万级原始像素去噪太耗算力，现代模型（如 <strong>Latent Diffusion，潜在扩散模型</strong>）通常会先用一个预训练的 <strong>VAE（Variational Autoencoder，变分自编码器）</strong>，把高维像素图像压缩成空间尺寸小得多的连续潜变量 <code>x₁</code>。生成阶段的所有计算都在这个紧凑的潜空间里完成，只有走到终点后，才由 VAE 解码器一次性把最终潜变量还原回像素图像。</p>
-      <p>在潜空间里，过去经典的扩散模型（如 DDPM，去噪扩散概率模型）是沿着一条弯弯曲曲的加噪与去噪轨迹逐步前进的，推理时常常需要几十甚至上百步才能把噪声擦干净。近年来成为主流的 <strong>Flow Matching（流匹配，Lipman 等 2023）</strong>给出了更直接的模拟无关训练框架，而 <strong>Rectified Flow（直通流，Liu 等 2023）</strong>则是其中最具代表性的直线插值与迭代拉直实例：既然起点是纯高斯噪声 <code>x₀</code>、终点是目标图像潜变量 <code>x₁</code>，不如直接用一条直线把它们连起来，并训练模型学习从噪声指向数据分布的<strong>直线速度场</strong>。</p>
+      <p>先分清训练时处理的表示和预测目标。<a href="https://arxiv.org/abs/2006.11239">原始 DDPM（去噪扩散概率模型）</a>在像素空间加噪，常用的目标是预测加入的噪声。扩散也能在潜空间做。<strong>Flow Matching（流匹配）</strong>学习速度场。本页采用 Rectified Flow 的直线插值，让每个噪声与目标潜变量的样本对各自定义一条直线。</p>
       <p>具体到训练一步：我们先独立采样一份噪声 <code>x₀</code> 和一个时间步 <code>t ∈ [0, 1]</code>，按线性插值构造中间状态 <code>zₜ</code>，然后让模型读入 <code>zₜ</code>、时间 <code>t</code> 和文字条件 <code>c</code>，去拟合这条直线的恒定方向 <code>x₁ − x₀</code>：</p>
       <div class="formula">
         直线插值状态：zₜ = (1 − t) x₀ + t x₁，其中 0 ≤ t ≤ 1<br>
         速度匹配损失：L = ‖v(zₜ, t, c) − (x₁ − x₀)‖²<br>
         推理时一步欧拉积分：z(t + Δt) = zₜ + Δt · v(zₜ, t, c)
       </div>
-      <p>例如某个位置上，采样到的初始噪声为 <code>x₀ = 0.4</code>、目标图潜变量为 <code>x₁ = 1.6</code>、时间取中点 <code>t = 0.5</code>，那么送入模型的插值状态就是 <code>z₀.₅ = 0.5 × 0.4 + 0.5 × 1.6 = 1.0</code>，而它应当预测的目标速度是 <code>1.6 − 0.4 = 1.2</code>。值得注意的是，单个样本对的目标方向虽然是常量，但在海量训练数据里，不同样本对的连线可能经过同一个中间状态 <code>zₜ</code>；最小化均方误差后，网络学到的是经过 <code>zₜ</code> 的所有可能路径的平均速度方向。因此推理时根本不需要知道目标图，只要把当前状态 <code>zₜ</code>、时间 <code>t</code> 和文字条件 <code>c</code> 送进模型，用欧拉法等常微分方程（ODE）求解器沿较平直的速度场推进较少步数，就能稳稳走到清晰图像。</p>
-      <p>那么，预测速度场 <code>v(zₜ, t, c)</code> 的神经网络本身长什么样呢？早期的扩散模型普遍采用基于卷积的 <strong>U-Net</strong> 作为去噪骨干，但卷积的局部感受野和手工下采样结构在模型做大时扩展性受限。<strong>DiT（Diffusion Transformer，扩散 Transformer）</strong>彻底改变了这一格局：它用标准的 <strong>Transformer 块</strong>替代了传统的 U-Net 去噪骨干。</p>
-      <p>具体做法是把二维潜变量网格切成小块（Patch）映射成连续词元，通过自适应层归一化（adaLN，用条件信息动态调节层归一化的缩放与偏移）或交叉注意力把时间步 <code>t</code> 与文字条件 <code>c</code> 注入每一层，让全局自注意力直接协调画面各处的空间关系，最后再把每个小块的输出向量线性还原并拼回同样大小的二维速度场网格。这种设计与语言模型共用同一种可扩展的 Transformer 积木，如今已成为 Stable Diffusion 3、Flux、Sora 等现代图像与视频生成器的标准骨干。</p>
+      <p>例如某个位置上，采样到的初始噪声为 <code>x₀ = 0.4</code>、目标图潜变量为 <code>x₁ = 1.6</code>、时间取中点 <code>t = 0.5</code>，那么送入模型的插值状态就是 <code>z₀.₅ = 0.5 × 0.4 + 0.5 × 1.6 = 1.0</code>，而它应当预测的目标速度是 <code>1.6 − 0.4 = 1.2</code>。值得注意的是，单个样本对的目标方向虽然是常量，但在海量训练数据里，不同样本对的连线可能经过同一个中间状态 <code>zₜ</code>；在平方损失下，最优预测是给定状态、时间和文字条件后的速度条件均值。沿这个平均场走出来的轨迹可以弯曲。推理时只需当前状态、时间和条件就能推进，少步欧拉积分可能产生较大误差，不能保证生成清晰图像。</p>
+      <p>网络结构是另一项选择。<a href="https://arxiv.org/abs/2212.09748">原始 DiT（Diffusion Transformer）</a> 用 Transformer 替换 U-Net 作为潜空间扩散骨干，做类别条件生成。选择 Transformer 本身并不指定要预测噪声还是速度。</p>
+      <p>例如在文字条件的流匹配模型里，可以把二维潜变量切块并映射为连续词元，用自适应层归一化或交叉注意力引入时间与文字条件，最后把每块的预测拼回二维速度场。</p>
       <p>沿着同一思路，<strong>JanusFlow</strong> 更进一步把 Flow Matching 接进了自回归大语言模型的主干：推理的每一步中，一个轻量的生成编码器先把当前连续潜变量 <code>zₜ</code> 转成主干能读取的表示，经共享 Transformer 结合文字条件 <code>c</code> 和时间 <code>t</code> 处理后，再由生成解码器把输出映射回同形状的速度场 <code>v</code>。每步推进整张画布，抵达终点 <code>t = 1</code> 后，再交由 VAE 解码器还原为像素。</p>
       <details>
         <summary>进阶机制 · 无分类器引导（CFG）如何放大文字控制力？</summary>
@@ -130,7 +130,7 @@
           Cov(x₁ − x₀, zₜ | c) = (2t − 1) I<br>
           v(z, t, c) = μ + (2t − 1)(z − tμ) / s²
         </div>
-        <p>可以看到，当 <code>t = 0.5</code> 时，第二项系数恰好为零，速度刚好等于目标均值 <code>μ</code>。这条常微分方程从初值 <code>z₀</code> 出发的精确解析轨迹是 <code>z(t) = tμ + √s² · z₀</code>，正好用来检验有限步欧拉积分的离散误差。真实图像分布远非简单高斯，它的速度场要靠 DiT 等神经网络从海量图文对里学出来；这个四格高斯模型让我们在不训练大模型的前提下也能精确复算每一步。</p>
+        <p>可以看到，当 <code>t = 0.5</code> 时，第二项系数恰好为零，速度刚好等于目标均值 <code>μ</code>。这条常微分方程从初值 <code>z₀</code> 出发的精确解析轨迹是 <code>z(t) = tμ + √s² · z₀</code>，正好用来检验有限步欧拉积分的离散误差。</p><details><summary>手算 · 默认左上格在 t = 0.5 时，会走到首尾连线的中点吗？</summary><p>μ = 1，z₀ = 0.4，解析终点为 1.4。连线中点是 (0.4 + 1.4)/2 = 0.9，解析轨迹却给出 0.5 + √0.5 × 0.4 ≈ 0.782843。差距来自平均速度场，即使积分完全精确也存在。前面训练样本对中的 1.6 是另一个例子。</p></details><p>真实图像分布远非简单高斯，它的速度场要靠 DiT 等神经网络从海量图文对里学出来；这个四格高斯模型让我们在不训练大模型的前提下也能精确复算每一步。</p>
       </details>
 
       <details>
@@ -188,8 +188,8 @@
     <footer>Learning Lab · H.09 多模态生成</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/multimodal-generation.js?v=0c4ed0890498"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

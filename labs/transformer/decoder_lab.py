@@ -210,14 +210,13 @@ def snapshot_after_step(model, opt, rng, step):
     return {'record': record, 'parameters': copy.deepcopy(model.state_dict()), 'optimizer': copy.deepcopy(opt.state_dict()), 'rng': rng.get_state(), 'torch_rng': torch.get_rng_state()}
 
 
-def resume_check(path, output):
-    model, opt, rng, state = restore(path)
-    reference = snapshot_after_step(model, opt, rng, state['step'])
-    worker_file = output / 'resumed-next-step.pt'
+def resume_check(path, output, reference):
+    """Only the worker restores. The reference is a live, uninterrupted step."""
+    worker_file = output / f'{path.stem}-resumed-next-step.pt'
     subprocess.run([sys.executable, str(Path(__file__).resolve()), 'resume-worker', '--checkpoint', str(path), '--output', str(worker_file)], check=True)
     resumed = torch.load(worker_file, weights_only=True)
     error = maximum_difference(reference, resumed)
-    if error > 1e-7:
+    if not math.isfinite(error) or error > 1e-7:
         raise AssertionError(f'Continuation mismatch {error}')
     return {'new_process': True, 'max_abs_difference': error, 'compared': ['next batch', 'loss', 'unclipped gradients', 'parameters', 'AdamW moments/step', 'sampler RNG', 'torch RNG']}
 
@@ -315,7 +314,10 @@ def train_run(output, steps):
         path = output / f'{mode}.pt'
         save(path, model, opt, rng, steps, mode)
         report[mode] = {'train': evaluate(model, data['train']), 'validation': evaluate(model, data['validation']), 'trainable_parameters': sum(p.numel() for p in model.parameters() if p.requires_grad), 'changed_parameter_tensors': changed,
-                        'checks': causal_cache_checks(model), 'resume': resume_check(path, output), 'generated': generate(model)}
+                        'checks': causal_cache_checks(model), 'generated': generate(model)}
+        # The extra step is a resume probe only. All metrics above are for n updates.
+        reference = snapshot_after_step(model, opt, rng, steps)
+        report[mode]['resume'] = resume_check(path, output, reference)
         (output / f'{mode}.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in logs))
     (output / 'manifest.json').write_text(json.dumps(manifest(), indent=2))
     (output / 'report.json').write_text(json.dumps(report, indent=2))

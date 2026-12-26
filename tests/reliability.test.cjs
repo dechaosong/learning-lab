@@ -72,3 +72,11 @@ for(const [id,expected] of [['reliability-coverage',75],['reliability-accuracy',
 }
 const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
 console.log('reliability: evidence resolution, missing/conflicting sources, coverage, calibration, costs and independent exercise values passed');
+
+for (const [cutoff, accepted, wrong] of [[.6,11,6],[.7,10,6],[.8,9,5],[1,0,0]]) {
+  const result = R.evaluate(R.cases, 'direct', cutoff);
+  assert.equal(result.answered, accepted);
+  assert.equal(result.answered-result.correct, wrong);
+  if (accepted) near(result.risk, wrong/accepted);
+  else assert.equal(result.risk, null);
+}

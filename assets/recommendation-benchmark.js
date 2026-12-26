@@ -56,6 +56,22 @@
   const fullSize = catalog.length - 1;
   let step = 0;
 
+  function renderThree() {
+    const subset = byId('benchSubset').value;
+    const order = [...'CAB'].filter(id => subset.includes(id));
+    byId('benchThreeOrder').replaceChildren(...[...'CAB'].map(id => {
+      const tile = document.createElement('span');
+      tile.textContent = id;
+      tile.className = id === 'A' ? 'kept target' : subset.includes(id) ? 'kept' : 'omitted';
+      return tile;
+    }));
+    byId('benchThreeResult').textContent = order.join(' → ') + '，A 第 ' + (order.indexOf('A')+1)
+      + ' 名，Recall@1 = ' + Number(order[0] === 'A') + '。';
+  }
+  byId('benchSubset').addEventListener('change', renderThree);
+  byId('benchRestore').addEventListener('click', () => { byId('benchSubset').value = 'ABC'; renderThree(); });
+  renderThree();
+
   function render() {
     const k = Number(byId('benchK').value);
     const negatives = Number(byId('benchNegatives').value);

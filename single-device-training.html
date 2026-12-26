@@ -158,9 +158,9 @@
     <section class="article-section" id="measurement">
       <h2>04 · 用严谨对照实验检验优化假设</h2>
       <p>做系统优化时，先写下明确且可被证伪的假设——例如：“开启激活重计算能降低内存峰值，代价是反向耗时增加。”然后严格控制模型初值、批数据与预热状态，在关闭 Profiler 的前提下交替运行多轮基线与重计算，把模型重建和状态拷贝彻底排除在计时窗口之外。</p>
-      <p>在本章的 9 组交替 CPU 计时中，普通训练的单步中位数耗时为 <strong>0.6965 ms</strong>，开启激活重计算后变为 <strong>1.217875 ms</strong>（慢了约 75%），同时两者追踪到的整体内存峰值完全一样（1,239,508 bytes）。这个“反直觉”的结果很有教学价值：当模型很小、批大小和序列长度都很短时，激活显存原本就不占大头，强行开启重计算反而白白付出了重算时间，却没换来峰值下降；只有当序列很长、批很大、激活显存成为绝对主导时，激活重计算的收益才会真正显现。</p>
+      <p>9 组交替 CPU 计时中，单步中位数从 <strong>0.6965 ms</strong> 变为 <strong>1.217875 ms</strong>（慢约 75%），两路追踪峰值都是 1,239,508 B。峰值是整条时间线上的最大值。要压低它，省掉的活跃张量须覆盖原先所有峰顶，重算等其他阶段也不能出现等高或更高的新峰。即使激活只占其中一小部分，也可能有效。例如只在 100 B 的峰顶省下 8 B，次高点仍是 98 B，则整步只省 2 B。</p>
       <p>如果把这套测量方法迁移到真实 GPU 环境，还需要额外守住三条工程纪律：① GPU 核函数提交是异步的，计时前后必须调用 <code>torch.cuda.synchronize()</code> 或使用 CUDA Event（GPU 事件计时器）框定准确边界；② 在进入被测窗口前调用 <code>torch.cuda.reset_peak_memory_stats()</code>，避免把上一轮或热身阶段的高水位混进本次读数；③ 清晰注明是否包含数据加载与主机到显存的拷贝耗时。</p>
-      <div class="note"><strong>真实 GPU 训练里的另外两个核心杠杆：算子融合与选择性重计算。</strong>① <strong><code>torch.compile</code> 与算子融合（Operator Fusion）</strong>：逐元素操作（如 RMSNorm、残差相加、SwiGLU 门控）算术强度极低，若逐个启动独立 kernel，每次都要把完整激活往返 HBM 读写一遍；编译器把相邻逐元素算子融合成单个 kernel 后，中间结果留在片上寄存器/SRAM，显著减少 HBM 流量与 CPU 下发开销。② <strong>选择性激活重计算（Selective Activation Checkpointing）</strong>：对整个 Transformer 层做全量重计算约增加 33% 额外算力；而 Softmax、LayerNorm、Dropout、GeLU 等算子<strong>显存占比大但 FLOPs 极小</strong>，只选择性地重算这些高显存低算力算子、保留昂贵的大 GEMM 线性投影激活，往往能以极小的计算开销换取可观的显存压缩。</div>
+      <div class="note"><strong>在 GPU 上还能怎样节省读写？</strong>残差相加和 SwiGLU 的门控乘法都是逐元素运算，RMSNorm 还要跨通道归约，先算每行的均方。用 <code>torch.compile</code> 融合相邻算子时，部分中间值可以留在片上，减少内核启动和 HBM 读写。也可选择性重算占空间大、重算便宜的中间值，保留昂贵的矩阵乘法结果。实际取舍要同时测整步峰值和耗时。</div>
       <div class="warning"><strong>四个经典排错陷阱：</strong>① 仅看硬盘上的权重文件大小就断定单卡能装下训练；② 把 <code>reserved − allocated</code> 误判成显存泄漏；③ 只测一次包含冷启动编译开销的步长就宣布加速或变慢；④ 使用自动混合精度（AMP，Automatic Mixed Precision）并开启梯度缩放（GradScaler）时，忘记先做 <code>unscale</code> 就直接裁剪梯度。</div>
     </section>
 
@@ -181,15 +181,16 @@
       <form class="quiz choice-exercise" id="systems-peak" data-answer="b" data-explanation="激活重计算只缩减前向保留的中间激活；如果总峰值由优化器状态、大输出头 logits 或其他阶段主导，整体峰值可能保持不变。">
         <h3>开启激活重计算后，中间激活保存量确实变少了，但整步内存峰值却没有下降。以下哪种解释最合理？</h3>
         <label><input type="radio" name="systems-peak" value="a">只要开启了 Checkpointing，峰值没降就一定是代码写错了。</label>
-        <label><input type="radio" name="systems-peak" value="b">整步峰值可能由其他阶段或持久状态主导，应打开内存时间线核对峰值发生时刻。</label>
         <label><input type="radio" name="systems-peak" value="c">说明这次测试不理想，应该删掉记录换一组更好看的数据。</label>
+        <label><input type="radio" name="systems-peak" value="b">整步峰值可能由其他阶段或持久状态主导，应打开内存时间线核对峰值发生时刻。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
 
       <details>
         <summary>延伸练习：做一次受控缩放实验</summary>
-        <p>尝试在本地脚本中只调大批大小 <code>B</code> 或序列长度 <code>T</code>（例如把 <code>T</code> 从 10 调到 128），先写下你的预期：参数、梯度、优化器状态和追踪峰值分别会怎么变？然后再运行 Profiler 核对哪些读数随之暴涨、哪些读数纹丝不动，并观察激活重计算在多大负载下才开始真正压低总峰值。</p>
+        <p>固定 69,248 个参数和 <code>T = 10</code>，把上面 Profiler 命令的 <code>--output</code> 换成两个新目录，并分别加 <code>--batch 4</code>、<code>--batch 16</code>。两次都从同一训练集开头取样。先预测哪些项随 B 增长，再对照两份 <code>report.json</code> 中两条路径的 <code>after_backward</code> 和 <code>profiler_tracked_cpu_peak_bytes</code>。参数、梯度与 AdamW 状态形状不变，激活会变大，重算能否压低峰值要看时间线。</p>
+        <p>为什么不能只把 T 改成 128？当前样本移位后只有 10 个输入位置，位置表也只有 16 行。若改测序列长度，需为两组都固定同一张 128 行位置表（模型变为 76,416 个参数），从同一批足长序列切出 10 与 128 个输入位置及对应下一词标签，重新测量两组。</p>
       </details>
     </section>
 
@@ -209,8 +210,8 @@
     <footer>学习实验室 · I.06 单设备训练剖析与内存测量</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/training-systems-evidence.js"></script>
 <script src="assets/training-systems.js"></script>
 <script src="assets/single-device-training.js"></script>

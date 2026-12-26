@@ -4,7 +4,19 @@
     if (![1, 2, 3, 5, 6].includes(world)) throw Error('当前估算要求 30 个参数能够均匀分片');
     return { DDP: 480, ZeRO1: 240 + 240 / world, ZeRO2: 120 + 360 / world, ZeRO3: 480 / world };
   }
-  if (typeof module !== 'undefined') module.exports = { ledger };
+  // Ideal ring payload per rank, excluding protocol and padding.
+  function sends(mode, world) {
+    ledger(world);
+    const c = 120 * (world - 1) / world;
+    const phases = {
+      DDP: [0, 0, 0, 0, 2 * c, 0],
+      ZeRO1: [0, 0, 0, 0, c, c],
+      ZeRO2: [0, 0, 0, 0, c, c],
+      ZeRO3: [0, 2 * c / 3, c / 3, 0, 2 * c, 0]
+    }[mode];
+    return {phases, total: phases.reduce((a, b) => a + b, 0)};
+  }
+  if (typeof module !== 'undefined') module.exports = { ledger, sends };
   if (typeof document === 'undefined') return;
   const $ = id => document.getElementById(id);
   const next = $('shardNext');
@@ -15,7 +27,7 @@
     '2. 前向 All-Gather 第 1 层',
     '3. 前向 All-Gather 第 2 层',
     '4. 前向后重分片释放',
-    '5. 反向 Reduce-Scatter 梯度',
+    '5. 反向再收集并归约分片',
     '6. 本地优化器分片更新'
   ];
   let step = 0, shardPlayer = null;
@@ -68,7 +80,7 @@
         { cls: '', pkt: '前向零通信（参数已完整）', text: '每个进程持有完整第 1 层参数 80 B，直接执行前向。' },
         { cls: '', pkt: '前向零通信（参数已完整）', text: '每个进程持有完整第 2 层参数 40 B，直接执行前向。' },
         { cls: '', pkt: '前向结束 · 参数保持完整', text: '参数保持完整 120 B，等待反向计算。' },
-        { cls: 'reduce anim-pulse', pkt: '⇢ Reduce-Scatter 梯度分片', text: `反向期各卡虽仍为完整梯度分配 120 B 显存，但跨进程通信使用 Reduce-Scatter（仅汇总各自负责的 ${120 / world} B 梯度分片，总通信量与 DDP 同为 2Φ）。` },
+        { cls: 'reduce anim-pulse', pkt: '⇢ Reduce-Scatter 梯度分片', text: `反向期各卡虽仍为完整梯度分配 120 B 显存，但跨进程通信使用 Reduce-Scatter（仅汇总各自负责的 ${120 / world} B 梯度分片）。` },
         { cls: 'gather anim-pulse', pkt: '分片 Opt 更新 + ⇄ All-Gather', text: `各进程仅更新归属自己的 ${240 / world} B 优化器状态与对应参数片，再 All-Gather 同步最新完整参数。` }
       ][phaseIdx];
     }
@@ -153,12 +165,20 @@
     const extraRanksNote = mode !== 'ZeRO3' && world > 2 ? `<p class="small muted">当前估算 world size = ${world}（上方并排展示 Rank 0 与 Rank 1，其余 ${world - 2} 个 Rank 结构完全对称）。</p>` : '';
     const measured = mode === 'ZeRO3';
     const ranks = measured ? 2 : world;
+    const traffic = sends(mode, world);
+    const bytes = n => Number.isInteger(n) ? n + ' B' : '约 ' + n.toFixed(2) + ' B';
     const diagram = `<h4>${measured ? 'FSDP2 双进程实测回放 · W=2' : esc(mode.replace('ZeRO', 'ZeRO-')) + ' 通信示意 · W=' + world}</h4>
     <div class="shard-rank-grid"${ranks === 1 ? ' style="grid-template-columns:1fr"' : ''}>
       ${rankCardHtml(0, mode, step, ranks, row0)}
       <div class="shard-bus ${bus.cls}"><span class="shard-packet">${esc(bus.pkt)}</span><div>${esc(bus.text)}</div></div>
       ${ranks > 1 ? rankCardHtml(1, mode, step, ranks, row1) : ''}
-    </div>${extraRanksNote}`;
+    </div>${extraRanksNote}
+    <div class="shard-ledger-box">
+      <h5>理想环形估算 · W = ${world} · 每进程单向发送</h5>
+      <p>第 ${step + 1} 阶段发送 <strong>${bytes(traffic.phases[step])}</strong>，整步发送 <strong>${bytes(traffic.total)}</strong>。另接收等量载荷。</p>
+      <p>第 1 至 6 阶段依次发送 ${traffic.phases.map(bytes).join("、")}。</p>
+      <p class="small">${world === 1 ? "单进程无通信，倍数无定义。" : "按层等比例估算，未计分片对齐或填充。"}${measured ? " 上方实测回放始终为 W = 2，字节估算不代表网络测量。" : ""}</p>
+    </div>`;
     const comparison = $('shardComparison');
     visEl.innerHTML = diagram;
     if (comparison) comparison.innerHTML = `

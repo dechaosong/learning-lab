@@ -46,3 +46,13 @@ test('ZeRO/FSDP2分片动画通过Lesson.attachPlayer驱动并同步各Rank内�
  const beforeStop=stopped;nodes.shardReset.fire('click');
  assert.ok(stopped>beforeStop);assert.equal(playerOpts.current(),0);assert.equal(nodes.shardZeroMode.value,'ZeRO3');
 });
+test('ideal ring per-rank sends separate the selected phase from the whole step',()=>{
+  const {sends}=require('../assets/sharded-training.js');
+  assert.deepEqual(sends('ZeRO3',2),{phases:[0,40,20,0,120,0],total:180});
+  assert.deepEqual(sends('DDP',2),{phases:[0,0,0,0,120,0],total:120});
+  for(const mode of ['ZeRO1','ZeRO2'])assert.deepEqual(sends(mode,2),{phases:[0,0,0,0,60,60],total:120});
+  for(const mode of ['DDP','ZeRO1','ZeRO2','ZeRO3']){
+    assert.deepEqual(sends(mode,1),{phases:[0,0,0,0,0,0],total:0});
+    for(const w of [2,3,5,6])assert.equal(sends(mode,w).total,(mode==='ZeRO3'?360:240)*(w-1)/w);
+  }
+});

@@ -28,7 +28,7 @@
   <ul class="objectives">
     <li>分清预设样例（fixture）、确定性规则、执行回放与真实模型在线采样四种验证方式。</li>
     <li>把“响应完整结束”与“结构校验通过”作为调用工具的前置闸门。</li>
-    <li>完整记录上下文摘要、模型版本、错误类别与 Token 用量，建立可复查的接入证据。</li>
+    <li>记录上下文摘要、可获知的模型标识、错误类别与 Token 用量，建立可复查的接入证据。</li>
   </ul>
   <p class="lesson-meta">建议 55–75 分钟 · 浏览器机制演示 + Python 本地实验</p>
 </header>
@@ -50,7 +50,7 @@
 <figure class="course-figure" id="cf-g10-adapter-execution-boundary"><div class="course-figure-scroll" tabindex="0" role="region" aria-label="响应适配与工具执行之间有一道边界，可横向滚动"><img src="assets/course-figures/cf-g10-adapter-execution-boundary.svg" alt="适配器从完整响应提取正文与元数据；运行框架解析动作 JSON 并检查参数、权限与预算，通过后才执行工具。" loading="lazy" width="960" height="550"></div><figcaption><strong>图：响应适配与工具执行之间有一道边界。</strong>适配器负责从完整响应中提取正文与元数据；真正决定能否执行工具的，是运行框架的解析、参数、权限与预算校验。 <a class="course-figure-open" href="assets/course-figures/cf-g10-adapter-execution-boundary.svg" target="_blank" rel="noopener">打开大图</a></figcaption></figure>
 <!-- /cf-g10-adapter-execution-boundary -->
 
-  <p>从本章到 G.14，我们共用一个清晰的小任务贯穿始终：从模拟商品目录里找出 3 件“当前可用且单价不超过 20”的商品，并附上目录版本号与查询证据。目录内容固定为：<code>A = 12</code>、<code>B = 18</code>、<code>C = 20</code>、<code>D = 30</code>，以及 <code>E = 10</code>（但状态为不可用）。目录版本号为 <code>synthetic-catalog-v1</code>，正确结果集合应为 <code>A、B、C</code>。</p>
+  <p>G.10–G.15 的目录实验沿用同一份合成数据，金额单位为元，不加运费。各实验单独授权，G.13 读文件和 G.15 查目录都没有写权限。目录任务是从模拟商品目录里找出 3 件“当前可用且单价不超过 20”的商品，并附上目录版本号与查询证据。目录内容固定为：<code>A = 12</code>、<code>B = 18</code>、<code>C = 20</code>、<code>D = 30</code>，以及 <code>E = 10</code>（但状态为不可用）。目录版本号为 <code>synthetic-catalog-v1</code>，正确结果集合应为 <code>A、B、C</code>。</p>
   <figure class="harness-diagram">
     <strong>图 1 · 控制器可以替换，权限边界始终不变</strong>
     <div class="harness-flow">
@@ -69,10 +69,13 @@
       <thead><tr><th>记录字段</th><th>实际用途</th><th>不能据此推出的结论</th></tr></thead>
       <tbody>
         <tr><td><code>raw</code></td><td>保存模型返回的原始正文，供执行回放原样读取</td><td>内容一定真实，或已经具备执行权限</td></tr>
-        <tr><td><code>model</code> / <code>requested_model</code></td><td>同时记下请求时的模型别名与服务端实际返回的模型版本</td><td>同一个别名以后永远指向相同的底层权重</td></tr>
+        <tr><td><code>requested_model</code></td><td>请求指定的模型名或别名</td><td>实际权重版本已知</td></tr>
+        <tr><td><code>model</code></td><td>HTTP 响应正文返回的模型标识，缺失记 null</td><td>同一个别名以后永远指向相同的底层权重</td></tr>
         <tr><td><code>sampling</code></td><td>记录 <code>temperature = 0</code>、非流式等采样参数</td><td>跨请求、跨硬件或服务升级后输出必然逐字一致</td></tr>
         <tr><td><code>context_digest</code></td><td>对本次任务与已收到观察做哈希摘要，用来绑定上下文</td><td>密码学签名或防篡改审计保证</td></tr>
-        <tr><td><code>tokens</code> / <code>request_id</code></td><td>保留服务端实际返回的 Token 用量与请求唯一标识</td><td>缺失用量可以顺手补 0，或 Token 数天然等于账单金额</td></tr>
+        <tr><td><code>response_id</code></td><td>响应正文的 id，缺失记 null</td><td>它等同于服务端的请求追踪号</td></tr>
+        <tr><td><code>request_id</code></td><td>本例读取响应头 x-request-id，缺失记 null</td><td>所有服务都使用这一响应头</td></tr>
+        <tr><td><code>tokens</code></td><td>服务返回的 usage，缺失记 null</td><td>缺失用量可以顺手补 0，或 Token 数天然等于账单金额</td></tr>
       </tbody>
     </table>
   </div>
@@ -93,7 +96,7 @@
     <p>默认选中 <code>query</code>。请先试着把 <code>max_price</code> 分别改成 <code>20</code>、<code>20.0</code> 和 <code>"20"</code>，先预测网页端和 Python 端各自会放行哪几个，再点击校验。</p>
     <details>
       <summary>核对整数类型约定</summary>
-      <p>两端都只接受第一种写法 <code>20</code>。接口规范要求必须是 JSON 整数字面量：网页端额外检查了原始文本写法，Python 端则检查解析后的 <code>int</code> 类型。<code>20.0</code> 在 Python 里会解析成浮点数，<code>"20"</code> 则是字符串，因此都会被拦下。</p>
+      <p>两端都只接受第一种写法 <code>20</code>。本课额外限制整数字面量的写法。<a href="https://json-schema.org/understanding-json-schema/reference/numeric#integer">JSON Schema 的 integer</a> 按数值判断，也接受 <code>20.0</code>。这里网页端额外检查了原始文本写法，Python 端则检查解析后的 <code>int</code> 类型。<code>20.0</code> 在 Python 里会解析成浮点数，<code>"20"</code> 则是字符串，因此都会被拦下。</p>
     </details>
     <p>接着切换到“finish 正常示例”（实验默认假设此前已查询到 A、B、C 证据），把 <code>"C"</code> 改成 <code>"D"</code>，看看会在哪一道门失败；再取消勾选“响应已完整结束”，观察为什么不能抢先执行只收到一半的 JSON。</p>
     <div class="harness-controls">
@@ -157,7 +160,7 @@
     <figcaption>重新采样用来评估模型输出的随机分布；录制回放用来隔离模型波动，精准定位运行框架与工具层的代码回归。</figcaption>
   </figure>
   <h3>延伸实践：在本地运行录制与回放</h3>
-  <p>从仓库根目录运行下面两条命令，即可本地生成正常轨迹与回放记录，并跑完配套单元测试；更多参数详见 <a href="labs/agent_harness/README.md">本地命令行操作说明</a>。如果你希望连接真实模型接口做选做实验，需要显式传入接口地址、模型名以及 <code>--allow-model-http</code> 开关。</p>
+  <p>下列输出目录都必须尚不存在。重跑时另取新目录，保留原证据。从仓库根目录运行下面两条命令，即可本地生成正常轨迹与回放记录，并跑完配套单元测试；更多参数详见 <a href="labs/agent_harness/README.md">本地命令行操作说明</a>。如果你希望连接真实模型接口做选做实验，需要显式传入接口地址、模型名以及 <code>--allow-model-http</code> 开关。</p>
   <pre class="harness-code">python3 labs/agent_harness/demo.py --output /tmp/harness-demo
 python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <p>你还可以继续执行 <code>python3 labs/agent_harness/evaluate.py --output /tmp/harness-evaluation</code>，对 9 个预设故障场景跑出一份完整评估报告（<a href="agent-trace-evaluation.html">G.14</a> 会详细拆解其中的完整分母与配对消融）。需要提醒的是，如果日后要评估真实模型，应先固定任务集、模型版本、采样参数和调用预算，每个任务至少重复多次采样，并把超时、拒绝和错误完成全部保留在分母里，不能只挑最好看的一次保存；计算 API 费用时也要写明模型定价来源与统计标准。</p>
@@ -184,7 +187,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 
 <section class="article-section" id="handover">
   <h2>06 · 换一家模型服务，怎么接上未完成的调用</h2>
-  <p>上一家服务已为任务 Q7 发出预留请求。宿主保存了工具定义 v1、调用编号 C2、业务操作编号 O9，剩余工具预算 1 次。C2 用来配对这一轮消息，O9 用来查同一笔业务是否生效。新模型服务只接收已核实、允许传递的任务和观察，不能继承旧服务的私有会话标识或扩大原有权限。</p>
+  <p>这是独立的 Q7 预留任务，和 G.07 的确认草案、上面的目录实验分开。宿主已根据上一家服务的提议发出请求，换模型后仍由宿主按 O9 对账，不能让新模型重发。宿主保存了工具定义 v1、调用编号 C2、业务操作编号 O9，剩余工具预算 1 次。C2 用来配对这一轮消息，O9 用来查同一笔业务是否生效。新模型服务只接收已核实、允许传递的任务和观察，不能继承旧服务的私有会话标识或扩大原有权限。</p>
   <div class="lab">
     <div class="controls">
       <label>接管方工具定义<select id="modelVersion"><option value="v1">v1 · 同一参数约定</option><option value="v2">v2 · 参数单位已变</option></select></label>
@@ -201,8 +204,8 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <div class="quiz">
     <form class="choice-exercise" id="ma-format" data-answer="yes" data-explanation="字段合法只说明符合 JSON Schema；任务要求三件可用且价格不超过 20，而 D 单价为 30，独立核验器应拒绝。">
       <p><strong>1 · <code>finish</code> 返回了 A、B、D，且所有 JSON 字段都符合格式规范，可以宣布任务完成吗？</strong></p>
-      <label><input type="radio" name="ma-format" value="no">可以，JSON Schema 校验已经通过。</label>
       <label><input type="radio" name="ma-format" value="yes">不能，D 的单价超过 20，独立核验器应当拒绝。</label>
+      <label><input type="radio" name="ma-format" value="no">可以，JSON Schema 校验已经通过。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>字段合法只证明输出形状符合接口规范，不证明业务答案正确。任务要求三件可用且单价不高于 20，D = 30 违反约束，因此必须由独立核验器拦截。</p></details>
@@ -221,8 +224,8 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <div class="quiz">
     <form class="choice-exercise" id="ma-replay" data-answer="yes" data-explanation="执行回放不调用在线模型，而是用录制好的原始响应重跑执行层；重新发起请求属于重新采样。">
       <p><strong>3 · 同样设置 <code>temperature = 0</code>，重新调用一次在线模型得到的文本和上次略有不同，这说明执行回放失败了吗？</strong></p>
-      <label><input type="radio" name="ma-replay" value="no">是的，只要恢复执行，真实模型每次必须吐出逐字相同的文本。</label>
       <label><input type="radio" name="ma-replay" value="yes">不是，那属于重新采样；执行回放应该读取事先录好的原始响应。</label>
+      <label><input type="radio" name="ma-replay" value="no">是的，只要恢复执行，真实模型每次必须吐出逐字相同的文本。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>执行回放用于验证运行框架和工具代码是否稳定，输入是已经录制下来的响应文本；重新请求在线模型属于重新采样，受底层推理调度与服务版本影响，即使温度设为 0 也不保证逐字相同。</p></details>
@@ -260,8 +263,8 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/agent-harness-core.js"></script>
 <script src="assets/agent-harness-labs.js"></script>
 <script src="assets/agent-model-selection.js?v=69472aea13bc"></script>

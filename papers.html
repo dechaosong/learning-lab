@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>从问题读论文 · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
-  <link rel="stylesheet" href="assets/workshops.css?v=8bba64ea212f">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+  <link rel="stylesheet" href="assets/workshops.css?v=323bcbac656e">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body>
@@ -21,9 +21,20 @@
       <a href="#paper-2609.24430">怎样选编码</a>
       <a href="#paper-2612.01649">训练改了哪一位</a>
     </nav>
+    <details id="guided-experiments"><summary>先动手再读原文 · 四组课内短读与两项诊断</summary>
+      <p>这些链接通往各章的实验和原文导读。下方搜索只筛选本页的 26 张选读卡。</p>
+      <ul>
+        <li><strong>推荐里有三种抽样问题。</strong>在 <a href="recommendation-objectives.html#sampling">C.06 读 LogQ 校正</a>，再去 <a href="recommendation-benchmark.html#three-books">C.16 换评测候选</a>，最后到 <a href="feedback-exploration.html#policy-value">C.11 比较双重稳健估计</a>。每次先说清要估计的是损失、名次还是策略价值。</li>
+        <li><strong>模型靠哪一处表示做判断？</strong>在 <a href="context-instructions.html#activation-patching">D.14 读间接宾语识别研究</a>，先交换名字，再替换一处激活。别忘了换一个无关位置做对照。</li>
+        <li><strong>蒸馏会改变下一轮看到的前缀吗？</strong>在 <a href="distillation.html#on-policy-distillation">H.04 读 GKD</a>，走完两轮后对照 <a href="#paper-2611.08016">Hong 等的训练动态分析</a>。</li>
+        <li><strong>少访存和少等待是同一件事吗？</strong>在 <a href="flash-attention-paper.html#flashIO">I.P1 比较两种访存量表达式</a>，再到 <a href="hybrid-parallelism.html#cp-lab">I.09 试条带分配</a>，核对位置编号和两张卡各自要处理的有效边。</li>
+        <li><a href="distribution-shift.html#lab">A.13 读 WILDS 和 Failing Loudly</a>　标签晚到时，先判断一周内能够观察到什么。</li>
+        <li><a href="llm-evaluation.html?part=extended#trace-evidence">H.06 读 RAGChecker 和 Lost in the Middle</a>　沿两条证据排查同一个零分。</li>
+      </ul>
+    </details>
     <p class="small">本页选读截至 2026 年 12 月 16 日，日期为 arXiv 首次提交日，链接指向作者原文。各篇附带的小实验使用精简教学数据演示机制，真实研究结论仍以各论文的实验设置为准。</p>
     <div class="toolbar">
-      <label>搜索 <input type="search" id="paperSearch" placeholder="如 F.08、缓存、OneTrans"></label>
+      <label>搜索选读卡 <input type="search" id="paperSearch" placeholder="如 F.08、缓存、OneTrans"></label>
       <label>方向 <select id="subject"><option value="">全部方向</option><option value="rec">推荐系统</option><option value="llmrec">LLM4Rec</option><option value="llm">LLM 与训练</option><option value="systems">系统与 Agent</option><option value="methods">学习方法</option></select></label>
       <button type="button" class="btn" id="clearPapers">清除筛选</button>
       <span id="paperCount" role="status"></span>
@@ -149,7 +160,7 @@
       <summary><time>2026-12-01</time>一对候选从哪一位开始分开？</summary>
       <div class="paper-body">
         <p>CB-DPO 把偏好监督放到正负路径第一次分叉的位置，作者在两个推荐数据集上研究后续码位对偏好梯度的干扰。</p>
-        <p>共用前缀上比较相同选择时，两边相减抵消。分叉以后，模型面对的前文已经不同。注意总差为正时，分叉处仍可能朝相反方向变化。</p>
+        <p>共用前缀上比较相同选择时，两边相减抵消。分叉以后，模型面对的前文已经不同。总差为正只说明偏好路径与另一条路径的概率比高于参考模型的比值。例如从 1∶5 变成 2∶5，偏好路径的概率依然更小。分叉处的变化也可能与总差反向。</p>
         <form class="lab" id="critical">
           <p>更喜欢 0-1-2，较不喜欢 0-2-1。每一格先算当前模型相对参考模型的对数概率之差，再用喜欢的路径减去另一条路径。第一位相同，贡献为 0。第二位共用前缀 0，是第一次分叉。</p>
           <label>第二位的差 <input name="branch" type="range" min="-10" max="10" value="-2"></label>
@@ -188,7 +199,7 @@
         <p>桶的大小数的是书本数，搜索比较的却是概率质量，两者并不一定同向改变（下面用人工构造的概率树演示这一现象，不训练量化器）。</p>
         <form class="lab" id="codes">
           <p>固定四本书的最终概率，A 0.40、B 0.08、C 0.28、D 0.24。目标是 A，码长两位，叶子各自唯一。第一级的概率等于下面所有叶子概率之和，平局按左边优先。</p>
-          <label>第一级如何分桶 <select name="layout"><option value="uneven">ABC / D</option><option value="even">AB / CD</option><option value="other">AD / BC</option></select></label>
+          <label>第一级如何分桶 <select name="layout"><option value="uneven">ABC / D</option><option value="even" selected>AB / CD</option><option value="other">AD / BC</option></select></label>
           <label>每层留几条路径 <select name="width"><option>1</option><option>2</option></select></label>
           <div class="reading" role="status"></div>
           <button type="reset" class="btn">恢复默认</button>
@@ -240,7 +251,7 @@
       <summary><time>2026-01-27</time>推荐损失能不能反过来改物品编码？</summary>
       <div class="paper-body">
         <p>DIGER 让推荐梯度影响语义编码，通过加噪探索和衰减缓解过早固定到少数码的问题。</p>
-        <p>假设两个码字的距离分别为 1 和 2。硬选最近码字时，较远的码字几乎拿不到通过下标回传的梯度；把负距离送入 Softmax（温度为 1）后，软权重约为 0.73 和 0.27，调节温度就能观察梯度会如何分配到不同位置。</p>
+        <p>假设两个码字的距离分别为 1 和 2。硬选最近码字的下标对距离分段常数，固定选择区域内导数为零，切换处通常不可导。取出的向量本身仍可沿后续计算路径收到梯度。若改用负距离的 Softmax（温度为 1），混合权重约为 0.731 和 0.269。它们描述前向混合，梯度还要按链式法则计算。</p>
         <details><summary>自己做一组对照</summary>
           <p>同一向量先硬选最近码字，再展示带温度的软选择。标出梯度可达的箭头，观察前几轮使用过的码字数。</p><p><strong>核对结论</strong>　软选择仅为原理练习。将推荐损失、重构误差和码本使用率分别画出，解释码本塌缩。</p>
         </details>
@@ -289,7 +300,7 @@
           <p>把本课的一次蒸馏扩到两轮。冻结相同前缀看概率偏移，然后自己重新采样，看老师还能否遇到同样的错误。</p><p><strong>核对结论</strong>　同时保留旧前缀损失和新轨迹成功率，区分学习与访问分布改变。</p>
         </details>
         <p class="continue">回到课内　<a href="distillation.html">H.04</a> · <a href="generative-rlvr.html">E.17</a></p>
-        <p class="reference">第一作者 Hong, Guanzhe · arXiv 2611.08016
+        <p class="reference">第一作者 Guan Zhe Hong · arXiv 2611.08016
           <a href="https://arxiv.org/abs/2611.08016">Learning Dynamics of On-Policy Distillation</a>
         </p>
       </div>
@@ -497,9 +508,9 @@
   </section>
   <nav class="topbar"><a href="#papers">回到选读开头</a><a href="index.html#catalog">课程总目录 →</a></nav>
 </main>
-<script src="assets/end-to-end-generative-rec.js?v=d105793eda64"></script>
-<script src="assets/papers.js?v=c913956a8324"></script>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
+<script src="assets/end-to-end-generative-rec.js?v=81a5def0f818"></script>
+<script src="assets/papers.js?v=52b4203d7e63"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

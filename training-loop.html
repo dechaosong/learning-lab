@@ -49,7 +49,7 @@
 <p>本章中的<strong>一步训练（step）</strong>指完成上述四阶段、提交一次完整参数更新；交互实验里的“下一阶段”则只推进表格中的一行。因为这里样本很少，工作台默认采用<strong>全批（full batch）</strong>梯度下降，每次读取当前训练子集的全部样本。在实际大数据集上，一个 <strong>epoch（轮次）</strong>指把完整训练集遍历一遍，而每个小批（mini-batch）执行一次参数更新只算一个 <strong>step</strong>，二者不要混为一谈。</p>
 <div class="formula">L(θ) = (1 / N) Σᵢ ½ (ŷᵢ − yᵢ)²； ∇L = (1 / N) Σᵢ ∇ℓᵢ。<br>
 N 为当前批样本数；ŷ 为标量预测；y 为标量目标；η 为学习率。</div>
-<p>梯度清零可以放在上一轮 <code>step</code> 之后，也可以放在本轮 <code>forward</code> 之前，只要保证<strong>本批新梯度开始累加前缓冲区是干净的</strong>即可。在 PyTorch 中，常用 <code>zero_grad(set_to_none=True)</code> 直接释放梯度张量，而本页为了直观对比，显式展示为数字 0。只有在刻意做“微批梯度累积”模拟大批量时，我们才会跨批保留梯度并同步调整归一化系数；常规训练中漏掉清零属于严重 Bug。</p>
+<p>梯度清零可以放在上一轮 <code>step</code> 之后，也可以放在本轮 <code>forward</code> 之前，只要保证<strong>本批新梯度开始累加前缓冲区是干净的</strong>即可。在 PyTorch 中，常用 <code>zero_grad(set_to_none=True)</code> 把受管参数的 <code>.grad</code> 设为 None，而本页为了直观对比，显式展示为数字 0。只有在刻意做“微批梯度累积”模拟大批量时，我们才会跨批保留梯度并同步调整归一化系数；常规训练中漏掉清零属于严重 Bug。</p>
 
 <pre class="tl-code">model.train()                         # 切换层的训练行为模式
 for X, y in train_loader:
@@ -85,13 +85,28 @@ with torch.no_grad():                 # 与 eval() 是两个独立开关
 <p>如果反传时误用“赋值覆盖”而不是“<code>+=</code> 累加”，前几条路径的贡献就会被最后一条冲掉。本页损失里的平方项 <code>err · err</code> 以及被全部样本共享的 7 个网络参数，都依赖这种严格的路径累加。</p>
 </details>
 
-<p>在计算图中，<strong>叶子（leaf）</strong>指需要优化的独立参数节点；输入 x 和标签 y 也会作为常量节点进入图中，但不交给优化器更新。每次 <code>forward</code> 都会新建一张图，<code>backward</code> 遍历完后这张图就完成了使命（工作台保留最近一次图表的只读快照，方便你随时回看）。另外，为了教学直观，工作台会列出全部中间节点的导数，而真实框架默认只把梯度留在叶子参数的 <code>.grad</code> 里以节省显存。</p>
+<p><strong>叶子（leaf）</strong>由张量的来源决定。PyTorch 中，不要求梯度的张量按约定是叶子。对要求梯度的张量，若它不是由图中记录的运算产生的（<code>grad_fn is None</code>），它也是叶子。例如独立创建的 <code>t = torch.tensor(1., requires_grad=True)</code> 即使没交给优化器也满足条件。本页为教学展示所有节点的导数，PyTorch 默认只给参与反传且要求梯度的叶子累加 <code>.grad</code>。</p>
 <aside class="note">请区分两个层次的累加：<strong>同一张计算图内的分支累加</strong>是链式法则的数学要求，缺了它求导就错了；<strong>跨批次的叶子梯度累加</strong>属于训练循环调度——下一批虽然重建了新图，却不会自动清掉上一批留在 <code>.grad</code> 里的旧数值。</aside>
 
 <h3 id="fd-b04-leaves">在 PyTorch 中：参数叶子、临时计算图与持久梯度缓冲</h3>
 <p>切换到 PyTorch 后，这 7 个参数通常放在 <code>nn.Parameter</code> 叶张量里。每次前向都会动态生成新的计算图，<code>loss.backward()</code> 把新梯度加进 <code>param.grad</code>，随后释放不再需要的中间激活缓存；如果想查看某个中间张量的梯度，需要显式调用 <code>retain_grad()</code> 或注册钩子（hook）。平时写训练循环时应按 <code>zero_grad(set_to_none=True)</code> → <code>forward</code> → <code>loss</code> → <code>backward</code> → <code>step</code> 执行，而不是为了省事反复开启 <code>retain_graph=True</code>。</p>
-<p>值得一提的是，<code>zero_grad(set_to_none=True)</code> 与置零（<code>set_to_none=False</code>）并不完全等价：前者表示“当前不存在梯度张量”，后者表示“存在一个全零的梯度张量”。在使用带动量或权重衰减的优化器时，参数如果本轮没有参与计算，这两种清空方式的行为可能会有细微差别。</p>
-<aside class="warning"><strong>高频显存泄漏陷阱：记录日志时务必写 <code>loss.item()</code> 或 <code>loss.detach()</code>。</strong>在 PyTorch 中，<code>loss</code> 是一个挂接着整张前向计算图的张量；如果你在训练循环里直接写 <code>total_loss += loss</code> 或 <code>history.append(loss)</code>，Python 列表就会一直持有每一批的完整计算图与中间激活，导致显存随步数一路暴涨直至 OOM。把标量转成普通 Python 浮点数（<code>loss.item()</code>）或切断计算图（<code>loss.detach()</code>）才能让每步的临时图被正常回收。</aside>
+<p><code>optimizer.zero_grad(set_to_none=True)</code> 把所管理参数的梯度设为 None。传 False 只清零已有缓冲，新参数首次调用后 <code>.grad</code> 仍可能为 None。本轮没收到新梯度时，PyTorch 的 AdamW 跳过 None，显式零则推进该参数的计数，历史动量和权重衰减仍可能改变它。可到 <a href="adaptive-optimizers.html#adam-state">B.11 对照一次更新</a>。</p>
+<aside class="warning"><strong>保存了损失，哪些东西还在？</strong>把 <code>loss = t * p</code> 放进列表再做普通反传，输出和 <code>grad_fn</code> 仍可能可见，乘法节点为反传保存的输入通常已释放。推迟反传、不断累加带图损失或保留计算图，可能让更多中间张量留在内存中。标量日志用 <code>loss.item()</code>，保存张量用 <code>loss.detach()</code> 并按需移到 CPU。断开梯度关系仍会占用存储，应限制记录条数。</aside>
+<details><summary>在本地核对叶子、清零和已释放的中间量</summary>
+<pre tabindex="0"><code>import torch
+t = torch.tensor(1., requires_grad=True)
+p = torch.nn.Parameter(torch.tensor(2.))
+opt = torch.optim.SGD([p], lr=0.1)
+opt.zero_grad(set_to_none=False)
+print(t.is_leaf, p.grad)       # True, None
+history = [t * p]
+history[0].backward()
+print(t.grad.item(), p.grad.item())  # 2.0, 1.0
+opt.zero_grad(set_to_none=False)
+print(t.grad.item(), p.grad.item())  # 2.0, 0.0
+print(history[0].grad_fn is not None)  # True</code></pre>
+<p>再试一次 <code>history[0].backward()</code>，这个乘法例子会报错。普通反传已释放求导需要的保存值。要重新计算，做一次新前向。本例优化器只管理 p，因此不会清 t 的梯度。</p>
+</details>
 <figure style="overflow-x:auto">
 <svg viewBox="0 0 720 155" style="width:100%;min-width:650px;height:auto" role="img" aria-label="PyTorch 单步训练的状态边界">
 <rect x="2" y="2" width="716" height="151" rx="12" fill="#eef4fc"/>
@@ -172,10 +187,11 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <h3 id="fd-b04-loader">DataLoader 尾批、统计方式与模型保存</h3>
 <p>用 PyTorch 的 <strong>DataLoader（数据加载器）</strong>加载这 4 个训练样本时，若设 <code>batch_size=3</code>、<code>shuffle=True</code>，每一轮（epoch）会被切成 3 个样本和 1 个样本两批。每批执行一次参数更新，所以训练 60 个 epoch 一共发生 <strong>120 次参数更新</strong>、读取 240 次样本，而不是 60 次更新。</p>
 <p>统计单轮训练损失时，容易犯两个小错：一是把大小不等的两批均值直接相加除以 2，正确做法是按样本数加权 <code>Σ(批均值 × 批大小) / 总样本数</code>；二是把“轮内在线训练平均损失”当成“轮末模型在全训练集上的损失”——实际上前者混合了更新前后的不同参数，而后者和留出集验证都应在固定参数下用 <code>eval()</code> + <code>no_grad()</code> 单独评估。</p>
-<p>最后，用 <code>state_dict</code>（参数字典）保存模型并在新进程里重新加载，能保证推理预测完全复现；但它没有保存优化器内部状态、数据读取位置和随机数生成器（RNG）状态，因此不能用来精确续跑中断的训练。完整的断点续训与复现检查会在 <a href="training-diagnostics.html">B.14 训练诊断与完整恢复</a> 及 <a href="labs/optimizers/README.md">优化器实操</a> 中专门展开。</p>
+<p>最后，用 <code>state_dict</code>（含参数与持久缓冲）保存并重载模型，在结构、输入和预处理一致、使用 eval 模式且运行环境兼容、计算确定的条件下才有望复现预测；但它没有保存优化器内部状态、数据读取位置和随机数生成器（RNG）状态，因此不能用来精确续跑中断的训练。完整的断点续训与复现检查会在 <a href="training-diagnostics.html">B.14 训练诊断与完整恢复</a> 及 <a href="labs/optimizers/README.md">优化器实操</a> 中专门展开。</p>
 
 <h3 id="fd-B04-practice">延伸练习：用 PyTorch 在本地复现</h3>
 <p>想用真实 PyTorch DataLoader 复现上表中的全批首步、3 + 1 小批训练及模型重载核对，请先按 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地环境，再从仓库根目录运行：</p>
+<p class="small">重跑会覆盖输出目录中的同名文件。本命令一次生成多章结果，已有报告可直接查阅。要保留旧结果，请把 <code>--output</code> 改为新目录，后续读取也用新路径。</p>
 <pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
 <p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B04</code> 字段及生成的 <code>training.csv</code>（完整说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。</p>
 <p><strong>动手思考题：</strong>假设 4 个训练样本被分成“前批 3 个样本（批均值损失为 1）”和“尾批 1 个样本（损失为 9）”两批，这一轮正确的按样本加权在线平均损失是多少？直接把两个批均值相加除以 2 又会错算成多少？</p>
@@ -192,7 +208,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <div class="lab">
 <div class="lab-head">
 <h3>7 参数自动微分工作台</h3>
-<p>点击“下一阶段”每次只推进四个阶段中的一格；点击“连续运行”则每 80 毫秒自动推进一格（50 次完整更新约需 16 秒），可随时暂停。修改任何起点参数、学习率、子集或故障开关都会立即清空旧结果，点击“应用起点 / 新实验”后从头开始。</p>
+<p>点击“下一阶段”每次只推进四个阶段中的一格；点击“连续运行”则每 80 毫秒自动推进一格（50 次完整更新约需 16 秒），可随时暂停。漏清模式会在第二次反传后自动暂停，留出检查缓冲的时间。修改任何起点参数、学习率、子集或故障开关都会立即清空旧结果，点击“应用起点 / 新实验”后从头开始。</p>
 </div>
 <div class="tl-controls">
 <label for="tl_w1">w1<input id="tl_w1" value=".4" inputmode="decimal"></label>
@@ -258,7 +274,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 
 <div class="tl-task"><h3>任务一：亲眼确认“梯度已经算好，但参数还没动”</h3><p>点“重置默认”，记下 c = 0.05。连续点击三次“下一阶段”，进度会停在 <code>step</code> 之前：计算图共有 78 个节点，此时 c 依然是 0.05，缓冲区里的 g_c ≈ 0.046816。再点第四次，c 才更新为约 0.042978。抽查 v1 是否也基于同一份旧参数同步更新，再点一次“核对当前参数梯度”，确认新模型的梯度已经不同于刚才用过的旧梯度。</p></div>
 <div class="tl-task"><h3>任务二：小数据健康检查 vs 目标错位故障</h3><p>点击“小数据健康检查起点”，将连续更新数设为 100 并运行，观察两点训练误差逼近 0（而留出误差保持独立非零）。接着把故障改成“目标循环错位一位”，点击“应用起点 / 新实验”后再跑 100 步：T1 和 T4 的标签对调了，优化目标同样跌近 0，正确标签训练误差却升至约 1.28。此时点“核对当前参数梯度”依然全通过——因为错在数据配对，不在求导。</p></div>
-<div class="tl-task"><h3>任务三：漏清梯度不是求导公式错了</h3><p>回到小数据起点，把故障选为“漏清叶子梯度”并重新应用。第一步开始前缓冲本就是 0，所以第一步与正常循环完全一致；跑到第二次 <code>backward</code> 后，对比表中的“叶子缓冲 g”与“本批新 g”，核对前者是否恰好等于“上批残留 + 本批新梯度”，同时验证自动微分求出的新梯度本身没有错。</p></div>
+<div class="tl-task"><h3>任务三：漏清梯度不是求导公式错了</h3><p>回到小数据起点，把故障选为“漏清叶子梯度”并重新应用。第一步开始前缓冲本就是 0，所以第一步与正常循环完全一致；连续运行在第二次 <code>backward</code> 后自动暂停，此时尚未提交第二次更新，对比表中的“叶子缓冲 g”与“本批新 g”，核对前者是否恰好等于“上批残留 + 本批新梯度”，同时验证自动微分求出的新梯度本身没有错。</p></div>
 <div class="tl-task"><h3>任务四：暂停与 <code>eval</code> 不会抹掉训练进度</h3><p>在连续运行中途点击“暂停”，记下当前步数和阶段，稍等片刻确认画面静止。再把模式切到 <code>eval</code>，观察当前预测保持不变且更新按钮禁用；切回 <code>train</code> 后可无缝继续。如果修改学习率，旧结果会立刻隐藏，避免把不同超参数的两段曲线拼在一起。</p></div>
 </section>
 
@@ -314,8 +330,8 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <form class="quiz choice-exercise" id="tl-q6" data-answer="B" data-explanation="2 + 2 + 1 = 5；同一个节点被多次引用时，每条路径的导数贡献都要相加。">
 <h3>6 · 重复使用同一个叶子</h3>
 <p>当 a = 2、f = a · a + a 时，正确的 df/da 是多少？</p>
-<label><input type="radio" name="tl-q6" value="A"> 2，只保留乘法最后一条父边的贡献</label>
 <label><input type="radio" name="tl-q6" value="B"> 5，重复的乘法父边与加法路径全部累加</label>
+<label><input type="radio" name="tl-q6" value="A"> 2，只保留乘法最后一条父边的贡献</label>
 <label><input type="radio" name="tl-q6" value="C"> 3，只算一次乘法父边再加 1</label>
 <button type="submit" class="btn primary">检查判断</button>
 <p class="feedback" aria-live="polite"></p>
@@ -374,7 +390,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <div class="cards">
 <article class="card">
 <h3>变式一：把平均损失改成求和损失</h3>
-<p>同一批 N 个样本下，把 <code>mean</code> 改成 <code>sum</code> 会让损失和梯度全部放大 N 倍。如果学习率 η 不变，每一步迈出的幅度也会放大 N 倍。比较谁“收敛更快”时，必须先固定损失缩放方式和有效步长。</p>
+<p>在同一参数点、同一批 N 个样本上，每样本一个损失时，把 <code>mean</code> 改成 <code>sum</code> 会让损失和梯度全部放大 N 倍。若只用无动量、无正则、无裁剪的 SGD 且学习率 η 不变，这一次位移也放大 N 倍。之后参数点可能不同，不能逐步套用这个比例。比较谁“收敛更快”时，必须先固定损失缩放方式和有效步长。</p>
 </article>
 <article class="card">
 <h3>变式二：冻结其中一部分参数</h3>
@@ -390,7 +406,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <summary>本章术语速查</summary>
 <dl>
 <dt>自动微分（反向模式 / reverse-mode AD）</dt><dd>一边前向数值计算一边记录基本操作及局部导数，再从标量损失出发沿逆序应用链式法则高效求出全部参数梯度。</dd>
-<dt>叶子节点与梯度缓冲</dt><dd>可训练参数本身及其存放偏导数的持久化容器（如 <code>.grad</code>）；跨次 <code>backward</code> 默认累加，需由 <code>zero_grad</code> 显式清空。</dd>
+<dt>叶子节点与梯度缓冲</dt><dd>要求梯度的叶子没有生成它的图内运算，是否交给优化器另行决定。其 <code>.grad</code> 用于保存梯度；跨次 <code>backward</code> 默认累加，需由 <code>zero_grad</code> 显式清空。</dd>
 <dt>计算图 / tape</dt><dd>按依赖顺序记录前向数值与局部导数的有向结构；每次前向新建，单次反向传播后即可释放。</dd>
 <dt>梯度下降（SGD）</dt><dd>用当前梯度按固定学习率更新参数的优化规则（框架中常统称 SGD，即随机梯度下降；批大小取全集时就是全批梯度下降）。本章工作台实现的是不含动量与权重衰减的基础版本。</dd>
 <dt>小数据过拟合检查</dt><dd>在极小样本集上验证模型能否把训练损失降到接近 0，用来快速发现数据、梯度或循环里的基础故障。</dd>
@@ -409,8 +425,8 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/training-loop.js?v=1b5ca2849bfe"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

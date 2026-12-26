@@ -43,3 +43,16 @@ test('zero loss can retain position, retain only texture, or collapse to one vec
   assert.equal(evaluate('texture', -1, -1, 0.5).loss, 4);
   assert.equal(evaluate('constant', -1, -1, 0.5).loss, 0);
 });
+
+test('冻结编码器后换纹理读位置，非零方差仍可能只靠并列规则命中', () => {
+  for (const [mode, variance, readable] of [
+    ['both', [1.25,1], true], ['position', [1.25,0], true],
+    ['texture', [0,1], false], ['constant', [0,0], false]
+  ]) {
+    const probe = evaluate(mode, 1, -1, 0.5).probe;
+    assert.deepEqual(probe.variance, variance);
+    assert.deepEqual(probe.guesses, readable ? [1,2,3,4] : [1,1,1,1]);
+    assert.equal(probe.correct, readable ? 4 : 1);
+    assert.deepEqual(probe, evaluate(mode, -1, 1, 0.75).probe);
+  }
+});

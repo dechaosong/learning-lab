@@ -6,7 +6,7 @@ function softmax(values){
  const sum=exps.reduce((total,value)=>total+value,0);
  return exps.map(value=>value/sum);
 }
-function analyze({k=1,gateMode='normalized',noiseScale=0,offset=0,logits=[Math.log(3),Math.log(2),0]}={}){
+function analyze({k=1,gateMode='normalized',noiseScale=0,offset=0,target=0,logits=[Math.log(3),Math.log(2),0]}={}){
  const experts=[2,-1,4], epsilon=[0,1,-1];
  const clean=logits.map((value,index)=>value+(index===0?offset:0));
  const noisyLogits=clean.map((value,index)=>value+noiseScale*epsilon[index]);
@@ -20,10 +20,11 @@ function analyze({k=1,gateMode='normalized',noiseScale=0,offset=0,logits=[Math.l
   selected.forEach(index=>{weights[index]=probabilities[index];});
  }
  const output=weights.reduce((total,weight,index)=>total+weight*experts[index],0);
+ const error=output-target;
  const gradient=experts.map((expert,index)=>gateMode==='normalized'
-  ?output*weights[index]*(expert-output)
-  :output*probabilities[index]*((selected.includes(index)?expert:0)-output));
- return {logits:clean,noisyLogits,probabilities,selected,weights,experts,output,loss:output*output/2,gradient,
+  ?error*weights[index]*(expert-output)
+  :error*probabilities[index]*((selected.includes(index)?expert:0)-output));
+ return {logits:clean,noisyLogits,probabilities,selected,weights,experts,output,loss:error*error/2,gradient,
   boundaryTie:noisyLogits[order[k-1]]===noisyLogits[order[k]]};
 }
 function cvSquared(values){

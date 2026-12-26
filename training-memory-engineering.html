@@ -240,11 +240,11 @@
           </tbody>
         </table>
       </div>
-      <p>在下方估算模型里，PP 和 TP 按均匀整除切分，DP 分片向上取整并把多出的填充项单列。为了兼顾真实趋势与可手算透明度，ZeRO 的临时缓冲按<strong>单层粒度</strong>（每阶段含 <code>l = L / PP</code> 层）计算：本卡持久分片已经持有自己的 <code>1/DP</code>，计算当前活跃层时只需为其余 <code>(DP − 1)</code> 份远端参数准备临时缓冲 <code>⌈(n − 分片) / l⌉</code>；前向与反向按层做 <code>all-gather</code>，反向后做 <code>reduce-scatter</code>。当 <code>l ≥ 2</code> 且 <code>DP ≥ 2</code> 时，从 ZeRO-0 到 ZeRO-3 的显存峰值会逐级下降；若单阶段只剩 1 层（<code>l = 1</code>），单层即整阶段，峰值与未分片持平而不会倒挂。真实引擎（如 DeepSpeed、FSDP）还会按更细的参数桶做预取与通信重叠。</p>
+      <p>在下方估算模型里，PP 和 TP 按均匀整除切分，DP 分片向上取整并把多出的填充项单列。为了兼顾真实趋势与可手算透明度，ZeRO 的临时缓冲按<strong>单层粒度</strong>（每阶段含 <code>l = L / PP</code> 层）计算：本卡持久分片已经持有自己的 <code>1/DP</code>，计算当前活跃层时只需为其余 <code>(DP − 1)</code> 份远端参数准备临时缓冲 <code>⌈(n − 分片) / l⌉</code>；前向与反向按层做 <code>all-gather</code>，反向后做 <code>reduce-scatter</code>。当 <code>l ≥ 2</code> 且 <code>DP ≥ 2</code> 时，从 ZeRO-0 到 ZeRO-3 的显存峰值会逐级下降；若单阶段只剩 1 层（<code>l = 1</code>），单层即整阶段，权重或梯度的分片节省被对应暂存抵消，主权重（若有）与 Adam 两矩仍可分片。只把默认层数改为 2，ZeRO-0 到 3 含预留需求依次约为 6.441、5.044、5.044、5.044 GiB，持平的是后三档。真实引擎（如 DeepSpeed、FSDP）还会按更细的参数桶做预取与通信重叠。</p>
       <p class="note"><strong>阅读时间线说明：</strong>模拟假设所有 DP 副本同步推进，各计算行代表一组 <code>DP × TP</code> 张 GPU，所有通信共用一条串行先入先出（FIFO）共享网络，且不与本阶段计算重叠。时间轴单位 <code>u</code> 是抽象教学时间单位，<strong>不是秒</strong>或毫秒；GPipe 先跑完所有前向再统一反向，<code>serial</code> 逐个微批次走完全程。空闲时间同时包含流水气泡与通信等待。</p>
 
       <h3>动手前先猜一猜：省下来的显存，会在哪里付出代价？</h3>
-      <p>默认案例是一个 500M 参数模型，配置为 <code>b = 2, S = 1024, M = 4, PP = 2, DP = 2</code>、BF16 混合精度、单卡 8 GiB 显存。先估一下默认配置放得下吗？再猜猜看：打开激活重算、把调度切成 <code>serial</code>、或者把序列长度 <code>S</code> 拉长到 4 倍，分别会让哪一项发生剧变？如果切换到 ZeRO-3 案例，也别忘了先看 DP 卡数和每次更新的有效 Token 数有没有跟着变。</p>
+      <p>默认案例是一个 500M 参数模型，配置为 <code>b = 2, S = 1024, M = 4, PP = 2, DP = 2</code>、BF16 混合精度、单卡 8 GiB 显存。先估一下默认配置放得下吗？再猜猜看：打开激活重算、把调度切成 <code>serial</code>、或者把序列长度 <code>S</code> 拉长到 4 倍，分别会让哪一项发生剧变？如果切换到 ZeRO-3 案例，也别忘了先看 DP 卡数和每次更新的输入位置数有没有跟着变。</p>
 
       <div class="lab" id="teLab">
         <div class="lab-head">
@@ -307,7 +307,7 @@
           <button class="btn" id="teZero3" type="button">ZeRO-3、DP = 4 案例</button>
           <button class="btn" id="teSlowNet" type="button">慢网络案例</button>
         </div>
-        <p class="small">每个预设按钮都会从默认参数出发，只替换对应条件。注意“ZeRO-3、DP = 4”同时改变了总卡数和每次更新的有效 Token 数，不能直接和默认案例按等资源比较速度。</p>
+        <p class="small">每个预设按钮都会从默认参数出发，只替换对应条件。注意“ZeRO-3、DP = 4”同时改变了总卡数和每次更新的输入位置数，不能直接和默认案例按等资源比较速度。</p>
         <p id="teStatus" class="te-status" aria-live="polite"></p>
         <p id="teError" class="te-error" role="status"></p>
         <div id="teResults" hidden>
@@ -329,7 +329,7 @@
             <p id="teEventStatus" aria-live="polite"></p>
             <div id="teTimeline" class="te-scroll" tabindex="0" aria-label="可滚动的资源时间线"></div>
             <div id="teEvents" class="te-scroll" tabindex="0" aria-label="可滚动的已揭示事件依赖表"></div>
-            <p class="small muted">表格按开始和结束时间排列事件。共享网络按先入先出排队，每个 stage 尾部通信完成后才进入下一项；空白区包含流水气泡、通信等待及尚未揭示的事件。</p>
+            <p class="small muted">表格按开始和结束时间排列事件。共享网络按所有依赖完成的时刻排队，同时就绪按事件编号从小到大处理，每个 stage 尾部通信完成后才进入下一项；空白区包含流水气泡、通信等待及尚未揭示的事件。</p>
           </div>
           <div class="te-stage" id="teStage4" hidden>
             <h4>4 · 资源守恒与单次更新汇总</h4>
@@ -350,7 +350,7 @@
         <li><strong>只开启激活重算：</strong>激活值骤降至 0.19921875 GiB，总需求降到约 6.202670 GiB，顺利落入 8 GiB 以内。但点开下方四路对照可以看到，反向计算从 2F 变成 3F，总时长明显拉长——省显存换来的是额外计算。</li>
         <li><strong>切到 serial 调度：</strong>同时活跃的微批次数从 4 降到 1，总需求降至约 6.659702 GiB，但流水线失去了重叠并行，等待时间大幅增加。在 GPipe 下，如果单纯把 <code>b</code> 减半、<code>M</code> 翻倍以维持大批量大小，<code>r · b</code> 乘积并没有变，激活显存未必下降。</li>
         <li><strong>把序列长度拉到 S = 4096：</strong>标准注意力的 <code>S²</code> 项暴涨 16 倍，隐藏状态项涨 4 倍。模型参数量一个都没变，激活显存却瞬间撑爆。</li>
-        <li><strong>把微批次数 M 从 4 改到 8：</strong>总耗时变长了，但单次更新处理的有效 Token 数也翻了一倍。比较不同批量设置时，要看计算占用率和单位逻辑时间处理的 Token 数，不能只看单步总时长。</li>
+        <li><strong>把微批次数 M 从 4 改到 8：</strong>总耗时变长了，但单次更新处理的输入位置数也翻了一倍。比较不同批量设置时，要看计算占用率和单位逻辑时间处理的 Token 数，不能只看单步总时长。</li>
         <li><strong>固定 DP = 4，依次切换 ZeRO-0 / 1 / 2 / 3：</strong>在默认 <code>l = 6</code> 层/stage 下，单卡显存峰值逐级严格下降。观察时间线上的通信事件：ZeRO-1 在更新前做 <code>reduce-scatter</code>、更新后做权重 <code>all-gather</code>，在 FP32 下总通信量与普通 DP 的 <code>all-reduce</code> 持平（均为 <code>2Ψ</code>），在 BF16 下因为低精度权重只占 2 字节反而更少；而 ZeRO-3 在每次前向和反向前都要额外收集权重，通信量上升到 <code>3Ψ</code>（M = 1、FP32）。</li>
       </ol>
 
@@ -370,7 +370,7 @@
           ZeRO-1/2 更新后权重 all-gather：(D − 1) · n · wBytes · T<br>
           通信事件耗时 = 调用数 × latency + 聚合字节 / (bandwidth × 10⁹)。
         </div>
-        <p>这些公式采用环形（Ring）集合通信的聚合流量模型，用于看清不同并行策略在通信量级上的差异；注意传输总流量与显存里的单层临时缓冲是两回事，不能混在一起重复相加。真实训练还会涉及 1F1B（一次前向紧接一次反向）流水调度、计算与通信重叠、CPU/NVMe Offload 以及数据加载 I/O。</p>
+        <p>这里把每阶段逐层的 ZeRO 收集或梯度分散合并成单个通信事件，只计一次启动延迟。若实际逐层发起 l 次，仅启动一项就要再加 (l − 1) × latency，重叠情况另算。上述公式采用环形（Ring）集合通信的聚合流量模型，用于看清不同并行策略在通信量级上的差异；注意传输总流量与显存里的单层临时缓冲是两回事，不能混在一起重复相加。真实训练还会涉及 1F1B（一次前向紧接一次反向）流水调度、计算与通信重叠、CPU/NVMe Offload 以及数据加载 I/O。</p>
       </details>
 
       <details>
@@ -381,7 +381,7 @@
 
     <section class="article-section" id="throughput">
       <h2>05 · 汇报吞吐要写清分母，断点恢复要核对下一步更新</h2>
-      <p>单次参数更新处理的有效 Token 数等于 <code>DP × b × S × M</code>。注意 TP 和 PP 是在切分同一个模型，<strong>不会</strong>把训练样本数再乘一遍。如果输入里有填充（padding）或损失掩码（mask），还要单独记录真正参与梯度的有效监督 Token 数。实验台输出的 <code>Token/u</code> 只是教学模拟比率，不是真实硬件上的 <code>tokens/s</code>；而且只要显存估算超出了单卡容量，时间线就只能用来理解依赖，不能当成可运行吞吐。真实基准测试应固定模型、有效 Token 计算方式、数据类型、调度策略与硬件，并剔除预热、编译与存盘时间，同时做好异步 GPU 计时同步。</p>
+      <p>单次参数更新处理的输入位置数等于 <code>DP × b × S × M</code>。注意 TP 和 PP 是在切分同一个模型，<strong>不会</strong>把训练样本数再乘一遍。如果输入里有填充（padding）或损失掩码（mask），还要单独统计有效监督标签。例如 <a href="sft-loss.html">E.06 只监督回答</a>时，移位后排除提示和填充，保留要预测的回答与 EOS，各微批次按剩余标签数加权。实验台输出的 <code>位置/u</code> 只是教学模拟比率，不是真实硬件上的 <code>tokens/s</code>；而且只要显存估算超出了单卡容量，时间线就只能用来理解依赖，不能当成可运行吞吐。真实基准测试应固定模型、有效 Token 计算方式、数据类型、调度策略与硬件，并剔除预热、编译与存盘时间，同时做好异步 GPU 计时同步。</p>
       <p>故障后想把训练无缝接上，只加载模型权重远远不够。你至少还要核对模型结构、分词器与数据版本、优化器状态（如 Adam 的 <code>m</code>、<code>v</code> 和 <code>step</code>）、学习率调度步数、数据读取位置（游标）、随机数状态，以及混合精度缩放器（GradScaler）状态；分布式分片训练还须确保分片规则一致。保存快照尽量放在完整更新边界上，否则累积到一半中断时还得保存部分梯度和微批次进度。你可以回到 <a href="pretraining.html#checkpoint">E.02 的完整快照实验</a>，亲自验证“恢复后下一次更新”与连续训练是否吻合。</p>
       <details>
         <summary>最小可执行 JavaScript：不等长微批次加权、激活重算与断点恢复对照</summary>
@@ -521,7 +521,7 @@ console.log({continuous:state.theta, restored:full.theta,
 
       <form class="quiz numeric-exercise" id="te-q-tokens" data-answer="16384" data-tolerance="0.0001" data-explanation="DP × b × S × M = 2 × 2 × 1024 × 4 = 16,384；TP 和 PP 切分模型，不增加样本数。">
         <h3>6 · 模型并行不增加数据量</h3>
-        <label for="te-answer-tokens">当 DP = 2、b = 2、S = 1024、M = 4（无论 TP、PP 取何值），单次参数更新处理的有效 Token 数是多少？</label>
+        <label for="te-answer-tokens">当 DP = 2、b = 2、S = 1024、M = 4（无论 TP、PP 取何值），单次参数更新处理的输入位置数是多少？</label>
         <input type="text" id="te-answer-tokens" inputmode="decimal">
         <button class="btn primary">检查计算</button>
         <p class="feedback" aria-live="polite"></p>
@@ -541,8 +541,8 @@ console.log({continuous:state.theta, restored:full.theta,
       <form class="quiz choice-exercise" id="te-q-reduction" data-answer="weighted" data-explanation="应按有效监督项数（1/4 与 3/4）加权，且累积期间保持参数不变，最后做一次全局裁剪与更新。">
         <h3>8 · 微批次有效长度不相等怎么办？</h3>
         <p>第一个 microbatch 有 1 条有效样本，第二个有 3 条，各自损失都是批内均值。怎样准确还原完整批量均值？</p>
-        <label><input type="radio" name="te-q-reduction" value="equal">把两个微批次的均值各乘 1/2 相加，总是等价。</label>
         <label><input type="radio" name="te-q-reduction" value="weighted">按有效项数加权汇总，再在完整梯度上统一裁剪与更新。</label>
+        <label><input type="radio" name="te-q-reduction" value="equal">把两个微批次的均值各乘 1/2 相加，总是等价。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 答案</summary><p>按有效项数 1/4 和 3/4 加权，累积期间不改参数，最后只更新一次。</p></details>
@@ -551,8 +551,8 @@ console.log({continuous:state.theta, restored:full.theta,
       <form class="quiz choice-exercise" id="te-q-checkpoint" data-answer="recompute" data-explanation="激活检查点通过保留分段边界、反向重算中间值来节省显存，通常会增加计算量；磁盘恢复快照是另一回事。">
         <h3>9 · 分清两种 Checkpoint</h3>
         <p>Activation Checkpointing（激活检查点）的主要作用是什么？</p>
-        <label><input type="radio" name="te-q-checkpoint" value="save">自动把训练进度写入磁盘，保证断电后无缝续跑。</label>
         <label><input type="radio" name="te-q-checkpoint" value="recompute">前向时丢弃可重建的中间激活，反向时重新计算，以额外计算换取显存。</label>
+        <label><input type="radio" name="te-q-checkpoint" value="save">自动把训练进度写入磁盘，保证断电后无缝续跑。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 答案</summary><p>选第二项：保留边界、反向重算中间值；故障恢复需要另外保存完整训练快照。</p></details>
@@ -561,8 +561,8 @@ console.log({continuous:state.theta, restored:full.theta,
       <form class="quiz choice-exercise" id="te-q-resume" data-answer="next" data-explanation="完整恢复需要同时核对优化器状态、步数、数据游标和随机状态，并在相同下一批数据上对照下一次更新结果。">
         <h3>10 · 怎样验证断点恢复真正一致？</h3>
         <p>下面哪项做法最能证明“恢复后继续训练与未中断的训练轨迹一致”？</p>
-        <label><input type="radio" name="te-q-resume" value="weights">加载权重文件后，核对参数张量形状一致即可。</label>
         <label><input type="radio" name="te-q-resume" value="next">同时恢复优化器、步数、数据进度与随机状态，并在同一批数据上核对下一次更新。</label>
+        <label><input type="radio" name="te-q-resume" value="weights">加载权重文件后，核对参数张量形状一致即可。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 答案</summary><p>只加载权重会丢失动量和采样位置，必须连同完整训练状态一起恢复并比对下一步更新。</p></details>
@@ -571,7 +571,7 @@ console.log({continuous:state.theta, restored:full.theta,
       <details>
         <summary>开放诊断 · 拿到一份显存溢出报告，给出两种有代价的修改方案</summary>
         <ol>
-          <li>针对默认 8 GiB 案例，记录权重、常驻状态合计、激活值、临时区与预留，找出最大单项；分别用“开启激活重算”和“切换 serial 调度”把总需求压到 8 GiB 以内，对比修改前后的显存需求、逻辑时长、有效 Token 数以及多付出的代价。</li>
+          <li>针对默认 8 GiB 案例，记录权重、常驻状态合计、激活值、临时区与预留，找出最大单项；分别用“开启激活重算”和“切换 serial 调度”把总需求压到 8 GiB 以内，对比修改前后的显存需求、逻辑时长、输入位置数以及多付出的代价。</li>
           <li>在 <code>serial</code> 调度下把 <code>b</code> 减半、<code>M</code> 翻倍以维持相同大批量，再在 GPipe 下重复同样操作，解释为什么梯度累积在 GPipe 下不一定把激活显存减半。</li>
           <li>固定 DP 卡数与数据量，依次对比 ZeRO-0 / 1 / 2 / 3 的持久显存节省、单层临时缓冲以及通信事件变化，并说明本页无重叠模型与真实引擎（按桶预取和通信重叠）的差异。</li>
           <li>如果真实训练中的显存峰值或吞吐与估算偏差较大，你会收集哪些现场信息（如设备与 dtype、<code>allocated / reserved</code> 峰值、通信 trace、实际序列长度和计时方式）？如果断点恢复后下一步更新分岔，你会按什么顺序排查状态？</li>
@@ -609,10 +609,10 @@ console.log({continuous:state.theta, restored:full.theta,
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/training-memory-engineering-core.js?v=6801d194919a"></script>
-<script src="assets/training-memory-engineering.js?v=e0daa8719af6"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/training-memory-engineering-core.js?v=6661b41aed16"></script>
+<script src="assets/training-memory-engineering.js?v=72b6993d806a"></script>
 <script src="assets/preference-training-evidence.js"></script>
 <script src="assets/preference-training.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

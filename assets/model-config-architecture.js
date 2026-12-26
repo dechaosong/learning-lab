@@ -17,7 +17,7 @@ if(typeof document!=='undefined'&&document.getElementById('configKV')){
  const $=x=>document.getElementById(x);let stage=0;
  function render(){try{const c={...snapshot.config,num_key_value_heads:Number($('configKV').value),tie_word_embeddings:$('configTie').checked},r=ledger(c,{batch:Number($('configBatch').value),tokens:Number($('configLength').value),bytes:2});
  const altered=c.num_key_value_heads!==2||!c.tie_word_embeddings;
- $('configStatus').textContent=(altered?'对比假设配置（非官方检查点结构）：':'官方固定结构（仅调整工作负载 B / T）：')+'共 14 个 Q 头，每 '+r.group+' 个 Q 头共享 1 组 KV。';
+ $('configStatus').textContent=(altered?'对比假设配置（非官方检查点结构）：':'官方固定结构（仅调整工作负载 B / T）：')+'共 14 个 Q 头，每 '+r.group+' 个 Q 头共享 1 组 KV。已展开 '+(stage+1)+'/4 项。'+(stage<3?'再点 '+(3-stage)+' 次“下一项”查看字节数。':'');
  const [, , length] = r.q;
  $('configShapes').innerHTML = `<svg viewBox="0 0 400 106" role="img" aria-label="整段查询有 T 行，单步只有一行">
    <rect x="30" y="6" width="76" height="76" fill="#dbeafe"/>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="系统梳理张量并行（TP）、流水线并行（PP）、上下文并行（CP / Ring Attention）、专家并行（EP）与数据并行（DP）的切分维度、通信路径与进程组组合。">
   <title>I.09 混合并行：矩阵、层、序列和专家各切哪里？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/parallel-systems.css?v=5744ae43b7e4">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -64,7 +64,7 @@
             <path class="line" d="M685 114 V150 H410 V183" marker-end="url(#arch-arrow-0)"/>
             <rect class="alt" x="250" y="185" width="320" height="94" rx="9"/>
             <text x="410.0" y="209" text-anchor="middle">求和 All-Reduce：Z = Z₀ + Z₁</text>
-            <text x="410.0" y="231" text-anchor="middle">汇总后再加一次第 2 层偏置 b₂</text>
+            <text x="410.0" y="231" text-anchor="middle">数学等价式 Y = Z + b₂</text>
             <text x="410.0" y="253" text-anchor="middle">每个 rank 得到相同的完整输出</text>
             <text x="25" y="305">反向传播：各 rank 保留各自权重分片的梯度；对复制输入 X 的梯度贡献再做一次求和 All-Reduce。</text>
           </svg>
@@ -77,7 +77,7 @@
         <p>为什么 Transformer 里的 MLP 块在 Megatron-LM 方案中总是配成“先列切、后行切”的一对？把两层前向写成行向量乘法：<code>Y = φ(X W₁ + b₁) W₂ + b₂</code>。如果把第 1 层权重按输出特征切成列块 <code>W₁ = [W₁⁰, W₁¹]</code>（偏置同步切为 <code>[b₁⁰, b₁¹]</code>），两个进程各自就能算出隐藏层的一部分 <code>Hᵣ = φ(X W₁ᵣ + b₁ᵣ)</code>。因为激活函数 <code>φ</code>（如 Tanh、ReLU、GeLU、SiLU）是逐元素运算，这一步<strong>完全不需要跨进程通信</strong>。</p>
         <p>紧接着，把第 2 层权重按对应的隐藏特征维切成行块 <code>W₂ = [W₂⁰; W₂¹]</code>。根据分块矩阵乘法，完整输出等于两个局部乘积之和再加上偏置：<code>Y = H₀ W₂⁰ + H₁ W₂¹ + b₂</code>。这里有两处容易出错的细节：</p>
         <ul>
-          <li><strong>偏置只能加一次</strong>：如果每个进程都在求和之前加上 <code>b₂</code>，经过求和 <strong>All-Reduce（全归约：把多卡局部张量相加并同步给所有卡）</strong> 后，<code>b₂</code> 就会被加两遍。PyTorch 的 <code>RowwiseParallel</code> 在求和之后才把复制保存的 <code>b₂</code> 加到结果上。</li>
+          <li><strong>偏置只能加一次</strong>：如果每个进程都在求和之前加上 <code>b₂</code>，经过求和 <strong>All-Reduce（全归约：把多卡局部张量相加并同步给所有卡）</strong> 后，<code>b₂</code> 就会被加两遍。图中写的是数学等价式，不能据此判断执行顺序。本例 PyTorch 2.9.1 的 <code>RowwiseParallel</code> 可将复制的偏置转成 <code>Partial(sum)</code>，每卡先贡献一半。令权重为零、偏置为 [6,6]，两卡各贡献 [3,3]，求和仍是 [6,6]。</li>
           <li><strong>前向和反向各需 1 次 All-Reduce</strong>：反向传播时，<code>W₁</code> 和 <code>W₂</code> 的分片梯度留在各自进程里；但输入 <code>X</code> 被复制到了两个进程，链式法则要求把两路回传到 <code>X</code> 的梯度相加。因此一对“列切 + 行切”层在一次训练步里共触发 <strong>2 次 All-Reduce</strong>（前向输出 1 次、反向输入梯度 1 次）。</li>
         </ul>
         <p>我们可以用一个极简手算例子加深直觉：设激活函数为 ReLU，输入 <code>x = [1, 2]</code>，<code>W₁</code> 的两列块和 <code>W₂</code> 的两行块都是单位矩阵 <code>I₂</code>，偏置全为 0。两个进程各自算出局部输出 <code>[1, 2]</code>，经 All-Reduce 相加得到 <code>[2, 4]</code>；一旦漏掉归约，结果就只剩一半 <code>[1, 2]</code>。反过来，如果第 1 层就做了行切、把未汇总的部分和直接送进非线性激活，数学上就会立刻出错——例如 <code>ReLU(1 − 2) = 0</code>，而分开算 <code>ReLU(1) + ReLU(−2) = 1</code>。最后要注意存储布局：PyTorch 的 <code>Linear.weight</code> 形状为 <code>[out, in]</code>，本例实测中第 1 层每卡本地权重为 <code>[2, 4]</code>，第 2 层为 <code>[2, 2]</code>，第 2 层偏置 <code>[2]</code> 在两卡复制保存。</p>
@@ -129,7 +129,7 @@
           理想利用率 = m / (m + p − 1)　　　流水线气泡比例 = (p − 1) / (m + p − 1)
           <small>当 p = 2, m = 4 时，总历时 10 u，利用率 4 / 5 = 80%，气泡占 20%。若 m = 1，利用率降到 50%；增大到 m = 8 时，利用率升至 8 / 9 ≈ 88.9%。</small>
         </div>
-        <p>但增大 <code>m</code> 并非没有代价：在 GPipe 中，第 0 阶段必须把全部 <code>m</code> 个微批的前向激活都留到反向开始后才能释放，激活显存随 <code>m</code> 线性增长。工程上常用的 <strong>1F1B（One Forward, One Backward）</strong> 调度在稳态阶段交替执行一次前向和一次反向，虽然气泡比例公式仍为 <code>(p − 1) / (m + p − 1)</code>，却把同时驻留的激活数量上限从 <code>O(m)</code> 压低到了 <code>O(p)</code>（只与阶段数有关，不再随微批数无限膨胀）。若进一步结合交错虚拟阶段（Interleaved 1F1B）或零气泡流水线，还能把气泡继续缩小。另外，所有微批必须累积完梯度后再统一更新一次权重，这样数学上才等价于完整的全局大批量训练。</p>
+        <p>但增大 <code>m</code> 并非没有代价：在 GPipe 中，第 0 阶段必须把全部 <code>m</code> 个微批的前向激活都留到反向开始后才能释放，若每个微批的激活大小固定，保存量随 <code>m</code> 线性增长。若固定全局批大小、数据副本数和序列长度，拆得越细，每个微批越小，按样本线性计的激活总量大致不变。工程上常用的 <strong>1F1B（One Forward, One Backward）</strong> 调度在稳态阶段交替执行一次前向和一次反向，虽然气泡比例公式仍为 <code>(p − 1) / (m + p − 1)</code>，却把同时驻留的激活数量上限从 <code>O(m)</code> 压低到了 <code>O(p)</code>（只与阶段数有关，不再随微批数无限膨胀）。若进一步结合交错虚拟阶段（Interleaved 1F1B）或零气泡流水线，还能把气泡继续缩小。另外，所有微批必须累积完梯度后再统一更新一次权重，这样数学上才等价于完整的全局大批量训练。</p>
         <div class="note"><strong>前沿流水线如何继续压扁气泡：Zero-Bubble PP 与 DualPipe。</strong>① <strong>Zero-Bubble 流水线</strong>观察到一次反向其实包含两件互不阻塞的事：先算对输入激活的梯度 <code>B<sub>x</sub></code>（必须尽早传给上游阶段，解除阻塞），再算对本层权重的梯度 <code>B<sub>w</sub></code>（只用于本层更新，不阻塞上游）；把 <code>B<sub>w</sub></code> 延后填进原本的空闲气泡格里，就能把气泡率压到接近零。② <strong>DualPipe（DeepSeek-V3）</strong> 则从流水线两端同时双向送入微批，把一对反向对称的前向/反向块与跨机 MoE All-to-All 通信直接配对重叠，在大幅缩减气泡的同时隐藏了专家通信开销（代价是每个阶段需要保留两份模型权重分片）。</div>
       </section>
 
@@ -141,12 +141,12 @@
           <li><strong>PP</strong> 切分的是层数，但每个阶段仍然要存下完整长度 <code>T</code> 在本阶段各层里的激活；</li>
           <li><strong>TP</strong> 切分的是隐藏维度 <code>d</code>（配合序列并行可切分 LayerNorm 与 Dropout），但受限于高速机内互联，TP 通常不超过单机 8 卡。一旦序列长度 <code>T</code> 极大，即便把微批压到 <code>1</code>、打开激活重计算，单条超长序列的注意力激活和 <code>Q / K / V</code> 仍然超出单组 TP 的显存上限。</li>
         </ul>
-        <p><strong>上下文并行（Context Parallelism，简称 CP）</strong> 直接沿序列长度维度 <code>T</code> 做切分：把一条长度为 <code>T</code> 的长序列均分给 <code>cp</code> 个进程，每个进程只负责 <code>T / cp</code> 个 token 的激活与查询向量 <code>Qᵣ</code>、键向量 <code>Kᵣ</code> 和值向量 <code>Vᵣ</code>。对 MLP、RMSNorm 以及按局部位置编号计算的旋转位置编码（RoPE）而言，各个位置之间完全独立，因此这些层在每个 CP 进程上<strong>无需任何通信</strong>即可直接算完。</p>
+        <p><strong>上下文并行（Context Parallelism，简称 CP）</strong> 直接沿序列长度维度 <code>T</code> 做切分：把一条长度为 <code>T</code> 的长序列均分给 <code>cp</code> 个进程，每个进程只负责 <code>T / cp</code> 个 token 的激活与查询向量 <code>Qᵣ</code>、键向量 <code>Kᵣ</code> 和值向量 <code>Vᵣ</code>。在只做 CP 的前向中，逐位置的 MLP 和 RMSNorm 可在本地计算。旋转位置编码（RoPE）也可本地算，但要传入<strong>原序列位置</strong>。连续切分可用分片起点加局部下标，置换时要带上原位置、对应的下一词标签和因果可见关系，不能在每张卡上重新从零编号。</p>
         <p>真正的难点在于<strong>自注意力（Self-Attention）</strong>：每个本地查询块 <code>Qᵣ</code> 都需要和前面所有分段里的键 <code>K</code>、值 <code>V</code> 做交互。如果简单把所有进程的 <code>K, V</code> 全收集到单卡，激活显存又会重新爆掉。<strong>Ring Attention（环形注意力）</strong> 利用了 <a href="flash-attention-paper.html">FlashAttention 的在线 Softmax（Online Softmax）</a> 分块累加性质，把显存和通信都拆散到一圈接力中：</p>
         <ol>
           <li><strong>固定本地 <code>Qᵣ</code>，环形传递 <code>(K, V)</code></strong>：<code>cp</code> 个进程连成一个逻辑环（<code>0 → 1 → … → cp − 1 → 0</code>）。每个进程始终把自己的查询块 <code>Qᵣ</code> 留在本地显存中，维护当前累计的最大值、分母和输出 <code>(m, l, O)</code>。</li>
-          <li><strong>计算与通信异步重叠</strong>：共进行 <code>cp</code> 轮。每一轮中，进程 <code>r</code> 一边用本地 <code>Qᵣ</code> 和手里当前的 <code>(K, V)</code> 块运行 FlashAttention 更新 <code>(m, l, O)</code>，一边通过点对点通信（P2P Send / Recv）把这份 <code>(K, V)</code> 异步发给下一个邻居，同时接收上一邻居传来的下一块 <code>(K, V)</code>。</li>
-          <li><strong>为什么通信能被隐藏？</strong>每一轮本地 FlashAttention 的计算量是 <code>O((T / cp)² · d)</code>（随块长的平方增长），而环形传输的 <code>(K, V)</code> 字节数只是 <code>O((T / cp) · d)</code>（随块长线性增长）。只要单卡分到的块长 <code>T / cp</code> 足够大，计算时间就会完全盖住传输时间。</li>
+          <li><strong>先算本地块，再依次处理远端块。</strong>每卡最多计算 <code>cp</code> 个块，完全不可见的块可跳过。只求前向输出时，全环传递 <code>cp − 1</code> 轮就能看遍其余块。若还要求传递中的块回到原主机，再多传一轮。传递时可异步发送当前 K/V、接收下一块，同时计算当前块。</li>
+          <li><strong>什么时候能重叠？</strong>每一轮本地 FlashAttention 的计算量是 <code>O((T / cp)² · d)</code>（随块长的平方增长），而环形传输的 <code>(K, V)</code> 字节数只是 <code>O((T / cp) · d)</code>（随块长线性增长）。块长增加有利于重叠。只有硬件支持并发且该轮有效计算时间足以覆盖传输，通信才可能被隐藏。因果掩码让部分轮次几乎无事可算时，仍要等下一块。</li>
         </ol>
 
         <figure class="architecture-figure" tabindex="0">
@@ -185,15 +185,33 @@
             <path d="M396 79 H422" stroke="#3866d9" stroke-width="2.5" fill="none" marker-end="url(#arch-arrow-cp)"/>
             <path d="M596 79 H622" stroke="#3866d9" stroke-width="2.5" fill="none" marker-end="url(#arch-arrow-cp)"/>
             <path d="M710 132 V166 H110 V136" stroke="#3866d9" stroke-width="2.5" stroke-dasharray="6 4" fill="none" marker-end="url(#arch-arrow-cp)"/>
-            <text x="410" y="158" text-anchor="middle" fill="#3866d9" style="font-size:13px;font-weight:600">异步 P2P 环形传递 (K, V) 块，与当前轮 FlashAttention 计算重叠</text>
+            <text x="410" y="158" text-anchor="middle" fill="#3866d9" style="font-size:13px;font-weight:600">异步 P2P 环形传递 (K, V) 块，可与当前轮 FlashAttention 计算重叠</text>
 
             <rect class="alt" x="24" y="192" width="772" height="104" rx="9"/>
-            <text x="410" y="218" text-anchor="middle" font-weight="600">因果掩码下的负载均衡：首尾配对（Zig-Zag / Striped 切分）</text>
+            <text x="410" y="218" text-anchor="middle" font-weight="600">因果掩码下的负载均衡：首尾配对（Zig-Zag）</text>
             <text x="410" y="246" text-anchor="middle" style="font-size:13.5px">若按顺序直切，前段 token 看到的过去很少、后段很多，导致各卡计算严重不均。</text>
-            <text x="410" y="274" text-anchor="middle" style="font-size:13.5px">以 cp = 2 为例，把序列切 4 段并首尾配对：Rank 0 拿 {段 0, 段 3}，Rank 1 拿 {段 1, 段 2}，算量完全均衡。</text>
+            <text x="410" y="274" text-anchor="middle" style="font-size:13.5px">以 cp = 2 为例，把序列切 4 段并首尾配对：Rank 0 拿 {段 0, 段 3}，Rank 1 拿 {段 1, 段 2}，有效边数相同。</text>
           </svg>
-          <figcaption>Ring Attention 把长序列拆到多卡并行算精确注意力（无近似），在 <code>T / cp</code> 足够长时可有效隐藏环上通信，并靠首尾配对切分解决因果掩码带来的负载倾斜。</figcaption>
+          <figcaption>Ring Attention 按块计算同一注意力，浮点归约次序可能改变。首尾配对（Zig-Zag）把早段和晚段放在一起。条带切分（Striped）则按固定步长交错取词，两者的有效边数可能不同。</figcaption>
         </figure>
+
+        <div class="lab" id="cp-lab">
+          <h3>两张卡分八个词，哪些边变了？</h3>
+          <p>先看连续切分的 q₄ 和 k₀。所有 Q、K 旋转前都是 [1,0]，角频率为 1 弧度/位置。未缩放点积等于 cos(位置差)。改成各卡从零编号后，q₄ 和 k₀ 都用了位置 0。再切换分法，看谁会读到未来的词。</p>
+          <div class="controls">
+            <label>切分方式<select id="cpLayout"><option value="contiguous">连续切分</option><option value="zigzag">首尾配对</option><option value="striped">条带切分</option></select></label>
+            <label>位置用于 RoPE 和因果掩码<select id="cpPositions"><option value="original">原序列位置</option><option value="local">故障 · 各卡从零编号</option></select></label>
+            <label>查看原位置的查询<input id="cpQuery" type="range" min="0" max="7" value="4"></label>
+            <button class="btn" type="button" id="cpReset">重置八词实验</button>
+          </div>
+          <p id="cpProbe" aria-live="polite"></p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="各卡位置、有效边与载荷">
+            <table><thead><tr><th>卡</th><th>原位置</th><th>使用编号</th><th>可见边（本地 + 远端）</th><th>读 K/V</th><th>发送 K/V</th></tr></thead><tbody id="cpRanks"></tbody></table>
+          </div>
+          <p id="cpErrors"></p>
+          <p class="small">每个查询只应看到原位置不晚于自己的键，含自身。一个可见的查询与键组成一条边。假设单头、K 和 V 各两维、FP32，每块 4 × 2 × 2 × 4 = 64 B。每卡每个有可见边的块读一次，整块被遮挡则不读。环上仍各发一块、收一块。仅统计注意力读取和单向发送的逻辑载荷，不含通信缓冲读写，未测硬件流量。</p>
+          <details><summary>怎样判断三种切分等价？</summary><p>用原位置时每行可见键和点积都不变，共 1 + … + 8 = 36 条边。两卡分别有 10 和 26、18 和 18、16 和 20 条。即便边数接近，仍要单独核对通信量、访存量和实际耗时。换成四词连续切分，q₂ 和 k₀ 的点积会从 cos(2) ≈ −0.416 错变成 1。</p></details>
+        </div>
 
         <p><strong>CP 什么时候与其他维度组合？</strong>在实际的大模型集群部署里，经验顺序通常是：先在单机高速互联（如 NVLink）内开 <strong>TP</strong>（一般不超过 8 卡）；模型权重仍放不下时沿层开 <strong>PP</strong> 或在数据并行组里开 <strong>FSDP</strong>；只有当超长上下文导致“即使微批降到 1，激活显存仍装不下”时，再引入 <strong>CP</strong> 沿序列长度切分（并可与 DP、TP、PP、EP 叠加构成 5D 并行）。记住一条核心规则：<strong>CP 把同一条长样本拆给多张卡合作处理，因此和 TP、PP 一样，CP 不增加全局批大小（global batch size）</strong>；并且同一组 CP 进程持有相同的模型权重，反向传播时需要和 DP 维度一起汇总梯度（总梯度同步组覆盖 <code>DP × CP</code>）。</p>
         <div class="table-scroll" tabindex="0">
@@ -201,7 +219,7 @@
             <thead><tr><th>序列切分方式</th><th>切哪些层 / 通信模式</th><th>典型适用条件与限制</th></tr></thead>
             <tbody>
               <tr><td><strong>Megatron 序列并行（SP）</strong></td><td>复用已有 <code>TP</code> 组，只切 LayerNorm / Dropout 激活；用 Reduce-Scatter + All-Gather 替代原 TP 的 All-Reduce（总通信量不变）</td><td>几乎零额外通信即可省掉 TP 区域外的重复激活显存，但<strong>不切分注意力计算本身</strong>，并行度受限于 TP 大小</td></tr>
-              <tr><td><strong>Ring Attention（CP）</strong></td><td>独立 <code>CP</code> 轴切分所有层；注意力通过异步 P2P 环传 <code>(K, V)</code> + 在线 Softmax 累加，常配 Zig-Zag 切分平衡因果负载</td><td>不受注意力头数限制，长序列下计算盖住通信；短序列或块长 <code>T / cp</code> 过小时环传难以被隐藏</td></tr>
+              <tr><td><strong>Ring Attention（CP）</strong></td><td>独立 <code>CP</code> 轴切分所有层；注意力通过异步 P2P 环传 <code>(K, V)</code> + 在线 Softmax 累加，常配 Zig-Zag 切分平衡因果负载</td><td>不受注意力头数限制，长序列下有机会重叠计算和通信；短序列或块长 <code>T / cp</code> 过小时环传难以被隐藏</td></tr>
               <tr><td><strong>DeepSpeed Ulysses（CP）</strong></td><td>独立 <code>CP</code> 轴沿序列切分输入，进入注意力前用 <strong>All-to-All</strong> 转置为“完整序列 × 部分注意力头”，算完再转回</td><td>单次 All-to-All 延迟低、可直接复用标准 FlashAttention 内核；但并行度受限于 KV 头数（GQA 下 <code>cp ≤ n<sub>kv</sub></code>，超出时需复制 KV 或与 Ring 混合）</td></tr>
             </tbody>
           </table>
@@ -348,7 +366,7 @@
           <p>① 如果在第 2 层行并行中每个 rank 都加上 <code>b₂</code> 再做 All-Reduce，结果会多出多少偏置？试设计一个最简输入抓出这个错误。② 把第 2 阶段的前向耗时改为 <code>2 u</code>，重新画出 4 微批时间表，算一算利用率还是不是 80%。③ 试说明：把 <code>T = 128K</code> 的序列做 <code>CP = 4</code> 上下文并行时，如果不用首尾配对（Zig-Zag）而直接按顺序切 4 段，第 1 张卡与第 4 张卡的因果注意力计算量之比大约是多少？④ 若误把 DP 组当成 TP 组通信，解释为什么不同样本与分片矩阵不能混用。</p>
         </details>
 
-        <p><strong>本章回顾：</strong>能从矩阵、层、序列和专家四个切分位置推导出对应的通信操作；能用 <code>(p − 1) / (m + p − 1)</code> 估算流水线气泡，理解 Ring Attention 如何用在线 Softmax 与环形接力隐藏长序列通信；并能正确写出多维并行下的进程组与全局批大小。至此，训练侧的单卡剖析与多维并行（I.06–I.09）已完整收束；模型上线后面对的是并发请求排队、首字延迟与动态 KV 缓存管理，下一章 <a href="inference-service-architecture.html">I.10 LLM 推理服务架构</a> 将正式切入推理系统。</p>
+        <p><strong>本章回顾：</strong>能从矩阵、层、序列和专家四个切分位置推导出对应的通信操作；能用 <code>(p − 1) / (m + p − 1)</code> 估算流水线气泡，理解 Ring Attention 如何用在线 Softmax 与环形接力重叠计算和通信；并能正确写出多维并行下的进程组与全局批大小。至此，训练侧的单卡剖析与多维并行（I.06–I.09）已完整收束；模型上线后面对的是并发请求排队、首字延迟与动态 KV 缓存管理，下一章 <a href="inference-service-architecture.html">I.10 LLM 推理服务架构</a> 将正式切入推理系统。</p>
       </section>
 
       <section class="article-section" id="sources">
@@ -357,6 +375,9 @@
           <li><a href="https://arxiv.org/abs/1909.08053v4">Megatron-LM (v4)</a>：提出 Transformer 列切 + 行切层内张量并行与通信最小化方案。</li>
           <li><a href="https://arxiv.org/abs/1811.06965v5">GPipe (v5)</a>：流水线并行与微批排空分析；1F1B 调度见 PipeDream / Megatron-LM 后续工作。</li>
           <li><a href="https://arxiv.org/abs/2310.01889">Ring Attention with Blockwise Transformers for Near-Infinite Context</a>：提出固定本地 Q、环形接力 K/V 块并重叠通信的上下文并行方法。</li>
+          <li>配读 <a href="https://arxiv.org/abs/2104.09864">RoFormer</a> 的相对位置点积与 <a href="https://arxiv.org/pdf/2311.09431#page=4">Striped Attention §3</a> 的位置置换。先画八词的因果三角，再按卡加总每行的边。</li>
+          <li>对照 <a href="https://arxiv.org/pdf/2307.08691#page=6">FlashAttention-2 算法 1</a> 和 <a href="https://arxiv.org/pdf/2402.07443#page=7">I/O Complexity of Attention 定理 3.1</a>，回到 <a href="flash-attention-paper.html#cost">I.P1 的访存分析</a>，分别取片上容量小于和大于 d² 个标量，区分具体算法的访问量与标准矩阵乘法条件下的问题下界。跨卡传输另算。</li>
+          <li>实现对照见 PyTorch 2.9.1 的 <a href="https://github.com/pytorch/pytorch/blob/v2.9.1/torch/distributed/tensor/placement_types.py">Partial._partition_value</a>。</li>
           <li><a href="https://docs.pytorch.org/docs/2.9/distributed.tensor.parallel.html">PyTorch 2.9 Tensor Parallel API</a> 与 <a href="https://docs.pytorch.org/tutorials/intermediate/TP_tutorial.html">PyTorch 官方 TP 教程</a>：本章 CPU 实测使用的张量并行接口与延伸指南。</li>
           <li>延伸回看：<a href="moe-systems.html">I.04 MoE 专家通信</a> 与 <a href="sharded-training.html">I.08 状态分片</a>。</li>
         </ul>
@@ -366,9 +387,9 @@
       <footer>学习实验室 · I.09 混合并行（TP / PP / CP / EP / DP）</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
-  <script src="assets/hybrid-parallelism.js?v=2840abb21bd3"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+  <script src="assets/hybrid-parallelism.js?v=a711faf8dbb8"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -13,8 +13,13 @@ test('JSON-RPC invalid requests include id:null and version mismatch sends clien
  const invalid=new C.McpDemo().handle({bad:true});
  assert.equal(invalid.error.code,-32600);assert.equal('id' in invalid,true);assert.equal(invalid.id,null);
  const ready=new C.McpDemo();ready.step();ready.step();
- const badShape=ready.handle({jsonrpc:'2.0',id:9,method:'tools/call',params:{name:'catalog_query',arguments:{wrong:1}}});
+ const badShape=ready.handle({jsonrpc:'2.0',id:9,method:'tools/call',params:{name:'catalog_query',arguments:[]}});
  assert.equal(badShape.error.code,-32602);assert.equal(badShape.id,9);
+ for(const args of [{wrong:1},{max_price:'20'},{max_price:30},{}]){
+  const invalidInput=ready.handle({jsonrpc:'2.0',id:10,method:'tools/call',params:{name:'catalog_query',arguments:args}});
+  assert.equal(invalidInput.id,10);assert.equal(invalidInput.result.isError,true);
+  assert.equal(invalidInput.error,undefined);assert.equal(ready.calls,0);
+ }
 });
 
 test('received responses only become evidence after identity and catalog verification',()=>{

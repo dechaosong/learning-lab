@@ -21,10 +21,55 @@
   const input = document.getElementById('tensorInput'), axis = document.getElementById('tensorAxis');
   const result = document.getElementById('tensorResult'), status = document.getElementById('tensorStatus');
   const initial = '[[1, 2, 3], [4, 5, 6]]';
-  function invalidate() { result.textContent = '输入或轴已更改，请点击“逐项计算”重新计算。'; status.textContent = ''; }
+  const path = document.getElementById('tensorPath');
+  function invalidate() { path.replaceChildren(); result.textContent = '输入或轴已更改，请点击“逐项计算”重新计算。'; status.textContent = ''; }
+  function draw(matrix, r) {
+    const scroll = document.createElement('div');
+    scroll.className = 'tensor-scroll';
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role','region');
+    scroll.setAttribute('aria-label','矩阵与均值，点击带箭头的输出追溯输入');
+    const grid = document.createElement('div');
+    grid.className = 'tensor-grid';
+    grid.style.gridTemplateColumns = 'repeat(' + (r.shape[1]+r.axis) + ', minmax(3rem, auto))';
+    const detail = document.createElement('p');
+    detail.setAttribute('aria-live','polite');
+    const cells = [], buttons = [];
+    function focus(k) {
+      cells.forEach(([cell, index]) => cell.classList.toggle('summed', index===k));
+      buttons.forEach((el,i) => el.setAttribute('aria-pressed',String(i===k)));
+      detail.textContent = '第 ' + (k+1) + (r.axis?' 行':' 列') + ' → (' + r.terms[k].join(' + ') +
+        ') ÷ ' + r.terms[k].length + ' = ' + r.result[k] + '。保留 ' + r.result.length + ' 个输出。';
+    }
+    function output(k) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = (r.axis?'→ ':'↓ ') + (Number(r.result[k].toPrecision(5))===r.result[k]?'':'≈') + Number(r.result[k].toPrecision(5));
+      button.setAttribute('aria-label','输出第 '+k+' 项，均值 '+r.result[k]);
+      button.addEventListener('click',()=>focus(k));
+      buttons.push(button);
+      grid.append(button);
+    }
+    matrix.forEach((row,i)=>{
+      row.forEach((value,j)=>{
+        const cell = document.createElement('span');
+        cell.textContent = value;
+        grid.append(cell);
+        cells.push([cell,r.axis?i:j]);
+      });
+      if (r.axis) output(i);
+    });
+    if (!r.axis) r.result.forEach((_,k)=>output(k));
+    focus(0);
+    scroll.append(grid);
+    path.replaceChildren(scroll, detail);
+  }
   function run() {
+    path.replaceChildren();
     try {
-      const r = reduce(JSON.parse(input.value), Number(axis.value));
+      const matrix = JSON.parse(input.value);
+      const r = reduce(matrix, Number(axis.value));
+      draw(matrix,r);
       result.textContent = `输入形状 shape = [${r.shape.join(', ')}]\n` +
         `axis = ${r.axis}：沿第 ${r.axis} 轴求平均（合并并去掉该轴）\n` +
         r.terms.map((terms, i) => `输出第 ${i} 项 = (${terms.join(' + ')}) / ${terms.length} = ${r.result[i]}`).join('\n') +

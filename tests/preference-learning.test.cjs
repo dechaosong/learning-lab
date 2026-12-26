@@ -6,6 +6,10 @@ const P=require('../assets/preference-learning.js');
 const Lesson=require('../assets/lesson.js');
 const near=(a,b,t=1e-10)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
 const data=P.initial();
+assert.equal(data.train[0].id,'t-add');
+assert.equal(P.verify('因为 2+3=999。答案：5。',data.train[0].expected).pass,true);
+assert.ok(data.holdout.some(r=>r.expected===11));
+assert.ok(!data.train.some(r=>r.expected===11));
 // Independent analytic reference values.
 near(P.sigmoid(Math.log(3)),.75);near(P.softplus(-Math.log(3)),Math.log(4/3));
 near(P.softplus(0),Math.log(2));

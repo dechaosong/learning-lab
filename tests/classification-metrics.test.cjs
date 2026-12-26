@@ -38,4 +38,40 @@ test('真实UI先选验证后测测试，测试不改选择；编辑任何输入
 test('真实UI编辑沙盒不会修改固定协议数据，重置恢复默认与全部结果失效',()=>{const h=harness(),n=h.nodes;h.change('cmData','[]');h.click('cmFull');h.click('cmChoose');assert.match(n.cmSelectionNote.textContent,/阈值 0\.42.*总代价=2/);h.click('cmTest');assert.match(n.cmTestNote.textContent,/T1–T8前向评估/);h.change('cmTransform','square','change');assert.equal(n.cmTestResult.hidden,true);h.click('cmFull');h.click('cmChoose');assert.match(n.cmSelectionNote.textContent,/阈值 0\.16/);h.click('cmReset');assert.equal(n.cmTransform.value,'compress');assert.equal(n.cmThreshold.value,'.5');assert.equal(n.cmFP.value,'1');assert.equal(n.cmFN.value,'3');assert.deepEqual(JSON.parse(n.cmData.value),validation);assert.equal(n.cmPanel4.hidden,true);assert.equal(n.cmTest.disabled,true);});
 test('测试揭示提示跨编辑、非法输入与恢复默认保留，重复揭示只累计不冒称盲测',()=>{const h=harness(),n=h.nodes;assert.match(n.cmTestHistory.textContent,/尚未揭示.*不代表盲测/);h.click('cmFull');h.click('cmChoose');h.click('cmTest');assert.match(n.cmTestHistory.textContent,/已揭示测试 1 次/);h.change('cmData','[');h.click('cmFull');assert.match(n.cmError.textContent,/JSON语法无效/);assert.equal(n.cmTestResult.hidden,true);assert.match(n.cmTestHistory.textContent,/已揭示测试 1 次/);h.click('cmReset');assert.match(n.cmTestHistory.textContent,/已揭示测试 1 次/);assert.equal(n.cmTest.disabled,true);h.click('cmFull');h.click('cmChoose');h.click('cmTest');assert.match(n.cmTestHistory.textContent,/已揭示测试 2 次.*教学探索/);});
 test('先猜再验任务中的阈值、变换与代价对照可独立复算',()=>{const at7=M.metrics(M.transform(validation,'compress'),.7);assert.deepEqual([at7.tp,at7.fp,at7.fn],[1,1,2]);assert.deepEqual(M.metrics(M.transform(validation,'square'),.25).rows.map(r=>r.predicted),M.metrics(validation,.5).rows.map(r=>r.predicted));const costlyFP=M.chooseThreshold(validation,{fp:3,fn:1},'compress');near(costlyFP.threshold,.82);assert.equal(costlyFP.validation.totalCost,2);assert.match(html,/先猜再验/);});
+test('十进制变换与扫描、阈值比较、手工回填使用相同分数',()=>{
+  for (const [kind,score] of [['compress',.66],['square',.49]]) {
+    for (const [threshold,n] of [[score-1e-12,4],[score,4],[score+1e-12,2]]) {
+      const r=M.analyze(validation,{threshold,transformation:kind});
+      assert.equal(r.changed[2].p,score);
+      assert.equal(r.current.predictedPositive,n);
+      assert.equal(r.ranking.points.find(p=>p.threshold===score).predictedPositive,4);
+    }
+  }
+  const h=harness(),n=h.nodes;
+  h.change('cmThreshold','0.66');h.click('cmFull');
+  assert.match(n.cmRows.textContent,/V3 0.7 0.66 1 1 TP V4 0.7 0.66 0 1 FP/);
+  assert.match(n.cmThresholds.textContent,/0\.66 2 2 1 3/);
+  const data=[.6999999999999999,.7,.7000000000000002].map((p,i)=>({id:'r'+i,p,y:1}));
+  h.change('cmData',JSON.stringify(data));h.click('cmFull');
+  assert.match(n.cmThresholds.textContent,/0\.6600000000000001 1 .*0\.66 2 .*0\.6599999999999998 3/);
+  h.change('cmThreshold','0.6600000000000001');h.click('cmFull');
+  assert.match(n.cmConfusion.textContent,/1 0 0 2/);
+  data[2].p=.7000000000000001;
+  assert.throws(()=>M.transform(data),/合并/);
+});
+test('等代价与 F₁ 的选择及空分母，切换预设会使旧协议失效',()=>{
+  const r=M.bestPoints(M.curves(validation,{fp:1,fn:1}).points);
+  assert.deepEqual([r.cost.threshold,r.f1.threshold],[.9,.4]);
+  assert.deepEqual([r.cost.f1,r.f1.f1],[.5,.75]);
+  assert.deepEqual([r.cost.totalCost,r.f1.totalCost],[2,2]);
+  assert.equal(M.metrics([],null).f1,null);
+  assert.equal(M.metrics(validation,null).f1,0);
+  const h=harness(),n=h.nodes;
+  h.click('cmFull');h.click('cmChoose');h.click('cmEqualCost');
+  assert.equal(n.cmTest.disabled,true);
+  assert.match(n.cmObjectives.textContent,/最低代价 2，取 τ = 0\.9.*最高 F₁ = 0\.75，取 τ = 0\.4/);
+  h.change('cmFN','3');h.click('cmFull');
+  assert.match(n.cmObjectives.textContent,/最低代价 2，取 τ = 0\.4/);
+  h.click('cmReset');assert.equal(n.cmPanel3.hidden,true);
+});
 console.log(`${passed} classification-metrics tests passed`);

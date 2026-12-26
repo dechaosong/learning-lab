@@ -106,9 +106,10 @@ def ranking(scores,seen):
     # Stable column order is ascending original item ID.
     if np.shape(scores)!=np.shape(seen) or np.ndim(seen)!=2 or np.asarray(seen).dtype!=np.bool_:
         raise ValueError('Expected matching score/boolean seen matrices')
-    if np.any((~seen).sum(1)<PROTOCOL['k']):
-        raise ValueError('Fewer than K eligible items; this fixed-length lab refuses to fill with seen items')
-    scores=np.asarray(scores).copy();scores[seen]=-np.inf
+    eligible=~np.asarray(seen) & np.isfinite(scores)
+    if np.any(eligible.sum(1)<PROTOCOL['k']):
+        raise ValueError('Fewer than K eligible items; require unseen items with finite scores')
+    scores=np.where(eligible,scores,-np.inf)
     return np.argsort(-scores,axis=1,kind='stable')[:,:PROTOCOL['k']]
 
 def evaluate(scores, targets, seen, slice_mask=None):

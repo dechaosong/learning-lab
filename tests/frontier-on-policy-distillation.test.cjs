@@ -33,3 +33,22 @@ test('换 KL 方向只改变给定历史的损失；游标的边界遵从半开�
     near(lossSum / 100, comparePrefixes(source, 'reverse', 0).expected);
   }
 });
+
+test('第二轮局部 KL 下降，重新采样可逆转期望损失方向', () => {
+  const {twoRounds} = require('../assets/frontier-on-policy-distillation.js');
+  const [before, frozen] = twoRounds(false, 95, 10);
+  const [, moved] = twoRounds(true, 95, 10);
+  const kl = 0.8 * Math.log(0.8 / 0.53) + 0.2 * Math.log(0.2 / 0.47);
+  near(frozen.expected, 0.75 * kl);
+  near(moved.expected, 0.95 * kl);
+  assert.ok(moved.local < before.local);
+  assert.ok(frozen.expected < before.expected && moved.expected > before.expected);
+  assert.equal(frozen.token, 'A');
+  assert.equal(moved.token, 'B');
+  for (let b = 5; b <= 95; b += 5) {
+    const visits = Array.from({length:100}, (_,u) => twoRounds(true,b,u)[1]);
+    assert.equal(visits.filter(r => r.token === 'B').length, b);
+    assert.equal(visits[100-b].token, 'B');
+    near(visits.reduce((sum,r) => sum + r.observed, 0)/100, kl*b/100);
+  }
+});

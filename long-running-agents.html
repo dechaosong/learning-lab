@@ -40,7 +40,7 @@
 
     <section class="article-section" id="milestones">
       <h2>01 · 每个里程碑都要有明确产出和失败条件</h2>
-      <p>要让任务经得起中断和重接，第一步是把目标定义为<strong>有限、可核验的里程碑序列</strong>，而不是笼统的“持续推进”。本章固定一份资料汇总任务：从输入源 <code>reports-v1</code> 中筛出标记为 <code>include = true</code> 的三条记录（<code>A = 12</code>、<code>B = 18</code>、<code>C = 20</code>），排除 <code>D = 30</code>（<code>include = false</code>），依次产出提取文件、汇总统计和交付清单。最终是否成功，不看工作器自称做了多少步，而由独立的最终检查程序核实三项记录、总额 <code>50</code> 以及所有输入和产物的哈希身份。</p>
+      <p>要让任务经得起中断和重接，第一步是把目标定义为<strong>有限、可核验的里程碑序列</strong>，而不是笼统的“持续推进”。本章固定一份资料汇总任务：从输入源 <code>reports-v1</code> 中筛出标记为 <code>include = true</code> 的三条记录（<code>A = 12</code>、<code>B = 18</code>、<code>C = 20</code>），排除 <code>D = 30</code>（<code>include = false</code>），依次产出提取文件、汇总统计和交付清单。最终是否成功，不看工作器自称做了多少步，而由独立的最终检查程序核实三项记录、总额 <code>50</code> 以及工件内容与哈希引用。工作器检查输入文件原始字节和代码版本，独立验收比较解析后的固定输入内容。</p>
       <div class="table-scroll">
         <table class="long-table">
           <thead>
@@ -129,7 +129,7 @@
 
     <section class="article-section" id="lab">
       <h2>04 · 交互实验：完成一次中断交接，再注入漂移故障</h2>
-      <p>按下面的顺序体验一遍完整流程：先点击“完成第一单元并中断”，确认旧上下文变成 <code>null</code>；接着点一次“独立最终验收”，记下这时的版本号与未通过原因；然后依次点击“新上下文恢复”和“继续剩余单元”，观察待办是否清空，再做一次独立验收。展开底部的详情面板，核对三份工件、三条发布记录与 <code>12 + 18 + 20 = 50</code>。</p>
+      <p>网页直接从已选中的三项金额开始，省略过滤 D 和真实哈希计算。按下面的顺序体验一遍完整流程：先点击“完成第一单元并中断”，确认旧上下文变成 <code>null</code>；接着点一次“独立最终验收”，记下这时的版本号与未通过原因；然后依次点击“新上下文恢复”和“继续剩余单元”，观察待办是否清空，再做一次独立验收。展开底部的详情面板，核对三份工件、三条发布记录与 <code>12 + 18 + 20 = 50</code>。</p>
       <p>接下来把情境切换到“持久记录提交后、文件生成前中断”：你会看到恢复前后的发布记录数都保持为 <code>1</code>，恢复动作只是补齐缺失的文件和交接包。最后依次测试来源漂移、工件漂移和虚假完成清单，观察三种故障各自触发了怎样的阻断依据。</p>
       <div class="long-controls">
         <label for="longCase">情境
@@ -194,7 +194,7 @@ python3 labs/long_running_agents/worker.py run --root /tmp/long-work-manual --li
 python3 labs/long_running_agents/worker.py run --root /tmp/long-work-manual
 python3 labs/long_running_agents/oracle.py --root /tmp/long-work-manual</pre>
       <p>脚本还内置了另一个崩溃点 <code>--crash after-handoff</code>（在写出交接包后以退出码 <code>76</code> 退出）。无论从哪一个断点恢复，任务跑完后都应该恰好留下 <code>3</code> 条唯一工件发布记录；全部完成后再次运行工作器，新增记录数必须为 <code>0</code>。一旦出现输入源漂移（<code>source_drift</code>）或工件漂移（<code>artifact_drift</code>），工作器会在新里程碑开始前停止，保留现场便于排查。</p>
-      <p>最后的 <code>oracle.py</code> 是完全独立的验收程序：它不导入工作器代码，也不凭交接清单里的勾选状态判断通过，而是以只读方式打开 SQLite 数据库和磁盘工件，逐项复核输入、内容与哈希引用。即使清单里全部标着“已完成”，只要磁盘上缺了汇总或交付文件，独立验收一样不放行。完整命令参数与实验边界见 <a href="labs/long_running_agents/README.md">本地实验说明文档</a>。</p>
+      <p>最后的 <code>oracle.py</code> 是完全独立的验收程序：它不导入工作器代码，也不凭交接清单里的勾选状态判断通过，而是以只读方式打开 SQLite 数据库和磁盘工件，逐项复核解析后的输入、工件内容与哈希引用。设想只给 source.json 末尾加一个换行。解析结果不变，独立验收的输入检查仍可通过，但工作器重启会报 <code>source_drift</code>。即使清单里全部标着“已完成”，只要磁盘上缺了汇总或交付文件，独立验收一样不放行。完整命令参数与实验边界见 <a href="labs/long_running_agents/README.md">本地实验说明文档</a>。</p>
     </section>
 
     <section class="article-section" id="cases">
@@ -208,14 +208,15 @@ python3 labs/long_running_agents/oracle.py --root /tmp/long-work-manual</pre>
       </ul>
     </section>
 
+    <aside class="note" id="reservation"><strong><a href="agent-trace-evaluation.html#reservation">接续 T19</a></strong>　重启前要存什么？记录任务 T19、原键 T19-R01-2、版本 2、36 元、已发一次、已取消、结果未知、已接纳回执为空。只写“用户取消”会漏掉哪次待查操作？<a href="typed-agent-decisions.html#reservation">去 G.17 判断能否自动补单</a>。</aside>
     <section class="article-section" id="practice">
       <h2>练习与迁移思考</h2>
       <div class="quiz">
         <form class="choice-exercise" id="long-count" data-answer="b" data-explanation="第一次事务已经把 extract 提交进持久记录库；恢复时只需要根据已有记录重建缺失文件，不会再次登记 extract。加上后续 summary 和 delivery 各登记一次，总共是 3 条，不是 4 条。">
           <fieldset>
             <legend>手算 · <code>extract</code> 已提交到持久化记录库，但文件还没来得及写出就崩溃了；恢复并跑完全部任务后，一共应有几条发布记录？</legend>
-            <label><input type="radio" name="long-count" value="a">4 条，因为重启后需要把 <code>extract</code> 重新发布一遍。</label>
             <label><input type="radio" name="long-count" value="b">3 条，恢复时直接从已有记录重建缺失文件，不重复登记同一里程碑。</label>
+            <label><input type="radio" name="long-count" value="a">4 条，因为重启后需要把 <code>extract</code> 重新发布一遍。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -232,14 +233,14 @@ python3 labs/long_running_agents/oracle.py --root /tmp/long-work-manual</pre>
         <summary>自查要点</summary>
         <p>确认恢复过程由全新进程读取磁盘状态完成；能清楚区分“首次登记里程碑”和“从已有持久记录重建文件”；输入源或已有工件发生漂移时能及时阻断后续步骤；绝不以交接清单里的勾选状态代替独立的最终内容验收。</p>
       </details>
-      <p>学完跨进程工件交接后，下一章 <a href="typed-agent-decisions.html">G.17 有类型决策模型与概率校准</a> 会把镜头拉回到“模型做路由决策”本身——探讨如何用严格的输出类型、留出集阈值与概率校准把控何时自动执行、何时转交人工复核；随后的 <a href="context-engineering-protocols.html">G.18 上下文工程与现代协议栈</a> 则会从上下文窗口预算出发，系统整合前面的记忆、工具与协议实践。</p>
+      <p>学完跨进程工件交接后，下一章 <a href="typed-agent-decisions.html">G.17 有类型决策模型与概率校准</a> 会把镜头拉回到“模型做路由决策”本身——探讨如何用严格的输出类型、验证集选阈值、留出集评估和概率校准把控何时自动执行、何时转交人工复核；随后的 <a href="context-engineering-protocols.html">G.18 上下文工程与现代协议栈</a> 则会从上下文窗口预算出发，系统整合前面的记忆、工具与协议实践。</p>
     </section>
 
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/long-running-agents.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

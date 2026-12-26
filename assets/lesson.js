@@ -159,6 +159,24 @@
     updateProgressLabel();
   }
   root.Lesson.recordExercise = (id, passed) => record('exercise', id, Boolean(passed));
+  document.querySelectorAll('figure.ptf-figure,figure.cep-figure,figure.mss-figure,figure.msa-svg-box').forEach(fig => {
+    fig.tabIndex = 0;
+    fig.setAttribute('aria-label', (fig.querySelector('svg')?.getAttribute('aria-label') || '示意图') + '，窄屏可横向滚动');
+  });
+  // A grade describes the last submitted value. Editing does not undo past practice.
+  document.querySelectorAll('form.numeric-exercise, form.choice-exercise').forEach(form => {
+    const out = form.querySelector('.feedback');
+    if (!out) return;
+    function edited() {
+      if (!out.dataset.state) return;
+      out.textContent = '';
+      delete out.dataset.state;
+      out.classList.remove('correct', 'incorrect');
+    }
+    form.addEventListener('input', edited);
+    form.addEventListener('change', edited);
+    form.addEventListener('reset', edited);
+  });
   function feedback(form, result) {
     const out = form.querySelector('.feedback');
     if (!out) return;
@@ -180,12 +198,23 @@
     });
   });
   document.querySelectorAll('.choice-exercise').forEach(form => {
+    let help = form.querySelector('details');
+    if (!help && form.dataset.explanation) {
+      help = document.createElement('details');
+      const title = document.createElement('summary');
+      title.textContent = '查看本题解析';
+      const reason = document.createElement('p');
+      reason.textContent = form.dataset.explanation;
+      help.append(title, reason);
+      form.append(help);
+    }
     form.addEventListener('submit', event => {
       event.preventDefault();
       const selected = form.querySelector('input[type=radio]:checked');
       const correct = Boolean(selected && selected.value === form.dataset.answer);
       const detail = selected ? selected.dataset.feedback : '';
-      feedback(form, {correct, message: !selected ? '先选择一个答案，再检查。' : correct ? '判断正确。' + (form.dataset.explanation || detail || '') : detail || '再想一想：区分输入、计算过程和最终目标。可以展开提示后再试。'});
+      const retry = help && !help.open ? '还没答对。可以展开本题下方的说明，核对后再试。' : '还没答对。找出这个选项不符合题目条件的地方，再试一次。';
+      feedback(form, {correct, message: !selected ? '先选择一个答案，再检查。' : correct ? '判断正确。' + (form.dataset.explanation || detail || '') : detail || retry});
     });
   });
   const chapters = course ? [...course.modules.flatMap(m => m.chapters.map(c => ({...c, moduleId:m.id, moduleTitle:m.title}))), ...(course.guides || []).map(c=>({...c,moduleId:'guides',moduleTitle:'学习导学'})), ...(course.mathematicsPages || []).map(c=>({...c,moduleId:'mathematics',moduleTitle:'数学工具箱'})), ...(course.projects || []).map(c=>({...c,moduleId:'projects',moduleTitle:'综合项目'}))] : [];
@@ -422,13 +451,13 @@
     if (chapter === 'H.06' && stepPart === 'basic') {
       const basicsSec = document.getElementById('basics');
       const basicEnd = document.getElementById('basic-end');
-      const extendedIds = ['extended', 'selection', 'judge', 'practice', 'recap', 'ep-foundation', 'ev2-foundation', 'enc3-foundation'];
+      const extendedIds = ['extended', 'selection', 'judge', 'practice', 'recap', 'trace-evidence', 'ep-foundation', 'ev2-foundation', 'enc3-foundation'];
       const extendedEls = extendedIds.map(id => document.getElementById(id)).filter(Boolean);
       const llmSteps = routeIndex >= 0 ? route : (course?.routes?.llmSteps || []);
       const basicIdx = llmSteps.findIndex(s => s.code === 'H.06' && s.part === 'basic');
       const extIdx = llmSteps.findIndex(s => s.code === 'H.06' && s.part === 'extended');
       const basicStepNo = basicIdx >= 0 ? basicIdx + 1 : 3;
-      const extStepNo = extIdx >= 0 ? extIdx + 1 : 21;
+      const extStepNo = extIdx >= 0 ? extIdx + 1 : 20;
       if (basicsSec && !document.getElementById('evalBasicBanner')) {
         const banner = document.createElement('aside');
         banner.className = 'note eval-focus-banner';

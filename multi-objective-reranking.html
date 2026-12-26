@@ -62,7 +62,7 @@
         </table>
       </div>
       <p>取默认权重 a = 0.7、b = 0.2、c = 0.1，可以算出 A 的单条基分 u<sub>A</sub> = 0.7 × 0.95 + 0.2 × 0.875 + 0.1 × 0.5 = 0.890。若把三个权重同乘一个正数，归一化结果不变；如果单独调高毛利权重 c，就相当于明确把决策重心偏向高利润商品。</p>
-      <aside class="warning">请注意区分“条件毛利”与“期望收益”：这里的毛利是在“已经卖出 1 本”的前提下获得的金额，本例并没有乘以购买概率（CVR），也未计入退货率、库存或长期复购。因此 m 只是收益代理，高基分 u 只代表它契合当前设定的打分公式，并不自动等同于更高的线上收入或满意度。</aside>
+      <aside class="warning">请注意区分“条件毛利”与“期望收益”：这里的毛利是在“已经卖出 1 本”的前提下获得的金额，若只计点击后购买，每次点击的期望毛利要乘条件购买率 CVR，每次曝光还要再乘 CTR（见 C.08）。本例未乘这些概率，也未计入退货率、库存或长期复购。因此 m 只是收益代理，高基分 u 只代表它契合当前设定的打分公式，并不自动等同于更高的线上收入或满意度。</aside>
     </section>
 
     <section class="article-section" id="list-objective">
@@ -85,7 +85,7 @@
         <summary>为什么惩罚项用最大相似度 maxSim，而不是与已选项的相似度总和？</summary>
         <p>取最大值（maxSim）重点盯防“高度撞车”——只要列表里已经有一本非常相似的书，新候选就会受到足够大的惩罚；而如果改用相似度总和，多个弱相关的书累积起来也可能把原本不错的候选拉下去，且惩罚项会随列表长度线性膨胀。此外，后文用来评估列表的“平均两两多样性”与这里的逐步 maxSim 惩罚并非同一个函数，因此 MMR 目标分更高，并不自动保证平均两两多样性更高。</p>
       </details>
-      <aside class="note"><strong>工业重排的两类进阶方法：</strong>① <strong>DPP（行列式点过程，Determinantal Point Process）</strong>把候选集合的质量与特征相似度编码进半正定核矩阵 L，通过最大化子集行列式 det(L<sub>S</sub>)（几何上对应向量张成的体积）同时兼顾个体相关性与全局集合多样性，避免了 MMR 只看“两两最大相似度”的局部视野；② <strong>列表级神经重排（如 PRM / SetRank）</strong>用自注意力在整批候选之间做跨项上下文交互，直接捕捉“相邻商品价格对比、题材连贯性与视觉疲劳”等精细的列表效应。</aside>
+      <aside class="note"><strong>工业重排的两类进阶方法：</strong>① <a href="https://arxiv.org/pdf/1207.6083#page=18">DPP（行列式点过程，Determinantal Point Process）</a>把候选集合的质量与特征相似度编码进半正定核矩阵 L，集合 S 的概率为 det(L<sub>S</sub>) / det(I + L)。若 L 是特征向量的 Gram 矩阵，分子是所张平行多面体的体积平方。最大化它是找最可能的集合（MAP），与从分布中抽样不同。② <strong>列表级神经重排（如 PRM / SetRank）</strong>用自注意力建模候选间的上下文。无位置特征的 <a href="https://arxiv.org/abs/1912.05891">SetRank</a> 无法直接辨认原榜相邻关系，需另给位置信息。</aside>
     </section>
 
     <section class="article-section" id="metrics">
@@ -197,7 +197,7 @@
     <section class="article-section rm-extension" id="rm-cpu-practice">
       <h2>延伸实践 · 用 Python 复现重排与同长度穷举验证</h2>
       <p>如果你想在命令行脚本里检查多目标缩放、每轮淘汰记录、短列表容量证明和同长度穷举结果，可以直接运行仓库提供的本地 Python 复现代码。它使用与本页完全一致的 6 本模拟候选书，自动跑通三组典型配置：贪心次优反例（λ = 0.8、K = 5、出版社上限 2）、短列表容量验证（λ = 0.8、K = 6、出版社上限 1）以及空列表边界（相关性下限 1）。</p>
-      <svg viewBox="0 0 620 86" role="img" aria-label="先定尺度与硬约束 → MMR 逐项选择 → 同长度穷举验证"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">先定尺度与硬约束</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">MMR 逐项选择</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">同长度穷举验证</text></svg>
+      <div class="lesson-wide-plot" style="--natural-width:620px" tabindex="0" role="region" aria-label="先定尺度与硬约束 → MMR 逐项选择 → 同长度穷举验证"><svg viewBox="0 0 620 86" role="img" aria-label="先定尺度与硬约束 → MMR 逐项选择 → 同长度穷举验证"><rect x="0" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="98" y="40" text-anchor="middle" fill="#24314d" font-size="14">先定尺度与硬约束</text><text x="199" y="40" fill="#24314d">→</text><rect x="210" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="308" y="40" text-anchor="middle" fill="#24314d" font-size="14">MMR 逐项选择</text><text x="409" y="40" fill="#24314d">→</text><rect x="420" y="8" width="195" height="55" rx="8" fill="#eef3ff" stroke="#8b9bbf"/><text x="518" y="40" text-anchor="middle" fill="#24314d" font-size="14">同长度穷举验证</text></svg></div>
       <h3>在代码里保留每一步的筛选凭证</h3>
       <p>本地脚本默认取 <code>alpha = 0.8</code>（对应正文中的 λ = 0.8），目标函数写为：</p>
       <div class="formula">J(π) = Σₜ [0.8 U(πₜ) − 0.2 maxⱼ&lt;ₜ sim(πₜ, πⱼ)]<br>sim = 0.8 × 1[同主题] + 0.2 × 1[同出版社]，空前缀 max = 0</div>
@@ -269,11 +269,11 @@
         <details><summary>逐步提示 / 答案</summary><p>列表覆盖了 1 个主题，分母仍保持原始候选池的 3 个主题（不能改成过滤后的 1），因此答案是 1 / 3 ≈ 0.333333。</p></details>
       </form>
 
-      <form class="choice-exercise quiz" id="mr-boundary-ex" data-answer="utility" data-explanation="λ = 1 只是关闭了相似度惩罚，但基分 u 仍可混合多个目标，且硬约束依然生效。">
+      <form class="choice-exercise quiz" id="mr-boundary-ex" data-answer="utility" data-explanation="λ = 1 只是关闭了相似度惩罚，但基分 u 仍可混合多个目标，且硬约束依然生效。默认前三恰好与纯相关性相同。要让公式退化，需让质量与毛利权重归零，保留正的相关性权重。">
         <h3>6 · λ = 1 就等于纯相关性 Top-K 吗</h3>
         <p>保持默认三目标权重不变，只把 λ 调成 1，以下哪项描述准确？</p>
         <label><input type="radio" name="mr-boundary" value="relevance">结果必然等同于不加任何约束的纯相关性 Top-K。</label>
-        <label><input type="radio" name="mr-boundary" value="utility">在满足硬约束的候选中按多目标基分 u 排序；只有当质量与毛利权重也都归零且无硬约束拦截时，才退化为纯相关性排序。</label>
+        <label><input type="radio" name="mr-boundary" value="utility">在满足硬约束的候选中按多目标基分 u 排序；公式仍包含质量与毛利，本批前三恰好也为 A、B、C。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -314,8 +314,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/multi-objective-reranking.js?v=5db6924a6fdf"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

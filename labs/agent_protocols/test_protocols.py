@@ -67,6 +67,19 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(ProtocolError, 'rpc_-32601'):
                 c.request('resources/list')
 
+    def test_envelope_and_input_validation(self):
+        s = Session()
+        s.phase = 'ready'
+        def call(i, args):
+            return s.handle(req(i, 'tools/call', {'name': 'catalog_query', 'arguments': args}))
+        self.assertEqual(call(1, [])['error']['code'], -32602)
+        for i, args in enumerate([{'wrong': 1}, {'max_price': '20'}, {'max_price': 30}, {}], 2):
+            self.assertTrue(call(i, args)['result']['isError'])
+        self.assertEqual(s.tool_attempts, 0)
+        s.fault = 'tool-error'
+        self.assertTrue(call(6, {'max_price': 20})['result']['isError'])
+        self.assertEqual(s.tool_attempts, 1)
+
     def test_duplicate_ids_and_invalid_parameter_types(self):
         s = Session()
         self.assertEqual(s.handle(req(1, 'ping'))['result'], {})

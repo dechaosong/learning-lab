@@ -28,6 +28,7 @@
 <li>理解 Pre-Norm（尤其是 Pre-RMSNorm）与 Post-Norm 的结构差异，看懂现代大模型如何借助残差主干稳定训练几十甚至上百层。</li>
 </ul>
 <p id="fd-prerequisites">先修建议：<a href="batch-tensors.html">B.03 向量化、张量与批量</a>、<a href="training-loop.html">B.04 完整训练循环与自动微分</a>、<a href="initialization-gradients.html">B.06 初始化与梯度稳定性</a>、<a href="chain-rule-jacobian.html">M.05 链式法则、Jacobian 与反向累加</a>。页内两台工作台彼此独立，方便分别钻研归一化与残差。</p>
+<p class="note"><strong>28 步核心路线</strong>　对形状 [B, T, D] 的输入，LayerNorm(D) 为每个位置单独统计 D 个特征。先在<a href="#axis">第 1 节</a>看 LayerNorm 如何沿每个位置的特征轴统计，再到<a href="#shortcut-shapes">第 4 节</a>画出绕开子层的那条边，标出相加两侧的形状。能解释 2 维输入如何与 3 维分支相加，就可以继续主线。</p>
 <div class="lesson-meta"><span>建议 70–90 分钟</span><span>两台交互工作台 · 9 道自动题 + 1 道开放自检</span><span>逐轴统计 + 残差反传</span></div>
 </header>
 
@@ -79,8 +80,9 @@
 </figure>
 
 <section class="article-section" id="mode">
-<h2>02 · 训练状态、RMSNorm 与三种归一化的全面对比</h2>
-<p>在 <a href="training-loop.html">B.04</a> 里我们把 <code>forward</code>、<code>backward</code> 和 <code>step</code> 分得清清楚楚；到了 BatchNorm 这里，要再补一条极容易踩坑的规则：<strong>在 BN 的训练模式下，只要执行一次 <code>forward</code>，就会立刻更新层内保存的滑动统计缓冲（<code>running_mean</code> 与 <code>running_var</code>）</strong>，不需要等到 <code>optimizer.step()</code>！等到切换为 <code>eval()</code> 推理模式时，BN 不再算当前批的均值和方差，而是直接读取已经冻结的滑动缓冲，从而保证推理时每次输入单条样本也能稳定输出。</p>
+<h2>02 · 训练状态与四种归一化的对比</h2>
+<p>PyTorch 的 <code>BatchNorm1d</code> 默认 <code>track_running_stats=True</code>。训练模式下，每次有效前向都会更新滑动均值和方差，无需等到 <code>optimizer.step()</code>。切到 <code>eval()</code> 后读取已保存的统计量。若创建层时设为 False，训练和评估都用当前批统计。使用批统计时每通道需有多个元素，二维 [1, C] 不够，三维 [1, C, 4] 每通道有 4 个，可以计算。</p>
+<p>以下公式取二维输入 [B, C]，按默认设置跟踪滑动统计，每通道有 B 个元素。</p>
 <div class="formula">BN 训练归一化：使用本批总体方差 v_batch = (1 / B) Σᵢ (xᵢ − μ)²。<br>
 BN 更新滑动方差：使用无偏估计 s² = (1 / (B − 1)) Σᵢ (xᵢ − μ)² = B · v_batch / (B − 1)（要求 B &gt; 1）。<br>
 滑动更新规则：r_new = (1 − m) · r_old + m · stat_batch（在 PyTorch 中，m 是<strong>新批统计的权重</strong>）。<br>
@@ -89,24 +91,24 @@ BN 推理前向：y = γ · (x − running_mean) / √(running_var + ε) + β。
 <p>还要留意 <strong>B = 1 边界</strong>：对二维输入做 BN 训练时，每列只有 1 个数，总体公式虽然能算出 <code>μ = x, v = 0, y = β</code>，但分母为 <code>B − 1 = 0</code> 的无偏方差根本没有定义，PyTorch 在训练模式下会直接报错拒绝。相反，LN 和下面要讲的 RMSNorm 都在单样本内部沿特征维计算，无论批大小是 1 还是 1000，训练和推理行为完全一致，不维护任何滑动缓冲。</p>
 
 <h3>现代大模型的标配：RMSNorm 与 BN / LN 对比</h3>
-<p>在大语言模型（如 LLaMA、Qwen、DeepSeek、Gemma 等）的源码里，你最常见到的归一化既不是 BatchNorm，甚至也常常不再是标准 LayerNorm，而是更简洁的 <strong>RMSNorm（Root Mean Square Layer Normalization，均方根层归一化）</strong>。研究（Zhang &amp; Sennrich, 2019）发现，LayerNorm 之所以有效，主要归功于<strong>尺度归一化（re-scaling）</strong>，而非减去均值的中心化（re-centering）。因此 RMSNorm 直接省去求均值、减均值和偏置参数 β，只用向量的均方根（RMS）来做缩放：</p>
+<p>在大语言模型（如 LLaMA、Qwen、DeepSeek、Gemma 等）的源码里，你最常见到的归一化既不是 BatchNorm，甚至也常常不再是标准 LayerNorm，而是更简洁的 <strong>RMSNorm（Root Mean Square Layer Normalization，均方根层归一化）</strong>。Zhang &amp; Sennrich（2019）提出一个假设，保留尺度归一化可能已足够，中心化未必必需。论文在一组任务上检验了这个想法。本例 RMSNorm 直接省去求均值、减均值和偏置参数 β，只用向量的均方根（RMS）来做缩放：</p>
 <div class="formula">对单个位置的特征向量 x ∈ ℝᵈ：<br>
 RMS(x) = √( (1 / d) Σₖ₌₁ᵈ xₖ² + ε )； yⱼ = γⱼ · xⱼ / RMS(x)。</div>
-<p>拿本章第一行 <code>x = [1, 3]</code>、<code>γ = [1, 1]</code>、<code>ε = 1</code> 手算一遍对比：LN 先减均值 2，输出 <code>[−0.707107, +0.707107]</code>；而 RMSNorm 直接算均方 <code>(1² + 3²) / 2 = 5</code>，分母 <code>RMS(x) = √(5 + 1) = √6 ≈ 2.449490</code>，输出 <code>[1/√6, 3/√6] ≈ [0.408248, 1.224745]</code>——保留了正负方向，把整体幅值拉回到单位尺度，且计算只需一次归约，在 GPU 访存受限时明显更快。</p>
+<p>拿本章第一行 <code>x = [1, 3]</code>、<code>γ = [1, 1]</code>、<code>ε = 1</code> 手算一遍对比：LN 先减均值 2，输出 <code>[−0.707107, +0.707107]</code>；而 RMSNorm 直接算均方 <code>(1² + 3²) / 2 = 5</code>，分母 <code>RMS(x) = √(5 + 1) = √6 ≈ 2.449490</code>，输出 <code>[1/√6, 3/√6] ≈ [0.408248, 1.224745]</code>。这里 γ 为全 1，因此保留向量方向。省去中心化后，实际延迟和访存量仍取决于融合内核、维度和硬件。</p>
 
 <div class="table-scroll" tabindex="0" aria-label="BatchNorm、GroupNorm、LayerNorm 与 RMSNorm 对比表">
 <table class="matrix-table">
 <thead><tr><th>维度</th><th>BatchNorm (BN)</th><th>GroupNorm (GN)</th><th>LayerNorm (LN)</th><th>RMSNorm</th></tr></thead>
 <tbody>
-<tr><td><strong>统计范围</strong></td><td>跨样本，沿 batch 轴（同通道）</td><td>单样本内，将通道分成 G 组，每组沿组内通道与空间维统计</td><td>单样本 / 单 token 内，沿特征轴 D</td><td>单样本 / 单 token 内，沿特征轴 D</td></tr>
+<tr><td><strong>统计范围</strong></td><td>同通道内沿批轴和空间或序列轴</td><td>单样本内，将通道分成 G 组，每组沿组内通道与空间维统计</td><td>单样本 / 单 token 内，沿特征轴 D</td><td>单样本 / 单 token 内，沿特征轴 D</td></tr>
 <tr><td><strong>核心公式</strong></td><td>(x − μ_B) / √(v_B + ε) · γ + β</td><td>(x − μ_G) / √(v_G + ε) · γ + β</td><td>(x − μ_D) / √(v_D + ε) · γ + β</td><td>x / √(mean(x²) + ε) · γ</td></tr>
 <tr><td><strong>减均值 &amp; 偏置 β</strong></td><td>减均值；有 γ 和 β</td><td>减均值；有 γ 和 β</td><td>减均值；有 γ 和 β</td><td><strong>不减均值</strong>；通常只有 γ、无 β</td></tr>
-<tr><td><strong>train / eval 差异</strong></td><td>有差异（维护 running 缓冲，训练怕 B = 1）</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td></tr>
-<tr><td><strong>典型适用场景</strong></td><td>计算机视觉 CNN、固定大批量训练</td><td>小批量视觉检测 / 分割、扩散模型 UNet</td><td>早期 Transformer（如 BERT、GPT-2）</td><td><strong>现代大语言模型主流</strong>（算得更快、显存带宽更省）</td></tr>
+<tr><td><strong>train / eval 差异</strong></td><td>默认跟踪滑动统计，使用批统计时每通道元素数须大于 1</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td><td>完全一致，无跨样本缓冲</td></tr>
+<tr><td><strong>典型适用场景</strong></td><td>计算机视觉 CNN、固定大批量训练</td><td>小批量视觉检测 / 分割、扩散模型 UNet</td><td>早期 Transformer（如 BERT、GPT-2）</td><td><strong>现代大语言模型主流</strong>（省去中心化）</td></tr>
 </tbody>
 </table>
 </div>
-<div class="note">小测试：在下方工作台中把第二行从 <code>[3, 7]</code> 改成 <code>[5, 11]</code>，保持第一行 <code>[1, 3]</code> 不变。训练模式 BN 的第一行输出会立刻变化，而 LN（以及 RMSNorm）的第一行纹丝不动；已经冻结缓冲的 <code>eval</code> BN 也会保持不变。</div>
+<div class="note">小测试：保留下方默认配置，点“同状态”按钮。程序只在对照批中把第二行从 <code>[3, 7]</code> 改成 <code>[5, 11]</code>，保持第一行 <code>[1, 3]</code> 不变。比较两批，训练模式 BN 的第一行发生变化，LN 与 RMSNorm 的第一行不变。RMSNorm 只在只读对照中出现，使用相同的 γ 和 ε，不读 β；已经冻结缓冲的 <code>eval</code> BN 也会保持不变。</div>
 </section>
 
 <section class="article-section" id="normalization-lab">
@@ -219,7 +221,13 @@ console.log(normExample);</code></pre>
 分支可选 F(x) = z 或 F(x) = LN(z；γ, β, ε)（d 取 2 或 3）。<br>
 输出 y = S(x) + F(x)：关闭时 S = 0；恒等跳连时 S(x) = x（要求 d = 2）；投影跳连时 S(x) = Px（P ∈ ℝ^(d×2)）。<br>
 损失 L = (1 / d) Σⱼ ½ (yⱼ − tⱼ)²；输出端梯度 g = ∂L/∂y = (y − t) / d。</div>
-<p>逐元素相加要求两路形状严格一致：如果输入是 2 维而分支输出是 3 维，绝不能靠隐式广播假装“恒等跳连”，必须显式引入一个 <code>3 × 2</code> 的线性投影矩阵 <code>P</code> 把 <code>x</code> 映射到 3 维（此时 <code>P</code> 也是可学习参数，会和 W、b 一起被 SGD 同步更新）。反向传播时，输入 x 的梯度是两路之和：</p>
+<p id="shortcut-shapes">逐元素相加要让两路形状一致。试着画出从 x 绕过 F 的那条边，写上相加前后的向量长度。</p>
+<div class="table-scroll" tabindex="0"><table class="matrix-table"><thead><tr><th>跳连方式</th><th>绕过子层的路径</th><th>相加</th><th>跳连新增参数</th></tr></thead><tbody>
+<tr><td>恒等</td><td>[a, b] → [a, b]</td><td>2 维 + 2 维</td><td>0</td></tr>
+<tr><td>补零</td><td>[a, b] → [a, b, 0]</td><td>3 维 + 3 维</td><td>0</td></tr>
+<tr><td>无偏置投影</td><td>x → Px，P 为 3 × 2</td><td>3 维 + 3 维</td><td>6</td></tr>
+</tbody></table></div>
+<p><a href="https://arxiv.org/pdf/1512.03385">ResNet 第 4.1 节</a>比较了通道增加时的补零与投影。本工作台在 2 → 3 时选择可学习投影，P 与 W、b 同步更新。反向传播时，输入 x 的梯度是两路之和。</p>
 <div class="formula">线性分支：∂L/∂x = Wᵀ g + S′ᵀ g； ∂L/∂W = g xᵀ； ∂L/∂b = g。<br>
 其中恒等跳连 S′ᵀ g = g；投影跳连 S′ᵀ g = Pᵀ g，且 ∂L/∂P = g xᵀ。<br>
 若分支含 LN：令 u = g ⊙ γ，则 dZ = [u − mean(u) − x̂ · mean(u ⊙ x̂)] / √(v + ε)；<br>
@@ -242,12 +250,13 @@ console.log(normExample);</code></pre>
 <p>把前面第 02 节与这一节合在一起，就看懂了现代大语言模型（LLaMA、Qwen、DeepSeek 等）的标配公式——<strong><code>y = x + F(RMSNorm(x))</code>（Pre-RMSNorm + 残差连接）</strong>背后的三层工程与数学逻辑：</p>
 <ol>
 <li><strong>拒绝 BatchNorm</strong>：语言模型面对变长序列、小微批甚至单条流式推理，不能让不同样本和 padding 互相污染统计量，更不希望在多卡并行训练时增加跨卡同步批统计的通信开销。</li>
-<li><strong>用 RMSNorm 替代 LayerNorm</strong>：同样按单个 token 的特征维 D 独立归一化，但去掉减均值和偏置 β，保留核心的尺度稳定效果，同时减少一次特征维归约、显著降低显存带宽占用。</li>
+<li><strong>用 RMSNorm 替代 LayerNorm</strong>：同样按单个 token 的特征维 D 独立归一化，但去掉减均值和偏置 β，按均方根缩放。加速多少需要在具体设备上实测。</li>
 <li><strong>把 RMSNorm 放在残差分支入口（Pre-Norm）</strong>：既保证送入注意力层和前馈网络（FFN）的输入尺度始终受控，又保留了干净无阻的残差主干梯度高速路（为了防止残差主干方差随层数累积过大，大模型通常还在输出头前加一层最终 RMSNorm，或对分支输出权重做按深度缩小的初始化）。</li>
 </ol>
 
 <h3 id="fd-B07-practice">延伸练习：用 PyTorch 在本地复现</h3>
 <p>如果想用 PyTorch 实际跑一遍默认 BN / LN 缓冲提交、B = 1 拒绝、三维转置、Pre-LN / Post-LN 对比以及相消反例，请先按 <a href="environment-setup.html">0.03 实验环境配置</a> 准备好本地环境，再从仓库根目录运行：</p>
+<p class="small">重跑会覆盖输出目录中的同名文件。本命令一次生成多章结果，已有报告可直接查阅。要保留旧结果，请把 <code>--output</code> 改为新目录，后续读取也用新路径。</p>
 <pre><code>.venv/bin/python labs/foundations/run.py suite --output lab-runs/foundations</code></pre>
 <p>运行结束后查看 <code>lab-runs/foundations/report.json</code> 中的 <code>B07</code> 字段（详细说明见 <a href="labs/foundations/README.md">基础实操指南</a>）。</p>
 <p><strong>动手思考题：</strong>对于形状为 <code>[B, 4, 4]</code> 的三维输入，如果不小心把 <code>nn.LayerNorm(4)</code> 写成了 <code>nn.LayerNorm([4, 4])</code>，输出张量的形状还会保持 <code>[B, 4, 4]</code> 吗？两者的统计分组和可训练参数数量有什么区别？</p>
@@ -267,7 +276,7 @@ console.log(normExample);</code></pre>
 <div class="nr-inputs">
 <label for="rsX">输入 x · 两项<input id="rsX" value="1, 3"></label>
 <label for="rsWidth">分支输出维数 d<select id="rsWidth"><option value="2">2 维</option><option value="3">3 维（需相应矩阵）</option></select></label>
-<label for="rsKind">分支类型 F<select id="rsKind"><option value="linear">线性 z = Wx + b</option><option value="ln">LN(z；γ, β, ε)</option></select></label>
+<label for="rsKind">分支类型 F<select id="rsKind"><option value="linear">线性 z = Wx + b</option><option value="ln">LN(z；γ, β, ε)</option></select><span class="small">这里选 LN 得 S(x) + LN(Wx + b)，归一化位于分支输出端。请与前文的 F(LN(x)) 和 LN(x + F(x)) 分开。</span></label>
 <label for="rsSkip">直接路径 S<select id="rsSkip"><option value="identity">恒等 x（仅 2 维）</option><option value="projection">显式投影 Px</option><option value="off">关闭 · S = 0</option></select></label>
 <label for="rsW">W · d 行 2 列<textarea id="rsW" rows="3">0.5, 0
 0, 0.5</textarea></label>
@@ -288,7 +297,7 @@ console.log(normExample);</code></pre>
 <button class="btn" id="rsRun" type="button">完整只读计算</button>
 <button class="btn" id="rsStep" type="button">同步 SGD 一步</button>
 <button class="btn" id="rsMany" type="button">最多同步 10 步</button>
-<button class="btn" id="rsFD" type="button">全变量中心差分核对</button>
+<button class="btn" id="rsFD" type="button">全变量中心差分核对（两种步长）</button>
 <button class="btn" id="rsReset" type="button">重置默认</button>
 </div>
 <div class="toolbar">
@@ -307,7 +316,8 @@ console.log(normExample);</code></pre>
 <div id="rsDifference" class="nr-comparison" hidden></div>
 </div>
 
-<p>中心差分使用 <code>h = 10⁻⁵</code> 逐一扰动每个变量（包括 x、W、b、γ、β、P），容差为 <code>2 × 10⁻⁵ · max(1, |反向|, |差分|)</code>。特别留意一个非常隐蔽的现象：如果反向传播漏掉了输入的直通路径梯度，只看本层参数的 SGD 更新竟然看不出任何异常！</p>
+<p>中心差分同时使用 <code>h = 10⁻⁵</code> 和 <code>10⁻⁷</code> 逐一扰动每个变量（包括 x、W、b、γ、β、P），容差为 <code>2 × 10⁻⁵ · max(1, |反向|, |差分|)</code>。特别留意一个非常隐蔽的现象：如果反向传播漏掉了输入的直通路径梯度，只看本层参数的 SGD 更新竟然看不出任何异常！</p>
+<p>从默认配置改用 LN 分支，将 W 四项都设为 0，ε 设为 10⁻⁸，应用后核对差分。W 的第一行第二列反传值为 −15000。大步长估计约 −14834.05，小步长约 −14999.98。这里归一化分母很小，导数会在狭窄区间内快速变化。先看两次误差再排查反传，步长过小也可能放大舍入误差。</p>
 
 <details>
 <summary>思考：默认恒等直通中漏掉直通梯度，x₁ 与 W 会一起算错吗？</summary>
@@ -410,14 +420,14 @@ console.log(residualExample);</code></pre>
 <details><summary>提示</summary><p>BN 沿样本轴计算，B = 1 时无偏方差分母为 0；而 LN 沿特征轴计算，B = 1 完全正常。</p></details>
 </form>
 
-<form class="choice-exercise quiz" id="nr-q8" data-answer="project" data-explanation="相加要求两路同维，因此必须使用 3 × 2 投影矩阵 P 把 2 维输入映到 3 维（不再是恒等跳连）。">
-<h3>8 · 2 维输入与 3 维残差分支如何相加？</h3>
-<label><input type="radio" name="nr-c8" value="broadcast">直接隐式广播成恒等路径</label>
+<form class="choice-exercise quiz" id="nr-q8" data-answer="project" data-explanation="相加要求两路同维，本工作台用 3 × 2 投影矩阵 P 把 2 维输入映到 3 维（不再是恒等跳连）。">
+<h3>8 · 本工作台的 2 维输入与 3 维残差分支如何相加？</h3>
 <label><input type="radio" name="nr-c8" value="project">显式构造一个 3 × 2 投影矩阵 P，计算 Px + F(x)</label>
+<label><input type="radio" name="nr-c8" value="broadcast">直接隐式广播成恒等路径</label>
 <label><input type="radio" name="nr-c8" value="sum">把分支的三维输出先求和再加</label>
 <button class="btn" type="submit">检查</button>
 <p class="feedback"></p>
-<details><summary>提示</summary><p>残差相加是逐元素加法，维度不一致时须先用线性投影匹配输出维数。</p></details>
+<details><summary>提示</summary><p>残差相加是逐元素加法，维度不一致时要先匹配形状。本实验选投影，扩大维数也可以补零。</p></details>
 </form>
 
 <form class="choice-exercise quiz" id="nr-q9" data-answer="cancel" data-explanation="总雅可比为 I + J_F；当 F(x) = −x 时两路正好抵消为 0。">
@@ -466,10 +476,10 @@ console.log(residualExample);</code></pre>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/normalization-residuals-core.js?v=094bb031dc8a"></script>
-<script src="assets/normalization-residuals.js?v=28890046738b"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/normalization-residuals-core.js?v=d2581831467e"></script>
+<script src="assets/normalization-residuals.js?v=46104babd57b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

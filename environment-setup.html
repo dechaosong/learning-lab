@@ -95,11 +95,11 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 <div class="lab">
   <div class="lab-head">
     <h3>按轴求平均计算器</h3>
-    <p>输入任意二维数值数组，切换要合并的轴，亲眼核对结果里的每一个数字是怎么算出来的。</p>
+    <p>每个输出都由一行或一列算出。切换轴并重新计算，点选输出格，看哪些输入会汇入同一个均值。</p>
   </div>
   <div class="lab-grid">
     <div class="controls">
-      <label for="tensorInput">二维数组（每行代表一条样本）</label>
+      <label for="tensorInput">二维数组（每行一条样本，最多 32 行 × 32 列，数值绝对值 ≤ 10⁶）</label>
       <textarea id="tensorInput" class="environment-input" spellcheck="false">[[1, 2, 3], [4, 5, 6]]</textarea>
       <label for="tensorAxis">沿哪一条轴求平均</label>
       <select id="tensorAxis">
@@ -113,7 +113,7 @@ assert tuple(x.shape) == (2, 3)</code></pre>
       </div>
       <p id="tensorStatus" role="status" aria-live="polite"></p>
     </div>
-    <pre id="tensorResult" class="environment-result" tabindex="0" aria-label="按轴计算的完整过程"></pre>
+    <div class="tensor-explanation"><div id="tensorPath"></div><pre id="tensorResult" class="environment-result" tabindex="0" aria-label="按轴计算的完整过程"></pre></div>
   </div>
 </div>
 </section>
@@ -135,7 +135,7 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 <h2>5 · 重跑实验时，别只留下一张曲线图</h2>
 <div class="prose">
 <p>做实验最遗憾的事，莫过于两周前跑出过一次好结果，今天却怎么也复现不出来。一份真正能重跑的实验记录，至少要留住这些信息：代码版本、依赖包版本、数据集及切分方式、模型配置、随机种子（<code>seed</code>）、训练步数预算、评估标准以及原始输出文件。同时也要了解一个工程常识：固定相同的 <code>seed</code> 可以约束同一环境下的随机序列，但并不能保证跨操作系统、跨计算内核或跨 PyTorch 版本时连最后一位小数都完全一致，细节可参考 <a href="https://docs.pytorch.org/docs/2.9/notes/randomness.html" target="_blank" rel="noreferrer">PyTorch 复现性官方说明</a>。</p>
-<p>在本章里，脚本生成的报告默认保存在 <code>lab-runs/environment.json</code>（<code>lab-runs/</code> 专门用来存放你的本地运行产物）。看报告时记得盯紧 <code>device_used</code> 字段：就算电脑检测到支持 MPS，只要 <code>device_used</code> 写的是 <code>cpu</code>，这次实验就仍然是在 CPU 上跑的。到了后续正式训练章节，除了配置和日志，还要把模型权重、优化器状态、学习率调度器和数据采样位置一起存下来，才能验证“重启进程后断点续训”是否真正一致。</p>
+<p>脚本运行成功后总会在终端打印 JSON。照上面的命令传入 <code>--output lab-runs/environment.json</code> 才会另外保存这份文件。看报告时记得盯紧 <code>device_used</code> 字段：就算电脑检测到支持 MPS，只要 <code>device_used</code> 写的是 <code>cpu</code>，这次实验就仍然是在 CPU 上跑的。到了后续正式训练章节，除了配置和日志，还要把模型权重、优化器状态、学习率调度器和数据采样位置一起存下来，才能验证“重启进程后断点续训”是否真正一致。</p>
 <div class="table-scroll"><table><thead><tr><th>常见现象</th><th>第一步先核对什么</th><th>容易踩的误区</th></tr></thead><tbody>
 <tr><td>报错 <code>ModuleNotFoundError</code></td><td>确认命令指向项目里的 <code>.venv</code>，并用同一个解释器执行 <code>-m pip show torch</code></td><td>先别怀疑算法代码写错了，大概率是解释器指错了</td></tr>
 <tr><td><code>shape</code> 不符合预期</td><td>逐一写清每条轴的业务含义与长度，检查 <code>transpose</code>（转置）或 <code>reshape</code>（改变形状）</td><td>两个张量能通过广播（broadcasting）强行相加，不代表数学含义是对的</td></tr>
@@ -207,6 +207,6 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 </section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script><script src="assets/lesson.js?v=218786944f3a"></script><script src="assets/environment-setup.js"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=f9063b6ce6c9"></script><script src="assets/environment-setup.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body></html>

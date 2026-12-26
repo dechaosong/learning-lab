@@ -109,39 +109,39 @@
                 <th>推理路径</th>
                 <th>总运行 / 合法输出</th>
                 <th>全运行平均 NDCG@2</th>
-                <th>解释覆盖前 2 项</th>
+                <th>事实成立 / 可核验声明</th><th>前两项均有证据 / 有效排列</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>固定规则基线</td>
+                <td>固定规则基线（归档，多字段）</td>
                 <td>4 / 4</td>
-                <td>1.000000</td>
+                <td>1.000000</td><td>24 / 24</td>
                 <td>4 / 4</td>
               </tr>
               <tr>
                 <td>真实自由 JSON 生成</td>
                 <td>12 / 0</td>
                 <td>0.000000</td>
-                <td>0 / 12</td>
+                <td>无可核验声明</td><td>未定义（无有效排列）</td>
               </tr>
               <tr>
                 <td>真实 logit + 宿主约束</td>
                 <td>4 / 4</td>
                 <td>0.306574</td>
-                <td>未生成解释</td>
+                <td>未生成解释</td><td>0 / 4</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p>汇总这轮运行，自由生成共消耗 2,700 个输入词元与 900 个实际生成词元，但 12 次全部未通过严格格式校验。而在宿主约束路径下，虽然 4 次列表都合法，平均 NDCG@2（前 2 位归一化折损累计增益）却只有 0.306574——仔细一看原因非常直观：在四种不同排列里，模型给概率最高的首选恰好永远是<strong>输入列表的第一项</strong>（依次为 B、C、D、H）。这给出了一个清晰的位置敏感反例；当然，4 个排列并不足以估计全部 720 种排列的完整分布，也不能凭一颗 135M 参数小模型的表现去否定大模型的能力。</p>
-        <p>同样需要客观解读的是固定规则基线的满分（1.000000）：规则直接把本题的明确偏好写成了确定性打分，它只说明这道结构清晰的小任务本身可解，不能推导出“规则在真实开放场景下普遍强于 LLM”。反过来，自由 JSON 全部失败也不代表模型一句相关话都没说，但我们坚持按既定标准严格判卷，绝不事后写正则修补片段、把失败包装成成功。</p>
+        <p>归档使用 F.04 旧版输入和多字段规则。新版使用补齐枚举的冻结输入，渲染给模型的英文消息保持不变，规则和自由输出的解释都限于 minutes / p-time。重新执行四次规则，合法 4/4，事实 8/8，覆盖 4/4，平均 NDCG@2 仍为 1。下面的模型读数沿用归档，未重新生成。</p><p>同样需要客观解读的是固定规则基线的满分（1.000000）：规则直接把本题的明确偏好写成了确定性打分，它只说明这道结构清晰的小任务本身可解，不能推导出“规则在真实开放场景下普遍强于 LLM”。反过来，自由 JSON 全部失败也不代表模型一句相关话都没说，但我们坚持按既定标准严格判卷，绝不事后写正则修补片段、把失败包装成成功。</p>
         <aside class="note"><strong>排查失败时，先看第一个错误，再看停止原因。</strong>这 12 次自由生成无一例外都以英文客套话或解题前言开头，从第一个非空字符起就已经违反了“只返回 JSON 对象”的约定。从停止原因统计，有 9/12 撞上了 <code>max_new_tokens=96</code> 的长度上限，另有 3/12 遇到了结束词元（EOS，End-of-Sequence）自行停止。你可以试着在下方切到“B 开头、seed 11”看看原文——即便把长度预算翻倍，也擦不掉最前面已经写出来的非 JSON 前言。</aside>
 
         <h3>追问：96 个词元的预算真的装不下合规回答吗？</h3>
-        <p>看到有 9/12 因达到 96 词元上限而停止，一个很自然的怀疑是：“是不是预算设得太小，把本来合法的 JSON 截断了？”我们可以直接算一笔账：按要求列出 6 个单字母 ID，并为前两项各写一条引用 <code>minutes</code> 与 <code>p-time</code> 的依据，去掉多余空白后，用同一分词器实测正文只需要 72 个词元，加上 EOS 共 73 个词元，完全装得下 96 个词元的预算（下面这段摘自 <code>budget-probe.json</code> 的测长样例用 6 个单字母 ID 占位，与 B/C/D/E/G/H 一样每个 ID 各占 1 个词元）：</p>
-        <pre tabindex="0"><code>{"ranking":["C","D","A","B","E","F"],"claims":[{"item_id":"C","field":"minutes","value":45,"preference_id":"p-time"},{"item_id":"D","field":"minutes","value":50,"preference_id":"p-time"}]}</code></pre>
-        <p>为了进一步证实不是长度截断导致的失败，我们固定同样的 4 个排列、3 个随机种子、模型和采样参数，把生成预算从 96 翻倍到 192 重新跑了一轮。结果 12/12 与原先的前 96 个词元逐个完全一致，最终有 7 条达到 192 上限、5 条自然遇到 EOS 停止，但合法输出依然是 0/12。接着点击下方的“真实 logit 打分”，也能逐一核对四个排列上输入首项与输出首项完全重合的首位跟随现象。</p>
+        <p>看到有 9/12 因达到 96 词元上限而停止，一个很自然的怀疑是：“是不是预算设得太小，把本来合法的 JSON 截断了？”我们可以直接算一笔账：按要求列出 6 个单字母 ID，并为前两项各写一条引用 <code>minutes</code> 与 <code>p-time</code> 的依据，去掉多余空白后，用同一分词器实测正文只需要 72 个词元，加上 EOS 共 73 个词元，完全装得下 96 个词元的预算（下方是修正版。旧 <code>budget-probe.json</code> 中的 CDABEF 含池外 A、F，不能作为合法输出。修正为 CDBEGH 后通过排列与覆盖校验）：</p>
+        <pre tabindex="0"><code>{"ranking":["C","D","B","E","G","H"],"claims":[{"item_id":"C","field":"minutes","value":45,"preference_id":"p-time"},{"item_id":"D","field":"minutes","value":50,"preference_id":"p-time"}]}</code></pre>
+        <p>为了检查提高预算能否挽回这些失败，我们固定同样的 4 个排列、3 个随机种子、模型和采样参数，把生成预算从 96 翻倍到 192 重新跑了一轮。逐条比较原输出的实际长度，9 条前 96 个词元一致，另 3 条（p143、p359、p719 的种子 22）原本只生成了 12 个词元，这 12 个也全部一致，最终有 7 条达到 192 上限、5 条自然遇到 EOS 停止，但合法输出依然是 0/12。接着点击下方的“真实 logit 打分”，也能逐一核对四个排列上输入首项与输出首项完全重合的首位跟随现象。</p>
         <details>
           <summary>思考题：把预算提到 192 后多出了两次 EOS 停止，合法率应当增加多少？</summary>
           <p>增加 0 个百分点。遇到 EOS 只表示模型自己决定停下来，并不意味着输出合规；完整字符串依然要通过 JSON 语法解析、字段结构与候选 ID 完整性校验。</p>
@@ -211,7 +211,7 @@
         <p>完整操作说明和原始运行记录分别位于 <a href="labs/text_recommendation/README.md">本地实操指南</a> 与 <a href="labs/text_recommendation/evidence/rerank-report.json">全部真实响应 JSON</a>。如果你在 E.16 已经下载过固定版本的本地模型，下面两条命令无需联网，也不会改动模型权重：</p>
         <pre class="tr-code">.venv/bin/python -m labs.text_recommendation.rerank --out lab-runs/my-real-rerank
 .venv/bin/python -m unittest labs.text_recommendation.test_rerank -v</pre>
-        <p>跑完之后，可以顺手做三项检查来验证判卷逻辑是否可靠：第一，核对 12 条自由生成原文与四种排列编号是否一一对应；第二，人为构造重复 ID、未知 ID 或伪造 <code>minutes</code> 数值的响应，确认排名与事实校验都能准确拦截；第三，尝试删掉一条失败记录，确认统计脚本会直接报错提示运行记录不完整，而不会悄悄把分母缩小、算出偏高的成功率。</p>
+        <pre tabindex="0"><code>.venv/bin/python -m labs.text_recommendation.rerank --verify labs/text_recommendation/evidence/rerank-report.json</code></pre><p>跑完之后，可以顺手做三项检查来验证判卷逻辑是否可靠：第一，核对四种排列与三个种子的 12 个组合是否各出现一次；第二，人为构造重复 ID、未知 ID 或伪造 <code>minutes</code> 数值的响应，确认排名与事实校验都能准确拦截；第三，仅在报告副本中删除一条 free 记录，或用另一条重复记录补位，再运行下方只读核验，两种情况都应报 <code>Incomplete or duplicate request/seed grid</code>。核验会从原始输出重新判分，不依赖旧汇总。</p>
 
         <h3>延伸思考：如果要做 SFT / LoRA 微调适配，应该怎么接？</h3>
         <p>本章刻意没有在 135M 底座上直接做微调训练，因为一旦决定引入监督微调（SFT）或低秩适配（LoRA），实验设计必须跨出“单题换顺序”的范畴。规范的做法是：先构造彼此独立的训练、验证和测试偏好情境，而不是只在当前这道题的不同排列上反复训练；接着在完全相同的底座模型、对话模板、候选列表与生成预算下，公平对比冻结底座与微调后的版本，按验证集选定超参数后再锁定测试集。</p>
@@ -238,8 +238,8 @@
 
         <form class="choice-exercise quiz" id="rr-empty" data-answer="undefined" data-explanation="没有任何可核验的事实主张时，事实正确率分母为 0，应当记为未定义，并将解释覆盖率记为 0。">
           <p><strong>练习 3（空解释的指标定义）：</strong>某次输出给出的排名完全合法，但 <code>claims</code> 列表为空（没有写任何解释依据）。此时“事实正确率”应当如何记录？</p>
-          <label><input type="radio" name="rr-empty" value="one">因为没有查出错误陈述，所以记为 100%。</label>
           <label><input type="radio" name="rr-empty" value="undefined">缺少可核验主张（分母为 0），记为“未定义”，同时把解释覆盖率记为 0。</label>
+          <label><input type="radio" name="rr-empty" value="one">因为没有查出错误陈述，所以记为 100%。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -268,11 +268,11 @@
       </section>
 
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
-      <footer>学习实验室 · 本页展示已保存的本地真实运行结果，所有结论均可按上方命令在本机复现。</footer>
+      <footer>学习实验室 · 模型结果取自旧归档。可用 --verify 复核该批次，当前实验另用新版冻结输入和单字段规则。</footer>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/text-recommendation-evidence.js"></script>
   <script src="assets/text-recommendation.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

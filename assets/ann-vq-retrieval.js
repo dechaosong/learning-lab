@@ -566,7 +566,7 @@
   const VQ_ANIM_STAGES = Object.freeze([
     Object.freeze({ id: 'init', label: '① 离线初始空间（8 本书 + 3 桶心）' }),
     Object.freeze({ id: 'item-grad', label: '② 点击梯度更新物品向量与偏置' }),
-    Object.freeze({ id: 'ema-lb', label: '③ 码本 EMA 跟随 + 负载均衡检查' }),
+    Object.freeze({ id: 'ema-lb', label: '③ EMA 与独立负载试算' }),
     Object.freeze({ id: 'build-inv', label: '④ 离线建库写倒排表（桶号 + bias）' }),
     Object.freeze({ id: 'online-serve', label: '⑤ 在线两阶段 Serving（粗选 C → 重排）' })
   ]);
@@ -1053,8 +1053,8 @@
       } else if (vqStage.id === 'ema-lb') {
         const movedDesc = vqTrain.movedBooks.length
           ? '当负载系数 λ=' + lbLambda.toFixed(2) + ' 时，边界书 ' + vqTrain.movedBooks.map(m => m.id + '(' + m.from + '→' + m.to + ')').join('、') + ' 被均衡分配，桶负载从 4/2/2 变为 ' + vqTrain.balancedCounts.A + '/' + vqTrain.balancedCounts.B + '/' + vqTrain.balancedCounts.C + '。'
-          : '当前 λ=' + lbLambda.toFixed(2) + ' 尚未触发重分桶（调大 λ ≥ 0.65 可看到大桶 A 的边界书被均衡移出，防止码本坍缩）。';
-        note = '码本 EMA 缓慢跟随（β=0.80）：c_A 从 [' + vqTrain.oldCentroidVec.map(v => v.toFixed(2)).join(', ') + '] 挪向桶内均值，变为 [' + vqTrain.newCentroidVec.map(v => v.toFixed(3)).join(', ') + ']。' + movedDesc;
+          : '当前 λ=' + lbLambda.toFixed(2) + ' 尚未触发重分桶（拖到 λ = 0.7 可看到大桶 A 的边界书被均衡移出，防止码本坍缩）。';
+        note = '码本 EMA 缓慢跟随（β=0.80）：c_A 从 [' + vqTrain.oldCentroidVec.map(v => v.toFixed(2)).join(', ') + '] 挪向桶内均值，变为 [' + vqTrain.newCentroidVec.map(v => v.toFixed(3)).join(', ') + ']。另从 v1 原始物品和桶心独立试算负载，不沿用 EMA 结果。' + movedDesc;
       } else if (vqStage.id === 'build-inv') {
         note = '从本步起回到冻结的初始快照 v1（各桶书数 4 / 2 / 2；上一步的移动仅作单步训练演示）：按最近桶心记录每本书的桶号与静态偏置，写入 3 条倒排表（桶 A：A1 / A4 / A3 / A2；桶 B：B1 / B2；桶 C：C1 / C2），再发布给线上检索服务。';
       } else {

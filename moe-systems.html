@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="固定同一批 token 与 MoE 路由结果，只改变专家在多设备上的分布与容量策略，一步步核对分发、计算、合并输出与跨卡通信量。">
   <title>I.04 MoE 上设备：同一路由，怎样分发与合并？ · 学习实验室</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
   <link rel="stylesheet" href="assets/architecture-variants.css?v=5744ae43b7e4">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
@@ -30,7 +30,7 @@
     <section class="article-section" id="start">
       <h2>01 · 少激活专家，不等于少存参数</h2>
       <p>上一章 <a href="architecture-evolution.html#moe-axis">I.03 架构演进</a> 已经指出，混合专家（MoE）作用在前馈网络（FFN）子层，与注意力变体处于正交维度。本章把视角转向多设备部署，重点追踪 MoE 的<strong>分发（dispatch）、专家计算（compute）与加权合并（combine）</strong>全过程。学习本章前，建议先熟悉 <a href="moe-routing.html">D.16 MoE 路由与容量</a> 和 <a href="model-config-architecture.html">I.02 真实配置拆解</a>；如需运行本地代码，请先配置好 <a href="environment-setup.html">0.03 开发环境</a>。</p>
-      <p>在标准稠密（Dense）前馈网络中，每个 token 都会经过完全相同的一套权重；而在混合专家（MoE，Mixture of Experts）层中，系统同时维护多套专家前馈网络，路由器（router）为每个 token 挑选其中权重最高的 k 个分支来执行。这种稀疏激活虽然降低了单个 token 的计算量，但<strong>所有未被选中的专家权重依然必须常驻在某台设备的显存里</strong>。因此，在分析 MoE 系统时，必须把五个数值严格区分开：模型唯一总参数、单个 token 涉及的激活参数、整批样本实际覆盖的专家数、容量截断后实际执行的参数，以及多卡部署时每台设备上驻留的参数槽。</p>
+      <p>在标准稠密（Dense）前馈网络中，每个 token 都会经过完全相同的一套权重；而在混合专家（MoE，Mixture of Experts）层中，系统同时维护多套专家前馈网络，路由器（router）为每个 token 挑选其中权重最高的 k 个分支来执行。与执行全部专家相比，这样每个 token 只需计算部分分支。<strong>本章假设不卸载权重</strong>，未选中的专家仍驻留在对应设备。也可<a href="https://arxiv.org/abs/2312.17238">按需调入专家</a>，此时还要核算搬运开销。因此，在分析 MoE 系统时，必须把五个数值严格区分开：模型唯一总参数、单个 token 涉及的激活参数、整批样本实际覆盖的专家数、容量截断后实际执行的参数，以及多卡部署时每台设备上驻留的参数槽。</p>
       <p>来看本章的极简教学模型：一批共有 4 个 token（隐藏宽度为 2），层内共有 4 个专家，每个专家都是一个 <code>2 → 3 → 2</code>、带 ReLU 激活的两层多层感知机（MLP），两层线性变换均含偏置项（bias），因此单个专家共有 <code>2 × 3 + 3 + 3 × 2 + 2 = 17</code> 个参数。路由器是一个 <code>2 → 4</code> 的线性投影矩阵，<strong>没有 bias</strong>，共有 <code>2 × 4 = 8</code> 个参数。整层的唯一参数总数为 <code>4 × 17 + 8 = 76</code> 个。在容量充足且采用 top-2 路由时，单个 token 会经过路由器加 2 位专家，共涉及 <code>8 + 2 × 17 = 42</code> 个参数（注意这只是参数个数，不等于只做 42 次浮点运算）；而把整批 4 个 token 合在一起看，4 位专家全都会被用到。</p>
 
       <figure class="architecture-figure" tabindex="0">
@@ -107,13 +107,13 @@
         <figcaption>在容量充足且专家权重完全相同时，方案 A 与方案 B 算出的最终合并输出一模一样，但两张卡的计算负载与跨设备通信量截然不同。</figcaption>
       </figure>
 
-      <p><strong>专家并行（EP，Expert Parallelism）</strong>的核心做法，是将不同的专家分片存放在不同设备上，而把体积很小的路由器复制到每台设备。按我们的 2 卡部署方案，每台设备存放 2 个专家外加 1 份路由器，各占 <code>2 × 17 + 8 = 42</code> 个参数槽，两台设备共占 <strong>84</strong> 个参数槽（模型逻辑唯一参数仍是 76）。如果反过来在两台设备上完整复制全部 4 个专家和路由器，参数槽将膨胀到 <code>2 × 76 = 152</code> 个——虽然所有前向专家请求都能留在本地完成，却付出了双倍显存占用，并在训练阶段引入跨卡的专家梯度同步开销。注意，84 与 152 是两设备部署的参数槽估算，当前 CPU 脚本只创建一份 76 个权重元素用于逻辑验证。</p>
+      <p><strong>专家并行（EP，Expert Parallelism）</strong>的核心做法，是将不同的专家分片存放在不同设备上，而把体积很小的路由器复制到每台设备。按我们的 2 卡部署方案，每台设备存放 2 个专家外加 1 份路由器，各占 <code>2 × 17 + 8 = 42</code> 个参数槽，两台设备共占 <strong>84</strong> 个参数槽（模型逻辑唯一参数仍是 76）。如果反过来在两台设备上完整复制全部 4 个专家和路由器，参数槽将膨胀到 <code>2 × 76 = 152</code> 个——虽然所有前向专家请求都能留在本地完成，两卡合计占用的参数槽是单份模型的两倍，并在训练阶段引入跨卡的专家梯度同步开销。注意，84 与 152 是两设备部署的参数槽估算，当前 CPU 脚本只创建一份 76 个权重元素用于逻辑验证。</p>
       <p>保持 token 归属固定在 <code>[设备 0, 设备 0, 设备 1, 设备 1]</code>，我们对比两种专家放置方案：<strong>方案 A（热门同机）</strong>将 <code>[E0, E1, E2, E3]</code> 放到 <code>[1, 1, 0, 0]</code>，导致设备 1 独揽 6 条请求、设备 0 只算 2 条，且有 6 条支路需要跨设备通信；<strong>方案 B（热门分开）</strong>将专家放到 <code>[0, 1, 0, 1]</code>，两台设备各算 4 条请求，跨设备支路降到 4 条。只要搬移的是同一组专家权重（不重新随机初始化），在容量足够时两种放置方案的数学输出完全一致。</p>
     </section>
 
     <section class="article-section" id="traffic">
       <h2>04 · 跨卡通信量核算：别忘了重复发送与路由元数据</h2>
-      <p>把专家拆到多张卡后，每层前向都会触发两次跨卡全对全通信（<strong>All-to-All</strong>）：第一次是 dispatch，把 token 特征发送到对应专家所在设备；第二次是 combine，把专家输出传回 token 原属设备。为了把每一字节算清楚，我们按 FP32 二维向量（载荷 8 B）核算单条跨设备支路的逻辑传输量：</p>
+      <p>在本章的专家并行方案中，对有远端支路的 MoE 层，前向分发和回传可各用一次跨卡全对全通信（<strong>All-to-All</strong>）：第一次是 dispatch，把 token 特征发送到对应专家所在设备；第二次是 combine，把专家输出传回 token 原属设备。本地脚本用 FP64 计算专家输出，通信按假设的 FP32 二维向量（载荷 8 B）核算单条跨设备支路的逻辑传输量：</p>
       <ul>
         <li><strong>dispatch 阶段</strong>：发送输入向量 8 B，附带路由元数据 12 B（<code>token_id</code> int32 占 4 B、<code>expert_id</code> int32 占 4 B、门值 <code>gate</code> float32 占 4 B），共 20 B；</li>
         <li><strong>combine 阶段</strong>：返回专家输出 8 B，附带归位元数据 8 B（<code>token_id</code> 与 <code>expert_id</code> 各 4 B），共 16 B；</li>
@@ -156,13 +156,14 @@
 
     <section class="article-section" id="training-bridge">
       <h2>训练衔接 · 前向均衡之后，反向传播怎么走？</h2>
-      <p><a href="moe-paper.html">D.P2 MoE 论文精读</a> 介绍了负载均衡损失如何防止路由坍缩。落到多卡系统上，还要区分<strong>逻辑专家负载</strong>与<strong>物理设备负载</strong>：即便不同专家收到的 token 数一样，如果把热门专家堆在同一台机器上，依然会拖慢整体同步；反过来，再均匀的专家放置也救不了把所有 token 都送进同一个专家的极端路由热点。</p>
-      <p>在训练阶段，反向传播会沿着同一条路由路径原路折返（同样带来两次 All-to-All 通信）：</p>
+      <p><a href="moe-paper.html">D.P2 MoE 论文精读</a> 介绍了负载均衡损失如何防止路由坍缩。落到多卡系统上，还要区分<strong>逻辑专家负载</strong>与<strong>物理设备负载</strong>：假设各支路成本相同且全部接纳，专家请求为 <code>[3,3,1,1]</code>。方案 A 把 E0、E1 放到设备 1，两台设备分别执行 2、6 条；方案 B 把两位热门专家分开，变成 4、4 条。若每个专家都收到 2 条请求，两种放置都是 4、4 条。</p>
+      <p>在训练阶段，反向传播会沿着同一条路由路径原路折返（沿用上述通信方案时也有两次 All-to-All）：</p>
       <ol>
         <li>上游梯度 <code>δ</code> 在 combine 处按门值加权（<code>g<sub>i</sub> δ</code>），发回各个已被接纳的专家设备；</li>
         <li>每个专家算出自身的参数梯度 <code>∇θ<sub>i</sub></code> 和输入梯度，再把输入梯度传回 token 来源设备并按原始 <code>token ID</code> 累加；</li>
-        <li>与此同时，因为门值 <code>g(x)</code> 本身也是输入 <code>x</code> 经路由器算出来的，梯度还会沿 <code>∂L / ∂g<sub>i</sub> = δ<sup>⊤</sup> E<sub>i</sub>(x)</code> 经过路由器传回输入端，与专家支路返回的输入梯度相加，才构成完整的 <code>∇x</code>；</li>
-        <li>如果这套模型还叠加了数据并行（同一专家或路由器在多张卡上有副本），梯度同步只能在<strong>持有同一份参数的副本组内</strong>执行——不同专家参数各不相同，绝不能跨专家做梯度平均。</li>
+        <li>对接纳的支路，因为门值 <code>g(x)</code> 本身也是输入 <code>x</code> 经路由器算出来的，梯度还会沿 <code>∂L / ∂g<sub>i</sub> = δ<sup>⊤</sup> E<sub>i</sub>(x)</code> 经过路由器传回输入端，与专家支路返回的输入梯度相加，才构成完整的 <code>∇x</code>；</li>
+        <li>对丢弃的支路，本次请求不给该专家参数贡献梯度。但本例丢弃后不重新归一化，丢弃项的打分仍在已选两项的 Softmax 分母中。保留项门值对丢弃项打分的导数为 <code>−g留 × g弃</code>，路由器仍可能收到梯度。</li>
+        <li>本例两卡都复制了路由器，即使每个专家只存一份，训练时也要同步路由器梯度。若再复制专家，也只在持有同一专家的副本组内同步该专家的梯度。</li>
       </ol>
       <p>因此，前文算出的 216 B / 144 B 只是单次前向的 dispatch 与 combine 流量；完整训练一步的总通信量还需额外计入反向 All-to-All 和副本组梯度同步。</p>
       <details>
@@ -205,8 +206,8 @@
       </form>
       <form class="quiz choice-exercise" id="moes-q3" data-answer="b" data-explanation="输出张量形状一致、没有出现 NaN（非数值），并不能说明数学计算等价；丢弃部分带权专家支路直接改变了该层的输出值。">
         <h3>采用丢弃策略（drop）后输出形状正常且没有出现 NaN（非数值），可以认为它与排队策略（queue）计算等价吗？</h3>
-        <label><input type="radio" name="moes-q3" value="a">可以，只要张量形状和数值范围正常就行</label>
         <label><input type="radio" name="moes-q3" value="b">不可以，删掉超额的带权专家贡献会实质改变该层的输出函数</label>
+        <label><input type="radio" name="moes-q3" value="a">可以，只要张量形状和数值范围正常就行</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
@@ -230,8 +231,8 @@
     <footer>学习实验室 · I.04 MoE 系统部署与通信分析</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/moe-systems-ledger-v2.js"></script>
 <script src="assets/moe-systems.js?v=ebb5c082bbcd"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>

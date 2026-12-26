@@ -41,6 +41,21 @@ def evaluate(model,rows,mapping):
     return {'rows':records,'n':len(records),'valid_token_count':int(mask.sum()),'token_mean_nll':float(-lp.sum()/mask.sum()),'mean_ndcg_at_2':float(np.mean([r['ndcg_at_2'] for r in records])),'valid_greedy_fraction':float(np.mean([r['greedy_valid'] for r in records])),'greedy_recall_at_1':float(np.mean([r['greedy_correct'] for r in records]))}
 
 
+def history_probes(model,fixture,mapping):
+    # Public, post-selection diagnostics. Keep the original four requests separate.
+    probes=[{'id':f'n{i}','time':50+i,'visible':50+i,'history':list(s[:2]),'target':s[2]}
+            for i,s in enumerate(('ABE','BAA','EDB','BCC','CED'),1)]
+    seen={tuple(r['history']) for r in fixture['train']}
+    results={}
+    for key,known in [('known_history_new_pair',True),('new_history',False)]:
+        group=[r for r in probes if (tuple(r['history']) in seen)==known]
+        metrics=evaluate(model,group,mapping)
+        hits=sum(r['recall_at_2'] for r in metrics['rows'])
+        results[key]={'requests':group,'n':len(group),'hits':hits,'macro_recall_at_2':hits/len(group),
+                      'macro_ndcg_at_2':metrics['mean_ndcg_at_2'],'orders':[r['ranking'] for r in metrics['rows']]}
+    return results
+
+
 def train_model(fixture,mapping,vocab,seed,protocol):
     torch.manual_seed(seed);m=TinyGenerator(vocab);optimizer=torch.optim.SGD(m.parameters(),lr=protocol['learning_rate']);losses=[];initial=state_digest(m)
     initial_eval=evaluate(m,fixture['test'],mapping)
@@ -48,7 +63,7 @@ def train_model(fixture,mapping,vocab,seed,protocol):
         optimizer.zero_grad(set_to_none=True);lp,mask,_,_=batch_logps(m,fixture['train'],mapping);loss=-lp.sum()/mask.sum()
         if not torch.isfinite(loss):raise ValueError('nonfinite_loss')
         losses.append(float(loss.detach()));loss.backward();optimizer.step()
-    return m,{'seed':seed,'initial_sha':initial,'final_sha':state_digest(m),'parameters':sum(p.numel() for p in m.parameters()),'updates':len(losses),'train_response_tokens_per_update':int(mask.sum()),'losses':losses,'test_before_fixed_training':initial_eval,'test_after_fixed_training':evaluate(m,fixture['test'],mapping),'status':'complete'}
+    return m,{'seed':seed,'initial_sha':initial,'final_sha':state_digest(m),'parameters':sum(p.numel() for p in m.parameters()),'updates':len(losses),'train_response_tokens_per_update':int(mask.sum()),'losses':losses,'test_before_fixed_training':initial_eval,'test_after_fixed_training':evaluate(m,fixture['test'],mapping),'history_probes':history_probes(m,fixture,mapping),'status':'complete'}
 
 
 def search_audit(model,history,mapping):
@@ -123,7 +138,9 @@ def adapt(model,fixture,mapping,protocol,seed):
             for pair in pairs:
                 c=path_logp(policy,pair['history'],mapping[pair['chosen']]+['EOS']);r=path_logp(policy,pair['history'],mapping[pair['rejected']]+['EOS']);rc=path_logp(reference,pair['history'],mapping[pair['chosen']]+['EOS']);rr=path_logp(reference,pair['history'],mapping[pair['rejected']]+['EOS'])
                 comparisons.append({'pair':pair,'policy_chosen':c,'policy_rejected':r,'reference_chosen':rc,'reference_rejected':rr,'dpo_logit':protocol['beta']*((c['logp']-r['logp'])-(rc['logp']-rr['logp']))})
-        results.append({'objective':objective,'seed':seed,'initial_sha':state_digest(model),'reference_sha':refsha,'reference_unchanged':state_digest(reference)==refsha,'losses':trace,'before':before,'after':evaluate(policy,fixture['test'],mapping),'pairs':comparisons})
+        results.append({'objective':objective,'seed':seed,'initial_sha':state_digest(model),'reference_sha':refsha,'reference_unchanged':state_digest(reference)==refsha,'losses':trace,'before':before,'after':evaluate(policy,fixture['test'],mapping),
+                        'probes_before':history_probes(reference,fixture,mapping),
+                        'probes_after':history_probes(policy,fixture,mapping),'pairs':comparisons})
     return results
 
 
@@ -157,6 +174,17 @@ def main():
     report['training_tensor_example']={'first_row':fixture['train'][0],'inputs':inputs[0].tolist(),'labels':ys[0].tolist(),'response_mask':mask[0].tolist(),'vocabulary':m.vocabulary,'bos_input_id':m.bos}
     report['real_vector_file_sha']=hashlib.sha256(a.vectors.read_bytes()).hexdigest();report['elapsed_seconds']=time.perf_counter()-start;report['sources']={name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in ['run.py','core.py','protocol.json','fixtures.json','texts.json']}
     (a.out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+    # Keep the five diagnostic requests separate from the original h1-h4.
+    probes = {key: report[key] for key in ('sources', 'real_vector_file_sha', 'protocol')}
+    probes['trials'] = [
+        {key: row[key] for key in ('encoding', 'seed', 'status', 'reason', 'final_sha', 'history_probes') if key in row}
+        for row in report['trials']
+    ]
+    probes['adaptation'] = [
+        {key: row[key] for key in ('objective', 'seed', 'initial_sha', 'reference_unchanged', 'probes_before', 'probes_after')}
+        for row in report['adaptation']
+    ]
+    (a.out/'history-probes.json').write_text(json.dumps(probes,ensure_ascii=False,indent=2,allow_nan=False)+'\n')
     summary={'trials':len(report['trials']),'failed':[r for r in report['trials'] if r['status']!='complete'],'adaptation_trials':len(report['adaptation']),'rq_stages':rq['stages'],'raw_code_collisions':rq['collision_groups'],'search_mass':{k:v['legal_leaf_probability_sum'] for k,v in report['search'].items()},'unconstrained_mass':{k:v for k,v in report['unconstrained_mass'].items() if k!='leaves'},'elapsed_seconds':report['elapsed_seconds']}
     (a.out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2,allow_nan=False));print(json.dumps(summary,ensure_ascii=False,indent=2))
 if __name__=='__main__':main()

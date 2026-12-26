@@ -74,10 +74,32 @@ function estimateKV(config){
  return {bytes,bytesPerToken:perToken,elements:bytes/BigInt(config.bytesPerElement)};
 }
 function maxCacheTokens(byteBudget,config){if(typeof byteBudget!=='bigint'||byteBudget<0n)throw new RangeError('容量预算必须为非负 BigInt 字节数。');return byteBudget/estimateKV({...config,tokens:0}).bytesPerToken;}
-const api={TOLERANCE,frozenModel,prefill,prepareDecode,finishDecode,decode,compare,maxError,diagnoseFault,estimateKV,maxCacheTokens};
+function chunkMask(offset){
+ return [0,1,2].map(i=>[0,1,2,3,4,5].map(j=>j<=offset+i));
+}
+const api={chunkMask,TOLERANCE,frozenModel,prefill,prepareDecode,finishDecode,decode,compare,maxError,diagnoseFault,estimateKV,maxCacheTokens};
 root.KVCacheLab=api;if(typeof module==='object'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id);if(!$('cacheLab'))return;
+function drawChunkMask(target,label,offset){
+ const headings=['旧0','旧1','旧2','新3','新4','新5'];
+ const rows=chunkMask(offset).map((row,i)=>'<tr><th scope="row">i='+i+'</th>'+row.map(visible=>
+  visible?'<td class="kv-cell-active">✓</td>':'<td class="kv-cell-mask">×</td>').join('')+'</tr>');
+ $(target).innerHTML='<div tabindex="0" class="table-scroll"><table class="matrix-table"><caption>'+label+
+  ' · j ≤ '+offset+' + i</caption><thead><tr><th>查询</th>'+headings.map(h=>'<th>'+h+'</th>').join('')+
+  '</tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
+}
+function moveBoundary(){
+ const offset=Number($('cacheOffset').value);
+ $('cacheOffsetValue').textContent=offset;
+ drawChunkMask('cacheOffsetTry','试一试',offset);
+ $('cacheOffsetResult').textContent='三行分别可读 '+chunkMask(offset).map(row=>row.filter(Boolean).length).join('、')+
+  ' 列。'+(offset===3?'正确，包含全部历史、此前新位和自己。':'每行还少了 '+(3-offset)+' 列。');
+}
+drawChunkMask('cacheOffsetAnswer','正确偏移',3);
+$('cacheOffset').addEventListener('input',moveBoundary);
+$('cacheOffsetReset').addEventListener('click',()=>{$('cacheOffset').value='0';moveBoundary();});
+moveBoundary();
 const model=frozenModel(),esc=(root.Lesson&&root.Lesson.escape)||(s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))),fmt=x=>x.toFixed(6),word=id=>C.vocabulary[id];
 let phase=0,cache=null,result=null,plan=null,pending=null,history=[],lastCompare=null,cachedRows=0,fullRows=0,cachedPairs=0,fullPairs=0,kvPlayer=null;
 const KV_STAGES=['1. 准备提示词','2. Prefill 整段写入','3. 选定新 Token','4. 写入新位置 K/V','5. 复用缓存完成 Decode'];
@@ -200,7 +222,7 @@ $('cacheReset').addEventListener('click',reset);$('cachePrompt').addEventListene
 function renderFault(){const f=diagnoseFault($('cacheFault').value,model);$('cacheFaultGuard').textContent=f.guardMessage;$('cacheFaultSummary').textContent=`旧缓存前缀 [${f.original.join(', ')}]；本次目标前缀 [${f.changed.join(', ')}]；追加 Token ID ${f.token}，使用位置 ${f.position}（正确位置应为 3）。最大 logits 绝对误差 = ${f.error.toExponential(4)}，${f.equivalent?'在容差内':'超出容差'}。`;$('cacheFaultLogits').innerHTML=table(['词表项','复用旧缓存路径','目标前缀整段重算','误差'],C.vocabulary.map((w,i)=>[w,fmt(f.result.logits[i]),fmt(f.referenceLogits[i]),Math.abs(f.result.logits[i]-f.referenceLogits[i]).toExponential(3)]));}
 $('cacheFault').addEventListener('change',renderFault);
 function readInteger(id){const raw=$(id).value.trim();if(!/^\d+$/.test(raw))throw new Error('请填写完整的非负整数，不接受空值、小数或指数。');return Number(raw);}
-function renderCapacity(){try{const config={layers:readInteger('cacheLayers'),batch:readInteger('cacheBatch'),tokens:readInteger('cacheTokens'),kvHeads:readInteger('cacheHeads'),headDim:readInteger('cacheDim'),bytesPerElement:readInteger('cacheBytes')},budget=readInteger('cacheBudget');if(!Number.isSafeInteger(budget))throw new Error('预算超出安全整数范围。');const estimate=estimateKV(config),limit=maxCacheTokens(BigInt(budget)*1073741824n,config);$('cacheCapacity').textContent=`2 × ${config.layers} × ${config.batch} × ${config.tokens} × ${config.kvHeads} × ${config.headDim} × ${config.bytesPerElement} = ${estimate.bytes.toString()} bytes ≈ ${(Number(estimate.bytes)/1073741824).toFixed(4)} GiB。`;$('cacheCapacityLimit').textContent=`若将 ${budget} GiB 全部用于存储 KV 数值，每条序列最多容纳 ${limit.toString()} 个位置（向下取整）；每增加 1 个位置，整个 batch 增加 ${estimate.bytesPerToken.toString()} bytes。实际部署还需扣除模型权重与其他显存开销。`;$('cacheCapacityError').textContent='';}catch(e){$('cacheCapacity').textContent='';$('cacheCapacityLimit').textContent='';$('cacheCapacityError').textContent=e.message;}}
+function renderCapacity(){try{const config={layers:readInteger('cacheLayers'),batch:readInteger('cacheBatch'),tokens:readInteger('cacheTokens'),kvHeads:readInteger('cacheHeads'),headDim:readInteger('cacheDim'),bytesPerElement:readInteger('cacheBytes')},budget=readInteger('cacheBudget');if(!Number.isSafeInteger(budget))throw new Error('预算超出安全整数范围。');const estimate=estimateKV(config),limit=maxCacheTokens(BigInt(budget)*1073741824n,config);$('cacheCapacity').textContent=`2 × ${config.layers} × ${config.batch} × ${config.tokens} × ${config.kvHeads} × ${config.headDim} × ${config.bytesPerElement} = ${estimate.bytes.toString()} bytes ≈ ${(Number(estimate.bytes)/1073741824).toFixed(4)} GiB。`;$('cacheCapacityLimit').textContent=`若将 ${budget} GiB 全部用于存储 KV 数值，每条序列最多容纳 ${limit.toString()} 个位置（向下取整）；每增加 1 个位置，整个 batch 增加 ${estimate.bytesPerToken.toString()} bytes。按等长、不共享的 KV 数值载荷计算，净预算无需再扣权重。`;$('cacheCapacityError').textContent='';}catch(e){$('cacheCapacity').textContent='';$('cacheCapacityLimit').textContent='';$('cacheCapacityError').textContent=e.message;}}
 $('cacheEstimate').addEventListener('submit',event=>{event.preventDefault();renderCapacity();});
 $('cacheCapacityReset').addEventListener('click',()=>{for(const [id,v] of Object.entries({cacheLayers:32,cacheBatch:1,cacheTokens:4096,cacheHeads:32,cacheDim:128,cacheBytes:2,cacheBudget:4}))$(id).value=String(v);renderCapacity();});
 render();renderFault();renderCapacity();

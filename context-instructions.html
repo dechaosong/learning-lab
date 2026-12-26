@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="分清上下文学习、指令微调与测试时计算，借助归纳头、预算路径图、公开算术工作台与小型真实模型记录，理解提示、示例、拆解和验证器如何影响输出。">
   <title>D.14 上下文学习、指令与推理能力 · Learning Lab</title>
-  <link rel="stylesheet" href="assets/lesson.css?v=b5806a536af9">
-  <link rel="stylesheet" href="assets/context-instructions.css?v=08a66622067e">
+  <link rel="stylesheet" href="assets/lesson.css?v=24a279c59e44">
+  <link rel="stylesheet" href="assets/context-instructions.css?v=90f2f4872b42">
   <link rel="stylesheet" href="assets/inference-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/reasoning-paths.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
@@ -36,7 +36,7 @@
         <p>先确认三个已经学过的前提：语言模型根据当前的 Token 前缀输出下一词概率分布；权重参数 θ 是训练结束后固定下来的数值；推理阶段逐词生成时并不会自动做梯度更新。先想一个小问题：你在对话框里多贴了两个带答案的示例，模型的下一条回复立刻变好了，这说明模型权重被更新了吗？</p>
         <details>
           <summary>先想一想，再看解析</summary>
-          <p>不能这样推论。即使权重 θ 一个数都没改，只要输入上下文变长、多了示例，模型各层的隐藏状态、注意力分布和最终输出的下一词概率都会随之改变。只有真正执行了反向传播与优化器步骤（像 <a href="language-model-training.html">D.12</a> 那样算出梯度并修改权重），才能说参数发生了更新。</p>
+          <p>不能这样推论。权重 θ 即使完全冻结，示例也可能改变隐藏状态、注意力分布和输出。要确认权重变动，应比较操作前后的参数张量。<a href="language-model-training.html">D.12 的 SGD 更新</a>、直接赋值或合并适配器都可能改写权重。</p>
         </details>
         <p><strong>上下文学习（ICL，In-Context Learning）</strong>指的正是这种能力：模型在权重完全冻结的前提下，仅依靠当前输入里的任务说明、示范样例或模式来完成新题目。按提示中提供的示范数量，常分为 <strong>zero-shot（零样本，不给示范答案）</strong>、<strong>one-shot（单样本，给 1 个示例）</strong>和 <strong>few-shot（少样本，给少量输入—输出示例）</strong>。注意“零样本”不等于“什么说明都不给”，也不等于模型预训练时从未见过类似文本。</p>
         <p>写成概率式，三类手段的区别会一目了然：设 θ 为固定权重、x 为当前题目、D 为贴进上下文的示例。加示例把条件分布从 p<sub>θ</sub>(y | x) 改成了 p<sub>θ</sub>(y | D, x)，改变的只是输入条件；真正训练则会把 θ 改写成 θ′，此后即使撤掉示例，变化依然留在权重里；而推理缓存、聊天历史或应用层数据库则是独立于权重的外部状态。</p>
@@ -73,6 +73,34 @@
         <p>Xie 等（ICLR 2022）在隐马尔可夫模型混合预训练分布的设定下给出了这一理论解释。它提供了一种清晰的统计视角，但并不意味着所有真实 Transformer 都在严格执行精确贝叶斯更新，也不能替代对内部电路的实证分析。</p>
       </details>
       <p class="small">原始论文：<a href="https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html">Olsson 等，《In-context Learning and Induction Heads》（2022）</a>；<a href="https://arxiv.org/abs/2111.02080">Xie 等，《An Explanation of In-context Learning as Implicit Bayesian Inference》（ICLR 2022）</a>。</p>
+    </section>
+
+    <section class="article-section" id="activation-patching">
+      <h2>机制可解释性实验 · 替换一处激活，模型还会选同一个人吗？</h2>
+      <p>刚才的<a href="#rp-induction">归纳头</a>通过匹配前文找下一个词。现在换个问题，书递给了谁？这类任务叫间接宾语识别（IOI）。即使某个位置能读出人名，也要检查输出是否真的依赖它。<a href="reliability.html#fs-mechanism">H.07 的特征碰撞</a>还展示了不同输入如何产生相同表示。</p>
+      <div class="lab">
+        <h3>用原句的一个中间值，替换交换句同一位置的值</h3>
+        <p>原句　<strong>小林</strong>和<strong>小周</strong>到了书店，<strong>小周</strong>把书递给了 ___。</p>
+        <p>交换　<strong>小周</strong>和<strong>小林</strong>到了书店，<strong>小林</strong>把书递给了 ___。</p>
+        <p>这是手工构造的两条计算路径，未运行 GPT-2。按出现顺序把三个名字编码为激活 h₁、h₂、h₃，小林为 +1，小周为 −1。固定读出 s = 2h₁ − h₃，两个候选的原始分数（logit）分别为 s 和 −s。始终计算<strong>小林减小周</strong>，差值为正时偏向小林。</p>
+        <div class="flow"><span>h₁ × 2</span><span>＋</span><span>h₃ × (−1)</span><span>→ s → [s, −s]</span></div>
+        <p>每次从交换句重新开始。h₂ 与名字同步改变，但没有接入读出，正好做路径外对照。</p>
+        <div class="toolbar">
+          <button class="btn" type="button" data-patch="0">替换 h₁ · 首个名字</button>
+          <button class="btn" type="button" data-patch="1">替换 h₂ · 路径外对照</button>
+          <button class="btn" type="button" data-patch="2">替换 h₃ · 递书人</button>
+          <button class="btn" type="button" id="patchReset">恢复交换句</button>
+        </div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="两个人名的分数与差值，可横向滚动">
+          <table class="matrix-table"><caption>高亮为唯一替换的位置，窄屏可横向滚动</caption>
+            <thead><tr><th>输入</th><th>h₁</th><th>h₂</th><th>h₃</th><th>小林</th><th>小周</th><th>分数差</th></tr></thead>
+            <tbody id="patchTable"></tbody>
+          </table>
+        </div>
+        <p id="patchResult" class="readout" aria-live="polite"></p>
+      </div>
+      <p>激活替换（activation patching）固定权重，替换内部数值后重算下游。先试 h₁，再试 h₃。即使替换 h₁ 能翻转答案，h₃ 也会影响分数。一次恢复不能证明找到了唯一因果路径，路径外对照无效也只适用于这套读出。真实实验还要换名字、句式和扰动方式，比较概率与分数差，并检查替换出的表示是否异常。</p>
+      <p class="small">对读 <a href="https://arxiv.org/abs/2211.00593">Wang 等对 GPT-2 small 的 IOI 回路研究</a>和 <a href="https://arxiv.org/abs/2309.16042">Zhang 与 Nanda 的激活替换实验最佳实践</a>。前者研究真实注意力头之间的路径，后者比较扰动与度量如何影响定位结果。</p>
     </section>
 
     <section class="article-section" id="instructions">
@@ -165,10 +193,21 @@
         </details>
         <h3>三个容易混淆的指标与方法</h3>
         <ul>
-          <li><strong>多数投票（Self-Consistency 聚合）：</strong>统计各条终稿答案的票数，推导文字不同但最终数字相同的路径归为一票。如果模型反复掉进同一个误解，多数票依然会选错。</li>
+          <li><strong>多数投票（Self-Consistency 聚合）：</strong>每条终稿投一票，相同答案的票数累加。取票数最高的答案，不要求过半。本例平票取最先出现的答案。如果模型反复掉进同一个误解，多数票依然会选错。</li>
           <li><strong>评分器 Best-of-N：</strong>在 N 条终稿里直接挑评分最高的那一条（不按答案合并）。它能否胜过投票，完全取决于评分器分辨真伪的能力；而且评分本身消耗预算，同等预算下能生成的候选反而更少。</li>
           <li><strong>Oracle pass@k（标准答案视角覆盖率）：</strong>站在已知标准答案的上帝视角，检查 k 个候选中是否至少有一条答对。它是衡量“候选生成上限”的评测工具，在线上部署时并不可用。</li>
         </ul>
+        <div class="lab">
+          <h3>把六条终稿逐票放进票箱</h3>
+          <p>固定使用“解法较多样”组六条初稿，按 16、15、15、15、16、12 的顺序拖到虚线框，也可点击或按回车投票。投完把末票改成 16，观察谁在平局中胜出。这个改票实验独立于上方路径树。</p>
+          <div class="toolbar">
+            <button class="btn primary" type="button" id="voteNext"></button>
+            <label>末票 <select id="voteLast"><option>12</option><option>16</option></select></label>
+            <button class="btn" type="button" id="voteReset">重新投票</button>
+          </div>
+          <div id="voteBox" role="group" aria-label="票箱"></div>
+          <p id="voteResult" class="readout" aria-live="polite"></p>
+        </div>
         <h3>手算两次，看清“多算就能更好”的隐藏前提</h3>
         <ol>
           <li>在 6 初稿方案下，第一组答案为 16、15、15、15、16、12（15 得 3 票胜出）；换成“共同错误较多”组后，答案为 16、16、15、16、15、16（错误的 16 得 4 票胜出）。两组的 Oracle 覆盖都命中了 15，最终选出的答案却截然相反。</li>
@@ -265,10 +304,10 @@
     <section class="article-section" id="practice">
       <h2>练习 · 把每次变化归因到正确位置</h2>
       <div class="quiz">
-        <form class="choice-exercise" id="context-weights" data-answer="training" data-explanation="只有真正执行训练并更新优化器才会修改权重；在提示里加示例或多次采样都不会改变参数。">
+        <form class="choice-exercise" id="context-weights" data-answer="training" data-explanation="参数张量出现非零差值才是直接证据。冻结推理时，加示例或多次采样均不写入权重。">
           <p><strong>概念辨析：</strong>下面哪一项可以直接说明模型权重发生了修改？</p>
           <label><input type="radio" name="context-weights" value="examples" data-feedback="示例会改变当前上下文分布，但推理时权重保持冻结。">在对话框里新增两个正确的示范样例。</label>
-          <label><input type="radio" name="context-weights" value="training">执行监督微调更新，并核对更新前后参数张量的差值。</label>
+          <label><input type="radio" name="context-weights" value="training">执行监督微调更新，并确认更新前后参数张量出现非零差值。</label>
           <label><input type="radio" name="context-weights" value="retry" data-feedback="多次采样只增加推理计算量，不会触发梯度更新。">把同一道题独立采样五次并投票。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
@@ -322,8 +361,8 @@
       <div class="quiz">
         <form class="choice-exercise" id="context-explanation" data-answer="separate" data-explanation="生成的文字说明只是输出文本本身，它的流畅度、最终答案正确性和是否忠实反映内部原因需要分别核查。">
           <p><strong>解释辨析：</strong>模型输出了一大段条理清晰的推导，并在结尾写着“我已充分验证”，由此可以推出什么？</p>
-          <label><input type="radio" name="context-explanation" value="internal" data-feedback="生成文字既不等于内部神经计算的直接记录，也不能担保事实与计算正确。">它展示了模型真实的内部推理过程，因此答案必然更可靠。</label>
           <label><input type="radio" name="context-explanation" value="separate">仍需独立核验步骤、最终答案和事实依据，不能仅凭篇幅长短和语气判断。</label>
+          <label><input type="radio" name="context-explanation" value="internal" data-feedback="生成文字既不等于内部神经计算的直接记录，也不能担保事实与计算正确。">它展示了模型真实的内部推理过程，因此答案必然更可靠。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -371,7 +410,8 @@
         <div id="ifSummary" aria-live="polite"></div>
         <details><summary>查看原始记录</summary><pre class="tf-raw" id="ifRaw"></pre></details>
       </div>
-      <p><strong>从失败案例里能学到什么？</strong>观察上方记录就会发现一个极具启发性的反差：在零样本条件下，首候选的严格格式正确率是 0 / 4，但模型其实是答出了像 <code>"Item K0 is red."</code> 这样内容正确的话，只是没听从“只输出大写颜色词”的格式要求；加上 2 个示例后，模型立刻学会了只吐单个大写词，格式验证每题都能挑出合法颜色（4 / 4 合格），但事实正确率却只有 1 / 4——例如在正确答案为 <code>BLUE</code> 的题里，三个种子分别生成了 <code>YELLOW</code>、<code>RED</code> 和 <code>GREEN</code>，全部符合格式，却全部答错！</p>
+      <p><strong>把语义、格式和严格匹配分开算。</strong>人工核对零样本的 4 条首候选，颜色都答对了，例如 “Item K0 is red.”。但格式合格和严格匹配均为 0/4。记录里的 <code>first_correct</code> 要求首候选去掉首尾空白后与标准答案完全一致。</p>
+      <p>加两个示例后，这 4 道合成题中观察到格式变化。12 条候选全部符合格式，严格匹配只有 3/12，且都来自 RED 题。按题取首条、按票数选、取首个格式合格答案，严格匹配均为 1/4。BLUE 题依次得到 YELLOW、RED、GREEN，三票全异，平票按首次出现选 YELLOW，仍然答错。</p>
       <p>这正好印证了本章的核心观点：<strong>格式遵循变好了，不等于推理能力或事实准确率同步提升了</strong>。多数投票只看字面频次，格式过滤只查允许词集合，两者都不是事实验证器。另外，如果要自己设计一套新题在本地复现（可先参考 <a href="environment-setup.html">0.03 本地环境搭建</a> 与 <a href="labs/inference_foundations/README.md">本地推理实验指南</a>），务必先定好题目、模板、格式和判卷标准再跑模型，绝不能看着测试题调完示例再宣称那是“未见测试”。</p>
     </section>
 
@@ -391,13 +431,14 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/context-instructions.js?v=931f3089a3c1"></script>
 <script src="assets/inference-foundations-evidence.js?v=187256d233fe"></script>
 <script src="assets/inference-foundations.js?v=786788698106"></script>
 <script src="assets/reasoning-paths-core.js"></script>
 <script src="assets/reasoning-paths-ui.js"></script>
+<script src="assets/context-interventions.js?v=f4f4405baf82"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

@@ -10,6 +10,19 @@ const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const fmt=v=>v===null?'未定义':v===0?'0':Math.abs(v)<1e-5||Math.abs(v)>=1e7?v.toExponential(5):Number(v.toFixed(6)).toString();
 const table=(heads,rows)=>'<table class="el-table"><thead><tr>'+heads.map(v=>'<th scope="col">'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr'+(row.className?' class="'+row.className+'"':'')+'>'+row.cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
 let state=null,initial=null;
+function histogram(){
+ const mode=$('elHistogram').value;
+ const rows=mode==='goss'?3000:10000,columns=mode==='efb'?20:40;
+ const bins=mode==='efb'?31:mode==='bins'?8:16;
+ const build=rows*columns,scan=bins*columns;
+ for(const [key,ratio] of [['Build',build/400000],['Scan',scan/640]]){
+   $('el'+key+'Bar').setAttribute('width',400*ratio);
+   $('el'+key+'Ratio').textContent=100*ratio+'%';
+ }
+ $('elHistogramRead').textContent='建图访问 '+rows+' × '+columns+' = '+build+' 个单元格。扫描 '+bins+' × '+columns+' = '+scan+' 个桶。';
+}
+$('elHistogram').addEventListener('change',histogram);
+histogram();
 function num(id,label,lo,hi,integer=false){
  const raw=$(id).value.trim(),v=Number(raw);
  if(!raw||!Number.isFinite(v)||v<lo||v>hi||integer&&!Number.isInteger(v))throw new Error(label+'必须是'+lo+'至'+hi+'的'+(integer?'整数':'有限数值')+'。');

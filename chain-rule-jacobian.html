@@ -96,19 +96,19 @@
       </div>
       <p>反向自动微分的核心操作称为<strong>向量–雅可比积（VJP, Vector–Jacobian Product）</strong>，行向量写法是 cᵀ J，等价的列向量写法就是 Jᵀ c——千万别把三维的 c 直接乘到 3 × 2 矩阵 J 的右边，那样连内维都对不上！故意选用 3 × 2 的非方形矩阵，正是为了让你一眼区分：向前推的 Jd 输出 3 个数，向后传的 Jᵀc 输出 2 个数，二者形状和含义都截然不同。</p>
       <p>更妙的是，JVP 和 VJP 在标量变化率上恰好构成一条对称的核对恒等式：<strong>c · (Jd) = (Jᵀc) · d</strong>。在默认点上，左边是 [1, −2, 3] · [3, 3, 6] = 15，右边是 [9, 3] · [1, 2] = 15。这是因为 c 在一阶链式法则里是当前点算好的已知数值，不再对 c 本身求导（如果继续对梯度再求导，就进入二阶导数和黑塞矩阵 Hessian 的范畴，详见 <a href="curvature-hessian.html">M.11 优化几何</a>）。</p>
-      <aside class="note">神经网络有几百万个参数时，直接把完整的 Jacobian 矩阵存进内存会瞬间撑爆显存。实际深度学习框架（如 PyTorch、JAX）会为每个基本算子直接实现 JVP 或 VJP 规则，算出乘积结果而不展开整张大矩阵。本章把 3 × 2 矩阵完整摆出来，是为了方便手算和建立直觉。</aside>
+      <aside class="note">m 个输出对 n 个输入的 Jacobian 有 mn 个元素。对 300 万个参数，按 float32 每项 4 字节算，标量输出只需 12 MB，1000 个输出就需 12 GB（按十进制计算）。只求一次 JVP 或 VJP 时，框架通常可以逐算子传递乘积，省去整张矩阵。本章把 3 × 2 矩阵完整摆出来，是为了方便手算和建立直觉。</aside>
 
       <h3 id="mf-m05-api">在 PyTorch 里直接调用 JVP 和 VJP</h3>
       <p>回到同一个例子 x = [2, −1]、h = [ab, a + b, a² + b]、d = [1, 2] 和 F = h₁h₂ + ½ h₃²，在 PyTorch 中不必手动构造 3 × 2 矩阵：</p>
       <ul>
         <li><code>torch.func.jvp(h, (x,), (d,))</code> 一步返回前向输出 h(x) 和方向变化率 Jd = [3, 3, 6]。</li>
-        <li><code>primal, pullback = torch.func.vjp(h, x)</code> 先返回前向输出 <code>primal</code>（即 h(x)）和一个反向函数 <code>pullback</code>；再把上游余切 c = [1, −2, 3] 喂给 <code>pullback(c)</code>，就得到输入梯度 Jᵀc = [9, 3]。</li>
+        <li><code>primal, pullback = torch.func.vjp(h, x)</code> 先返回前向输出 <code>primal</code>（即 h(x)）和一个反向函数 <code>pullback</code>；再把上游余切 c = [1, −2, 3] 传给反向函数，用 <code>(gx,) = pullback(c)</code> 从单元素元组中取出输入梯度 Jᵀc = [9, 3]。</li>
       </ul>
       <p>两边再验算一次对偶恒等式：c · Jd = (Jᵀc) · d = 15。这里有一个容易混淆的细节：改变常量向量 c 不会改变前向 h；但如果你把 c 写成依赖 x 的函数 c(x)，再对新标量 c(x)ᵀ h(x) 整体求导，就会多出 c(x) 自身的导数项——不要把“当前点固定的上游余切数值”和“一个新构造目标里的可微变量”混成同一件事。</p>
 
       <h3 id="mf-M05-transfer">延伸练习：用 Python 在本地复算</h3>
       <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，把 PyTorch 的 JVP/VJP 与有限差分对照一遍：</p>
-      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p><small>M.01–06 与 B.09 共用这条命令，运行一次即可。重跑会覆盖同名结果，保留旧结果请换用新的 <code>--output</code> 目录。</small></p><p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
       <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 查看 <code>report.json</code> 中的 <code>M05</code> 字段。动手检查时，对照三份结果：框架的 JVP / VJP、方向有限差分、以及把 F 展开成关于 a, b 的多项式后的坐标差分。然后试着把最终标量的反向种子 s 依次改成 0、1、−2，观察前向值 F 和算出的输入梯度各自怎么变化。</p>
       <details>
         <summary>参考答案与解析</summary>
@@ -340,8 +340,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/chain-rule-jacobian.js?v=2e30b7eb1263"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

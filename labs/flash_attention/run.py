@@ -17,6 +17,8 @@ def main():
                 saved=[]
                 with torch.autograd.graph.saved_tensors_hooks(lambda x:(saved.append({'shape':list(x.shape),'bytes':x.numel()*x.element_size()}) or x),lambda x:x):
                     actual=blocked(*xs,b,causal)
+                assert [t['shape'] for t in saved] == [[n,8],[m,8],[m,5],[n,5],[n],[n]]
+                assert sum(t['bytes'] for t in saved) == ((n+m)*(8+5)+2*n)*actual.element_size()
                 ag=torch.autograd.grad((actual*upstream).sum(),xs)
                 error=float((actual-ref).detach().abs().max());ge=[float((a-r).abs().max()) for a,r in zip(ag,rg)]
                 tol=1e-10 if dtype==torch.float64 else 5e-6
@@ -30,6 +32,6 @@ def main():
     for trial in range(9):
         for name in (list(calls) if trial%2==0 else list(reversed(calls))):
             start=time.perf_counter_ns();calls[name]();times[name].append(time.perf_counter_ns()-start)
-    report={'protocol':'flash-cpu-v1','environment':{'python':platform.python_version(),'torch':torch.__version__,'platform':platform.platform(),'threads':torch.get_num_threads(),'device':'cpu'},'seed':20261029,'cases':cases,'timing':{'scope':'forward only, no autograd tracking, warmup1, paired9, CPU Python; not GPU kernel','shape':[64,64,16,16],'block':16,'nanoseconds':times,'median_ns':{k:statistics.median(v) for k,v in times.items()}},'gpu_measured':False,'memory_scope':'saved tensor logical bytes includes input references, not allocated/reserved/RSS/peak; no allocator or HBM measurement'}
+    report={'protocol':'flash-cpu-v2','saved_order':['Q','K','V','O','m','l'],'environment':{'python':platform.python_version(),'torch':torch.__version__,'platform':platform.platform(),'threads':torch.get_num_threads(),'device':'cpu'},'seed':20261029,'cases':cases,'timing':{'scope':'forward only, no autograd tracking, warmup1, paired9, CPU Python; not GPU kernel','shape':[64,64,16,16],'block':16,'nanoseconds':times,'median_ns':{k:statistics.median(v) for k,v in times.items()}},'gpu_measured':False,'memory_scope':'saved tensor logical bytes includes input references, not allocated/reserved/RSS/peak; no allocator or HBM measurement'}
     out=Path(args.out);out.mkdir(parents=True,exist_ok=True);(out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');print(json.dumps({'cases':len(cases),'max_forward':max(c['max_output_abs_error'] for c in cases),'max_gradient':max(max(c['max_gradient_abs_error_QKV']) for c in cases),'median_ns':report['timing']['median_ns']},indent=2))
 if __name__=='__main__':main()

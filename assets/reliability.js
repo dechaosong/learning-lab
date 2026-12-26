@@ -138,6 +138,9 @@
     document.querySelectorAll('[data-reliability-step]').forEach(el=>el.hidden=stage<Number(el.dataset.reliabilityStep));
     $('reliabilityNext').disabled=stage===3;
     $('reliabilityMetrics').innerHTML=[['覆盖率',pct(report.coverage),report.answered+'/'+report.total+' 题作答'],['作答正确率',pct(report.accuracy),report.correct+'/'+report.answered+' 题正确'],['全体中的正确作答',pct(report.correctShare),report.correct+'/'+report.total+' 题'],['拒答数量',String(report.abstained),'拒答不等于答对']].map(a=>'<div class="metric-card"><span>'+a[0]+'</span><strong>'+a[1]+'</strong><small>'+a[2]+'</small></div>').join('');
+    const wrong = report.answered - report.correct;
+    $('riskFractions').textContent = '全体中的错误作答 ' + wrong + '/' + report.total + '，作答条件下的错误率 ' +
+      (report.answered ? wrong + '/' + report.answered + '（' + pct(report.risk) + '）' : '未定义（无人作答）') + '。';
     $('reliabilityCost').textContent='当前策略完整处理 12 题（先核验资料，再按阈值筛选）的逻辑工作量：引用 ID 检查 '+report.idChecks+' 次，字段记录核对 '+report.factChecks+' 次，算术运算 '+report.mathOps+' 次。';
     $('reliabilityRows').innerHTML=report.results.map(r=>'<tr'+(r.id===row.id?' class="selected-case"':'')+'><th scope="row">'+r.id+'</th><td>'+esc(r.question)+'</td><td>'+esc(format(r.candidate))+'</td><td>'+pct(r.score)+'</td><td>'+esc(r.accepted?format(r.answer):'暂不回答')+'</td><td>'+esc(r.refs.join('、')||'—')+'</td><td>'+(r.accepted?(r.correct?'正确':'错误 / 无据'):'拒答')+'</td></tr>').join('');
     $('reliabilityPlot').innerHTML=plot(policy,threshold,report);

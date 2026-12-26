@@ -30,4 +30,12 @@ test('UI negative and zero-sum effects do not conflate sign, significance and ze
 f.click('seCopy');
 assert.match(n.sePValidity.textContent,/逐行 p=1，按块 p=1/);
 assert.match(n.sePValidity.textContent,/所有分派/);});
+test('reject empty fields before enumeration and distinguish two variances including ties',()=>{
+ for(const raw of ['2,3,,7','2,  ,3,7',',2,3,7','2,3,7，'])for(const fn of [S.moments,S.paired])assert.throws(()=>fn(raw),/缺项/);
+ const f=fixture();f.edit('seSample','2,3,,7');f.click('seBAll');assert.match(f.nodes.seBError.textContent,/缺项/);
+ f.edit('seSample','2, 3, 4, 7');f.click('seBAll');assert.match(f.nodes.seStats.textContent,/n = 4/);
+ assert.match(f.nodes.seBootCount.textContent,/SS\/n = 3\.5.*SS\/n² = 0\.875.*小于/);
+ f.click('seFlat');f.click('seBAll');assert.match(f.nodes.seBootCount.textContent,/都是 0/);
+});
+
 console.log(passed+' statistical evidence core and UI checks passed.');

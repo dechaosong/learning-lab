@@ -37,7 +37,8 @@
       panel.innerHTML = `<div class="note"><strong>同一提示词，三处引用</strong>
         <p>R0 → 原始 KV（${pool} B）</p>
         <p>R1 → <mark>克隆 KV（${pool} B）</mark> ← 前缀缓存池</p>
-        按引用分别累加为 ${event.live_kv_bytes} + ${pool} = ${event.live_kv_bytes + pool} B；同一份克隆张量只计一次时，内存里实际保存的两份 KV 共 ${event.live_kv_bytes} B。</div>`;
+        <p>① 按引用累加，活跃请求加前缀池为 ${event.live_kv_bytes} + ${pool} = ${event.live_kv_bytes + pool} B。② 对克隆去重，逻辑 KV 为 ${2 * pool} B。</p>
+        <p>③ 按底层存储去重，R0 的 K、V 视图共用 ${3 * pool / 2} B 的 QKV，克隆的 K 和 V 各 ${pool / 2} B，合计 <strong>${5 * pool / 2} B</strong>。这是按实现复算的 storage 字节，三项都不含 logits 和运行时开销。</p></div>`;
     }
     if (trace === data.cutoff) {
       const released = trace.events.slice(0, index + 1).filter(e => e.event === 'release');

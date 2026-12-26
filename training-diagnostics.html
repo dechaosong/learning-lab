@@ -27,6 +27,8 @@
 <li>在新进程中系统对比“完整恢复”“仅载权重”与“清空优化器矩”，保留可复核的故障证据。</li>
 </ul>
 </header>
+<details class="note"><summary>先猜一下 · 忘记清梯度，第一次更新就一定出错吗？</summary><p>初始没有梯度且每批应独立更新时，第一步仍可正常，第二次反传才会把两批相加。先跑 <a href="training-loop.html">B.04 一轮循环</a> 核对。若训练和验证模式不一致，回看 <a href="normalization-residuals.html">B.07 归一化</a>。若训练损失下降、验证损失反升，回看 <a href="deep-generalization.html">B.08 泛化</a>。</p></details>
+
 
 <section class="article-section" id="contract">
 <p id="diagnostics-entry">如果你是从 <a href="learning-guide.html#foundation-completion">导学页的“通用基础实现层”</a> 进入本章的，建议先在下方网页故障工作台里逐项核对一个中间量，再动手运行本地 PyTorch 训练与断点恢复脚本。请记住，“代码跑通没有报错”“单批次能过拟合”和“独立测试集泛化有效”，各自需要不同层级的证据。</p>
@@ -98,11 +100,11 @@
 <section class="article-section" id="loops">
 <h2>4 · 微批归约、模式开关与数值异常：三种“能跑通却算错”的坑</h2>
 <div class="prose">
-<p><strong>坑一：不等长微批梯度累积算错分母。</strong>梯度累积（Gradient Accumulation）把一个大逻辑批次拆成几个小微批依次反传，再统一更新一次参数。如果两个微批分别含 <code>1</code> 条和 <code>3</code> 条样本，它们的微批平均梯度分别是 <code>4</code> 和 <code>0</code>，那么完整 4 条样本的真正平均梯度应当按样本数加权：<code>(1 × 4 + 3 × 0) / 4 = 1</code>，绝不是把两个均值直接相加除以 2 得到 <code>2</code>！在语言模型或带忽略掩码（如 <code>ignore_index = -100</code>）的任务里，权重更要按每个微批里<strong>真正参与损失的有效样本或有效 token 数</strong>来算，特别是最后一个不满批次的尾批。另外，如果网络里含 Dropout 等随机操作，想让梯度累积与大批量前向逐值一致，还必须保证每个样本使用完全相同的随机掩码。</p>
-<p><strong>坑二：把 <code>no_grad()</code> 当成 <code>eval()</code>。</strong>再强调一遍这条工程高频失误：<code>model.train()</code> / <code>model.eval()</code> 控制 Dropout 和批归一化（BN）的前向行为，而 <code>torch.no_grad()</code> 只控制是否记录反向计算图。配套的本地排查脚本专门在 <code>no_grad()</code> 下对同一输入分别跑 <code>train</code> 模式和 <code>eval</code> 模式，并记录最大绝对误差——如果在验证阶段忘了切 <code>eval()</code>，看到的指标抖动很可能是 Dropout 没关，而不是数据分布漂移。</p>
-<p><strong>坑三：出现 <code>NaN</code> / <code>Inf</code> 后只顾调参不查源头。</strong>遇到非有限数值，应该严格按“输入 → 激活 → 损失 → 梯度 → 更新”的顺序追查第一次出现异常的位置。梯度裁剪（Gradient Clipping）可以限制过大的梯度范数，却救不了混进 <code>NaN</code> 的输入或错位标签。如果使用自动混合精度（AMP），必须先对缩放后的梯度执行 <code>unscale_</code>（还原回原始尺度）再检查或裁剪；而且当 AMP 检测到溢出并跳过本次 <code>optimizer.step()</code> 时，学习率调度器（scheduler）是否同步推进必须有明确规则（本章本地 CPU 实验不开启 AMP）。</p>
+<p><strong>坑一：不等长微批梯度累积算错分母。</strong>梯度累积（Gradient Accumulation）把一个大逻辑批次拆成几个小微批依次反传，再统一更新一次参数。如果两个微批分别含 <code>1</code> 条和 <code>3</code> 条样本，它们的微批平均梯度分别是 <code>4</code> 和 <code>0</code>，那么完整 4 条样本的真正平均梯度应当按样本数加权：<code>(1 × 4 + 3 × 0) / 4 = 1</code>，绝不是把两个均值直接相加除以 2 得到 <code>2</code>！在语言模型或带忽略掩码（如 <code>ignore_index = -100</code>）的任务里，权重更要按每个微批里<strong>真正参与损失的有效样本或有效 token 数</strong>来算，特别是最后一个不满批次的尾批。网页按 1 + 3 拆分，CPU 探针按 1 + 4 拆分，后者应使用权重 1/5 和 4/5。另外，如果网络里含 Dropout 等随机操作，想让梯度累积与大批量前向逐值一致，还必须保证每个样本使用完全相同的随机掩码。</p>
+<p><strong>坑二：把 <code>no_grad()</code> 当成 <code>eval()</code>。</strong>再强调一遍这条工程高频失误：<code>model.train()</code> / <code>model.eval()</code> 控制 Dropout 和批归一化（BN）的前向行为，而 <code>torch.no_grad()</code> 只控制是否记录反向计算图。配套的本地排查脚本专门在 <code>no_grad()</code> 下对同一输入分别跑 <code>train</code> 模式和 <code>eval</code> 模式，各两次，分别记录同一模式内两次输出的最大绝对差——如果在验证阶段忘了切 <code>eval()</code>，看到的指标抖动很可能是 Dropout 没关，而不是数据分布漂移。</p>
+<p><strong>坑三：出现 <code>NaN</code> / <code>Inf</code> 后只顾调参不查源头。</strong>遇到非有限数值，应该严格按“输入 → 激活 → 损失 → 梯度 → 更新”的顺序追查第一次出现异常的位置。梯度裁剪（Gradient Clipping）可以限制过大的梯度范数，却救不了混进 <code>NaN</code> 的输入或错位标签。如果使用自动混合精度（AMP），做梯度累积时保持缩放因子不变，等本次有效批的微批全部反传完，再对每个优化器各执行一次 <code>unscale_</code>（还原回原始尺度）再检查或裁剪；而且当 AMP 检测到溢出并跳过本次 <code>optimizer.step()</code> 时，学习率调度器（scheduler）是否同步推进必须有明确规则（本章本地 CPU 实验不开启 AMP）。</p>
 <form class="numeric-exercise quiz" id="td-weighted" data-answer="1" data-explanation="按样本数量加权：(1 × 4 + 3 × 0) / (1 + 3) = 4 / 4 = 1。"><label for="td-weighted-input">两个微批分别含 1 条和 3 条样本，各自的平均梯度为 4 和 0，正确的完整 4 样本平均梯度是多少？</label><input id="td-weighted-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>(1 × 4 + 3 × 0) / (1 + 3) = 1</code>；直接算 <code>(4 + 0) / 2 = 2</code> 会给单样本微批赋予过高的权重。</p></details></form>
-<form class="choice-exercise quiz" id="td-mode" data-answer="no" data-explanation="不成立：torch.no_grad() 只关闭梯度计算图记录，不会改变 Dropout 或 BatchNorm 的 train / eval 模式。"><p>在 PyTorch 中进入 <code>torch.no_grad()</code> 上下文后，模型里的 Dropout 会自动切换成 <code>eval</code> 行为。</p><label><input type="radio" name="td-mode" value="yes">成立</label><label><input type="radio" name="td-mode" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="td-mode" data-answer="no" data-explanation="不成立：torch.no_grad() 只关闭梯度计算图记录，不会改变 Dropout 或 BatchNorm 的 train / eval 模式。"><p>在 PyTorch 中进入 <code>torch.no_grad()</code> 上下文后，模型里的 Dropout 会自动切换成 <code>eval</code> 行为。</p><label><input type="radio" name="td-mode" value="no">不成立</label><label><input type="radio" name="td-mode" value="yes">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
 </div>
 </section>
 
@@ -112,30 +114,34 @@
 <h2>5 · 完整断点恢复：必须跨过真正会改变状态的边界</h2>
 <div class="prose">
 <p>训练跑了一半突然中断，重新拉起进程后怎样才算“真正接着刚才继续训”？首先，保存检查点（checkpoint）的时机要选在干净边界上——在 <code>optimizer.step()</code>、<code>scheduler.step()</code> 和 <code>zero_grad()</code> 全部完成之后，没有残留的半步梯度累积。其次，一份用于续训的完整快照至少应包含：模型参数、优化器全部内部状态（如 Adam 的 <code>m</code>、<code>v</code> 和步数）、学习率调度器状态、随机数生成器（RNG）状态、当前数据洗牌排列、读取游标以及累计预算计数。</p>
-<p>为了把不同遗漏造成的后果拆开看清，配套的本地恢复实验复用 <a href="labs/optimizers/README.md">本地 CPU 多层感知机</a>（固定 <code>float64</code> 与单进程采样），从第 6 步保存点拉起新进程继续跑 11 步（到第 17 步），并设置三条对照路径：</p>
+<p>为了把不同遗漏造成的后果拆开看清，配套的本地恢复实验复用 <a href="labs/optimizers/README.md">本地 CPU 多层感知机</a>（固定 <code>float64</code> 与单进程采样），从第 6 步保存点拉起新进程继续跑 11 步，比较五条路径。除仅载权重的实验组外，外层进度均从 6 走到 17：</p>
 <ul>
 <li><strong>完整恢复（<code>full</code>）</strong>：载入全部状态，与不中断连续跑完 17 步的参考轨迹逐项比对。</li>
 <li><strong>仅载权重（<code>weights_only</code>）</strong>：只恢复模型权重，优化器、数据采样和步数全部重新起步——它同时丢失多类状态，用来反证“只存 <code>state_dict()</code> 远远不够”。</li>
-<li><strong>仅重置优化器矩（<code>optimizer_reset</code>）</strong>：保留数据采样、随机流与学习率进度，唯独清空优化器的一二阶矩——用来单独隔离历史矩丢失带来的轨迹分叉。</li>
+<li><strong>重建优化器（<code>optimizer_reset</code>）</strong>保留外层训练进度、批序、随机流、参数组和学习率调度。每个参数的一二阶矩与内部计数都重置，Adam 的偏差修正也随之改变。</li>
+<li><strong>只清计数（<code>step_reset</code>）</strong>保留两矩。恢复后的下一步应使用 t = 7，此时却用 t = 1 计算 1 − β₁ᵗ 和 1 − β₂ᵗ。即使下一批相同，位移也可能不同。可回到 <a href="adaptive-optimizers.html#adam-state">B.11</a> 用 t = 2 的两步历史做同类对照。</li>
+<li><strong>只清两矩（<code>moments_reset</code>）</strong>保留内部计数，下一步仍用 t = 7。和只清计数的实验组分别对照完整恢复，才能分清两种遗漏各自的影响。</li>
 </ul>
-<p>验证区间特意横跨了第 7 步的 1 样本尾批和第 8 步的新一轮洗牌，同时比对参数、优化器状态、每批样本 ID、损失值和学习率（实际运行耗时自然不要求相等）。两条故意破坏的对照路径理应暴露出明确可定位的分歧，证明我们的恢复验收真正具有分辨力。</p>
-<form class="choice-exercise quiz" id="td-checkpoint" data-answer="no" data-explanation="不成立：预测一致只能说明加载后的模型权重相同，但优化器矩、学习率进度、随机种子和数据读取顺序仍可能全部偏离原轨迹。"><p>重启进程并加载保存的模型权重后，只要前向预测结果与中断前完全一致，就能证明后续续训过程与连续训练等价。</p><label><input type="radio" name="td-checkpoint" value="yes">成立</label><label><input type="radio" name="td-checkpoint" value="no">不成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
+<p>验证区间特意横跨了第 7 步的 1 样本尾批和第 8 步的新一轮洗牌，同时比对参数、优化器状态、每批样本 ID、损失值和学习率（实际运行耗时自然不要求相等）。核对四条故障路径的首个差异及最终参数最大绝对差。</p>
+<form class="choice-exercise quiz" id="td-checkpoint" data-answer="no" data-explanation="不成立：只能确认所测输入的预测相同，无法反推出权重相同。优化器矩、内部计数、学习率进度、随机状态和数据读取顺序仍可能全部偏离原轨迹。"><p>重启进程并加载保存的模型权重后，只要前向预测结果与中断前完全一致，就能证明后续续训过程与连续训练等价。</p><label><input type="radio" name="td-checkpoint" value="no">不成立</label><label><input type="radio" name="td-checkpoint" value="yes">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
 </div>
 </section>
 
 <section class="article-section" id="practice">
 <h2>6 · 延伸实践：在本地运行故障诊断与恢复套件</h2>
 <div class="prose">
-<p>按 <a href="labs/training_diagnostics/README.md">本地故障诊断实操指南</a> 在仓库根目录运行以下命令，即可自动执行全套真实故障注入、模式探针与新进程断点恢复，并在输出报告 <code>report.json</code> 中保留出错样本 ID、错位标签对照、<code>fresh</code> 与 <code>used</code> 梯度差异以及三条恢复路径的逐项比对：</p>
+<p>按 <a href="labs/training_diagnostics/README.md">本地故障诊断实操指南</a> 在仓库根目录运行以下命令，即可自动执行全套真实故障注入、模式探针与新进程断点恢复，并在输出报告 <code>report.json</code> 中保留出错样本 ID、错位标签对照、<code>fresh</code> 与 <code>used</code> 梯度差异以及五条恢复路径的逐项比对：</p>
+<p class="small">重跑会覆盖输出目录中的同名文件。要保留旧结果，请把 <code>--output</code> 改为新目录，后续读取也用新路径。</p>
 <pre><code>.venv/bin/python labs/training_diagnostics/diagnose.py suite --output lab-runs/training_diagnostics
 .venv/bin/python -m unittest discover -s labs/training_diagnostics -p 'test_*.py' -v</code></pre>
+<p>网页先检查每个样本的输入，再计算该样本的预测，正常路径的 fresh 与 used 来自同一次求导，只能用来定位本页注入的差异。CPU 实验把 NaN 注入首批的一个特征，前向后发现损失非有限，在反传前拦截。查看 <code>failure.detected_at</code>，再按 <code>batch_ids</code> 和 <code>nonfinite_inputs</code> 回查失败批的样本 ID 与特征列（从 0 编号）。注入点和检测点不同。</p>
 <p><strong>独立诊断思考题：</strong></p>
 <ol>
 <li>第 1 步一切正常，第 2 步损失继续下降，但发现实际梯度（<code>used</code>）的范数比新算梯度（<code>fresh</code>）更大——光凭这一点就能断定是“忘记清零梯度”吗？还需要补查哪些证据？</li>
 <li>新进程断点恢复后，刚加载时的模型参数完全一致，但下一批读进来的样本 ID 却和连续训练不同，应该优先从哪一类状态开始排查？</li>
 </ol>
 <details><summary>参考答案与自检要点</summary><p>① 不能仅凭范数变大就下结论（例如微批加权错误或额外惩罚项也可能改变范数）。必须检查更新前梯度缓冲是否非零、逐坐标是否精确满足 <code>used = fresh + old_buffer</code>、以及损失平均与梯度裁剪的调用时点是否一致，并用相同模型和随机流独立重算 <code>fresh</code> 验证。② 既然参数已经一致而批次 ID 出现偏差，问题不在学习率或优化器，应优先检查数据集切分、当前 epoch 的洗牌排列、数据读取游标以及数据加载器的随机数生成器（generator）状态。写最终排查结论时，记得把“单元测试正确”“训练链路跑通”和“模型泛化有效”分开汇报。</p></details>
-<p class="note"><strong>报告字段说明：</strong>恢复报告中的 <code>mode</code> 字段共三种取值——<code>full</code> 表示完整状态恢复；<code>weights_only</code> 表示仅载入模型权重并重新开始采样与计步；<code>optimizer_reset</code> 表示保留采样顺序、随机流和学习率，仅清空优化器一二阶矩。后两者作为故障对照，用来检验恢复验收是否能敏锐捕捉不完整快照。</p>
+<p class="note">在新报告中对比 <code>final_model_step</code> 和逐参数的 <code>final_adam_steps</code>。完整恢复与只清两矩都是 17 / 17，重建优化器与只清计数都是 17 / 11，仅载权重是 11 / 11。相同步数也不保证参数相同。旧版存档仅含前三条路径。</p>
 <p>走到这里，你已经完成了深度学习基础模块（B.01–B.14）从神经元、反向传播、优化器、经典结构到训练排障与完整恢复的全链路学习。接下来，可以按兴趣进入 <a href="index.html#module-rec">推荐系统</a>，或者前往 <a href="attention.html">大语言模型（从 D.05 注意力机制出发）</a> 继续深入。</p>
 </div>
 </section>
@@ -154,8 +160,8 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/training-diagnostics.js?v=c6e5da3173b2"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -109,7 +109,7 @@ python3 labs/agent_harness/runner.py \
 
 这是用户自己选择并执行的外部请求，会把**合成任务、已收到的合成工具观察**发给指定服务，可能产生费用。程序不读取环境变量、既有登录文件或保存的 key；`--prompt-api-key` 在终端不回显输入，仅保存在内存，不写 trace。无鉴权的本地模型可省略该选项，HTTP 只允许 loopback，否则必须 HTTPS；禁止含凭据/query/fragment 的 endpoint 和重定向，不使用环境代理。
 
-请求固定 `temperature=0, stream=false` 与 `response_format=json_object`；必须确认所选模型支持它们。正文必须是课程 action JSON，finish_reason 必须为 stop。超时/限流/拒绝/截断等记录错误并停止，无自动外部重试。记录返回 model、请求 model、request_id 与真实 usage；没有 usage 就记 null，不推测价格。程序不索取或记录隐藏思维链。
+请求固定 `temperature=0, stream=false` 与 `response_format=json_object`；必须确认所选模型支持它们。正文必须是课程 action JSON，finish_reason 必须为 stop。超时/限流/拒绝/截断等记录错误并停止，无自动外部重试。分别记录请求别名 requested_model、返回 model、正文 id（response_id）、x-request-id 响应头（request_id）和真实 usage，缺失留 null，不能据别名推断权重版本；没有 usage 就记 null，不推测价格。程序不索取或记录隐藏思维链。
 
 真实评估需另冻结任务、采样设置、模型版本、预算和重复次数（教学建议每任务至少 3 次，仍不能证明普遍可靠性），保留所有失败，分别报告模型与 fixture/rule 成绩。一次 API 连通不是可靠 Agent 验收。当前 demo 只证明这组本地合成协议和故障场景。
 

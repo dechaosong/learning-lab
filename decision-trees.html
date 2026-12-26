@@ -50,9 +50,9 @@
 
       <section class="article-section" id="impurity">
         <h2>02 · 哪一刀更好？比较切分后的混杂程度</h2>
-        <p>如果一个节点里正例和负例各占一半，不管猜 0 还是猜 1 都会错一半，说明节点很“混杂”；如果里面全是同一类，节点就非常“纯净”。决策树选切分点时，需要一个量化混杂程度的指标。本章使用 <strong>CART（Classification and Regression Trees，分类与回归树）</strong> 最常用的 <strong>Gini 不纯度（Gini impurity）</strong>——它衡量从节点中随机抽两条样本时分属不同类别的概率（注意不要和经济学里衡量收入不平等的基尼系数混淆，它也不同于分类错误率）：</p>
+        <p>如果一个节点里正例和负例各占一半，不管猜 0 还是猜 1 都会错一半，说明节点很“混杂”；如果里面全是同一类，节点就非常“纯净”。决策树选切分点时，需要一个量化混杂程度的指标。本章使用 <strong>CART（Classification and Regression Trees，分类与回归树）</strong> 最常用的 <strong>Gini 不纯度（Gini impurity）</strong>——它衡量按节点经验分布独立、有放回地抽两次时分属不同类别的概率（注意不要和经济学里衡量收入不平等的基尼系数混淆，它也不同于分类错误率）：</p>
         <div class="formula">G(S) = 1 − p₀² − p₁² = 2p₁(1 − p₁)<br>G<sub>split</sub>(t) = (n<sub>L</sub> / n) G(S<sub>L</sub>) + (n<sub>R</sub> / n) G(S<sub>R</sub>)<br>ΔG(t) = G(S) − G<sub>split</sub>(t)<small>S 表示当前节点的训练样本集，样本数 n = n<sub>L</sub> + n<sub>R</sub>；p₀、p₁ 为该节点内两类样本的频率。二分类下 Gini 不纯度取值在 [0, 0.5] 之间；切出空子节点的阈值不合法。</small></div>
-        <p>来看本章默认的 12 条训练数据：按 x = 1, 2, …, 12 排列，标签依次为 <code>0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1</code>，共 7 个正例、5 个负例。根节点的 Gini 不纯度为 1 − (5/12)² − (7/12)² = 35/72 ≈ 0.486111。如果我们试着在 t = 4.5 切一刀，左侧 4 条全是 0，右侧 8 条含 7 正 1 负：</p>
+        <p>来看本章默认的 12 条训练数据：按 x = 1, 2, …, 12 排列，标签依次为 <code>0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1</code>，共 7 个正例、5 个负例。根节点的 Gini 不纯度为 1 − (5/12)² − (7/12)² = 35/72 ≈ 0.486111。若改成无放回，第二次只剩 11 条，异类概率就变成 2 × 7 × 5 / (12 × 11) = 35/66。如果我们试着在 t = 4.5 切一刀，左侧 4 条全是 0，右侧 8 条含 7 正 1 负：</p>
         <div class="formula">G<sub>L</sub> = 0，G<sub>R</sub> = 1 − (7/8)² − (1/8)² = 7/32<br>G<sub>split</sub> = (4/12) × 0 + (8/12) × (7/32) = 7/48 ≈ 0.145833<br>ΔG = 35/72 − 7/48 = 49/144 ≈ 0.340278</div>
         <p>切记不能把左右子节点的 Gini 直接做简单平均：左边只有 4 条记录，右边有 8 条记录，必须按各分支占当前节点的样本比例加权。再试另一刀 t = 8.5：左侧 8 条（3 正 5 负，G<sub>L</sub> = 15/32），右侧 4 条全正（G<sub>R</sub> = 0），加权 Gini 为 (8/12) × (15/32) = 5/16 = 0.3125，下降量 ΔG = 25/144 ≈ 0.173611，明显不如 t = 4.5。下方实验台会把全部 11 个候选阈值逐一算给你看。</p>
         <p>为什么只需枚举相邻不同特征值的中点？先把当前节点的连续特征 x 排序，相同 x 值的样本无法靠单一阈值分开；而在任意两个相邻不同取值之间移动阈值，落入左右分支的训练样本完全不变（当然，落在该间隙中的新测试样本的走向可能会受中点位置影响）。除了 Gini 不纯度，分类树也常用<strong>信息熵</strong> H(S) = −p₀ log₂ p₀ − p₁ log₂ p₁ 来衡量混杂程度，并最大化加权熵的下降量（即<strong>信息增益</strong>）；两者的变化趋势高度相似，但数值尺度不同，不能直接相减比较。若是连续目标的回归树，则改用平方误差（SSE）作为切分准则——我们会在下一章集成学习中用到它。</p>
@@ -257,8 +257,8 @@ for (let i = 0; i &lt; xs.length - 1; i++) {
         <form class="choice-exercise quiz" id="dt-q4" data-answer="weighted" data-explanation="合并左右子节点不纯度时必须按左右样本占比 n_L / n 与 n_R / n 加权；简单平均会忽略两边样本量的悬殊差异。">
           <h3>4 · 不能忘掉样本数权重</h3>
           <p>评估一个切分阈值时，应该如何合并左右两个子节点的 Gini 不纯度？</p>
-          <label><input type="radio" name="dt-c4" value="average">不管两边各有多少条记录，直接取算术平均。</label>
           <label><input type="radio" name="dt-c4" value="weighted">按左右子节点样本数占当前节点的比例加权求和。</label>
+          <label><input type="radio" name="dt-c4" value="average" data-feedback="如果一边只有 1 条、另一边有 11 条，简单平均会让小叶中每个样本的权重多大？">不管两边各有多少条记录，直接取算术平均。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -302,8 +302,8 @@ for (let i = 0; i &lt; xs.length - 1; i++) {
         <form class="choice-exercise quiz" id="dt-q9" data-answer="train" data-explanation="切分阈值、叶频率与剪枝路径全部由训练集生成；验证集仅用来在候选子树中选择合适复杂度。">
           <h3>9 · 剪枝路径使用哪份标签</h3>
           <p>代价复杂度后剪枝中，风险 R(T) 与临界值 α<sub>eff</sub> 是用哪份数据计算的？</p>
-          <label><input type="radio" name="dt-c9" value="validation">直接用验证集标签计算，直到剪出验证错误率最低的树。</label>
           <label><input type="radio" name="dt-c9" value="train">由训练集生成整条候选子树路径，再在验证集上比较各候选复杂度。</label>
+          <label><input type="radio" name="dt-c9" value="validation" data-feedback="先用训练节点的不纯度与叶数生成剪枝路径，再用验证集比较路径中的树。">直接用验证集标签计算，直到剪出验证错误率最低的树。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -311,8 +311,8 @@ for (let i = 0; i &lt; xs.length - 1; i++) {
         <form class="choice-exercise quiz" id="dt-q10" data-answer="limited" data-explanation="单样本纯叶只反映训练集上的局部计数，既不证明未来概率一定为 0，也不代表发现了因果规律。">
           <h3>10 · 纯叶能说明什么</h3>
           <p>一片叶子只包含训练样本 T8（y = 0），因此叶内频率 p̂₁ = 0。下面哪项判断更合理？</p>
-          <label><input type="radio" name="dt-c10" value="certain">该区间未来绝不会发生点击，说明找到了确切的因果规律。</label>
           <label><input type="radio" name="dt-c10" value="limited">仅说明当前训练叶样本纯净，真实概率与泛化表现仍需更多样本和验证证据。</label>
+          <label><input type="radio" name="dt-c10" value="certain" data-feedback="叶中比例只描述落入该叶的训练记录。样本少时，即使真实点击率非零也可能一次点击都没观察到。">该区间未来绝不会发生点击，说明找到了确切的因果规律。</label>
           <button class="btn primary">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -334,7 +334,7 @@ for (let i = 0; i &lt; xs.length - 1; i++) {
           <li>决策树把输入空间切分成若干矩形区域，新样本沿一条“且”条件路径落入叶节点；未平滑的叶频率不等于校准概率。</li>
           <li>选阈值时按样本数加权计算子节点 Gini 不纯度（或信息熵）；贪心搜索只保证当前节点最优，可能错过异或等需要联合切分的结构。</li>
           <li>预剪枝在生长阶段设限，后剪枝先长完整再按代价复杂度 J = R + αL 折叠弱环节；训练风险与验证错误率应分开阅读。</li>
-          <li>纯叶与零训练误差往往意味着记住了局部噪声，泛化能力仍需要独立验证检验。</li>
+          <li>纯叶与零训练误差本身不能证明记住了噪声。把 T8 改成 1 时只切一刀就能全对。应检查独立验证误差和轻微扰动样本后切分是否稳定。</li>
         </ul>
         <p>单棵决策树很容易受个别样本扰动而剧烈变形——下一章 <a href="ensemble-learning.html">A.10 集成学习</a> 将把多棵树组合起来，系统对比 Bagging、随机森林和梯度提升（Gradient Boosting）的训练与预测机制。你也可以回到 <a href="error-analysis.html">A.08 错误分析</a> 或前往 <a href="statistical-evidence.html">M.12 统计证据</a> 深化实验判断。</p>
       </section>
@@ -351,8 +351,8 @@ for (let i = 0; i &lt; xs.length - 1; i++) {
       <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
     </main>
   </div>
-  <script src="assets/curriculum.js?v=447d93cd8888"></script>
-  <script src="assets/lesson.js?v=218786944f3a"></script>
+  <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+  <script src="assets/lesson.js?v=f9063b6ce6c9"></script>
   <script src="assets/decision-trees-core.js?v=f8b26f846f6d"></script>
   <script src="assets/decision-trees.js?v=b982c5eccaed"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

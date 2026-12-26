@@ -40,6 +40,35 @@ class ProtocolChecks(unittest.TestCase):
         base['ranking'][0]='X';c=audit_output(json.dumps(base),items);self.assertFalse(c['valid']);self.assertEqual(c['ranking_score'],0)
         self.assertIn('unknown_id',c['errors']);self.assertIn('missing_id',c['errors'])
 
+    def test_illegal_ranking_has_no_coverage_even_for_true_claims(self):
+        items=self.data['reranking']['items']
+        row=rule_output([i['id'] for i in items],items)
+        row['ranking']=['C']*6
+        result=audit_output(json.dumps(row),items)
+        self.assertIn('duplicate_id',result['errors'])
+        self.assertEqual(result['ranking_score'],0)
+        self.assertIsNone(result['top_k_covered'])
+        self.assertEqual({c['item_id'] for c in result['claims'] if c['relevant']},{'C'})
+        self.assertIsNone(audit_output('bad',items)['top_k_covered'])
+
+    def test_rebuilt_request_schema_hashes_and_holdout(self):
+        rows=[json.loads(x) for x in (ROOT/'evidence-v2/requests.jsonl').read_text().splitlines()]
+        self.assertEqual(len(rows),720)
+        self.assertEqual(len({r['input_sha'] for r in rows}),720)
+        for r in rows:
+            q=r['input']
+            self.assertEqual(q,prompt([i['id'] for i in q['candidates']],self.data['reranking']['items']))
+            self.assertEqual(r['input_sha'],digest(q))
+            self.assertEqual(q['top_k'],2)
+            self.assertEqual(q['schema']['claim_fields']['preference_id'],['p-topic','p-level','p-time','none'])
+            self.assertEqual(q['request']['p-time'],{'field':'minutes','max':60})
+        report=semantic_experiment(self.data['semantic'],json.loads((ROOT/'protocol.json').read_text()))
+        probe=report['novel_history']
+        self.assertNotIn(probe['query']['history'],[r['query']['history'] for r in report['tests']])
+        self.assertEqual(probe['ranking'][:2],['A','E'])
+        self.assertEqual(probe['metrics']['recall'],.5)
+        self.assertAlmostEqual(probe['metrics']['ndcg'],1/(1+math.log2(3)))
+
     def test_presentation_permutation_and_pairwise_cycle(self):
         items=self.data['reranking']['items'];ids=[i['id'] for i in items]
         self.assertEqual(rule_output(ids,items),rule_output(ids[::-1],items))

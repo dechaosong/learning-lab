@@ -7,7 +7,7 @@ class MathChecks(unittest.TestCase):
     def setUpClass(cls):F.setup()
     def test_formula_reductions_and_product_representation(self):
         r=F.notation();self.assertEqual(r['squared_errors'],[1,0,1]);self.assertEqual(r['loop_mean'],2/3);self.assertEqual(r['array_mean'],2/3)
-        self.assertEqual(r['masked_mean'],5);self.assertEqual(r['weighted_mean'],6.5);self.assertEqual(r['direct_product'],0);self.assertTrue(math.isfinite(r['log_product']));self.assertAlmostEqual(r['log_product'],5000*math.log(4/5))
+        self.assertEqual(r['masked_mean'],5);self.assertEqual(r['weighted_mean'],6.5);self.assertEqual(r['power'],0);self.assertEqual(r['loop_product'],2*math.ulp(0.0));self.assertTrue(math.isfinite(r['log_product']));self.assertAlmostEqual(r['log_product'],5000*math.log(4/5))
     def test_high_dimensional_projection_reverses_neighbors(self):
         r=F.geometry();self.assertEqual(r['same_dot'],[1,1]);self.assertEqual(r['different_cosine'][0],1);self.assertAlmostEqual(r['different_cosine'][1],1/math.sqrt(2));self.assertEqual(r['original_nearest'],1);self.assertEqual(r['projected_nearest'],0);self.assertAlmostEqual(r['original_distances'][1],math.sqrt(.02));self.assertEqual(r['rotated_dot'],1)
     def test_rectangular_projection_against_hand_rows_and_square_failure(self):

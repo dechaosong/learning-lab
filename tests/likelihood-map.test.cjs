@@ -41,7 +41,7 @@ function fixture(preview=true){
  class E {constructor(id=''){this.id=id;this.hidden=false;this.value='';this.checked=false;this.textContent='';this.innerHTML='';this.dataset={};this.listeners={};this.classList={toggle(){}};}addEventListener(type,fn){(this.listeners[type]??=[]).push(fn);}setAttribute(){}fire(type){for(const fn of this.listeners[type]||[])fn({target:this,type,preventDefault(){}});}}
  const nodes=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new E(m[1])]));
  for(const m of html.matchAll(/<input\b[^>]*>/g)){const id=m[0].match(/\bid="([^"]+)"/),value=m[0].match(/\bvalue="([^"]*)"/);if(id&&value)nodes[id[1]].value=value[1];}
- const forms=[...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(m=>{const body=m[0],id=body.match(/\bid="([^"]+)"/)[1],form=nodes[id];for(const d of body.matchAll(/\bdata-([a-z]+)="([^"]*)"/g))form.dataset[d[1]]=d[2];form.numeric=body.includes('numeric-exercise');form.input=form.numeric?nodes[body.match(/<input\b[^>]*id="([^"]+)"/)[1]]:null;form.radios=form.numeric?[]:[...body.matchAll(/<input type="radio"[^>]*value="([^"]+)"/g)].map(z=>Object.assign(new E(),{value:z[1]}));form.output=new E();form.querySelector=s=>s==='.feedback'?form.output:s==='input'?form.input:s==='input[type=radio]:checked'?form.radios.find(r=>r.checked)||null:null;return form;});
+ const forms=[...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(m=>{const body=m[0],id=body.match(/\bid="([^"]+)"/)[1],form=nodes[id];for(const d of body.matchAll(/\bdata-([a-z]+)="([^"]*)"/g))form.dataset[d[1]]=d[2];form.numeric=body.includes('numeric-exercise');form.input=form.numeric?nodes[body.match(/<input\b[^>]*id="([^"]+)"/)[1]]:null;form.radios=form.numeric?[]:[...body.matchAll(/<input type="radio"[^>]*value="([^"]+)"/g)].map(z=>Object.assign(new E(),{value:z[1]}));form.output=new E();form.details=body.includes('<details')?new E():null;form.querySelector=s=>s==='details'?form.details:s==='.feedback'?form.output:s==='input'?form.input:s==='input[type=radio]:checked'?form.radios.find(r=>r.checked)||null:null;return form;});
  let reads=0,writes=0;const events={},context={URLSearchParams,location:{search:preview?'?preview=1':''},localStorage:{getItem(){reads++;throw Error('storage read attempted');},setItem(){writes++;throw Error('storage write attempted');}},document:{body:{dataset:{chapter:'M.08'}},getElementById:id=>['lessonNav','chapterPagination'].includes(id)?null:nodes[id]||null,querySelectorAll:s=>s==='.numeric-exercise'?forms.filter(f=>f.numeric):s==='.choice-exercise'?forms.filter(f=>!f.numeric):[]},addEventListener:(s,fn)=>(events[s]??=[]).push(fn),requestAnimationFrame:fn=>fn(),innerHeight:800};context.globalThis=context;vm.runInNewContext(lessonSource,context);vm.runInNewContext(asset('likelihood-map-core.js'),context);vm.runInNewContext(asset('likelihood-map.js'),context);return {nodes,forms,context,storage:()=>({reads,writes}),click:id=>nodes[id].fire('click'),edit:(id,value)=>{nodes[id].value=value;nodes[id].fire('input');},storageEvent:()=>events.storage.forEach(fn=>fn({key:'learning-lab-progress-v1'}))};
 }
 test('UI four steps reveal a frozen default calculation and cap at step four',()=>{const f=fixture(),n=f.nodes;assert.ok(n.lmResults.hidden);for(let step=1;step<=4;step++){f.click('lmNext');assert.ok(n.lmStatus.textContent.startsWith(step+'/4'));for(let j=1;j<=4;j++)assert.equal(n['lmStage'+j].hidden,j>step);}assert.match(n.lmMLE.textContent,/0.75/);assert.match(n.lmMAP.textContent,/0.6666666666666666/);assert.match(n.lmPrediction.textContent,/0.625/);assert.match(n.lmRows.innerHTML,/0.10546875/);assert.match(n.lmCurve.innerHTML,/polyline/);f.click('lmNext');assert.ok(n.lmStatus.textContent.startsWith('4/4'));});
@@ -74,6 +74,29 @@ test('published standalone default code actually executes and reproduces indepen
  vm.runInNewContext(code,{console:{log:v=>output.push(v)}});assert.equal(output.length,2);
  const expected={likelihood:27/256,mle:3/4,sumNLL:Math.log(256/27),meanNLL:Math.log(256/27)/4,a:5,b:3,map:2/3,peakDensity:560/243,predictive:5/8,logitPeakTheta:5/8};
  for(const [key,value] of Object.entries(expected))near(output[0][key],value,1e-12);near(output[1].sumCoefficient,1/4);near(output[1].meanCoefficient,1/16);
+});
+
+test('narrow interior peaks retain probe points, zoom endpoints and subpixel interpolation',()=>{
+ for(const [s,f,t] of [[3000,1,.998],[1,3000,.002],[100000,1,.99998],[1,100000,.00002],[100000,100000,.501]]){
+  const q=C.analyze(cfg(s,f)),peak=s/(s+f),{low,high}=C.peakWindow(q);
+  assert.ok(low<peak&&peak<high&&high-low<1);
+  const points=C.curve(q,t);
+  for(const theta of [low,high,t])assert.ok(points.some(p=>p.theta===theta));
+  const ref=x=>Math.exp(s*Math.log(x/peak)+f*Math.log((1-x)/(1-peak)));
+  assert.ok(Math.abs(points.find(p=>p.theta===t).relative-ref(t))<1e-10);
+  const original=C.curve(q);
+  for(let i=1;i<original.length;i++){
+    const a=original[i-1],b=original[i],mid=(a.theta+b.theta)/2;
+    assert.ok(180*Math.abs((a.relative+b.relative)/2-ref(mid))<0.1);
+  }
+ }
+ const f=fixture();f.edit('lmS','3000');f.edit('lmF','1');f.click('lmAll');f.edit('lmTheta','.998');f.click('lmProbe');
+ const panels=f.nodes.lmCurve.innerHTML.split('<svg').slice(1);assert.equal(panels.length,2);
+ for(const panel of panels){
+  const [,x,y]=panel.match(/<circle cx="([^"]+)" cy="([^"]+)" r="7"/);
+  assert.ok(panel.match(/<polyline points="([^"]+)"/)[1].split(' ').includes(x+','+y));
+  assert.ok(Math.abs((225-y)/180-.04019)<.000005);
+ }
 });
 
 console.log(passed+' likelihood/MLE/MAP core, numeric-boundary, DOM-event and exercise checks passed.');

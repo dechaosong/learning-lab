@@ -57,3 +57,29 @@ for(const m of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'JS 
 assert.equal((html.match(/class="(?:numeric|choice)-exercise"/g)||[]).length,6);
 console.log('context-instructions: rules, ambiguity/conflict, exact/weak verification, budget, role serialization, 128 arithmetic boundary cases, numeric feedback and static IDs passed');
 console.log(JSON.stringify({zero:C.solve(A).result,fewTwo:C.solve(A,{mode:'few'}).result,verified:exact.result,attempts:exact.candidates,weakAccepted:weak.result,weakCorrect:weak.correct,defaultScores:['zero','few','split','verified'].map(mode=>C.tasks.filter(t=>C.solve(t,{mode}).correct).length)},null,2));
+
+{
+ const {countVotes,patch,clean}=require('../assets/context-interventions.js');
+ assert.equal(countVotes(0,12).winner,null);
+ assert.deepEqual([...countVotes(6,12).counts],[[16,2],[15,3],[12,1]]);
+ assert.equal(countVotes(6,12).winner,15);
+ assert.equal(countVotes(6,16).tie,true);
+ assert.equal(countVotes(6,16).winner,16);
+ assert.deepEqual(clean,{h:[1,-1,-1],logits:[3,-3],diff:6});
+ assert.deepEqual(patch(null),{h:[-1,1,1],logits:[-3,3],diff:-6});
+ for(const [site,diff] of [[0,2],[1,-6],[2,-2]]){
+  const experiment=patch(site);
+  assert.equal(experiment.diff,diff);
+  assert.deepEqual(experiment.h,patch(null).h.map((x,i)=>i===site?clean.h[i]:x));
+ }
+ assert.throws(()=>patch(3),RangeError);
+ const rows=require('../assets/inference-foundations-evidence.js').icl.rows;
+ const few=rows.filter(r=>r.few_shot),zero=rows.filter(r=>!r.few_shot);
+ assert.equal(zero.filter(r=>r.first_correct).length,0);
+ assert.equal(zero.filter(r=>r.trials[0].format_pass).length,0);
+ assert.deepEqual(zero.map(r=>r.trials[0].text),['Item K0 is red.','Item K1 is blue.','Item K2 is green.','Item K3 is yellow.']);
+ assert.equal(few.flatMap(r=>r.trials).filter(t=>t.format_pass).length,12);
+ assert.equal(few.flatMap(r=>r.trials).filter(t=>t.correct).length,3);
+ for(const key of ['first_correct','majority_correct','format_selected_correct'])assert.equal(few.filter(r=>r[key]).length,1);
+ assert.equal(few.find(r=>r.answer==='BLUE').majority_text,'YELLOW');
+}

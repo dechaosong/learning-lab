@@ -130,7 +130,7 @@
 
     <section class="article-section" id="model">
       <h2>03 · 先逐节点核对算式，再把整份模型送去训练</h2>
-      <p>在放手训练新模型之前，怎么确认自己写的 PyTorch 代码没有把注意力掩码、残差连接或维度转置写歪？第一步是用 <a href="labs/transformer/browser_parity.py">browser_parity.py</a> 在 PyTorch <code>float64</code> 下独立实现 D.09 的 212 参数模型（含词嵌入、正弦位置编码、Pre-Norm、多头注意力、前馈网络、最终 LayerNorm 与输出头），导入浏览器里的同一组权重，逐节点比对前向输出（绝对容差 <code>1e−9</code>、相对容差 <code>1e−7</code>），再用中心有限差分抽查多组参数的梯度。这样就能在真正训练之前把实现 bug 挡在门外。</p>
+      <p>在放手训练新模型之前，怎么确认自己写的 PyTorch 代码没有把注意力掩码、残差连接或维度转置写歪？第一步是用 <a href="labs/transformer/browser_parity.py">browser_parity.py</a> 在 PyTorch <code>float64</code> 下独立实现 D.09 的 212 参数模型（含词嵌入、正弦位置编码、Pre-Norm、单头注意力、前馈网络、最终 LayerNorm 与输出头），导入浏览器里的同一组权重，逐节点比对前向输出（绝对容差 <code>1e−9</code>、相对容差 <code>1e−7</code>），再用中心有限差分抽查多组参数的梯度。这项检查只覆盖小模型，下面的四头实现还需单独测试。</p>
       <p>正式训练的两层 Decoder 采用可学习位置编码、多头注意力与更宽的 FFN。前向计算时，注意力层把形状为 <code>[B, T, 64]</code> 的隐状态拆成 4 个头 <code>[B, 4, T, 16]</code>，算出的注意力分数形状为 <code>[B, 4, T, T]</code>，加上因果上三角掩码后在最后一个维度做 Softmax，再拼回 <code>[B, T, 64]</code>。由于每个位置都能看到自己，任何一行都不会被全部屏蔽；如果输入长度超过最大上下文 16，模型会直接抛出异常。</p>
 
       <figure class="transformer-figure">
@@ -183,7 +183,7 @@
 
     <section class="article-section" id="training">
       <h2>04 · 真正更新全模型，并如实记录所有结果</h2>
-      <p>训练采用 <strong>AdamW</strong> 优化器，按惯例把参数分为两组：二维权重矩阵设置 <code>0.01</code> 的解耦权重衰减（weight decay），一维偏置和归一化参数不衰减（<code>0.0</code>）。学习率在前 10 步从 0 线性预热（warmup）到 <code>0.003</code>，之后保持恒定。每一步反向传播后先记录未裁剪的全局梯度范数，再裁剪到 <code>1.0</code>，最后更新参数。</p>
+      <p>训练采用 <strong>AdamW</strong> 优化器，按惯例把参数分为两组：二维权重矩阵设置 <code>0.01</code> 的解耦权重衰减（weight decay），一维偏置和归一化参数不衰减（<code>0.0</code>）。学习率在前 10 步从第 1 步的 0.0003 线性预热（warmup）到 <code>0.003</code>，之后保持恒定。每一步反向传播后先记录未裁剪的全局梯度范数，再裁剪到 <code>1.0</code>，最后更新参数。</p>
       <pre class="transformer-code">opt.zero_grad(set_to_none=True)
 loss = cross_entropy(logits.reshape(-1, V), y.reshape(-1))
 loss.backward()
@@ -192,7 +192,8 @@ clip_grad_norm_(model.parameters(), 1.0)
 opt.step()</pre>
       <p>注意一个常见误解：“某个参数张量拿到了梯度”并不等于里面每个标量都非零——比如从未被激活的 ReLU 通道，或本批里没出现过的词嵌入行，其梯度完全可以是 0。因此检查反向传播是否接通时，重点看预期可训练参数组是否都接入计算图、梯度是否有限、参数是否发生实际更新，并通过单批次过拟合测试确认模型具备基本拟合能力；而在 head-only 对照中，则要逐张量确认底座权重完全没有变动。</p>
       <pre class="transformer-code">.venv/bin/python -m unittest discover -s labs/transformer -p 'test_*.py' -v
-.venv/bin/python labs/transformer/decoder_lab.py run --steps 160 --output runs/transformer</pre>
+.venv/bin/python labs/transformer/decoder_lab.py run --steps 160 --output runs/transformer-first</pre>
+      <p>重跑时请换用新的输出目录，同名日志和快照会被覆盖。</p>
       <p>运行上述命令后，程序会在输出目录写下每一步的 JSONL 日志和完整的 <code>report.json</code>，包含训练集与留出集的 NLL、困惑度（<code>Perplexity = exp(NLL)</code>）、有效 token 分母、发生改变的参数张量列表、KV 缓存最大误差以及新进程恢复误差。如果全参数训练在某次设置下没有超过基线，不要事后放宽标准或挑好曲线，而是回到数据切分、掩码和学习率里找真正原因。</p>
       <div class="warning"><strong>排查训练故障的实用顺序：</strong>损失变成 NaN，先查数据标签、全屏蔽行和学习率；损失纹丝不动，先查 <code>requires_grad</code>、梯度是否存在以及参数是否放进优化器；训练集很好但留出集很差，先核对模板切分与任务本身的可预测性；KV 缓存推理跑偏，先查绝对位置编号与每层缓存长度；断点恢复后轨迹分岔，先查数据版本、步数、AdamW 的 <code>m/v</code> 状态和采样随机数生成器（RNG）。</div>
     </section>
@@ -229,7 +230,7 @@ opt.step()</pre>
       </figure>
 
       <p>脚本在完整更新边界保存快照（checkpoint），写入的内容包括：模型配置、词表、数据清单与校验哈希、模型权重、AdamW 优化器状态、已完成步数、PyTorch CPU 随机数状态以及数据采样器的独立 <code>Generator</code> 状态。新进程加载时会先核对格式与数据哈希，再重建模型与优化器。安全起见，请只加载自己本地生成的快照文件，不要随意加载来历不明的 pickle 文件。</p>
-      <p>验证时，程序会真正拉起一个全新的 Python 子进程来恢复训练，并把“中途保存再重启”与“不中断连续运行”的下一批数据、损失、裁剪前梯度、更新后权重、优化器状态和随机数状态逐项对照。顺带一提，KV 缓存推理与整段前向推理的容差（<code>2e−5</code>）比恢复容差略宽，是因为单步矩阵乘法与整段矩阵乘法在 <code>float32</code> 下的浮点加法顺序略有不同，这属于正常舍入差异，与因果掩码错误完全是两回事。</p>
+      <p>合成实验保存第 n 步并记录该步指标后，父进程直接沿用内存中的模型、AdamW 和随机状态多走一步，只有子进程从文件恢复。额外一步只用于核验，不计入训练结果。旧版 160 步存档中父子进程都从文件恢复，零差仅能说明两次恢复一致。现行程序会把“中途保存再重启”与“不中断连续运行”的下一批数据、损失、裁剪前梯度、更新后权重、优化器状态和随机数状态逐项对照。顺带一提，KV 缓存推理与整段前向推理的容差（<code>2e−5</code>）比恢复容差略宽，是因为单步矩阵乘法与整段矩阵乘法在 <code>float32</code> 下的浮点加法顺序略有不同，这属于正常舍入差异，与因果掩码错误完全是两回事。</p>
       <p>如果想顺手对照 2017 年原始 Transformer 论文里的编码器–解码器结构，还可以运行 <code>python labs/transformer/decoder_lab.py paper</code>，它会构建一层 Post-Norm Encoder/Decoder，演示源端填充掩码、目标端因果掩码、交叉注意力掩码与一次交叉熵计算。</p>
       <p>本地指南里还提供了一项选做练习：把脚本切到你手头拥有合法使用权的自然文本目录，按<strong>整篇文档</strong>切分训练集与留出集并冻结字符词表。千万不要把一篇长文先随机切窗再混分到训练和留出两边，那样会把几乎重复的片段泄漏进留出集。</p>
     </section>
@@ -271,11 +272,18 @@ opt.step()</pre>
       </form>
 
       <details>
+        <summary>合成模板上胜出，换到自然文本还能胜出吗？</summary>
+        <p>查<a href="labs/transformer/evidence/README.md">两组留出记录</a>。合成任务全参 NLL 为 1.196234，低于 bigram 的 1.869469。自然文本训练 NLL 降至 1.248009，留出却为 5.857914，高于 bigram 的 5.078986。哪一项能支持泛化改善？</p>
+        <p>只能报告合成任务的留出优势。自然文本仅四篇训练、两篇留出，留出有 61/168 个目标映射到 UNK，存在过拟合和词表覆盖风险。两任务词表与结构不同，应在各自任务内比较，不能据此把失败归因于单一因素。</p>
+      </details>
+      <details>
         <summary>延伸动手作业：自己修改模型配置并设计故障对照</summary>
-        <p>复制 <code>labs/transformer/decoder_lab.py</code> 为 <code>decoder32.py</code>，把 <code>train_run</code> 中的模型初始化改成单层、宽度 32：</p>
-        <pre tabindex="0">initial = Decoder(Config(width=32, heads=4, layers=1, ff=128))</pre>
-        <p>在仓库根目录运行并输出到新目录：</p>
-        <pre tabindex="0">.venv/bin/python decoder32.py run --steps 160 --output runs/transformer32</pre>
+        <p>将 <code>labs/transformer/decoder_lab.py</code> 和 <code>labs/transformer/test_decoder_lab.py</code> 分别复制到仓库根目录，命名为 <code>decoder32.py</code> 和 <code>test_decoder32.py</code>。在副本里把 Config 默认值改为 width=32、layers=1，保留 heads=4 与 ff=128。让训练和测试共用这组默认值，在 train_run 中按原缩进核对以下两行。</p>
+        <pre tabindex="0">initial = Decoder()
+assert initial.config.width == 32 and initial.config.layers == 1</pre>
+        <p>在测试副本中把 <code>from decoder_lab import</code> 改为 <code>from decoder32 import</code>，在参数量测试中加入 <code>self.assertEqual(model.config.width, 32)</code>。原测试仍指向旧模块。然后在仓库根目录运行，重跑时换目录。</p>
+        <pre tabindex="0">.venv/bin/python -m unittest test_decoder32 -v
+.venv/bin/python decoder32.py run --steps 160 --output runs/transformer32</pre>
         <p>动手前先手算预期：总参数量应变为 <strong>13,984</strong>，其中 <code>head.weight</code> 为 <code>32 × 13 = 416</code>；如果再把 <code>ff</code> 改成 <code>64</code>，总数变为 <strong>9,824</strong>（这也正是 E.18 优化器实验采用的模型规模）。接着试着人为制造三次故障——移除因果掩码、冻结底座权重、恢复时丢弃优化器状态——分别验证哪一项测试会立刻报警。</p>
       </details>
 
@@ -302,8 +310,8 @@ opt.step()</pre>
     <footer>学习实验室 · E.15 训练一个小 Decoder</footer>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/transformer-paper.js?v=e7614db11fa7"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

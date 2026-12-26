@@ -22,6 +22,16 @@ class LongWorkTests(unittest.TestCase):
         self.assertEqual(command(self.root,'run','--crash','after-handoff').returncode,76)
         first=json.loads(command(self.root,'run').stdout);repeat=json.loads(command(self.root,'run').stdout)
         self.assertNotEqual(first['pid'],repeat['pid']);self.assertEqual(repeat['new_artifacts'],0);self.assertEqual(publications(self.root),3)
+    def test_input_whitespace_changes_bytes_but_not_the_parsed_contract(self):
+        self.assertEqual(command(self.root, 'run').returncode, 0)
+        source = self.root / 'source.json'
+        source.write_bytes(source.read_bytes() + b'\n')
+        self.assertTrue(check(self.root)['passed'])
+        result = command(self.root, 'run')
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout)['reason'], 'source_drift')
+        self.assertEqual(publications(self.root), 3)
+
     def test_input_drift_stops_before_new_effect(self):
         command(self.root,'run','--limit','1');(self.root/'source.json').write_text('{}')
         result=command(self.root,'run');self.assertEqual(result.returncode,2);self.assertEqual(json.loads(result.stdout)['reason'],'source_drift');self.assertEqual(publications(self.root),1)

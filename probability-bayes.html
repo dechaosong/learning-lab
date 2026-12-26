@@ -76,8 +76,8 @@
 
       <h3 id="mf-M06-transfer">延伸练习：用 Python 在本地复算</h3>
       <p>完成 <a href="environment-setup.html">0.03 实验环境与 Python / PyTorch 入门</a> 后，可以在仓库根目录运行以下命令，核对四格表、贝叶斯后验和词元概率链：</p>
-      <p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
-      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 检查 <code>report.json</code> 的 <code>M06</code> 字段。建议你先自己手算四格表 [18, 12; 7, 63] 的 P(R | S) 和 P(S | R)，再保持筛中率不变、只把先验基础比例 π 改成 0.01 算一遍后验；同时把三词元路径的乘积和对数和写出来。然后结合 <a href="language-model-probability.html">D.02 语言模型概率</a> 思考：自回归语言模型每一步的“条件”到底包含哪些内容？</p>
+      <p><small>M.01–06 与 B.09 共用这条命令，运行一次即可。重跑会覆盖同名结果，保留旧结果请换用新的 <code>--output</code> 目录。</small></p><p><code>.venv/bin/python labs/math_foundations/run.py --output lab-runs/math_foundations</code></p>
+      <p>运行后按 <a href="labs/math_foundations/README.md">实操指南</a> 检查 <code>report.json</code> 的 <code>M06</code> 字段。建议你先自己手算四格表 [18, 12; 7, 63] 的 P(R | S) 和 P(S | R)，再保持两类条件筛中率 t = 0.6、f = 0.1 不变、只把先验基础比例 π 改成 0.01 算一遍后验；同时把三词元路径的乘积和对数和写出来。然后结合 <a href="language-model-probability.html">D.02 语言模型概率</a> 思考：自回归语言模型每一步的“条件”到底包含哪些内容？</p>
       <details>
         <summary>参考答案与解析</summary>
         <p>默认四格表给出 P(R | S) = 18 / 25 = 0.72，P(S | R) = 18 / 30 = 0.60。固定 t = 0.6、f = 0.1，当先验 π 降到 0.01 时，后验变为 (0.01 × 0.6) / (0.01 × 0.6 + 0.99 × 0.1) = 0.006 / 0.105 = 2 / 35 ≈ 0.057143。在自回归语言模型中，每一步的条件是此前生成的<strong>整个历史前缀</strong>，而不只是紧挨着的上一个词元——除非显式加上了马尔可夫假设（Markov assumption，即假设下一步只依赖最近一步或有限步）。最后别忘了：联合概率、条件概率、基础比例和因果判断各是各的事，遇到条件分母为 0 必须报告未定义。</p>
@@ -88,7 +88,7 @@
       <h2>03 · 独立不等于互斥，更不等于因果</h2>
       <p>两个事件 R 和 S <strong>相互独立</strong>，严格定义是联合概率等于边缘概率的乘积：<strong>P(R ∩ S) = P(R) P(S)</strong>。当 P(S) &gt; 0 时，两边同除以 P(S)，正好等价于 P(R | S) = P(R)——直觉上就是“知道 S 发生了，并没有改变 R 发生的概率”。回头查默认四格表：P(R ∩ S) = 0.18，而 P(R) P(S) = 0.30 × 0.25 = 0.075，两者不等，因此在这 100 条记录里 R 和 S 并不独立（注意，这只描述手头这张表，还没推断更大总体的情况）。</p>
       <p>如果把四格计数记成 [a, b; c, d]（总数 N &gt; 0），独立条件 a / N = ((a + b) / N) × ((a + c) / N) 展开消项后，恰好等价于整数交叉积相等：<strong>a·d = b·c</strong>。下方实验直接用精确整数检验 a·d 与 b·c，避免两个很接近的小数四舍五入后被误判成独立。例如独立预设 [6, 4; 9, 6]（共 25 条）中，a·d = 36 = b·c，P(R) = 0.4、P(S) = 0.6、P(R ∩ S) = 0.24，知道 S 之后 P(R | S) 仍然是 0.4。</p>
-      <p>初学概率最容易搞混的一对词是<strong>独立</strong>与<strong>互斥</strong>。互斥是指两件事不可能同时发生，即 R ∩ S 为空、P(R ∩ S) = 0。只要 R 和 S 各自的发生概率都大于 0，互斥就意味着联合概率是 0、而边缘概率之积大于 0，所以它们<strong>恰恰高度相关、绝不独立</strong>（知道一个发生了，另一个必然不发生！）。只有当其中一个事件本身概率为 0 时，这种退化事件才可能既互斥又独立。此外，表中 R 和 S 不独立只说明二者存在统计关联，绝不能推出“是筛选动作让书变得相关”——判断因果还需要时间先后、混杂控制或随机干预实验的证据。</p>
+      <p>初学概率最容易搞混的一对词是<strong>独立</strong>与<strong>互斥</strong>。互斥是指两件事不可能同时发生，即 R ∩ S 为空、P(R ∩ S) = 0。只要 R 和 S 各自的发生概率都大于 0，互斥就意味着联合概率是 0、而边缘概率之积大于 0，所以它们<strong>不独立</strong>。指示变量负相关，强度取决于边缘概率。例如四格填 [0, 1, 1, 9998]，两者都只有万分之一的概率发生，相关系数为 −1/9999，接近 0。只有当其中一个事件本身概率为 0 时，这种退化事件才可能既互斥又独立。此外，表中 R 和 S 不独立只说明二者存在统计关联，绝不能推出“是筛选动作让书变得相关”——判断因果还需要时间先后、混杂控制或随机干预实验的证据。</p>
       <details>
         <summary>延伸提醒：多事件独立与条件独立，不要随意推广</summary>
         <p>三个事件两两独立，并不保证三者联合独立，还需要额外核对 P(A ∩ B ∩ C) = P(A)P(B)P(C)。同样地，给定第三个事件 C 后的“条件独立”需要在事件 C 内部核对条件概率乘法，不能从无条件独立直接推出来。</p>
@@ -113,15 +113,15 @@
         <li>100 条相关书里，期望筛中 100 × 0.6 = <strong>60 条</strong>；</li>
         <li>9900 条不相关书里，哪怕误筛率只有 10%，也会误筛出 9900 × 0.1 = <strong>990 条</strong>！</li>
       </ul>
-      <p>结果，总共筛出的 1050 条里，真正相关的只占 60 / (60 + 990) = 2 / 35 ≈ <strong>5.71%</strong>（约 0.057142857）！筛选器的筛中率从头到尾都没降，筛中后的精准率却从 72% 跌到了不到 6%。这就是经典的<strong>基础比例效应</strong>：在稀缺场景（如欺诈检测、罕见病筛查、大库召回）中，绝不能抛开基础比例只谈召回率或误报率。</p>
+      <p>结果，总共筛出的 1050 条里，真正相关的只占 60 / (60 + 990) = 2 / 35 ≈ <strong>5.71%</strong>（约 0.057142857）！两类条件筛中率 t、f 都没变，筛中后的精准率却从 72% 跌到了不到 6%。这就是经典的<strong>基础比例效应</strong>：在稀缺场景（如欺诈检测、罕见病筛查、大库召回）中，绝不能抛开基础比例只谈召回率或误报率。</p>
       <p>同时记住：这里“只改 π 而保持 t、f 不变”是一项明确的模型假设；在真实业务切换场景时，分布漂移往往也会同时改变 t 和 f。如果两条筛中分支概率都为 0（P(S) = 0），贝叶斯除法分母为 0，后验依然未定义。</p>
     </section>
 
     <figure class="course-figure" id="cf-m06-base-rate">
-      <div class="course-figure-scroll" tabindex="0" role="region" aria-label="相同筛中率，基础比例能翻转后验直觉，可横向滚动">
+      <div class="course-figure-scroll" tabindex="0" role="region" aria-label="两类条件筛中率固定，基础比例仍会影响后验，可横向滚动">
         <img src="assets/course-figures/cf-m06-base-rate.svg" alt="只改先验比例，观察筛中集合中绿色真相关的占比。绿色为相关且筛中，棕色为不相关却筛中。期望数不代表一次实际采样结果；需要先声明 t/f 适用的条件。" loading="lazy" width="960" height="530">
       </div>
-      <figcaption><strong>图：相同筛中率，基础比例能翻转后验直觉。</strong>绿色代表相关且筛中，棕色代表不相关却误筛；即使 t = 0.6、f = 0.1 保持不变，先验从 30% 降到 1% 也会让筛中后的相关占比从 72% 骤降到 5.71%。 <a class="course-figure-open" href="assets/course-figures/cf-m06-base-rate.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
+      <figcaption><strong>图：两类条件筛中率固定，基础比例仍会影响后验。</strong>绿色代表相关且筛中，棕色代表不相关却误筛；即使 t = 0.6、f = 0.1 保持不变，先验从 30% 降到 1% 也会让筛中后的相关占比从 72% 骤降到 5.71%。总筛中概率 P(S) 也从 25% 降到了 10.5%。 <a class="course-figure-open" href="assets/course-figures/cf-m06-base-rate.svg" target="_blank" rel="noopener">打开大图</a></figcaption>
     </figure>
 
     <section class="article-section" id="table-lab">
@@ -279,8 +279,8 @@
       <form class="quiz choice-exercise" id="pb-q-zero" data-answer="undefined" data-explanation="离散事件的条件概率要求条件分母大于 0；0 / 0 不能写成 0。">
         <h3>09 · 当 P(S) = 0 时，P(R | S) 该如何处理？</h3>
         <label><input type="radio" name="pb-zero" value="zero"> 总是等于 0</label>
-        <label><input type="radio" name="pb-zero" value="undefined"> 按本章定义未定义</label>
         <label><input type="radio" name="pb-zero" value="one"> 总是等于 1</label>
+        <label><input type="radio" name="pb-zero" value="undefined"> 按本章定义未定义</label>
         <button class="btn" type="submit">核对理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与解释</summary><p>离散事件的条件概率要求分母大于 0；不能用 0 替代未定义。</p></details>
@@ -319,8 +319,8 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
 <script src="assets/probability-bayes.js?v=d49fc26e1e28"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -15,7 +15,15 @@ const persistent=rows.slice(0,5).reduce((s,r)=>s+r.bytes,0),peak=rows.reduce((s,
 return {N,local,shard,padding:shard*p.dp-local,l,live,dtype,hiddenElements:h,attentionElements:att,ordinaryPerLayer:ordinary,activation,rows,persistent,peak,required,reserve:p.reserve*GiB,capacity:p.capacity*GiB,margin:p.capacity*GiB-required,payloadOOM:peak>p.capacity*GiB,fits:required<=p.capacity*GiB,biggest};}
 function timeline(p){
 const a=PROFILES[p.precision].act,w=PROFILES[p.precision].weight,local=p.nM*1e6/(p.pp*p.tp),f=p.f0*(p.nM/500)*(p.batch*p.seq/2048)/(p.pp*p.tp),b=f*(p.checkpoint==='on'?3:2),u=.5*(p.nM/500)/(p.pp*p.tp),events=[],available={},ends={},last=Array(p.pp).fill(null),F=Array.from({length:p.micros},()=>Array(p.pp)),B=Array.from({length:p.micros},()=>Array(p.pp));
-function emit(kind,stage,micro,resource,duration,deps=[],bytes=0,calls=0){const distinct=[...new Set(deps.filter(Boolean))],ready=Math.max(0,...distinct.map(id=>ends[id])),start=Math.max(ready,available[resource]||0),end=start+duration,id='e'+events.length;events.push({id,kind,stage,micro,resource,start,end,duration,deps:distinct,ready,resourceWait:start-ready,bytes,calls});available[resource]=end;ends[id]=end;return id;}
+const waiting=[],successors=new Map(),remaining=new Map();
+function emit(kind,stage,micro,resource,duration,deps=[],bytes=0,calls=0){
+ const distinct=[...new Set(deps.filter(Boolean))],id='e'+successors.size;
+ const event={id,kind,stage,micro,resource,duration,deps:distinct,ready:0,bytes,calls};
+ successors.set(id,[]);remaining.set(id,distinct.length);
+ for(const dep of distinct)successors.get(dep).push(event);
+ if(!distinct.length)waiting.push(event);
+ return id;
+}
 function comm(kind,s,m,bytes,calls,deps){return emit(kind,s,m,'NET',calls*p.latency+bytes/(p.bandwidth*1e9),deps,bytes,calls);}
 function phase(s,m,back,deps){let ds=[...deps,last[s]],type=back?'B':'F';
 if(p.zero===3&&p.dp>1)ds=[comm('AG',s,m,(p.dp-1)*local*w*p.tp,1,ds)];
@@ -31,6 +39,21 @@ for(let m=p.micros-1;m>=0;m--)for(let s=p.pp-1;s>=0;s--)B[m][s]=phase(s,m,true,[
 }else{let previous=[];for(let m=0;m<p.micros;m++){for(let s=0;s<p.pp;s++)F[m][s]=phase(s,m,false,[...previous,...(s?[F[m][s-1].tail]:[])]);for(let s=p.pp-1;s>=0;s--)B[m][s]=phase(s,m,true,[F[m][s].compute,...(s<p.pp-1?[B[m][s+1].tail]:[F[m][p.pp-1].tail])]);previous=B[m].map(e=>e.tail);}}
 const gradDone=B.flat().map(e=>e.tail),updates=[];
 for(let s=0;s<p.pp;s++){let dep=gradDone;if(p.dp>1&&p.zero===0)dep=[comm('DP-AR',s,null,2*(p.dp-1)*local*4*p.tp,1,dep)];else if(p.dp>1&&p.zero===1)dep=[comm('RS',s,null,(p.dp-1)*local*4*p.tp,1,dep)];let tail=emit('U',s,null,'S'+s,u,dep);if(p.dp>1&&(p.zero===1||p.zero===2))tail=comm('WG',s,null,(p.dp-1)*local*w*p.tp,1,[tail]);updates.push(tail);}
+// A successor cannot be ready before its parent. Break ties by event number.
+while(waiting.length){
+ waiting.sort((x,y)=>x.ready-y.ready||Number(x.id.slice(1))-Number(y.id.slice(1)));
+ const e=waiting.shift();
+ e.start=Math.max(e.ready,available[e.resource]||0);
+ e.resourceWait=e.start-e.ready;
+ e.end=e.start+e.duration;
+ available[e.resource]=ends[e.id]=e.end;
+ events.push(e);
+ for(const next of successors.get(e.id)){
+  next.ready=Math.max(next.ready,e.end);
+  remaining.set(next.id,remaining.get(next.id)-1);
+  if(!remaining.get(next.id))waiting.push(next);
+ }
+}
 const makespan=Math.max(...updates.map(id=>ends[id])),compute=events.filter(e=>e.resource!=='NET').reduce((v,e)=>v+e.duration,0),network=events.filter(e=>e.resource==='NET').reduce((v,e)=>v+e.duration,0),gpus=p.dp*p.tp*p.pp,busyGPU=compute*p.dp*p.tp,capacityGPU=gpus*makespan,tokens=p.dp*p.batch*p.seq*p.micros;
 return {events,ordered:[...events].sort((a,b)=>a.start-b.start||a.end-b.end||Number(a.id.slice(1))-Number(b.id.slice(1))),f,b,u,makespan,compute,network,gpus,busyGPU,capacityGPU,idleGPU:capacityGPU-busyGPU,computeFraction:busyGPU/capacityGPU,tokens,logicalRate:tokens/makespan,F,B};}
 function analyze(raw){const p=config(raw);return freeze({input:p,memory:memory(p),timeline:timeline(p)});}

@@ -140,8 +140,8 @@
       <div class="prose">
         <p>在写 PyTorch 代码时，最稳妥的做法是<strong>先画出“谁能读谁”的可见性矩阵，再根据具体 API 的布尔约定进行转换</strong>。比如在 PyTorch 2.9 中，<code>torch.nn.functional.scaled_dot_product_attention</code>（简称 SDPA，缩放点积注意力）的布尔掩码里，<code>True</code> 表示<strong>允许读取</strong>；而 <code>nn.MultiheadAttention</code> 的布尔 <code>attn_mask</code> 里，<code>True</code> 反而表示<strong>禁止读取</strong>。</p>
         <p>在本地实操脚本中，我们用恒等投影专门检验了这个差异：把布尔矩阵正确取反后，两个接口的结果几乎完全一致（最大误差仅 <code>1.11 × 10⁻¹⁶</code>）；如果不取反直接混用同一张布尔表，误差会立刻飙升到 <code>3.489394</code>。名字相似的接口，参数语义未必相同。</p>
-        <p>第二个常见的工程陷阱是<strong>多文档拼接（packing）</strong>。为了减少 padding 浪费，预训练常把几篇短文档首尾拼进同一条序列，例如文档编号为 <code>[0, 0, 1, 1, 1]</code>。此时除了因果约束 <code>j ≤ i</code>，还必须要求“Query 与 Key 属于同一篇文档”，防止第 2 篇文档看到第 1 篇的内容。</p>
-        <p>在本地实验中，给第 1 篇文档的 Value 全部加上 100：使用文档隔离掩码时，第 2 篇文档的输出变化严格为 <code>0</code>；而使用普通下三角掩码时，第 2 篇文档输出剧烈变化（最大差值超过 <code>65</code>）。别忘了，标签端也要同步屏蔽每篇文档开头的跨篇边界（如标签 <code>[-100, 1, -100, 3, 4]</code>，移位后共有 3 个有效目标），注意力隔离并不会自动删除跨文档的损失监督。</p>
+        <p>第二个常见的工程陷阱是<strong>多文档拼接（packing）</strong>。为了减少 padding 浪费，预训练常把几篇短文档首尾拼进同一条序列，例如文档编号为 <code>[0, 0, 1, 1, 1]</code>。若目标是把各篇当独立样本，除了因果约束 <code>j ≤ i</code>，还必须要求“Query 与 Key 属于同一篇文档”，防止第 2 篇文档看到第 1 篇的内容。</p>
+        <p>若按连续文本流训练，也可以允许跨文档上下文。下面只检验独立样本的约定。在本地实验中，给第 1 篇文档的 Value 全部加上 100：使用文档隔离掩码时，第 2 篇文档的输出变化严格为 <code>0</code>；而使用普通下三角掩码时，第 2 篇文档输出剧烈变化（最大差值超过 <code>65</code>）。别忘了，标签端也要同步屏蔽每篇文档开头的跨篇边界（如标签 <code>[-100, 1, -100, 3, 4]</code>，移位后共有 3 个有效目标），注意力隔离并不会自动删除跨文档的损失监督。</p>
       </div>
       <figure style="max-width:100%;overflow-x:auto" tabindex="0">
         <svg viewBox="0 0 720 150" style="display:block;width:100%;min-width:640px" role="img" aria-label="键值缓存追加 Query 时的绝对位置与非方形因果 Mask">
@@ -155,8 +155,8 @@
         <p>第三个容易踩坑的场景是<strong>带 KV Cache（键值缓存）的增量解码</strong>。假设前面 3 个词元（位置 0、1、2）已经缓存在 KV Cache 中，这次新送入 2 个词元（绝对位置 3、4），此时注意力矩阵是非方形的 <code>2 × 5</code>：位置 3 可以看 0..3，位置 4 可以看 0..4。</p>
         <p>但在 PyTorch 2.9 的 SDPA 中，如果对非方形矩阵直接传入 <code>is_causal=True</code>，它会按左上角切出下三角，结果让新增的两行只能读到 Key 0 和 Key 0–1，造成高达 <code>1.013979</code> 的输出误差；改为显式构造基于绝对位置的 <code>2 × 5</code> 掩码后，与完整 5 位置前向的结果误差为 <code>0</code>。所以千万别以为“传了 <code>is_causal=True</code>”就万事大吉。关于缓存机制的完整展开，后续可见 <a href="kv-cache.html">H.01 KV Cache</a>。</p>
         <p>此外，脚本还验证了前面提到的 padding 与全屏蔽细节：只屏蔽 padding Key 列时，无效 Query 行仍会读入有效 Key 并输出非零向量；3 个有效词元按内部下一词预测移位后只产生 2 个有效目标（若有额外的 BOS / EOS 则需重新计数）；面对整行全屏蔽时，手工直接算 Softmax 会得到 <code>NaN</code>，而本机 CPU 版 PyTorch 2.9 SDPA 会返回 <code>0</code>（与本页交互实验的显式归零策略一致，但换用其他计算后端时行为未必相同，仍应主动防错）。</p>
-        <p>完成 <a href="environment-setup.html">0.03 环境准备</a> 后，可以运行以下命令复现上述全部验证，并查看 <a href="labs/attention_foundations/README.md">D.07 实验说明</a> 与 <a href="labs/attention_foundations/evidence/report.json">输出记录</a>：</p>
-        <p><code style="overflow-wrap:anywhere">.venv/bin/python -m labs.attention_foundations.run --output lab-runs/my-attention-foundations</code></p>
+        <p>查看 <a href="labs/attention_foundations/README.md">D.07 实验说明</a> 与 <a href="labs/attention_foundations/evidence/report.json">输出记录</a>。</p>
+        <p>已在 <a href="attention.html#af-framework">D.05</a> 运行过实验的读者，直接打开 <code style="overflow-wrap:anywhere">lab-runs/my-attention-foundations/report.json</code>，找到顶层的 <code>D07</code>。首次运行请按 D.05 的命令一次生成四章结果。重跑时指定新的输出子目录，脚本会拒绝已有目录。</p>
         <p>动手延伸：假设已缓存前缀从 3 变成 4、新增 Query 仍为 2，试着自己先画出 2 × 6 的可见性矩阵，再分别数清有效输入和有效标签数，并构造一个忘记屏蔽跨文档标签的反例。有关损失计算与移位规则的更多细节将在 <a href="language-model-training.html">D.12 语言模型训练</a> 继续展开。接口细节可查阅 PyTorch 2.9 官方文档：<a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.functional.scaled_dot_product_attention.html" target="_blank" rel="noopener noreferrer">SDPA</a> 与 <a href="https://docs.pytorch.org/docs/2.9/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">nn.MultiheadAttention</a>。</p>
       </div>
     </section>
@@ -197,9 +197,8 @@
         </div>
         <div class="anim-stage-strip" id="maskStageStrip" aria-label="Mask 演示阶段进度">
           <span class="anim-stage-pill" data-mask-pill="1">① 原始打分</span>
-          <span class="anim-stage-pill" data-mask-pill="2">② 应用因果 / Padding Mask (−∞)</span>
-          <span class="anim-stage-pill" data-mask-pill="3">③ Softmax 权重归零</span>
-          <span class="anim-stage-pill" data-mask-pill="4">④ 核对 Loss Mask 监督位置</span>
+          <span class="anim-stage-pill" data-mask-pill="2">② 屏蔽并按行做 Softmax</span>
+          <span class="anim-stage-pill" data-mask-pill="3">③ 汇总 V 并比较输出</span>
         </div>
         <p class="readout" id="maskStep" aria-live="polite"></p>
         <div data-mask-step="1" hidden>
@@ -219,41 +218,42 @@
           <div id="maskOutput" class="table-scroll"></div>
           <p class="readout" id="maskCompare" aria-live="polite"></p>
         </div>
-        <div id="maskLossPanel" style="margin-top:16px;padding:14px 16px;border:1px solid #dae3ed;border-radius:10px;background:#fbfdff">
-          <h3>独立面板：Loss Mask 选择哪些位置计入平均损失？</h3>
-          <p class="small">下面用四个预设的逐位置负对数似然 [0.2, 0.8, 0.4, 1.2] 演示如何按监督掩码求平均（与上方的二维注意力演示相互独立，勾选这里不会改变前向注意力）。</p>
+        <div id="maskLossPanel" hidden style="margin-top:16px;padding:14px 16px;border:1px solid #dae3ed;border-radius:10px;background:#fbfdff">
+          <h3>单独练习 · 哪一行在预测 PAD？</h3>
+          <p class="small">读下面两行 ID，按下一词目标选择要保留的损失，再点“检查监督位置”。本题单独编号，BOS = 0，我 = 1，猫 = 2，EOS = 3，PAD = 9。勾选上面的 padding Key 会换成一条更短的例句。这里的四个损失值是独立预设，调整勾选不改变注意力。</p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="移位前后的词元 ID，窄屏可横向滚动">
+            <table class="matrix-table">
+              <caption>同一列是一条预测边。行号从 1 开始。</caption>
+              <thead><tr><th>预测行</th><th>1</th><th>2</th><th>3</th><th>4</th></tr></thead>
+              <tbody id="maskAlignment"></tbody>
+            </table>
+          </div>
           <div class="loss-toggles">
             <label><input type="checkbox" id="lossKeep0" checked>位置 1 · 0.2</label>
             <label><input type="checkbox" id="lossKeep1" checked>位置 2 · 0.8</label>
             <label><input type="checkbox" id="lossKeep2" checked>位置 3 · 0.4</label>
             <label><input type="checkbox" id="lossKeep3" checked>位置 4 · 1.2</label>
           </div>
+          <button class="btn primary" type="button" id="maskCheckLoss">检查监督位置</button>
+          <p class="readout" id="maskLossWarning" aria-live="polite"></p>
           <p class="readout" id="maskLoss" aria-live="polite"></p>
-          <div class="table-scroll" tabindex="0">
-            <table class="matrix-table">
-              <caption>下一词预测示意 · 根据目标位置决定是否计入损失</caption>
-              <tr><th>有效输入</th><td>BOS</td><td>我</td><td>猫</td><td>EOS</td></tr>
-              <tr><th>因果可见键</th><td>1</td><td>1–2</td><td>1–3</td><td>1–4</td></tr>
-              <tr><th>↓ 预测目标</th><td>我 ✓</td><td>猫 ✓</td><td>EOS ✓</td><td>PAD 跳过</td></tr>
-            </table>
-          </div>
           <details>
-            <summary>第 4 个输入本身是有效的 EOS，为什么总损失里只计 3 项？</summary>
-            <p>因为第 3 行输入“猫”时已经预测了真实的 EOS；到了第 4 行输入 EOS 之后，后面紧跟的目标位置已经是 PAD（没有下一个真实词了），所以第 4 个预测位置被跳过。上面四个勾选框则是独立的损失平均练习，全部取消勾选时分母会归零。</p>
+            <summary>对照两种长度</summary>
+            <p>长句输入 [0, 1, 2, 3]，目标 [1, 2, 3, 9]，第 4 行输入 EOS 并预测 PAD。短句输入 [0, 1, 3, 9]，目标 [1, 3, 9, 9]，第 3 行就已开始预测 PAD。两次都保留预测 EOS 的那一行。全部取消勾选时，平均损失没有定义。</p>
           </details>
-          <p class="small" id="maskLossWarning"></p>
         </div>
       </div>
       <ol>
         <li><strong>验证因果不变性：</strong>点击重置并展开全部，再点击“改变第 4 个 Token（未来）”。此时前 3 行的输出差严格为 0，只有第 4 行发生变化（因为第 4 行允许看自己）。</li>
         <li><strong>制造并修复信息泄漏：</strong>点击网格第 1 行第 4 列的按钮，把它从 0 改成 1。此时第 1 行偷看到了未来词元，改动第 4 行会让第 1 行的输出随之改变。再点击“修复为因果可见性”，前 3 行差值重新归零。你也可以切到双向模式作对比。</li>
-        <li><strong>分清 Padding 的列、行与损失：</strong>切换到双向模式，勾选“将第 4 个位置设为 padding Key”，取消勾选“同时将第 4 个 Query 标为无效”。观察到第 4 列权重全为 0，但第 4 行仍然输出非零向量；重新勾回“标为无效”，第 4 行才真正归零。最后在下方 Loss Mask 面板取消第 4 项，体会平均损失为何需要单独排除 PAD。</li>
-        <li><strong>触发整行全屏蔽：</strong>点击“屏蔽第 1 行全部来源”。此时第 1 行权重之和为 0、输出置零并标记无效，而其余有效行依然正常归一化。点击“修复为因果可见性”即可恢复。</li>
+        <li><strong>分清 Padding 的列、行与损失：</strong>切换到双向模式，勾选“将第 4 个位置设为 padding Key”，取消勾选“同时将第 4 个 Query 标为无效”。观察到第 4 列权重全为 0，但第 4 行仍然输出非零向量；重新勾回“标为无效”，第 4 行才真正归零。展开全部，到独立练习读移位前后的 ID。第 4 个输入是 PAD 时，哪一行最先预测 PAD？取消这些目标的勾选并检查，再关闭 padding，比较两次的有效分母。</li>
+        <li><strong>触发整行全屏蔽：</strong>先重置，再点击“屏蔽第 1 行全部来源”。此时第 1 行权重之和为 0、输出置零并标记无效，而其余有效行依然正常归一化。点击“修复为因果可见性”即可恢复。</li>
       </ol>
       <aside class="note"><strong>测试因果性的要点：</strong>这里检验的是单层在固定参数下的前向依赖。在完整多层网络里，必须确保每一层的因果结构都正确、数据预处理没有提前泄露未来信息，并在测试时关闭 Dropout 等随机因素；同时，只测单个样本“输出没变”还不够，最好配合结构检查与多组随机输入自动化测试。</aside>
     </section>
 
-    <section class="article-section" id="practice">
+    <aside class="note"><a href="language-model-training.html#token-journey">D.12 跨章实验 · 从词元到梯度和输出</a>　单独关掉一条可见边，再去掉一条直接损失，两次会改变同一个量吗？</aside>
+<section class="article-section" id="practice">
       <h2>练习 · 找出每条边界究竟在哪</h2>
       <div class="quiz">
         <form class="numeric-exercise" id="mask-weight-exercise" data-answer="0.6697615493266569" data-tolerance="0.001">
@@ -290,8 +290,8 @@
         <form class="choice-exercise" id="mask-empty-exercise" data-answer="policy" data-explanation="整行全被屏蔽时不存在合法的概率分布；合理的工程处理是先检测该情况，显式置零并标记无效，同时确保下游排除该位置（若是有效 Query 意外全屏蔽则需立刻修 bug）。">
           <p>4. 遇到某一整行没有任何可见来源时，以下哪种处理方式是合理的？</p>
           <label><input type="radio" name="mask-empty" value="uniform" data-feedback="强行给所有位置分配 1/Tk 的均匀权重，会直接读入原本被禁止的信息，破坏可见性边界。">为了让权重和等于 1，把所有位置都改成 1 / T<sub>k</sub>。</label>
-          <label><input type="radio" name="mask-empty" value="policy">在 Softmax 前检测并跳过，显式置零与标记无效，并核查下游是否排除该位置。</label>
           <label><input type="radio" name="mask-empty" value="nan" data-feedback="NaN 会沿着后续矩阵乘法迅速扩散并毁掉整个前向与梯度，不能放任不管。">直接保留 NaN，用来表示模型不确定。</label>
+          <label><input type="radio" name="mask-empty" value="policy">在 Softmax 前检测并跳过，显式置零与标记无效，并核查下游是否排除该位置。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -319,9 +319,9 @@
     <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
   </main>
 </div>
-<script src="assets/curriculum.js?v=447d93cd8888"></script>
-<script src="assets/lesson.js?v=218786944f3a"></script>
-<script src="assets/attention-masks.js"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=f9063b6ce6c9"></script>
+<script src="assets/attention-masks.js?v=6818bb30e1fb"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>
 </html>

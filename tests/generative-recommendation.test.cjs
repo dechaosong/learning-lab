@@ -27,6 +27,13 @@ function refPath(alpha,encoding,context,id){
   return seq.reduce((p,t,j)=>p*reference(alpha,encoding,context,seq.slice(0,j),t),1);
 }
 test('公开训练与时点、类别频率、留出正例逐行核对',()=>{
+  const model=g.runState(g.initialState()).model;
+  const original=g.historyAudit(model),extra=g.historyAudit(model,true);
+  assert.deepEqual(original[0].rows.map(r=>r.repeats),[3,2,6,4]);
+  assert.equal(original[2].ndcg,null);
+  assert.deepEqual(extra.map(r=>[r.rows.length,r.hits]),[[4,4],[1,0],[4,3]]);
+  near(extra[2].ndcg,(1+2/Math.log2(3))/4);
+  assert.deepEqual(g.historyAudit(model),original);
   assert.equal(g.TRAIN.length,24);assert.equal(g.HOLDOUT.length,4);
   assert.equal(new Set(g.TRAIN.concat(g.HOLDOUT).map(x=>x.id)).size,28);
   for(const c of ['S','N']){

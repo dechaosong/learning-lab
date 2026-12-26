@@ -5,6 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {audit, choose} = require('../assets/pretrained-adaptation.js');
 const evidence = JSON.parse(fs.readFileSync(path.join(__dirname, '../labs/pretrained_adaptation/evidence/summary.json')));
+test('crossed K/Z pairs expose the question-blind shortcut', () => {
+  const pairs = require('../assets/pretrained-adaptation.js').pairedCases();
+  assert.equal(new Set(pairs.map(p=>p.facts)).size,48);
+  for(const p of pairs){
+    assert.notEqual(p.k,p.z);
+    assert.ok(p.facts.includes('K'+p.id+': '+p.k) && p.facts.includes('Z'+p.id+': '+p.z));
+    assert.equal(Number(p.guess===p.k)+Number(p.guess===p.z),1);
+  }
+  for(let i=0;i<8;i++){
+    const colors=['red','blue','green','yellow'];
+    const p=pairs.find(x=>x.k===colors[i%4]&&x.z===colors[(i+1)%4]&&x.facts.startsWith(i%2?'Z':'K'));
+    assert.equal(p.guess,colors[i%4]);
+  }
+});
 test('supervision audit keeps the first target and predictor distinct', () => {
   const normal = audit(evidence.audit.tokens, evidence.audit.prefix_length, 'normal');
   assert.equal(normal.count, 3); assert.equal(normal.first, 54); assert.equal(normal.predictor, 53);

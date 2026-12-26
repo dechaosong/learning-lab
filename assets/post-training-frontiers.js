@@ -18,7 +18,7 @@
   const BASE_RESPONSES = Object.freeze([
     Object.freeze({
       id: 'R1',
-      label: '短正确（含低概率探索 Token）',
+      label: '短回答',
       note: '第 2 个 Token（“反向验算”）初始概率仅 0.05，更新后升至 0.062（ρ = 1.24）',
       length: 4,
       baseCorrect: 1,
@@ -28,7 +28,7 @@
     }),
     Object.freeze({
       id: 'R2',
-      label: '长正确（含 MoE 路由尖刺）',
+      label: '可调比率',
       note: '第 3 个 Token 因专家路由切换出现比率尖刺（可调，默认 ρ = 2.60），其余 11 个 Token 接近 1.0',
       length: 12,
       baseCorrect: 1,
@@ -38,8 +38,8 @@
     }),
     Object.freeze({
       id: 'R3',
-      label: '冗长正确（落入超长缓冲带）',
-      note: '长度 18 落入 (15, 20] 缓冲带，最终答案正确但啰嗦；DAPO 软惩罚给出 -0.60 修正',
+      label: '长回答',
+      note: '长度 18',
       length: 18,
       baseCorrect: 1,
       tokenRatios: Object.freeze([1.03, 1.01, 1.00, 1.02, 0.99, 1.01, 1.02, 1.00, 1.01, 0.99, 1.00, 1.02, 1.01, 1.00, 0.98, 1.01, 1.02, 1.00]),
@@ -48,8 +48,8 @@
     }),
     Object.freeze({
       id: 'R4',
-      label: '冗长错误（重复兜圈）',
-      note: '长度 16 且最终答错；样本均值法会把每个错误 Token 的惩罚稀释到短回答的 1/4',
+      label: '长回答',
+      note: '长度 16',
       length: 16,
       baseCorrect: 0,
       tokenRatios: Object.freeze([0.92, 0.95, 0.94, 0.96, 0.93, 0.97, 0.95, 0.94, 0.96, 0.92, 0.95, 0.94, 0.96, 0.93, 0.95, 0.94]),
@@ -193,15 +193,16 @@
     return BASE_RESPONSES.map(item => {
       const ratios = item.tokenRatios.slice();
       if (item.id === 'R2') ratios[2] = moeSpike;
-      let baseReward = item.baseCorrect;
-      if (groupMode === 'all_wrong') baseReward = 0;
-      else if (groupMode === 'all_correct') baseReward = 1;
+      let correct = item.baseCorrect;
+      if (groupMode === 'all_wrong') correct = 0;
+      else if (groupMode === 'all_correct') correct = 1;
       return {
         id: item.id,
-        label: item.label,
-        note: item.note,
+        label: item.label + ' · ' + (correct ? '正确' : '错误'),
+        correct,
+        note: item.id === 'R2' ? '第 3 个词比率 ' + moeSpike.toFixed(2) : item.note,
         length: ratios.length,
-        baseReward,
+        baseReward: ['half', 'raw'].includes(opts.rewardScale) ? correct : 2 * correct - 1,
         tokenRatios: ratios,
         highlightIndex: item.highlightIndex,
         highlightKind: item.highlightKind
@@ -213,8 +214,8 @@
     const opts = options || {};
     const algo = opts.algo || 'dapo';
     const groupMode = opts.groupMode || 'informative';
-    const epsLow = clamp(Number(opts.epsLow ?? 0.20), 0.02, 0.45);
-    const epsHigh = clamp(Number(opts.epsHigh ?? (algo === 'grpo' ? 0.20 : 0.28)), 0.02, 0.50);
+    const epsLow = clamp(Number(opts.epsLow ?? 0.20), 0.0001, 0.45);
+    const epsHigh = clamp(Number(opts.epsHigh ?? (algo === 'grpo' ? 0.20 : 0.28)), 0.0001, 0.50);
     const moeSpike = clamp(Number(opts.moeSpike ?? 2.60), 1.0, 4.0);
     const lMax = Number(opts.lMax ?? DEFAULT_OVERLONG.lMax);
     const lCache = Number(opts.lCache ?? (algo === 'dapo' ? DEFAULT_OVERLONG.lCache : 0));
@@ -222,13 +223,14 @@
     const useDynamicSampling = opts.useDynamicSampling !== undefined ? Boolean(opts.useDynamicSampling) : (algo === 'dapo');
     const useTokenLevel = opts.useTokenLevel !== undefined ? Boolean(opts.useTokenLevel) : (algo === 'dapo');
 
-    const batch = buildBatch({ groupMode, moeSpike });
+    const batch = buildBatch({ groupMode, moeSpike, rewardScale: opts.rewardScale });
     const totalTokens = batch.reduce((s, r) => s + r.length, 0);
     const g = batch.length;
 
     const rawRewards = batch.map(r => r.baseReward);
+    const penalty = r => useOverlongShaping ? overlongPenalty(r.length, lMax, lCache) * (opts.rewardScale === 'half' ? 0.5 : 1) : 0;
     const shapedRewards = batch.map(r => {
-      const pen = useOverlongShaping ? overlongPenalty(r.length, lMax, lCache) : 0;
+      const pen = penalty(r);
       return r.baseReward + pen;
     });
 
@@ -237,7 +239,7 @@
     const dynamicFiltered = useDynamicSampling && baseStats.zeroVariance;
 
     const rows = batch.map((r, idx) => {
-      const pen = useOverlongShaping ? overlongPenalty(r.length, lMax, lCache) : 0;
+      const pen = penalty(r);
       const advantage = effectiveStats.advantages[idx];
       const seqRatio = sequenceImportanceRatio(r.tokenRatios);
       const maxTokenRatio = Math.max(...r.tokenRatios);
@@ -252,11 +254,11 @@
 
       const sampleShare = 1 / g;
       const tokenShare = r.length / totalTokens;
-      const appliedShare = useTokenLevel ? tokenShare : sampleShare;
+      const appliedShare = dynamicFiltered ? 0 : useTokenLevel ? tokenShare : sampleShare;
       const perTokenWeight = appliedShare / r.length;
 
-      const contribution = algo === 'gspo'
-        ? sampleShare * seqResult.objective
+      const contribution = dynamicFiltered ? 0 : algo === 'gspo'
+        ? appliedShare * seqResult.objective
         : appliedShare * meanTokenObj;
 
       return {
@@ -264,6 +266,7 @@
         label: r.label,
         note: r.note,
         length: r.length,
+        correct: r.correct,
         baseReward: r.baseReward,
         overlongPenalty: pen,
         finalReward: shapedRewards[idx],
@@ -294,18 +297,27 @@
     const r3 = rows[2];
     const r4 = rows[3];
 
-    let diagnosis = '';
+    const bounds = (epsLow === epsHigh ? '对称' : '非对称') +
+      '区间 [' + (1-epsLow).toFixed(4) + ', ' + (1+epsHigh).toFixed(4) + ']。';
+    const lengthNote = useOverlongShaping
+      ? '长度扣分 R3 ' + Math.abs(r3.overlongPenalty).toFixed(2) + '、R4 ' + Math.abs(r4.overlongPenalty).toFixed(2) + '。'
+      : '长度软罚已关闭。';
+    let diagnosis;
     if (dynamicFiltered) {
-      diagnosis = 'Dynamic Sampling 生效：本组基础奖励方差为 0（全对或全错），整组过滤不参与更新，实际训练中会继续补采直到凑齐有区分度的分组。';
+      diagnosis = '判对标记全同，整组过滤。表中优势仅供过滤前对照，本页不补采。';
     } else if (effectiveStats.zeroVariance) {
-      diagnosis = '零方差停滞：同组奖励完全相同（σ = 0），所有优势 A_i = 0，本组策略梯度为 0，白白消耗了整组采样算力。';
-    } else if (algo === 'grpo') {
-      diagnosis = `Vanilla GRPO：对称上界 1 + ε = ${(1 + epsHigh).toFixed(2)} ${r1.exploreTokenClipped ? '截断了 R1 的探索 Token（ρ = 1.24 梯度归零）' : '放行了 R1 的探索 Token'}；R2 的 MoE 路由尖刺（ρ = ${moeSpike.toFixed(2)}）在单 Token 层剧烈偏移；样本均值使 R4 冗长错误的单 Token 惩罚仅占 R1 的 ${(r4.perTokenWeight / r1.perTokenWeight * 100).toFixed(0)}%。`;
-    } else if (algo === 'dapo') {
-      diagnosis = `DAPO 四项改进：Clip-Higher（上界 ${(1 + epsHigh).toFixed(2)}）${r1.exploreTokenClipped ? '仍截断 R1 探索 Token（可调高 ε_high）' : '保留了 R1 低概率探索 Token 的上升梯度'}；Token-level 损失让全体 50 个 Token 等权（每个 2.00%，R4 占 32.0%）；Overlong 软惩罚给超软边界（> 15 tok）的 R3（18 tok）扣 ${Math.abs(r3.overlongPenalty).toFixed(2)} 分、R4（16 tok）扣 ${Math.abs(r4.overlongPenalty).toFixed(2)} 分，温和抑制冗余。`;
+      diagnosis = '最终奖励相同，优势均为 0，本组没有策略奖励梯度。';
+    } else if (algo === 'gspo') {
+      diagnosis = 'R2 第 3 个词 ρ = ' + moeSpike.toFixed(2) + '，序列几何均值 ' +
+        r2.seqRatio.toFixed(6) + (r2.seqClipped ? '，整条触发裁剪。' : '，整条未触发裁剪。') +
+        '这里只比较比率，未测专家路由。';
     } else {
-      diagnosis = `GSPO 序列级裁剪：R2 虽然第 3 个 Token 因 MoE 路由抖动飙到 ρ = ${moeSpike.toFixed(2)}，但 12 个 Token 的序列几何平均比率 s₂ = ${r2.seqRatio.toFixed(6)}（${r2.seqClipped ? '触发序列级裁剪' : '平稳落在裁剪区间内'}），把路由噪声平滑在序列粒度，与序列奖励保持同一粒度。`;
+      diagnosis = 'R1 的 1.24 ' + (r1.exploreTokenClipped ? '触发' : '未触发') +
+        '裁剪。R2 第 3 个词 ρ = ' + moeSpike.toFixed(2) + (r2.moeSpikeTokenClipped ? '，触发裁剪。' : '，未触发裁剪。') +
+        'R4 的单词归一化系数为 R1 的 ' + (100*r4.perTokenWeight/r1.perTokenWeight).toFixed(0) +
+        '%。目标贡献还取决于优势和裁剪后的代理项。';
     }
+    diagnosis = bounds + lengthNote + diagnosis;
 
     return {
       algo,
@@ -341,7 +353,7 @@
       wsdStep: 500
     }),
     Object.freeze({
-      title: '场景 2 · DAPO 四项修正生效',
+      title: '场景 2 · DAPO 调整裁剪、平均与奖励',
       algo: 'dapo',
       groupMode: 'informative',
       epsLow: 0.20,
@@ -361,7 +373,7 @@
       wsdStep: 900
     }),
     Object.freeze({
-      title: '场景 4 · GSPO 平滑 MoE 路由尖刺',
+      title: '场景 4 · GSPO 对照序列与单词比率',
       algo: 'gspo',
       groupMode: 'informative',
       epsLow: 0.20,
@@ -404,7 +416,7 @@
       bars += `<rect x="${x2.toFixed(1)}" y="${ySeq.toFixed(1)}" width="${barW}" height="${hSeq.toFixed(1)}" rx="5" fill="${seqColor}" opacity="0.90"/>`;
       bars += `<text x="${(x2 + barW / 2).toFixed(1)}" y="${(ySeq - 6).toFixed(1)}" text-anchor="middle" font-size="11" fill="#176f60">${row.seqRatio.toFixed(3)}</text>`;
       bars += `<text x="${cx.toFixed(1)}" y="${H - 24}" text-anchor="middle" font-size="12" font-weight="600" fill="#23364b">${escapeXml(row.id)}（${row.length} tok）</text>`;
-      bars += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#65788c">${res.dynamicFiltered ? '已过滤 · 权重 0%' : '权重 ' + (row.appliedShare * 100).toFixed(1) + '%'}</text>`;
+      bars += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#65788c">${res.dynamicFiltered ? '已过滤 · 权重 0%' : '归一化系数 ' + (row.appliedShare * 100).toFixed(1) + '%'}</text>`;
     });
 
     const ticks = [0, 1.0, 2.0, Math.round(maxVal * 10) / 10].filter((v, idx, arr) => v <= maxVal && arr.indexOf(v) === idx);
@@ -418,11 +430,11 @@
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="每条响应的极端单 Token 比率与 GSPO 序列几何平均比率对照"><title>单 Token 极端比率 vs 序列几何平均比率</title>`
       + `<rect x="0" y="0" width="${W}" height="${H}" fill="#f8faff" rx="8"/>`
       + `${grid}`
-      + `<rect x="${padL}" y="${highY.toFixed(1)}" width="${plotW}" height="${Math.max(2, lowY - highY).toFixed(1)}" fill="#188778" opacity="0.10"/>`
+      + `<rect x="${padL}" y="${highY.toFixed(1)}" width="${plotW}" height="${lowY - highY.toFixed(1)}" fill="#188778" opacity="0.10"/>`
       + `<line x1="${padL}" y1="${highY.toFixed(1)}" x2="${W - padR}" y2="${highY.toFixed(1)}" stroke="#188778" stroke-dasharray="5 4" stroke-width="1.5"/>`
       + `<line x1="${padL}" y1="${lowY.toFixed(1)}" x2="${W - padR}" y2="${lowY.toFixed(1)}" stroke="#188778" stroke-dasharray="5 4" stroke-width="1.5"/>`
       + `<line x1="${padL}" y1="${oneY.toFixed(1)}" x2="${W - padR}" y2="${oneY.toFixed(1)}" stroke="#8ea2ba" stroke-width="1"/>`
-      + `<text x="${W - padR - 4}" y="${(highY - 5).toFixed(1)}" text-anchor="end" font-size="11" fill="#176f60">裁剪上界 1+ε_high = ${(1 + res.epsHigh).toFixed(2)}</text>`
+      + `<text x="${W - padR - 4}" y="20" text-anchor="end" font-size="11" fill="#176f60">上界 ${(1 + res.epsHigh).toFixed(4)}</text>`
       + `<text x="${padL + 6}" y="20" font-size="12" fill="#23364b" font-weight="600">${res.dynamicFiltered ? '过滤前对照 · ' : ''}左柱：单 Token 比率极值；右柱：序列几何均值（橙色表示触发裁剪）</text>`
       + `${bars}`
       + `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#9cb0c8" stroke-width="1.2"/>`
@@ -524,6 +536,9 @@
     const resetBtn = document.getElementById('ptfReset');
     const stageStripEl = document.getElementById('ptfStageStrip');
 
+    const scaleEl = document.getElementById('ptfRewardScale');
+    const paperBtn = document.getElementById('ptfPaper');
+    let modeLabel = '默认';
     let animCursor = 0;
 
     function updateStagePills(activeIdx) {
@@ -543,8 +558,8 @@
       const moeSpike = Number(spikeEl.value);
       const lCache = Number(lCacheEl.value);
 
-      if (epsLowVal) epsLowVal.textContent = epsLow.toFixed(2);
-      if (epsHighVal) epsHighVal.textContent = epsHigh.toFixed(2);
+      if (epsLowVal) epsLowVal.textContent = epsLow.toFixed(4);
+      if (epsHighVal) epsHighVal.textContent = epsHigh.toFixed(4);
       if (spikeVal) spikeVal.textContent = moeSpike.toFixed(2);
 
       const res = evaluateBatch({
@@ -554,18 +569,19 @@
         epsHigh,
         moeSpike,
         lCache,
+        rewardScale: scaleEl.value,
         useOverlongShaping: lCache > 0,
         useDynamicSampling: algo === 'dapo',
         useTokenLevel: algo === 'dapo'
       });
 
       if (readoutEl) {
-        const algoName = algo === 'grpo' ? 'Vanilla GRPO' : (algo === 'dapo' ? 'DAPO' : 'GSPO');
+        const algoName = algo === 'grpo' ? 'GRPO' : (algo === 'dapo' ? 'DAPO' : 'GSPO');
         readoutEl.innerHTML =
-          `<span>算法：<strong>${algoName}</strong></span>`
+          `<span>算法：<strong>${algoName} · ${modeLabel}</strong></span>`
           + `<span>惩罚后组均值 μ = <strong>${res.effectiveStats.mean.toFixed(3)}</strong></span>`
           + `<span>标准差 σ = <strong>${res.effectiveStats.std.toFixed(3)}</strong></span>`
-          + `<span>批量目标 J = <strong>${res.totalObjective.toFixed(4)}</strong></span>`
+          + `<span>批量目标 J = <strong>${res.totalObjective.toFixed(6)}</strong></span>`
           + `<span>分组状态：<strong>${res.dynamicFiltered ? '动态采样已过滤（需补采）' : (res.effectiveStats.zeroVariance ? '参与计算但优势全零' : '正常参与更新')}</strong></span>`;
       }
 
@@ -574,20 +590,18 @@
 
       if (tbodyEl) {
         tbodyEl.innerHTML = res.rows.map(r => {
-          if (res.dynamicFiltered) {
-            r = { ...r, appliedShare: 0, perTokenWeight: 0 };
-          }
           const clipNote = algo === 'gspo'
             ? (r.seqClipped ? '序列已裁剪（梯度=0）' : (r.advantage === 0 ? '零优势' : '序列梯度活跃'))
             : `${r.clippedTokens} / ${r.length} Token 被裁`;
           return `<tr>`
             + `<td><strong>${escapeXml(r.id)}</strong><br><span class="small muted">${escapeXml(r.label)}</span></td>`
             + `<td>${r.length}</td>`
-            + `<td>${r.baseReward}</td><td>${r.finalReward.toFixed(2)}${r.overlongPenalty !== 0 ? ` <span class="small muted">(${r.overlongPenalty.toFixed(2)})</span>` : ''}</td>`
-            + `<td>${r.advantage >= 0 ? '+' : ''}${r.advantage.toFixed(3)}</td>`
+            + `<td>${r.correct} / ${r.baseReward}</td><td>${r.finalReward.toFixed(2)}${r.overlongPenalty !== 0 ? ` <span class="small muted">(${r.overlongPenalty.toFixed(2)})</span>` : ''}</td>`
+            + `<td>${r.advantage >= 0 ? '+' : ''}${r.advantage.toFixed(5)}</td>`
             + `<td>${(r.advantage < 0 ? r.minTokenRatio : r.maxTokenRatio).toFixed(2)}</td>`
             + `<td><strong>${r.seqRatio.toFixed(6)}</strong></td>`
             + `<td>${(r.appliedShare * 100).toFixed(1)}% <span class="small muted">(${(r.perTokenWeight * 100).toFixed(2)}%/tok)</span></td>`
+            + `<td>${r.contribution.toFixed(6)}</td>`
             + `<td>${res.dynamicFiltered ? '已过滤，无贡献' : escapeXml(clipNote)}</td>`
             + `</tr>`;
         }).join('');
@@ -603,13 +617,16 @@
             `<span>步数 t = <strong>${w.step} / 1000</strong></span>`
             + `<span>当前阶段：<strong>${escapeXml(w.phaseLabel)}</strong></span>`
             + `<span>学习率 η = <strong>${(w.lr * 1e4).toFixed(2)} × 10⁻⁴</strong></span>`
-            + `<span>允许分支退火：<strong>${w.branchable ? '是（Stable 平台）' : '否'}</strong></span>`;
+            + `<span>当前处于稳定平台：<strong>${w.branchable ? '是（Stable 平台）' : '否'}</strong></span>`;
         }
         if (wsdSvgEl) wsdSvgEl.innerHTML = renderWsdSvg(t, decayType);
       }
     }
 
-    function applyScene(scene) {
+    function applyScene(scene, label = '演示') {
+      modeLabel = label;
+      scaleEl.value = 'signed';
+      wsdDecayEl.value = 'linear';
       algoEl.value = scene.algo;
       groupEl.value = scene.groupMode;
       epsLowEl.value = String(scene.epsLow);
@@ -620,24 +637,31 @@
       render();
     }
 
-    algoEl.addEventListener('change', () => {
-      if (algoEl.value === 'grpo') {
-        epsHighEl.value = '0.20';
-        lCacheEl.value = '0';
-      } else if (algoEl.value === 'dapo') {
-        epsHighEl.value = '0.28';
-        lCacheEl.value = '5';
-      } else {
-        epsHighEl.value = '0.28';
-        lCacheEl.value = '0';
-      }
+    function customize() {
+      animCursor = 0;
+      modeLabel = '自定义';
+      updateStagePills(-1);
+      if (player) player.sync();
       render();
-    });
+    }
 
-    [groupEl, epsLowEl, epsHighEl, spikeEl, lCacheEl, wsdStepEl, wsdDecayEl].forEach(el => {
+    algoEl.addEventListener('change', () => {
+      epsLowEl.value = '0.20';
+      epsHighEl.value = algoEl.value === 'grpo' ? '0.20' : '0.28';
+      lCacheEl.value = algoEl.value === 'dapo' ? '5' : '0';
+      customize();
+    });
+    paperBtn.addEventListener('click', () => {
+      if (player) player.stop();
+      algoEl.value = 'gspo';
+      epsLowEl.value = '0.0003';
+      epsHighEl.value = '0.0004';
+      customize();
+    });
+    [groupEl, epsLowEl, epsHighEl, spikeEl, lCacheEl, scaleEl, wsdStepEl, wsdDecayEl].forEach(el => {
       if (!el) return;
-      el.addEventListener('input', render);
-      el.addEventListener('change', render);
+      el.addEventListener('input', customize);
+      el.addEventListener('change', customize);
     });
 
     let player;
@@ -646,7 +670,7 @@
         if (player) player.stop();
         if (wsdDecayEl) wsdDecayEl.value = 'linear';
         animCursor = 0;
-        applyScene({ ...ANIMATION_SCENES[1], wsdStep: 900 });
+        applyScene({ ...ANIMATION_SCENES[1], wsdStep: 900 }, '默认');
         updateStagePills(-1);
         if (player) player.sync();
       });
@@ -673,6 +697,7 @@
           return animCursor < ANIMATION_SCENES.length;
         },
         describe: (idx, max) => {
+          if (idx <= 0 && modeLabel === '自定义') return '自定义设置 · 播放将从第 1 幕开始';
           if (idx <= 0) return `准备就绪：点击播放自动对比 4 组后训练故障与修正（共 ${max} 幕）`;
           const cur = ANIMATION_SCENES[Math.min(idx - 1, max - 1)];
           return `第 ${idx} / ${max} 幕 · ${cur.title}`;

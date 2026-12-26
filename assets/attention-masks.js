@@ -38,11 +38,16 @@
     const x=[[1,0],[0,1],[1,1],changed ? [3,-2] : [-1,1]];
     return {q:x.map(r=>r.slice()),k:x.map(r=>r.slice()),v:x.map(r=>r.map(v=>2*v))};
   }
-  const api={visibility,maskedAttention,maskedMeanLoss,tokenFixture};
+  function supervision(pad) {
+    const sequence = pad ? [0,1,3,9,9] : [0,1,2,3,9];
+    const targets = sequence.slice(1);
+    return {inputs:sequence.slice(0,-1), targets, keep:targets.map(t => t !== 9)};
+  }
+  const api={visibility,maskedAttention,maskedMeanLoss,tokenFixture,supervision};
   root.MaskLab=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
   if(typeof document==='undefined')return;
   const $=id=>document.getElementById(id);if(!$('maskGrid'))return;
-  let mask=visibility(4,4,'causal'),step=0,animStage=0,changed=false,player=null;
+  let mask=visibility(4,4,'causal'),step=0,checkedLoss=false,changed=false,player=null;
   const losses=[0.2,0.8,0.4,1.2],fmt=x=>Math.abs(x)<0.0000005?'0':Number(x.toFixed(6)).toString();
   function pulseEl(el){
     if(!el||!el.classList)return;
@@ -56,8 +61,8 @@
     strip.querySelectorAll('[data-mask-pill]').forEach(pill=>{
       const n=Number(pill.dataset.maskPill);
       if(pill.classList){
-        pill.classList.toggle('active',animStage>0&&n===animStage);
-        pill.classList.toggle('done',animStage>0&&n<animStage);
+        pill.classList.toggle('active',step>0&&n===step);
+        pill.classList.toggle('done',n<step);
       }
     });
   }
@@ -96,74 +101,74 @@
     const deltas=r.output.map((row,i)=>Math.max(...row.map((x,j)=>Math.abs(x-b.output[i][j]))));
     $('maskCompare').textContent=(changed?'已将第 4 个 Token 从 [−1, 1] 改为 [3, −2]。':'尚未改动第 4 个 Token。')+'在同一 Mask 下，相对原输入每行输出的最大绝对差：['+deltas.map(fmt).join(', ')+']。前 3 行'+(deltas.slice(0,3).every(x=>x<1e-12)?'完全未变化。':'发生了变化，请检查网格是否允许它们读取第 4 列。');
     $('maskFuture').textContent=changed?'恢复第 4 个 Token':'改变第 4 个 Token（未来）';
-    $('maskStep').textContent='已展开 '+step+' / 3 步：'+['先编辑可见性网格','计算缩放点积','施加屏蔽并按行归一化','汇总 Value 并与原输入对照'][step]+(animStage===4?' · 已核对 Loss Mask':'');
+    $('maskStep').textContent='已展开 '+step+' / 3 步：'+['先编辑可见性网格','计算缩放点积','施加屏蔽并按行归一化','汇总 Value 并与原输入对照'][step];
     if(typeof document.querySelectorAll==='function'){
       document.querySelectorAll('[data-mask-step]').forEach(el=>{el.hidden=Number(el.dataset.maskStep)>step;});
     }
-    $('maskNext').disabled=animStage===4;
+    $('maskNext').disabled=step===3;
+    $('maskLossPanel').hidden=step<3;
     const lossMask=losses.map((_,i)=>$('lossKeep'+i).checked),l=maskedMeanLoss(losses,lossMask);
     $('maskLoss').textContent=l.count?'计入 '+l.count+' 个监督位置，平均 NLL = '+fmt(l.mean)+' nat。':'没有选中任何监督位置：平均损失未定义，应跳过更新，不能当作 loss = 0。';
-    $('maskLossWarning').textContent=pad&&lossMask[3]?'提醒：若第 4 个目标位置同样是 PAD，还需在这里手动取消第 4 项勾选——输入列屏蔽与损失位置监督是两件独立的事。':'这里的勾选只影响上方预设损失的平均值，不会改变前向注意力权重或输出。';
+    const {inputs,targets,keep}=supervision(pad);
+    const row=(title,ids)=>'<tr><th scope="row">'+title+'</th>'+ids.map(id=>'<td>'+id+'</td>').join('')+'</tr>';
+    $('maskAlignment').innerHTML=row('输入 X',inputs)+row('移位目标 Y',targets);
+    const errors=keep.flatMap((on,i)=>on===lossMask[i]?[]:[i+1]);
+    $('maskLossWarning').textContent=!checkedLoss ? '尚未检查。请保留所有真实目标，包括 EOS。'
+      : errors.length ? '请再看第 '+errors.join('、')+' 行的目标。只跳过目标 ID 为 9 的行。'
+      : '选择正确。第 '+keep.flatMap((on,i)=>on?[]:[i+1]).join('、')+' 行预测 PAD，保留 '+l.count+' 项。';
     losses.forEach((_,i)=>{
       const inp=$('lossKeep'+i),lbl=inp&&inp.parentNode;
       if(lbl&&lbl.style){
-        const warn=pad&&i===3&&lossMask[3];
+        const warn=checkedLoss&&keep[i]!==lossMask[i];
         lbl.style.borderColor=warn?'#d68452':lossMask[i]?'#7e9edc':'#d5dce6';
         lbl.style.background=warn?'#fff4ea':lossMask[i]?'#edf3ff':'#f4f6f9';
         lbl.style.color=lossMask[i]?'#23364b':'#7e8fa3';
       }
     });
-    const lossPanel=$('maskLossPanel');
-    if(lossPanel&&lossPanel.style){
-      lossPanel.style.borderColor=animStage===4?'#3866d9':'#dae3ed';
-      lossPanel.style.background=animStage===4?'#f2f7ff':'#fbfdff';
-    }
     updateMaskPills();
-    if(animate&&animStage>0){
-      if(animStage===1)pulseEl($('maskScores'));
-      else if(animStage===2)pulseEl($('maskAfter'));
-      else if(animStage===3){pulseEl($('maskWeights'));pulseEl($('maskOutput'));}
-      else if(animStage===4)pulseEl(lossPanel);
+    if(animate&&step>0){
+      if(step===1)pulseEl($('maskScores'));
+      else if(step===2){pulseEl($('maskAfter'));pulseEl($('maskWeights'));}
+      else pulseEl($('maskOutput'));
     }
     if(player)player.sync();
   }
   $('maskGrid').addEventListener('click',e=>{const btn=e.target&&typeof e.target.closest==='function'?e.target.closest('button[data-row]'):null;if(!btn||btn.disabled)return;if(player)player.stop();const i=Number(btn.dataset.row),j=Number(btn.dataset.col);mask[i][j]=!mask[i][j];$('maskMode').value='custom';render(false);const cell=$('maskCell-'+i+'-'+j);if(cell&&typeof cell.focus==='function')cell.focus();});
   $('maskMode').addEventListener('change',()=>{if(player)player.stop();if($('maskMode').value!=='custom')mask=visibility(4,4,$('maskMode').value);render(false);});
-  $('maskPadding').addEventListener('change',()=>{if(player)player.stop();render(false);});
+  $('maskPadding').addEventListener('change',()=>{if(player)player.stop();checkedLoss=false;render(false);});
+  $('maskCheckLoss').addEventListener('click',()=>{checkedLoss=true;render(false);});
   $('maskClearQuery').addEventListener('change',()=>{if(player)player.stop();render(false);});
-  $('maskFuture').addEventListener('click',()=>{if(player)player.stop();changed=!changed;step=3;animStage=Math.max(animStage,3);render(true);});
-  $('maskEmptyRow').addEventListener('click',()=>{if(player)player.stop();mask[0]=Array(4).fill(false);$('maskMode').value='custom';step=Math.max(step,2);animStage=Math.max(animStage,2);render(true);});
+  $('maskFuture').addEventListener('click',()=>{if(player)player.stop();changed=!changed;step=3;render(true);});
+  $('maskEmptyRow').addEventListener('click',()=>{if(player)player.stop();mask[0]=Array(4).fill(false);$('maskMode').value='custom';step=3;render(true);});
   $('maskRepair').addEventListener('click',()=>{if(player)player.stop();mask=visibility(4,4,'causal');$('maskMode').value='causal';render(true);});
-  $('maskNext').addEventListener('click',()=>{if(player)player.stop();animStage=Math.min(4,animStage+1);step=Math.min(3,animStage);render(true);});
-  $('maskAll').addEventListener('click',()=>{if(player)player.stop();step=3;animStage=4;render(true);});
-  $('maskReset').addEventListener('click',()=>{if(player)player.stop();step=0;animStage=0;changed=false;mask=visibility(4,4,'causal');$('maskMode').value='causal';$('maskPadding').checked=false;$('maskClearQuery').checked=true;losses.forEach((_,i)=>{$('lossKeep'+i).checked=true;});render(false);});
-  losses.forEach((_,i)=>$('lossKeep'+i).addEventListener('change',()=>{if(player)player.stop();render(false);}));
+  $('maskNext').addEventListener('click',()=>{if(player)player.stop();step=Math.min(3,step+1);render(true);});
+  $('maskAll').addEventListener('click',()=>{if(player)player.stop();step=3;render(true);});
+  $('maskReset').addEventListener('click',()=>{if(player)player.stop();step=0;checkedLoss=false;changed=false;mask=visibility(4,4,'causal');$('maskMode').value='causal';$('maskPadding').checked=false;$('maskClearQuery').checked=true;losses.forEach((_,i)=>{$('lossKeep'+i).checked=true;});render(false);});
+  losses.forEach((_,i)=>$('lossKeep'+i).addEventListener('change',()=>{if(player)player.stop();checkedLoss=false;render(false);}));
   const maskToolbar=$('maskNext')&&$('maskNext').parentNode;
   const maskLab=typeof document.querySelector==='function'?document.querySelector('.mask-lab'):null;
   if(globalThis.Lesson&&typeof globalThis.Lesson.attachPlayer==='function'&&maskToolbar){
     player=globalThis.Lesson.attachPlayer({
       mount:maskToolbar,
       insert:'after',
-      label:'Mask 四阶段自动演示',
-      total:4,
-      current:()=>animStage,
+      label:'Mask 三步计算演示',
+      total:3,
+      current:()=>step,
       step:()=>{
-        if(animStage>=4)return false;
-        animStage=Math.min(4,animStage+1);
-        step=Math.min(3,animStage);
+        if(step>=3)return false;
+        step++;
         render(true);
-        return animStage<4;
+        return step<3;
       },
       reset:()=>{
-        step=0;animStage=0;render(false);
+        step=0;checkedLoss=false;render(false);
       },
       describe:(idx,max)=>{
         const notes=[
-          '准备就绪 · 点击播放演示 原始打分 → Mask (−∞) → 权重归零 → Loss Mask',
+          '准备就绪 · 打分 → 屏蔽和归一化 → 汇总 V',
           '① 原始打分 · 全部 Query–Key 先算缩放点积 QKᵀ / √2',
-          '② 应用 Mask · 屏蔽格写入 −∞（红色虚框），允许格保留原分',
-          '③ Softmax 权重归零 · 屏蔽格严格得 0，仅允许格归一化并汇总 V',
-          '④ 核对 Loss Mask · 独立检查哪些位置计入平均 NLL 损失'
+          '② 屏蔽后做 Softmax，屏蔽格的权重为 0',
+          '③ 汇总 V 并比较输出。接下来请独立完成 Loss Mask 练习'
         ];
         return idx+' / '+max+' · '+(notes[idx]||'');
       },

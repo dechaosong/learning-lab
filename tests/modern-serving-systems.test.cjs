@@ -265,3 +265,41 @@ test('分块保留对角线、历史键和不足 512 的尾块，只对新请求
   const last = Lab.evaluateServing(Lab.ANIMATION_REGIMES.at(-1));
   assert.ok(last.decode.ai < last.ridge && last.eagleVerify.ai > last.ridge);
 });
+
+test('每卡权重和 KV 驻留量独立于带宽，PD 每端各需一组卡', () => {
+  for (const [modelId, shards, weight, kv] of [['7b',1,14e9,131072],['70b',4,140e9,327680]]) {
+    for (const mode of ['colocated','chunked','pd_mooncake','eagle3']) {
+      for (const batchSize of [1,32,128]) for (let promptLength=512; promptLength<=8192; promptLength+=512) {
+        const r = Lab.evaluateServing({modelId,batchSize,promptLength,mode});
+        const cap = r.capacity;
+        const base = (weight + batchSize * promptLength * kv) / shards;
+        assert.equal(cap.perCardBytes, base);
+        assert.equal(cap.prefillCardBytes, (weight + promptLength * kv) / shards);
+        assert.equal(cap.requiredBytes, base + (mode === 'eagle3' ? 0 : promptLength * kv / shards));
+        assert.equal(cap.exceeded, cap.requiredBytes > 80e9);
+        assert.equal(cap.cards, shards * (mode === 'pd_mooncake' ? 2 : 1));
+        assert.equal(r.chunks.reduce((n, row) => n + row.pairs, 0), promptLength*(promptLength+1)/2);
+        if (cap.exceeded) {
+          assert.match(Lab.renderTimelineSvg(r), /超容量/);
+          assert.match(Lab.renderRooflineSvg(r), /超容量/);
+          assert.match(r.summary, /超容量/);
+        }
+      }
+    }
+  }
+  for (const hardwareId of ['teaching','workstation']) {
+    const r = Lab.evaluateServing({hardwareId, batchSize:128, promptLength:8192});
+    assert.equal(r.capacity.exceeded,null);
+    assert.match(Lab.renderTimelineSvg(r), /容量未核/);
+  }
+});
+
+test('平均摊销不能给出投机单次间隔，保留可复算的轮次时长', () => {
+  const [colo,eagle] = Lab.ANIMATION_REGIMES.map(Lab.evaluateServing);
+  close(colo.maxItlMs,34.362418);
+  close(eagle.eagleSpec.cycleMs,4.985158);
+  close(eagle.steadyTpotMs,1.246289);
+  assert.equal(eagle.maxItlMs,null);
+  assert.equal(eagle.spikeTpotMs,null);
+  assert.match(eagle.summary,/最长间隔未估算/);
+});

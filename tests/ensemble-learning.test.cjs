@@ -276,6 +276,7 @@ test('real UI keeps model history, probe, completion and input recovery separate
  const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10);
 class E {
  constructor(id){this.id=id;this.value='';this.textContent='';this.hidden=false;this.disabled=false;this.events={};this._html='';}
+ setAttribute(name,value){(this.attrs??={})[name]=String(value);}
  set innerHTML(v){this._html=v;if(this.id==='elRound'){this.value=(v.match(/value="([^"]+)"/)||[])[1]||'';}}
  get innerHTML(){return this._html;}
  addEventListener(n,f){(this.events[n]??=[]).push(f);}
@@ -287,6 +288,14 @@ const M={...C,create(...a){creates++;return current=C.create(...a);},step(...a){
 vm.runInNewContext(fs.readFileSync(root+'assets/ensemble-learning.js','utf8'),{document:{getElementById:id=>els[id]},EnsembleLearningCore:M});
 const click=id=>els[id].fire('click');
 assert.equal(creates,0);assert.equal(els.elResults.hidden,true);
+for (const [mode,build,scan] of [['bins',400000,320],['goss',120000,640],['efb',200000,620],['base',400000,640]]) {
+  els.elHistogram.value=mode;els.elHistogram.fire('change');
+  assert.equal(els.elBuildBar.attrs.width,String(build/1000));
+  assert.equal(els.elScanBar.attrs.width,String(scan*5/8));
+  assert.ok(els.elHistogramRead.textContent.includes(build+' 个单元格'));
+  assert.ok(els.elHistogramRead.textContent.includes(scan+' 个桶'));
+}
+assert.equal(creates,0);
 click('elInit');assert.equal(creates,1);assert.equal(steps,0);assert.equal(current.events.length,0);assert.equal(els.elRoundResults.hidden,true);
 assert.match(els.elProbeNote.textContent,/0\.3×\(0\)/);assert.match(els.elSummary.innerHTML,/未定义/);assert.equal(els.elProbeResults.hidden,false);
 click('elNext');assert.equal(steps,1);assert.equal(current.events.length,1);assert.equal(els.elRoundResults.hidden,false);assert.match(els.elResiduals.innerHTML,/-1\.75/);
@@ -297,6 +306,13 @@ els.elMethod.value='boost';els.elMethod.fire('change');assert.match(els.elTreeNo
 els.elProbeX.value='4.1';els.elProbeX.fire('input');assert.equal(els.elProbeResults.hidden,true);assert.equal(els.elResults.hidden,false);click('elPredict');assert.match(els.elProbeNote.textContent,/超出训练坐标范围/);
 els.elProbeX.value='bad';els.elProbeX.fire('input');click('elPredict');assert.equal(els.elProbeResults.hidden,true);assert.ok(els.elProbeError.textContent.length);
 els.elEta.value='0';els.elEta.fire('input');assert.equal(els.elResults.hidden,true);click('elInit');assert.match(els.elError.textContent,/大于0/);assert.equal(els.elResults.hidden,true);
+click('elReset');els.elSeed.value='44366';els.elSeed.fire('input');click('elNext');
+assert.equal(current.config.bootstrap,true);
+assert.deepEqual(current.events[0].sampleIndices.map(i=>i+1),[7,8,10,15,14,9,12,11,3,6,13,2,1,4,16,5]);
+for(const method of ['bag','forest']) {
+  const oob=C.oob(current,method);assert.equal(oob.covered,0);assert.equal(oob.mse,null);
+}
+assert.match(els.elOobSummary.textContent,/0\/16.*未定义/);
 click('elClone');assert.equal(current.config.bootstrap,false);assert.equal(current.events.length,8);assert.match(els.elOobSummary.textContent,/0\/16/);assert.match(els.elOobSummary.textContent,/未定义/);near(C.summary(current).bag.validationMSE,.375);assert.equal(current.rng.sample.calls,0);
 click('elLargeEta');assert.equal(current.config.eta,2);current.history.forEach(r=>near(r.boost.trainMSE,2.9375));assert.equal(current.history[0].boost.validationMSE,2.5625);
 click('elPerfect');assert.equal(current.config.noise,false);assert.equal(current.config.maxDepth,2);near(C.summary(current).single.validationMSE,0);near(C.summary(current).single.trainMSE,0);
