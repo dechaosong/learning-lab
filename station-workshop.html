@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从零搭建一个推荐系统 · 项目主线</title>
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<link rel="stylesheet" href="assets/project-workshop.css?v=92cf317f9d10">
+</head>
+<body data-workshop="station">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="项目目录" data-expanded="false">
+  <a class="brand" href="index.html#build"><span class="brandmark">∂</span>学习实验室</a>
+  <button class="btn nav-mobile-toggle" id="toggle" aria-expanded="false" aria-controls="lessonToc">项目目录</button>
+  <a class="glossary-link" href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a>
+  <div class="nav-chapter">编程实战 · 项目主线<b id="projectTitle">从零搭建一个推荐系统</b></div>
+  <nav class="lesson-toc" id="lessonToc" aria-label="按章学习"></nav>
+  <div class="nav-bottom"><span id="progress"></span><div class="reading-track"><i id="bar"></i></div>
+    <a href="build-recommender.html">返回课程总览</a><span id="storage">草稿保存在本浏览器。换设备前请下载代码。</span></div>
+</aside>
+<main class="lesson-main" id="main-content">
+  <div class="topbar"><strong id="position"></strong><a href="build-recommender.html">课程总览</a><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
+  <article class="article-section" id="app" hidden>
+    <div class="eyebrow">参考实现 · 可换数据</div>
+    <h2>给两位听众开一台电台</h2>
+    <p>先看 U1 的首屏，再把听众改为 U2。输入一个从没出现过的名字，试着打开两期，并结算这一屏。每路只取 1 项时，有时凑不齐三期。</p>
+    <div class="toolbar"><a class="btn primary" id="continue" href="#p1">开始写项目</a><button class="btn" id="referenceApp">下载可独立打开的示例网页</button></div>
+    <div id="example"></div>
+    <p class="small muted">这里运行公开的参考实现。想试自己的成品，请到<a href="#graduate">验收与导出</a>。重新加载页面会清空试用记录，需要保留时请先导出 JSON。</p>
+  </article>
+
+  <article class="article-section" data-unit="第一条可查的节目" id="p1">
+    <div class="eyebrow">个人电台　/　项目第 1 章</div>
+    <h2>还没有模型，电台先做什么？</h2>
+    <p>你要把一台个人电台送给朋友。第一次打开时，每个人能看到三期短节目。点开后会读到一段文字，结算后下一屏会变。朋友还想知道，为什么你们俩的第一屏不一样？</p>
+    <details id="begin"><summary>从空文件开始 · 在浏览器写，或在自己的目录写</summary>
+      <p>网页路线不需要安装工具。先运行示例，把文中的函数写入本章编辑器。每章只追加一段，检查器依次运行你已写的全部代码。单独改实验区不会改动项目。编辑器中按 Ctrl / ⌘ + Enter 验收。切换章节前可下载自己的 main.js 留一份副本。</p>
+      <p>终端路线用 Node.js 18 或更新版本。新建空文件夹，放入空白的 <code>main.js</code> 和下方的 <code>check.cjs</code>。在该文件夹中打开终端，按章把函数追加到 main.js。</p>
+      <div class="toolbar"><button class="btn" id="checker">下载 check.cjs</button><button class="btn" id="reference">下载参考源码</button></div>
+      <pre>node -v
+node check.cjs 1
+node check.cjs 2</pre>
+      <p>空文件第一次运行会报告没有定义 catalog。写完第一章再验收，确认出现 ✓。第二章要保留第一章的函数。终端不会改网页草稿。不要运行来源不明的文件，也不要在代码里填密钥或个人资料。</p>
+      <p>第一次写 JavaScript？<code>const</code> 给一个值命名，<code>let</code> 允许之后赋新值。<code>function 名字(输入) { return 输出 }</code> 定义从输入到输出的计算。数组按从 0 开始的下标读取，对象按字段名读取。可以用 <code>console.log</code> 看中间值。展开“看检查程序怎么判”，逐条验证每一个约定。</p>
+    </details>
+    <h3>今天只交付一次查询</h3>
+    <p>首页、按钮和下载由课程提供。你负责从空白的 <code>main.js</code> 写出所有业务逻辑，包括数据验证、两个模型、推荐请求、评测和反馈。看完最后一章，即便拿走网页，也可以在终端把一个 JSON 请求交给自己的程序。节目用原创短文代替音频，不需要播放器。</p>
+    <div class="pipeline"><div>读入目录<b>一行一个节目</b></div><div>建立索引<b>id → 整行</b></div><div>交给界面<b>标题和正文</b></div></div>
+    <p>先把一行写成对象。<code>id</code> 是曝光和点击共用的编号，<code>title</code> 给人看，<code>topic</code> 供模型统计，<code>text</code> 在打开时显示。可以有两期同名节目，不能让两个节目共用同一编号。否则一条旧点击就可能算给新节目。</p>
+    <h3>从三行代码起步</h3>
+    <pre>const byId = new Map()
+byId.set('X', {title:'潮水'})
+console.log(byId.get('X').title)</pre>
+    <p>上面是最小试验。<code>Map</code> 像一张按编号查内容的表。<code>set</code> 第二次写入同一编号会覆盖前一次，所以必须在写入前用 <code>has</code> 检查。再给它加上输入和输出，变成自己的第一个函数。</p>
+    <ol><li>函数接收对象数组 <code>items</code>。在循环外新建一张空表，用 <code>for (const row of items)</code> 每次读一行。</li><li>逐个检查四个字段。必须是字符串，去掉两侧空格后还有字。遇到坏行或重复编号就用 <code>throw Error('原因')</code> 停下。</li><li>所有行处理完再返回表。空目录要报错，否则首页空白时无法区分是推荐出了问题，还是根本没有节目。</li></ol>
+    <div data-probe>const a = {id:'X', title:'潮水', topic:'自然', text:'潮来，潮去。'}
+const db = catalog([a])
+console.log(db.size, db.get('X').text)</div>
+    <p>先点“运行参考实验”，预期得到 <code>1</code> 和“潮来，潮去。”。把 <code>[a]</code> 改为 <code>[a,a]</code>，第二次应看到重复编号错误。等你写完下方函数，点“用我的代码跑”，比较两份结果。</p>
+    <details class="challenge"><summary>排错题 · 为什么明明读了三行，表里却只剩一行？</summary><p>检查建表位置。如果把 <code>new Map()</code> 放在循环里，每次都会忘掉上一行。另一个常见原因是按标题作键，两期同名节目互相覆盖。用两个不同编号、相同标题的输入，可以分清两种情况。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step1">先看节目怎样变成一行曝光 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="留下可训练的记录" id="p2" hidden data-fixture="sample">
+    <div class="eyebrow">个人电台　/　项目第 2 章</div>
+    <h2>点击次数相同，为什么训练样本数会不同？</h2>
+    <p>如果只记录“U1 点了 A”，回头训练时就不知道他是跳过了 B，还是这一屏根本没有 B。我们把一次展示写成一行，只对已经结束的展示窗口标 0 或 1。</p>
+    <div class="pipeline"><div>第 1 轮 · U1<b>看到 A 到 L</b></div><div>点开 A、D、G<b>3 个正例</b></div><div>其余 9 期<b>9 个未点击</b></div></div>
+    <h3>先做一小批可手查的数据</h3>
+    <p>本项目使用已经结算的整数轮次 <code>at</code>。同轮内没有先后可用性，必须等到下一轮才可用。基础实验里有曝光时刻、点击时刻和日志到达时刻，这里把结算后的结果作为输入。处理真实迟到日志时要先做那一步。</p>
+    <pre>{at:1, user:"U1", id:"A", y:1}
+{at:1, user:"U1", id:"B", y:0}</pre>
+    <p><code>sample()</code> 中的 <code>clicks[0]</code> 是 <code>['ADG','ADJ','GJ']</code>，表示 U1 三轮各点了哪些节目。教学样本前 3 轮假定每人看过全目录，每个字母对应一个节目。前两轮各 36 次点击，第三轮 22 次。第 4 轮开始只记录真实展示的候选。合成规则只用来造这批样本，换目录时直接使用对象数组。</p>
+    <h3>将紧凑写法摊开</h3>
+    <ol><li>可以先点“插入样本数据函数”，读一遍第一个 <code>flatMap</code>。每轮先遍历 12 期，命中字符串中的字母就写 1，未命中写 0。<code>flatMap</code> 合并各人各轮的数组，最终是 12 × 3 × 12 = 432 行。</li><li>写 <code>validate(data)</code>。用上一章的表检查节目确实存在，再检查用户非空、轮次是正的安全整数、标签是数字 0 或 1。</li><li>把 <code>[at,user,id]</code> 序列化后存入 <code>Set</code>。同一用户同一轮同一期不能出现两次。跨轮重复收听则要保留。返回检查过的原数据。</li></ol>
+    <div data-probe>const d = validate(sample())
+const u = d.events.filter(e =&gt; e.user === 'U1' &amp;&amp; e.at === 1)
+console.log(u.length, u.filter(e =&gt; e.y).map(e =&gt; e.id))
+console.log(d.events.filter(e =&gt; e.y === 1).length)</div>
+    <p>预期得到 12 行、A/D/G 和 94 次点击。把 U1 改成 U12、轮次改成 3。仍应看到 12 行，点击列表为空。</p>
+    <details class="challenge"><summary>排错题 · 只导入了 94 行点击，拟合会更快吗？</summary><p>这会把所有可见标签都变成 1，损失可以通过不断调高所有预测来减小。缺少负例时，模型学不到在已展示节目之间区分点击的能力。也不能给未曝光的内容批量补 0。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step1">亲手控制日志到达时间 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="做一条热门基线" id="p3" hidden>
+    <div class="eyebrow">个人电台　/　项目第 3 章</div>
+    <h2>没有历史的听众，该从哪三期开始？</h2>
+    <p>你上线了两天。老节目播放了 100 次，点开 30 次。新节目只展示 1 次，刚好被点了。直接按点击次数，老节目永远占便宜。直接按点击率，新节目以 100% 排在第一位。我们先做一个明确、可复算的折中。</p>
+    <div class="pipeline"><div>A 的记录<b>12 次曝光，5 次点击</b></div><div>加一正一负<b>6 ÷ 14</b></div><div>第一轮热门分<b>0.4286</b></div></div>
+    <h3>给少量观察留一点余地</h3>
+    <p>用 <code>(点击数 + 1) / (曝光数 + 2)</code>。相当于先加一条点击和一条未点击。没有曝光时从 0.5 开始，只有一次点击时为 2/3，数据越多越接近实际比例。这里选 0.5 是为了手算，若全站点击率很低，它可能过度鼓励新节目。</p>
+    <div class="walk"><strong>自己先算。</strong> 一个节目 1 次曝光 1 次点击，另一个 10 次曝光 7 次点击。平滑后分别是 2/3 和 8/12，恰好相等。这时要有一致的平分规则。</div>
+    <h3>把规则写成可复用的函数</h3>
+    <ol><li><code>rate(rows)</code> 用 <code>reduce</code> 把标签相加，初值为 0。分母用行数，别再按用户去重。</li><li><code>order(a,b)</code> 供数组排序使用。若 a 应排在前面，就返回负数。先比较 <code>b.score - a.score</code>，平分按字符串编号升序。</li><li><code>popular(items,events)</code> 遍历目录，筛出属于该期的曝光，返回排序好的 <code>{id,score}</code> 数组。先做全榜，展示层再截取前三。</li></ol>
+    <div data-probe>const {items,events} = sample()
+const first = events.filter(e =&gt; e.at === 1)
+console.log(popular(items,first).slice(0,3))
+console.log(rate([]),rate([{y:1}]))</div>
+    <p>第一轮应出现 A、C、B。A 和 C 各有 5 次点击，B 和 E 各 4 次。把筛选改为 <code>e.at &lt;= 2</code>，检查入榜的第三项。以后每次加模型，都用相同截止时点的这张榜作对照。</p>
+    <details class="challenge"><summary>排错题 · 给所有新节目打 0.5，会出现什么副作用？</summary><p>如果已有节目的得分都低于 0.5，新节目会占据前排。可以改成 <code>(点击数 + m × 历史整体点击率)/(曝光数 + m)</code>，只用当时已到达的历史估计先验。把 m 改成 2 和 20，比较新老节目的名次。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step2">对照按听众数计分的热门榜 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="训练协同向量" id="p4" hidden>
+    <div class="eyebrow">个人电台　/　项目第 4 章</div>
+    <h2>让点击记录决定向量里的数字</h2>
+    <p>上一章所有听众看到的榜都一样。现在把每位听众和每期节目分别映射成四个可更新的数。两位听众如果常点相同的内容，更新时会受到相似的节目向量影响。三个主题没有被当成训练答案。</p>
+    <div class="pipeline"><div>U1 与 A<b>各 4 个坐标</b></div><div>内积过 sigmoid<b>预测是否点开</b></div><div>预测与标签之差<b>同时更新两边</b></div></div>
+    <h3>为什么两边不能都从零开始</h3>
+    <p>写 <code>z = u·v</code>，<code>p = 1/(1+exp(−z))</code>。把一次点击当成一个二分类样本，用二元交叉熵训练。它对 z 的导数是 <code>p−y</code>，对 u 的第 d 个坐标再乘 <code>v[d]</code>。加入系数 0.01 的 L2 正则后，小步更新如下。</p>
+    <pre>err = y − p
+u[d] ← u[d] + 0.12 × (err × v[d] − 0.01 × u[d])
+v[d] ← v[d] + 0.12 × (err × 旧 u[d] − 0.01 × v[d])</pre>
+    <p>若两边都为零，虽然预测错了，但两条梯度都为零。这里用 <code>0.2 × sin(n × d)</code> 给用户一个可复现的非零起点，n 为用户首次出现的次序，d 从 1 到 4。节目从零开始。数据顺序会影响逐条更新的结果。</p>
+    <div class="walk"><strong>推第一步。</strong> 第一条 U1 点 A，初始 u 的首坐标约 0.168294，v 为 0，预测 0.5。新 v 的首坐标应约 0.010098，新 u 是原值乘 0.9988。为避免用了已更新的值，先存 <code>old</code>。</div>
+    <ol><li>先写等长数组的 <code>dot</code> 和 <code>sigmoid</code>，用全零数组检查概率。</li><li><code>factors</code> 建立两张 Map，分别分配互不共享的四维数组。每轮按输入顺序读取事件，用更新前的两向量求一次误差，再更新四个坐标。</li><li>默认走 35 轮，返回 <code>{people,shows}</code>。这部分在第一轮只有 12×4 + 12×4 = 96 个参数，样本又小，必须留出未来判断是否有效。</li></ol>
+    <section class="bench" id="modelLab">
+      <h3>只看第一轮，模型能把谁分开？</h3>
+      <p>拖动滑杆，每次都从同一组初值训练。U1 点过 A、没点 B，U2 正好相反。先看没训练时四个分数，再慢慢增加轮数。</p>
+      <label>训练轮数 <input type="range" min="0" max="35" value="5" id="epochs"><b id="count"></b></label>
+      <div class="bars"></div><small>参考实现 · 四个分数分别估计点击概率，彼此独立计算，和不必是 1。这是对训练数据的拟合。</small>
+    </section>
+    <div data-probe>const first=sample().events.filter(e=&gt;e.at===1)
+for (const epochs of [0,1,5,35]) {
+  const m=factors(first,epochs)
+  const p=id=&gt;sigmoid(dot(m.people.get('U1'),m.shows.get(id)))
+  console.log(epochs,p('A').toFixed(4),p('B').toFixed(4))
+}</div>
+    <p>从 0.5000、0.5000 开始，35 轮后约为 0.9976、0.0677。A 参与过训练，高分不能证明未来也会点。下一步拿它当排序的一项输入。</p>
+    <details class="challenge"><summary>排错题 · 为什么每期节目的向量都一样？</summary><p>若写成 <code>Array(12).fill([0,0,0,0])</code>，十二项共享同一个数组。改为每次插入新数组，并用 <code>shows.get("A") === shows.get("B")</code> 验证结果为 false。再查两边是否都从零初始化。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step4">对照手工内容向量 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="组装候选与特征" id="p5" hidden>
+    <div class="eyebrow">个人电台　/　项目第 5 章</div>
+    <h2>从十二期里，为什么只给七期打最终分？</h2>
+    <p>用户向量学好了，先别急着拿它决定整张榜。某位听众很爱科学节目，热门榜会漏掉小众的科学内容，协同向量也可能只记住他听过的几期。增加一条用已知主题统计的召回通道，看看它究竟带来什么。</p>
+    <div class="pipeline"><div>热门<b>A C B E</b></div><div>协同向量与主题<b>都命中 A、D、G、J</b></div><div>去重并保留来源<b>7 个候选</b></div></div>
+    <h3>固定历史，再问同一个问题</h3>
+    <p>以第一轮后的 U1 × D 为例。U1 看过 4 期科学节目，点开其中 3 期，主题分为 4/6。D 在全部听众中获得 3 次点击，热门分为 4/14。协同分来自刚训练的内积。每个候选都得到同样顺序的四个特征。</p>
+    <pre>x(U1,D) = [1, 0.7532, 0.6667, 0.2857]
+            常数  协同分   主题分   热门分</pre>
+    <ol><li><code>snapshot(items,events)</code> 一次训练出向量与热门表，返回 <code>{features,hot,people}</code>。让 <code>features(user,id)</code> 通过闭包读取同一份历史。遇到未知用户或节目，协同分用 0.5。</li><li><code>retrieve(view,user,width)</code> 先把每项的 <code>x</code> 算好。分别按热门分、<code>x[1]</code>、<code>x[2]</code> 取前 width 项。没有个人历史只走热门。</li><li>使用 Map 按 id 合并。每条保留 <code>{id,x,sources}</code>，来源按“热门、协同向量、主题”顺序追加。别把来源数当成三张独立的赞成票。</li></ol>
+    <div class="walk"><strong>计算规模。</strong> 为了让你能核查每一项，这里精确扫描全部 12 期。省掉的是后续排序器对其余节目的计算。面对大目录，还要单独解决向量索引、更新和近似检索漏项。</div>
+    <div data-probe>const d=sample()
+const view=snapshot(d.items,d.events.filter(e=&gt;e.at===1))
+const pool=retrieve(view,'U1',4)
+console.log(pool.map(r=&gt;r.id+' '+r.sources.join('/')))
+console.log(view.features('U1','D'))</div>
+    <p>把宽度改成 1，U1 三路只剩同一个 A。改成 4，主题路没有新增候选，但保留了新的解释。再把 U1 改成一个从未出现过的名字，核对来源。</p>
+    <details class="challenge"><summary>排错题 · 为什么先合并再截断会饿死某一路？</summary><p>若把热门全榜放在最前面，合并后再拿四项，后面两路可能一项新内容都进不来。每路先截断再合并，才能控制每路占用的检索预算。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step5">对照三路合并与漏召回 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="用过去预测下一轮" id="p6" hidden>
+    <div class="eyebrow">个人电台　/　项目第 6 章</div>
+    <h2>怎么训练第二个模型，又不让它偷看答案？</h2>
+    <p>有一个容易被高分掩盖的错误。你先用全部点击训练向量，再取同一批点击训练排序器。此时某个节目是否被点过，已经藏在它的向量里。模拟一次真实请求，需要还原当时到底知道什么。</p>
+    <div class="pipeline"><div>第 1 轮<b>只作历史</b></div><div>第 2 轮<b>用第 1 轮造特征</b></div><div>第 3 轮<b>用前两轮造特征</b></div></div>
+    <h3>先把两次训练分开</h3>
+    <p>本章有两处“拟合”。第一处从历史学习向量，第二处用四维特征学习点击率排序。<code>training</code> 逐个时间点回放，每到一轮 t 就只让 <code>at &lt; t</code> 的事件进 <code>snapshot</code>，然后给第 t 轮的曝光写入 <code>x</code>。同一批内即使第一行已经读到标签，也不能影响最后一行的特征。</p>
+    <pre>评估第 3 轮时　训练输入 X[144,4]　标签 y[144]
+服务第 4 轮时　训练输入 X[288,4]　标签 y[288]</pre>
+    <p>这两个结果回答不同的问题。想报告第 3 轮效果，必须把它整个留在模型外。现在要生成第 4 轮榜单，第 3 轮已结算，可以加入训练。代码会为两者分别训练。</p>
+    <h3>再写一个全批量优化器</h3>
+    <ol><li>用 <code>new Set</code> 收集轮次，按数字递增排列，跳过最早一轮。不能写死 1、2、3，换一份从第 10 轮开始的日志也要工作。</li><li><code>fit</code> 从四个零开始。先用旧权重一次算完所有 <code>err = y−sigmoid(w·x)</code>，每个坐标增加 <code>0.8 × mean(err × x[d])</code>。一次遍历全体样本叫一个批次，默认走 150 步。</li><li><code>train(data)</code> 返回 <code>{items,view,w,n}</code>。items 是索引，view 用全部已传入事件建好，n 是排序样本数。没有足够历史时保留零权重，第 7 章走热门兜底。</li></ol>
+    <div class="walk"><strong>能否把最后一轮标签全部反转？</strong> 输入特征必须逐项不变，训练标签和拟合后的权重应该改变。这个检查可以发现一部分未来数据泄漏。</div>
+    <div data-probe>const d=sample(), rows=training(d.items,d.events)
+const changed=d.events.map(e=&gt;e.at===3?{...e,y:1-e.y}:e)
+const alt=training(d.items,changed)
+console.log(rows.length,rows.every((r,i)=&gt;r.x.join()===alt[i].x.join()))
+console.log(fit(rows),fit(alt))</div>
+    <p>应看到 <code>288 true</code>。原始权重约为 [−2.8522, 1.8866, 2.6884, −0.9996]。热门分系数为负，描述的是其他特征给定后这批样本的拟合结果，不能解释成热门导致用户少点。</p>
+    <details class="challenge"><summary>排错题 · 只把小于号改成小于等于，会发生什么？</summary><p>当前曝光进入了自己的历史。U1 × D 在预测第二轮时，本来只该看第一轮。把第二轮也加进去，主题分从 0.6667 变成 0.7。先检查单行特征，比只盯着最终指标更容易发现这种泄漏。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step6">手算点击率模型的第一步 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="打分、重排与解释" id="p7" hidden>
+    <div class="eyebrow">个人电台　/　项目第 7 章</div>
+    <h2>为什么听众 U1 连续看到三期科学节目？</h2>
+    <p>U1 在第三轮点开了 G 和 J，两期都是科学节目。模型预测他还想看科学，产品希望留一个位置给新主题。今天把这两个目标拆开，保留原始预测，单独记录每次选择时使用的分数。</p>
+    <div class="pipeline"><div>候选池<b>7 项</b></div><div>点击分前三<b>A、J、G</b></div><div>把扣分调到 1<b>A、B、C</b></div></div>
+    <h3>先算一行，再排序全池</h3>
+    <p>用三轮数据训练，给第 4 轮服务。原始分 <code>score = sigmoid(w·x)</code>。得分越高越靠前。无个人历史或没有可训练的排序行时，改用热门分 <code>x[3]</code>。它和逻辑回归的分数来自不同估计方法。</p>
+    <div class="walk"><strong>第二个位置。</strong> A 先以 0.5152 入选。J 的原分为 0.4489，重复科学主题，扣 0.08 后还有 0.3689。城市节目 B 大约只有 0.0576。轻微扣分改变了比较值，却没有改变二者先后。</div>
+    <ol><li><code>recommend</code> 从召回池补齐标题、正文和主题。用展开运算符合并对象时让计算出的字段优先，避免外来目录里同名的 score 覆盖预测。</li><li>维护一个已选数组和已出现主题的集合。每轮从剩余项中找 <code>value = score − 重复主题扣分</code> 最高者，平分用原分与编号决定。每个候选每轮最多扣一次。</li><li>到三条或没有候选就结束。返回 <code>{feed,pool,cold}</code>。pool 按原分排序，feed 保留每一期当选时的 value。让人能从界面追溯一次决定。</li></ol>
+    <div data-probe>const m=train(sample())
+for (const p of [0,0.08,0.4,1]) {
+  const r=recommend(m,'U1',4,p)
+  console.log(p,r.feed.map(x=&gt;x.id+' '+x.score.toFixed(3)+' / '+x.value.toFixed(3)))
+}</div>
+    <p>检查第一位是否一直是 A。把 U1 换成 U2，对比同参数下的榜。把用户改为“访客”，宽度调为 2，页面只能展示两期。</p>
+    <details class="challenge"><summary>排错题 · 多样性提高了，为什么还需要评测？</summary><p>把惩罚拉满时，低预测分的新主题也可能压过高分项。名单看起来更丰富，却可能少命中两项。还需要分别看命中、位置、主题分布，并说明你愿意牺牲多少。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step7">逐轮核对候选的入选分 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="比较三张榜" id="p8" hidden>
+    <div class="eyebrow">个人电台　/　项目第 8 章</div>
+    <h2>召回、排序、重排，到底该先改哪一步？</h2>
+    <p>不能用同一条请求既选参数又证明新参数好。先固定第 3 轮，写一份能重复执行的诊断报告。调完参数后，这一轮就成了开发集，若想估计未知数据表现，还需要新的时间段。</p>
+    <div class="pipeline"><div>宽度 4 · 11 位听众<b>候选覆盖 0.9091</b></div><div>按点击分取前三<b>Recall 0.5000</b></div><div>再扣 0.40<b>Recall 0.4545</b></div></div>
+    <h3>先确定分母，再看图表</h3>
+    <p>每位听众独立算指标，再对有效听众等权平均。U1 第三轮点击了 G、J，召回池有两项，候选覆盖为 2/2。最终只有一项排进前三，而且在第三位。Recall@3 为 1/2，NDCG@3 为 <code>0.5 / (1 + 1/log₂(3)) ≈ 0.3066</code>。</p>
+    <ol><li><code>metrics(list,positives)</code> 只看前三。第 i 个位置从 0 开始，相关项贡献 <code>1/log₂(i+2)</code>。把实际折扣和除以理想折扣和，理想榜最多放 3 个正例。没有正例返回 null。</li><li><code>evaluate(data,at,width,penalty)</code> 只传更早的事件给 <code>train</code>。在目标轮次按人分组，先排除曝光不完整的组，再统计完整但零点击的组。</li><li>对同一人比较热门榜、原分榜和重排榜。另算候选池包含的正例比例，存进 <code>covered</code>。返回每人一行，保留真值，便于重算。</li></ol>
+    <div class="walk">第 3 轮有 12 位听众。U12 没有点击，因此报告比较 11 人，单列零正例 1 人。第 4 轮通常只展示三项，没展示的九项没有标签，不能拿它给全目录离线对照。</div>
+    <section class="bench" id="diagnosisLab">
+      <h3>候选变多了，命中也会变多吗？</h3>
+      <p>先把每路从 4 加到 8，比较前两条。再把扣分从 0.08 改成 0.4，看变化从哪一条开始。</p>
+      <div class="toolbar">
+        <label>每路取 <select id="laneWidth"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>12</option></select> 期</label>
+        <label>重复主题扣分 <select id="cost"><option>0</option><option selected>0.08</option><option>0.4</option><option>1</option></select></label>
+      </div>
+      <div class="bars"></div><small>参考实现 · 用前两轮训练，显示第 3 轮有正例且曝光完整的 11 位听众的均值。四条的范围都是 0 到 1。</small>
+    </section>
+    <div data-probe>const d=sample()
+for (const width of [1,2,4,8]) {
+  const {rows}=evaluate(d,3,width,0.08)
+  const avg=f=&gt;rows.reduce((s,r)=&gt;s+f(r),0)/rows.length
+  console.log(width,avg(r=&gt;r.covered).toFixed(4),avg(r=&gt;r.final.recall).toFixed(4))
+}</div>
+    <p>宽度 4 → 8，候选覆盖从 0.9091 到 1.0000，最终召回却都为 0.5000。既然漏项已经在池里，下一步应看分数和位置。去成品页把宽度设为 4，扣分改成 0.4，观察重排前后的差别。</p>
+    <details class="challenge"><summary>排错题 · 把未展示的九项都标 0，为什么热门榜看起来可能更好？</summary><p>之前的策略决定了哪些节目能得到真实点击。给其他节目一律补 0 会惩罚尝试新内容的方案。这里特意用全目录的合成轮次作对照。真实在线收益还要依赖可信的曝光机制和对照实验。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step8">比较 →</a></p>
+  </article>
+
+  <article class="article-section" data-unit="接住点击并重新训练" id="p9" hidden>
+    <div class="eyebrow">个人电台　/　项目第 9 章</div>
+    <h2>同一屏连点三次，模型该多学几行？</h2>
+    <p>第一次打开应用，三张卡片只是当前请求。点开节目表示点击。按“结算”才把该屏写进数据。这样读者可以反复切用户和调整参数做预览，不会误把每次调参都记成三次未点击。</p>
+    <div class="pipeline"><div>展示回执<b>U1 · 轮次 4 · AJG</b></div><div>打开 A 两次<b>标签 1、0、0</b></div><div>结算并重训<b>435 行，下一屏 ADJ</b></div></div>
+    <h3>把网页和算法接起来</h3>
+    <p>网页传给 <code>run</code> 的是普通对象。最小输入 <code>{}</code> 会使用示例数据。返回必须包含 data、feed、pool、cold、n、weights、receipt 和 report。下面这个回执给用户、时段和有序列表绑定了同一份身份。</p>
+    <pre>{user:"U1", at:4, ids:["A","J","G"]}</pre>
+    <ol><li><code>settle(data,receipt,clicked)</code> 先拒绝过期轮次和列表外的点击。遍历展示编号，按是否点开生成一条 0/1 记录，返回新对象，别修改过去的数组。</li><li><code>run</code> 每次先用请求的参数重算当前列表。若带回执，要核对用户、轮次、顺序。匹配才提交，成功后用更新后的数据重新训练。</li><li>用 <code>evaluate(data,3,…)</code> 单独生成历史报告。界面同时展示“当前榜”和“当时能作出的预测”。新反馈不能改变第 3 轮的历史结果。</li></ol>
+    <div class="walk"><strong>试一次失败。</strong> 把下面的第二次请求里 <code>data:first.data</code> 改为第一屏已经结算过的数据，再提交原回执。程序应拒绝重复结算。这只覆盖单机顺序执行，多进程服务需要数据库的事务和唯一约束。</div>
+    <div data-probe>const first=run()
+const next=run({data:first.data,receipt:first.receipt,clicked:['A','A']})
+console.log(first.receipt,next.receipt,next.n)
+console.log(next.data.events.slice(-3))
+console.log(next.feed.map(r=&gt;[r.id,r.score.toFixed(4)]))</div>
+    <p>结算一次多出 3 条曝光，排序训练行由 288 变 291。A 的预测分反而从约 0.5152 变成 0.4420。每次都重学向量和排序权重，单次正反馈不能保证某个分数单调上升。</p>
+    <h3>沿着 U1 的一次请求查到底</h3>
+    <p>有人问，U1 上一轮明明没点 A，为什么这次 A 还是第一名？先不要解释模型的意图。把同一个节目编号从左到右查一遍，找出每个值来自哪一轮记录。下面的“轮”指数据结算轮次，和模型训练迭代次数无关。</p>
+    <pre>对 U1 × A 的预测         当时可用的历史          标签
+第 2 轮 [1, 0.9976, 0.6667, 0.4286]   第 1 轮        1
+第 3 轮 [1, 0.9538, 0.7000, 0.3462]   第 1、2 轮     0
+第 4 轮 [1, 0.7675, 0.6429, 0.2632]   第 1 至 3 轮   待结算</pre>
+    <p>前两行出现在 288 × 4 的训练矩阵里。第三行用于本次预测。比如 0.6429 来自 U1 看过的 12 次科学节目曝光、8 次点击，平滑后是 9/14。全体用户对 A 有 36 次曝光、9 次点击，热门分是 10/38。把最后一行和第 6 章的权重相乘再求和，得到约 0.0609，经过 sigmoid 得到 0.5152。</p>
+    <div data-probe data-extra>const id='A', user='U1'
+const r=run({user}), {items,events}=r.data
+const match=e=&gt;e.user===user &amp;&amp; e.id===id
+console.log('历史标签',events.filter(match).map(e=&gt;e.y))
+const rows=training(items,events)
+console.log('训练矩阵',rows.length,rows[0].x.length)
+console.log('参与训练的两行',rows.filter(match))
+const item=r.pool.find(e=&gt;e.id===id)
+if (item) {
+  console.log('来源',item.sources,'本次输入',item.x)
+  console.log('内积',dot(r.weights,item.x),'点击分',item.score)
+} else console.log('没有召回，不进入排序')
+console.log('实际展示',r.receipt.ids)</div>
+    <p>改成 D 和 L 各跑一次。D 进了候选池，原始分约 0.4253，没挤进前三。L 没进候选池。对这两个看似一样的“没看到”，你下一步该检查哪两段不同的代码？给 <code>run</code> 加上 <code>width:12</code>，验证 L 进入候选后能否得到排序分。</p>
+    <details class="challenge"><summary>排错题 · 关闭应用再打开，刚才的点击为什么消失了？</summary><p>先确认已经结算。独立应用里再点“保存到本浏览器”，或导出 JSON。打开下载的网页后可在“更换数据与导出”中重新导入，核对事件尾部三行，不要只看榜单是否相同。</p></details>
+    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step9">对照单次曝光的点击幂等 →</a></p>
+  </article>
+
+  <article class="article-section" id="graduate" hidden>
+    <div class="eyebrow">独立交付 · 个人电台</div>
+    <h2>换一份输入，让自己的程序交付结果</h2>
+    <p>把九段代码依次拼进同一个文件。从第一条检查开始执行，你的代码负责全部业务逻辑，课程只提供运行环境和页面控件。完成公开检查后，再做下面的迁移任务。</p>
+    <div class="toolbar"><button class="btn primary" id="finalCheck">验收并打开我的应用</button>
+      <button class="btn" id="saveFile">下载我的 main.js</button><a href="#p1">回第 1 章取检查脚本</a></div>
+    <p class="small" id="graduateStatus"></p><output id="finalOutput" role="status"></output>
+    <div id="delivery" hidden>
+      <div class="toolbar"><button class="btn primary" id="getHtml">下载独立网页</button><button class="btn" id="getCli">下载 app.cjs</button></div>
+      <div id="mine"></div>
+    </div>
+    <h3>毕业任务 · 新节目与新听众</h3>
+    <ol>
+      <li>导出默认 JSON，给 items 增加一行 <code>{"id":"Z","title":"海风","topic":"自然","text":"夜里，潮水涨起来了。"}</code>，events 不变。换一个从未出现过的听众。预测 Z 能否进热门，再点“试用数据”。</li>
+      <li>打开 Z，结算一次，确认数据多了三行而非一行。保存、关掉网页再打开，导出 JSON，看同一轮同一期是否恰好只有一行。</li>
+      <li>比较原目录和新目录的第 3 轮报告。写下你的方案，说明在什么证据下才能继续声称旧结果可比较。</li>
+    </ol>
+    <details class="challenge"><summary>核对预期与一项有意保留的局限</summary>
+      <p>Z 的初始平滑分是 0.5，高于示例原榜首，冷启动时应出现。加 Z 后第 3 轮对每个人都缺一条曝光，因此本页会把 12 人全部归为曝光不全，报告显示无可比请求。不能用补零恢复原值。要评估历史，需要另存当时的目录版本或引入节目可用时段，逐轮重建可选范围。</p>
+    </details>
+    <p>先手动试一遍，再让检查程序用一份独立副本模拟双击 Z。它不会修改上面应用里的数据。在终端也可以执行 <code>node check.cjs exam</code>。</p>
+    <button class="btn primary" id="exam">用我的代码验收新听众</button>
+    <output id="examOutput" role="status"></output>
+    <details><summary>检查程序怎样判断冷启动和历史评测</summary><pre id="examCode"></pre></details>
+    <h3>继续做工程验证</h3>
+    <p>这份应用会重放历史并全量重训，单机小数据用起来方便。记录增加后，按轮构造多个历史快照会越来越慢。下一步可以只缓存旧轮次的特征，比较改造前后的逐行输入、权重和榜单。再到 <a href="small-recommender-project.html">P.01</a> 检查训练中断和恢复。</p>
+    <h3>从空目录构建，交给另一台电脑</h3>
+    <p>网页可以直接生成文件。若在终端跟写，在 <code>main.js</code> 和 <code>check.cjs</code> 所在目录执行下面三条命令。第一条检查完整文件，第二条通过后创建 dist 目录，第三条在终端查看默认请求的 JSON 结果。</p>
+    <pre>node check.cjs
+node check.cjs build
+node dist/app.cjs</pre>
+    <p>再新建 <code>input.json</code>，放入下面的请求。运行 <code>node dist/app.cjs input.json</code>。目录已存在时，请给下一次构建另起名字，如 <code>node check.cjs build dist-v2</code>。</p>
+    <pre>{"user":"U2","width":4,"penalty":0.08}</pre>
+    <p>查看 receipt，应是 E、B、H。再加 data 字段，填入你的完整目录和已结算事件对象，即可换数据。</p>
+    <p>把 dist 中的 <code>index.html</code> 单独移到另一目录，断网打开，重复刚才的试验。网页含你的源代码和界面，使用代码内的初始数据。修改后的数据需单独导出。只分享自己有权公开的材料，转发前检查代码和数据。</p>
+    <a href="build-recommender.html#finish">回到基础练习，核对另一个算例 →</a>
+  </article>
+</main>
+</div>
+<script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
+<script src="labs/from_zero/project.js?v=5823db2dd9f3"></script>
+<script src="labs/from_zero/product.js?v=ae00912f1faf"></script>
+<script src="labs/from_zero/station.js?v=f3846dddd4c2"></script>
+<script src="assets/project-workshop.js?v=2914d7c4cba3"></script>
+</body>
+</html>

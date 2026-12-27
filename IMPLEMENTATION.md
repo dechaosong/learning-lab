@@ -4,6 +4,15 @@
 
 [个人电台](build-recommender.html)和[短课助手](build-agent.html)通过首页的“编程实战”进入。两页复用课内目录、普通练习和术语查找，独立于编号课程的 162 个单元。首页单列实战搜索结果与续读链接。原路线上的上次访问位置继续由 `study.js` 管理。
 
+### 项目主线
+
+- [电台](station-workshop.html)和[助手](mentor-workshop.html)各 9 章。`#p1` 至 `#p9`、`#app`、`#graduate` 对应编程、试用和毕业任务。[工作区脚本](assets/project-workshop.js)用 `learning-lab-project-v1-` 分项目保存代码、连续通过章数和位置。试用成品不改变续读位置。预览不读写草稿。改动第 N 章时撤销第 N 章及后续验收，保留后续文本。
+- [电台函数](labs/from_zero/station.js)和[助手函数](labs/from_zero/mentor.js)各自提供分章实现、公开检查与换数据验收。[项目生成器](labs/from_zero/project.js)将这些函数导出为普通 JavaScript。逐章和整体验收都执行完整前缀，不能用参考代码填补缺失部分。图表只使用固定的参考输入。[运行容器](labs/from_zero/run-practice.js)由四页和导出的独立网页共用。终端检查器运行本机代码，无浏览器隔离。
+- [应用界面](labs/from_zero/product.js)只调用 `run`，按结构化结果渲染。内嵌试用与导出应用共用界面，只有独立网页能主动保存数据副本。更新输入输出时应同步检查课文、网页、CLI 和独立应用。助手的真实推理选修只替换动作函数，固定模型来自 `labs/rlvr/model.py`。第 9 章的回放保留该模型四字母条件分布的四位小数。
+- [独立测试](tests/project-workshop.test.cjs)从空目录逐章追加，检查换数据、重复构建、时间切分、手列命中位置、梯度、约束、错误证据和异常停止。[离线浏览器测试](tools/check_project_workshop.cjs)覆盖实验输入、两套代码执行、草稿恢复、下载、试用、重新导入和分享包。
+
+### 基础练习
+
 - [编辑器](assets/build-course.js)按项目和函数保存草稿与当前通过状态，键名前缀为 `learning-lab-build-v1-`。修改代码会清除该函数和整体验收的当前反馈，保留公共练习的历史成绩。预览模式不写入学习记录。仅在用户主动运行时，在无同源权限的临时 iframe 中启动 Worker 执行代码，禁用网络连接，超时终止。下载到本机的程序具有本机进程权限。
 - [代码生成](labs/from_zero/workbook.js)从项目函数取得原文，按课替换起步或学习者函数。单课用参考实现补齐其他函数，整体验收使用全部草稿。终端和浏览器执行同一套公开检查。改动函数名、参数、编号或检查时同步核对网页实验、说明和导出程序。目录生成器也会刷新两页中 `labs/from_zero/` 下的版本化引用。
 - [独立测试](tests/build-courses.test.cjs)用 P.01 标签、手算的特征、另一种梯度累加方式和秩和 AUC 复核电台。助手按 P.03 对照工具执行、答案与用量，另用手列组合核对时间边界和损坏回执。评分与答题逻辑分开。
@@ -14,12 +23,13 @@
 ```sh
 python3 -B tools/build_catalog.py
 python3 -B tools/check_course_sources.py
-node --test tests/build-courses.test.cjs
+node --test tests/build-courses.test.cjs tests/project-workshop.test.cjs
 mkdir -p lab-runs
 out="$(mktemp -d lab-runs/build-check.XXXXXX)"
 python3 -B tools/package_build_courses.py "$out/practice.zip"
 python3 -B -m zipfile -e "$out/practice.zip" "$out/unpacked"
 node tools/check_build_courses.cjs "$out/unpacked/learning-lab"
+node tools/check_project_workshop.cjs "$out/unpacked/learning-lab"
 ```
 
 ## 阅读宽度与对照图（2026-12-26）

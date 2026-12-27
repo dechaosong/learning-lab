@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#edf2f8">
 <meta name="description" content="从机器学习、推荐系统到大语言模型（LLM）与智能体（Agent），用概念讲解、可视化实验、逐步推导和手算练习学懂模型。">
 <title>学习实验室 · 交互式机器学习教程</title>
-<link rel="stylesheet" href="assets/home.css?v=d7eaff609460">
+<link rel="stylesheet" href="assets/home.css?v=6b8a029d96cc">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body>
@@ -101,18 +101,20 @@
   </section>
 
   <section class="home-section" id="build" data-nav-section>
-    <div class="section-head"><div><h2>从零写出自己的项目</h2><p>在浏览器中逐课补全函数，运行检查，最后下载自己写的程序。两门课都能离线学。</p></div></div>
+    <div class="section-head"><div><h2>从零写出自己的项目</h2><p>从空白 main.js 开始，每章给同一个应用加一项能力。可以先试成品，再写代码、换数据验收，最后带走能离线打开的网页。</p></div></div>
     <div class="build-choices">
       <article data-project="radio" data-count="9">
-        <span>9 课 · 个人电台</span>
+        <span>个人电台 · 9 章项目 + 9 节基础练习</span>
         <h3><a href="build-recommender.html">从零搭建一个推荐系统 →</a></h3>
-        <p>用 48 次曝光训练点击率模型，看看为什么第 4 名能排到第 2 名。</p>
+        <p>从 432 条曝光学出用户和节目向量，训练排序模型。点开一篇短文，重训后看看下一屏有什么变化。</p>
+        <div class="project-actions"><a class="project-go" data-name="station" href="station-workshop.html#p1">从空文件开始 →</a><a href="station-workshop.html#app">先试成品</a></div>
         <a class="build-resume" hidden></a>
       </article>
       <article data-project="agent" data-count="8">
-        <span>8 课 · 短课助手</span>
+        <span>选课助手 · 9 章项目 + 8 节基础练习</span>
         <h3><a href="build-agent.html">从零制作一个 AI Agent →</a></h3>
-        <p>写一个会查目录和核对时长的助手，拿 12 个任务检验它的答案。</p>
+        <p>训练一个决定下一步的小模型，写出查目录、读证据和处理超时的循环。追问「总共只有 30 分钟」，看它如何改选。</p>
+        <div class="project-actions"><a class="project-go" data-name="mentor" href="mentor-workshop.html#p1">从空文件开始 →</a><a href="mentor-workshop.html#app">先试成品</a></div>
         <a class="build-resume" hidden></a>
       </article>
     </div>
@@ -192,19 +194,28 @@
       const link = card.querySelector('h3 a');
       const resume = card.querySelector('.build-resume');
       if (preview) {
-        const dest = new URL(link.href);
-        dest.searchParams.set('preview','1');
-        link.href = dest.href;
+        for (const a of card.querySelectorAll('a[href]')) {
+          const dest = new URL(a.href);
+          dest.searchParams.set('preview','1');
+          a.href = dest.href;
+        }
         continue;
       }
       let point;
-      try { point = localStorage.getItem('learning-lab-build-v1-' + card.dataset.project + '-last'); }
+      try {
+        const go = card.querySelector('.project-go');
+        const id = localStorage.getItem('learning-lab-project-v1-' + go.dataset.name + '-last');
+        const known = /^(p[1-9]|graduate)$/.test(id);
+        go.hash = known ? id : 'p1';
+        go.textContent = !known ? '从空文件开始 →' : id === 'graduate' ? '继续项目验收 →' : '继续项目第 ' + id.slice(1) + ' 章 →';
+        point = localStorage.getItem('learning-lab-build-v1-' + card.dataset.project + '-last');
+      }
       catch { continue; }
       const n = /^step([1-9])$/.exec(point)?.[1];
       resume.hidden = !(point === 'finish' || n && Number(n) <= Number(card.dataset.count));
       if (resume.hidden) continue;
       resume.href = link.href + '#' + point;
-      resume.textContent = point === 'finish' ? '继续验收项目 →' : '继续第 ' + n + ' 课 →';
+      resume.textContent = point === 'finish' ? '继续验收基础练习 →' : '继续基础练习第 ' + n + ' 节 →';
     }
   }
   practiceLinks();
