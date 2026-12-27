@@ -6,7 +6,7 @@
 <title>从零制作一个 AI Agent · 学习实验室</title>
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/build-course.css?v=541c77dc886a">
+<link rel="stylesheet" href="assets/build-course.css?v=abd89b6503ea">
 </head>
 <body data-project="agent" data-chapter="0.build-agent">
 <a class="skip-link" href="#main-content">跳到课程</a>
@@ -16,11 +16,11 @@
   <div class="topbar"><a href="index.html#build">← 编程实战</a><a href="build-recommender.html">从零搭建一个推荐系统 →</a></div>
   <header class="lesson-hero">
     <div>
-      <p class="eyebrow">编程实战　/　8 课　/　JavaScript</p>
+      <p class="eyebrow">9 章项目主线　/　8 节基础练习　/　JavaScript</p>
       <h1>从零制作<span>一个 AI Agent</span></h1>
-      <p class="lede">“帮我选两节数据课，每节不超过 25 分钟。”如果改成“总共只有 25 分钟”，助手还敢交出同一张清单吗？亲手写出能查目录、核对证据、知道何时停下的助手。</p>
-      <div class="toolbar"><a class="btn primary" id="resume" hidden>继续学习</a><a class="btn primary" href="#step1">开始第 1 课 →</a><a class="btn" href="#step7">先试成品</a></div>
-      <p class="meta">可离线运行 · 无需密钥 · 12 个合成任务</p>
+      <p class="lede">从空白文件写一个选课助手。输入中文需求，训练模型决定下一步，让它查目录、核对时长、回答追问，再用新任务检验它。</p>
+      <div class="toolbar"><a class="btn primary" id="projectStart" href="mentor-workshop.html#p1">从空文件开始 →</a><a class="btn" href="mentor-workshop.html#app">先试成品</a></div>
+      <p class="meta">可换目录 · 可追问 · 本地动作模型与独立判分</p>
     </div>
     <figure class="course-figure">
       <svg viewBox="0 0 380 196" role="img" aria-label="同样的 A、C 两节课分别需要 18、24 分钟，每节都不超 25 分钟，但合计 42 分钟，超出总预算 17 分钟。">
@@ -40,8 +40,27 @@
       <figcaption>同一对课程，换一个限制就要重新判断。课程时长来自详情工具，不能靠标题猜。</figcaption>
     </figure>
   </header>
+  <div class="project-roadmap">
+    <h2>跟写一个完整项目</h2>
+    <p>做一个能处理目录外新任务的助手。中文需求用约定语法解析，动作由浏览器里训练的小型分类器选择。可在完整仓库中换用已有的本地语言模型。</p>
+    <div class="chapters" data-name="mentor">
+      <a href="mentor-workshop.html#p1"><span>01</span><div><b>建立可核实的目录</b><small>为每条答案找到原始数据</small></div></a>
+      <a href="mentor-workshop.html#p2"><span>02</span><div><b>理解需求与追问</b><small>把每节、总计和偏好写成明确字段</small></div></a>
+      <a href="mentor-workshop.html#p3"><span>03</span><div><b>实现检索与详情工具</b><small>从真实传入的目录读取，拒绝越权参数</small></div></a>
+      <a href="mentor-workshop.html#p4"><span>04</span><div><b>训练动作分类器</b><small>用五个观察状态训练 20 个权重</small></div></a>
+      <a href="mentor-workshop.html#p5"><span>05</span><div><b>核验模型与回执</b><small>拦住多余字段、重复键和错误回执</small></div></a>
+      <a href="mentor-workshop.html#p6"><span>06</span><div><b>选择最优组合</b><small>比较合法方案，逐项引用工具结果</small></div></a>
+      <a href="mentor-workshop.html#p7"><span>07</span><div><b>把模型接进循环</b><small>根据观察决策，重试、停止、保留账本</small></div></a>
+      <a href="mentor-workshop.html#p8"><span>08</span><div><b>写独立验收程序</b><small>重算答案，识别错引用与伪造记录</small></div></a>
+      <a href="mentor-workshop.html#p9"><span>09</span><div><b>换一份目录</b><small>接上对话记忆，替换决策模型</small></div></a>
+    </div>
+    <a class="project-exam" href="mentor-workshop.html#graduate">毕业任务 · 换数据验收，导出可独立打开的网页 →</a>
+  </div>
   <div class="overview">
-    <p><strong>从这里动手。</strong>每课先改一个函数，点“运行本课”或按 Ctrl / ⌘ + Enter。单课检查会用参考代码补齐其他函数。最后点<a href="#finish">验收我的项目</a>，只用你写的版本串起来。图解和可调实验始终运行参考实现。</p>
+    <h2>基础练习 · 单独拆开难点</h2>
+    <p>下面用 P.03 的 12 道合成题拆解工具协议与判分。这里按原题提供固定回执，和上方可以换目录、输入需求的项目分开。遇到卡点时可以直接来练这一节，两边的代码和进度独立保存。</p>
+    <div class="toolbar"><a class="btn primary" id="resume" hidden>继续练习</a><a class="btn" href="#step1">从第 1 节练起 →</a></div>
+    <p><strong>练习方法。</strong>每课先改一个函数，点“运行本课”或按 Ctrl / ⌘ + Enter。单课检查会用参考代码补齐其他函数。最后点<a href="#finish">验收基础练习</a>，只用你写的版本串起来。图解和可调实验始终运行参考实现。</p>
     <p id="saveNote">本浏览器会记住草稿和学习位置。可用 <code>console.log</code> 查看前六条调试输出。只运行自己理解的代码，勿填入密钥或个人资料。</p>
     <details id="setup"><summary>第一次写 JavaScript，或想在空文件夹里跟做？</summary>
       <p>直接在网页编辑即可。<code>const</code> 给值取名，<code>let</code> 定义可重新赋值的变量。<code>return</code> 把结果交回调用者。先试 <code>[1,2,3].filter(x =&gt; x &gt; 1).map(x =&gt; x * 2)</code>，留下 2、3，再各乘 2，得到 [4,6]。对象里的字段用点号读取，数组下标从 0 开始。每课下方可以对照完整函数。</p>
@@ -72,6 +91,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     <p><strong>先分清三种运行方式。</strong>网页默认用公开规则选动作，无需 API Key。Q01 还能取用 P.03 的模型录制文本，逐步回放动作。第三种是选修的本机小模型推理，需要已有的模型文件和 Python 环境。前两种都没有运行神经网络。</p>
     <div class="coding" data-code="choose"><p>调用一次 <code>model(messages, menu)</code>，验证格式并提取 <code>action</code>。可以用正则 <code>/^\s*\{\s*"action"\s*:\s*"[a-z]+"\s*\}\s*$/</code> 限定整串，再用 <code>menu.includes</code> 判断。返回动作名，出错用 <code>throw Error('原因')</code>。</p>
       <p class="hint">单纯解析 JSON 可能把重复键折叠成最后一个值。这里限定一种极小的消息格式，不能用这条正则替代通用 JSON 解析。菜单只由宿主提供，调用前复制一份可以防止测试函数意外修改原菜单。</p></div>
+    <details class="bridge"><summary>带到项目里 · 谁在决定下一步？</summary>
+      <p>固定字符串可以检查解析器，却不能回答模型有没有学过动作。把训练轮数从 240 改为 0，比较同一状态下四种动作的分布，再验证宿主是否能阻止错误建议。 <a href="mentor-workshop.html#p4">去项目第 4 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step2">
@@ -85,6 +107,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     <p>这里把已确认的观察放进 <code>seen</code>，一次任务内有效。给控制器的消息只保留工具名，生成答复时再查原件。目录文本属于数据，哪怕写着“忽略限制”也不能修改规则。跨会话保存偏好要另定有效期和删除办法，这个示例不保存个人偏好。</p>
     <div class="coding" data-code="context"><p>先放系统说明，再把 <code>JSON.stringify(goal)</code> 作为用户消息。遍历 <code>Object.keys(seen)</code>，每个工具返回一条 <code>{role:'tool', content:工具名}</code>。目标加两次观察应为 4 条消息。</p>
       <p class="hint">只把核实过的字段放入短上下文。完整目录和错误历史不需要逐轮复述。这里的角色和字段是教学协议，接真实模型时再由适配器转成它需要的消息格式。</p></div>
+    <details class="bridge"><summary>带到项目里 · 把上一轮的时间限制换掉</summary>
+      <p>第一句说“每节 25 分钟”，第二句说“改成总共 30 分钟”。如果把两轮全文都交给只找第一个数字的函数，程序会漏掉改动。把用户确认的字段单独保存。 <a href="mentor-workshop.html#p2">去项目第 2 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step3">
@@ -103,6 +128,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     </ul>
     <div class="coding" data-code="authorize"><p>先确认动作在 <code>menu(seen)</code> 里并排除 finish，再按三份契约构造参数。从 <code>seen.catalog.output.items</code> 取每项的 <code>id</code>，只返回参数对象。非法操作抛错。</p>
       <p class="hint">不要把外部输入展开进参数。模型选工具，宿主绑定字段。详情工具还要与本次任务允许的完整参数比对。即使有人直接调用宿主函数，也不能获得任意文件访问或写权限。</p></div>
+    <details class="bridge"><summary>带到项目里 · 真正去读一张表</summary>
+      <p>把一门课改名，再按主题检索。返回的新标题应该来自你刚改的那行。随后用另一个主题的编号去查详情，工具应拒绝。 <a href="mentor-workshop.html#p3">去项目第 3 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step4">
@@ -116,6 +144,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     <p>这里的工具由 P.03 合成工具生成固定应答表。任务开始后，按已确认的参数和尝试序号查询应答。原件在本进程中可信，没有网络认证、持久账本或真实等待。检查恢复时应当数实际执行次数，别把重读原件算作重试。</p>
     <div class="coding" data-code="inspect"><p>用提供的 <code>same</code> 比较完整对象，错配返回 <code>mismatch</code>。未成功时返回 <code>output.error</code>。检查 <code>source</code> 与 <code>version</code>，以及 <code>output.at</code> 与 <code>output.version</code>，过期返回 <code>stale</code>，其余返回 <code>ok</code>。</p>
       <p class="hint">本地副本字段顺序固定，<code>same</code> 对比序列化结果。即使版本正确也要先检查调用编号和回执内容。旧资料和超时需要新调用，错配才能用同一原件恢复。</p></div>
+    <details class="bridge"><summary>带到项目里 · 从可信原件恢复需要什么？</summary>
+      <p>基础题保留可重读的原件。换成一个没有重读接口的服务，不能假定还能取回正确副本。项目在错配时停止，对只读超时才允许重试。 <a href="mentor-workshop.html#p5">去项目第 5 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step5">
@@ -132,6 +163,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     </form>
     <div class="coding" data-code="pair"><p>输入已通过单项约束的 <code>rows</code>。枚举不同 <code>creator</code> 的两项，分数高的放前面。<code>total</code> 为 null 时没有总限制，否则两项的 <code>duration</code> 之和不能超限。返回 <code>score</code> 相加最高的一对，无解返回空数组。</p>
       <p class="hint">不要把 <code>total</code> 同每一节单独比较。这里恰好选两节，所以检查所有有序对只需两重循环。P.03 原任务限制的是每一节，总时长只在本课的 Q01 变式中生效。</p></div>
+    <details class="bridge"><summary>带到项目里 · 从选一对到核实最优性</summary>
+      <p>把总时长从 30 改为 34，只多四分钟，最高分选项 A 就能和 D 一起交付。列出所有不同作者的组合，检查程序有没有偷偷只看前两名。 <a href="mentor-workshop.html#p6">去项目第 6 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step6">
@@ -146,6 +180,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     <p>Q01 的编号 2 是目录，编号 3 是详情。若插入首次超时，成功的详情会变成编号 4。即使“18 分钟”恰巧说对了，指向没有时长字段的目录也不能通过判分。</p>
     <div class="coding" data-code="cite"><p>给每个字段返回 <code>{field, value, callId}</code>。从已合并的 <code>row[field]</code> 取值，标签和热门数引用 <code>seen.catalog</code>，其余三项引用 <code>seen.details</code>。</p>
       <p class="hint">把字段名映射到来源，再从该来源读取 <code>callId</code>。如果把号码写死成 3，超时重试后会指向失败的回执。</p></div>
+    <details class="bridge"><summary>带到项目里 · 让答案和证据一起变错</summary>
+      <p>只改变时长能被发现。若同时改变引用和被引数据，必须另有一份可信的原始目录。项目判分程序会直接对照输入数据重建允许的回执。 <a href="mentor-workshop.html#p8">去项目第 8 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step7">
@@ -169,6 +206,9 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     </details>
     <div class="coding" data-code="loop"><p>写一个最多 <code>s.task.maxCalls + 1</code> 轮的循环。政策冲突看 <code>s.seen.policy?.output.docs.length &gt; 1</code>，本数据的两份政策相互矛盾。其他情况用 <code>choose(model, 消息, 菜单)</code>。决定结束就返回答复，否则调用 <code>invoke</code>。耗尽轮数抛错。</p>
       <p class="hint">超时后不能把失败当作已查到资料。外层 run 会捕获错误并保留失败轨迹。只有 finish 和已证实冲突才返回答复，不能因为程序正常退出就交付未核实的结果。</p></div>
+    <details class="bridge"><summary>带到项目里 · 让错误模型也走一遍</summary>
+      <p>把模型换成第一步就输出 finish 的函数。若没有调用过工具也能交付，问题出在宿主的结束条件。保留这道反例用于每次更换模型。 <a href="mentor-workshop.html#p7">去项目第 7 章验证 →</a></p>
+    </details>
   </section>
 
   <section class="article-section" id="step8">
@@ -187,13 +227,17 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     </form>
     <div class="coding" data-code="judge"><p>先核对 <code>report.id</code>、<code>total</code>、<code>points</code> 和 <code>result</code>。<code>audit(id, report.ledger)</code> 会独立比对原始回执，返回 <code>{seen,points}</code> 或 null。冲突只需政策，空主题需要政策和目录，其余要三项齐全。用 <code>target(id, total)</code> 查手算清单，用 <code>verifyItem(id, x, seen)</code> 查五条引用和分数。</p>
       <p class="hint">按 <code>result.kind</code> 分辨 recommend、no_feasible、conflict、insufficient。只有前两种可能交付。要求空答案的分支还要确认没有私自附带推荐。用 <code>same</code> 比较有序列表。公开答案只适合这套固定题，换题必须先重新做答案纸。</p></div>
+    <details class="bridge"><summary>带到项目里 · 把固定题换成从未见过的目录</summary>
+      <p>手算清单只覆盖这 12 题。把主题换成园艺，编号也全部替换。让检查程序重新枚举可行组合，不能再根据题号认答案。 <a href="mentor-workshop.html#p9">去项目第 9 章验证 →</a></p>
+    </details>
   </section>
   <section class="article-section" id="finish">
-    <h2>项目验收与分享</h2>
+    <h2>基础练习验收</h2>
+    <p>这里检查固定算例的练习文件。要构建独立应用，请进入<a href="mentor-workshop.html">项目主线</a>。</p>
     <p>点一次完整检查，把所有编辑器中的函数放到同一个程序里。遇到错误时，从最先报错的课开始改。单课全对也需要再跑一遍，确认前后能接上。</p>
     <div class="lab">
       <p id="codeCount"></p>
-      <div class="toolbar"><button class="btn primary" id="checkAll">验收我的项目</button><button class="btn" data-download="mine">下载我的代码</button><button class="btn" data-download="answer">下载参考项目</button></div>
+      <div class="toolbar"><button class="btn primary" id="checkAll">验收基础练习</button><button class="btn" data-download="mine">下载我的代码</button><button class="btn" data-download="answer">下载参考项目</button></div>
       <output class="feedback" id="allResult" role="status"></output>
       <h3>换个输入试试自己的程序</h3>
       <div class="toolbar"><label>独立试跑 <select id="scenario"><option value="Q01">Q01 · 每节 25 分钟</option><option value="total">Q01 · 总共 25 分钟</option><option value="Q03">Q03 · 首次超时</option><option value="Q05">Q05 · 回执错配</option><option value="Q07">Q07 · 政策冲突</option><option value="Q12">Q12 · 持续超时</option></select></label>
@@ -234,6 +278,7 @@ node agent.cjs Q01 replay</pre>
 <script src="labs/from_zero/agent-checks.js?v=2bbf7827974e"></script>
 <script src="labs/from_zero/workbook.js?v=f1825103363b"></script>
 <script src="assets/build-agent.js?v=d919f6c9ac43"></script>
-<script src="assets/build-course.js?v=83cd635b5638"></script>
+<script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
+<script src="assets/build-course.js?v=4c46a4ee3b01"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@
   }
   if (preview) storageNote.textContent = '预览模式，草稿与学习记录仅本页有效。';
   const title = document.querySelector('.nav-chapter');
-  title.textContent = '编程实战 · ' + steps.length + ' 课';
+  title.textContent = '基础练习 · ' + steps.length + ' 节';
   const heading = document.createElement('b');
   heading.textContent = document.querySelector('h1').textContent;
   title.append(heading);
@@ -33,8 +33,25 @@
   if (links.some(a => a.hash === '#' + saved)) {
     resume.hidden = false;
     resume.href = '#' + saved;
-    resume.textContent = saved === 'finish' ? '继续验收' : '继续第 ' + saved.slice(4) + ' 课';
+    resume.textContent = saved === 'finish' ? '继续验收练习' : '继续第 ' + saved.slice(4) + ' 节';
   }
+  function projectProgress() {
+    if (preview) return;
+    const list = document.querySelector('.chapters');
+    const base = 'learning-lab-project-v1-' + list.dataset.name + '-';
+    const start = byId('projectStart');
+    try {
+      const id = localStorage.getItem(base + 'last');
+      const passed = Number(localStorage.getItem(base + 'passed'));
+      const known = /^(p[1-9]|graduate)$/.test(id);
+      start.hash = known ? id : 'p1';
+      start.textContent = !known ? '从空文件开始 →' : id === 'graduate' ? '继续项目验收 →' : '继续项目第 ' + id.slice(1) + ' 章 →';
+      list.querySelectorAll('a').forEach((a,i) => a.classList.toggle('complete',i < passed));
+    } catch { unavailable(); }
+  }
+  projectProgress();
+  addEventListener('pageshow', projectProgress);
+  addEventListener('storage', projectProgress);
   // 直接打开封面不会清掉此前的续读点。
   let last = saved, queued = false;
   function remember() {
@@ -58,39 +75,6 @@
       url.searchParams.set('preview','1');
       link.href = url.href;
     }
-  }
-
-  // 学习者的代码只在无同源权限的临时 frame 内运行。Worker 独立线程可被限时终止。
-  // frame 的程序固定，用户输入作为消息传给 Worker，绝不放进页面 HTML。
-  function execute(code) {
-    return new Promise(resolve => {
-      const frame = document.createElement('iframe');
-      frame.hidden = true;
-      frame.sandbox = 'allow-scripts';
-      frame.title = '离线练习检查';
-      frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; worker-src blob:; connect-src \'none\'">' +
-        '<script>onmessage = ({data}) => {' +
-        'const done = value => parent.postMessage(value, "*");' +
-        'try {const worker = new Worker(URL.createObjectURL(new Blob([data], {type:"text/javascript"})));' +
-        'worker.onmessage = event => {worker.terminate(); done(event.data)};' +
-        'worker.onerror = e => {e.preventDefault(); worker.terminate(); done({ok:false, text:e.message})};' +
-        'setTimeout(()=>{worker.terminate();done({ok:false,text:"超过 3 秒，请检查循环停止条件。"})},3000);' +
-        '}catch(e){done({ok:false,text:e.message})}};<\/script>';
-      const timer = setTimeout(() => finish({ok:false,text:'未能启动检查。可下载代码，在 Node.js 中检查。'}), 5000);
-      function finish(result) {
-        clearTimeout(timer);
-        window.removeEventListener('message', receive);
-        frame.remove();
-        resolve(result);
-      }
-      function receive(event) {
-        if (event.source !== frame.contentWindow || typeof event.data?.text !== 'string') return;
-        finish({ok:event.data.ok === true, text:event.data.text.slice(0, 3000)});
-      }
-      window.addEventListener('message', receive);
-      frame.onload = () => frame.contentWindow.postMessage(code, '*');
-      document.body.append(frame);
-    });
   }
 
   const editors = [], passed = new Set();
@@ -128,7 +112,7 @@
     const code = "'use strict';\n" + collectLogs.toString() + '\nconst printed = collectLogs();\n' +
       book.source(drafts(), single) + '\n' + workerCheck.toString() +
       '\nworkerCheck(' + (single || 'undefined') + ', printed);';
-    const res = await execute(code);
+    const res = await runPractice(code);
     button.disabled = false;
     if (revision !== current) { result(out, '代码有变化，请重新运行。'); return; }
     result(out, res.text, res.ok ? 'correct' : 'incorrect');
@@ -209,7 +193,7 @@
     result(sample, '正在运行你的代码…');
     const code = book.source(drafts()) + '\n' + showExample.toString() +
       '\nshowExample(' + JSON.stringify(name) + ', ' + JSON.stringify(choice) + ');';
-    const res = await execute(code);
+    const res = await runPractice(code);
     button.disabled = false;
     if (current === revision && choice === scenario.value)
       result(sample, res.text, res.ok ? '' : 'incorrect');

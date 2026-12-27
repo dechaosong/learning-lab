@@ -8,14 +8,17 @@ from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ("build-recommender.html", "build-agent.html")
+PAGES = ("build-recommender.html", "build-agent.html", "station-workshop.html", "mentor-workshop.html")
 ASSETS = (
     "lesson.css", "lesson.js", "study.css", "ai-terms.js", "build-course.css",
     "build-course.js", "build-recommender.js", "build-agent.js",
     "small-recommender-project-core.js", "recommender-assistant-project-core.js",
-    "capstone-projects-evidence.js",
+    "capstone-projects-evidence.js", "project-workshop.js", "project-workshop.css",
 )
-LABS = ("workbook.js", "radio.js", "agent.js", "radio-checks.js", "agent-checks.js")
+LABS = (
+    "workbook.js", "radio.js", "agent.js", "radio-checks.js", "agent-checks.js",
+    "run-practice.js", "station.js", "mentor.js", "project.js", "product.js", "create-project.cjs",
+)
 
 HOME = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -27,8 +30,8 @@ HOME = """<!doctype html>
 <p>解压后直接打开，选择一门开始。两门课的起步代码、参考实现、实验和验收都在本地。
 课程中的拓展阅读与真实模型选修需要完整仓库。分享包只含合成教学材料和术语表。</p>
 <div class="cards">
-<div class="card"><a href="build-recommender.html">从零搭建一个推荐系统 →</a>9 课 · 为个人电台训练点击率模型</div>
-<div class="card"><a href="build-agent.html">从零制作一个 AI Agent →</a>8 课 · 写出能核验推荐理由的助手</div>
+<div class="card"><a href="build-recommender.html">从零搭建一个推荐系统 →</a>9 章项目 + 9 节练习 · 训练、比较和更新个人电台</div>
+<div class="card"><a href="build-agent.html">从零制作一个 AI Agent →</a>9 章项目 + 8 节练习 · 让选课助手查证、追问和恢复</div>
 </div>
 <h2 id="terms">术语速查</h2><label>搜索中英文名称或缩写<input type="search" placeholder="如 Agent、Skill、Embedding"></label>
 <div id="entries"></div></main><script src="assets/ai-terms.js"></script>
@@ -61,6 +64,7 @@ def course(name):
     # The numbered curriculum, its search dialog and optional model files live in the full edition.
     html = re.sub(r'<script src="assets/(?:curriculum|study)\.js[^"]*"></script>\n', '', html)
     html = re.sub(r'<details><summary>选修 · 用已有的本地小模型.*?</details>', '', html, flags=re.S)
+    html = re.sub(r'<details class="local-model">.*?</details>', '', html, flags=re.S)
     html = html.replace('href="ai-glossary.html"', 'href="index.html#terms"')
     html = html.replace('<div class="topbar">', '<div class="topbar"><a href="index.html#terms" target="_blank" rel="noopener">术语速查</a>')
 

@@ -1,0 +1,88 @@
+/* The project pages use the existing lesson shell and one chapter at a time. */
+body[data-workshop] { --accent:#2254b2; --wash:#e8effd; }
+body[data-workshop=station] { --accent:#116b65; --wash:#e3f4f0; }
+html { scroll-behavior:auto; }
+.lesson-main { max-width:1150px; padding-bottom:90px; }
+.lesson-nav .nav-chapter { margin-top:8px; }
+.lesson-nav .nav-chapter b { font-size:15px; }
+.lesson-nav .reading-track i { background:var(--accent); }
+.lesson-nav .lesson-toc a.active { box-shadow:inset 3px 0 var(--accent); color:var(--accent); }
+.lesson-toc a.done:after { content:"✓"; margin-left:auto; color:#107059; font-weight:700; }
+.topbar { min-height:60px; flex-wrap:wrap; gap:8px 18px; padding-block:12px; }
+.topbar strong { color:var(--accent); margin-right:auto; }
+.article-section { border:0; padding:32px 0 0; }
+.article-section h2 { font-size:clamp(26px,2.9vw,38px); line-height:1.38; margin-bottom:15px; }
+.article-section > :is(p,ol,ul) { max-width:84ch; color:#324e6a; }
+.article-section > p:first-of-type { font-size:17px; color:#425e7e; }
+.article-section li { overflow-wrap:anywhere; }
+.article-section ol { padding-left:24px; }
+.article-section ol li::marker { color:var(--accent); font-weight:650; }
+.article-section .eyebrow { margin-bottom:9px; color:var(--accent); }
+.article-section h3 { font-size:18px; margin-top:24px; }
+.article-section pre { background:#edf2f9; padding:14px 16px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.pipeline { display:flex; gap:21px; margin:22px 0; align-items:stretch; font-size:13px; }
+.pipeline div { flex:1; background:white; border:1px solid var(--line); padding:13px 15px; border-radius:10px; position:relative; min-width:0; color:#536984; overflow-wrap:anywhere; }
+.pipeline div+div:before { content:"→"; position:absolute; left:-18px; top:calc(50% - 12px); color:#607ea4; }
+.pipeline b { display:block; font-size:16px; font-weight:620; color:var(--ink); }
+.pipeline div:last-child { background:var(--wash); border-color:transparent; }
+.pipeline div:last-child b { color:var(--accent); }
+.walk { padding:16px 20px; margin:18px 0; border-left:3px solid var(--accent); background:var(--wash); font-size:15px; }
+.walk p:last-child { margin-bottom:0; }
+.bench { background:var(--wash); padding:18px 20px; border-radius:12px; margin:22px 0; font-size:15px; }
+.bench h3 { margin:0 0 8px; }
+.bench :is(label,.toolbar) { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin:8px 0; }
+.bench [type=range] { flex:1; min-width:76px; accent-color:var(--accent); }
+.bench :is(select,option) { max-width:100%; width:auto; font-size:14px; }
+.bench #count { width:3ch; text-align:right; font-family:var(--mono); }
+.bench small { display:block; font-size:13px; line-height:1.7; color:#385571; }
+.bars { margin:16px 0; }
+.bars div { display:grid; grid-template-columns:112px minmax(0,1fr) 7ch; gap:10px; font-size:14px; align-items:center; margin:6px 0; }
+.bars div span+span,.bars i { display:block; height:9px; border-radius:5px; background:#fff; }
+.bars i { background:var(--accent); }
+.bars b { font:600 13px var(--mono); text-align:right; color:var(--accent); }
+.bench .turns { padding:0 0 0 22px; }
+.turns li { margin:7px 0; padding:8px 12px; border-radius:6px; background:#fff; font:14px/1.7 var(--mono); }
+@media(max-width:500px) {
+  .bench { padding:14px; }
+  .bars div { grid-template-columns:94px minmax(0,1fr) 6ch; font-size:12px; gap:7px; }
+}
+.work,[data-probe] { padding:22px; background:white; border:1px solid #cedbea; border-radius:12px; margin:22px 0; min-width:0; }
+[data-probe] { border-left:4px solid var(--accent); }
+.microhead,.fileline { font-size:13px; font-weight:650; color:var(--accent); margin-bottom:12px; }
+.fileline { display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:12px; }
+.fileline span:first-child { font:600 14px var(--mono); }
+.work h3 { margin:12px 0 4px; }
+.work .small { color:#405b77; font-size:14px; margin:0; }
+.work pre.contract { background:transparent; border:0; color:#23578b; margin:10px 0; padding:0; }
+.work .toolbar, [data-probe] .toolbar { margin:12px 0 0; }
+.work .end { justify-content:space-between; font-size:14px; margin-top:22px; }
+.lesson-main .plain { border:0; font-size:13px; padding:8px; color:#2556a5; background:transparent; }
+.lesson-main .plain:hover { text-decoration:underline; }
+.lesson-main textarea { font:14px/1.8 var(--mono); color:#19395c; padding:14px; background:#f8fbff; width:100%; display:block; resize:vertical; tab-size:2; }
+.lesson-main output:not(:empty) { background:#edf4fc; color:#244966; padding:12px 16px; margin:12px 0 0; border-radius:8px; display:block; white-space:pre-wrap; font:14px/1.8 var(--mono); overflow-wrap:anywhere; max-height:410px; overflow:auto; }
+.lesson-main output[data-kind=ok] { color:#0d6255; background:#eaf7f4; }
+.lesson-main output[data-kind=error] { color:#803e1e; background:#fff1e4; }
+.lesson-main details { margin:18px 0; padding:12px 16px; font-size:14px; background:#f0f4fa; border-radius:8px; }
+.lesson-main details>summary { color:#284f7a; font-weight:600; }
+.lesson-main details[open]>summary { margin-bottom:10px; }
+.lesson-main details pre { background:#fff; margin:8px 0; }
+.lesson-main details p:last-child { margin-bottom:0; }
+.lesson-main .challenge { background:#fff4e6; color:#6e4825; }
+.lesson-main .challenge summary { color:#80481a; }
+.lesson-main .challenge[open] { line-height:1.9; }
+.lablink { font-size:14px; color:#557290; }
+#storage { overflow-wrap:anywhere; }
+#example,#mine { margin:20px 0; }
+@media (max-width:680px) {
+  .article-section { padding-top:20px; }
+  .topbar { font-size:12px; }
+  .article-section > p:first-of-type { font-size:16px; }
+  .pipeline { display:grid; gap:18px; }
+  .pipeline div { display:flex; flex-wrap:wrap; align-items:baseline; padding:9px 12px; gap:3px 12px; }
+  .pipeline div+div:before { content:"↓"; top:-22px; left:20px; }
+  .work,[data-probe] { padding:14px; }
+  .lesson-main textarea { font-size:14px; padding:10px; }
+  .lesson-main details { padding:12px; }
+  .lesson-main details pre { font-size:12px; padding:9px; }
+  .lesson-main pre,.lesson-main output:not(:empty) { font-size:13px; }
+}
