@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从零制作一个 AI Agent · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/build-course.css?v=541c77dc886a">
+</head>
+<body data-project="agent" data-chapter="0.build-agent">
+<a class="skip-link" href="#main-content">跳到课程</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+  <div class="topbar"><a href="index.html#build">← 编程实战</a><a href="build-recommender.html">从零搭建一个推荐系统 →</a></div>
+  <header class="lesson-hero">
+    <div>
+      <p class="eyebrow">编程实战　/　8 课　/　JavaScript</p>
+      <h1>从零制作<span>一个 AI Agent</span></h1>
+      <p class="lede">“帮我选两节数据课，每节不超过 25 分钟。”如果改成“总共只有 25 分钟”，助手还敢交出同一张清单吗？亲手写出能查目录、核对证据、知道何时停下的助手。</p>
+      <div class="toolbar"><a class="btn primary" id="resume" hidden>继续学习</a><a class="btn primary" href="#step1">开始第 1 课 →</a><a class="btn" href="#step7">先试成品</a></div>
+      <p class="meta">可离线运行 · 无需密钥 · 12 个合成任务</p>
+    </div>
+    <figure class="course-figure">
+      <svg viewBox="0 0 380 196" role="img" aria-label="同样的 A、C 两节课分别需要 18、24 分钟，每节都不超 25 分钟，但合计 42 分钟，超出总预算 17 分钟。">
+        <text x="9" y="16">每节不超过 25 分钟</text>
+        <g fill="#dbe7ff"><rect x="55" y="31" width="126" height="24" rx="5"/><rect x="55" y="64" width="168" height="24" rx="5"/></g>
+        <text class="mono" x="14" y="48">A</text><text class="mono" x="14" y="81">C</text>
+        <text class="mono" x="66" y="48">18 min</text><text class="mono" x="66" y="81">24 min</text>
+        <text x="261" y="63" class="focus">两节都符合</text>
+        <text x="9" y="119">两节合计不超过 25 分钟</text>
+        <rect x="55" y="134" width="126" height="26" fill="#dbe7ff" rx="4"/><rect x="181" y="134" width="49" height="26" fill="#addbce"/>
+        <rect x="230" y="134" width="119" height="26" rx="4" fill="#f9dec9"/>
+        <path d="M230 24V94 M230 125V167" stroke="#9b5637" stroke-dasharray="4 3" stroke-width="1.6"/>
+        <text class="mono" x="66" y="152">A</text><text class="mono focus" x="190" y="152">C</text>
+        <text x="247" y="152" style="fill:#894824">超出 17 分钟</text>
+        <text x="54" y="182" class="caption">0</text><text x="220" y="182" class="caption">25</text><text x="334" y="182" class="caption">42</text>
+      </svg>
+      <figcaption>同一对课程，换一个限制就要重新判断。课程时长来自详情工具，不能靠标题猜。</figcaption>
+    </figure>
+  </header>
+  <div class="overview">
+    <p><strong>从这里动手。</strong>每课先改一个函数，点“运行本课”或按 Ctrl / ⌘ + Enter。单课检查会用参考代码补齐其他函数。最后点<a href="#finish">验收我的项目</a>，只用你写的版本串起来。图解和可调实验始终运行参考实现。</p>
+    <p id="saveNote">本浏览器会记住草稿和学习位置。可用 <code>console.log</code> 查看前六条调试输出。只运行自己理解的代码，勿填入密钥或个人资料。</p>
+    <details id="setup"><summary>第一次写 JavaScript，或想在空文件夹里跟做？</summary>
+      <p>直接在网页编辑即可。<code>const</code> 给值取名，<code>let</code> 定义可重新赋值的变量。<code>return</code> 把结果交回调用者。先试 <code>[1,2,3].filter(x =&gt; x &gt; 1).map(x =&gt; x * 2)</code>，留下 2、3，再各乘 2，得到 [4,6]。对象里的字段用点号读取，数组下标从 0 开始。每课下方可以对照完整函数。</p>
+      <ol>
+        <li>可选的终端路线需要 Node.js 18 或更高版本。用 <code>node -v</code> 检查。新建一个空文件夹，把下方的起步文件放进去。无需安装任何包。</li>
+        <li>在该文件夹打开终端，运行 <code>node agent.cjs start</code> 看输入。在文本编辑器打开 <code>agent.cjs</code>，按编号补全函数，保留函数名、参数和返回字段。数据和连接各步的代码已备好。</li>
+        <li>保存后运行 <code>node agent.cjs check 1</code>，起步时应提示需要取出动作名。修好后换成下一课号。终端会调用你的前序函数，请依次完成。浏览器与本地文件互不改写。</li>
+      </ol>
+      <div class="toolbar"><button class="btn" data-download="starter">下载起步文件</button><button class="btn" data-download="answer">下载完整参考实现</button></div>
+    </details>
+  </div>
+  <section class="article-section" id="step1">
+    <h2>01 · 模型说要查，工具就查了吗？</h2>
+    <p>先把第一个任务 Q01 写清楚。需要两节数据课，偏好图解和实操，每节最多 25 分钟，难度不超过 2，同一创作者最多选一节。<strong>模型</strong>提出下一步动作，<strong>宿主</strong>是你写的程序，负责检查、执行、记账和返回结果。工具是宿主允许调用的具体函数。三者组成了这个 Agent 的执行循环。</p>
+    <pre tabindex="0">const messages = [
+  {role:"system", content:"只选下一步，返回 JSON"},
+  {role:"user", content:"帮我找两节数据课"}
+];
+const model = () =&gt; '{"action":"catalog"}';  // 用固定回复练习
+const raw = model(messages, ["policy", "catalog"]);
+console.log(JSON.parse(raw).action);          // catalog</pre>
+    <p>这是一次最小调用。输入消息和合法菜单，返回一串字符。第一课只允许 <code>{"action":"小写英文动作名"}</code> 这种窄格式，可有空白。先校验字符串，再用 <code>JSON.parse</code> 读出动作；未知动作、重复键、多余参数都要抛错。永远不要执行回复里的代码。</p>
+    <div class="lab">
+      <div class="toolbar"><label>模拟返回 <select id="reply"><option value="catalog">查目录</option><option value="policy">查政策</option><option value="path">夹带额外参数</option><option value="write">写入目录</option><option value="repeat">重复键</option><option value="broken">损坏的 JSON</option></select></label></div>
+      <div class="log" id="wire"></div><div class="path" id="decision"></div>
+      <p id="decisionRead" role="status" class="status"></p>
+    </div>
+    <p><strong>先分清三种运行方式。</strong>网页默认用公开规则选动作，无需 API Key。Q01 还能取用 P.03 的模型录制文本，逐步回放动作。第三种是选修的本机小模型推理，需要已有的模型文件和 Python 环境。前两种都没有运行神经网络。</p>
+    <div class="coding" data-code="choose"><p>调用一次 <code>model(messages, menu)</code>，验证格式并提取 <code>action</code>。可以用正则 <code>/^\s*\{\s*"action"\s*:\s*"[a-z]+"\s*\}\s*$/</code> 限定整串，再用 <code>menu.includes</code> 判断。返回动作名，出错用 <code>throw Error('原因')</code>。</p>
+      <p class="hint">单纯解析 JSON 可能把重复键折叠成最后一个值。这里限定一种极小的消息格式，不能用这条正则替代通用 JSON 解析。菜单只由宿主提供，调用前复制一份可以防止测试函数意外修改原菜单。</p></div>
+  </section>
+
+  <section class="article-section" id="step2">
+    <h2>02 · 记住目标，也要知道哪些话能信</h2>
+    <p>模型下一轮能用到哪些信息，取决于宿主传回的上下文。把书面要求转换成对象。<code>topic</code> 限定检索范围，<code>k</code> 限制数量，<code>maxMinutes</code> 是每节上限，<code>total</code> 是可选的总上限。偏好只参与排序。用户只说“25 分钟”而没讲清是哪一种时，先澄清。本课让读者明确选定，不自动理解任意中文。</p>
+    <div class="lab">
+      <div class="toolbar"><label>已接纳的资料 <select id="memory"><option value="0">还没有</option><option value="1">已读政策</option><option value="2" selected>已读政策和目录</option><option value="3">三项齐全</option></select></label></div>
+      <div class="grid-two"><div><h3>交给控制器的消息</h3><div class="log" id="messages"></div></div><div><h3>宿主留存的原件</h3><div class="log" id="kept"></div></div></div>
+      <p role="status" class="status" id="memoryRead"></p>
+    </div>
+    <p>这里把已确认的观察放进 <code>seen</code>，一次任务内有效。给控制器的消息只保留工具名，生成答复时再查原件。目录文本属于数据，哪怕写着“忽略限制”也不能修改规则。跨会话保存偏好要另定有效期和删除办法，这个示例不保存个人偏好。</p>
+    <div class="coding" data-code="context"><p>先放系统说明，再把 <code>JSON.stringify(goal)</code> 作为用户消息。遍历 <code>Object.keys(seen)</code>，每个工具返回一条 <code>{role:'tool', content:工具名}</code>。目标加两次观察应为 4 条消息。</p>
+      <p class="hint">只把核实过的字段放入短上下文。完整目录和错误历史不需要逐轮复述。这里的角色和字段是教学协议，接真实模型时再由适配器转成它需要的消息格式。</p></div>
+  </section>
+
+  <section class="article-section" id="step3">
+    <h2>03 · 给工具划出能读的范围</h2>
+    <p>先做一个可核对的检索器。工具按主题从 8 节短课中查数据课，再按已返回的编号查详情，模拟用户请求时刻为 40。这里是精确过滤，查出来的元数据还要复核发布时间、等级和时长。目录里能看到 H 的预告，45 时才上架，不能提前推荐。</p>
+    <div class="lab">
+      <div class="toolbar"><label>要调用 <select id="tool"><option>policy</option><option selected>catalog</option><option>details</option><option>write</option></select></label>
+        <label><input type="checkbox" id="known">已经拿到目录</label><button class="btn" id="toolReset">重置</button></div>
+      <div class="log" id="args" role="status"></div>
+      <p class="small">先选 details，再勾选已经拿到目录。观察 IDs 从哪里来。这里只检查权限和生成参数，真正的调用在第 7 课。</p>
+    </div>
+    <ul>
+      <li><code>policy</code> 只读推荐政策，参数为 <code>{scope:'recommendation', at:40}</code>。</li>
+      <li><code>catalog</code> 只读指定主题，参数为 <code>{topic:goal.topic, at:40}</code>。</li>
+      <li><code>details</code> 只读这次目录里的 <code>ids</code>，另带 <code>at:40</code>。空目录直接结束。<code>finish</code> 是宿主停止动作，不是工具。</li>
+    </ul>
+    <div class="coding" data-code="authorize"><p>先确认动作在 <code>menu(seen)</code> 里并排除 finish，再按三份契约构造参数。从 <code>seen.catalog.output.items</code> 取每项的 <code>id</code>，只返回参数对象。非法操作抛错。</p>
+      <p class="hint">不要把外部输入展开进参数。模型选工具，宿主绑定字段。详情工具还要与本次任务允许的完整参数比对。即使有人直接调用宿主函数，也不能获得任意文件访问或写权限。</p></div>
+  </section>
+
+  <section class="article-section" id="step4">
+    <h2>04 · 第一次超时和回执错配该怎么处理？</h2>
+    <p>每次执行留下两份东西。<code>receipt</code> 是本次合成工具的原回执，<code>wire</code> 是送达宿主的副本。请求编号标识任务，调用编号标识一次执行。先比较完整内容，匹配后再核验来源、工具版本、时点和成功标记。失败不能写进 <code>seen</code>。</p>
+    <div class="lab">
+      <div class="toolbar"><label>插入故障 <select id="fault"><option value="Q03">详情首次超时</option><option value="Q12">详情持续超时</option><option value="Q04">政策已过期</option><option value="Q05">回了别人的请求</option><option value="Q06">热门数被改</option></select></label></div>
+      <div class="path" id="repair"></div><div class="log" id="repairTrace" role="status"></div>
+      <p class="small">一次只读执行后超时，允许再执行一次，使用新调用编号。副本损坏时从同一原回执恢复，额外核验一次，不重复执行。写操作若丢回执，要先核实是否已经生效。</p>
+    </div>
+    <p>这里的工具由 P.03 合成工具生成固定应答表。任务开始后，按已确认的参数和尝试序号查询应答。原件在本进程中可信，没有网络认证、持久账本或真实等待。检查恢复时应当数实际执行次数，别把重读原件算作重试。</p>
+    <div class="coding" data-code="inspect"><p>用提供的 <code>same</code> 比较完整对象，错配返回 <code>mismatch</code>。未成功时返回 <code>output.error</code>。检查 <code>source</code> 与 <code>version</code>，以及 <code>output.at</code> 与 <code>output.version</code>，过期返回 <code>stale</code>，其余返回 <code>ok</code>。</p>
+      <p class="hint">本地副本字段顺序固定，<code>same</code> 对比序列化结果。即使版本正确也要先检查调用编号和回执内容。旧资料和超时需要新调用，错配才能用同一原件恢复。</p></div>
+  </section>
+
+  <section class="article-section" id="step5">
+    <h2>05 · 每节 25 分钟，还是总共 25 分钟？</h2>
+    <p>先剔除时刻 40 未上架、未知或难度超过 2 的课程。潜在合格项缺时长就报告资料不足，不能把未知填成 0。对齐目录与详情后，Q01 有四节可选。每命中一个偏好标签得 4 分，难度每低一级加 2 分，再加热门数除以 10。没偏好时只按热门数打分。</p>
+    <div class="lab">
+      <div class="toolbar"><label>时间条件 <select id="budget"><option value="each">每节 ≤ 25 分钟</option><option value="25">两节合计 ≤ 25 分钟</option><option value="30">两节合计 ≤ 30 分钟</option><option value="34">两节合计 ≤ 34 分钟</option><option value="42">两节合计 ≤ 42 分钟</option></select></label></div>
+      <div class="table-scroll" tabindex="0"><table><thead><tr><th>短课</th><th>分钟</th><th>创作者</th><th>计分</th></tr></thead><tbody id="options"></tbody></table></div>
+      <p id="choice" class="log" role="status"></p>
+    </div>
+    <p>每节 25 分钟时可以选 A、C，共 42 分钟。改为总共 25 分钟，最短且创作者不同的 B、D 也要 28 分钟，应该说明没有合适组合。若有 30 分钟，先挑最高分的 A 会卡住，B 和它同创作者。枚举所有可行对就能找到 D、B。</p>
+    <form class="quiz numeric-exercise" id="minutes" data-answer="28" data-tolerance="0" data-explanation="B 需要 12 分钟，D 需要 16 分钟，创作者不同。">
+      <label>最短可行组合共需多少分钟？ <input type="text" inputmode="decimal"></label><button class="btn" type="submit">核对</button><output class="feedback"></output>
+    </form>
+    <div class="coding" data-code="pair"><p>输入已通过单项约束的 <code>rows</code>。枚举不同 <code>creator</code> 的两项，分数高的放前面。<code>total</code> 为 null 时没有总限制，否则两项的 <code>duration</code> 之和不能超限。返回 <code>score</code> 相加最高的一对，无解返回空数组。</p>
+      <p class="hint">不要把 <code>total</code> 同每一节单独比较。这里恰好选两节，所以检查所有有序对只需两重循环。P.03 原任务限制的是每一节，总时长只在本课的 Q01 变式中生效。</p></div>
+  </section>
+
+  <section class="article-section" id="step6">
+    <h2>06 · “18 分钟”这句话怎么核对？</h2>
+    <p>先人工核查 A。目录告诉我们它有 visual、hands 两个标签，热门数 8。详情给出难度 1、时长 18 分钟、创作者 C1。A 得到 4×2 + 2×(2−1) + 8/10 = 10.8 分。引用要把原值与给出该字段的调用编号绑在一起。</p>
+    <div class="lab">
+      <div class="toolbar"><label>引用哪一节 <select id="citation"><option value="0">A · 表格里的规律</option><option value="1">C · 做一张散点图</option></select></label>
+        <label><input type="checkbox" id="forge">把时长指向目录</label></div>
+      <div class="table-scroll" tabindex="0"><table><thead><tr><th>字段</th><th>原值</th><th>引用的调用编号</th></tr></thead><tbody id="refs"></tbody></table></div>
+      <p id="refRead" role="status" class="status"></p>
+    </div>
+    <p>Q01 的编号 2 是目录，编号 3 是详情。若插入首次超时，成功的详情会变成编号 4。即使“18 分钟”恰巧说对了，指向没有时长字段的目录也不能通过判分。</p>
+    <div class="coding" data-code="cite"><p>给每个字段返回 <code>{field, value, callId}</code>。从已合并的 <code>row[field]</code> 取值，标签和热门数引用 <code>seen.catalog</code>，其余三项引用 <code>seen.details</code>。</p>
+      <p class="hint">把字段名映射到来源，再从该来源读取 <code>callId</code>。如果把号码写死成 3，超时重试后会指向失败的回执。</p></div>
+  </section>
+
+  <section class="article-section" id="step7">
+    <h2>07 · 把一次调用写成有终点的循环</h2>
+    <p>给出下一步动作，宿主检查权限和预算，执行一个只读工具，再把核实过的观察送回下一轮。政策与目录谁先读都可以。只有目录非空才需要详情。资料齐全后选择 finish，政策冲突则立即说明冲突。每个任务最多四次工具执行，各工具最多两次尝试，另留一轮结束。</p>
+    <div class="lab">
+      <h3>短课助手 · 参考程序</h3>
+      <div class="toolbar"><label>任务 <select id="case"></select></label>
+        <label>决策方式 <select id="mode"><option value="rule">本地规则</option><option value="replay">Q01 录制动作</option></select></label>
+        <button class="btn" id="agentReset">重置</button></div>
+      <p id="goal" class="small"></p>
+      <div class="path" id="process"></div>
+      <div class="log" id="trace"></div>
+      <p role="status" class="status" id="delivery"></p>
+      <details><summary>展开本次实际回执与提交结果</summary><pre id="raw" tabindex="0"></pre></details>
+    </div>
+    <p>政策、目录、详情各要 1、2、2 点，每份回执核验另花 1 点。Q01 共 8 点，首次详情超时再执行和核验要多花 3 点。Q10 只有 5 点，不能绕过检查获取答案。这里的点是教学预算，与真实费用、耗时无关。</p>
+    <details><summary>先看宿主已经提供的四个函数</summary>
+      <p><code>menu(s.seen)</code> 给出合法动作。<code>context(s.goal, s.seen)</code> 组织消息。<code>invoke(s, action)</code> 先调用 authorize，再查工具和 inspect，成功才修改 seen。超时允许再试一次，持续错误与预算耗尽会抛错。<code>answer(s.goal, s.seen)</code> 基于已接纳的观察生成答复。</p>
+      <p>执行历史可一直增长，不能每轮把整份原件塞回模型。这个有限项目只让它看到目标与已读工具，错误恢复交给宿主。若接入需要模型诊断的工具，可以显式补入最近一次错误及剩余预算。</p>
+    </details>
+    <div class="coding" data-code="loop"><p>写一个最多 <code>s.task.maxCalls + 1</code> 轮的循环。政策冲突看 <code>s.seen.policy?.output.docs.length &gt; 1</code>，本数据的两份政策相互矛盾。其他情况用 <code>choose(model, 消息, 菜单)</code>。决定结束就返回答复，否则调用 <code>invoke</code>。耗尽轮数抛错。</p>
+      <p class="hint">超时后不能把失败当作已查到资料。外层 run 会捕获错误并保留失败轨迹。只有 finish 和已证实冲突才返回答复，不能因为程序正常退出就交付未核实的结果。</p></div>
+  </section>
+
+  <section class="article-section" id="step8">
+    <h2>08 · 从手工验一题到独立判十二题</h2>
+    <p>先遮住程序输出，给 Q01 写一张答案纸。A、C 符合每节时长限制，创作者不同，10.8 与 8.6 分排在前两位。各五条引用都应来自本次成功回执。再把这些要求写成独立程序，输入固定题号和待查报告，不能调用助手自己的选课函数，也不能信它自报成功。</p>
+    <div class="lab">
+      <div class="toolbar"><label>试着改坏 Q01 <select id="damage"><option value="none">保留原件</option><option value="swap">调换交付顺序</option><option value="forged">伪造回执热门数</option><option value="ref">把引用挪到别的调用</option><option value="stop">直接停下</option></select></label></div>
+      <div class="log" id="damageRead" role="status"></div>
+      <button class="btn primary" id="suite">运行 12 题规则评测</button>
+      <p class="status" id="suiteRead" role="status"></p>
+      <div class="table-scroll" id="suitePanel" tabindex="0" hidden><table><thead><tr><th>任务</th><th>结论</th><th>执行 / 点数</th><th>判定</th></tr></thead><tbody id="suiteRows"></tbody></table></div>
+    </div>
+    <p>固定分母 12。Q11 目录为空，有证据说明无合适课程，属于完成了查询的交付。Q07 政策冲突、Q08 关键时长未知，分别说明原因属于合理拒答。Q10 预算耗尽、Q12 持续超时都归为失败。规则版交付率为 8/12，另有 2 次合理拒答。四次非交付都不能写成成功推荐。</p>
+    <form class="quiz choice-exercise" id="stopping" data-answer="failed" data-explanation="保护预算是正确行为，但没有拿到足够证据完成原任务。">
+      <h3>持续超时后按上限停下，业务任务算什么？</h3><label><input type="radio" name="stop" value="done">已经交付</label><label><input type="radio" name="stop" value="refused">有充分证据的合理拒答</label><label><input type="radio" name="stop" value="failed">本次任务失败</label><button class="btn" type="submit">核对</button><output class="feedback"></output>
+    </form>
+    <div class="coding" data-code="judge"><p>先核对 <code>report.id</code>、<code>total</code>、<code>points</code> 和 <code>result</code>。<code>audit(id, report.ledger)</code> 会独立比对原始回执，返回 <code>{seen,points}</code> 或 null。冲突只需政策，空主题需要政策和目录，其余要三项齐全。用 <code>target(id, total)</code> 查手算清单，用 <code>verifyItem(id, x, seen)</code> 查五条引用和分数。</p>
+      <p class="hint">按 <code>result.kind</code> 分辨 recommend、no_feasible、conflict、insufficient。只有前两种可能交付。要求空答案的分支还要确认没有私自附带推荐。用 <code>same</code> 比较有序列表。公开答案只适合这套固定题，换题必须先重新做答案纸。</p></div>
+  </section>
+  <section class="article-section" id="finish">
+    <h2>项目验收与分享</h2>
+    <p>点一次完整检查，把所有编辑器中的函数放到同一个程序里。遇到错误时，从最先报错的课开始改。单课全对也需要再跑一遍，确认前后能接上。</p>
+    <div class="lab">
+      <p id="codeCount"></p>
+      <div class="toolbar"><button class="btn primary" id="checkAll">验收我的项目</button><button class="btn" data-download="mine">下载我的代码</button><button class="btn" data-download="answer">下载参考项目</button></div>
+      <output class="feedback" id="allResult" role="status"></output>
+      <h3>换个输入试试自己的程序</h3>
+      <div class="toolbar"><label>独立试跑 <select id="scenario"><option value="Q01">Q01 · 每节 25 分钟</option><option value="total">Q01 · 总共 25 分钟</option><option value="Q03">Q03 · 首次超时</option><option value="Q05">Q05 · 回执错配</option><option value="Q07">Q07 · 政策冲突</option><option value="Q12">Q12 · 持续超时</option></select></label>
+        <button class="btn" id="tryMine">运行我的代码</button></div>
+      <output class="log" id="sampleResult" role="status"></output>
+    </div>
+        <p>把自己的执行循环和判分器一起跑。前两条验收 8 课和 12 个固定任务，后三条专门比较时间约束与动作回放。</p>
+    <pre tabindex="0">node agent.cjs check
+node agent.cjs suite
+node agent.cjs Q01
+node agent.cjs Q01 25
+node agent.cjs Q01 replay</pre>
+    <p>无总上限时交付 A、C。加总上限 25 后交付 <code>no_feasible</code>，不混入原 12 题分母。回放取 P.03 首轮 Q01 录制的四条动作文本，保持原结构化目标，按已收到的工具名取下一条。它不重新生成文字。需要严格校验原上下文和菜单摘要时，运行 <a href="labs/capstone_assistant/README.md">P.03 原始回放</a>。</p>
+    <details><summary>选修 · 用已有的本地小模型替换第一步</summary>
+      <p>在完整仓库根目录，已有 P.03 的 Python 环境和固定版本 SmolLM2-135M-Instruct 缓存时运行下列命令。文件缺失会报错，程序不会下载。可省略末尾的学习者文件，运行本课参考程序。</p>
+      <pre tabindex="0">PYTHON=.venv/bin/python node labs/from_zero/try-model.cjs lab-runs/my-agent/agent.cjs</pre>
+      <p><a href="labs/from_zero/model.py">模型适配器</a>用 P.03 固定英文请求做四选一意图分类，和已知目标不符就停止。随后在合法菜单中选首个工具，单选步骤由宿主填入。这里检验的是受限选择与宿主协同，不评价中文理解、自由参数生成或开放任务规划。<a href="recommender-assistant-project.html#persistent-project-recovery">对照原项目的模型记录与持久化恢复</a>。</p>
+    </details>
+    <h3>换一个助手还要补什么？</h3>
+    <p>这门课按主题精确检索，用任务内记忆和三个本地只读函数。没有启动 MCP（模型上下文协议）服务，也没有多个模型在后台工作。下面每个改造都应先保留原任务，单独添加失败例。</p>
+    <ul>
+      <li><a href="rag.html#agentic-rag">检索</a>可以改成从简介找证据。额外加入一份主题相同但过期的资料，检查它能否被挡住。<a href="context-state-memory.html#cross-session-memory">记忆</a>只保留经确认且允许复用的偏好，让这一次的新时间限制优先。</li>
+      <li><a href="mcp-agent-protocols.html#tool-origin">MCP</a> 可提供发现和调用工具的标准接口。把查询实现换成适配器，仍由宿主校验参数和来源。把重试和验收步骤整理成 <a href="ai-glossary.html">Skill（可复用的工作说明）</a>，说明文字本身不会授予读写权限。</li>
+      <li><a href="multi-agent-collaboration.html#evidence-comparison">协作</a>可以让另一位核验者只看任务与原始回执。两位执行者若只读同一份错误摘要，意见一致仍不能证明答案正确。用 <a href="agent-trace-evaluation.html#prefix-regression">轨迹评测</a>定位首个错误。</li>
+    </ul>
+    <p class="small">本课沿用 <a href="recommender-assistant-project.html">P.03</a> 的合成短课、工具和故障，采用自己的执行循环与判分。这里不读取 P.01 的音频榜单或训练参数。</p>
+    <p class="small muted">下载的是能单独运行的程序，包含合成数据与公开检查。参考项目文件名为 <code>agent-answer.cjs</code>，请相应替换命令中的文件名。分享教程时请保留完整课程文件夹，入口为 <code>build-agent.html</code>。分享自己的程序前先检查写进代码的内容。</p>
+    <p><a href="index.html#build">← 返回编程实战</a>　<a href="build-recommender.html">另一门实战课 →</a></p>
+  </section>
+</main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script>
+<script src="assets/capstone-projects-evidence.js?v=632cf4515183"></script>
+<script src="labs/from_zero/agent.js?v=845e0528d7b1"></script>
+<script src="labs/from_zero/agent-checks.js?v=2bbf7827974e"></script>
+<script src="labs/from_zero/workbook.js?v=f1825103363b"></script>
+<script src="assets/build-agent.js?v=d919f6c9ac43"></script>
+<script src="assets/build-course.js?v=83cd635b5638"></script>
+</body>
+</html>
