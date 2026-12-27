@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从零搭建一个推荐系统 · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/build-course.css?v=541c77dc886a">
+</head>
+<body data-project="radio" data-chapter="0.build-radio">
+<a class="skip-link" href="#main-content">跳到课程</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
+<main class="lesson-main" id="main-content">
+  <div class="topbar"><a href="index.html#build">← 编程实战</a><a href="build-agent.html">从零制作一个 AI Agent →</a></div>
+  <header class="lesson-hero">
+    <div>
+      <p class="eyebrow">编程实战　/　9 课　/　JavaScript</p>
+      <h1>从零搭建<span>一个推荐系统</span></h1>
+      <p class="lede">刚听完《微观一分钟》和《街角声音》，下一屏该放哪三期？你将从一行曝光日志开始，写出一台会根据点击重新训练的个人电台。</p>
+      <div class="toolbar"><a class="btn primary" id="resume" hidden>继续学习</a><a class="btn primary" href="#step1">开始第 1 课 →</a><a class="btn" href="#step9">先试成品</a></div>
+      <p class="meta">可离线运行 · 无需密钥 · 8 段合成节目</p>
+    </div>
+    <figure class="course-figure">
+      <svg viewBox="0 0 380 196" role="img" aria-label="同一次请求中，科普节目 C 在排序中第二，加入主题多样性后，自然节目 E 从第四升到第二，C 移到第三。">
+        <text x="10" y="17">按点击分排序</text><text x="257" y="17">实际展示</text>
+        <g fill="none" stroke-width="4" opacity=".82">
+          <path d="M122 47 H253" stroke="#6a90e6"/><path d="M122 86 C195 86 180 125 253 125" stroke="#6a90e6"/>
+          <path d="M122 125 H167" stroke="#bdcde0" stroke-dasharray="4 5"/>
+          <path d="M122 164 C192 164 180 86 253 86" stroke="#23a089"/>
+        </g>
+        <g class="bin"><rect x="8" y="31" width="115" height="32" rx="6"/><rect x="8" y="70" width="115" height="32" rx="6"/>
+          <rect x="8" y="109" width="115" height="32" rx="6"/><rect x="252" y="31" width="122" height="32" rx="6"/><rect x="252" y="109" width="122" height="32" rx="6"/></g>
+        <g fill="#e3f6ee" stroke="#95d0c3"><rect x="8" y="148" width="115" height="32" rx="6"/><rect x="252" y="70" width="122" height="32" rx="6"/></g>
+        <text class="mono" x="21" y="52">G　0.2816</text><text class="mono" x="21" y="91">C　0.2712</text>
+        <text class="mono" x="21" y="130">A　0.2557</text><text class="mono focus" x="21" y="169">E　0.2302</text>
+        <text x="266" y="52">01　G　科普</text><text class="focus" x="266" y="91">02　E　自然</text><text x="266" y="130">03　C　科普</text>
+        <text class="caption" x="250" y="172">同主题扣 0.08</text>
+      </svg>
+      <figcaption>请求 Q1 的前四名。E 的分数低于 C，为什么最后反而排在前面？</figcaption>
+    </figure>
+  </header>
+  <div class="overview">
+    <p><strong>从这里动手。</strong>每课先改一个函数，点“运行本课”或按 Ctrl / ⌘ + Enter。单课检查会用参考代码补齐其他函数。最后点<a href="#finish">验收我的项目</a>，只用你写的版本串起来。图解和可调实验始终运行参考实现。</p>
+    <p id="saveNote">本浏览器会记住草稿和学习位置。可用 <code>console.log</code> 查看前六条调试输出。只运行自己理解的代码，勿填入密钥或个人资料。</p>
+    <details id="setup"><summary>第一次写 JavaScript，或想在空文件夹里跟做？</summary>
+      <p>直接在网页编辑即可。<code>const</code> 给值取名，<code>let</code> 定义可重新赋值的变量。<code>return</code> 把结果交回调用者。先试 <code>[1,2,3].filter(x =&gt; x &gt; 1).map(x =&gt; x * 2)</code>，留下 2、3，再各乘 2，得到 [4,6]。对象里的字段用点号读取，数组下标从 0 开始。每课下方可以对照完整函数。</p>
+      <ol>
+        <li>可选的终端路线需要 Node.js 18 或更高版本。用 <code>node -v</code> 检查。新建一个空文件夹，把下方的起步文件放进去。无需安装任何包。</li>
+        <li>在该文件夹打开终端，运行 <code>node radio.cjs start</code> 看输入。在文本编辑器打开 <code>radio.cjs</code>，按编号补全函数，保留函数名、参数和返回字段。数据和连接各步的代码已备好。</li>
+        <li>保存后运行 <code>node radio.cjs check 1</code>，起步时应提示要到 28 才可见。修好后换成下一课号。终端会调用你的前序函数，请依次完成。浏览器与本地文件互不改写。</li>
+      </ol>
+      <div class="toolbar"><button class="btn" data-download="starter">下载起步文件</button><button class="btn" data-download="answer">下载完整参考实现</button></div>
+    </details>
+  </div>
+  <section class="article-section" id="step1">
+    <h2>01 · 什么时候能把没点记成 0？</h2>
+    <p>先搭一张只有 8 个节目的目录。用户 U1 看见节目 C，这次<strong>曝光</strong>记一行；点进去时，把点击时间填回同一行。我们把“展示”定义为返回到这一屏，不测量滚动可见性，也不播放真实音频。目录和历史取自 <a href="small-recommender-project.html#protocol">P.01</a>，下文省略编号前缀 P01-。</p>
+    <div class="lab">
+      <div class="toolbar"><label>看哪一行 <select id="eventId"><option value="C">C · 科学家来信</option><option value="B">B · 街角声音</option></select></label>
+        <label>查日志的时刻 <select id="clock"><option>23</option><option>27</option><option selected>28</option><option>30</option></select></label>
+        <button class="btn" id="eventReset">重置</button></div>
+      <div class="path" id="eventPath"></div>
+      <div id="eventRow" class="log"></div>
+      <p class="status" id="eventRead" role="status"></p>
+    </div>
+    <p>用合成整数表示时刻。曝光 <code>at=22</code>，统计窗口到 <code>end=27</code>，整行到 <code>knownAt=28</code> 才可用于训练。点在 (22,27] 内就记 <code>y=1</code>，否则记 0。没曝光的节目没有这一行。一次没点也不能断言用户不喜欢它。</p>
+    <p>先给 6 位用户各展示全部 8 项，得到 48 行，用时刻 30 之前成熟的行训练。留出时刻 40 的请求做评价，直到 50 才看答案。U1 训练时点过 C，评价时又点了 C，两个事件有不同的曝光编号。允许重复收听。</p>
+    <div class="coding" data-code="samples"><p>把每行的 <code>end</code>、<code>knownAt</code> 都和 <code>now</code> 比较，再给保留下来的每行加上数字标签 <code>y</code>。第一个目标是让 27 时得到空数组、28 时得到 48 行和 12 次点击。</p>
+      <p class="hint">先用 <code>filter</code> 选行，后用 <code>map</code> 添字段。<code>{...r, y:1}</code> 复制旧字段并加标签。<code>Number(true)</code> 得到 1。若把点击发生时间当成可用时间，23、27 时就会提前看到答案。</p></div>
+  </section>
+
+  <section class="article-section" id="step2">
+    <h2>02 · 新用户来了，先给哪三期？</h2>
+    <p>先用最容易复核的规则。把更早的一批收听事件排成表 R，一行一个用户，一列一个节目。格子 1 表示至少听过一次，0 表示没有记录。对列求和得到收听人数，降序取前三个，同分按字母顺序。这条热门榜也是没有历史的新用户的起点，叫作<strong>冷启动</strong>。</p>
+    <div class="lab">
+      <div class="toolbar"><label>历史截止时刻 <select id="cut"><option>5</option><option selected>20</option><option>31</option></select></label><span class="small">蓝格为已收听，绿色为 U1</span></div>
+      <div id="historyGrid" class="matrix" aria-label="6 位用户乘 8 个节目的收听表及合计"></div>
+      <p id="hotRead" role="status" class="status"></p>
+    </div>
+    <p>正式训练冻结在 20，早于排序样本的曝光。U2 的 E 虽然在 19 时发生，直到 31 才到达。把截止调到 31 可以查到这条迟到记录，但它不能回填到 22 时的特征中。这里的热门统计和后面的三路召回共用同一张冻结表。</p>
+    <div class="coding" data-code="snapshot"><p>用 <code>eventAt</code> 和 <code>knownAt</code> 筛历史。对每个 <code>user</code>、<code>item</code> 组合检查是否有记录，返回 <code>{R, hot}</code>。已提供用户数组 <code>users</code>、节目编号 <code>ids</code> 和求和函数 <code>sum</code>。检查结果应为 B、A、D。</p>
+      <p class="hint"><code>some</code> 检查至少一个匹配，能自然处理重复事件。B 有 3 位听众，A、D、E、F、H 各 2 位，所以 A、D 先入选。</p></div>
+  </section>
+
+  <section class="article-section" id="step3">
+    <h2>03 · 该看相似的人，还是相似的节目？</h2>
+    <p>两种协同过滤都从 R 出发。UserCF 看行，找听过候选的相似用户。ItemCF 看列，找与候选相似的历史节目。相似程度都用余弦衡量，二值向量的点积是共同出现的次数，分母是两边非零个数乘积的平方根。零向量在本实验贡献 0。</p>
+    <div class="lab">
+      <div class="toolbar"><label>给 U1 估哪个节目 <select id="cfItem"></select></label></div>
+      <div class="grid-two"><div><h3>沿用户行相加</h3><p id="peopleParts"></p><p class="stat" id="peopleSum"></p></div><div><h3>沿节目列相加</h3><p id="itemParts"></p><p class="stat" id="itemSum"></p></div></div>
+    </div>
+    <p>用 C 手算。U1 听过 AB，听过 C 的 U5 听过 ACE，交集只有 A，贡献 1 / √(2×3) ≈ 0.4082。C 和 A 的共同听众是 U5，贡献 1 / √(1×2) ≈ 0.7071；C 和 B 没有共同听众。这是相似度之和，可能大于 1，不能当成点击概率。</p>
+    <form class="quiz numeric-exercise" id="neighbor-count" data-answer="1" data-tolerance="0" data-explanation="U5 是唯一同时听过 A 和 C 的人。">
+      <label>在时刻 20，A 与 C 两列的点积是多少？ <input type="text" inputmode="decimal"></label><button class="btn" type="submit">核对</button><output class="feedback"></output>
+    </form>
+    <div class="coding" data-code="neighbors"><p>输入矩阵、从 0 开始的用户行号 <code>u</code> 与候选列号 <code>j</code>。遍历其他行，将相似度乘上该用户是否听过 j。再遍历其他列，将相似度乘上 u 是否听过它。返回两路的和组成的数组。</p><p class="hint"><code>R.map(row =&gt; row[k])</code> 取第 k 列。不能给当前用户或节目本身加自相似度 1。先用只有两个互不重叠用户的单位矩阵查错。这里用未归一的累加分，与 P.01 的邻居截断和归一化做法不同。</p></div>
+  </section>
+
+  <section class="article-section" id="step4">
+    <h2>04 · 给新节目一条向量召回通道</h2>
+    <p>只有一段新节目的简介，协同过滤还没有同听记录。可以先把内容写成几个数字，得到向量表示（Embedding）。此处三维是人工给定的科普、故事、自然成分。把 U1 听过的 A=[1,0,0] 和 B=[0,1,0] 逐维平均，得到 [0.5,0.5,0]。再和每个节目做点积，找分数最高的几项，这一步叫<strong>召回</strong>。</p>
+    <div class="lab">
+      <div class="toolbar"><label>听过的节目 <select id="historyChoice"><option>AB</option><option>AE</option><option>EF</option><option value="">无历史</option></select></label><label>候选 <select id="vectorItem"></select></label></div>
+      <div id="vectorPath" class="path"></div><p class="status" id="dotRead" role="status"></p>
+    </div>
+    <p>这里遍历全部 8 个向量，做精确检索。人为给出的三维可以手算，表达能力受这三个维度限制。要用行为学习用户和节目向量，可对照 <a href="matrix-factorization.html">矩阵分解</a>和 P.01 的 28 个可训练参数。不要把这一步的人工向量当成语言模型输出。</p>
+    <div class="coding" data-code="embedding"><p><code>played</code> 是用户的一行 0/1。把每个 <code>items[j].x</code> 按收听标记加权，按听过的节目数求平均。无历史返回零向量，服务会另走热门。</p><p class="hint">按维度 <code>d</code> 计算，分母是 1 的数量。把 8 当成分母会把 U1 的向量缩成 [0.125,0.125,0]，影响后面的排序特征。</p></div>
+  </section>
+
+  <section class="article-section" id="step5">
+    <h2>05 · 三路命中同一期，要展示三次吗？</h2>
+    <p>每路各拿前 4 条，按节目编号合并，保留来源。C 被三路同时选中，E 只靠相似节目排到第四才入池。绿色标出后来被点击的 C、E，仅用于回看。把宽度调到 3，再看 E 去了哪里。</p>
+    <div class="lab">
+      <div class="toolbar"><label>每路取前 <select id="width"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option></select> 项</label></div>
+      <div id="lanes"></div><p id="mergeRead" role="status" class="status"></p>
+    </div>
+    <div class="coding" data-code="merge"><p>输入按分数排好的多路 <code>{路线名: [{id,score},…]}</code>。每路先取 <code>width</code> 个，再用 Map 收集来源，按首次遇到的顺序返回 <code>[{id, sources}]</code>。默认 12 个位置合并为 6 项。</p><p class="hint">不能对对象数组直接用 Set 去重，两个都写着 C 的对象依然可以是两个引用。用字符串 ID 做键，值是来源数组。来源表示候选如何进入池，不代表人为什么点击。</p></div>
+  </section>
+
+  <section class="article-section" id="step6">
+    <h2>06 · 从一条样本练出点击率排序器</h2>
+    <p>回到训练行 RX-1-P01-C。输入依次是常数 1、用户协同分、节目协同分、内容点积、收听人数占比。U1 和 C 得到 <code>x=[1, 0.4082, 0.7071, 0.5, 0.1667]</code>，标签 y=1。48 条叠起来是特征矩阵 X，形状 [48,5]；标签向量 y 形状 [48]。测试请求 Q1 仍使用时刻 20 冻结的历史。</p>
+    <p>用逻辑回归预测点击率（CTR）。5 个参数组成 w，先求 z=x·w，再用 <code>p=1/(1+exp(−z))</code> 映到 0 与 1 之间。最小化平均二元交叉熵，单样本对第 d 个权重的梯度是 <code>(p−y)×x[d]</code>。48 条梯度平均后乘学习率 0.5，从旧权重减去它。零初始化时 p=0.5，第一步截距变成 −0.5×(0.5−12/48)=−0.125。</p>
+    <div class="lab">
+      <div class="toolbar"><label>全批量更新 <select id="epochs"><option>0</option><option>1</option><option>20</option><option selected>200</option></select> 步</label></div>
+      <div class="table-scroll" tabindex="0"><table><thead><tr><th>维度</th><th>特征值 x</th><th>权重 w</th><th>乘积</th></tr></thead><tbody id="terms"></tbody></table></div>
+      <p class="status" role="status" id="ctrRead"></p>
+    </div>
+    <p>Q1 的 C 在 200 步后得到 z≈−0.9886、p≈0.2712。这里用分数排顺序，48 行数据不足以证明概率已经校准。权重是这个样本上的拟合结果，例如热门项的系数为负，不能由此断定热门会导致少点。</p>
+    <div class="coding" data-code="fit"><p>从五个 0 开始，每轮先用同一份 w 计算所有误差，再按列求平均梯度并更新。用 <code>sum</code>、<code>dot</code>、<code>sigmoid</code>，返回长度 5 的权重数组。空样本时抛错。</p><p class="hint">只给一条 x=[1,2,0,0,0]、y=1，走一步应得 [0.25,0.5,0,0,0]。结果反号时先查 p−y 和减号，再查是否忘记除以行数。<a href="logistic-regression.html">复习逻辑回归</a>。</p></div>
+  </section>
+
+  <section class="article-section" id="step7">
+    <h2>07 · 为什么 E 能从第四升到第二？</h2>
+    <p>按点击分直接取三条，G、C、A 都是科普。希望同一屏也能听到自然或故事，于是每选一条，就给剩余同主题节目扣一次固定分。第一条 G 确定后，C 从 0.2712 变成 0.1912，低于 E 的 0.2302。E 入选后再选 C。分数用于这个位置的比较，原始预测保持不变。</p>
+    <div class="lab">
+      <div class="toolbar"><label>同主题扣分 <select id="penalty"><option>0</option><option selected>0.08</option><option>0.40</option></select></label><label><input id="dropE" type="checkbox">让召回漏掉 E</label><button class="btn" id="rankReset">重置</button></div>
+      <div class="table-scroll" tabindex="0"><table><thead><tr><th>候选</th><th>来源</th><th>点击分</th><th>展示位</th><th>入选时的分数</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
+      <div id="picks" class="path"></div>
+      <p class="status" role="status" id="rankRead"></p>
+    </div>
+    <p>勾选漏掉 E，试遍三个扣分值。E 不在池里，再怎么调整顺序也找不回来。面对漏召回，先查各路能否取到目标。面对候选齐全但名次靠后的问题，再看排序特征与重排规则。</p>
+    <div class="coding" data-code="rerank"><p>循环最多三轮。排除已经选入的 ID，按 <code>score − 同主题惩罚</code> 选最大，平分按 ID 升序。给入选行增加 <code>value</code> 字段。空池返回空数组。</p><p class="hint">要在每一轮更新已用主题集合。扣的是命中该集合的一次惩罚，并不按重复次数累加。若 0 和 0.08 得到的都是 GCA，可能只在开始时排序了一次。</p></div>
+  </section>
+
+  <section class="article-section" id="step8">
+    <h2>08 · 离线赢了，听众就会多点吗？</h2>
+    <p>时刻 50，我们收齐固定合成请求的<strong>全目录</strong>反馈。Q1 在 44、46 分别点了 C、E。现在拿任何算法的前三名与这两个正例比较。真实日志往往只含已曝光的项，换一张榜会怎样并不能从这种日志直接读出。</p>
+    <ol>
+      <li><strong>Recall@3</strong> 看找回了多少。GEC 命中两个正例，2/2=1。即使 E 没被召回，分母仍是 2。</li>
+      <li><strong>NDCG@3</strong> 还奖励靠前。第 i 名从 1 开始，命中得 1/log₂(i+1)。GEC 的折扣总分是 0.6309+0.5，理想前两位都命中得 1+0.6309，相除约 0.6934。</li>
+      <li><strong>AUC</strong> 在这里单独衡量全目录打分，随机抽一个正例和一个负例，正例分更高得 1 分，平分得半分。Q1 共 2×6 对，得 6 分，AUC=0.5。评测额外给 8 项全部打分，服务只给候选排序。</li>
+    </ol>
+    <div class="lab">
+      <div class="toolbar"><label>请求 <select id="request"></select></label>
+        <label>观测时刻 <select id="observed"><option>49</option><option selected>50</option></select></label>
+        <label><input id="leak" type="checkbox">违规加入 Q1 的未来点击</label>
+        <button class="btn" id="metricReset">重置</button></div>
+      <div id="evalLists"></div>
+      <div id="evalRead" role="status" class="log"></div>
+      <p class="small">选 Q3 对照全目录分与最终候选。切到 Qzero，看没有正例时哪些值无法计算。切到 49，窗口还没成熟，整条请求都要等。</p>
+    </div>
+    <p><strong>排错一。</strong>选择 Q3。D、G 全目录分最高，两个都没进候选，所以 AUC=1 也能同时出现 Recall@3=0。再选 Q1，打开未来点击开关。把 44、46 的事塞回 20 的历史会改变训练特征和结果。无论分数涨跌，这份评测都作废。</p>
+    <div class="lab">
+      <h3>排错二 · 把模拟听众能看见的位置缩到一个</h3>
+      <div class="toolbar"><label>能看到前 <select id="depth"><option selected>1</option><option>2</option><option>3</option></select> 条</label></div>
+      <div id="onlineRead" role="status"></div>
+      <p class="small">固定 Q1，只把每路宽度从 3 改成 4。假定听众看见 C 或 E 就点击，看不到就不点。按每次请求的点击次数比较。这是位置影响的反例，不能当作线上实验结果。真实收益还要用随机分流、稳定曝光记录和足够样本检验。</p>
+    </div>
+    <form class="quiz choice-exercise" id="omitted" data-answer="recall" data-explanation="排序只遍历召回集。两项都缺时，给它们再高的离线分也进不了榜。">
+      <h3>如果正例 D、G 都没进候选，先改什么？</h3><label><input type="radio" name="fix" value="weight">增加点击率模型训练轮数</label><label><input type="radio" name="fix" value="recall">检查召回通道和每路数量</label><button class="btn" type="submit">核对</button><output class="feedback"></output>
+    </form>
+    <div class="coding" data-code="metrics"><p>对 <code>list</code> 的前三名算召回率与归一化折扣累计增益，对 <code>all</code> 的所有正负对算 AUC。没有正例时三个值都返回 <code>null</code>，只有正例时 AUC 为 <code>null</code>。</p><p class="hint">计算理想列表只需要正例数量，最多取 3 个。AUC 枚举正负对时比较原始分数，不要比较重排后的 <code>value</code>。实际大样本要改用更高效的算法。</p></div>
+  </section>
+
+  <section class="article-section" id="step9">
+    <h2>09 · 做一个会接收点击的电台</h2>
+    <p>现在把函数连成可调用的本地服务。<code>view()</code> 读当前列表，第一次生成时已经记下三次曝光。<code>click(id)</code> 只允许给当前页记点击。<code>next()</code> 把教学时钟推进到日志收齐以后，将三行并入训练集，从头拟合五个权重，再生成新页。内容向量和历史矩阵继续冻结。</p>
+    <div class="lab">
+      <h3>个人电台 · U1</h3>
+      <p class="small">点任意节目卡片记录一次点击。第一轮先点 C，再结算，观察 C 的原始分数。</p>
+      <div class="toolbar"><button class="btn primary" id="settle">结算这一屏并重新训练</button><button class="btn" id="playReset">重开电台</button></div>
+      <div id="feed" class="tape"></div>
+      <div id="feedRead" role="status" class="log"></div>
+      <p class="small">参考服务在当前页面的内存中运行。学习草稿会保存，电台的模拟行为只留在本次实验。没有网络请求和用户画像上传。</p>
+    </div>
+    <div class="coding" data-code="feedback"><p>在 <code>page</code> 找 <code>item === id</code> 的行。没有就抛错。首次点击令 <code>eventAt = at + 1</code>，重复点击保留首次时间，返回该行。只点 C 再结算，样本数应从 48 变成 51。</p><p class="hint">本课在原行上改写，才能被下一次 <code>samples</code> 读到。不要新建一条只有点击的记录。只点 C 时它的分数从约 0.2712 到 0.2808，榜单仍可保持原顺序。</p></div>
+  </section>
+  <section class="article-section" id="finish">
+    <h2>项目验收与分享</h2>
+    <p>点一次完整检查，把所有编辑器中的函数放到同一个程序里。遇到错误时，从最先报错的课开始改。单课全对也需要再跑一遍，确认前后能接上。</p>
+    <div class="lab">
+      <p id="codeCount"></p>
+      <div class="toolbar"><button class="btn primary" id="checkAll">验收我的项目</button><button class="btn" data-download="mine">下载我的代码</button><button class="btn" data-download="answer">下载参考项目</button></div>
+      <output class="feedback" id="allResult" role="status"></output>
+      <h3>换个输入试试自己的程序</h3>
+      <div class="toolbar"><label>独立试跑 <select id="scenario"><option value="C">点 C 再训练</option><option value="E">点 E 再训练</option><option value="G">点 G 再训练</option><option value="skip">都不点再训练</option></select></label>
+        <button class="btn" id="tryMine">运行我的代码</button></div>
+      <output class="log" id="sampleResult" role="status"></output>
+    </div>
+        <p>保存自己的文件后，在同一目录运行。第一条应通过 9 课，第二条打印 Q1 的权重、候选来源和 G、E、C，第三条漏掉 E，第四条把评测标为无效。</p>
+    <pre tabindex="0">node radio.cjs check
+node radio.cjs Q1
+node radio.cjs Q1 dropE
+node radio.cjs Q1 leak
+node radio.cjs play</pre>
+    <p>最后一条启动终端电台。输入 <code>C</code> 回车，再空回车结算，确认 51 行和新分数，输入 <code>q</code> 退出。服务是单个进程里的对象，关闭即清空。</p>
+    <details><summary>选修 · 把自己的电台开在本机网页里</summary>
+      <p>运行 <code>node radio.cjs serve</code>，打开终端打印的本机地址。点 C，查看“本屏曝光记录”，再回到电台结算一次。用 Ctrl+C 停止。只在显式运行这条命令时监听本机的临时端口，所有标签页共用一次模拟会话。</p>
+      <p>浏览器用 <code>GET /feed</code> 看列表、时间戳和权重。点 C 发送 <code>POST /click/60-C</code>，结算使用 <code>POST /next/60</code>。新一屏的编号以 70 开头，再交旧的 60-C 会返回 HTTP 409，避免把上一屏的点击记给新曝光。下一步可以把每屏的原始事件保存到自己的项目目录，检查进程重启后会不会重复训练。</p>
+    </details>
+    <p><strong>独立挑战。</strong>换一个用户，先写下预期的热门基线，再对六次请求逐条比较。将零正例单列，解释为什么 Q1 的提升不能代表全部请求。可继续做 <a href="small-recommender-project.html">P.01 的矩阵分解与训练恢复</a>，或沿着<a href="two-tower-retrieval.html">双塔召回</a>、<a href="sequence-recommendation.html">DIN 候选相关兴趣</a>和<a href="llm-recommendation-map.html">语言模型推荐</a>改造本项目。</p>
+    <p class="small">数据与扩展实验见 <a href="labs/capstone_recommendation/README.md">P.01 本地实验</a>。本课独立实现用户协同过滤、简化的节目协同过滤、内容向量和五参数排序，指标不应照抄 P.01。另一门实战课用不同的短课目录和显式约束，不共用用户或分数。</p>
+    <p class="small muted">下载的是能单独运行的程序，包含合成数据与公开检查。参考项目文件名为 <code>radio-answer.cjs</code>，请相应替换命令中的文件名。分享教程时请保留完整课程文件夹，入口为 <code>build-recommender.html</code>。分享自己的程序前先检查写进代码的内容。</p>
+    <p><a href="index.html#build">← 返回编程实战</a>　<a href="build-agent.html">另一门实战课 →</a></p>
+  </section>
+</main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script>
+<script src="labs/from_zero/radio.js?v=1a2ba6b201ad"></script>
+<script src="labs/from_zero/radio-checks.js?v=d47c357a008a"></script>
+<script src="labs/from_zero/workbook.js?v=f1825103363b"></script>
+<script src="assets/build-recommender.js?v=27d227387d31"></script>
+<script src="assets/build-course.js?v=83cd635b5638"></script>
+</body>
+</html>

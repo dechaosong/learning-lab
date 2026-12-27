@@ -278,7 +278,7 @@ for page in ([] if options.metadata_only else ROOT.glob('*.html')):
         if not asset.is_file():
             raise ValueError(f'Missing versioned asset: {match[2]}')
         return match[1] + match[2] + '?v=' + hashlib.sha256(asset.read_bytes()).hexdigest()[:12] + match[3]
-    updated = re.sub(r'((?:src|href)=[\"\'])(assets/[a-zA-Z0-9_./-]+)\?v=[a-f0-9]+([\"\'])', refresh_asset, updated)
+    updated = re.sub(r'((?:src|href)=[\"\'])((?:assets|labs/from_zero)/[a-zA-Z0-9_./-]+)\?v=[a-f0-9]+([\"\'])', refresh_asset, updated)
     if updated != original:
         page.write_text(updated)
 print(f'{len(modules)} modules, {sum(len(m["chapters"]) for m in modules)} main units, '

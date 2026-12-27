@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#edf2f8">
 <meta name="description" content="从机器学习、推荐系统到大语言模型（LLM）与智能体（Agent），用概念讲解、可视化实验、逐步推导和手算练习学懂模型。">
 <title>学习实验室 · 交互式机器学习教程</title>
-<link rel="stylesheet" href="assets/home.css?v=4d255e69e700">
+<link rel="stylesheet" href="assets/home.css?v=d7eaff609460">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 </head>
 <body>
@@ -17,6 +17,7 @@
   <nav>
     <a href="#overview" class="active" aria-current="location"><span class="nav-symbol">⌂</span><span class="nav-full">课程首页</span><span class="nav-short">首页</span></a>
     <a href="#start"><span class="nav-symbol">→</span><span class="nav-full">学习路线</span><span class="nav-short">路线</span></a>
+    <a href="#build"><span class="nav-symbol">⌘</span><span class="nav-full">编程实战</span><span class="nav-short">实战</span></a>
     <a href="#catalog"><span class="nav-symbol">≡</span><span class="nav-full">课程总目录</span><span class="nav-short">目录</span></a>
     <a href="#mathematics"><span class="nav-symbol">∑</span><span class="nav-full">数学工具箱</span><span class="nav-short">数学</span></a>
     <a href="#projects"><span class="nav-symbol">◇</span><span class="nav-full">综合项目</span><span class="nav-short">项目</span></a>
@@ -46,6 +47,7 @@
       <div class="hero-actions">
         <a class="button primary" id="primaryStart" href="#start">开始学习</a>
         <a class="button" href="#start">选学习路线</a>
+        <a class="button" href="#build">从零做项目</a>
       </div>
       <a id="previousLesson" hidden></a>
     </div>
@@ -98,9 +100,28 @@
     </div>
   </section>
 
+  <section class="home-section" id="build" data-nav-section>
+    <div class="section-head"><div><h2>从零写出自己的项目</h2><p>在浏览器中逐课补全函数，运行检查，最后下载自己写的程序。两门课都能离线学。</p></div></div>
+    <div class="build-choices">
+      <article data-project="radio" data-count="9">
+        <span>9 课 · 个人电台</span>
+        <h3><a href="build-recommender.html">从零搭建一个推荐系统 →</a></h3>
+        <p>用 48 次曝光训练点击率模型，看看为什么第 4 名能排到第 2 名。</p>
+        <a class="build-resume" hidden></a>
+      </article>
+      <article data-project="agent" data-count="8">
+        <span>8 课 · 短课助手</span>
+        <h3><a href="build-agent.html">从零制作一个 AI Agent →</a></h3>
+        <p>写一个会查目录和核对时长的助手，拿 12 个任务检验它的答案。</p>
+        <a class="build-resume" hidden></a>
+      </article>
+    </div>
+  </section>
+
   <section class="home-section" id="catalog" data-nav-section><div class="section-head"><div><h2>课程总目录</h2><p>按知识依赖安排阅读顺序；如果已有基础，也可以直接挑选感兴趣的主题。</p></div><span class="section-mark">THE CURRICULUM</span></div>
     <div class="catalog-tools" id="catalogTools" hidden><div class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><label class="sr-only" for="courseSearch">搜索课程主题或术语</label><input id="courseSearch" type="search" placeholder="搜课程或术语，如 SFT、梯度、CLI" autocomplete="off"><button class="clear-search" id="clearSearch" type="button" aria-label="清空搜索" hidden>×</button></div><div class="status-filter" role="group" aria-label="按开放状态筛选"><button type="button" data-filter="all" aria-pressed="true">全部主题</button><button type="button" data-filter="ready" aria-pressed="false">可学习</button><button type="button" data-filter="planned" aria-pressed="false">规划中</button></div></div>
     <div class="catalog-controls" id="catalogControls" hidden><span class="result-count" id="resultCount" role="status" aria-live="polite"></span><button type="button" class="text-button" id="expandAll">展开全部</button><button type="button" class="text-button" id="collapseAll">收起全部</button></div>
+    <div class="term-matches" id="buildMatches" aria-label="匹配的实战课" hidden></div>
     <div class="term-matches" id="termMatches" aria-label="匹配的术语" hidden></div>
     <div class="guide-strip" id="module-guides"></div>
     <div class="catalog-list" id="catalogList"></div><div id="catalogMatches" hidden><h3>导学、数学与综合项目</h3><div id="extraRows"></div></div><div class="catalog-empty" id="catalogEmpty" hidden><p id="emptyMessage"></p><button class="button" type="button" id="resetFilters">清除筛选，查看全部主题</button></div>
@@ -165,6 +186,30 @@
     catch { return {}; }
   }
   const preview=new URLSearchParams(location.search).get('preview')==='1';
+  const builds = [...document.querySelectorAll('#build article')];
+  function practiceLinks() {
+    for (const card of builds) {
+      const link = card.querySelector('h3 a');
+      const resume = card.querySelector('.build-resume');
+      if (preview) {
+        const dest = new URL(link.href);
+        dest.searchParams.set('preview','1');
+        link.href = dest.href;
+        continue;
+      }
+      let point;
+      try { point = localStorage.getItem('learning-lab-build-v1-' + card.dataset.project + '-last'); }
+      catch { continue; }
+      const n = /^step([1-9])$/.exec(point)?.[1];
+      resume.hidden = !(point === 'finish' || n && Number(n) <= Number(card.dataset.count));
+      if (resume.hidden) continue;
+      resume.href = link.href + '#' + point;
+      resume.textContent = point === 'finish' ? '继续验收项目 →' : '继续第 ' + n + ' 课 →';
+    }
+  }
+  practiceLinks();
+  window.addEventListener('pageshow', practiceLinks);
+  window.addEventListener('storage', practiceLinks);
   let readState = progress();
   let saved = LabStudy.session();
   const termsPage=byCode.get('0.04').href+(preview?'?preview=1':'');
@@ -362,6 +407,10 @@
     applying=true;let count=0,readyCount=0;const terms=query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const exactCode=terms.length===1&&codes.has(terms[0]);
     const matches = query && !exactCode && filter!=='planned' ? AiTerms.search(query,'',true) : [];
+    const practical = query && !exactCode && filter!=='planned' ? builds.filter(card =>
+      terms.every(word => card.textContent.toLowerCase().includes(word))) : [];
+    $('buildMatches').hidden = !practical.length;
+    $('buildMatches').replaceChildren('编程实战', ...practical.map(card => card.querySelector('h3 a').cloneNode(true)));
     $('termMatches').hidden=!matches.length;
     $('termMatches').textContent='术语速查';
     for (const term of matches.slice(0,4)) {
@@ -388,7 +437,8 @@
     $('catalogMatches').hidden=extraMatches===0;
     $('resultCount').textContent=isFiltered()?`找到 ${count} 个单元 · ${readyCount} 个可学习`:`${curriculum.length} 篇主线 · 含导学、数学和项目共 ${totalUnits} 个单元`;
     $('module-guides').hidden = isFiltered();
-    $('catalogEmpty').hidden=count!==0;
+    if (practical.length) $('resultCount').textContent += ' · 另有 ' + practical.length + ' 门实战课';
+    $('catalogEmpty').hidden=count!==0 || practical.length>0;
     $('emptyMessage').textContent='没有匹配的课程。可以搜索章节编号或主题，也可以清除筛选。';
     $('clearSearch').hidden=!query;$('expandAll').disabled=mainMatches===0;$('collapseAll').disabled=mainMatches===0;
     document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));

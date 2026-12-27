@@ -1,5 +1,27 @@
 # 课程实现约定
 
+## 编程实战课（2026-12-27）
+
+[个人电台](build-recommender.html)和[短课助手](build-agent.html)通过首页的“编程实战”进入。两页复用课内目录、普通练习和术语查找，独立于编号课程的 162 个单元。首页单列实战搜索结果与续读链接。原路线上的上次访问位置继续由 `study.js` 管理。
+
+- [编辑器](assets/build-course.js)按项目和函数保存草稿与当前通过状态，键名前缀为 `learning-lab-build-v1-`。修改代码会清除该函数和整体验收的当前反馈，保留公共练习的历史成绩。预览模式不写入学习记录。仅在用户主动运行时，在无同源权限的临时 iframe 中启动 Worker 执行代码，禁用网络连接，超时终止。下载到本机的程序具有本机进程权限。
+- [代码生成](labs/from_zero/workbook.js)从项目函数取得原文，按课替换起步或学习者函数。单课用参考实现补齐其他函数，整体验收使用全部草稿。终端和浏览器执行同一套公开检查。改动函数名、参数、编号或检查时同步核对网页实验、说明和导出程序。目录生成器也会刷新两页中 `labs/from_zero/` 下的版本化引用。
+- [独立测试](tests/build-courses.test.cjs)用 P.01 标签、手算的特征、另一种梯度累加方式和秩和 AUC 复核电台。助手按 P.03 对照工具执行、答案与用量，另用手列组合核对时间边界和损坏回执。评分与答题逻辑分开。
+- [分享包生成器](tools/package_build_courses.py)只选取两门课需要的文件，为独立版本生成入口并检查离线引用。不能把完整工作目录直接打包。分享时的操作步骤见[运行说明](labs/from_zero/README.md)。
+
+在已有 Playwright 和 Chromium 的环境里，从项目根目录执行以下验证。最后一个参数可省略，提供时会另开一个空白浏览器环境验收解压后的课程。
+
+```sh
+python3 -B tools/build_catalog.py
+python3 -B tools/check_course_sources.py
+node --test tests/build-courses.test.cjs
+mkdir -p lab-runs
+out="$(mktemp -d lab-runs/build-check.XXXXXX)"
+python3 -B tools/package_build_courses.py "$out/practice.zip"
+python3 -B -m zipfile -e "$out/practice.zip" "$out/unpacked"
+node tools/check_build_courses.cjs "$out/unpacked/learning-lab"
+```
+
 ## 阅读宽度与对照图（2026-12-26）
 
 正文、列表、展开说明和实验共用正文栏的左右边界。表单的说明文字放在字段网格之外，窄屏时字段按可用宽度换行。侧栏沿用小节标题写明的编号，未编号的导读、实验和回顾用圆点表示。目录位置统计当前可见的小节。
