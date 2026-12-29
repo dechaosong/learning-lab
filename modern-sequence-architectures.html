@@ -22,6 +22,8 @@
     @media(max-width:600px){.msa-svg-box svg{min-width:480px}}
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="D.18">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -374,9 +376,9 @@
 
         <form class="quiz choice-exercise" id="msa-q5" data-answer="b" data-explanation="训练阶段即学习压缩与选块有助于减少训推失配，而以整块连续方式读取 KV 更契合 GPU 批量访存特点，实际加速需结合硬件实测。">
           <h3>5 · 相比推理时事后丢弃 KV，NSA 强调“原生可训练 + 整块连续访存”的核心原因是什么？</h3>
-          <label><input type="radio" name="msa-a5" value="a">因为事后丢弃 KV 在任何序列长度下都无法减少显存占用</label>
+          <label><input type="radio" name="msa-a5" value="a" data-feedback="丢弃缓存确实可能省空间。再检查训练时看过的上下文与推理时留下的内容是否一致。">因为事后丢弃 KV 在任何序列长度下都无法减少显存占用</label>
           <label><input type="radio" name="msa-a5" value="b">原生训练有助于消除训推差异，而整块连续读取契合 GPU 分块访存特征、更容易转化为实际加速</label>
-          <label><input type="radio" name="msa-a5" value="c">因为 NSA 不再需要任何注意力打分计算，完全等价于单层线性回归</label>
+          <label><input type="radio" name="msa-a5" value="c" data-feedback="选中一块后，查询和块内各键还需要计算什么？把选块和块内注意力分开。">因为 NSA 不再需要任何注意力打分计算，完全等价于单层线性回归</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 b。零散挑单个 token 在 GPU 上容易造成访存碎片；把选择粒度放到连续块上，再从训练期端到端联合优化三分支门控，是 NSA 兼顾精度与吞吐的关键。</p></details>
@@ -385,8 +387,8 @@
         <form class="quiz choice-exercise" id="msa-q6" data-answer="a" data-explanation="O(1) 状态和 O(L) 预填充只属于固定宽度递推层。保留全注意力层可直接查历史，也保留了线性缓存和二次预填充项。">
           <h3>6 · 为什么现代长上下文大模型越来越常采用“多数线性递推层 + 少数稀疏/全注意力层”的混合架构？</h3>
           <label><input type="radio" name="msa-a6" value="a">递推层采用 O(1) 状态和 O(L) 预填充，穿插注意力层以保留远距检索通路，整网成本还要计入注意力层</label>
-          <label><input type="radio" name="msa-a6" value="b">因为线性递推层无法在 GPU 上做矩阵乘法，只能靠注意力层代替输出</label>
-          <label><input type="radio" name="msa-a6" value="c">因为混合架构可以让模型完全不需要词表和位置信息</label>
+          <label><input type="radio" name="msa-a6" value="b" data-feedback="把递推写成矩阵和向量的乘加。再想想保留注意力能直接访问哪些早期信息。">因为线性递推层无法在 GPU 上做矩阵乘法，只能靠注意力层代替输出</label>
+          <label><input type="radio" name="msa-a6" value="c" data-feedback="先看混合层前后的输入嵌入与输出词表。更换中间层是否同时删掉了这些接口？">因为混合架构可以让模型完全不需要词表和位置信息</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 a。固定尺寸的状态矩阵必然存在容量上限，把递推层与注意力层搭配可以保留直接检索的机会。若仍保留固定比例全注意力或固定 B 的本例 NSA，整网缓存仍随 L 增长，预填充仍有二次项。</p></details>
@@ -410,7 +412,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/modern-sequence-architectures.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

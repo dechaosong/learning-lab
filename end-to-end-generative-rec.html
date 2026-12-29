@@ -36,6 +36,8 @@
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="F.11">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -455,9 +457,9 @@
 
         <form class="quiz choice-exercise" id="e2e-q4" data-answer="b" data-explanation="不同视频原生时长差异很大：单纯看绝对秒数会偏向超长视频，单纯看完播率又会偏袒极短视频，因此需要按视频时长分桶来校准真实观看收益。">
           <h3>4 · OneRec-V2 为什么引入时长感知奖励塑形（Duration-Aware Reward Shaping）？</h3>
-          <label><input type="radio" name="e2e-a4" value="a">因为模型要求把平台上的所有视频统一剪辑成 30 秒才能训练</label>
+          <label><input type="radio" name="e2e-a4" value="a" data-feedback="比较短片看完和长片看了一半的秒数。调整评价尺度需要真的改动视频文件吗？">因为模型要求把平台上的所有视频统一剪辑成 30 秒才能训练</label>
           <label><input type="radio" name="e2e-a4" value="b">因为绝对观看秒数会盲目偏向超长视频，而单纯完播率又会偏袒极短诱饵视频，需要按视频时长校准真实体验奖励</label>
-          <label><input type="radio" name="e2e-a4" value="c">为了直接用视频时长替代 Semantic ID 作为唯一词表</label>
+          <label><input type="radio" name="e2e-a4" value="c" data-feedback="同样是 30 秒的视频有多少条？用时长作为唯一编号，能从目录里选回特定的一条吗？">为了直接用视频时长替代 Semantic ID 作为唯一词表</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 b。15 秒视频看 12 秒（完播 80%）与 140 秒视频看 126 秒（完播 90%）的观看体验价值截然不同，需要结合同长度分桶的基准分位与负反馈构造公平奖励。</p></details>
@@ -466,8 +468,8 @@
         <form class="quiz choice-exercise" id="e2e-q5" data-answer="a" data-explanation="前缀树受限解码用来按当前在架目录约束扩展，只有生成完整唯一编码并在合法位置终止（EOS）后才能交付。">
           <h3>5 · 把受限解码迁移到 F.07 的动态目录时，如何保证输出合法？</h3>
           <label><input type="radio" name="e2e-a5" value="a">按当前在架目录限制合法扩展，确保输出完整且唯一的编码（含必要后缀），并在合法位置终止后再交付</label>
-          <label><input type="radio" name="e2e-a5" value="b">因为前缀树能直接替代强化学习，无需任何用户偏好训练</label>
-          <label><input type="radio" name="e2e-a5" value="c">为了让模型跳过 RQ-VAE 量化，直接输出原始图像像素</label>
+          <label><input type="radio" name="e2e-a5" value="b" data-feedback="树能排除不存在的编号。面对两条都合法的路径，由谁判断用户更喜欢哪一条？">因为前缀树能直接替代强化学习，无需任何用户偏好训练</label>
+          <label><input type="radio" name="e2e-a5" value="c" data-feedback="先看树的边上存的是码字还是像素。走到叶子之后还要用哪个映射查回视频？">为了让模型跳过 RQ-VAE 量化，直接输出原始图像像素</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 a。两条物品共享基础码、旧树残留已下架物品，或者解码预算在 EOS 前耗尽，都可能导致无效输出，必须依赖同步更新的前缀树与终止校验来保证交付合法。</p></details>
@@ -491,7 +493,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/end-to-end-generative-rec.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

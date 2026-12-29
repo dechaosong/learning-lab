@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/deep-generalization.css?v=153eda6346ab">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.08">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -106,7 +108,7 @@
 <h3 id="dg-decay-budget-depth">同样的 λ，未必带来同样的累计衰减效果</h3>
 <p>AdamW 更新一个参数时，若修正后的一阶矩为零，自适应位移就为零。本步显式 g = 0 且此前 m = 0 已经足够，v 可以非零。若每次有效更新都满足这个条件，θ<sub>T</sub> = θ₀ ∏ₜ (1 − ηₜ λ)。若 g = 0 但此前 m ≠ 0，本例 β₁ = 0.9，仍会产生动量位移。PyTorch 对 <code>grad = None</code> 的参数直接跳过，连衰减和计数也不执行。</p>
 <p>不妨手算验证：取 <code>θ₀ = 2</code>、<code>λ = 0.2</code>。若两步学习率分别为 <code>η = 0.1</code> 与 <code>0.05</code>，纯收缩后依次得到 <code>1.96</code> 和 <code>1.9404</code>；若两步都用 <code>η = 0.1</code>，两步后则会降到 <code>1.9208</code>。只有当每步 <code>ηλ</code> 很小时，连乘才近似于 <code>exp(−λ Σ ηₜ)</code>。在实践中，是否将偏置与归一化层参数排除出衰减组，属于需要公开说明的超参数设定。</p>
-<p><a class="btn" href="adaptive-optimizers.html#adam-state">打开 B.08 与 B.11 的 Adam / AdamW 对照实验</a>　把二阶矩固定为 1，分别送入显式零和 None，比较哪一步改变了参数计数。</p>
+<p><a class="btn" href="adaptive-optimizers.html#adam-state">打开 B.08 与 B.11 的 Adam / AdamW 对照实验</a> 把二阶矩固定为 1，分别送入显式零和 None，比较哪一步改变了参数计数。</p>
 </section>
 
 <section class="article-section" id="lab">
@@ -249,11 +251,11 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 <form class="numeric-exercise quiz" id="dg-q3" data-answer="0.3" data-tolerance="0.000001"><h3>3 · L2 正则送入优化器的梯度</h3><label for="dg-a3">数据梯度 g = 0.1、权重 θ = 2、λ = 0.1，加 L2 惩罚后的梯度 g̃ 是多少？</label><input id="dg-a3" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案</summary><p>0.1 + 0.1 × 2 = 0.3（惩罚项为 (λ/2) Σ θᵢ²，求导得 λθ）。</p></details></form>
 <form class="numeric-exercise quiz" id="dg-q4" data-answer="0.03" data-tolerance="0.000001"><h3>4 · Adam 一阶矩更新</h3><label for="dg-a4">已知 m₀ = 0、β₁ = 0.9、g̃ = 0.3，未做偏差修正的 m₁ 是多少？</label><input id="dg-a4" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案</summary><p>0.9 × 0 + 0.1 × 0.3 = 0.03；做完偏差修正后 m̂₁ = 0.3。</p></details></form>
 <form class="numeric-exercise quiz" id="dg-q5" data-answer="0.02" data-tolerance="0.000001"><h3>5 · AdamW 解耦收缩减量</h3><label for="dg-a5">旧权重 θ = 2、学习率 η = 0.1、λ = 0.1，AdamW 仅解耦收缩一项扣除了多少？</label><input id="dg-a5" inputmode="decimal"><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>答案</summary><p>ηλθ = 0.1 × 0.1 × 2 = 0.02；自适应梯度步长另行计算。</p></details></form>
-<form class="choice-exercise quiz" id="dg-q6" data-answer="identity" data-explanation="Inverted Dropout 已经在训练阶段完成了 1/(1−p) 缩放，因此 eval 模式下直接保持原激活 h，不再抽样也不再乘以保留概率 q。"><h3>6 · 评估模式怎么处理激活？</h3><p>采用 Inverted Dropout 时，<code>eval</code> 模式如何处理隐藏激活 <code>h</code>？</p><label><input type="radio" name="dg-q6" value="again">再乘一次保留概率 q。</label><label><input type="radio" name="dg-q6" value="identity">直接使用 h，不再缩放或抽样。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="dg-q7" data-answer="different" data-explanation="L2 正则把 λθ 加进梯度，会一并进入 Adam 的 m 与 v；AdamW 则只在旧参数上单独收缩，两者一般不等价。"><h3>7 · 同样的 λ，两种衰减等价吗？</h3><p>在相同起点、数据梯度、学习率 η 与衰减系数 λ 下，L2 + Adam 与 AdamW 的更新结果如何？</p><label><input type="radio" name="dg-q7" value="equal">永远逐坐标完全相等。</label><label><input type="radio" name="dg-q7" value="different">通常不同，因为 λθ 是否进入 m 与 v 改变了自适应步长。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="dg-q8" data-answer="stop" data-explanation="改善要求严格小于 best − min_delta；0.09375 恰好卡在边界上，也记作未改善，于是 bad 从 1 增至 2，触发两轨同停。"><h3>8 · 严格的早停边界</h3><p>已知 <code>best = 0.125</code>、<code>min_delta = 0.03125</code>、<code>patience = 2</code>，接下来两步验证损失依次为 <code>0.109375</code> 和 <code>0.09375</code>，结果如何？</p><label><input type="radio" name="dg-q8" value="improve">第二步视为改善，将 bad 清零。</label><label><input type="radio" name="dg-q8" value="stop">连续两次未超过最小改善幅度，触发早停。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="dg-q9" data-answer="full" data-explanation="恢复检查点会把参数、优化器状态和随机流回退到第 10 步，但已经消耗的 80 次尝试不会退还，剩余预算最多 40 次。"><h3>9 · 恢复检查点能返还训练预算吗？</h3><p>总预算为 120 次求导尝试，已经消耗 80 次后恢复到第 10 步的最佳检查点，接下来如何计数？</p><label><input type="radio" name="dg-q9" value="full">模型状态回退到第 10 步，但累计尝试仍为 80，最多剩 40 次。</label><label><input type="radio" name="dg-q9" value="refund">累计尝试退回 10，重新拥有 110 次预算。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
-<form class="choice-exercise quiz" id="dg-q10" data-answer="limited" data-explanation="验证集已经参与了早停选择，实验结果只说明该配置在当前小数据和预算下的表现，不能推论到所有深层网络或代替独立测试。"><h3>10 · 一组实验能支撑多大的结论？</h3><p>默认干预配置在某一步的验证损失低于基线，下面哪种表述最严谨？</p><label><input type="radio" name="dg-q10" value="universal">证明 Dropout 和 AdamW 能保证所有深度网络泛化更好。</label><label><input type="radio" name="dg-q10" value="limited">报告当前数据、配置、预算和早停规则下的有限结果，需要独立评估才能外推。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="dg-q6" data-answer="identity" data-explanation="Inverted Dropout 已经在训练阶段完成了 1/(1−p) 缩放，因此 eval 模式下直接保持原激活 h，不再抽样也不再乘以保留概率 q。"><h3>6 · 评估模式怎么处理激活？</h3><p>采用 Inverted Dropout 时，<code>eval</code> 模式如何处理隐藏激活 <code>h</code>？</p><label><input type="radio" name="dg-q6" value="again" data-feedback="训练时保留下来的值已经除以 q。再把推理输出乘 q，和训练时的期望还相等吗？">再乘一次保留概率 q。</label><label><input type="radio" name="dg-q6" value="identity">直接使用 h，不再缩放或抽样。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="dg-q7" data-answer="different" data-explanation="L2 正则把 λθ 加进梯度，会一并进入 Adam 的 m 与 v；AdamW 则只在旧参数上单独收缩，两者一般不等价。"><h3>7 · 同样的 λ，两种衰减等价吗？</h3><p>在相同起点、数据梯度、学习率 η 与衰减系数 λ 下，L2 + Adam 与 AdamW 的更新结果如何？</p><label><input type="radio" name="dg-q7" value="equal" data-feedback="追踪 λθ 是否先进入平方梯度的累计量。分母一旦变化，每个坐标的衰减还一样吗？">永远逐坐标完全相等。</label><label><input type="radio" name="dg-q7" value="different">通常不同，因为 λθ 是否进入 m 与 v 改变了自适应步长。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="dg-q8" data-answer="stop" data-explanation="改善要求严格小于 best − min_delta；0.09375 恰好卡在边界上，也记作未改善，于是 bad 从 1 增至 2，触发两轨同停。"><h3>8 · 严格的早停边界</h3><p>已知 <code>best = 0.125</code>、<code>min_delta = 0.03125</code>、<code>patience = 2</code>，接下来两步验证损失依次为 <code>0.109375</code> 和 <code>0.09375</code>，结果如何？</p><label><input type="radio" name="dg-q8" value="improve" data-feedback="写下严格小于号，把 0.09375 代到两边。恰好相等能通过吗？">第二步视为改善，将 bad 清零。</label><label><input type="radio" name="dg-q8" value="stop">连续两次未超过最小改善幅度，触发早停。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="dg-q9" data-answer="full" data-explanation="恢复检查点会把参数、优化器状态和随机流回退到第 10 步，但已经消耗的 80 次尝试不会退还，剩余预算最多 40 次。"><h3>9 · 恢复检查点能返还训练预算吗？</h3><p>总预算为 120 次求导尝试，已经消耗 80 次后恢复到第 10 步的最佳检查点，接下来如何计数？</p><label><input type="radio" name="dg-q9" value="full">模型状态回退到第 10 步，但累计尝试仍为 80，最多剩 40 次。</label><label><input type="radio" name="dg-q9" value="refund" data-feedback="画两只钟，一只记模型走到第几步，一只记真实执行了几次更新。读档会退回哪一只？">累计尝试退回 10，重新拥有 110 次预算。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="dg-q10" data-answer="limited" data-explanation="验证集已经参与了早停选择，实验结果只说明该配置在当前小数据和预算下的表现，不能推论到所有深层网络或代替独立测试。"><h3>10 · 一组实验能支撑多大的结论？</h3><p>默认干预配置在某一步的验证损失低于基线，下面哪种表述最严谨？</p><label><input type="radio" name="dg-q10" value="universal" data-feedback="这次比较用了多少数据集和随机种子？再看用于选停止点的验证集是否仍然独立。">证明 Dropout 和 AdamW 能保证所有深度网络泛化更好。</label><label><input type="radio" name="dg-q10" value="limited">报告当前数据、配置、预算和早停规则下的有限结果，需要独立评估才能外推。</label><button class="btn primary">检查</button><p class="feedback" aria-live="polite"></p></form>
 </section>
 
 <section class="article-section" id="recap">
@@ -295,7 +297,7 @@ console.log(&#x27;再更新模型步 / 累计尝试&#x27;,
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/deep-generalization-core.js?v=b9c040bbc57a"></script>
 <script src="assets/deep-generalization.js?v=801704c6e21d"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

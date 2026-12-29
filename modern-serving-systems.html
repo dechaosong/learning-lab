@@ -17,6 +17,8 @@
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="I.13">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -369,8 +371,8 @@
         <h4>4 · 瓶颈判定：为什么单请求 BF16 Decode 算力利用率极低？</h4>
         <p>在现代 GPU 上运行单请求（<code>B = 1</code>）自回归 Decode 时，性能瓶颈最本质的物理原因是？</p>
         <label><input type="radio" name="mss-q4" value="a">每生成一个词都要把整份模型权重从 HBM 搬进核心，算术强度约 1 FLOPs/Byte，远低于硬件拐点，受限于显存带宽。</label>
-        <label><input type="radio" name="mss-q4" value="b">因为矩阵乘向量运算超过了 Tensor Core 的峰值浮点算力。</label>
-        <label><input type="radio" name="mss-q4" value="c">因为 Decode 阶段不需要读取模型权重，只需要读取分词表。</label>
+        <label><input type="radio" name="mss-q4" value="b" data-feedback="分别算搬完权重和完成乘加的时间下界。批量为 1 时，哪一项先卡住吞吐？">因为矩阵乘向量运算超过了 Tensor Core 的峰值浮点算力。</label>
+        <label><input type="radio" name="mss-q4" value="c" data-feedback="跟着一个新词元走过投影层和前馈层。除了查词表，这些矩阵乘法还要从哪里读取参数？">因为 Decode 阶段不需要读取模型权重，只需要读取分词表。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>答案 A。正是这片闲置算力，给了增大 Batch、Chunked Prefill 和 EAGLE-3 投机验证施展空间。</p></details>
@@ -379,8 +381,8 @@
       <form class="quiz choice-exercise" id="mss-q5" data-answer="c" data-explanation="3D-HybridEngine 让 Actor 训练与 Rollout 推理复用同一组 GPU，并在阶段切换时原地重分片权重，减少静态拆分双集群时的互等空转与显存冗余。">
         <h4>5 · 架构理解：verl 的 3D-HybridEngine 怎样压低 RL 训练集群气泡？</h4>
         <p>在 GRPO / DAPO 等强化学习后训练中，HybridFlow（verl）的 3D-HybridEngine 解决的核心问题是？</p>
-        <label><input type="radio" name="mss-q5" value="a">取消 Rollout 采样阶段，直接把强化学习改回监督微调。</label>
-        <label><input type="radio" name="mss-q5" value="b">把推理和训练永久隔离在两套互不通信的集群里，并永久复制两份权重。</label>
+        <label><input type="radio" name="mss-q5" value="a" data-feedback="这轮策略要先从哪里拿到自己的回答和奖励？删去采样会改变训练目标需要的数据。">取消 Rollout 采样阶段，直接把强化学习改回监督微调。</label>
+        <label><input type="radio" name="mss-q5" value="b" data-feedback="如果两边永远不通信，下一批生成如何读到刚更新的参数？先找权重重分布的步骤。">把推理和训练永久隔离在两套互不通信的集群里，并永久复制两份权重。</label>
         <label><input type="radio" name="mss-q5" value="c">让 Actor 训练与 Rollout 推理共用同一池 GPU，通过高速原地权重重分片切换并行布局，减少静态空转和冗余显存。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
@@ -406,7 +408,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/modern-serving-systems.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

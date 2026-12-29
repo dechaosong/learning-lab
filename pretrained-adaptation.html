@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/pretrained-adaptation.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="E.16">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -362,14 +364,14 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
       <form class="quiz choice-exercise" id="pa-q-retention" data-answer="separate" data-explanation="格式遵循和事实正确性是两件事。冻结基线可能表述偏长但事实正确，微调后可能变短却答错事实。">
         <h3>4 · 保留探针的严格匹配率从 0 / 6 升到 4 / 6，能否说明通用能力提升了？</h3>
         <label><input type="radio" name="pa-retention" value="separate">不可以，必须把格式合规、事实正确与任务覆盖拆开检查。</label>
-        <label><input type="radio" name="pa-retention" value="yes">可以，分数上涨已经证明能力提升。</label>
+        <label><input type="radio" name="pa-retention" value="yes" data-feedback="试写一个格式完全正确但事实错误的短答案。当前评分项能发现错误吗？">可以，分数上涨已经证明能力提升。</label>
         <button class="btn" type="submit">核对</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
 
       <form class="quiz choice-exercise" id="pa-q-resume" data-answer="state" data-explanation="推理重载只校验了权重和适配器；要无缝续跑训练，还必须保存 AdamW 状态、随机数状态和数据游标并核对下一步更新。">
         <h3>5 · 新进程加载 Adapter 后 logits 完全一致，是否意味着训练可以无缝续跑？</h3>
-        <label><input type="radio" name="pa-resume" value="yes">是的，权重一致就足以复现后续训练。</label>
+        <label><input type="radio" name="pa-resume" value="yes" data-feedback="权重足以做这一次前向。续训时还要知道上次更新到哪一步、下一批从哪里读。">是的，权重一致就足以复现后续训练。</label>
         <label><input type="radio" name="pa-resume" value="state">不是，还缺少优化器状态、随机状态、数据进度以及下一步更新校验。</label>
         <button class="btn" type="submit">核对</button>
         <p class="feedback" aria-live="polite"></p>
@@ -395,7 +397,7 @@ V 投影：[576 → 192]，单层 LoRA 参数 = 4 × (576 + 192) = 3,072<br>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/pretrained-adaptation-evidence.js"></script>
 <script src="assets/pretrained-adaptation.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

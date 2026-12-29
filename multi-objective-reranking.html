@@ -9,6 +9,10 @@
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/request-trace.css?v=f3a1dcd2e71e">
+<script defer src="assets/request-trace.js?v=f4bdef3e2bc9"></script>
 </head>
 <body data-chapter="C.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -222,7 +226,22 @@
       </form>
     </section>
 
-    <section class="article-section" id="practice">
+    <section class="article-section" id="request-walk">
+  <h2>同一笔推荐 2/3 · C 已入池，为什么还看不见？</h2>
+  <p>沿用 R07。点积顺序是 A、B、C、D。改用另一套固定的排序分，先选最高分，再对同主题的剩余书扣分，取净分最高的一本。A 和 B 都写山野，C 写观星，D 写城市。只展示两本。</p>
+  <p>设 K=3，暂时关闭超时。先算 B 和 C 的基础分差，再把扣分从 10 调到 15。把 K 改成 2 后，同样的扣分还有用吗？最后带上 K=3、扣 15 分的结果进入 C.15。</p>
+  <div class="request-lab"></div>
+  <p class="small">独立合成案例。每个开关只改变当前环节，后续按新输入重算。K 决定候选范围，扣分只作用于第二个位置，超时只替换实际曝光。没有训练新模型或发起线上请求。</p>
+  <form class="quiz numeric-exercise" id="transfer-r08-2" data-answer="2" data-tolerance="0.0001" data-mistakes="{&quot;13&quot;: &quot;13 是未扣分时 P 领先的分数，第一本选中后需要重新比较。&quot;, &quot;-13&quot;: &quot;P 与已经入选的 Q 同主题。第二轮应先扣分。&quot;, &quot;15&quot;: &quot;扣分与最终分差是两个量。两本书的起点相同吗？&quot;}" data-explanation="先选 Q。P 剩 76 − 15 = 61，R 仍为 63，因此 R 领先 2 分。">
+    <h3>换数据独立做 · R08（2/3）</h3>
+    <p>另一个请求的候选是 Q、P、R，基础分为 80、76、63。Q 与 P 同主题，R 不同。先选第一名，第二轮给同主题书扣 15 分。此时 R 的净分比 P 高多少分？</p>
+    <label>你的答案 <input type="text" inputmode="decimal" autocomplete="off"></label>
+    <button type="submit" class="btn primary">核对答案</button>
+    <p class="feedback"></p>
+    <details><summary>看推导</summary><p>先选 Q。P 剩 76 − 15 = 61，R 仍为 63，因此 R 领先 2 分。</p></details>
+  </form>
+</section>
+<section class="article-section" id="practice">
       <h2>练习 · 把收益、代价和分母一起算清楚</h2>
       <form class="numeric-exercise quiz" id="mr-quality-ex" data-answer="0.875" data-tolerance="0.000001" data-explanation="(4.5 − 1) / 4 = 0.875；按固定星级区间缩放，不随本批候选的最大最小值浮动。">
         <h3>1 · 固定尺度缩放</h3>
@@ -272,7 +291,7 @@
       <form class="choice-exercise quiz" id="mr-boundary-ex" data-answer="utility" data-explanation="λ = 1 只是关闭了相似度惩罚，但基分 u 仍可混合多个目标，且硬约束依然生效。默认前三恰好与纯相关性相同。要让公式退化，需让质量与毛利权重归零，保留正的相关性权重。">
         <h3>6 · λ = 1 就等于纯相关性 Top-K 吗</h3>
         <p>保持默认三目标权重不变，只把 λ 调成 1，以下哪项描述准确？</p>
-        <label><input type="radio" name="mr-boundary" value="relevance">结果必然等同于不加任何约束的纯相关性 Top-K。</label>
+        <label><input type="radio" name="mr-boundary" value="relevance" data-feedback="展开 λ=1 时剩下的基分。再查同类上限，第二件同类高分物品是否一定能进榜？">结果必然等同于不加任何约束的纯相关性 Top-K。</label>
         <label><input type="radio" name="mr-boundary" value="utility">在满足硬约束的候选中按多目标基分 u 排序；公式仍包含质量与毛利，本批前三恰好也为 A、B、C。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -290,7 +309,7 @@
       <form class="choice-exercise quiz" id="mr-optimal-ex" data-answer="bounded" data-explanation="穷举只证明了当前候选、约束、最大可行长度 m 和有序目标 J 下的最优性，并不等同于真实用户满意度全局最优。">
         <h3>8 · 穷举最优解的适用范围</h3>
         <p>当穷举找出有序列表最优解 J* 后，我们可以合理得出哪项结论？</p>
-        <label><input type="radio" name="mr-optimal" value="global">真实用户满意度已经达到全局最优，并且扫描线性权重就能得到全部 Pareto 前沿。</label>
+        <label><input type="radio" name="mr-optimal" value="global" data-feedback="先说清楚穷举的目标量和可行域。线性加权能扫到离散前沿上向内凹的点吗？">真实用户满意度已经达到全局最优，并且扫描线性权重就能得到全部 Pareto 前沿。</label>
         <label><input type="radio" name="mr-optimal" value="bounded">只证明了在这 6 本候选、当前硬约束、最大可行长度 m 与指定目标 J 下的有序列表最优性，并能看出贪心策略可能存在差距。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -315,7 +334,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/multi-objective-reranking.js?v=5db6924a6fdf"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

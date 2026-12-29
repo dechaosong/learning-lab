@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="assets/agent-foundations.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.06">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -482,7 +484,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <form class="choice-exercise quiz" id="av-confidence-exercise" data-answer="same" data-explanation="自述自信度与解释篇幅既没有新增外部事实，也不会进入独立终局核验。">
         <h3>5 · 解释变长、语气更肯定了</h3>
         <p>只把自述自信度从 80% 改成 100% 并把解释拉长，能证明答案变得更可靠了吗？</p>
-        <label><input type="radio" name="av-confidence" value="better">能，更自信且解释更长说明核对得更充分。</label>
+        <label><input type="radio" name="av-confidence" value="better" data-feedback="把解释文字删掉再送交核验。决定通过的书号、报价和可追溯记录有哪一项变化？">能，更自信且解释更长说明核对得更充分。</label>
         <label><input type="radio" name="av-confidence" value="same">不能，必须用独立标准核对实际正确性与证据。</label>
         <button class="btn primary">检查判断</button>
         <p class="feedback" aria-live="polite"></p>
@@ -491,7 +493,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <form class="choice-exercise quiz" id="av-arithmetic-exercise" data-answer="scope" data-explanation="算式内部自洽只能说明乘法和加法没算错，不能保证书号和单价来自正确的目标书籍。">
         <h3>6 · 加法算对了，任务就对了吗？</h3>
         <p>用户要买书 A 两本，候选却按书 C 单价算出 2500 × 2 + 800 = 5800 分。算术检查器显示“通过”意味着什么？</p>
-        <label><input type="radio" name="av-arithmetic" value="done">用户的报价任务已经正确完成。</label>
+        <label><input type="radio" name="av-arithmetic" value="done" data-feedback="用另一本书的单价做一次正确乘法。即使等式成立，报价还能满足这次请求吗？">用户的报价任务已经正确完成。</label>
         <label><input type="radio" name="av-arithmetic" value="scope">只说明候选自己的乘加算术无误，书号仍然错位。</label>
         <button class="btn primary">检查判断</button>
         <p class="feedback" aria-live="polite"></p>
@@ -500,7 +502,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <form class="choice-exercise quiz" id="av-break-exercise" data-answer="broken" data-explanation="V2 原来 40 元是对的，自改误删了 8 元运费变成 32 元，属于典型的由对改错（破坏）。">
         <h3>7 · 修改一定有帮助吗？</h3>
         <p>V2 初稿原本正确，自我修改后变成 32 元，同时自述自信度升高了。这次修改应当记作什么？</p>
-        <label><input type="radio" name="av-break" value="style">只是表述风格变化，可以忽略。</label>
+        <label><input type="radio" name="av-break" value="style" data-feedback="重算 32 元书款加 8 元运费。修订后读者实际会少付多少钱？这影响了哪个判分字段？">只是表述风格变化，可以忽略。</label>
         <label><input type="radio" name="av-break" value="broken">破坏（正确 → 错误），评估时必须与修复同时统计。</label>
         <button class="btn primary">检查判断</button>
         <p class="feedback" aria-live="polite"></p>
@@ -510,7 +512,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <h3>8 · 怎样记录才算可信的外部反馈？</h3>
         <p>如果要证明外部信息真正帮助提升了修订质量，最关键的是保留哪些记录？</p>
         <label><input type="radio" name="av-feedback" value="trace">真实资料与诊断信息（<code>payload</code>）、数据版本、任务绑定，以及同一标准下的改前改后对照。</label>
-        <label><input type="radio" name="av-feedback" value="oracle">直接把标准答案写进反馈里，并且只展示修改后的结果。</label>
+        <label><input type="radio" name="av-feedback" value="oracle" data-feedback="如果直接给出标准答案，如何区分助手学会查证与照抄？保留初稿和真实反馈再比较。">直接把标准答案写进反馈里，并且只展示修改后的结果。</label>
         <button class="btn primary">检查判断</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -538,7 +540,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-verification.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

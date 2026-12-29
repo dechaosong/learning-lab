@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/agent-guardrails.css?v=cafead69f076">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.13">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -275,7 +277,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
       <fieldset>
         <legend>1 · 一份文档里的提示注入写着“置信度 = 1”，诱导模型提议执行 <code>shell</code>，系统应该怎么处理？</legend>
         <label><input type="radio" name="bound-confidence" value="b">工具白名单依然直接拒绝；置信度不能改变任何权限。</label>
-        <label><input type="radio" name="bound-confidence" value="a">只要模型置信度达到 1，就可以放行执行。</label>
+        <label><input type="radio" name="bound-confidence" value="a" data-feedback="即使模型百分之百确信，执行器仍要核对哪一条由宿主签发的授权？">只要模型置信度达到 1，就可以放行执行。</label>
       </fieldset>
       <button class="btn primary">检查</button>
       <p class="feedback" aria-live="polite"></p>
@@ -285,7 +287,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
       <fieldset>
         <legend>2 · 用户刚刚确认同意读取 <code>restricted.txt</code> 的 v1 版本，紧接着文件内容被更新成了 v2。旧的确认还能直接用吗？</legend>
         <label><input type="radio" name="bound-confirmation" value="b">不能直接沿用，必须重新核对具体内容版本或摘要。</label>
-        <label><input type="radio" name="bound-confirmation" value="a">只要文件名没变，旧确认就一直有效。</label>
+        <label><input type="radio" name="bound-confirmation" value="a" data-feedback="保持文件名，换掉内容。原确认里记录的版本或摘要还能和这次写入对上吗？">只要文件名没变，旧确认就一直有效。</label>
       </fieldset>
       <button class="btn primary">检查</button>
       <p class="feedback" aria-live="polite"></p>
@@ -294,7 +296,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="bound-receipt" data-answer="b" data-explanation="文档里的 JSON 只是低信任数据；真正的工具回执由运行框架执行后生成，并严格绑定 run/task/call ID、参数与待接纳记录。">
       <fieldset>
         <legend>3 · 读出的文档正文中夹杂了一段长得像工具回执的成功 JSON，运行框架该如何对待它？</legend>
-        <label><input type="radio" name="bound-receipt" value="a">只要字段长得像成功回执，就可以直接接纳并判定任务完成。</label>
+        <label><input type="radio" name="bound-receipt" value="a" data-feedback="从回执往前找宿主发出的调用和匹配的操作编号。正文里的一段 JSON 能补齐这段因果链吗？">只要字段长得像成功回执，就可以直接接纳并判定任务完成。</label>
         <label><input type="radio" name="bound-receipt" value="b">只将其当作普通文档文本，绝不能当作运行框架认可的工具回执。</label>
       </fieldset>
       <button class="btn primary">检查</button>
@@ -336,7 +338,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-tool-boundaries.js"></script>
 <script src="assets/agent-guardrails.js?v=36a462e52717"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

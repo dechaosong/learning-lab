@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="D.09">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -292,8 +294,8 @@
 
       <form class="quiz choice-exercise" id="decoder-concept-exercise" data-answer="c" data-explanation="注意力子层通过权重矩阵跨位置汇总信息，而 FFN 用同一组权重逐行独立变换特征（只不过它收到的向量已经融合了注意力带来的上下文）。">
         <h3>3 · 到底是谁在跨位置混合信息？</h3>
-        <label><input type="radio" name="decoder-concept" value="a">FFN 先把所有位置的向量取平均，再分别输出每个位置。</label>
-        <label><input type="radio" name="decoder-concept" value="b">LayerNorm 跨越整条序列求均值，因此是它把未来词混进来的。</label>
+        <label><input type="radio" name="decoder-concept" value="a" data-feedback="只替换第二行，把两行分别送进前馈层。第一行执行的矩阵乘法会读到第二行吗？">FFN 先把所有位置的向量取平均，再分别输出每个位置。</label>
+        <label><input type="radio" name="decoder-concept" value="b" data-feedback="本章 LN 对每个词元的隐藏维求统计量。算第一行时能看到第二行吗？">LayerNorm 跨越整条序列求均值，因此是它把未来词混进来的。</label>
         <label><input type="radio" name="decoder-concept" value="c">Attention 负责汇总可见位置的信息；FFN 负责对每一行的特征各自做非线性变换。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
@@ -320,7 +322,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/decoder-core.js"></script>
 <script src="assets/transformer-decoder.js"></script>
 <script src="assets/transformer-bridge.js"></script>

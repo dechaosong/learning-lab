@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/transformer-paper.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="I.07">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -212,8 +214,8 @@
       <form class="quiz choice-exercise" id="ddp-success" data-answer="b" data-explanation="两个 Rank 同步后梯度相同，只说明通信把大家拉成了一致；是不是在优化预期的全局目标、数据有没有漏或重、以及运行是否更快，都需要分别检验。">
         <h3>3 · 同步之后发现两个 Rank 的梯度完全相同，这能直接证明什么？</h3>
         <label><input type="radio" name="ddp-success" value="b">仅能说明被比较的张量在各 Rank 上同步一致，仍需额外核对目标分母与数据分片。</label>
-        <label><input type="radio" name="ddp-success" value="a">一定等价于预期的全局有效 token 平均优化目标。</label>
-        <label><input type="radio" name="ddp-success" value="c">双 GPU 训练必然比单 GPU 获得近两倍加速。</label>
+        <label><input type="radio" name="ddp-success" value="a" data-feedback="若两卡各有 1 个和 9 个有效词，把本地均值等权平均，第一个词实际占了多大权重？">一定等价于预期的全局有效 token 平均优化目标。</label>
+        <label><input type="radio" name="ddp-success" value="c" data-feedback="在时间线上补上通信和慢卡等待。固定工作量拆成两半后，哪些时间还要额外花？">双 GPU 训练必然比单 GPU 获得近两倍加速。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
@@ -240,7 +242,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/training-systems-evidence.js"></script>
 <script src="assets/training-systems.js"></script>
 <script src="assets/distributed-data-parallel.js"></script>

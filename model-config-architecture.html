@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/transformer-paper.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="I.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -271,8 +273,8 @@
       </form>
       <form class="quiz choice-exercise" id="config-inference" data-answer="b" data-explanation="Meta 设备只追踪张量形状与参数对象引用，不包含预训练权重数值；真实 GPU 显存占用还会包含激活、KV 缓存与分配器开销。">
         <h3>只跑完 Meta 设备的结构检查，可以得出哪项结论？</h3>
-        <label><input type="radio" name="config-inference" value="a">官方模型已经能够正确生成中文回答。</label>
-        <label><input type="radio" name="config-inference" value="c">模型部署到 GPU 上时，显存占用就恰好等于权重的理论字节数。</label>
+        <label><input type="radio" name="config-inference" value="a" data-feedback="只有参数形状时，第一轮生成的 logits 要用哪些实际数值来算？">官方模型已经能够正确生成中文回答。</label>
+        <label><input type="radio" name="config-inference" value="c" data-feedback="列出推理中还会创建的缓存与临时激活。权重大小只占其中哪一栏？">模型部署到 GPU 上时，显存占用就恰好等于权重的理论字节数。</label>
         <label><input type="radio" name="config-inference" value="b">按当前模型骨架，各层张量形状和权重共享关系自洽，但尚未验证预训练数值。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
@@ -307,7 +309,7 @@ print(mqa['unique_parameters'], mqa['kv_cache_bytes'])</pre>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/model-config-snapshot.js"></script>
 <script src="assets/model-config-architecture.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

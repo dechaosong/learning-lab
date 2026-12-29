@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/normalization-residuals.css?v=1cacbb3f0929">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.07">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -402,9 +404,9 @@ console.log(residualExample);</code></pre>
 
 <form class="choice-exercise quiz" id="nr-q6" data-answer="row" data-explanation="LayerNorm 沿单样本的特征维计算，每行完全独立，不受同批其他行影响。">
 <h3>6 · 只改同批另一行，哪种计算保证第一行输出不变？</h3>
-<label><input type="radio" name="nr-c6" value="batch">训练模式下的 BN 总能保持第一行不变</label>
+<label><input type="radio" name="nr-c6" value="batch" data-feedback="把第二行第一列改成极大值。训练时第一列的批均值还能保持原值吗？">训练模式下的 BN 总能保持第一行不变</label>
 <label><input type="radio" name="nr-c6" value="row">LN(2) 在参数不变时始终保持第一行不变</label>
-<label><input type="radio" name="nr-c6" value="all">BN 和 LN 都一定会变</label>
+<label><input type="radio" name="nr-c6" value="all" data-feedback="圈出 LN 计算第一行均值时读过的元素，里面有第二行的数据吗？">BN 和 LN 都一定会变</label>
 <button class="btn" type="submit">检查</button>
 <p class="feedback"></p>
 <details><summary>提示</summary><p>看统计组包含哪些元素：LN（以及 RMSNorm）不读取其他样本，因此改别的行不会影响当前行。</p></details>
@@ -412,9 +414,9 @@ console.log(residualExample);</code></pre>
 
 <form class="choice-exercise quiz" id="nr-q7" data-answer="reject" data-explanation="二维 B = 1 时每通道只有 1 个数，总体公式可算出输出 β，但无偏方差分母 B − 1 = 0 无定义，框架训练模式会报错拒绝。">
 <h3>7 · 二维输入 B = 1 时的 BN 边界</h3>
-<label><input type="radio" name="nr-c7" value="zero">PyTorch 的 BN 训练模式会自动把无偏方差写成 0</label>
+<label><input type="radio" name="nr-c7" value="zero" data-feedback="把每个通道的样本数代入无偏方差的分母 n−1。框架能直接做这次除法吗？">PyTorch 的 BN 训练模式会自动把无偏方差写成 0</label>
 <label><input type="radio" name="nr-c7" value="reject">应区分总体公式输出 β 与训练模式因无偏方差未定义而拒绝提交</label>
-<label><input type="radio" name="nr-c7" value="ln">LN 也必须在 B = 1 时一律报错</label>
+<label><input type="radio" name="nr-c7" value="ln" data-feedback="即使只有一个样本，这行仍然可以有多个特征。LN 在哪一维求均值？">LN 也必须在 B = 1 时一律报错</label>
 <button class="btn" type="submit">检查</button>
 <p class="feedback"></p>
 <details><summary>提示</summary><p>BN 沿样本轴计算，B = 1 时无偏方差分母为 0；而 LN 沿特征轴计算，B = 1 完全正常。</p></details>
@@ -423,8 +425,8 @@ console.log(residualExample);</code></pre>
 <form class="choice-exercise quiz" id="nr-q8" data-answer="project" data-explanation="相加要求两路同维，本工作台用 3 × 2 投影矩阵 P 把 2 维输入映到 3 维（不再是恒等跳连）。">
 <h3>8 · 本工作台的 2 维输入与 3 维残差分支如何相加？</h3>
 <label><input type="radio" name="nr-c8" value="project">显式构造一个 3 × 2 投影矩阵 P，计算 Px + F(x)</label>
-<label><input type="radio" name="nr-c8" value="broadcast">直接隐式广播成恒等路径</label>
-<label><input type="radio" name="nr-c8" value="sum">把分支的三维输出先求和再加</label>
+<label><input type="radio" name="nr-c8" value="broadcast" data-feedback="把长度 2 和长度 3 从右对齐。没有哪一边是 1，可以自动扩展吗？">直接隐式广播成恒等路径</label>
+<label><input type="radio" name="nr-c8" value="sum" data-feedback="把三维压成一个数会丢掉分量对应关系。先确定相加后要保留几维。">把分支的三维输出先求和再加</label>
 <button class="btn" type="submit">检查</button>
 <p class="feedback"></p>
 <details><summary>提示</summary><p>残差相加是逐元素加法，维度不一致时要先匹配形状。本实验选投影，扩大维数也可以补零。</p></details>
@@ -432,9 +434,9 @@ console.log(residualExample);</code></pre>
 
 <form class="choice-exercise quiz" id="nr-q9" data-answer="cancel" data-explanation="总雅可比为 I + J_F；当 F(x) = −x 时两路正好抵消为 0。">
 <h3>9 · 恒等跳连能保证输入梯度永不为 0 吗？</h3>
-<label><input type="radio" name="nr-c9" value="always">能，因为反向传播里永远加了一个单位阵 I</label>
+<label><input type="radio" name="nr-c9" value="always" data-feedback="让残差分支输出 −x。它的雅可比与跳连的单位阵加起来是多少？">能，因为反向传播里永远加了一个单位阵 I</label>
 <label><input type="radio" name="nr-c9" value="cancel">不能，分支回传的梯度可能与直通路径恰好正负抵消</label>
-<label><input type="radio" name="nr-c9" value="weights">一旦输入梯度为 0，所有参数梯度也必定全为 0</label>
+<label><input type="radio" name="nr-c9" value="weights" data-feedback="试 y=x−x+b。对 x 的导数和对 b 的导数分别是多少？">一旦输入梯度为 0，所有参数梯度也必定全为 0</label>
 <button class="btn" type="submit">检查</button>
 <p class="feedback"></p>
 <details><summary>提示</summary><p>可在工作台点“装入非零上游的相消反例”：上游梯度非零、W 梯度非零，但两路输入梯度抵消为 0。</p></details>
@@ -477,7 +479,7 @@ console.log(residualExample);</code></pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/normalization-residuals-core.js?v=d2581831467e"></script>
 <script src="assets/normalization-residuals.js?v=46104babd57b"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

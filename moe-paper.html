@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/moe-paper.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="D.P2">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -289,14 +291,14 @@
         <form class="choice-exercise quiz" id="mp-q-gradient" data-answer="b" data-explanation="单个选中项再做归一化，权重恒为 1。保留全体专家归一化后的原门值或加入辅助损失，路由器仍可能得到梯度。">
           <h3>4. 如何准确判断“top-1 路由器的梯度一定为 0”这一说法？</h3>
           <label><input type="radio" name="mp-q-gradient" value="b">片面；只有在“选中集合内归一化”时，主任务经门值传回路由器的局部梯度才恒为 0，这不适用于 Switch 的原概率门值，也不涵盖辅助损失路径。</label>
-          <label><input type="radio" name="mp-q-gradient" value="a">完全正确，任何 top-1 MoE 模型都无法训练路由器。</label>
+          <label><input type="radio" name="mp-q-gradient" value="a" data-feedback="对比只在一个入选项上归一化和先对全部专家归一化再取一个。哪一种门值还能随分数变化？">完全正确，任何 top-1 MoE 模型都无法训练路由器。</label>
           <button class="btn" type="submit">核对</button>
           <output class="feedback" aria-live="polite"></output>
         </form>
 
         <form class="choice-exercise quiz" id="mp-q-cost" data-answer="b" data-explanation="每个词元只计算所选专家。所有专家仍要存储，分发和收回词元也要通信。要看显存和延迟需核对实际设备与负载。">
           <h3>5. 如果一个 MoE 模型的单 token 激活参数量比同规模 Dense 模型小得多，由此能直接推出什么？</h3>
-          <label><input type="radio" name="mp-q-cost" value="a">所有设备的显存占用、训练时间与推理延迟都会按相同比例下降。</label>
+          <label><input type="radio" name="mp-q-cost" value="a" data-feedback="把每个词元的活跃专家数、常驻的权重总数和跨设备传输量分开计算。它们一起按比例缩小了吗？">所有设备的显存占用、训练时间与推理延迟都会按相同比例下降。</label>
           <label><input type="radio" name="mp-q-cost" value="b">单个 token 预计触发的前馈参数计算量较少；但总显存占用、跨卡通信、微批利用率与最终模型效果都需要分别计算和实测。</label>
           <button class="btn" type="submit">核对</button>
           <output class="feedback" aria-live="polite"></output>
@@ -325,7 +327,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/moe-paper-core.js"></script>
   <script src="assets/moe-paper-ui.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

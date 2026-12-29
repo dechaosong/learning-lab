@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="assets/lesson.css"><link rel="stylesheet" href="assets/environment-setup.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="0.03">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -170,9 +172,9 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 <form id="env-meaning" class="choice-exercise" data-answer="b" data-explanation="mps_available 只说明硬件支持 MPS，而 device_used 为 cpu 表明本次计算实际跑在 CPU 上，只能用来验证 CPU 数值结果。">
   <fieldset>
     <legend>如果报告里显示 <code>mps_available = true</code>，但 <code>device_used = cpu</code>，这说明什么？</legend>
-    <label><input type="radio" name="env-meaning" value="a"> GPU 训练已经测试通过</label>
+    <label><input type="radio" name="env-meaning" value="a" data-feedback="能检测到设备只说明它可用。去看训练时张量实际放在哪个设备上。"> GPU 训练已经测试通过</label>
     <label><input type="radio" name="env-meaning" value="b"> 本机支持 MPS 设备，但这次运行只验证了 CPU 计算</label>
-    <label><input type="radio" name="env-meaning" value="c"> CPU 和 GPU 的浮点计算结果一定逐位完全相同</label>
+    <label><input type="radio" name="env-meaning" value="c" data-feedback="先确认两套设备是否都跑过。即使都跑过，浮点加法的累加顺序也可能不同。"> CPU 和 GPU 的浮点计算结果一定逐位完全相同</label>
   </fieldset>
   <button class="btn" type="submit">检查</button>
   <p class="feedback"></p>
@@ -180,8 +182,8 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 <form id="env-pip" class="choice-exercise" data-answer="c" data-explanation="用目标虚拟环境的解释器执行 -m pip，才能确保安装目录和运行环境一致。">
   <fieldset>
     <legend>运行本地脚本时提示找不到 <code>torch</code>，第一步最应该做什么？</legend>
-    <label><input type="radio" name="env-pip" value="a"> 直接在系统全局 Python 里重新装一遍</label>
-    <label><input type="radio" name="env-pip" value="b"> 把代码里的 <code>import torch</code> 删掉</label>
+    <label><input type="radio" name="env-pip" value="a" data-feedback="先查看 sys.executable。全局安装的包会出现在这个解释器的搜索路径里吗？"> 直接在系统全局 Python 里重新装一遍</label>
+    <label><input type="radio" name="env-pip" value="b" data-feedback="删掉导入后，第一次调用 torch 时变量从哪里来？先定位正在运行的解释器。"> 把代码里的 <code>import torch</code> 删掉</label>
     <label><input type="radio" name="env-pip" value="c"> 检查当前执行的 Python 解释器路径，以及该解释器下已安装的包</label>
   </fieldset>
   <button class="btn" type="submit">检查</button>
@@ -207,6 +209,6 @@ assert tuple(x.shape) == (2, 3)</code></pre>
 </section>
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
-<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=3132333bcbae"></script><script src="assets/environment-setup.js"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=13e619e3e828"></script><script src="assets/environment-setup.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body></html>

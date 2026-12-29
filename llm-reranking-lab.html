@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="assets/text-recommendation.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body class="tr-body" data-chapter="F.10">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -230,7 +232,7 @@
 
         <form class="choice-exercise quiz" id="rr-host" data-answer="bounded" data-explanation="模型前向推理是真实的，但结构合法性由宿主程序排序组装保证，且没有生成任何推荐解释。">
           <p><strong>练习 2（区分模型能力与宿主约束）：</strong>宿主程序读取模型对六个候选 ID 的 logits 并排序，得到了 100% 合法的候选 ID 列表。这一结果证明了什么？</p>
-          <label><input type="radio" name="rr-host" value="json">模型已经稳定掌握了输出完整 JSON 与推荐解释的能力。</label>
+          <label><input type="radio" name="rr-host" value="json" data-feedback="检查原始模型输出里究竟是分数还是整段 JSON。哪一行宿主代码组装了最终字段？">模型已经稳定掌握了输出完整 JSON 与推荐解释的能力。</label>
           <label><input type="radio" name="rr-host" value="bounded">真实模型提供了候选打分，列表合法性由宿主程序构造保证；此时还没有任何解释证据。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
@@ -239,7 +241,7 @@
         <form class="choice-exercise quiz" id="rr-empty" data-answer="undefined" data-explanation="没有任何可核验的事实主张时，事实正确率分母为 0，应当记为未定义，并将解释覆盖率记为 0。">
           <p><strong>练习 3（空解释的指标定义）：</strong>某次输出给出的排名完全合法，但 <code>claims</code> 列表为空（没有写任何解释依据）。此时“事实正确率”应当如何记录？</p>
           <label><input type="radio" name="rr-empty" value="undefined">缺少可核验主张（分母为 0），记为“未定义”，同时把解释覆盖率记为 0。</label>
-          <label><input type="radio" name="rr-empty" value="one">因为没有查出错误陈述，所以记为 100%。</label>
+          <label><input type="radio" name="rr-empty" value="one" data-feedback="空白解释不会产生错误主张。把它的可核验主张数代进分母，还有可报告的比例吗？">因为没有查出错误陈述，所以记为 100%。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -272,7 +274,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/text-recommendation-evidence.js"></script>
   <script src="assets/text-recommendation.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

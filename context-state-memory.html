@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="assets/course-figures.css">
   <link rel="stylesheet" href="assets/agent-knowledge.css?v=efca5ebf7ec5">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.05">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -405,7 +407,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <div class="quiz">
         <form class="choice-exercise" id="am-q-visible" data-answer="selection" data-explanation="E1 和 E2 依然保存在系统状态中，只是在尾部截断策略下没有被选入本次上下文。保存下来与送入模型是两件事。">
           <p><strong>2 · 定位信息缺口。</strong>在默认配置下，系统状态里保存着全部 5 条记录，候选报价却不知道用户预算。最直接的原因是什么？</p>
-          <label><input type="radio" name="am-q-visible" value="weights">预算从模型参数里被删除了。</label>
+          <label><input type="radio" name="am-q-visible" value="weights" data-feedback="查一下完整状态里的 E1、E2，再看本轮送入的尾部窗口。在哪一步第一次看不见预算？">预算从模型参数里被删除了。</label>
           <label><input type="radio" name="am-q-visible" value="selection">记录 E1 没有被选入本次请求的可见上下文。</label>
           <button class="btn primary">检查解释</button>
           <p class="feedback" aria-live="polite"></p>
@@ -439,7 +441,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise" id="am-q-summary" data-answer="source" data-explanation="预算事实本身失真，哪怕乘法和加法都算对了，结论依然是错的。必须回查 E1 原文恢复 7500 分约束。">
           <p><strong>5 · 摘要失真。</strong>摘要把预算错写成了 9000 分，候选逻辑据此判断 7800 分可以购买。系统应该怎么处理？</p>
           <label><input type="radio" name="am-q-summary" value="source">回查 E1 原文确认真实预算是 7500 分，拒绝这个错误的预算结论。</label>
-          <label><input type="radio" name="am-q-summary" value="math">乘法和加法都没算错，可以确认完成任务。</label>
+          <label><input type="radio" name="am-q-summary" value="math" data-feedback="把计算器的输入逐项对回原记录。预算若抄错，正确的加法能修复原始上限吗？">乘法和加法都没算错，可以确认完成任务。</label>
           <button class="btn primary">检查诊断</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -448,7 +450,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise" id="am-q-unknown" data-answer="missing" data-explanation="摘要里没写运费不等于免运费。必须如实标记缺项并回查原始报价记录，不能假定为 0 来凑合通过预算。">
           <p><strong>6 · 缺失字段处理。</strong>摘要里丢掉了运费信息，程序该如何处理总价计算？</p>
           <label><input type="radio" name="am-q-unknown" value="missing">标出信息缺失并暂停完整报价，尝试回到原始记录补查。</label>
-          <label><input type="radio" name="am-q-unknown" value="zero">把运费默认当成 0，输出 7000 分。</label>
+          <label><input type="radio" name="am-q-unknown" value="zero" data-feedback="查找明确写着包邮的证据。摘要省略了某项费用，能据此把它写成零吗？">把运费默认当成 0，输出 7000 分。</label>
           <button class="btn primary">检查边界</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -456,7 +458,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <div class="quiz">
         <form class="choice-exercise" id="am-q-restore" data-answer="unverified" data-explanation="摘要快照没有保存原始记录，光靠 E1 / E2 编号无法凭空还原原文。派生字段虽已恢复，但来源核验仍未完成。">
           <p><strong>7 · 恢复范围。</strong>只保存摘要快照，清空运行状态后再恢复。恢复后的摘要里依然写着来源编号 E1 和 E2，这说明什么？</p>
-          <label><input type="radio" name="am-q-restore" value="all">完整的原始记录也已经自动恢复好了。</label>
+          <label><input type="radio" name="am-q-restore" value="all" data-feedback="将编号 E1 写到一张白纸上。没有原文或可访问的索引，你能恢复其中的每个数字吗？">完整的原始记录也已经自动恢复好了。</label>
           <label><input type="radio" name="am-q-restore" value="unverified">只保留了来源线索，原文依然缺失，不能宣称已完成原文核验。</label>
           <button class="btn primary">检查恢复</button>
           <p class="feedback" aria-live="polite"></p>
@@ -466,7 +468,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise" id="am-q-persist" data-answer="simulation" data-explanation="页面里真实执行了 JSON 编解码和字段校验，但重启和持久层是用页面内的状态与文本框模拟的，尚未测试真实的跨进程存储恢复。">
           <p><strong>8 · 实验结论边界。</strong>在本页工作台点击“模拟重启”再“校验并恢复快照”成功后，你可以得出什么结论？</p>
           <label><input type="radio" name="am-q-persist" value="simulation">页面内的快照编码、格式校验和所选字段恢复逻辑在这个示例上运行正常。</label>
-          <label><input type="radio" name="am-q-persist" value="production">生产环境的数据库与进程崩溃恢复已经验证通过。</label>
+          <label><input type="radio" name="am-q-persist" value="production" data-feedback="区分页面内的序列化往返和进程断电后的持久化读取。这里实际触发了哪一种？">生产环境的数据库与进程崩溃恢复已经验证通过。</label>
           <button class="btn primary">检查结论</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -489,7 +491,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/context-state-memory.js"></script>
 <script src="assets/agent-foundations-memory-data.js"></script>
 <script src="assets/agent-foundations-memory.js"></script>

@@ -13,7 +13,7 @@
     const limit = Math.max(absTolerance, relTolerance * Math.abs(expected));
     const correct = diff <= limit;
     if (correct) return { correct: true, message: '计算正确。换一个条件，试着解释结果会怎样变化。' };
-    if (diff <= Math.max(0.01, 0.01 * Math.abs(expected))) return { correct: false, message: '数值很接近了，但小数精度还不够。请多保留几位小数再验证。' };
+    if (diff <= Math.max(0.01, 0.01 * Math.abs(expected))) return { correct: false, message: '数值接近，但仍在允许误差之外。先核对单位和算式，最后一步再舍入。' };
     return { correct: false, message: '还没有对上。检查公式中的乘加顺序、归一化范围和小数精度，再试一次。' };
   }
   const KEY = 'learning-lab-progress-v1';
@@ -167,8 +167,16 @@
   document.querySelectorAll('form.numeric-exercise, form.choice-exercise').forEach(form => {
     const out = form.querySelector('.feedback');
     if (!out) return;
+    out.setAttribute('aria-live', 'polite');
+    if (!out.id && form.id) out.id = form.id + '-feedback';
+    if (out.id) form.querySelectorAll('input').forEach(input => {
+      const ids = new Set((input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+      ids.add(out.id);
+      input.setAttribute('aria-describedby', [...ids].join(' '));
+    });
     function edited() {
       if (!out.dataset.state) return;
+      form.querySelectorAll('input[aria-invalid]').forEach(input => input.removeAttribute('aria-invalid'));
       out.textContent = '';
       delete out.dataset.state;
       out.classList.remove('correct', 'incorrect');
@@ -180,11 +188,13 @@
   function feedback(form, result) {
     const out = form.querySelector('.feedback');
     if (!out) return;
+    out.setAttribute('role', 'status');
     out.textContent = result.message;
     out.dataset.state = result.correct ? 'correct' : 'incorrect';
     out.classList.toggle('correct', result.correct);
     out.classList.toggle('incorrect', !result.correct);
-    out.setAttribute('role', 'status');
+    const submitted = form.querySelector('input:checked, input:not([type=radio])');
+    if (submitted) submitted.ariaInvalid = result.correct ? null : 'true';
     if (form.id && result.correct) record('exercise', form.id, true);
   }
   document.querySelectorAll('.numeric-exercise').forEach(form => {
@@ -194,6 +204,14 @@
       const tolerance = form.dataset.tolerance === undefined ? 0.001 : Number(form.dataset.tolerance);
       const result = checkNumber(input ? input.value : '', Number(form.dataset.answer), tolerance, 0);
       if (result.correct && form.dataset.explanation) result.message = '计算正确。' + form.dataset.explanation;
+      if (!result.correct && form.dataset.mistakes) {
+        const raw = input?.value.trim().replace(/\u2212/g, '-');
+        if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) {
+          const match = Object.entries(JSON.parse(form.dataset.mistakes))
+            .find(([value]) => Math.abs(Number(raw) - Number(value)) <= tolerance);
+          if (match) result.message = match[1];
+        }
+      }
       feedback(form, result);
     });
   });

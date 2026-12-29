@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/training-diagnostics.css?v=f6f9a9f3157c">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.14">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -104,7 +106,7 @@
 <p><strong>坑二：把 <code>no_grad()</code> 当成 <code>eval()</code>。</strong>再强调一遍这条工程高频失误：<code>model.train()</code> / <code>model.eval()</code> 控制 Dropout 和批归一化（BN）的前向行为，而 <code>torch.no_grad()</code> 只控制是否记录反向计算图。配套的本地排查脚本专门在 <code>no_grad()</code> 下对同一输入分别跑 <code>train</code> 模式和 <code>eval</code> 模式，各两次，分别记录同一模式内两次输出的最大绝对差——如果在验证阶段忘了切 <code>eval()</code>，看到的指标抖动很可能是 Dropout 没关，而不是数据分布漂移。</p>
 <p><strong>坑三：出现 <code>NaN</code> / <code>Inf</code> 后只顾调参不查源头。</strong>遇到非有限数值，应该严格按“输入 → 激活 → 损失 → 梯度 → 更新”的顺序追查第一次出现异常的位置。梯度裁剪（Gradient Clipping）可以限制过大的梯度范数，却救不了混进 <code>NaN</code> 的输入或错位标签。如果使用自动混合精度（AMP），做梯度累积时保持缩放因子不变，等本次有效批的微批全部反传完，再对每个优化器各执行一次 <code>unscale_</code>（还原回原始尺度）再检查或裁剪；而且当 AMP 检测到溢出并跳过本次 <code>optimizer.step()</code> 时，学习率调度器（scheduler）是否同步推进必须有明确规则（本章本地 CPU 实验不开启 AMP）。</p>
 <form class="numeric-exercise quiz" id="td-weighted" data-answer="1" data-explanation="按样本数量加权：(1 × 4 + 3 × 0) / (1 + 3) = 4 / 4 = 1。"><label for="td-weighted-input">两个微批分别含 1 条和 3 条样本，各自的平均梯度为 4 和 0，正确的完整 4 样本平均梯度是多少？</label><input id="td-weighted-input" inputmode="decimal"><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>(1 × 4 + 3 × 0) / (1 + 3) = 1</code>；直接算 <code>(4 + 0) / 2 = 2</code> 会给单样本微批赋予过高的权重。</p></details></form>
-<form class="choice-exercise quiz" id="td-mode" data-answer="no" data-explanation="不成立：torch.no_grad() 只关闭梯度计算图记录，不会改变 Dropout 或 BatchNorm 的 train / eval 模式。"><p>在 PyTorch 中进入 <code>torch.no_grad()</code> 上下文后，模型里的 Dropout 会自动切换成 <code>eval</code> 行为。</p><label><input type="radio" name="td-mode" value="no">不成立</label><label><input type="radio" name="td-mode" value="yes">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="td-mode" data-answer="no" data-explanation="不成立：torch.no_grad() 只关闭梯度计算图记录，不会改变 Dropout 或 BatchNorm 的 train / eval 模式。"><p>在 PyTorch 中进入 <code>torch.no_grad()</code> 上下文后，模型里的 Dropout 会自动切换成 <code>eval</code> 行为。</p><label><input type="radio" name="td-mode" value="no">不成立</label><label><input type="radio" name="td-mode" value="yes" data-feedback="保持训练模式，放进 no_grad 后对同一输入做两次 Dropout。哪个开关决定是否还要抽掩码？">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
 </div>
 </section>
 
@@ -123,7 +125,7 @@
 <li><strong>只清两矩（<code>moments_reset</code>）</strong>保留内部计数，下一步仍用 t = 7。和只清计数的实验组分别对照完整恢复，才能分清两种遗漏各自的影响。</li>
 </ul>
 <p>验证区间特意横跨了第 7 步的 1 样本尾批和第 8 步的新一轮洗牌，同时比对参数、优化器状态、每批样本 ID、损失值和学习率（实际运行耗时自然不要求相等）。核对四条故障路径的首个差异及最终参数最大绝对差。</p>
-<form class="choice-exercise quiz" id="td-checkpoint" data-answer="no" data-explanation="不成立：只能确认所测输入的预测相同，无法反推出权重相同。优化器矩、内部计数、学习率进度、随机状态和数据读取顺序仍可能全部偏离原轨迹。"><p>重启进程并加载保存的模型权重后，只要前向预测结果与中断前完全一致，就能证明后续续训过程与连续训练等价。</p><label><input type="radio" name="td-checkpoint" value="no">不成立</label><label><input type="radio" name="td-checkpoint" value="yes">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
+<form class="choice-exercise quiz" id="td-checkpoint" data-answer="no" data-explanation="不成立：只能确认所测输入的预测相同，无法反推出权重相同。优化器矩、内部计数、学习率进度、随机状态和数据读取顺序仍可能全部偏离原轨迹。"><p>重启进程并加载保存的模型权重后，只要前向预测结果与中断前完全一致，就能证明后续续训过程与连续训练等价。</p><label><input type="radio" name="td-checkpoint" value="no">不成立</label><label><input type="radio" name="td-checkpoint" value="yes" data-feedback="给两个权重相同的模型装入不同的动量缓冲。即使当前输出一样，再更新一步还会一样吗？">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p></form>
 </div>
 </section>
 
@@ -161,7 +163,7 @@
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/training-diagnostics.js?v=c6e5da3173b2"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

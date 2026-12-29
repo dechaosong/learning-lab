@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="assets/text-recommendation.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body class="tr-body" data-chapter="F.09">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -225,7 +227,7 @@
         <form class="choice-exercise quiz" id="tr-cache" data-answer="rebuild" data-explanation="向量坐标系取决于具体的模型权重和池化方式；输出维度相同不代表两个向量空间彼此兼容。">
           <p><strong>练习 3（向量缓存兼容性）：</strong>商品文本完全没变，但团队换了一个同样输出 384 维的新文本编码器，之前缓存的物品向量能否直接拿来与新模型编码的查询做点积？</p>
           <label><input type="radio" name="tr-cache" value="rebuild">不能复用；向量空间已经变化，必须重新编码并重新验证效果。</label>
-          <label><input type="radio" name="tr-cache" value="reuse">只要维度同为 384，就可以直接复用旧缓存。</label>
+          <label><input type="radio" name="tr-cache" value="reuse" data-feedback="只把新模型的前两个坐标互换，维度并没有改变。它还能直接和旧缓存逐维对齐吗？">只要维度同为 384，就可以直接复用旧缓存。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -233,7 +235,7 @@
         <form class="choice-exercise quiz" id="tr-selection" data-answer="keep" data-explanation="最终测试集只能用于一次性汇报；如果看着测试集反复调 α，测试集就会退化成开发集，导致结果虚高。">
           <p><strong>练习 4（防止测试集泄漏）：</strong>当你在验证集锁定 α = 0.25 后，发现测试集上融合方案反而不如热门推荐，最规范的处理方式是什么？</p>
           <label><input type="radio" name="tr-selection" value="keep">如实保留验证集选参结果与测试集表现；若要改进模型，另设新的开发与验证方案。</label>
-          <label><input type="radio" name="tr-selection" value="tune">在测试集上反复调整 α，直到超过热门后再只汇报最好的那次结果。</label>
+          <label><input type="radio" name="tr-selection" value="tune" data-feedback="每看到一次测试成绩就改参数，测试集实际承担了什么功能？最后还有独立样本吗？">在测试集上反复调整 α，直到超过热门后再只汇报最好的那次结果。</label>
           <button class="btn primary" type="submit">检查理解</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -254,7 +256,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/text-recommendation-evidence.js"></script>
   <script src="assets/text-recommendation.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

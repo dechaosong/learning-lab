@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>做完项目，再读什么？ · 学习实验室</title>
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<style>
+  main,.course-nav nav{max-width:1080px;margin:auto;padding-inline:clamp(18px,4vw,46px)}
+  .course-nav{background:white;border-bottom:1px solid var(--line)}
+  .course-nav nav{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;padding-block:16px;font-size:14px}
+  .course-nav a:first-child{color:var(--ink);font-weight:650;margin-right:auto}
+  main{padding-block:40px 80px;color:#385370;overflow-wrap:anywhere}
+  h1,h2,h3{line-height:1.4;color:var(--ink)}h1,h2{font-family:var(--display);margin:0 0 16px}
+  h1{font-size:clamp(28px,4vw,44px)}h2{font-size:clamp(23px,3vw,32px)}h3{font-size:18px;margin-top:22px}
+  section{border-top:1px solid var(--line);margin-top:36px;padding-top:32px;--accent:#136b62;--wash:#e8f5f1}
+  #mentor{--accent:#2254b2;--wash:#ebf1fd}
+  .choice{padding:16px 20px;background:var(--wash);border-left:4px solid var(--accent);margin:18px 0}
+  .choice a,b,.tag{color:var(--accent)}.choice a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
+  .tag{font-size:13px;font-weight:600;display:block;margin-bottom:8px}
+  .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:22px}
+  .pair>div{min-width:0}article{border-top:1px solid #d5dfe9;padding-block:16px;font-size:15px}
+  article p{font-size:14px;line-height:1.9;margin:6px 0 0}article>a:first-of-type{font-weight:650}
+  small,.address{display:block;color:#536a83;font-size:13px;line-height:1.8}
+  .address{font-size:12px;font-weight:400;overflow-wrap:anywhere}li{padding-block:4px}
+  ol{padding-left:22px}a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+  @media(max-width:500px){main{padding-top:28px}.pair{gap:0}.choice{padding:14px}}
+</style>
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+</head>
+<body>
+<header class="course-nav"><nav aria-label="阅读指南"><a href="index.html#build">∂　学习实验室</a><a href="#station">推荐系统</a><a href="#mentor">AI Agent</a></nav></header>
+<main>
+  <div class="eyebrow">实战课延伸阅读　/　2026 年 12 月 30 日</div>
+  <h1>做完项目，再读什么？</h1>
+  <p>电台能出榜，为什么还要保留旧版？助手看起来已经完成，为什么还得查账？下面按这两个问题对照中英文课程和图书。每项阅读都配一个能回到项目验证的任务。初学者先做每节开头的练习，遇到困难再选一份材料。</p>
+  <small>调研依据为公开课纲、作业说明、作者介绍、出版社目录、论文与官方文档。没有把未公开的付费内容当作已读资料，也没有按销量、口碑或学习效果排名。实验数据和程序由本项目独立编写。项目可离线完成，外部材料需联网，部分正文需另行购买或注册。</small>
+
+  <section id="station">
+    <span class="tag">01　/　从零搭建一个推荐系统</span>
+    <h2>让一份改版建议经得起追问</h2>
+    <div class="choice">先做 <a href="station-workshop.html#x3">改版评测</a>。选 U4 和 U6 看两张榜。写下“我愿意用多少命中损失换来多少新主题”，再看下一轮表现。刚开始写代码可以从<a href="station-workshop.html#p1">节目目录</a>起步。</div>
+    <p>工程课往往沿着一个系统追踪数据流，评测课把重点放在如何选方案。电台已有完整训练和反馈循环，这次把两件事连起来。先修复目录时间错误，再让两个排序器面对同一个候选池，最后判断在什么条件下应该保留旧版。</p>
+    <div class="pair">
+      <div>
+        <h3>想跟着做，选课程</h3>
+        <article><small>王喆 · 极客时间</small><a href="https://time.geekbang.org/column/intro/100060801/intro">深度学习推荐系统实战</a><p>沿 Sparrow RecSys 串起特征、模型、服务和效果评估。回到<a href="station-workshop.html#p9">电台的一次结算</a>，画出点击发生后哪些表、向量、排序权重和下一屏发生变化。全量重训的代价在哪里？</p></article>
+        <article><small>明尼苏达大学 · Coursera</small><a href="https://www.coursera.org/learn/recommender-metrics">Recommender Systems: Evaluation and Metrics</a><p>把预测是否准确、排序位置好坏、用户在线反应分开讨论。用<a href="station-workshop.html#p8">同一位听众的两张榜</a>说明为什么命中数不变时 NDCG 仍然可能上升。</p></article>
+        <article><small>明尼苏达大学 · Coursera</small><a href="https://www.coursera.org/learn/recommeder-systems-capstone">Recommender Systems Capstone</a><p>结课作业从方案设计和测量走向组合、建议和理由。练习先列两条否决条件，再将<a href="station-workshop.html#x3">第 4 轮数据</a>交给已选定的方案。如果条件没通过，写一条能让你改变决定的新证据。</p></article>
+      </div>
+      <div>
+        <h3>想补一段原理，选图书</h3>
+        <article><small>Kim Falk · Manning</small><a href="https://www.manning.com/books/practical-recommender-systems">Practical Recommender Systems</a><p>从行为采集连接到内容过滤和协同过滤。用它反查<a href="station-workshop.html#p2">曝光日志</a>，分别说出“没有展示”“展示后没点”“展示过但反馈尚未到达”需要什么证据。</p></article>
+        <article><small>Bryan Bischof、Hector Yee · O’Reilly</small><a href="https://www.oreilly.com/library/view/building-recommendation-systems/9781492097983/">Building Recommendation Systems in Python and JAX</a><p>优先看第 11 章的用户与物品指标，再看<a href="https://www.oreilly.com/library/view/building-recommendation-systems/9781492097983/ch13.html">第 13 章的实验与排序</a>。尝试让每屏都覆盖三种主题，观察全体听众实际看到的节目反而能否变少。</p></article>
+        <article><small>王喆 · 作者介绍</small><a href="https://time.geekbang.org/column/article/880108">深度学习推荐系统 2.0</a><p>作者从架构演进谈到算法、工程与大模型的联系。继续读<a href="two-tower-retrieval.html">双塔召回</a>和<a href="llm-recommendation-map.html">大模型推荐</a>时，先指出你替换了电台的哪一段，能否保持相同的训练截止点与候选预算。</p></article>
+      </div>
+    </div>
+    <h3>动手时查这三处</h3>
+    <ol>
+      <li><a href="https://arxiv.org/abs/2010.11060">Ji 等对推荐评测中数据泄漏的研究</a>讨论全局时间线。电台把问题缩小到一项具体检查，<a href="station-workshop.html#x1">第 4 轮上架的 Z</a>不应进入第 3 轮的目录和候选。</li>
+      <li><a href="https://www.cs.cmu.edu/afs/cs/Web/People/jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf">Carbonell 与 Goldstein 的 MMR 论文</a>给出兼顾相关性与冗余的逐项选择方法。<a href="station-workshop.html#x2">电台版本</a>使用预测分和截断负值的余弦，补充了缺向量处理和破平规则。</li>
+      <li><a href="https://developers.google.com/machine-learning/recommendation/dnn/re-ranking">Google 的重排课</a>列举了多样性、新鲜度等目标。加入新鲜度前，要先知道上架时间。只拿一个全局常数去扣所有节目的分，顺序会变吗？</li>
+    </ol>
+    <p><b>学习成果</b>　导出两轮记录，附一份改版意见。列明可比人群、同一候选池、两位受影响的听众、一个不能从现有日志回答的问题。判断线上收益还需要<a href="online-experiment-diagnostics.html">单独设计在线实验</a>。</p>
+    <a href="build-recommender.html">查看推荐系统完整路线 →</a>
+  </section>
+
+  <section id="mentor">
+    <span class="tag">02　/　从零制作一个 AI Agent</span>
+    <h2>让一次工具调用留下可核实的结果</h2>
+    <div class="choice">先做<a href="mentor-workshop.html#x3">计划写入演练</a>。分别制造写前和写后超时，先猜工具里有几条，再查账。刚开始写代码可以从<a href="mentor-workshop.html#p1">第一份课程目录</a>起步。</div>
+    <p>入门材料会追踪模型如何依据工具观察决定下一步。带有写入能力的项目还要处理人的确认、中断后的恢复、对真实结果的独立检查。这里保留本地动作分类器的只读工具范围，把写入交给看得见每个状态的宿主。</p>
+    <div class="pair">
+      <div>
+        <h3>想练执行循环，选课程</h3>
+        <article><small>Hugging Face · Agents Course</small><a href="https://huggingface.co/learn/agents-course/unit1/observations">Observations</a><p>观察如何进入下一轮决策。对照<a href="mentor-workshop.html#p7">选课循环</a>，指出每一步模型实际收到的五个数字。工具已经执行但回执超时时，为什么宿主不能把详情写入已知状态？</p></article>
+        <article><small>Datawhale · 中文开源教程</small><a href="https://github.com/datawhalechina/hello-agents/blob/main/docs/README.md">Hello-Agents</a><p>第 4 章练智能体范式，第 8 至 10 章展开记忆、检索、上下文与协议，第 12 章讨论评估。追问“改成总共 30 分钟”时，逐项标出<a href="mentor-workshop.html#p2">哪些信息应该继承</a>、哪些旧约束和确认必须清除。</p></article>
+        <article><small>LangChain Academy · Python</small><a href="https://academy.langchain.com/courses/langgraph-essentials-python">LangGraph Essentials</a><p>第 5 课演示中断与人工参与。先给<a href="mentor-workshop.html#x1">摘要、证据和授权</a>划边界，再推演程序暂停之后，重新进入节点会不会重复写入。当前项目用普通函数实现，无需安装框架。</p></article>
+      </div>
+      <div>
+        <h3>想补一段原理，选图书</h3>
+        <article><small>Michael Albada · O’Reilly</small><a href="https://www.oreilly.com/library/view/building-applications-with/9781098176495/">Building Applications with AI Agents</a><p>第 4 章涉及有状态工具，第 9、10 章涉及验证、测量与监控。分别测<a href="mentor-workshop.html#x2">写工具</a>和整条助手流程，解释为什么同一工具单独通过仍不能证明完整任务成功。</p></article>
+        <article><small>Micheal Lanham · Manning</small><a href="https://www.manning.com/books/ai-agents-in-action">AI Agents in Action</a><p>从记忆、规划和反馈延伸到多个智能体。把“提议”和“核验”画成两种职责。读<a href="multi-agent-collaboration.html">多智能体协作</a>时，试着说明哪些结果仍需要工具端的原件。</p></article>
+        <article><small>清华大学出版社</small><a href="https://www.tup.tsinghua.edu.cn/bookscenter/book_11363401.html">Agentic AI 智能体应用开发（第 2 版）</a><p>出版社简介涵盖结构化生成、任务交接、异常处理和评估。把<a href="mentor-workshop.html#p5">回执错配</a>和工具超时分别交给另一位同学处理，检查他拿到的状态能否支持正确的停止决策。</p></article>
+      </div>
+    </div>
+    <h3>动手时查这两处</h3>
+    <ol>
+      <li><a href="https://docs.langchain.com/oss/python/langgraph/interrupts">LangGraph 的中断说明</a>指出恢复时可能重新执行节点，确认后写入也需要考虑提交成功但后续失败。用同一任务编号重复执行，观察<a href="mentor-workshop.html#x2">最终记录数</a>。</li>
+      <li><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic 的智能体评测文章</a>区分执行轨迹和环境最终状态。给助手一段看似完美的回复，工具端却放两份计划，看看<a href="mentor-workshop.html#x3">判分函数</a>能否拦住。</li>
+    </ol>
+    <p><b>学习成果</b>　交付一份能人工重放的记录，指出谁提出动作、谁确认、谁执行、谁独立验收。分开报告需要写入的任务与应当停止的任务。这里的模拟账本没有并发、延迟副本或真实账号，尚不能据此判断生产系统的可靠性。</p>
+    <a href="build-agent.html">查看 AI Agent 完整路线 →</a>
+  </section>
+</main>
+<script>
+if (new URLSearchParams(location.search).get('preview')==='1') {
+  for (const a of document.querySelectorAll('a[href*=".html"]:not([href^="http"])')) {
+    const url=new URL(a.href);
+    url.searchParams.set('preview','1');
+    a.href=url.href;
+  }
+}
+</script>
+</body>
+</html>

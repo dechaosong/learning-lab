@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/positional-encoding.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="D.08">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -234,9 +236,9 @@
       <h2>练习与回顾 · 分清位置信息在哪一步进入网络</h2>
       <form class="quiz choice-exercise" id="position-placement" data-answer="b" data-explanation="加法位置编码作用于进入注意力之前的输入向量；标准 RoPE 则在投影得到 Q 和 K 之后按各自位置旋转，再去计算点积分数。">
         <h3>概念题 · 下面哪个流程符合标准 RoPE 的做法？</h3>
-        <label><input type="radio" name="position-placement" value="a">先算出 Softmax 注意力权重，再对权重矩阵做二维旋转。</label>
+        <label><input type="radio" name="position-placement" value="a" data-feedback="找到第一次计算 Q·K 的位置。若权重已经归一化，旋转还能影响这次打分吗？">先算出 Softmax 注意力权重，再对权重矩阵做二维旋转。</label>
         <label><input type="radio" name="position-placement" value="b">先由输入投影得到 Q 和 K，再按各自的位置编号旋转，最后计算点积。</label>
-        <label><input type="radio" name="position-placement" value="c">RoPE 的作用是替代因果 Mask，阻止模型看到未来位置。</label>
+        <label><input type="radio" name="position-placement" value="c" data-feedback="位置差可以改变打分，却不保证某个权重严格为 0。检查屏蔽未来列的那一步。">RoPE 的作用是替代因果 Mask，阻止模型看到未来位置。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
@@ -267,7 +269,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/positional-encoding.js?v=b3b3cc06b6c6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

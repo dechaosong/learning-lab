@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="assets/neural-networks.css?v=cc0d2cd680d0">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -325,8 +327,8 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <h3>8 · 多层 linear 网络的表达能力</h3>
 <p>如果隐藏层全部使用 <code>linear</code>（恒等激活），只在输出层保留 sigmoid，下列哪项表述准确？</p>
 <label><input type="radio" name="nn-q8" value="affine"> 输出 logit 可折叠为单个仿射函数，因此无法把四个 XOR 角点全部分对。</label>
-<label><input type="radio" name="nn-q8" value="deep"> 只要隐藏层叠得足够深，就一定能表示 XOR。</label>
-<label><input type="radio" name="nn-q8" value="none"> 最终输出的概率 p 也一定是输入 x 的仿射函数。</label>
+<label><input type="radio" name="nn-q8" value="deep" data-feedback="写出 W₂(W₁x+b₁)+b₂，合并同类项。再想想一条直线能否分开两组对角点。"> 只要隐藏层叠得足够深，就一定能表示 XOR。</label>
+<label><input type="radio" name="nn-q8" value="none" data-feedback="先分清送进 sigmoid 的数和出来的概率。画三个等距输入点，概率增量也相同吗？"> 最终输出的概率 p 也一定是输入 x 的仿射函数。</label>
 <button type="submit" class="btn primary">检查理解</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>逐步提示 / 答案</summary><p>多层仿射的 logit 仍可合并为一个仿射函数；sigmoid 单调递增，有效权重非零时 p = 0.5 对应一条直线，权重为零时打分恒定，两者都分不开 XOR。</p></details>
@@ -336,8 +338,8 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <h3>9 · ReLU 在零点的导数</h3>
 <p>在 z = 0 处，ReLU 的导数应该如何理解和处理？</p>
 <label><input type="radio" name="nn-q9" value="zero"> 该点不可微，训练实现通常约定导数取 0。</label>
-<label><input type="radio" name="nn-q9" value="one"> 数学上存在唯一导数，且等于 1。</label>
-<label><input type="radio" name="nn-q9" value="half"> 数学上存在唯一导数，且等于 0.5。</label>
+<label><input type="radio" name="nn-q9" value="one" data-feedback="在 0 左边取一个很小的负数，算它到原点的割线斜率，和右边比较。"> 数学上存在唯一导数，且等于 1。</label>
+<label><input type="radio" name="nn-q9" value="half" data-feedback="两侧斜率的平均值可以用作约定，却不能让左右极限相等。"> 数学上存在唯一导数，且等于 0.5。</label>
 <button type="submit" class="btn primary">检查理解</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>逐步提示 / 答案</summary><p>ReLU 在 z = 0 处没有唯一普通导数，训练实现约定取 0；跨过折点的中心有限差分也不必等于这个约定。</p></details>
@@ -347,8 +349,8 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <h3>10 · 区分“表达能力”与“优化结果”</h3>
 <p>把 tanh 隐藏层网络的参数全初始化为 0 后训练完全不动，由此可以得出什么结论？</p>
 <label><input type="radio" name="nn-q10" value="separate"> 该对称起点的梯度为零导致优化停滞；表达能力和某次优化成败是两回事。</label>
-<label><input type="radio" name="nn-q10" value="incapable"> 所有非线性 MLP 都无法表示 XOR。</label>
-<label><input type="radio" name="nn-q10" value="validation"> 只要把验证集也拿来算梯度，就能证明模型泛化良好。</label>
+<label><input type="radio" name="nn-q10" value="incapable" data-feedback="换一个打破对称性的初值再跑。某个起点没有梯度，能排除别的参数组合吗？"> 所有非线性 MLP 都无法表示 XOR。</label>
+<label><input type="radio" name="nn-q10" value="validation" data-feedback="验证集若也参与更新，就失去了独立检查陌生样本表现的作用。"> 只要把验证集也拿来算梯度，就能证明模型泛化良好。</label>
 <button type="submit" class="btn primary">检查理解</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>逐步提示 / 答案</summary><p>这里只说明全零对称起点的全批梯度为零，无法否定非线性网络的表达能力，也与泛化无关。</p></details>
@@ -391,7 +393,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/neural-networks.js?v=db9ab7aed40d"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

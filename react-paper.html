@@ -9,6 +9,10 @@
   <link rel="stylesheet" href="assets/react-paper.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="G.P1">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -227,7 +231,7 @@
           <fieldset>
             <legend>手算 · 上表中 ReAct 相对 CoT 的指标变化是多少？</legend>
             <label><input type="radio" name="react-delta" value="b">HotpotQA 为 −2.0 个百分点，FEVER 为 +4.6 个百分点。</label>
-            <label><input type="radio" name="react-delta" value="a">两个任务都明显提高，说明 ReAct 普遍比 CoT 更可靠。</label>
+            <label><input type="radio" name="react-delta" value="a" data-feedback="先只算 HotpotQA 的 27.4 减 29.4，再看第二项。两个差值的符号一致吗？">两个任务都明显提高，说明 ReAct 普遍比 CoT 更可靠。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -255,7 +259,29 @@
       <p>这也是后面系列章节要逐一展开的工程主线：<a href="model-adapters.html">G.10 模型适配层</a>负责接入真实模型并录制原始响应；<a href="agent-harness.html">G.11 Agent 运行框架（harness）</a>搭建可审计循环；<a href="durable-agent-execution.html">G.12 持久化与容错执行</a>解决持久化业务记录、进程崩溃与未知提交结果；<a href="agent-tool-boundaries.html">G.13 工具边界与权限控制</a>把好安全关；<a href="agent-trace-evaluation.html">G.14 轨迹回放与评估</a>完成固定分母的回归测试。ReAct 给出了交互循环的骨架，但不能替代这些事务、恢复与验收机制。</p>
     </section>
 
-    <section class="article-section" id="practice">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 环境变了，助手还在背旧答案吗？</h2>
+  <p>另造 8 道查库存题，旧答案原先全对。现在更改若干题的库存，使原答案失效。查证策略能在其中 6 题读到可信的新观测并答对，另外 2 题缺证据而停止。这里的命中只算答案和当前库存相符。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">改动 2 题时，两个策略命中数相同。抽看具体轨迹，检查答案来自新观测还是旧记录。合理停止单列，不能充当命中。这是合成对照，和论文里的两组成绩分开看。 <a href="long-running-agents.html">G.16 · 检查恢复任务时证据是否仍有效</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-g-p1-count" data-answer="0.6" data-explanation="成功交付占 6 / 10。3 次合理停止应另记，不能放进交付的分子。">
+      <label for="transfer-g-p1-value">合成的 10 道库存题中，查证后凭有效证据答对 6 道，答错 1 道，另外 3 道因缺证据按规则停止。以全体任务为分母，成功交付率是多少？请填小数。</label>
+      <input type="text" inputmode="decimal" id="transfer-g-p1-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>成功交付占 6 / 10。3 次合理停止应另记，不能放进交付的分子。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-g-p1-why" data-answer="c" data-explanation="这个用例足以否定“本次按最新观测作答”。要区分缓存、宿主拼接和模型错误，还得查工具返回及实际送入的消息。">
+      <p>把唯一有效的库存观测换成相反数值后，助手仍引用旧数值。哪条结论证据最充分？</p>
+      <label><input type="radio" name="transfer-g-p1" value="a" data-feedback="看完工具调用还要顺着回执追到最终答案。">只要轨迹中出现工具调用，就证明利用了观测</label>
+      <label><input type="radio" name="transfer-g-p1" value="b" data-feedback="一条用例只覆盖一种环境变化，缓存、解析与上下文都可能引入旧值。">可断定模型所有问题都靠记忆作答</label>
+      <label><input type="radio" name="transfer-g-p1" value="c">这个用例未通过观测更新检查，还要定位旧值来源</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
       <h2>练习与动手检验 · 用环境变化证明策略真的在看观察</h2>
       <ol>
         <li>在“原始资料、预算 6、无故障”下运行三个对照。思考并解释：为什么“只给固定答案”碰巧答对了“白石”，却仍然没有通过本章的任务检查？</li>
@@ -285,7 +311,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/react-paper-core.js"></script>
 <script src="assets/react-paper.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

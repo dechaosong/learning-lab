@@ -9,6 +9,10 @@
   <link rel="stylesheet" href="assets/transformer-paper.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="I.06">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -164,7 +168,29 @@
       <div class="warning"><strong>四个经典排错陷阱：</strong>① 仅看硬盘上的权重文件大小就断定单卡能装下训练；② 把 <code>reserved − allocated</code> 误判成显存泄漏；③ 只测一次包含冷启动编译开销的步长就宣布加速或变慢；④ 使用自动混合精度（AMP，Automatic Mixed Precision）并开启梯度缩放（GradScaler）时，忘记先做 <code>unscale</code> 就直接裁剪梯度。</div>
     </section>
 
-    <section class="article-section" id="practice">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 省下 60 MiB，为什么峰值只降 40 MiB？</h2>
+  <p>将一次训练简化成前向与更新两个互不重叠的时段。原来各时段的总占用分别是 140 和 100 MiB。重计算只减少第一个时段的激活，其他条件固定。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">找到曲线开始不再下降的临界点。要再降 10 MiB，先看哪一阶段？真实运行还要测反向、临时工作区和分配器，两个时段只是手算模型。 <a href="sharded-training.html">I.08 · 加入参数收集的临时占用</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-i-06-count" data-answer="40" data-explanation="新峰值是 max(120, 110, 130) = 130 MiB。比较两次整步峰值，下降 170 − 130 = 40 MiB。">
+      <label for="transfer-i-06-value">另一次训练中，前向、反向、更新阶段的最高读数分别是 120、170、130 MiB。只把反向降了 60 MiB。整步峰值降了多少 MiB？</label>
+      <input type="text" inputmode="decimal" id="transfer-i-06-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>新峰值是 max(120, 110, 130) = 130 MiB。比较两次整步峰值，下降 170 − 130 = 40 MiB。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-i-06-why" data-answer="b" data-explanation="带阶段边界的时间序列可以把最高点定位到具体阶段。对比时还要固定设备、批量、预热和统计口径。">
+      <p>要判断是哪一阶段限制了峰值，下一份记录最应包含什么？</p>
+      <label><input type="radio" name="transfer-i-06" value="a" data-feedback="各阶段最高点不一定同时出现，逐项相加对应哪个时刻？">每个阶段各自的最高值再求和</label>
+      <label><input type="radio" name="transfer-i-06" value="b">同一计量口径下带有阶段边界的时间序列</label>
+      <label><input type="radio" name="transfer-i-06" value="c" data-feedback="训练结束后，临时分配往往已经释放。">只记训练结束后仍存活的张量数</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
       <h2>05 · 本地运行代码与自测练习</h2>
       <p>你可以在本地复现本章的 Profiler 采样、9 组无插桩交替计时以及单元测试（详细说明见 <a href="labs/training_systems/README.md">实操指南</a>）：</p>
       <pre class="transformer-code">.venv/bin/python labs/training_systems/profile_step.py --output lab-runs/training-systems/profile
@@ -180,8 +206,8 @@
       </form>
       <form class="quiz choice-exercise" id="systems-peak" data-answer="b" data-explanation="激活重计算只缩减前向保留的中间激活；如果总峰值由优化器状态、大输出头 logits 或其他阶段主导，整体峰值可能保持不变。">
         <h3>开启激活重计算后，中间激活保存量确实变少了，但整步内存峰值却没有下降。以下哪种解释最合理？</h3>
-        <label><input type="radio" name="systems-peak" value="a">只要开启了 Checkpointing，峰值没降就一定是代码写错了。</label>
-        <label><input type="radio" name="systems-peak" value="c">说明这次测试不理想，应该删掉记录换一组更好看的数据。</label>
+        <label><input type="radio" name="systems-peak" value="a" data-feedback="把各阶段内存沿时间排开。如果最高点出现在优化器更新，前向少存激活能改变那个峰值吗？">只要开启了 Checkpointing，峰值没降就一定是代码写错了。</label>
+        <label><input type="radio" name="systems-peak" value="c" data-feedback="保留原始测量，先核对峰值阶段、统计口径和是否预热。删掉反例会丢掉最有用的定位证据。">说明这次测试不理想，应该删掉记录换一组更好看的数据。</label>
         <label><input type="radio" name="systems-peak" value="b">整步峰值可能由其他阶段或持久状态主导，应打开内存时间线核对峰值发生时刻。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
@@ -211,7 +237,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/training-systems-evidence.js"></script>
 <script src="assets/training-systems.js"></script>
 <script src="assets/single-device-training.js"></script>

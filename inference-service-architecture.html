@@ -10,6 +10,10 @@
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="I.10">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -151,14 +155,36 @@
         <p>在“命中、取消和拒绝”记录里，<code>R1</code> 的提示词与 <code>R0</code> 完全相同（都是 3 个词元）。<code>R0</code> 持有原始 KV，前缀缓存池保存了一份克隆，而 <code>R1</code> 刚命中时直接引用了前缀池里的那份克隆张量——每份逻辑 KV 占 3 × 32 × 2 × 4 = 768 B。按引用相加为 2,304 B，去重后为 1,536 B。若按 <code>untyped_storage().data_ptr()</code> 去重、累计 <code>nbytes()</code>，原视图还保留了 Q 那一段，故为 1,152 + 384 + 384 = 1,920 B。以上均不含 logits、分配器和其他运行时开销。进入后续 Decode 步后，<code>R1</code> 拼接出新张量，才会与前缀池彻底分开。</p>
       </details>
 
-      <section class="article-section" id="practice">
+      <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 只看被接纳的请求，漏掉了谁？</h2>
+  <p>窗口内提交 8 条请求，入口拒绝了 2 条，余下 6 条最终都完成或中途取消。固定入口策略，只改变取消数。两种口径都用同一批已完成请求作分子。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">取消数设为 0。系统内部处理可以全部成功，用户仍有两次没有拿到结果。把取消数调到 6，看相同的零分是否足以说明失败原因。 <a href="inference-performance.html">I.11 · 把未完成请求放回性能报告</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-i-10-count" data-answer="0.3333333333333333" data-explanation="四种终态互斥，未交付为 (2 + 1 + 1) / 12 = 1 / 3。">
+      <label for="transfer-i-10-value">12 条提交的终态为完成 8 条、取消 2 条、入口拒绝 1 条、执行失败 1 条。未完成交付的比例是多少？保留三位小数。</label>
+      <input type="text" inputmode="decimal" id="transfer-i-10-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>四种终态互斥，未交付为 (2 + 1 + 1) / 12 = 1 / 3。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-i-10-why" data-answer="b" data-explanation="取消确认是本题约定的终态。额外回执作为异常证据保存，避免一条请求产生两次结算。">
+      <p>收到请求的取消确认后，同一请求又来了一条迟到的成功回执。已有终态表约定取消确认后不能改写。该如何记账？</p>
+      <label><input type="radio" name="transfer-i-10" value="a" data-feedback="同一请求只对应一项终态。把两边的数字相加还能等于提交数吗？">同时计入完成与取消</label>
+      <label><input type="radio" name="transfer-i-10" value="b">保留取消终态，另记迟到事件供核查</label>
+      <label><input type="radio" name="transfer-i-10" value="c" data-feedback="请求已经提交，迟到事件不能改变历史上的入口计数。">丢掉该请求，不再计入提交数</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
         <h2>04 · 动手在本地运行代码与自测</h2>
         <p>在仓库根目录执行以下命令，即可在普通 CPU 上跑通整套服务循环与等价性测试，无需 GPU 或下载权重：</p>
         <pre class="architecture-code" tabindex="0">.venv/bin/python -m unittest labs.inference_service.test_service -v
 .venv/bin/python -m labs.inference_service.run --out lab-runs/inference-service</pre>
         <p>测试脚本会先检查“开启增量 KV”与“每步重算完整前缀”的 logits 误差与因果掩码正确性，再逐帧记录时间戳、词元 ID、缓存长度和块位回收——只看最终 <code>argmax</code>（取概率最大项）选出的词元相同，还不足以确认缓存实现没有数值偏差。</p>
 
-        <form class="quiz numeric-exercise" id="service-length" data-answer="10">
+        <form class="quiz numeric-exercise" id="service-length" data-answer="10" data-mistakes='{"11":"最后刚抽到的 token 还没有送回模型做前向。把已输出和已写进缓存分开数。"}'>
           <label for="service-length-answer">1 · 一条请求的提示词有 5 个 token，开启增量 KV 且已经选出 6 个新 token（尚未释放状态），此时该请求缓存了多少个位置？</label>
           <input id="service-length-answer" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查答案</button>
@@ -166,7 +192,7 @@
           <details><summary>核对推导</summary><p><code>5 + 6 − 1 = 10</code>。第 6 个新 token 刚由 logits 选出并输出，不需要再送回模型前向。</p></details>
         </form>
 
-        <form class="quiz numeric-exercise" id="service-accounting" data-answer="7">
+        <form class="quiz numeric-exercise" id="service-accounting" data-answer="7" data-mistakes='{"5":"这是完成数。若只用它作分母，取消和拒绝的请求就永远消失了。","6":"入口拒绝也属于已提交请求。回到请求进入系统前的位置计数。"}'>
           <label for="service-accounting-answer">2 · 共提交 7 条请求，其中 5 条完成、1 条中途取消、1 条入口拒绝。计算请求完成率时，分母应是多少？</label>
           <input id="service-accounting-answer" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查答案</button>
@@ -196,7 +222,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
   <script src="assets/inference-service-architecture.js?v=e7a3c6d66106"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>

@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/adaptive-optimizers.css?v=220fe8816d4b">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -110,7 +112,7 @@ m′ = 0.9m + 0.1q，v′ = 0.999v + 0.001q²，t′ = t + 1<br>
 <p>把 m 设为 0.5，送入显式零。只重置计数，m′ 和 v′ 是否改变？哪一项位移改变了？到 <a href="training-diagnostics.html#resume">B.14</a> 用新进程复查这个故障。</p>
 </div>
 <form class="numeric-exercise" id="ao-decay" data-answer="1.96" data-explanation="(1 − 0.1 × 0.2) × 2 = 1.96；本步显式零且过去 m 为零即可，v 可非零。"><label for="ao-decay-input">历史矩全为 0、本步梯度显式为 0，已知 θ = 2、η = 0.1、λ = 0.2，AdamW 更新后的 θ 是多少？</label><input id="ao-decay-input" inputmode="decimal" autocomplete="off"><button class="btn" type="submit">核对答案</button><p class="feedback" aria-live="polite"></p><details><summary>推导与答案</summary><p><code>(1 − 0.1 × 0.2) × 2 = 0.98 × 2 = 1.96</code>；若历史一阶矩非零，还会叠加动量位移。</p></details></form>
-<form class="quiz choice-exercise" id="ao-none" data-answer="b" data-explanation="不成立：grad = None 会让优化器跳过该参数（不更新矩也不做权重衰减）；而显式零张量仍会触发历史矩衰减和 weight decay。"><p>对 AdamW 而言，把参数梯度清成显式零张量，与将 <code>param.grad</code> 设为 <code>None</code>，更新效果总是完全相同。</p><label><input type="radio" name="ao-none" value="a">成立</label><label><input type="radio" name="ao-none" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：<code>grad = None</code> 会跳过整个参数更新；显式零梯度则会继续衰减历史矩并执行解耦权重衰减。</p></details></form>
+<form class="quiz choice-exercise" id="ao-none" data-answer="b" data-explanation="不成立：grad = None 会让优化器跳过该参数（不更新矩也不做权重衰减）；而显式零张量仍会触发历史矩衰减和 weight decay。"><p>对 AdamW 而言，把参数梯度清成显式零张量，与将 <code>param.grad</code> 设为 <code>None</code>，更新效果总是完全相同。</p><label><input type="radio" name="ao-none" value="a" data-feedback="给参数留下一次非零动量，再分别把梯度置空和填零。下一步哪一种会继续消耗动量？">成立</label><label><input type="radio" name="ao-none" value="b">不成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：<code>grad = None</code> 会跳过整个参数更新；显式零梯度则会继续衰减历史矩并执行解耦权重衰减。</p></details></form>
 </div>
 </section>
 
@@ -194,7 +196,7 @@ m′ = 0.9m + 0.1q，v′ = 0.999v + 0.001q²，t′ = t + 1<br>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
 <script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
 <script src="assets/adaptive-optimizers.js?v=b8a0235ec9b6"></script>

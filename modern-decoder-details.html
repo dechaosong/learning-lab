@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="assets/text-foundations.css?v=1ed9902bd403">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="D.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -299,6 +301,11 @@ console.log(JSON.stringify(example,null,2));</code></pre>
 
     <section class="article-section tf-bridge" id="tf-foundation">
       <h2>延伸实践 · 装回完整微型 Decoder 做控制变量训练对比</h2>
+  <nav class="section-path" aria-label="本节阅读顺序">
+    <p>先写下实验中允许变化的一项。对照结果时，挑一个表现变差的替换，说明能否把差异归给这一项。</p>
+    <div><a href="#tf-foundation-control">对齐条件</a> <a href="#tf-foundation-results">查训练记录</a> <a href="#tf-foundation-loss">复盘退步</a></div>
+  </nav>
+
       <p>看清单个子块的前向数值后，自然会想追问：把 RMSNorm、等预算 SwiGLU 或 Post-Norm 真正装回一个带有自注意力和梯度反向传播的完整 Decoder 里，训练结果会怎样？下面这组本地 CPU 实验复用 <a href="pytorch-decoder-lab.html">E.15 PyTorch Decoder 实操</a> 的代码，将主实验的 d = 64、4 头缩小为 d = 12、3 头（2 层、学习位置编码长度 16、词表大小 13）。四个版本使用相同的数据划分和 Attention 结构，同一种子下 Attention 初值相同，训练时其参数仍参与更新。每个变体从基线替换一个结构组件，跑完真实训练并检验留出集上的 <strong>NLL（Negative Log-Likelihood，负对数似然）</strong>。</p>
       <figure class="tf-figure" tabindex="0">
         <svg viewBox="0 0 820 290" role="img" aria-label="局部替换装回完整微型 Decoder：每次只改一个变量">
@@ -324,7 +331,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
         </svg>
         <figcaption>为了严格拉平两矩阵与三矩阵的 FFN 参数预算，基线主动去掉了 FFN 偏置项；Post-Norm 变体仍保留末层 LN，用于单独观察归一化位置的影响。</figcaption>
       </figure>
-      <h3>先统一对比条件，再看训练差异</h3>
+      <h3 id="tf-foundation-control">先统一对比条件，再看训练差异</h3>
       <p>实验中对比了四个配置：基线 <code>LN / Pre / ReLU</code>、仅换归一化的 <code>RMS / Pre / ReLU</code>、仅换等预算门控的 <code>LN / Pre / SwiGLU</code>，以及仅换位置的 <code>LN / Post / ReLU</code>。去掉 FFN 偏置后，普通 FFN 取 h = 24（每层 2 × 12 × 24 = 576 个矩阵参数），SwiGLU 取 h = 16（每层 3 × 12 × 16 = 576 个矩阵参数），两者的线性矩阵乘加量也同为每 Token 每层 576 MAC（不过 SwiGLU 仍额外包含 SiLU 激活与逐元素乘法，实际运行速度不一定相同）。</p>
       <p>需要注意的是，整个 2 层模型共有 5 处归一化层（每层 2 处加最后 1 处输出归一化）。换用不含偏置 β 的 RMSNorm 后，总参数量会比 2928 参数的基线减少 5 × 12 = 60 个，变为 2868，不能误以为四个条件的总参数量完全一致。训练统一使用 3 个随机种子（2、7、19），每个配置训练 80 步（每批 8 个样本，共读取 640 次样本，AdamW 学习率 0.003、权重衰减 0、梯度裁剪 1、无预热），同一种子下数据采样顺序保持一致。</p>
       <details>
@@ -332,7 +339,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
         <p>因为种子 2 的下降幅度（−0.18452）远大于另外两次的小幅上升之和，拉低了三者均值（约 −0.05436）。在小规模任务、短步数（80 步）和极少随机种子下，单次运行波动很大——这也提醒我们绝不能只挑表现最好的那一个种子来宣称某种结构“必然更优”。</p>
       </details>
       <div class="lab" id="tfBridge" data-page="decoder">
-        <h3>本地微型 Decoder 替换实验记录</h3>
+        <h3 id="tf-foundation-results">本地微型 Decoder 替换实验记录</h3>
         <div class="tf-controls">
           <label for="tfSelect">选择结构变体</label>
           <select id="tfSelect">
@@ -352,7 +359,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
         <div id="tfSummary" aria-live="polite"></div>
         <details><summary>查看原始记录</summary><pre class="tf-raw" id="tfRaw"></pre></details>
       </div>
-      <h3>为什么一定要连“变差的结果”一起保留？</h3>
+      <h3 id="tf-foundation-loss">为什么一定要连“变差的结果”一起保留？</h3>
       <p>逐个种子查看上方记录就会发现：在种子 2 下，SwiGLU 的验证 NLL（1.61693）明显优于基线（1.80145）；但在种子 7 下，SwiGLU（1.72346）反而比基线（1.70795）更差，种子 19 下也略差（1.54124 对 1.53531）。换用 RMSNorm 时，NLL 和准确率同样未必同向变化。结构收益会与任务规模、超参数和优化路径强烈耦合，只展示有利种子会造成严重的认知偏差。</p>
       <p>此外，全部 12 次训练均已检验每个可训练张量的梯度有限且在训练后发生变化，并附带因果掩码扰动检验与 KV 缓存一致性校验。值得注意的是，训练与推理共用同一套前向结构，但如果更换了归一化层或 FFN 变体，整个前向函数已经改变，推理阶段绝不能复用旧结构生成的 KV 缓存。</p>
       <form class="quiz numeric-exercise" id="tf-rms-difference" data-answer="60">
@@ -387,7 +394,7 @@ console.log(JSON.stringify(example,null,2));</code></pre>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/modern-decoder-details-core.js?v=8b3d1590e17d"></script>
 <script src="assets/modern-decoder-details.js?v=cf01aa6718bc"></script>
 <script src="assets/text-foundations-evidence.js?v=d9eca7dd8315"></script>

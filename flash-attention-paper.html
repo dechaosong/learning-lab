@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/flash-attention-paper.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="I.P1">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -321,17 +323,17 @@
 
       <form class="quiz choice-exercise" id="flash-q3" data-answer="b" data-explanation="分块会改变浮点加法次序，因此不要求逐位一致；稠密注意力的二次算术量仍在，减少的是显存读写与保存空间。">
         <h3>3 · FlashAttention 所说的“Exact（精确）”准确含义是什么？</h3>
-        <label><input type="radio" name="flash-q3" value="a">跨硬件和内核实现结果逐比特完全一致</label>
+        <label><input type="radio" name="flash-q3" value="a" data-feedback="用不同顺序把浮点数加起来。即使公式相等，末位也可能发生什么变化？">跨硬件和内核实现结果逐比特完全一致</label>
         <label><input type="radio" name="flash-q3" value="b">在相同条件下计算同一个稠密注意力数学函数，而非稀疏或低秩近似</label>
-        <label><input type="radio" name="flash-q3" value="c">把注意力的总浮点运算次数从二次降为了线性</label>
+        <label><input type="radio" name="flash-q3" value="c" data-feedback="画出所有查询块与键块的配对。分块省掉中间存储后，有哪些配对真的不用算了？">把注意力的总浮点运算次数从二次降为了线性</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
 
       <form class="quiz choice-exercise" id="flash-q4" data-answer="c" data-explanation="反向需在与前向相同的数学条件下重算概率，否则梯度对应的是另一套前向函数；带 Dropout 时必须复用同一随机掩码。">
         <h3>4 · 反向按块重算注意力概率 <code>P</code> 时，必须严格满足哪项约束？</h3>
-        <label><input type="radio" name="flash-q4" value="a">反向阶段可以任意更换掩码形状</label>
-        <label><input type="radio" name="flash-q4" value="b">如果前向用了 Dropout，反向再重新随机抽一套掩码即可</label>
+        <label><input type="radio" name="flash-q4" value="a" data-feedback="重新计算时若让一个未来位置变得可见，得到的梯度还对应原来的前向函数吗？">反向阶段可以任意更换掩码形状</label>
+        <label><input type="radio" name="flash-q4" value="b" data-feedback="同一个元素如果前向被丢弃、反向却被保留，梯度将沿哪条实际不存在的路径返回？">如果前向用了 Dropout，反向再重新随机抽一套掩码即可</label>
         <label><input type="radio" name="flash-q4" value="c">必须复用与前向完全一致的数学条件，包括掩码、缩放系数与随机性状态</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
@@ -364,7 +366,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/flash-attention-paper.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

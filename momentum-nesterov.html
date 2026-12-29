@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/momentum-nesterov.css?v=220fe8816d4b">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -139,7 +141,7 @@
 <section class="article-section" id="practice">
 <h2>5 · 迁移练习与回顾</h2>
 <div class="prose">
-<form class="quiz choice-exercise" id="mn-fixed" data-answer="b" data-explanation="不成立：不同优化器更新后会走到不同的参数位置，真实训练时必须在各自当前位置重新求导；喂同一串外部梯度只能检验状态递推公式，不能比较优化效果。"><p>给 SGD、Momentum 和 NAG 喂同一串预先存好的梯度，就是严格公平的真实目标优化比较。</p><label><input type="radio" name="mn-fixed" value="b">不成立</label><label><input type="radio" name="mn-fixed" value="a">成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：不同优化器会到达不同参数点，从而看到不同的真实梯度；固定外部梯度序列只能核对递推算法实现是否正确。</p></details></form>
+<form class="quiz choice-exercise" id="mn-fixed" data-answer="b" data-explanation="不成立：不同优化器更新后会走到不同的参数位置，真实训练时必须在各自当前位置重新求导；喂同一串外部梯度只能检验状态递推公式，不能比较优化效果。"><p>给 SGD、Momentum 和 NAG 喂同一串预先存好的梯度，就是严格公平的真实目标优化比较。</p><label><input type="radio" name="mn-fixed" value="b">不成立</label><label><input type="radio" name="mn-fixed" value="a" data-feedback="第一步之后，两个优化器的位置若不同，把位置代回同一个二次函数，它们的斜率还会相同吗？">成立</label><button class="btn" type="submit">核对判断</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：不同优化器会到达不同参数点，从而看到不同的真实梯度；固定外部梯度序列只能核对递推算法实现是否正确。</p></details></form>
 <p><strong>独立手算迁移题：</strong>对二维目标 <code>f(x, y) = ½(x² + 4y²)</code>，从 <code>θ₀ = [1, 1]</code>、<code>v₀ = [0, 0]</code> 出发，取 <code>η = 0.1</code>、<code>μ = 0.5</code>，请手算两步 NAG 的前瞻点、梯度、速度与新位置；再说明如果把目标函数换成圆形地形，为什么不能直接沿用旧表里的梯度。</p>
 <details><summary>参考答案与自检要点</summary><p>第 1 步：前瞻点 <code>[1, 1]</code>，梯度 <code>[1, 4]</code>，速度 <code>v₁ = [−0.1, −0.4]</code>，新位置 <code>θ₁ = [0.9, 0.6]</code>。第 2 步：前瞻点 <code>y₂ = [0.9, 0.6] + 0.5[−0.1, −0.4] = [0.85, 0.4]</code>，梯度 <code>g₂ = [0.85, 1.6]</code>，速度 <code>v₂ = [−0.135, −0.36]</code>，新位置 <code>θ₂ = [0.765, 0.24]</code>。更换目标后必须重新求导，梯度一般不同。若两个目标共享驻点，在该点梯度都为零。理解了 <code>q</code> 与 <code>θ</code> 的换算关系后，可以继续学习 <a href="adaptive-optimizers.html">B.11 自适应优化：AdaGrad、RMSProp 与 Adam</a>。</p></details>
 </div>
@@ -161,7 +163,7 @@
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/optimizers-learning-rate-core.js?v=2b5dba249028"></script>
 <script src="assets/optimizers-learning-rate-panels.js?v=fa78df2c2ba6"></script>
 <script src="assets/momentum-nesterov.js?v=51a64a1076b2"></script>

@@ -14,6 +14,8 @@
 #traceEvents .first-trace-failure{background:#ffd2b1}</style>
 <link rel="stylesheet" href="assets/agent-regression.css?v=4a105968e4d9">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.14">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -328,7 +330,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
       <fieldset>
         <legend>1 · 9 次固定试验里成功了 4 次，在报告界面隐藏其余 5 行失败记录后，真实成功率是多少？</legend>
         <label><input type="radio" name="trace-denom" value="b">依然是 4/9，即 44.44%。</label>
-        <label><input type="radio" name="trace-denom" value="a">变为 4/4，即 100%。</label>
+        <label><input type="radio" name="trace-denom" value="a" data-feedback="清除筛选条件再数一遍。隐藏的失败行是否已经从原始评估任务中撤销？">变为 4/4，即 100%。</label>
       </fieldset>
       <button class="btn primary">检查</button>
       <p class="feedback" aria-live="polite"></p>
@@ -337,7 +339,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="trace-ablation" data-answer="b" data-explanation="运行器自报成功不代表任务真的做对；两组试验在独立核验器上都只通过 4 题，去掉验证器只是多制造了 1 次错误完成声明。">
       <fieldset>
         <legend>2 · 去掉最终验证器后，运行框架输出的 <code>succeeded</code> 数量变多了，这说明系统能力变强了吗？</legend>
-        <label><input type="radio" name="trace-ablation" value="a">是的，运行器报告成功次数更多，说明更可靠。</label>
+        <label><input type="radio" name="trace-ablation" value="a" data-feedback="将自报成功逐条交给独立核验器。两组新增的成功声明中，真正多通过了几道？">是的，运行器报告成功次数更多，说明更可靠。</label>
         <label><input type="radio" name="trace-ablation" value="b">没有；要看独立核验器结果，这里只是多出了 1 次错误完成声明。</label>
       </fieldset>
       <button class="btn primary">检查</button>
@@ -347,7 +349,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="trace-recovery" data-answer="b" data-explanation="完整执行轨迹必须保留从异常发生到成功恢复的全链条证据，不能因为最终通过就擦除早期故障。">
       <fieldset>
         <legend>3 · 一条恢复轨迹记录到的首个异常是 <code>unknown</code>，但经过同键重试后，最终独立核验器判定通过。报告该如何处理？</legend>
-        <label><input type="radio" name="trace-recovery" value="a">把早期的 <code>unknown</code> 删掉，让报告看起来从未出错。</label>
+        <label><input type="radio" name="trace-recovery" value="a" data-feedback="若只看最后一条记录，下一位维护者如何复现未知状态、核对恢复顺序和尝试次数？">把早期的 <code>unknown</code> 删掉，让报告看起来从未出错。</label>
         <label><input type="radio" name="trace-recovery" value="b">完整保留早期故障记录，同时如实报告本次任务恢复成功。</label>
       </fieldset>
       <button class="btn primary">检查</button>
@@ -388,7 +390,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-trace-evaluation.js"></script>
 <script src="assets/agent-regression.js?v=f31db5a681af"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

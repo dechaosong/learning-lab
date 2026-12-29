@@ -22,6 +22,8 @@
     .ptf-inline-controls label{display:grid;gap:6px;font-size:13px;color:var(--ink)}
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="E.19">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -441,8 +443,8 @@
         <h4>5 · 概念诊断：Clip-Higher 为什么只抬高上界？</h4>
         <p>DAPO 将裁剪区间从对称的 <code>[0.80, 1.20]</code> 改为非对称的 <code>[0.80, 1.28]</code>，最直接的机制意图是什么？</p>
         <label><input type="radio" name="ptf-q5" value="b">推迟所有正优势词进入上侧平台的时点，让探索词也有更多上升空间，负优势的下侧阈值不变。</label>
-        <label><input type="radio" name="ptf-q5" value="a">让高频套话词更快涨到概率 1.0，加速模型停止探索。</label>
-        <label><input type="radio" name="ptf-q5" value="c">完全取消策略裁剪，让所有样本都能无上限更新。</label>
+        <label><input type="radio" name="ptf-q5" value="a" data-feedback="上界放宽只改变正优势项被截断的位置。它有指定哪些词必须涨到概率 1 吗？">让高频套话词更快涨到概率 1.0，加速模型停止探索。</label>
+        <label><input type="radio" name="ptf-q5" value="c" data-feedback="把 0.28 代入 1+ε，仍然能算出一个有限的截断点。下界又是多少？">完全取消策略裁剪，让所有样本都能无上限更新。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>答案 B。正优势时起点概率 0.05 对应的平台起点由 0.060 移到 0.064。40% 指 (0.28 − 0.20) / 0.20，概率仍能越界，熵需另测。</p></details>
@@ -451,8 +453,8 @@
       <form class="quiz choice-exercise" id="ptf-q6" data-answer="c" data-explanation="MoE 路由抖动会放大单 Token 比率方差，且单 Token 裁剪与序列级奖励粒度不匹配；GSPO 的长度归一化序列比率把优化和裁剪统一到序列层。">
         <h4>6 · 概念诊断：GSPO 为何更契合 MoE 强化学习？</h4>
         <p>在稀疏 MoE 模型的强化学习训练中，GSPO 用序列级几何平均比率替代逐 Token 比率，核心原因是什么？</p>
-        <label><input type="radio" name="ptf-q6" value="a">因为 MoE 模型不能计算每个 Token 的对数概率。</label>
-        <label><input type="radio" name="ptf-q6" value="b">因为 GSPO 可以跳过奖励验证器，不需要计算组内优势。</label>
+        <label><input type="radio" name="ptf-q6" value="a" data-feedback="路由变化可能使词元概率波动。区分概率很不稳定和完全无法计算。">因为 MoE 模型不能计算每个 Token 的对数概率。</label>
+        <label><input type="radio" name="ptf-q6" value="b" data-feedback="把比率从单词元变成整条序列后，仍需知道哪个回答更好。优势从哪里来？">因为 GSPO 可以跳过奖励验证器，不需要计算组内优势。</label>
         <label><input type="radio" name="ptf-q6" value="c">因为 MoE 路由变化会让单 Token 比率出现高方差尖刺，序列级长度归一化比率既与序列奖励保持同一粒度，又能减弱单点极值对序列比率的影响。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
@@ -480,7 +482,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/post-training-frontiers.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

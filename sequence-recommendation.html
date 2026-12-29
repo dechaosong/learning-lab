@@ -9,6 +9,8 @@
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="C.09">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -227,9 +229,9 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
         <form class="choice-exercise" id="sqEx5" data-answer="b" data-explanation="纯内容打分只依赖每本历史书与候选书的向量，反转序列只是调换了计算行的顺序，不改变加权和。">
           <h3>5 · 顺序辨析</h3>
           <p>固定待评候选和温度 τ，当候选条件注意力没有加入位置编码或时间特征时，把历史顺序彻底反转，哪项结论正确？</p>
-          <label><input type="radio" name="sqChoice5" value="a">模型一定会更关注反转后的最后一本</label>
+          <label><input type="radio" name="sqChoice5" value="a" data-feedback="如果每本书的分数只读自己的向量和候选向量，哪一个输入告诉它自己排在最后？">模型一定会更关注反转后的最后一本</label>
           <label><input type="radio" name="sqChoice5" value="b">兴趣摘要完全不变，相同书籍的权重只是换了行</label>
-          <label><input type="radio" name="sqChoice5" value="c">只要把温度 τ 调到小于 1，就能识别先后顺序</label>
+          <label><input type="radio" name="sqChoice5" value="c" data-feedback="温度会拉大分数差距。将两行互换后，新公式能读到位置编号吗？">只要把温度 τ 调到小于 1，就能识别先后顺序</label>
           <button class="btn" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>答案与理由</summary><p>选第二项。在缺乏位置或时间信号时，加法交换律依然成立；降低温度只能让权重更集中，不能凭空产生顺序信息。</p></details>
@@ -239,8 +241,8 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
           <h3>6 · 构造不偷看答案的训练样本</h3>
           <p>给定完整事件序列 A → B → C → E，哪种设置能让每个时间步合规地预测下一本书？</p>
           <label><input type="radio" name="sqChoice6" value="a">输入 [A, B, C]，目标 [B, C, E]，并施加因果 Mask 屏蔽未来位置</label>
-          <label><input type="radio" name="sqChoice6" value="b">输入 [B, C, E]，目标 [B, C, E]，直接读取目标再预测目标</label>
-          <label><input type="radio" name="sqChoice6" value="c">输入 [A, B, C]，目标 [B, C, E]，但允许每一行查看完整输入序列</label>
+          <label><input type="radio" name="sqChoice6" value="b" data-feedback="预测第一个 B 时，先查当前输入格有没有 B。直接复制这格能把任务做对吗？">输入 [B, C, E]，目标 [B, C, E]，直接读取目标再预测目标</label>
+          <label><input type="radio" name="sqChoice6" value="c" data-feedback="第一行预测 B，第二个输入正好是 B。哪些列必须在第一行被遮住？">输入 [A, B, C]，目标 [B, C, E]，但允许每一行查看完整输入序列</label>
           <button class="btn" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>答案与理由</summary><p>选第一项。第三项中第 1 行已经能直接读到位于第 2 列的 B（也就是它要预测的目标），构成了典型的未来信息泄漏；哪怕最后一行看不到序列外的 E，也无法弥补前面位置的泄漏。</p></details>
@@ -249,8 +251,8 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
         <form class="choice-exercise" id="sqEx7" data-answer="c" data-explanation="DIN 强调围绕目标候选激活局部兴趣，SASRec 强调编码因果前缀以预测下一项；本页交互实验是对两者核心思想的简化演示。">
           <h3>7 · 区分 DIN 与 SASRec</h3>
           <p>关于 DIN 与 SASRec，下列哪项对照最准确？</p>
-          <label><input type="radio" name="sqChoice7" value="a">DIN 必须使用归一化 Softmax，而且天然就能识别行为先后</label>
-          <label><input type="radio" name="sqChoice7" value="b">SASRec 的因果约束允许在预测 B 时直接读取输入里的 B</label>
+          <label><input type="radio" name="sqChoice7" value="a" data-feedback="把同一历史换两个目标候选，观察激活权重。候选相关性本身能提供时间顺序吗？">DIN 必须使用归一化 Softmax，而且天然就能识别行为先后</label>
+          <label><input type="radio" name="sqChoice7" value="b" data-feedback="画出第一行可见的前缀。读到 B 后再预测 B，模型还需要学习下一步吗？">SASRec 的因果约束允许在预测 B 时直接读取输入里的 B</label>
           <label><input type="radio" name="sqChoice7" value="c">DIN 强调按当前候选筛选相关历史，SASRec 强调编码因果前缀来预测下一项；本页展示的是两者的核心机制简化版</label>
           <button class="btn" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -260,8 +262,8 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
         <form class="choice-exercise" id="sqEx8" data-answer="b" data-explanation="PAD 不是真实行为；当没有有效 Key 时，应输出全零占位并明确标记无个人证据，避免对全 −∞ 计算 Softmax。">
           <h3>8 · 填充位与空历史的边界处理</h3>
           <p>如果一段历史输入里只有两个 PAD、没有任何有效阅读记录，哪种处理方式是合理的？</p>
-          <label><input type="radio" name="sqChoice8" value="a">给两个 PAD 各分配 0.5 的权重，视作两次阅读</label>
-          <label><input type="radio" name="sqChoice8" value="c">把输出 0 分解释为“用户对所有候选书都不感兴趣”</label>
+          <label><input type="radio" name="sqChoice8" value="a" data-feedback="删掉两个填充位，真实历史还剩几本？权重和为 1 不能凭空增加阅读记录。">给两个 PAD 各分配 0.5 的权重，视作两次阅读</label>
+          <label><input type="radio" name="sqChoice8" value="c" data-feedback="检查有效位置计数。空历史下的占位分可以用来区分喜欢和讨厌吗？">把输出 0 分解释为“用户对所有候选书都不感兴趣”</label>
           <label><input type="radio" name="sqChoice8" value="b">将所有权重与输出设为 0，标明“无个人证据”，交由冷启动策略回退</label>
           <button class="btn" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -290,7 +292,7 @@ loss = cross_entropy(logits[valid], target[valid] - 1)
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/sequence-recommendation.js?v=8ea33ceae1b6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

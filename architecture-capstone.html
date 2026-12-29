@@ -9,6 +9,10 @@
   <link rel="stylesheet" href="assets/inference-service.css?v=5af276077f84">
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="I.12">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -209,14 +213,36 @@
       <p>至此，质量、内存预算与延迟三项事前目标全部通过。顺便对照一下上一章：<a href="inference-performance.html">I.11</a> 的 42 次计时用的是随机初始化权重，而本章用的是训练后的权重，二者来自两组独立运行——工程交付中绝不能悄悄把一套实验的速度拼到另一套实验的质量上。</p>
     </section>
 
-    <section class="article-section" id="handoff">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 多写一个位置，预算为什么突然跳一块？</h2>
+  <p>沿用微型模型的单层例子。每个位置 K 与 V 各有 32 个 FP32 元素，共 256 B。这里改成按需分配，每块有 4 个位置。只有一条请求，块间没有共享。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">在第 8 和第 9 个位置之间切换。新增有效数据是 256 B，整块分配却多 1024 B。若启动时已经预留全部块，进程占用可能完全不变。 <a href="inference-service-architecture.html">I.10 · 区分已输出的 token 与实际缓存位置</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-i-12-count" data-answer="1024" data-explanation="分别分配 2 块和 1 块，总容量 12 个位置，只用 8 个。暂空 (12 − 8) × 256 = 1024 B。">
+      <label for="transfer-i-12-value">每个位置占 256 B，每块 4 个位置。两条请求分别写入 5 和 3 个位置，块互不共享。按整块分配后合计暂空多少字节？</label>
+      <input type="text" inputmode="decimal" id="transfer-i-12-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>分别分配 2 块和 1 块，总容量 12 个位置，只用 8 个。暂空 (12 − 8) × 256 = 1024 B。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-i-12-why" data-answer="c" data-explanation="每条请求各有自己的末块，分别向上取整后再相加。若实现支持共享，必须按实际引用和分配规则重算。">
+      <p>为什么不能先把长度相加再做一次向上取整？</p>
+      <label><input type="radio" name="transfer-i-12" value="a" data-feedback="刚好整除时也要多分一块吗？看分配规则。">因为每次都要多分一整块</label>
+      <label><input type="radio" name="transfer-i-12" value="b" data-feedback="存储类型保持不变。变化的是请求之间可否共用一个块。">因为每个位置的 FP32 大小变了</label>
+      <label><input type="radio" name="transfer-i-12" value="c">因为两条请求不能复用彼此的空槽</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="handoff">
       <h2>05 · 动手在本地复现，并提前写好排查预案</h2>
       <p>一份扎实的架构方案还要交代“万一不达标怎么办”：如果<strong>验证质量不达标</strong>，优先排查下一词标签对齐、模板隔离、因果掩码和训练损失曲线，确实需要增加数据或训练步数时应记录为新版本实验，绝不能事后偷偷放宽门槛；如果<strong>延迟超标</strong>，先检查线程绑定、计时边界和各阶段耗时拆解，不能靠剔除长请求来美化 P95；如果<strong>容量预算超额</strong>，应减少最大并发或截断长度并明确入口拒绝策略，而不能只在纸面上假想把精度改小就宣称达标。</p>
       <p>在仓库根目录运行以下两条命令，即可亲自在本地完整复现本节的训练、预算校验和服务压测：</p>
       <pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.inference_service.capstone --out lab-runs/inference-service/capstone
 .venv/bin/python -m unittest labs.inference_service.test_service -v</pre>
 
-      <form class="quiz numeric-exercise" id="cap-kv" data-answer="16384">
+      <form class="quiz numeric-exercise" id="cap-kv" data-answer="16384" data-mistakes='{"4096":"数的是浮点元素。最后要乘每个 FP32 元素的字节数。","8192":"检查是否同时计入 K 和 V 两份缓存。"}'>
         <label for="cap-kv-answer">1 · 本章微型模型每层每个 token 缓存 <code>2 × 32</code> 个 FP32 浮点数（每数 4 字节）。16 块共 64 个位置槽的逻辑 KV Cache 占多少字节？</label>
         <input id="cap-kv-answer" type="text" inputmode="decimal">
         <button class="btn primary" type="submit">检查答案</button>
@@ -224,7 +250,7 @@
         <details><summary>核对推导</summary><p>每槽占 <code>2 × 32 × 4 = 256 B</code>，64 个槽合计 <code>256 × 64 = 16,384 B</code>（16 KiB）。加上 41,344 B 权重共 57,728 B。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="cap-adam" data-answer="60">
+      <form class="quiz numeric-exercise" id="cap-adam" data-answer="60" data-mistakes='{"15":"数的是标量个数。这里还要乘每个标量占用的字节数。"}'>
         <label for="cap-adam-answer">2 · AdamW 优化器除了保存一阶矩 <code>m</code> 和二阶矩 <code>v</code> 外，还会为全部 15 个参数张量各维护一个 FP32 步数标量（4 字节）。这些步数标量合计额外占用多少字节？</label>
         <input id="cap-adam-answer" type="text" inputmode="decimal">
         <button class="btn primary" type="submit">检查答案</button>
@@ -246,7 +272,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
 <script src="assets/architecture-capstone.js?v=6dfa60d7b68d"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>

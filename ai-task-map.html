@@ -9,6 +9,10 @@
   <link rel="stylesheet" href="assets/ai-task-map.css?v=b85e6c1cb54b">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="0.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -122,6 +126,12 @@
   </figure>
 </section>
 
+<section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 预测变大，误差一定变小吗？</h2>
+  <p>明天真实借出 7 本书，模型原来猜 5 本。把预测改成 9 本，预测值更大，也从低估变成了高估。先不训练，比较这两次预测的平方误差。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">把滑块从 5 拖到 9，中间会经过误差为零的一点。只看平方误差能知道应该往哪边改吗？试着把带正负号的残差也写出来。 <a href="linear-regression.html">A.01 · 对照直线和点之间的偏差</a></p>
+</section>
 <section class="article-section" id="practice">
   <h2>练习 · 先找依据，再选答案</h2>
   <p>下面八道小题分别检验手算、训练信号、标签重叠与系统边界。建议先自己思考作答，再展开提示核对推理过程。</p>
@@ -133,7 +143,7 @@
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与推导</summary><p>先乘后加：2 × 3 + 1 = 7。权重 w 表示 x 每增加 1 时预测值的增量，b 是截距。</p></details>
   </form>
-  <form class="quiz numeric-exercise" id="task-q2" data-answer="4" data-explanation="误差为 7 − 9 = −2，平方误差为 (−2)² = 4；取平方后，偏高和偏低都会受到正向惩罚。">
+  <form class="quiz numeric-exercise" id="task-q2" data-answer="4" data-explanation="误差为 7 − 9 = −2，平方误差为 (−2)² = 4；取平方后，偏高和偏低都会受到正向惩罚。" data-mistakes='{"-2":"这是有方向的残差。题目问平方误差，下一步要让负残差也产生非负代价。","2":"这是绝对误差。比较误差大小为 2 时取绝对值和平方的结果。"}'>
     <h3>2 · 预测值是 7、真实标签是 9，单条样本的平方误差是多少？</h3>
     <label for="task-q2-input">你的数值答案</label>
     <input id="task-q2-input" inputmode="decimal" autocomplete="off">
@@ -143,9 +153,9 @@
   </form>
   <form class="quiz choice-exercise" id="task-q3" data-answer="self" data-explanation="自监督学习依然会构造明确的输入与目标并计算损失，不能把“没有人工逐条标注”等同于无监督聚类。">
     <h3>3 · 语言模型预测下一个 Token 时，标准答案直接取自原文后续内容，这属于哪种训练信号？</h3>
-    <label><input type="radio" name="task-q3" value="none"> 没有人工标注，所以完全没有训练目标</label>
+    <label><input type="radio" name="task-q3" value="none" data-feedback="把一句话遮住最后一个词。原句里已经有可以核对的目标，标注从哪里来？"> 没有人工标注，所以完全没有训练目标</label>
     <label><input type="radio" name="task-q3" value="self"> 自监督学习：由原始序列自身构造预测目标</label>
-    <label><input type="radio" name="task-q3" value="reward"> 只要输出是文字，就属于强化学习</label>
+    <label><input type="radio" name="task-q3" value="reward" data-feedback="看训练信号来自下一词的真实位置，还是一次行动之后环境给出的奖励。输出形式不能区分两者。"> 只要输出是文字，就属于强化学习</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>自监督学习依然会构造明确的输入与目标并计算损失，不能把“没有人工逐条标注”等同于无监督聚类。</p></details>
@@ -153,8 +163,8 @@
   <form class="quiz choice-exercise" id="task-q4" data-answer="structure" data-explanation="簇编号是在拟合过程中按距离目标自动形成的；给每个簇起业务名字属于事后的人工解读。">
     <h3>4 · K-means 聚类没有类别标签，该如何准确描述它在做什么？</h3>
     <label><input type="radio" name="task-q4" value="structure"> 按照簇内距离目标分配样本，并迭代更新聚类中心</label>
-    <label><input type="radio" name="task-q4" value="guess"> 随机分组，没有任何优化目标</label>
-    <label><input type="radio" name="task-q4" value="supervised"> 算出来的簇编号天然就是人工定义好的类别</label>
+    <label><input type="radio" name="task-q4" value="guess" data-feedback="换一个中心后，样本到中心的距离平方和会变化。这个量能用来比较两种分组吗？"> 随机分组，没有任何优化目标</label>
+    <label><input type="radio" name="task-q4" value="supervised" data-feedback="把两个簇的编号互换，距离完全相同。编号本身能决定人工类别的语义吗？"> 算出来的簇编号天然就是人工定义好的类别</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>簇编号是在拟合过程中按距离目标自动形成的；给每个簇起业务名字属于事后的人工解读。</p></details>
@@ -162,7 +172,7 @@
   <form class="quiz choice-exercise" id="task-q5" data-answer="overlap" data-explanation="领域、模型方法、训练信号和运行阶段属于不同维度，深度学习完全可以用于推荐系统。">
     <h3>5 · 把同一个系统同时称为“深度学习推荐系统”，这种说法矛盾吗？</h3>
     <label><input type="radio" name="task-q5" value="overlap"> 不矛盾，深度学习描述方法，推荐系统描述任务场景</label>
-    <label><input type="radio" name="task-q5" value="exclusive"> 矛盾，一个系统只能归入一个领域</label>
+    <label><input type="radio" name="task-q5" value="exclusive" data-feedback="给同一个系统填两栏。一栏写想帮谁挑什么，另一栏写靠什么模型学。两栏能否同时填满？"> 矛盾，一个系统只能归入一个领域</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>领域、模型方法、训练信号和运行阶段属于不同维度，深度学习完全可以用于推荐系统。</p></details>
@@ -170,7 +180,7 @@
   <form class="quiz choice-exercise" id="task-q6" data-answer="fixed" data-explanation="判断是否在训练，要看是否计算损失并更新权重；在提示词里放几条示例本身并不等同于微调。">
     <h3>6 · 参数固定的模型在读入两条对话示例后给出回答，它的权重会自动更新吗？</h3>
     <label><input type="radio" name="task-q6" value="fixed"> 不会，这只改变了当前输入上下文，权重保持固定</label>
-    <label><input type="radio" name="task-q6" value="updated"> 会，示例只要进入上下文就会更新模型权重</label>
+    <label><input type="radio" name="task-q6" value="updated" data-feedback="删掉示例，再开一个空白会话。上一次的例子曾经过反向传播和参数更新吗？"> 会，示例只要进入上下文就会更新模型权重</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>判断是否在训练，要看是否计算损失并更新权重；在提示词里放几条示例本身并不等同于微调。</p></details>
@@ -178,16 +188,16 @@
   <form class="quiz choice-exercise" id="task-q7" data-answer="no" data-explanation="执行工具动作和训练策略是两件事：工具回执改变的是当前任务状态，并没有更新模型参数。">
     <h3>7 · 一个 Agent 成功调用了一次外部工具，这足以说明它正在做强化学习吗？</h3>
     <label><input type="radio" name="task-q7" value="no"> 不能，还要看是否用奖励信号去更新策略参数；单看工具调用循环本身不够</label>
-    <label><input type="radio" name="task-q7" value="yes"> 足以说明，成功就是奖励，所以一定是强化学习</label>
+    <label><input type="radio" name="task-q7" value="yes" data-feedback="收到成功回执后，变的是任务记录还是策略参数？找出你认为执行了策略更新的那一步。"> 足以说明，成功就是奖励，所以一定是强化学习</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>执行工具动作和训练策略是两件事：工具回执改变的是当前任务状态，并没有更新模型参数。</p></details>
   </form>
   <form class="quiz choice-exercise" id="task-q8" data-answer="supervised" data-explanation="监督标签完全可以来自线上曝光点击日志，不过标签是否成熟、曝光偏差与选择偏差仍需在建模时单独处理。">
     <h3>8 · 用历史点击日志训练一个多层感知机（MLP），最准确的描述是什么？</h3>
-    <label><input type="radio" name="task-q8" value="rl"> 只要有用户行为反馈，就一定是强化学习</label>
+    <label><input type="radio" name="task-q8" value="rl" data-feedback="把一次曝光及后续点击写成 (x, y)。单靠这个配对就能训练预测器，哪里用到了策略回报？"> 只要有用户行为反馈，就一定是强化学习</label>
     <label><input type="radio" name="task-q8" value="supervised"> 基于曝光点击标签做监督学习，可用于推荐排序</label>
-    <label><input type="radio" name="task-q8" value="none"> 日志不是人工手写的答案，所以不属于监督学习</label>
+    <label><input type="radio" name="task-q8" value="none" data-feedback="标签可以从事件生成。先限定观察窗口，再看哪条日志能给出 0 或 1。"> 日志不是人工手写的答案，所以不属于监督学习</label>
     <button class="btn primary" type="submit">检查答案</button>
     <p class="feedback" aria-live="polite"></p>
     <details><summary>提示与解释</summary><p>监督标签完全可以来自线上曝光点击日志，不过标签是否成熟、曝光偏差与选择偏差仍需在建模时单独处理。</p></details>
@@ -281,7 +291,7 @@
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main></div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/ai-task-map.js?v=c5bcb457d0c1"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body></html>

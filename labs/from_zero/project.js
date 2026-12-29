@@ -2,8 +2,14 @@
 
 // The learner file only contains plain JavaScript functions. The same tests run in the
 // browser and with node check.cjs N. No later implementation is injected into either one.
-function projectKit(name, lessons, mount, sandbox) {
+function projectKit(name, lessons, mount, sandbox, extension) {
   const units = lessons();
+  const kit = programKit(name,units,mount,sandbox,false);
+  if (units.extra && extension) kit.extra=programKit(name,units.extra,extension,sandbox,true);
+  return kit;
+}
+
+function programKit(name, units, mount, sandbox, advanced) {
   const stages = units.map(([functions, test]) => ({
     names:functions.map(fn => fn.name),
     signatures:functions.map(fn => fn.toString().split('\n')[0].replace(/\s*\{$/,'')),
@@ -13,11 +19,11 @@ function projectKit(name, lessons, mount, sandbox) {
   const exam = units.exam.toString();
   const checks = [...stages.map(step=>step.test),exam];
   const reference = stages.map(step=>step.solution).join('\n\n');
-  function verify(tests) {
+  function verify(tests,advanced) {
     const log=[];
     for (let n=0; n<tests.length; n++) {
       const expect=(ok,why)=>{if (!ok) throw Error(why);};
-      const step = n===9 ? '毕业任务' : '第 '+(n+1)+' 章';
+      const step = n===(advanced?3:9) ? '毕业任务' : (advanced?'进阶第 ':'第 ')+(n+1)+' 章';
       try { log.push(step+' ✓ '+tests[n](expect)); }
       catch (error) { throw Error(step+' · '+error.message); }
     }
@@ -25,20 +31,22 @@ function projectKit(name, lessons, mount, sandbox) {
   }
   function runChecks(code,count) {
     const n=count==='exam'?checks.length:count;
-    const call = '('+verify.toString()+')([\n'+checks.slice(0,n).join(',\n')+'\n])';
+    const call = '('+verify.toString()+')([\n'+checks.slice(0,n).join(',\n')+'\n],'+advanced+')';
     return '"use strict";\ntry {\nconst logs=[];console.log=(...a)=>{if(logs.length<6)logs.push(a.map(v=>typeof v==="object"?JSON.stringify(v):String(v)).join(" "))};\n'+
       code+'\n;const results='+call+';\npostMessage({ok:true,text:logs.concat(results).join("\\n")});'+
       '\n} catch(e) {postMessage({ok:false,text:String(e.message||e)})}';
   }
   function cli(code) {
-    return "'use strict';\n"+code+'\n\nmodule.exports = {run};\n'+
+    const entry=advanced?'investigate':'run';
+    return "'use strict';\n"+code+'\n\nmodule.exports = {'+entry+'};\n'+
       'if (require.main === module) {\n'+
       "  const input = process.argv[2] ? JSON.parse(require('node:fs').readFileSync(process.argv[2],'utf8')) : {};\n"+
-      '  console.log(JSON.stringify(run(input),null,2));\n}\n';
+      '  console.log(JSON.stringify('+entry+'(input),null,2));\n}\n';
   }
   function html(code) {
     // All authored code remains a quoted worker payload, including literal closing script tags.
-    const title=name==='station'?'声间 · 我的电台':'两节课 · 我的选课助手';
+    const title=advanced?(name==='station'?'声间 · 改版评测':'两节课 · 计划执行'):
+      (name==='station'?'声间 · 我的电台':'两节课 · 我的选课助手');
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title></head>'+
       '<body style="background:#f4f7fb;margin:0"><main id="app" style="max-width:980px;margin:auto;padding:16px"></main>'+
@@ -72,10 +80,10 @@ function projectKit(name, lessons, mount, sandbox) {
   }
   function checker() {
     const body=verify.toString();
-    return "'use strict';\nconst name="+JSON.stringify(name)+';\nconst mount='+mount.toString()+
+    return "'use strict';\nconst name="+JSON.stringify(name)+';\nconst advanced='+advanced+';\nconst mount='+mount.toString()+
       ';\nconst sandbox='+sandbox.toString()+';\nconst verify='+body+
       ';\nconst checks='+JSON.stringify(checks)+';\n'+
-      'const tests=checks.map((_,i)=>"("+verify.toString()+")(["+checks.slice(0,i+1).join(",\\n")+"])");\n'+
+      'const tests=checks.map((_,i)=>"("+verify.toString()+")(["+checks.slice(0,i+1).join(",\\n")+"],"+advanced+")");\n'+
       '('+harness.toString()+')(tests,'+cli.toString()+','+html.toString()+');\n';
   }
   return {stages,reference,exam,runChecks,html,cli,checker};

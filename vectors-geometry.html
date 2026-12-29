@@ -9,6 +9,10 @@
   <link rel="stylesheet" href="assets/vectors-geometry.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="M.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -235,10 +239,16 @@
       </ol>
     </section>
 
-    <section class="article-section" id="practice">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 箭头拉长三倍，方向变了吗？</h2>
+  <p>固定 a = [3, 4]，初始 b = [1, 0]。只给 b 乘正数。对比变换前后的余弦相似度，同时核对点积与长度的变化。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">换成 6 倍，观察分子和分母。再在纸上试试乘 −1 与乘 0，前者方向翻转，后者使余弦无定义。滑块有意只接受正倍数。 <a href="two-tower-retrieval.html">C.07 · 把相似度用到向量召回</a></p>
+</section>
+<section class="article-section" id="practice">
       <h2>练习 · 先写完整算式，再检查定义域</h2>
 
-      <form class="quiz numeric-exercise" id="vg-square-ex" data-answer="25" data-tolerance="0.00001" data-explanation="3² + 4² = 9 + 16 = 25；注意平方范数还没有开方。">
+      <form class="quiz numeric-exercise" id="vg-square-ex" data-answer="25" data-tolerance="0.00001" data-explanation="3² + 4² = 9 + 16 = 25；注意平方范数还没有开方。" data-mistakes='{"5":"这是向量的长度。题目要平方范数，保留平方和即可。"}'>
         <h3>1 · 平方范数</h3>
         <label for="vg-square-answer">[3, 4] 的平方 L2 范数是多少？</label>
         <input id="vg-square-answer" inputmode="decimal">
@@ -247,7 +257,7 @@
         <details><summary>提示 / 答案</summary><p>3² + 4² = 9 + 16 = 25；还没有开方。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-norm-ex" data-answer="5" data-tolerance="0.00001" data-explanation="√((−3)² + (−4)²) = √25 = 5，长度始终是非负数。">
+      <form class="quiz numeric-exercise" id="vg-norm-ex" data-answer="5" data-tolerance="0.00001" data-explanation="√((−3)² + (−4)²) = √25 = 5，长度始终是非负数。" data-mistakes='{"25":"这是平方范数。再取非负平方根。"}'>
         <h3>2 · 长度与负号</h3>
         <label for="vg-norm-answer">[−3, −4] 的 L2 范数是多少？</label>
         <input id="vg-norm-answer" inputmode="decimal">
@@ -313,7 +323,7 @@
       <form class="quiz choice-exercise" id="vg-zero-ex" data-answer="undefined" data-explanation="零向量长度为 0，无法归一化，因此单位方向、余弦与夹角都未定义；不能由点积为 0 推出夹角 90°。">
         <h3>9 · 零向量边界</h3>
         <p>[0, 0] 与 [4, 0] 的余弦相似度是什么？</p>
-        <label><input type="radio" name="vg-zero" value="zero"> 0，说明两者夹角是 90°。</label>
+        <label><input type="radio" name="vg-zero" value="zero" data-feedback="点积是 0，但请再算一遍余弦公式的分母。长度为零时可以做这个除法吗？"> 0，说明两者夹角是 90°。</label>
         <label><input type="radio" name="vg-zero" value="undefined"> 未定义，因为零向量没有可归一化的方向。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -323,7 +333,7 @@
         <h3>10 · 同向缩放对照</h3>
         <p>保持非零向量 a 不变，把非零向量 b 换成 2b，会发生什么？</p>
         <label><input type="radio" name="vg-scale" value="same"> 点积翻倍，余弦保持不变。</label>
-        <label><input type="radio" name="vg-scale" value="both"> 点积与余弦都翻倍。</label>
+        <label><input type="radio" name="vg-scale" value="both" data-feedback="第二个向量变长后，分子和分母各多了几倍？把这个倍数约去再判断。"> 点积与余弦都翻倍。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -355,7 +365,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/vectors-geometry.js?v=985363f6db57"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

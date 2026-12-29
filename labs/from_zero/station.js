@@ -345,6 +345,164 @@ function stationLessons() {
     check(!second.cold && second.n===291 && second.receipt.at===5,'结算后要重建用户向量并重新训练');
     return 'Z 首位 · 0.5000 → 旧报告排除 12 人\n新听众 3 条曝光、1 个正例 → 291 行排序样本，进入第 5 轮';
   };
+  // The extension starts with the same functions and log as the nine-chapter application.
+  function historyAt(data, at) {
+    validate(data);
+    if (!Number.isSafeInteger(at) || at<1) throw Error('评测轮次必须为正整数');
+    const start=new Map();
+    for (const item of data.items) {
+      const t=item.from===undefined ? 1 : item.from;
+      if (!Number.isSafeInteger(t) || t<1) throw Error('上架轮次无效 '+item.id);
+      start.set(item.id,t);
+    }
+    for (const e of data.events)
+      if (e.at<start.get(e.id)) throw Error('上架前曝光 '+e.id);
+    const items=data.items.filter(r=>start.get(r.id)<=at);
+    const past=data.events.filter(e=>e.at<at);
+    const test=data.events.filter(e=>e.at===at);
+    const cases=[], partial=[], empty=[];
+    for (const user of new Set(test.map(e=>e.user))) {
+      const seen=test.filter(e=>e.user===user);
+      if (seen.length!==items.length) { partial.push(user); continue; }
+      const truth=seen.filter(e=>e.y).map(e=>e.id);
+      if (!truth.length) { empty.push(user); continue; }
+      cases.push({user,truth});
+    }
+    return {items,past,cases,partial,empty};
+  }
+
+  function overlap(a,b) {
+    if (!a || !b) return 0;
+    const length=Math.sqrt(dot(a,a)*dot(b,b));
+    return length ? Math.max(0,Math.min(1,dot(a,b)/length)) : 0;
+  }
+
+  function diversify(pool,shows,lambda) {
+    if (!Number.isFinite(lambda) || lambda<0 || lambda>1) throw Error('λ 应在 0 到 1 之间');
+    const feed=[];
+    while (feed.length<3 && feed.length<pool.length) {
+      const remaining=pool.filter(r=>!feed.some(f=>f.id===r.id));
+      const round=remaining.map(({id,score})=>{
+        const similarity=Math.max(0,...feed.map(f=>overlap(shows.get(id),shows.get(f.id))));
+        return {id,score,similarity,value:lambda*score-(1-lambda)*similarity};
+      });
+      round.sort((a,b)=>b.value-a.value || order(a,b));
+      feed.push(round[0]);
+    }
+    return feed;
+  }
+
+  function fourth() {
+    const data=sample();
+    const clicks=['AG','BK','CI','AJ','EK','FL','DG','BH','CL','AK','CH','DI'];
+    clicks.forEach((ids,i)=>{
+      for (const item of data.items)
+        data.events.push({at:4,user:'U'+(i+1),id:item.id,y:Number(ids.includes(item.id))});
+    });
+    return data;
+  }
+
+  function investigate({data=fourth(),at=3,width=4,lambda=0.6}={}) {
+    if (!Number.isSafeInteger(width) || width<1) throw Error('召回宽度必须为正整数');
+    const {items,past,cases,partial,empty}=historyAt(data,at);
+    const result={at,width,lambda,partial,empty,training:past.length,available:items.length,rows:[],summary:null};
+    if (!cases.length) return result;
+    const model=train({items,events:past});
+    const {shows}=factors(past);
+    const describe=(list,pos)=>({
+      ids:list.slice(0,3).map(r=>r.id),
+      topics:new Set(list.slice(0,3).map(r=>model.items.get(r.id).topic)).size,
+      ...metrics(list,pos)
+    });
+    for (const {user,truth} of cases) {
+      const pos=new Set(truth);
+      const {pool}=recommend(model,user,width,0);
+      const picks=diversify(pool,shows,lambda);
+      const a=describe(pool,pos), b=describe(picks,pos);
+      const candidates=pool.map(r=>r.id);
+      const covered=truth.filter(id=>candidates.includes(id)).length/pos.size;
+      result.rows.push({user,truth,candidates,covered,a,b,picks,delta:b.ndcg-a.ndcg});
+    }
+    const rows=result.rows;
+    const mean=f=>rows.reduce((s,r)=>s+f(r),0)/rows.length;
+    const version=k=>({
+      ndcg:mean(r=>r[k].ndcg),recall:mean(r=>r[k].recall),topics:mean(r=>r[k].topics),
+      reach:new Set(rows.flatMap(r=>r[k].ids)).size/items.length
+    });
+    const wins=rows.filter(r=>r.delta>0).length, losses=rows.filter(r=>r.delta<0).length;
+    result.summary={a:version('a'),b:version('b'),covered:mean(r=>r.covered),
+      delta:mean(r=>r.delta),wins,losses,ties:rows.length-wins-losses};
+    return result;
+  }
+
+  stages.extra=[
+    [[historyAt],check=>{
+      const d=sample();
+      d.items.push({id:'Z',title:'海风',topic:'自然',text:'潮声',from:4});
+      const three=historyAt(d,3);
+      check(three.items.length===12 && three.past.length===288 && three.past.every(e=>e.at<3) &&
+        three.cases.length===11 && three.empty.join()==='U12' && !three.partial.length,
+        '按当时目录算人数。U12 看满了，没有点击');
+      check(three.cases.find(r=>r.user==='U1').truth.slice().sort().join()==='G,J','只用本轮点击判分');
+      d.events.push({user:'U1',at:4,id:'Z',y:1});
+      const four=historyAt(d,4);
+      check(four.items.length===13 && four.partial.join()==='U1' && !four.cases.length,'曝光不足不能补零');
+      let failed=false;
+      try {historyAt({...d,events:[{user:'X',at:2,id:'Z',y:0}]},3);} catch {failed=true;}
+      check(failed,'检查上架前曝光');
+      return '第 3 轮 · 288 条历史，11 人可比，1 人无点击。第 4 轮 1 人曝光不全';
+    }],
+    [[overlap,diversify],check=>{
+      const pool=['C','A','B'].map((id,i)=>({id,score:[0.5,0.9,0.8][i]}));
+      const shows=new Map([['A',[1,0]],['B',[3,4]],['C',[0,1]]]);
+      check(Math.abs(overlap([1,0],[3,4])-0.6)<1e-9 && overlap([1,0],[-1,0])===0 &&
+        overlap([0,0],[1,0])===0 && overlap(undefined,[1,0])===0,'归一化，负值截零，处理缺失和零向量');
+      const list=diversify(pool,shows,0.6);
+      check(list.map(r=>r.id).join('')==='ACB' && Math.abs(list[1].value-0.3)<1e-9 &&
+        Math.abs(list[2].similarity-0.8)<1e-9 && Math.abs(list[2].value-0.16)<1e-9,
+        '第二步选 C，最后一步 B 要与 A 和 C 都比较');
+      check(diversify(pool,shows,1).map(r=>r.id).join('')==='ABC' && pool[0].id==='C' &&
+        diversify(pool.slice(0,1),shows,0).length===1,'λ=1 恢复原始分顺序，别改输入或补位');
+      return 'λ=0.6 · A → C → B · 最后一步相似度 0.8';
+    }],
+    [[fourth,investigate],check=>{
+      const control=investigate({lambda:1});
+      check(control.rows.length===11 && control.summary.ties===11 && control.summary.delta===0 &&
+        Math.abs(control.summary.a.ndcg-0.3842085805)<1e-8,'检查第 3 轮对照组的 11 人与原始分排序');
+      const test=investigate({lambda:0.6,width:4});
+      check(test.rows.every(r=>r.b.recall<=r.covered && r.a.recall<=r.covered &&
+        r.b.ids.join()===r.picks.map(p=>p.id).join()) && test.summary.losses+test.summary.wins>0,
+        '两份榜单用同一候选池，核对逐人得失');
+      const u4=test.rows.find(r=>r.user==='U4');
+      check(u4 && u4.a.ids.join()==='A,G,D' && u4.b.ids.join()==='A,J,C' &&
+        u4.candidates.includes('D') && Math.abs(u4.delta+0.6934264036)<1e-8,
+        'U4 的 D 和 G 都在池里，B 应少命中两项');
+      check(Math.abs(test.summary.b.topics-20/11)<1e-8 && test.summary.ties===4 &&
+        Math.abs(test.summary.covered-20/22)<1e-8 && investigate({lambda:0.4}).summary.b.reach===0.5,
+        '每屏主题数按人平均。目录覆盖率对所有人最终出现过的节目去重');
+      const d=fourth(), hold=investigate({data:d,at:4});
+      check(d.events.length===576 && hold.training===432 && hold.rows.length===12 &&
+        hold.rows.find(r=>r.user==='U12').truth.slice().sort().join()==='D,I','第 4 轮只能用 432 条历史训练');
+      const empty=investigate({data:sample(),at:4});
+      check(!empty.rows.length && empty.summary===null,'没有可比请求时不报均值');
+      return '第 3 轮 '+test.summary.wins+' 胜 / '+test.summary.ties+' 平 / '+test.summary.losses+' 负 · 第 4 轮独立重训';
+    }]
+  ];
+  stages.extra.exam=check=>{
+    const data=fourth();
+    data.items.push({id:'Z',title:'新节目',topic:'音乐',text:'夜曲',from:4});
+    const old=investigate({data,at:3,lambda:0.6});
+    check(old.rows.length===11 && old.summary.wins===2 && old.summary.losses===5,
+      '未来节目不得改变旧榜');
+    const incomplete=investigate({data,at:4});
+    check(incomplete.partial.length===12 && incomplete.summary===null,'不能填充不存在的曝光');
+    data.events.push({user:'U4',id:'Z',at:4,y:1});
+    const one=investigate({data,at:4,width:1,lambda:1});
+    check(one.rows.length===1 && one.partial.length===11 && one.rows[0].user==='U4' &&
+      one.rows[0].truth.length===3 && one.summary.delta===0 && one.summary.a.recall<=one.summary.covered,
+      '只给 U4 补一条真实曝光，不能让其余听众进入分母');
+    return '新节目只在第 4 轮出现 · 可比听众 11 → 0 → 1 · 相同算法差值为零';
+  };
   return stages;
 }
 

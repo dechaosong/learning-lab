@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/build-course.css?v=abd89b6503ea">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-project="agent" data-chapter="0.build-agent">
 <a class="skip-link" href="#main-content">跳到课程</a>
@@ -16,7 +18,7 @@
   <div class="topbar"><a href="index.html#build">← 编程实战</a><a href="build-recommender.html">从零搭建一个推荐系统 →</a></div>
   <header class="lesson-hero">
     <div>
-      <p class="eyebrow">9 章项目主线　/　8 节基础练习　/　JavaScript</p>
+      <p class="eyebrow">9 章主线　/　3 章进阶　/　8 节基础练习　/　JavaScript</p>
       <h1>从零制作<span>一个 AI Agent</span></h1>
       <p class="lede">从空白文件写一个选课助手。输入中文需求，训练模型决定下一步，让它查目录、核对时长、回答追问，再用新任务检验它。</p>
       <div class="toolbar"><a class="btn primary" id="projectStart" href="mentor-workshop.html#p1">从空文件开始 →</a><a class="btn" href="mentor-workshop.html#app">先试成品</a></div>
@@ -55,6 +57,14 @@
       <a href="mentor-workshop.html#p9"><span>09</span><div><b>换一份目录</b><small>接上对话记忆，替换决策模型</small></div></a>
     </div>
     <a class="project-exam" href="mentor-workshop.html#graduate">毕业任务 · 换数据验收，导出可独立打开的网页 →</a>
+    <h3>进阶项目 · 经确认写入学习计划</h3>
+    <p>让助手在本地模拟账本里保存两节课。亲自决定是否授权，练习丢回执后查账，最后验证恰好写入一份。可接入自己的九章代码或参考主线。</p>
+    <div class="chapters extension-list">
+      <a href="mentor-workshop.html#x1"><span>+1</span><div><b>确认一份计划</b><small>核对提案、约束和证据</small></div></a>
+      <a href="mentor-workshop.html#x2"><span>+2</span><div><b>丢回执后查账</b><small>让重复提交只产生一条记录</small></div></a>
+      <a href="mentor-workshop.html#x3"><span>+3</span><div><b>验收实际写入</b><small>区分交付、正确停止和失败</small></div></a>
+    </div>
+    <a class="project-exam" href="workshop-reading.html#mentor">带着一道题选课和读书 · AI Agent 阅读指南 →</a>
   </div>
   <div class="overview">
     <h2>基础练习 · 单独拆开难点</h2>
@@ -223,7 +233,7 @@ console.log(JSON.parse(raw).action);          // catalog</pre>
     </div>
     <p>固定分母 12。Q11 目录为空，有证据说明无合适课程，属于完成了查询的交付。Q07 政策冲突、Q08 关键时长未知，分别说明原因属于合理拒答。Q10 预算耗尽、Q12 持续超时都归为失败。规则版交付率为 8/12，另有 2 次合理拒答。四次非交付都不能写成成功推荐。</p>
     <form class="quiz choice-exercise" id="stopping" data-answer="failed" data-explanation="保护预算是正确行为，但没有拿到足够证据完成原任务。">
-      <h3>持续超时后按上限停下，业务任务算什么？</h3><label><input type="radio" name="stop" value="done">已经交付</label><label><input type="radio" name="stop" value="refused">有充分证据的合理拒答</label><label><input type="radio" name="stop" value="failed">本次任务失败</label><button class="btn" type="submit">核对</button><output class="feedback"></output>
+      <h3>持续超时后按上限停下，业务任务算什么？</h3><label><input type="radio" name="stop" value="done" data-feedback="交付需要能验收的结果。检查最后一步有无满足全部约束的清单。">已经交付</label><label><input type="radio" name="stop" value="refused" data-feedback="预算用完只能说明还没查清。你能指出足以排除所有可行解的证据吗？">有充分证据的合理拒答</label><label><input type="radio" name="stop" value="failed">本次任务失败</label><button class="btn" type="submit">核对</button><output class="feedback"></output>
     </form>
     <div class="coding" data-code="judge"><p>先核对 <code>report.id</code>、<code>total</code>、<code>points</code> 和 <code>result</code>。<code>audit(id, report.ledger)</code> 会独立比对原始回执，返回 <code>{seen,points}</code> 或 null。冲突只需政策，空主题需要政策和目录，其余要三项齐全。用 <code>target(id, total)</code> 查手算清单，用 <code>verifyItem(id, x, seen)</code> 查五条引用和分数。</p>
       <p class="hint">按 <code>result.kind</code> 分辨 recommend、no_feasible、conflict、insufficient。只有前两种可能交付。要求空答案的分支还要确认没有私自附带推荐。用 <code>same</code> 比较有序列表。公开答案只适合这套固定题，换题必须先重新做答案纸。</p></div>
@@ -270,7 +280,7 @@ node agent.cjs Q01 replay</pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 <script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script>
 <script src="assets/capstone-projects-evidence.js?v=632cf4515183"></script>
@@ -279,6 +289,6 @@ node agent.cjs Q01 replay</pre>
 <script src="labs/from_zero/workbook.js?v=f1825103363b"></script>
 <script src="assets/build-agent.js?v=d919f6c9ac43"></script>
 <script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
-<script src="assets/build-course.js?v=4c46a4ee3b01"></script>
+<script src="assets/build-course.js?v=051ccbf7ab2c"></script>
 </body>
 </html>

@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/matrix-shapes.css?v=bc5b00f1ec0a">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="M.03">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -311,7 +313,7 @@
         <h3>4 · 合法形状</h3>
         <p>矩阵 A 的形状是 (2, 3)、B 的形状是 (2, 2)，乘积 AB 合法吗？</p>
         <label><input type="radio" name="ms-q4" value="inner"> 不合法，左边列数与右边行数不同。</label>
-        <label><input type="radio" name="ms-q4" value="outer"> 合法，输出 (2, 2)，外侧维度相等就够了。</label>
+        <label><input type="radio" name="ms-q4" value="outer" data-feedback="取左矩阵一行和右矩阵一列，分别数元素。三个数能和两个数逐对相乘再相加吗？"> 合法，输出 (2, 2)，外侧维度相等就够了。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -329,7 +331,7 @@
         <h3>6 · 转置的顺序</h3>
         <p>对于合法的实矩阵乘积，哪一条恒等式普遍成立？</p>
         <label><input type="radio" name="ms-q6" value="reverse"> (AB)ᵀ = BᵀAᵀ。</label>
-        <label><input type="radio" name="ms-q6" value="same"> (AB)ᵀ = AᵀBᵀ。</label>
+        <label><input type="radio" name="ms-q6" value="same" data-feedback="设 A 为 2×3、B 为 3×4。先写出转置后的目标形状，再检查你选的两个因子能否按这个顺序相乘。"> (AB)ᵀ = AᵀBᵀ。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -355,7 +357,7 @@
       <form class="quiz choice-exercise" id="ms-q9" data-answer="column" data-explanation="axis = 1 被压缩成长度 1 但保留了这一轴，形状 (2, 1) 可以正确地按行广播减回 X。">
         <h3>9 · keepdims 的作用</h3>
         <p>X 的形状是 (2, 3)，沿 <code>axis = 1</code> 求均值且 <code>keepdims = true</code>，结果形状是什么？</p>
-        <label><input type="radio" name="ms-q9" value="vector"> (2,)，直接删去特征轴。</label>
+        <label><input type="radio" name="ms-q9" value="vector" data-feedback="检查 keepdims 的值。压缩特征后，要让均值仍与原来的每一行对齐，末尾应保留什么？"> (2,)，直接删去特征轴。</label>
         <label><input type="radio" name="ms-q9" value="column"> (2, 1)，保留长度为 1 的特征轴。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -364,7 +366,7 @@
       <form class="quiz choice-exercise" id="ms-q10" data-answer="semantic" data-explanation="(2,) 与 (2, 2) 从最右边匹配时落在了最后一轴上，会把两条样本的均值按列减出去，不是逐行中心化。">
         <h3>10 · 形状合法也可能减错轴</h3>
         <p>2 × 2 的矩阵 X 沿 <code>axis = 1</code> 求均值并去掉该轴得到 (2,)，直接算 <code>X − mean</code> 会怎样？</p>
-        <label><input type="radio" name="ms-q10" value="safe"> 既然广播合法，就一定按每行减去了自己的均值。</label>
+        <label><input type="radio" name="ms-q10" value="safe" data-feedback="取两行均值 2 和 8，写成一维数组。广播后第一行的两列分别会被减去多少？"> 既然广播合法，就一定按每行减去了自己的均值。</label>
         <label><input type="radio" name="ms-q10" value="semantic"> 广播合法，但从最右轴向左对齐，两个行均值被当作列偏移量。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -397,7 +399,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/matrix-shapes.js?v=4b2b09591cfe"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

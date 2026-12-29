@@ -40,7 +40,7 @@
     .oed-two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:18px 0}
     .oed-panel{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
     .oed-panel h3,.oed-panel h4{margin:0 0 10px;font-size:16px}
-    #oedToggleFix{height:auto;min-height:42px;padding:10px 14px;line-height:1.45;white-space:normal}
+    #oedToggleFix{height:auto;min-height:44px;padding:10px 14px;line-height:1.45;white-space:normal}
     .oed-three-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:20px 0 6px}
     .oed-step-box{background:#fff;border:1px solid var(--line);border-top:3px solid var(--blue);border-radius:8px;padding:16px;font-size:14px}
     .oed-step-box h4{margin:0 0 8px;font-size:15px}
@@ -49,6 +49,10 @@
     @media(max-width:600px){.oed-svg-box svg{min-width:480px}}
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/request-trace.css?v=f3a1dcd2e71e">
+<script defer src="assets/request-trace.js?v=f4bdef3e2bc9"></script>
 </head>
 <body data-chapter="C.15">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -418,7 +422,22 @@
         </details>
       </section>
 
-      <section class="article-section" id="exercises">
+      <section class="article-section" id="request-walk">
+  <h2>同一笔推荐 3/3 · 计划命中，报表为什么没涨？</h2>
+  <p>接上同一请求。对照组 4 次分配中 2 次有点击。实验组 R04 至 R06 的曝光和点击固定，R07 由你调整。每个请求只算一次，有点击记 1。假设 R07 只在展示 C 时点击 C，超时则展示 A、B。这里统计有点击的请求占比。</p>
+  <p>先设 K=3、扣 15 分、关闭超时。再只打开超时，核对哪一行的曝光变了。按分配统计时，回退也属于实验策略产生的结果。四次合成请求只能说明分母会怎样影响结论，不能估计真实用户的增量。</p>
+  <div class="request-lab"></div>
+  <p class="small">独立合成案例。每个开关只改变当前环节，后续按新输入重算。K 决定候选范围，扣分只作用于第二个位置，超时只替换实际曝光。没有训练新模型或发起线上请求。</p>
+  <form class="quiz numeric-exercise" id="transfer-r08-3" data-answer="10" data-tolerance="0.0001" data-mistakes="{&quot;0&quot;: &quot;0 是保留全部请求的差值。题目让你复现删掉超时后的错算。&quot;, &quot;20&quot;: &quot;20% 是相对涨幅。题目问的是两个百分数直接相减。&quot;, &quot;60&quot;: &quot;60% 是筛选后的实验组比例，还要减去对照组比例。&quot;}" data-explanation="全量差为 3/6 − 3/6 = 0。删掉超时后是 3/5 − 3/6 = 0.1，虚增 10 个百分点。">
+    <h3>换数据独立做 · R08（3/3）</h3>
+    <p>换一批数据。两组各分配 6 次请求，分别有 3 次点击。实验组 1 次超时回退且未点。只从实验组删掉这次超时，与仍保留全部对照请求相比，会虚报多少个百分点的提升？</p>
+    <label>你的答案 <input type="text" inputmode="decimal" autocomplete="off"></label>
+    <button type="submit" class="btn primary">核对答案</button>
+    <p class="feedback"></p>
+    <details><summary>看推导</summary><p>全量差为 3/6 − 3/6 = 0。删掉超时后是 3/5 − 3/6 = 0.1，虚增 10 个百分点。</p></details>
+  </form>
+</section>
+<section class="article-section" id="exercises">
         <h2>05 · 练习 · 6 道手算与排障检验题</h2>
         <p>所有题目均不依赖记忆背诵，请结合上文公式与侦探台亲自验算；数值题允许小数四舍五入容差。</p>
 
@@ -461,9 +480,9 @@
         <form class="quiz choice-exercise" id="oed-q5" data-answer="b" data-explanation="离线误用曝光之后才更新的终态特征会导致未来信息泄漏，离线 AUC 虚高而线上真实特征滞后导致掉分；必须严格按推理时刻 t₀ 实时特征快照重训。">
           <h3>5 · 排障识别：离线大涨 +1.80 pp、线上反跌的特征穿越</h3>
           <p>新排序模型新增“物品当日总点击数”特征后，离线 AUC 暴涨 +1.80 pp，但上线真实 CTR 下跌 −0.36 pp；检查发现该特征在离线训练表里的均值是线上实时快照的 3 倍多（PSI = 0.38）。逐请求回查确认输入使用了推理后才新增的点击。最合理的定位与修法是？</p>
-          <label><input type="radio" name="oed-a5" value="a">把线上学习率调大 3 倍，让线上模型强行追上离线 AUC。</label>
+          <label><input type="radio" name="oed-a5" value="a" data-feedback="先对比同一次曝光在两个时间点的特征值。增大学习率能让线上提前知道未来点击吗？">把线上学习率调大 3 倍，让线上模型强行追上离线 AUC。</label>
           <label><input type="radio" name="oed-a5" value="b">离线样本拼接误读了曝光之后的当日终态值（未来特征穿越）；改为严格落盘推理时刻 t₀ 实时特征快照后重新训练验证。</label>
-          <label><input type="radio" name="oed-a5" value="c">只要线下高线上低就说明所有统计特征都没用，应直接删除全部非 ID 特征。</label>
+          <label><input type="radio" name="oed-a5" value="c" data-feedback="把每个统计特征按请求时刻重建。哪些可以复现，哪些需要移除，能一概而论吗？">只要线下高线上低就说明所有统计特征都没用，应直接删除全部非 ID 特征。</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 b。训练—推理一致性（Zinkevich Rules of ML #29–#32）的核心做法，是在线上推理发生的那一刻同步记录真实特征值并直接喂给训练，绝不用离线回溯终态表替代。</p></details>
@@ -472,8 +491,8 @@
         <form class="quiz choice-exercise" id="oed-q6" data-answer="c" data-explanation="全量请求 CTR 差为 −0.78 个百分点。假定慢请求成功时 CTR 为 6.60%，估算降级损失为 1.38 个百分点。修复后重新随机实验验证净收益。">
           <h3>6 · 排障与归因：如何正确拆分模型收益与超时降级损耗？</h3>
           <p>本例按请求随机分流，样本比例检验通过，但总 CTR 下跌 −0.78 pp，排查发现实验组 30% 请求因延迟超时回退到了热门列表。下一步最科学的归因与决策流程是？</p>
-          <label><input type="radio" name="oed-a6" value="a">在报表里过滤掉超时的 30% 请求，直接拿剩下 70% 成功请求和对照组全量比，看到正收益就全量发布。</label>
-          <label><input type="radio" name="oed-a6" value="b">只要总盘下跌就说明新模型结构完全无效，立刻废弃模型不做进一步拆解。</label>
+          <label><input type="radio" name="oed-a6" value="a" data-feedback="只留下响应快的请求，实验组和对照组的请求难度还相同吗？把降级流量的点击也加回来。">在报表里过滤掉超时的 30% 请求，直接拿剩下 70% 成功请求和对照组全量比，看到正收益就全量发布。</label>
+          <label><input type="radio" name="oed-a6" value="b" data-feedback="将完成精排和超时回退的请求分开，再按各自占比合回。哪一环拖低了总盘？">只要总盘下跌就说明新模型结构完全无效，立刻废弃模型不做进一步拆解。</label>
           <label><input type="radio" name="oed-a6" value="c">保留全量请求的 −0.78 pp。用同请求重放检查排序，对未曝光列表的点击率做假设，修复超时后重跑随机实验。</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -498,7 +517,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/online-experiment-diagnostics.js?v=2e5f238ebede"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

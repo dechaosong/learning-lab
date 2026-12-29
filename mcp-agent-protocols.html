@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/course-figures.css">
   <link rel="stylesheet" href="assets/agent-guardrails.css?v=cafead69f076">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.15">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -370,7 +372,7 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
         <form class="choice-exercise" id="protocol-count" data-answer="b" data-explanation="initialize、tools/list 与 tools/call 各产生 1 对请求和响应（共 6 条），再加上 1 条无回复的 notifications/initialized 单向通知，总共 7 条消息，工具实际执行 1 次。">
           <fieldset>
             <legend>手算 · 正常路径一共传输几条消息？</legend>
-            <label><input type="radio" name="protocol-count" value="a">8 条，<code>notifications/initialized</code> 也必须回复一条响应。</label>
+            <label><input type="radio" name="protocol-count" value="a" data-feedback="先圈出带请求 ID 的消息。initialized 是通知，回复时有哪个请求 ID 可以匹配？">8 条，<code>notifications/initialized</code> 也必须回复一条响应。</label>
             <label><input type="radio" name="protocol-count" value="b">7 条，且工具实际执行 1 次。</label>
           </fieldset>
           <button class="btn primary">检查</button>
@@ -390,7 +392,7 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
         <form class="choice-exercise" id="protocol-cancel" data-answer="b" data-explanation="取消请求可能在竞争中晚于完成事件到达；父任务必须读取实际状态、取消结果与产物，把“发出取消”和“真正取消成功”区分开。">
           <fieldset>
             <legend>状态辨析 · 发出取消请求后，收到先前已完成的任务产物，应当怎么处理？</legend>
-            <label><input type="radio" name="protocol-cancel" value="a">直接丢弃产物，并对外宣布该业务从未发生。</label>
+            <label><input type="radio" name="protocol-cancel" value="a" data-feedback="把完成事件放到取消消息之前。父任务在确认最终状态之前，能保证后台从未产生产物吗？">直接丢弃产物，并对外宣布该业务从未发生。</label>
             <label><input type="radio" name="protocol-cancel" value="b">检查任务最终状态、取消反馈与产物内容，区分取消请求与实际取消。</label>
           </fieldset>
           <button class="btn primary">检查</button>
@@ -424,7 +426,7 @@ python3 -m unittest discover -s labs/agent_protocols -p 'test_*.py' -v</pre>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/mcp-agent-protocols-core.js"></script>
 <script src="assets/mcp-agent-protocols.js"></script>
 <script src="assets/agent-guardrails-practice.js?v=26074b9c1d65"></script>

@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="assets/nlp-history-bridges.css">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.13">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -138,7 +140,7 @@
 <li><strong>全零输入下的偏置驱动</strong>：顺便看一眼 GRU 第 1 行——即便输入和初态都是 <code>0</code>，由于偏置 <code>0.1</code> 存在，重置门 <code>r = 0.5</code> 乘上偏置得到 <code>0.05</code>，候选值 <code>tanh(0.05)</code> 再经更新门混合，依然算出非零的 <code>h₁ ≈ 0.02498</code>。</li>
 <li><strong>激活饱和压低连乘因子</strong>：把 <code>h₀</code> 改成 <code>1</code>、<code>w = 2</code>，第 1 步变成 <code>tanh(2) ≈ 0.964</code>，此时 <code>tanh</code> 饱和导数 <code>1 − h²</code> 立刻大幅压低了连乘因子。</li>
 </ol>
-<form class="choice-exercise quiz" id="rnn-padding" data-answer="no" data-explanation="不成立：即便补齐位置输入 x = 0，RNN 依然会继续乘以 Wₕ hₜ₋₁ 并加上偏置，从而改写隐藏状态；正确做法是按各样本真实长度取值，或使用 pack_padded_sequence / 掩码。"><p>在批量处理变长序列时，把短序列末尾用 0 补齐（padding）后，直接取最后一个物理时间步的隐藏状态就一定等价于真实末尾状态。</p><label><input type="radio" name="rnn-padding" value="no">不成立</label><label><input type="radio" name="rnn-padding" value="yes">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：哪怕输入为 0，循环权重与偏置仍会继续推动状态更新（上面 GRU 输入全 0 时 <code>h₁ ≈ 0.025</code> 就是活生生的反例）。必须按真实长度索引，或使用框架的 <code>pack_padded_sequence</code>（打包变长序列、跳过填充位计算的工具）与有效掩码。</p></details></form>
+<form class="choice-exercise quiz" id="rnn-padding" data-answer="no" data-explanation="不成立：即便补齐位置输入 x = 0，RNN 依然会继续乘以 Wₕ hₜ₋₁ 并加上偏置，从而改写隐藏状态；正确做法是按各样本真实长度取值，或使用 pack_padded_sequence / 掩码。"><p>在批量处理变长序列时，把短序列末尾用 0 补齐（padding）后，直接取最后一个物理时间步的隐藏状态就一定等价于真实末尾状态。</p><label><input type="radio" name="rnn-padding" value="no">不成立</label><label><input type="radio" name="rnn-padding" value="yes" data-feedback="令当前输入为 0，先只划掉输入项。上一步隐藏状态和偏置还在，能保证新状态等于旧状态吗？">成立</label><button class="btn">核对</button><p class="feedback" aria-live="polite"></p><details><summary>解释</summary><p>不成立：哪怕输入为 0，循环权重与偏置仍会继续推动状态更新（上面 GRU 输入全 0 时 <code>h₁ ≈ 0.025</code> 就是活生生的反例）。必须按真实长度索引，或使用框架的 <code>pack_padded_sequence</code>（打包变长序列、跳过填充位计算的工具）与有效掩码。</p></details></form>
 </div>
 </section>
 
@@ -220,7 +222,7 @@
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/recurrent-networks.js?v=4d8fe6f09e8d"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

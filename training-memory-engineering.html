@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="assets/preference-training.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="E.14">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -195,6 +197,11 @@
 
     <section class="article-section" id="parallel">
       <h2>04 · DP 复制数据流，TP 拆算子，PP 拆层；ZeRO 再拆常驻状态</h2>
+  <nav class="section-path" aria-label="本节阅读顺序">
+    <p>这节有两本账。第一遍只追踪显存变化。第二遍再读时间线，解释通信和空闲发生在什么时候。</p>
+    <div><a href="#parallel-predict">预估代价</a> <a href="#parallel-schedule">调整并行配置</a> <a href="#parallel-observations">核对六次观察</a></div>
+  </nav>
+
       <p>单张卡实在装不下或算得太慢时，就需要多卡并行。几种常见并行方式分工不同：<strong>数据并行（DP，Data Parallel）</strong>让多张卡持有相同模型、各自处理不同数据，再同步梯度——它提高了吞吐，但普通 DP 每张卡都要存一整份模型状态；<strong>张量并行（TP，Tensor Parallel）</strong>把单个线性层或注意力算子的矩阵运算拆到多张卡上，需要频繁的层内集合通信；<strong>流水线并行（PP，Pipeline Parallel）</strong>把连续的层切分到不同阶段（stage），让多个 microbatch 像工厂流水线一样依次通过，但阶段启动、排空和等待通信期间会产生空闲气泡（bubble）。因此，显卡翻倍并不意味着一定线性加速。</p>
       <p>为了消除数据并行中的显存冗余，<strong>ZeRO（Zero Redundancy Optimizer）</strong>沿着 DP 维度把常驻状态拆开存放：<strong>ZeRO-1</strong> 分片优化器状态（本章包括 FP32 主权重以及 Adam 的 m、v）；<strong>ZeRO-2</strong> 再把持久梯度也分片；<strong>ZeRO-3</strong> 连模型权重本身也按 DP 切分。但要小心，ZeRO 并不会把显存直接除以 DP 卡数：激活值、工作区、元数据和通信期间的临时收集缓冲各有各的计算规则。</p>
       <div class="table-scroll">
@@ -243,13 +250,13 @@
       <p>在下方估算模型里，PP 和 TP 按均匀整除切分，DP 分片向上取整并把多出的填充项单列。为了兼顾真实趋势与可手算透明度，ZeRO 的临时缓冲按<strong>单层粒度</strong>（每阶段含 <code>l = L / PP</code> 层）计算：本卡持久分片已经持有自己的 <code>1/DP</code>，计算当前活跃层时只需为其余 <code>(DP − 1)</code> 份远端参数准备临时缓冲 <code>⌈(n − 分片) / l⌉</code>；前向与反向按层做 <code>all-gather</code>，反向后做 <code>reduce-scatter</code>。当 <code>l ≥ 2</code> 且 <code>DP ≥ 2</code> 时，从 ZeRO-0 到 ZeRO-3 的显存峰值会逐级下降；若单阶段只剩 1 层（<code>l = 1</code>），单层即整阶段，权重或梯度的分片节省被对应暂存抵消，主权重（若有）与 Adam 两矩仍可分片。只把默认层数改为 2，ZeRO-0 到 3 含预留需求依次约为 6.441、5.044、5.044、5.044 GiB，持平的是后三档。真实引擎（如 DeepSpeed、FSDP）还会按更细的参数桶做预取与通信重叠。</p>
       <p class="note"><strong>阅读时间线说明：</strong>模拟假设所有 DP 副本同步推进，各计算行代表一组 <code>DP × TP</code> 张 GPU，所有通信共用一条串行先入先出（FIFO）共享网络，且不与本阶段计算重叠。时间轴单位 <code>u</code> 是抽象教学时间单位，<strong>不是秒</strong>或毫秒；GPipe 先跑完所有前向再统一反向，<code>serial</code> 逐个微批次走完全程。空闲时间同时包含流水气泡与通信等待。</p>
 
-      <h3>动手前先猜一猜：省下来的显存，会在哪里付出代价？</h3>
+      <h3 id="parallel-predict">动手前先猜一猜：省下来的显存，会在哪里付出代价？</h3>
       <p>默认案例是一个 500M 参数模型，配置为 <code>b = 2, S = 1024, M = 4, PP = 2, DP = 2</code>、BF16 混合精度、单卡 8 GiB 显存。先估一下默认配置放得下吗？再猜猜看：打开激活重算、把调度切成 <code>serial</code>、或者把序列长度 <code>S</code> 拉长到 4 倍，分别会让哪一项发生剧变？如果切换到 ZeRO-3 案例，也别忘了先看 DP 卡数和每次更新的输入位置数有没有跟着变。</p>
 
       <div class="lab" id="teLab">
         <div class="lab-head">
           <div>
-            <h3>显存分项估算与并行调度时间线</h3>
+            <h3 id="parallel-schedule">显存分项估算与并行调度时间线</h3>
             <p>点“下一步”按顺序展开：常驻状态 → 激活与 OOM 诊断 → 逐个调度事件 → 资源守恒汇总；点“完整计算”一次展开全部。</p>
           </div>
           <span class="badge">确定性重算 · 教学模拟</span>
@@ -344,7 +351,7 @@
         </div>
       </div>
 
-      <h3>跟着默认案例做 6 次观察</h3>
+      <h3 id="parallel-observations">跟着默认案例做 6 次观察</h3>
       <ol class="step-list">
         <li><strong>完整计算默认案例：</strong>单卡常驻状态约 4.190952 GiB，激活值 2.625 GiB，载荷上界约 8.128452 GiB，加上 0.5 GiB 安全预留后总需求约 8.628452 GiB，超过了 8 GiB 单卡容量。排在第一位的单项是激活值，而不是低精度权重。</li>
         <li><strong>只开启激活重算：</strong>激活值骤降至 0.19921875 GiB，总需求降到约 6.202670 GiB，顺利落入 8 GiB 以内。但点开下方四路对照可以看到，反向计算从 2F 变成 3F，总时长明显拉长——省显存换来的是额外计算。</li>
@@ -531,7 +538,7 @@ console.log({continuous:state.theta, restored:full.theta,
       <form class="quiz choice-exercise" id="te-q-zero" data-answer="three" data-explanation="ZeRO-3 会进一步分片模型权重；但仍需计入单层权重收集缓冲与通信开销，峰值不会直接除以 DP。">
         <h3>7 · 哪一级 ZeRO 会分片模型权重？</h3>
         <p>在分片优化器状态和持久梯度之外，还进一步把模型权重分片存放的是哪一级 ZeRO？</p>
-        <label><input type="radio" name="te-q-zero" value="one">ZeRO-1。</label>
+        <label><input type="radio" name="te-q-zero" value="one" data-feedback="在第一级分片后，逐卡列出完整模型权重是否还在。题目想节约的是哪一部分？">ZeRO-1。</label>
         <label><input type="radio" name="te-q-zero" value="three">ZeRO-3。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -542,7 +549,7 @@ console.log({continuous:state.theta, restored:full.theta,
         <h3>8 · 微批次有效长度不相等怎么办？</h3>
         <p>第一个 microbatch 有 1 条有效样本，第二个有 3 条，各自损失都是批内均值。怎样准确还原完整批量均值？</p>
         <label><input type="radio" name="te-q-reduction" value="weighted">按有效项数加权汇总，再在完整梯度上统一裁剪与更新。</label>
-        <label><input type="radio" name="te-q-reduction" value="equal">把两个微批次的均值各乘 1/2 相加，总是等价。</label>
+        <label><input type="radio" name="te-q-reduction" value="equal" data-feedback="一批只有 1 个有效词，另一批有 3 个。各占一半时，第一批单个词的权重是后者的几倍？">把两个微批次的均值各乘 1/2 相加，总是等价。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 答案</summary><p>按有效项数 1/4 和 3/4 加权，累积期间不改参数，最后只更新一次。</p></details>
@@ -552,7 +559,7 @@ console.log({continuous:state.theta, restored:full.theta,
         <h3>9 · 分清两种 Checkpoint</h3>
         <p>Activation Checkpointing（激活检查点）的主要作用是什么？</p>
         <label><input type="radio" name="te-q-checkpoint" value="recompute">前向时丢弃可重建的中间激活，反向时重新计算，以额外计算换取显存。</label>
-        <label><input type="radio" name="te-q-checkpoint" value="save">自动把训练进度写入磁盘，保证断电后无缝续跑。</label>
+        <label><input type="radio" name="te-q-checkpoint" value="save" data-feedback="切断本次进程后，显存里的分段边界还在吗？要续训，还得把哪些状态写到持久存储？">自动把训练进度写入磁盘，保证断电后无缝续跑。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 答案</summary><p>选第二项：保留边界、反向重算中间值；故障恢复需要另外保存完整训练快照。</p></details>
@@ -562,7 +569,7 @@ console.log({continuous:state.theta, restored:full.theta,
         <h3>10 · 怎样验证断点恢复真正一致？</h3>
         <p>下面哪项做法最能证明“恢复后继续训练与未中断的训练轨迹一致”？</p>
         <label><input type="radio" name="te-q-resume" value="next">同时恢复优化器、步数、数据进度与随机状态，并在同一批数据上核对下一次更新。</label>
-        <label><input type="radio" name="te-q-resume" value="weights">加载权重文件后，核对参数张量形状一致即可。</label>
+        <label><input type="radio" name="te-q-resume" value="weights" data-feedback="所有张量形状相同，下一批数据也可能错了一行。用同一批做一步更新，核对更新后的数值。">加载权重文件后，核对参数张量形状一致即可。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 答案</summary><p>只加载权重会丢失动量和采样位置，必须连同完整训练状态一起恢复并比对下一步更新。</p></details>
@@ -610,7 +617,7 @@ console.log({continuous:state.theta, restored:full.theta,
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/training-memory-engineering-core.js?v=6661b41aed16"></script>
 <script src="assets/training-memory-engineering.js?v=72b6993d806a"></script>
 <script src="assets/preference-training-evidence.js"></script>

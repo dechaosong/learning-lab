@@ -186,7 +186,7 @@ test('static hygiene: zero forbidden runtime APIs and universal non-proprietary 
   assert.doesNotMatch(html + '\n' + jsSrc, /\/Users\/[A-Za-z0-9._-]+|@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
 });
 
-test('HTML structure, unique IDs, no redundant prereq text, SVG safety, citations, and 6 exercises', () => {
+test('HTML structure, unique IDs, no redundant prereq text, SVG safety, citations, and 7 exercises', () => {
   assert.match(html, /<body data-chapter="C\.15">/);
   assert.match(html, /<aside class="lesson-nav" id="lessonNav"/);
   assert.match(html, /<main class="lesson-main" id="main-content">/);
@@ -242,12 +242,13 @@ test('HTML structure, unique IDs, no redundant prereq text, SVG safety, citation
     }
   }
 
-  // Verify all 6 exercises via Lesson.checkNumber / radio choice checks
+  // The six original cases and the independent denominator check on R08.
   const forms = [...html.matchAll(/<form class="quiz (numeric|choice)-exercise" id="([^"]+)" data-answer="([^"]+)"[^>]*>([\s\S]*?)<\/form>/g)];
-  assert.equal(forms.length, 6);
+  assert.equal(forms.length, 7);
+  assert.equal(forms.find(f => f[2] === 'transfer-r08-3')[3], '10');
   const numericForms = forms.filter(f => f[1] === 'numeric');
   const choiceForms = forms.filter(f => f[1] === 'choice');
-  assert.equal(numericForms.length, 4);
+  assert.equal(numericForms.length, 5);
   assert.equal(choiceForms.length, 2);
 
   for (const f of forms) {
