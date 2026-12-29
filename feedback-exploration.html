@@ -9,6 +9,8 @@
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="C.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -303,7 +305,7 @@ clipped = ips_estimate(logs, clip=10)
         <h3>6 · 从未曝光过的书</h3>
         <p>如果旧策略在这类请求中选 B 的概率一直为 0，我们能否根据日志断言“总选 B”的点击率就是 0？</p>
         <label><input type="radio" name="fe-support" value="unsupported">不可以，目标动作缺乏正概率支持，无法从旧日志中识别其真实效果。</label>
-        <label><input type="radio" name="fe-support" value="zero">可以，日志里没有 B 的点击记录就说明点击率为 0。</label>
+        <label><input type="radio" name="fe-support" value="zero" data-feedback="先数 B 的曝光次数。没有分母的点击率，与有 100 次展示却没人点击相同吗？">可以，日志里没有 B 的点击记录就说明点击率为 0。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -311,7 +313,7 @@ clipped = ips_estimate(logs, clip=10)
       <form class="choice-exercise quiz" id="fe-unit-ex" data-answer="user" data-explanation="按用户随机分组时，同一用户的多次请求彼此相关，必须按随机化单位分析不确定性。">
         <h3>7 · 谁才是独立随机化单位</h3>
         <p>实验按用户随机分组，同一用户期间发起了很多次请求。我们应该如何评估指标差异的不确定性？</p>
-        <label><input type="radio" name="fe-unit" value="request">直接把全部请求当作彼此独立的样本，样本量越大越可靠。</label>
+        <label><input type="radio" name="fe-unit" value="request" data-feedback="同一个人连刷十次，分到的是十个独立实验组吗？先按随机分配的单位汇总。">直接把全部请求当作彼此独立的样本，样本量越大越可靠。</label>
         <label><input type="radio" name="fe-unit" value="user">按用户随机化单位及相关结构分析，不能把重复请求当成独立样本来缩窄区间。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -320,7 +322,7 @@ clipped = ips_estimate(logs, clip=10)
       <form class="choice-exercise quiz" id="fe-conclusion-ex" data-answer="uncertain" data-explanation="95% 置信区间包含 0 只说明当前证据尚未排除零差异，不代表已经证明两者完全等效。">
         <h3>8 · 置信区间跨过了 0 怎么办</h3>
         <p>在预先固定的实验终点上，率差的近似 95% 置信区间包含了 0，哪种解读最严谨？</p>
-        <label><input type="radio" name="fe-conclusion" value="equal">已经证明新旧策略完全没有差异，可以立即下结论等效。</label>
+        <label><input type="radio" name="fe-conclusion" value="equal" data-feedback="看区间两端是否仍包含业务上很大的正负差异。要说等效，得先给出能接受的差距。">已经证明新旧策略完全没有差异，可以立即下结论等效。</label>
         <label><input type="radio" name="fe-conclusion" value="uncertain">当前样本下还不能排除零差异；若想证明等效或非劣，需要预先设定容忍边界并做相应检验。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -354,7 +356,7 @@ clipped = ips_estimate(logs, clip=10)
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/feedback-exploration.js?v=28c7b7bf30f5"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="assets/batch-tensors.css?v=c5103d43f182">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.03">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -292,8 +294,8 @@ H = [[2.5, 0.5], [0, 1.5], [2.5, 0]]<br>
 <h3>8 · 方阵掩盖了什么错误？</h3>
 <p>当批大小 B = 2 时，把偏置 b = [0.5, −0.5]ᵀ 错写成列向量 <code>(2, 1)</code> 加到 P <code>(2, 2)</code> 上，会发生什么？</p>
 <label><input type="radio" name="bt-q8" value="row"> 形状合法可以运行，但第 1 行全加了 0.5、第 2 行全加了 −0.5，语义错误。</label>
-<label><input type="radio" name="bt-q8" value="fail"> 必然触发广播报错。</label>
-<label><input type="radio" name="bt-q8" value="same"> 与正确按隐藏列加偏置完全等价。</label>
+<label><input type="radio" name="bt-q8" value="fail" data-feedback="把两个形状从右对齐。末维 1 可以扩成 2，继续检查扩完后的对应关系。"> 必然触发广播报错。</label>
+<label><input type="radio" name="bt-q8" value="same" data-feedback="写一个偏置列 [1,2]ᵀ。广播后第一行两个位置各加了几？两个隐藏单元本应加同一个数吗？"> 与正确按隐藏列加偏置完全等价。</label>
 <button type="submit" class="btn primary">检查理解</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>逐步提示 / 答案</summary><p>选第一项。只要检查非对角元素 Z₁₂ 就会发现：正确应加 b₂ = −0.5，而错式加了 b₁ = 0.5。</p></details>
@@ -312,8 +314,8 @@ H = [[2.5, 0.5], [0, 1.5], [2.5, 0]]<br>
 <h3>10 · 不等长小批的均值能直接再平均吗？</h3>
 <p>两批数据的样本数分别为 2 和 1，各自的平均损失分别为 4 和 1。把它们合在一起的整体平均损失是多少？</p>
 <label><input type="radio" name="bt-q10" value="weighted"> (2 × 4 + 1 × 1) / 3 = 3。</label>
-<label><input type="radio" name="bt-q10" value="unweighted"> (4 + 1) / 2 = 2.5。</label>
-<label><input type="radio" name="bt-q10" value="sum"> 4 + 1 = 5。</label>
+<label><input type="radio" name="bt-q10" value="unweighted" data-feedback="给两批各一半权重时，最后那个样本相当于前面每个样本的几倍？"> (4 + 1) / 2 = 2.5。</label>
+<label><input type="radio" name="bt-q10" value="sum" data-feedback="4 和 1 都是批均值。分别乘回批大小后，再除以完整样本数。"> 4 + 1 = 5。</label>
 <button type="submit" class="btn primary">检查理解</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>逐步提示 / 答案</summary><p>选第一项。先还原每批总损失再除以总样本数；要使直接平均对任意批均值都正确，各批大小必须相同。若各批均值恰好相等，不同大小也会偶然算对。</p></details>
@@ -346,7 +348,7 @@ H = [[2.5, 0.5], [0, 1.5], [2.5, 0]]<br>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/batch-tensors.js?v=b3f519ff97d9"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

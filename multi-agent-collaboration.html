@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/agent-orchestration.css?v=4aee01f4742e">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.09">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -386,7 +388,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
   <div class="quiz">
     <form class="choice-exercise" id="mc-q-parallel" data-answer="dependency" data-explanation="能否并行取决于任务依赖与并发槽资源。固定工作流和单个 Agent 都可以发起并行工具调用，增加角色并不是并行前提。">
       <p><strong>6. 为什么单价、库存和运费三项查询可以并行执行？</strong></p>
-      <label><input type="radio" name="mc-q-parallel" value="roles">只要启动三个角色，所有步骤就可以自动并行。</label>
+      <label><input type="radio" name="mc-q-parallel" value="roles" data-feedback="画出每一步需要的前置结果，再数可用的并发槽。多一个角色能让依赖提前满足吗？">只要启动三个角色，所有步骤就可以自动并行。</label>
       <label><input type="radio" name="mc-q-parallel" value="dependency">三项查询只依赖初始输入、彼此互不依赖，且有空闲的并发工具槽。</label>
       <button class="btn primary">检查依赖</button>
       <p class="feedback" aria-live="polite"></p>
@@ -395,8 +397,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
   <div class="quiz">
     <form class="choice-exercise" id="mc-q-stale" data-answer="version" data-explanation="在可信版本号约定下，v1 比已写入的 v2 更旧，应保留 v2 并记录被拒绝的旧消息；最后到达不等于最新事实。">
       <p><strong>7. 共享状态已写入运费 v2 = 600，随后又收到同字段 v1 = 0，正确的处理方式是什么？</strong></p>
-      <label><input type="radio" name="mc-q-stale" value="last">按到达顺序覆盖，以最后收到的 0 为准。</label>
-      <label><input type="radio" name="mc-q-stale" value="vote">对两个值投票或取平均值。</label>
+      <label><input type="radio" name="mc-q-stale" value="last" data-feedback="在时间线上交换两个回执的到达次序。它们携带的版本号也会交换吗？">按到达顺序覆盖，以最后收到的 0 为准。</label>
+      <label><input type="radio" name="mc-q-stale" value="vote" data-feedback="两个数字属于不同版本的库存快照。取平均后能指出它对应哪一次真实盘点吗？">对两个值投票或取平均值。</label>
       <label><input type="radio" name="mc-q-stale" value="version">依据可信版本约定保留 v2，并记录旧版本消息已被拒绝。</label>
       <button class="btn primary">检查冲突</button>
       <p class="feedback" aria-live="polite"></p>
@@ -405,7 +407,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
   <div class="quiz">
     <form class="choice-exercise" id="mc-q-limit" data-answer="unknown" data-explanation="两次单价加一次运费已经用完 3 次调用上限，库存依然未知。开启修复不能突破预算上限，因此不能宣布任务完成。">
       <p><strong>8. 错误分工已经用完 3 次调用，虽然开启了修复，但调用上限仍为 3，此时系统应如何收尾？</strong></p>
-      <label><input type="radio" name="mc-q-limit" value="free">再新派一个角色，免费补查一次库存。</label>
+      <label><input type="radio" name="mc-q-limit" value="free" data-feedback="把两个价格查询和一次运费查询写进同一份预算表。交给新角色时，还剩几次调用？">再新派一个角色，免费补查一次库存。</label>
       <label><input type="radio" name="mc-q-limit" value="unknown">保留缺少库存的未知状态，如实记录未完成，不突破调用上限。</label>
       <button class="btn primary">检查边界</button>
       <p class="feedback" aria-live="polite"></p>
@@ -429,7 +431,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/multi-agent-collaboration.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
 <script src="assets/agent-orchestration.js?v=1601f2fa847f"></script>

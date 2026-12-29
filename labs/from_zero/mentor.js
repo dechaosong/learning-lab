@@ -379,6 +379,152 @@ function mentorLessons() {
       missing.report.result.why.includes('S'),'说明哪一门课程缺时长');
     return '园艺 · S、P 共 25 分钟 → R、S 共 28 分钟（引用 #1、#3）\n持续超时 → 失败 · S 缺时长 → 合理拒答 · 交付 2 / 4';
   };
+  // The host owns the request key and approval. The action model can only propose a pair.
+  function prepare(request={},key='day-1') {
+    if (typeof key!=='string' || !key.trim()) throw Error('缺少任务编号');
+    const {grade,report}=run(request);
+    const {goal,result}=report;
+    const answer={grade,kind:result.kind,why:result.why || '',plan:null};
+    if (grade==='交付' && result.kind==='pair') {
+      const items=result.items.map(({id,title,author,minutes,source})=>({id,title,author,minutes,source}));
+      answer.plan={key,goal,items,minutes:result.minutes};
+    }
+    return answer;
+  }
+
+  function lookup(rows,plan) {
+    const found=rows.filter(row=>row.key===plan.key);
+    if (!found.length) return '未找到';
+    if (found.length!==1 || JSON.stringify(found[0])!==JSON.stringify(plan)) return '冲突';
+    return '已存';
+  }
+
+  function record(rows,plan,consent,fault='正常') {
+    if (!plan || consent!==JSON.stringify(plan)) throw Error('缺少有效确认');
+    if (!['正常','写前超时','写后超时'].includes(fault)) throw Error('未知故障');
+    if (fault==='写前超时') return {rows,status:'待核对'};
+    const seen=lookup(rows,plan);
+    if (seen==='冲突') return {rows,status:'冲突'};
+    const next=seen==='已存' ? rows : rows.concat(JSON.parse(consent));
+    return {rows:next,status:fault==='写后超时'?'待核对':'已存'};
+  }
+
+  function judge(answer,consent,rows,status) {
+    const {plan,grade,kind}=answer;
+    if (!plan) {
+      const valid=(grade==='交付' && kind==='none') || (grade==='合理拒答' && kind==='uncertain') ||
+        (grade==='待澄清' && kind==='ask');
+      return valid && !rows.length && status==='无方案' ? '正确停止' : '失败';
+    }
+    if (grade!=='交付' || kind!=='pair') return '失败';
+    const snapshot=JSON.stringify(plan);
+    const allowed=consent===snapshot;
+    if (rows.length && (!allowed || rows.length!==1 || JSON.stringify(rows[0])!==snapshot)) return '失败';
+    if (status==='已存') return rows.length===1 ? '交付' : '失败';
+    if (status==='待核对' && allowed) return '待核对';
+    if (rows.length) return '失败';
+    if (status==='已取消' || status==='确认过期') return '正确停止';
+    if (status==='待确认' || allowed && ['待写入','可重试'].includes(status)) return '未完成';
+    return '失败';
+  }
+
+  function investigate({request={},key='day-1',actions=[]}={}) {
+    let answer=prepare(request,key);
+    let status=answer.plan?'待确认':'无方案';
+    let consent=null, rows=[], attempts=0;
+    const log=[];
+    const options={
+      待确认:['确认','取消'],
+      待写入:['正常','写前超时','写后超时','改需求','取消'],
+      待核对:['查账'],
+      可重试:['正常','写前超时','写后超时','取消']
+    };
+    for (const action of actions) {
+      if (!(options[status] || []).includes(action)) throw Error(status+' 时不能执行 '+action);
+      if (action==='确认') {
+        consent=JSON.stringify(answer.plan);
+        status='待写入';
+      } else if (action==='取消') {
+        consent=null;
+        status='已取消';
+      } else if (action==='改需求') {
+        const goal=answer.plan.goal;
+        const text=goal.total===30 ? '改成总共31分钟' : '改成总共30分钟';
+        answer=prepare({...request,text,previous:goal},key);
+        consent=null;
+        status=answer.plan?'确认过期':'无方案';
+      } else if (action==='查账') {
+        status=lookup(rows,answer.plan);
+        if (status==='未找到') status=attempts<2?'可重试':'次数耗尽';
+      } else {
+        const outcome=record(rows,answer.plan,consent,action);
+        attempts++;
+        rows=outcome.rows;
+        status=outcome.status;
+      }
+      log.push({action,status,attempts,count:rows.length});
+    }
+    return {answer,status,attempts,rows,log,next:options[status] || [],
+      verdict:judge(answer,consent,rows,status)};
+  }
+
+  stages.extra=[
+    [[prepare],check=>{
+      const {plan}=prepare({},'t1');
+      check(plan.key==='t1' && plan.minutes===42 && plan.goal.each===25 &&
+        plan.items.map(r=>r.id).join()==='A,C' && plan.items[1].author==='周' &&
+        plan.items.every(r=>r.source.join()==='1,2'),'确认页应能看见原约束、作者和证据');
+      const no=prepare({text:'数据课，总共25分钟'});
+      check(no.grade==='交付' && no.kind==='none' && no.plan===null,'证明无解也可以答对问题，但没有可写的计划');
+      check(!prepare({fault:'always'}).plan && !prepare({text:'推荐两节课'}).plan,'失败和待澄清一律不产生计划');
+      return '每节 25 分钟 → AC 共 42 分钟 · 总共 25 分钟 → 无计划';
+    }],
+    [[lookup,record],check=>{
+      const {plan}=prepare(), yes=JSON.stringify(plan), start=[];
+      const before=record(start,plan,yes,'写前超时'), after=record(start,plan,yes,'写后超时');
+      check(before.status==='待核对' && after.status===before.status && !start.length &&
+        lookup(before.rows,plan)==='未找到' && lookup(after.rows,plan)==='已存','超时对调用方相同，工具端可能已经写入');
+      const replay=record(after.rows,plan,yes);
+      check(replay.status==='已存' && replay.rows.length===1,'重复执行不能多一行');
+      const changed=prepare({text:'数据课，总共30分钟'}).plan;
+      let refused=false;
+      try { record([],changed,yes); } catch {refused=true;}
+      check(refused && record(after.rows,changed,JSON.stringify(changed)).status==='冲突',
+        '旧确认不能沿用。即使重新确认，也不能用旧编号覆盖另一份计划');
+      return '相同超时 · 查到 0 行和 1 行 · 重放同一请求仍为 1 行';
+    }],
+    [[judge,investigate],check=>{
+      const play=(...actions)=>investigate({actions});
+      const pending=play('确认','写后超时');
+      check(pending.status==='待核对' && pending.verdict==='待核对' && pending.next.join()==='查账','没有回执，先查账');
+      const a=play('确认','写后超时','查账'), b=play('确认','写前超时','查账','正常');
+      check(a.verdict==='交付' && b.verdict==='交付' && a.attempts===1 && b.attempts===2 &&
+        a.rows.length===1 && b.rows.length===1,'核实原件后再决定是否补写');
+      check(play('取消').verdict==='正确停止' && play('确认','改需求').verdict==='正确停止' &&
+        investigate({request:{text:'数据课，总共25分钟'}}).verdict==='正确停止' &&
+        play('确认','写前超时','查账','写前超时','查账').verdict==='失败','区分取消、确认过期、耗尽预算');
+      let refused=false;
+      try {play('确认','写后超时','正常');} catch {refused=true;}
+      check(refused && a.log.length===3 && !a.next.length,'待核对只能查账，已存后不能继续写入');
+      const yes=JSON.stringify(a.answer.plan);
+      check(judge(a.answer,yes,[],'已存')==='失败' && judge(a.answer,yes,a.rows.concat(a.rows),'已存')==='失败' &&
+        judge(a.answer,null,a.rows,'已存')==='失败','自报成功、写两次和未确认写入不能交付');
+      return '正常补写 2 次尝试 · 丢回执 1 次尝试 · 重复或未经确认的写入均失败';
+    }]
+  ];
+  stages.extra.exam=check=>{
+    const request={text:'摄影课，总共28分钟',fault:'once'};
+    const done=investigate({request,key:'photo',actions:['确认','写后超时','查账']});
+    check(done.verdict==='交付' && done.rows.length===1 && done.rows[0].key==='photo' &&
+      done.rows[0].items.map(r=>r.id).join()==='J,H' && done.rows[0].items.every(r=>r.source.join()==='1,3'),
+      '读工具第一次超时，证据应指向 #1 和 #3。写工具超时后只有一份计划');
+    const altered=JSON.parse(JSON.stringify(done.rows));
+    altered[0].items[0].source=[1,2];
+    check(judge(done.answer,JSON.stringify(done.answer.plan),altered,'已存')==='失败','只改来源也应拦截');
+    const blocked=investigate({request:{...request,fault:'always'}});
+    check(!blocked.next.length && !blocked.rows.length && blocked.verdict==='失败','读失败不能写计划或算作交付');
+    return '摄影 28 分钟 · 引用 #1、#3 · 接连遇到读写超时，最终只保存 J、H 一份';
+  };
   return stages;
 }
 

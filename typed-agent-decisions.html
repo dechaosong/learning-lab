@@ -8,6 +8,10 @@
   <link rel="stylesheet" href="assets/typed-decisions.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="G.17">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -296,14 +300,36 @@ python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
     </section>
 
     <aside class="note" id="reservation"><strong><a href="agent-trace-evaluation.html#reservation">接续 T19</a></strong>　原键 T19-R01-2 仍未知。即使模型有 99% 把握认为预留失败，是否可以自动补单？取消已生效，置信度不能授予写权限。<a href="context-engineering-protocols.html#reservation">去 G.18 压缩记录</a>。</aside>
-    <section class="article-section" id="practice">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 放宽门槛，接纳风险一定上升吗？</h2>
+  <p>8 条任务已按置信度从高到低排好，人工判定依次是「对、对、对、错、对、错、对、错」。没有并列。只改变接纳前几条，接纳风险定义为放行任务中的错误比例。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">从 4 条依次调到 5、6、7 条。覆盖率一路上升，风险会重复改变方向。样本很少，不能据此选出生产阈值。先在验证集定门槛，再到独立样本复核。 <a href="classification-metrics.html">A.06 · 核对比例的分母</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-g-17-count" data-answer="0.2" data-explanation="接纳风险为错放行数除以全部放行数，即 2 / 10 = 0.2。2 / 15 衡量的另一个事件是从全体中抽到错放行样本。">
+      <label for="transfer-g-17-value">新留出集有 15 条，接纳 10 条，其中 2 条答错。接纳风险是多少？请填 0 到 1 的小数。</label>
+      <input type="text" inputmode="decimal" id="transfer-g-17-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>接纳风险为错放行数除以全部放行数，即 2 / 10 = 0.2。2 / 15 衡量的另一个事件是从全体中抽到错放行样本。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-g-17-why" data-answer="a" data-explanation="分母为 0 时风险不能计算。单列覆盖率和拒绝数，才能看出系统是否靠停止回避风险。">
+      <p>如果门槛高到一条也不接纳，该怎样报告？</p>
+      <label><input type="radio" name="transfer-g-17" value="a">覆盖率为 0，接纳风险无定义</label>
+      <label><input type="radio" name="transfer-g-17" value="b" data-feedback="先检查接纳风险的分母。没有接纳样本时，可以用什么证据估计它们的错误率？">接纳风险为 0，说明系统已经可靠</label>
+      <label><input type="radio" name="transfer-g-17" value="c" data-feedback="拒绝可以单独计入任务成本。先核对风险分母里允许出现哪类样本。">把所有拒绝都记成答错，接纳风险为 1</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
       <h2>练习 · 换了条件后，你会怎样读这个数？</h2>
       <div class="quiz">
         <form class="choice-exercise" id="typed-choice-check" data-answer="b" data-explanation="Choice 的 confidence = (0.6 − 1/3) / (1 − 1/3) = 0.4，是最大概率相对均匀基线归一化后的集中度，并不等于经验正确率。">
           <fieldset>
             <legend>对于三分类 <code>Choice</code> 分布 <code>(0.6, 0.3, 0.1)</code>，下面哪项解读是正确的？</legend>
             <label><input type="radio" name="typed-choice-check" value="b">最大概率为 <code>0.6</code>，<code>confidence = 0.4</code>；真实正确率仍需用带标签样本检验。</label>
-            <label><input type="radio" name="typed-choice-check" value="a"><code>confidence = 0.6</code>，保证有 60% 的任务一定正确。</label>
+            <label><input type="radio" name="typed-choice-check" value="a" data-feedback="把最高分在 0.6 附近的任务分到一组，再看实际答对的比例。单次最高分还缺这一步验证。"><code>confidence = 0.6</code>，保证有 60% 的任务一定正确。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -313,7 +339,7 @@ python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
           <fieldset>
             <legend>留出集共 8 条样本，门控接纳了 5 条，其中错 1 条。覆盖率与接纳风险分别是多少？</legend>
             <label><input type="radio" name="typed-risk-check" value="b">覆盖率 62.5%（5/8），接纳风险 20%（1/5）。</label>
-            <label><input type="radio" name="typed-risk-check" value="a">覆盖率 100%，接纳风险 1/8（12.5%）。</label>
+            <label><input type="radio" name="typed-risk-check" value="a" data-feedback="先把拒绝的三条移到门外。覆盖率要看全体，接纳风险要问已经放行的任务中有多少出错。">覆盖率 100%，接纳风险 1/8（12.5%）。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -346,7 +372,7 @@ python3 -m unittest discover -s labs/typed_decisions -p 'test_*.py' -v</pre>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/typed-decisions-core.js"></script>
 <script src="assets/typed-decisions-data.js"></script>
 <script src="assets/typed-decisions.js"></script>

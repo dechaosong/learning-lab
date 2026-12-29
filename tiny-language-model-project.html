@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="assets/project-delivery.css?v=1e50af33046c">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="P.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -207,7 +209,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <div class="p02-quiz">
 <form class="numeric-exercise" id="p02-q1" data-answer="2" data-tolerance="0"><h3>1 · 短句也要预测结束</h3><label for="p02-a1">训练短文 T5 = <code>[&lt;BOS&gt;, 猫, &lt;EOS&gt;]</code> 包含几个有效预测目标？<input id="p02-a1" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>逐位置配对是 <code>&lt;BOS&gt; → 猫</code> 和 <code>猫 → &lt;EOS&gt;</code>，共 2 个；<code>&lt;EOS&gt;</code> 必须参与监督，否则模型学不会什么时候停下来。</details></form>
 
-<form class="choice-exercise" id="p02-q2" data-answer="next" data-explanation="第 2 行（从 0 计）的输入是“喜欢”，对应的下一词标签是“猫”；如果多 shift 一次就会跳过它。"><h3>2 · 第 t 行预测第 t+1 个词元</h3><p>在 T1 中，输入序列第 2 行（从 0 开始计数）为“喜欢”，这一行对应的正确标签是什么？</p><label><input type="radio" name="p02-q2" value="same">喜欢</label><label><input type="radio" name="p02-q2" value="twice">&lt;EOS&gt;</label><label><input type="radio" name="p02-q2" value="next">猫</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>输入 <code>X = [&lt;BOS&gt;, 我, 喜欢, 猫]</code>，标签 <code>Y = [我, 喜欢, 猫, &lt;EOS&gt;]</code>，按同一位置一一对应比较。</details></form>
+<form class="choice-exercise" id="p02-q2" data-answer="next" data-explanation="第 2 行（从 0 计）的输入是“喜欢”，对应的下一词标签是“猫”；如果多 shift 一次就会跳过它。"><h3>2 · 第 t 行预测第 t+1 个词元</h3><p>在 T1 中，输入序列第 2 行（从 0 开始计数）为“喜欢”，这一行对应的正确标签是什么？</p><label><input type="radio" name="p02-q2" value="same" data-feedback="把输入与目标错开一格后上下对齐。你取到的是这一行已经读入的词。">喜欢</label><label><input type="radio" name="p02-q2" value="twice" data-feedback="从“喜欢”向右只走一步。到结束符之前，是否还有一个尚未预测的词？">&lt;EOS&gt;</label><label><input type="radio" name="p02-q2" value="next">猫</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>输入 <code>X = [&lt;BOS&gt;, 我, 喜欢, 猫]</code>，标签 <code>Y = [我, 喜欢, 猫, &lt;EOS&gt;]</code>，按同一位置一一对应比较。</details></form>
 
 <form class="numeric-exercise" id="p02-q3" data-answer="0.34064445862564363" data-tolerance="0.001"><h3>3 · 变长批次的损失平均</h3><label for="p02-a3">一个批次中有 1 个目标概率为 0.5，另 3 个目标概率各为 0.8，按有效 Token 平均的 NLL 是多少？（至少保留 3 位小数）<input id="p02-a3" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>(−ln(0.5) − 3 ln(0.8)) / 4 ≈ 0.340644</code>。先算各文档均值再平均会得到 <code>0.458145</code>，那优化的是另一套权重。</details></form>
 
@@ -215,13 +217,13 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 
 <form class="numeric-exercise" id="p02-q5" data-answer="0.01875" data-tolerance="0.00000001"><h3>5 · 学习率预热（Warmup）</h3><label for="p02-a5">默认配置 <code>rate = 0.025</code>、<code>warmup = 4</code>，第 3 次参数更新时实际使用的学习率 η 是多少？<input id="p02-a5" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>0.025 × 3 / 4 = 0.01875</code>；注意 checkpoint 中的 <code>step</code> 记录的是已经完成的更新次数。</details></form>
 
-<form class="choice-exercise" id="p02-q6" data-answer="atomic" data-explanation="导入应先在候选对象上做完所有校验，全部通过后再替换；解析失败绝不能破坏当前最后一份有效状态。"><h3>6 · 遇到损坏的 checkpoint</h3><p>准备导入的 checkpoint 里动量数组少了一个数值，正确的处理方式是什么？</p><label><input type="radio" name="p02-q6" value="pad">自动补 0 后继续训练，并宣称完整恢复</label><label><input type="radio" name="p02-q6" value="atomic">拒绝导入，原样保留当前有效的权重、步数和采样器</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>动量直接影响下一步更新方向；静默“补零修补”会悄悄改变优化轨迹，不能冒充完整恢复。</details></form>
+<form class="choice-exercise" id="p02-q6" data-answer="atomic" data-explanation="导入应先在候选对象上做完所有校验，全部通过后再替换；解析失败绝不能破坏当前最后一份有效状态。"><h3>6 · 遇到损坏的 checkpoint</h3><p>准备导入的 checkpoint 里动量数组少了一个数值，正确的处理方式是什么？</p><label><input type="radio" name="p02-q6" value="pad" data-feedback="构造一个缺少优化器状态的快照。补零后虽能运行，下一步更新还能保证与未中断时一致吗？">自动补 0 后继续训练，并宣称完整恢复</label><label><input type="radio" name="p02-q6" value="atomic">拒绝导入，原样保留当前有效的权重、步数和采样器</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>动量直接影响下一步更新方向；静默“补零修补”会悄悄改变优化轨迹，不能冒充完整恢复。</details></form>
 
 <form class="numeric-exercise" id="p02-q7" data-answer="6" data-tolerance="0"><h3>7 · 导入旧快照不会退还预算</h3><label for="p02-a7">本页会话已尝试 234 次梯度更新，此时导入第 10 步的旧快照，距离 240 次会话上限还剩几次？<input id="p02-a7" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>240 − 234 = 6</code> 次。模型的当前步数与会话已消耗的计算预算是两回事；此时如果再请求训练 10 步，应整批拒绝。</details></form>
 
-<form class="choice-exercise" id="p02-q8" data-answer="budget" data-explanation="max_new_tokens 是程序设定的外部生成上限；只有模型自己选中了 <EOS> 才能记为自然结束。"><h3>8 · 输出为何突然中断</h3><p>生成了 2 个新 Token 后还没出现 <code>&lt;EOS&gt;</code>，却因达到 <code>max_new_tokens = 2</code> 而停止，这说明什么？</p><label><input type="radio" name="p02-q8" value="budget">外部生成预算耗尽，输出可能尚未结束</label><label><input type="radio" name="p02-q8" value="done">模型已经确认回答完整</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>排查时要同时看生成轨迹里最后选中的 Token ID 和 <code>stop</code> 字段，把“自然输出结束符”和“触顶截断”分开。</details></form>
+<form class="choice-exercise" id="p02-q8" data-answer="budget" data-explanation="max_new_tokens 是程序设定的外部生成上限；只有模型自己选中了 <EOS> 才能记为自然结束。"><h3>8 · 输出为何突然中断</h3><p>生成了 2 个新 Token 后还没出现 <code>&lt;EOS&gt;</code>，却因达到 <code>max_new_tokens = 2</code> 而停止，这说明什么？</p><label><input type="radio" name="p02-q8" value="budget">外部生成预算耗尽，输出可能尚未结束</label><label><input type="radio" name="p02-q8" value="done" data-feedback="把输出预算设得很短，让它在句中停止。检查最后一个词是否真的是模型发出的结束符。">模型已经确认回答完整</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>排查时要同时看生成轨迹里最后选中的 Token ID 和 <code>stop</code> 字段，把“自然输出结束符”和“触顶截断”分开。</details></form>
 
-<form class="choice-exercise" id="p02-q9" data-answer="observed" data-explanation="公开且被反复查看的留出集属于验证/观察集；只要人根据它挑过超参数，留出集的信息就已经进入了模型选择过程。"><h3>9 · 一条漂亮的留出曲线</h3><p>你反复观察这 3 篇公开留出短文，并从中挑出了留出损失最低的一组超参数，这个分数还能当成独立最终测试成绩吗？</p><label><input type="radio" name="p02-q9" value="observed">不能，人工选参过程已经利用了留出集信息</label><label><input type="radio" name="p02-q9" value="final">可以，只要代码里没对留出集求梯度就行</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>不参与反向传播只隔离了梯度，并没有隔离调参者的选择偏差；需要留出另一份从未参与选参的新测试集。</details></form>
+<form class="choice-exercise" id="p02-q9" data-answer="observed" data-explanation="公开且被反复查看的留出集属于验证/观察集；只要人根据它挑过超参数，留出集的信息就已经进入了模型选择过程。"><h3>9 · 一条漂亮的留出曲线</h3><p>你反复观察这 3 篇公开留出短文，并从中挑出了留出损失最低的一组超参数，这个分数还能当成独立最终测试成绩吗？</p><label><input type="radio" name="p02-q9" value="observed">不能，人工选参过程已经利用了留出集信息</label><label><input type="radio" name="p02-q9" value="final" data-feedback="把自己挑选配置的步骤也画进流程。留出得分有没有通过人的选择影响最终参数？">可以，只要代码里没对留出集求梯度就行</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>不参与反向传播只隔离了梯度，并没有隔离调参者的选择偏差；需要留出另一份从未参与选参的新测试集。</details></form>
 
 <div class="card" id="p02-q10"><h3>10 · 交付一份诚实的实验报告</h3><label for="p02ReflectionText">假设训练损失下降了，但生成仍出现重复，而且恢复后的下一步与连续训练对不上。你会按什么顺序排查，又该如何诚实说明模型的能力边界？<textarea id="p02ReflectionText" rows="4"></textarea></label><button type="button" class="btn" id="p02Reflection">查看自检提示</button><p id="p02ReflectionFeedback" class="feedback" aria-live="polite"></p><details><summary>开放自检要点与反例（自主核对）</summary><p>排查恢复分岔时，应在同一批数据的同一下一步上，依次核对语料/词表/配置版本、<code>step</code>、优化器动量、数据采样器顺序与随机状态，再检查标签 shift 与因果掩码。汇报结果时，如实贴出重复生成的样本、采样策略、随机种子与停止原因，不因平均 NLL 下降而隐藏失败样例；同时说明内存 JSON 回环不等同于跨进程持久化，小词表上的分数也不代表通用自然语言问答能力。</p><p>常见反例：“多换几个 seed 直到生成好看再交报告”隐瞒了选择偏差；“权重一样所以恢复一定没错”漏掉了动量和采样器状态；“把留出集也加进训练让损失更低”破坏了评估独立性。</p></details></div>
 </div>
@@ -242,6 +244,11 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 
 <section class="article-section" id="project-framework">
 <h2>06 · 延伸实践：把 PyTorch 实验打包交给另一个人复跑</h2>
+  <nav class="section-path" aria-label="本节阅读顺序">
+    <p>把“下次能接着训练”和“模型值得交付”分开验。先找出恢复所需的记录，再给出独立的质量结论。</p>
+    <div><a href="#project-framework-files">清点文件</a> <a href="#project-framework-recovery">模拟丢失状态</a> <a href="#project-framework-quality">核对质量</a> <a href="#project-framework-check">结业自检</a></div>
+  </nav>
+
 <p>前面的浏览器工作台用 212 个参数讲清了核心机制。接下来，我们衔接 <a href="pytorch-decoder-lab.html">E.15 PyTorch 小型 Decoder 实操</a>（以及可选的 <a href="pretrained-adaptation.html">E.16 预训练模型适配</a>），把一次真实 PyTorch 训练的源码、语料、日志、checkpoint 和独立校验脚本打成一个可移出仓库运行的交付包，在普通电脑 CPU 上验证真正的<strong>跨进程磁盘恢复</strong>。</p>
 <div class="pd-contract"><strong>本地 PyTorch 交付包概览：</strong>仓库提供<a href="labs/language_model_project/README.md">重建方法与记录</a>，不分发二进制包。已存档的清单包含 45 份明确列出的文件（源码、原创语料、配置、训练日志、小模型 checkpoint 与校验报告），沿用 E.15 已完成的 160 步训练记录并实测新进程恢复更新。该交付包已在仓库外的独立临时目录解压，通过已配好的虚拟环境 Python 跑通全套校验（退出码 0）。</div>
 
@@ -250,11 +257,11 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 
 <figure><div class="pd-figure"><svg viewBox="0 0 780 180" role="img" aria-label="从实验目录到可复跑交付"><defs><marker id="pdArrow1" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6" fill="#40697b"/></marker></defs><text x="15" y="30" font-size="20" fill="#183d4b">从实验目录到可复跑交付</text><rect x="14.0" y="56" width="172.0" height="94" rx="10" fill="#dceef3" stroke="#9ab3bd"/><text x="26.0" y="83" font-size="17" fill="#203d49">固定输入</text><text x="26.0" y="110" dy="0" font-size="14" fill="#36515e">数据 / 词表 / 切分</text><text x="26.0" y="110" dy="23" font-size="14" fill="#36515e">配置 / seed / 目标</text><path d="M187.0 103 h16" stroke="#40697b" stroke-width="2" marker-end="url(#pdArrow1)"/><rect x="204.0" y="56" width="172.0" height="94" rx="10" fill="#e9e7f6" stroke="#9ab3bd"/><text x="216.0" y="83" font-size="17" fill="#203d49">实际训练记录</text><text x="216.0" y="110" dy="0" font-size="14" fill="#36515e">日志 + checkpoint</text><text x="216.0" y="110" dy="23" font-size="14" fill="#36515e">成功与失败都保留</text><path d="M377.0 103 h16" stroke="#40697b" stroke-width="2" marker-end="url(#pdArrow1)"/><rect x="394.0" y="56" width="172.0" height="94" rx="10" fill="#e1f0e7" stroke="#9ab3bd"/><text x="406.0" y="83" font-size="17" fill="#203d49">可迁移文件包</text><text x="406.0" y="110" dy="0" font-size="14" fill="#36515e">路径 / 字节 / SHA</text><text x="406.0" y="110" dy="23" font-size="14" fill="#36515e">独立校验入口</text><path d="M567.0 103 h16" stroke="#40697b" stroke-width="2" marker-end="url(#pdArrow1)"/><rect x="584.0" y="56" width="172.0" height="94" rx="10" fill="#f5ead7" stroke="#9ab3bd"/><text x="596.0" y="83" font-size="17" fill="#203d49">新进程复核</text><text x="596.0" y="110" dy="0" font-size="14" fill="#36515e">评测与生成一致</text><text x="596.0" y="110" dy="23" font-size="14" fill="#36515e">下一步状态一致</text></svg></div><figcaption>包内全部采用相对路径，独立校验只依赖包内源码和本地已配好的 Python 环境，无需联网下载。</figcaption></figure>
 
-<h3>交付包里具体装了什么？</h3>
+<h3 id="project-framework-files">交付包里具体装了什么？</h3>
 <p>交付包覆盖两种语料上的对比实验：其一是<strong>合成序列任务</strong>（按起点模板划分 18 条训练、6 条留出，每条 11 个 Token，相邻配对得 10 个预测目标），主模型为 2 层 4 头、宽度 64、FFN 128 的 Decoder（共 69,248 个参数，输出头占 832 个），分别运行“仅训输出头（head-only）”和“全量训练（full）”各 160 步；其二是<strong>原创中文短文任务</strong>（4 篇训练、2 篇留出，先按文档划分再切分片段，词表仅从训练文档构建），使用单层宽度 32 的字符级模型。两种语料的模型、分母和结果分开统计。</p>
 <p>包内完整保留了四路模型的权重、AdamW 优化器状态、采样器与 PyTorch 随机数状态、训练步数、清单文件（manifest）、每步 JSONL 日志，以及 6 篇 CC0（公有领域）协议的原创中文短文与全部生成输出。归档压缩包约 <strong>1.84 MB</strong>，45 份文件的原始总载荷为 <strong>2,561,782 字节</strong>（注意压缩体积不等同于运行时内存占用，且不含 Python / PyTorch 运行库）。</p>
 
-<h3>跨进程恢复验证：如果写盘时漏了一项，能查出来吗？</h3>
+<h3 id="project-framework-recovery">跨进程恢复验证：如果写盘时漏了一项，能查出来吗？</h3>
 <p>单靠两个新进程都加载同一份文件并对比结果，其实有一个盲区：假如写盘时就不小心漏存了优化器动量，两个新进程加载后都把动量初始化为 0，它们彼此之间依然会“完全一致”！</p>
 <p>为了堵住这个漏洞，我们补做了一组<strong>内存中直接分叉</strong>的对照实验：模型从零训练到第 160 步保存后，一边保留原内存对象直接更新到第 161 步，另一边启动全新进程从磁盘文件加载后更新 1 步，再加一路只加载权重而清空 AdamW 状态的负对照：</p>
 <pre tabindex="0"><code>.venv/bin/python labs/language_model_project/continuity.py --out lab-runs/p02-continuity</code></pre>
@@ -286,7 +293,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <details><summary>查看原始记录</summary><pre id="pdRaw" tabindex="0"></pre></details>
 </div>
 
-<h3>恢复校验通过，仍要诚实报告质量失败</h3>
+<h3 id="project-framework-quality">恢复校验通过，仍要诚实报告质量失败</h3>
 <p>查看上方“评测结果与实际生成”一栏，你会发现一组非常真实的结果：在合成序列留出集（60 个目标）上，全量训练明显优于仅训输出头（NLL 从 <code>1.791159</code> 降至 <code>1.196234</code>，正确率从 <code>23.33%</code> 升至 <code>75%</code>，且能稳定续写出 <code>0, 1, 2 … 7, &lt;EOS&gt;</code>）。但在自然中文留出集（168 个目标）上，由于语料极小且留出文档中存在未见字符（UNK，Unknown Token），全量训练的留出 NLL（<code>5.857914</code>）反而比仅训输出头（<code>5.278256</code>）更差，生成文本也仍有重复或不自然之处。</p>
 <p>“别人能够精准复现你的退化结果”，是一份合格的工程交付，但绝不等于模型能力已经达标。下一步调整语料、结构或训练步数时，应把这份失败记录保留作基线，并冻结新的验证数据。</p>
 
@@ -301,7 +308,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 .venv/bin/python -m unittest labs.language_model_project.test_package -v</code></pre>
 <p>输出路径须为新目录，脚本默认拒绝覆盖已有文件（更多从零重训选项见 <a href="labs/language_model_project/README.md">运行指南</a> 与 <a href="labs/language_model_project/PACKAGE_README.md">随包说明</a>）。把交付包解压到仓库外目录验收时，请务必直接调用虚拟环境里的 Python 解释器（例如 <code>.venv/bin/python</code>），不要误用系统默认 Python，否则会因为缺少 <code>torch</code> 而启动失败。校验器会先逐一比对 manifest 中的字节数与 SHA-256，再以 <code>weights_only=True</code> 加载本项目生成的 checkpoint。</p>
 
-<h3>结业自检清单</h3>
+<h3 id="project-framework-check">结业自检清单</h3>
 <ol>
 <li>不跑程序，口头解释清楚：18 条样本、批大小 8、每条 10 个目标，为什么一轮里各批的有效目标数依次是 80、80、20？为什么只存一个初始 seed 不足以恢复跨轮洗牌状态？</li>
 <li>任选一份 checkpoint，准确指出输入与标签 shift 的位置、留出集的分母、实际可训练参数集合，并诚实展示一条生成失败的样本。</li>
@@ -316,7 +323,7 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/decoder-core.js?v=966595704140"></script>
 <script src="assets/pretraining-core.js?v=ef686371b217"></script>
 <script src="assets/tiny-language-model-project-core.js?v=83f1ebed690a"></script>

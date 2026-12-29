@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/initialization-gradients.css?v=172dc7cb219c">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.06">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -312,7 +314,7 @@ model = next;</code></pre>
 <h3>6 · 梯度为零或小于阈值怎么处理？</h3>
 <p>开启全局裁剪（τ &gt; 0）后，如果当前批次算出的范数满足 r = 0 或 0 &lt; r &lt; τ，应该怎样处理？</p>
 <label><input type="radio" name="ig-q6" value="keep">保留原始梯度不变，公共缩放系数取 1。</label>
-<label><input type="radio" name="ig-q6" value="normalize">一律强制放大到范数恰好等于 τ。</label>
+<label><input type="radio" name="ig-q6" value="normalize" data-feedback="试 r=τ/2。若强行变成 τ，相当于把这一步放大了几倍？检查缩放系数的上限。">一律强制放大到范数恰好等于 τ。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
 </form>
@@ -320,7 +322,7 @@ model = next;</code></pre>
 <form class="choice-exercise quiz" id="ig-q7" data-answer="bias" data-explanation="输出偏置的梯度等于平均残差 mean(ŷ − y)，初始非零；而隐藏激活与输出权重均为 0，使其他参数梯度为 0。">
 <h3>7 · 全零初始化 ReLU 网络的第一步</h3>
 <p>在本章的全零 ReLU 网络中，初始预测 ŷ = 0，训练标签均值不为 0。执行第一步训练时，哪部分参数会先动起来？</p>
-<label><input type="radio" name="ig-q7" value="none">所有参数永远一动不动。</label>
+<label><input type="radio" name="ig-q7" value="none" data-feedback="单独对输出偏置求导。即使隐藏层全为零，平均预测和平均标签相等吗？">所有参数永远一动不动。</label>
 <label><input type="radio" name="ig-q7" value="bias">输出层偏置会先移动；隐藏层参数和输出层权重的梯度均为 0。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
@@ -329,7 +331,7 @@ model = next;</code></pre>
 <form class="choice-exercise quiz" id="ig-q8" data-answer="rule" data-explanation="裁剪只作用于更新器消费的向量，不改变当前损失函数和原始真实梯度。默认起点的范数约 0.685，试试阈值 1 和 0.1，只有后者触发缩放。">
 <h3>8 · 全局裁剪究竟改变了什么？</h3>
 <p>在相同旧模型、相同数据和相同平均损失下，仅把裁剪从关闭改为开启，下面哪项正确？</p>
-<label><input type="radio" name="ig-q8" value="objective">当前损失值变小了，原始真实梯度也变成了另一个导数。</label>
+<label><input type="radio" name="ig-q8" value="objective" data-feedback="暂时不执行更新，再在原参数上求一次导。追踪被裁剪的是导数缓冲还是损失公式。">当前损失值变小了，原始真实梯度也变成了另一个导数。</label>
 <label><input type="radio" name="ig-q8" value="rule">当前损失与原始梯度完全相同，只有原始范数超过正阈值时，交给更新步的向量才会被等比缩短。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
@@ -339,7 +341,7 @@ model = next;</code></pre>
 <h3>9 · 权重很大，为什么梯度反而很小？</h3>
 <p>在 <code>tanh</code> 网络里把权重尺度调到 s = 10 后，发现某层饱和率很高、反传范数反而极小，最合理的解释是什么？</p>
 <label><input type="radio" name="ig-q9" value="saturation">过大的 |z| 把 tanh 推进了饱和区，局部导数趋近 0，截断了反传信号。</label>
-<label><input type="radio" name="ig-q9" value="guarantee">大权重绝不可能产生小梯度，一定是图表画错了。</label>
+<label><input type="radio" name="ig-q9" value="guarantee" data-feedback="试 z=8。tanh 的输出已经靠近 1，此时再增加一点 z，输出还能变化多少？">大权重绝不可能产生小梯度，一定是图表画错了。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
 </form>
@@ -348,7 +350,7 @@ model = next;</code></pre>
 <h3>10 · 单组实验结果能推出多大结论？</h3>
 <p>在某个随机种子下，He + ReLU 跑 100 步后的验证损失低于 Xavier + tanh，这能说明什么？</p>
 <label><input type="radio" name="ig-q10" value="limited">仅说明在这份数据、这组层数、步长和种子下表现更好，更换条件后需重新核对逐层证据。</label>
-<label><input type="radio" name="ig-q10" value="universal">He 初始化保证了每层方差严格恒定，并在所有任务上泛化最优。</label>
+<label><input type="radio" name="ig-q10" value="universal" data-feedback="区分随机初始化的统计估计和某次抽样的实测方差。换种子后逐层比较。">He 初始化保证了每层方差严格恒定，并在所有任务上泛化最优。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
 </form>
@@ -375,7 +377,7 @@ model = next;</code></pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/initialization-gradients-core.js?v=8cc993120f65"></script>
 <script src="assets/initialization-gradients.js?v=7cbfcc3848e6"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

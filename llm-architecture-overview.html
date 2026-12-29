@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/llm-architecture-overview.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="I.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -244,7 +246,7 @@
           <fieldset>
             <legend>结构图里有 12 个 Decoder 层，因此部署时必须启动 12 个进程？</legend>
             <label><input type="radio" name="arch-views" value="b">否，需要另外给出设备与进程的映射方案</label>
-            <label><input type="radio" name="arch-views" value="a">是，层数就是进程数</label>
+            <label><input type="radio" name="arch-views" value="a" data-feedback="设想把十二层模型放到一个进程里依次运行。模型图里的层与操作系统里的进程是一一对应的吗？">是，层数就是进程数</label>
           </fieldset>
           <button type="submit" class="btn">检查</button>
           <p class="feedback"></p>
@@ -252,8 +254,8 @@
         <form id="arch-memory" class="choice-exercise" data-answer="c" data-explanation="计算器只统计了模型权重与 KV 缓存的理论字节数，未计入前向激活、临时缓冲区、显存分配器开销和运行时对象。">
           <fieldset>
             <legend>上表推理态合计 976 bytes，这意味着什么？</legend>
-            <label><input type="radio" name="arch-memory" value="a">真实推理服务的显存峰值就是 976 bytes</label>
-            <label><input type="radio" name="arch-memory" value="b">模型已经在 GPU 上完成了实际显存测量</label>
+            <label><input type="radio" name="arch-memory" value="a" data-feedback="把前向临时张量和工作区列在权重与缓存旁边。976 字节覆盖了其中哪几项？">真实推理服务的显存峰值就是 976 bytes</label>
+            <label><input type="radio" name="arch-memory" value="b" data-feedback="检查这次运行的输入和输出。你看到的是按形状相乘的算式，还是设备分配器的峰值记录？">模型已经在 GPU 上完成了实际显存测量</label>
             <label><input type="radio" name="arch-memory" value="c">在当前配置下，已计入的权重与 KV 缓存理论字节之和为 976 bytes</label>
           </fieldset>
           <button type="submit" class="btn">检查</button>
@@ -279,7 +281,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/llm-architecture-overview.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

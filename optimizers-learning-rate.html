@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/optimizers-learning-rate.css?v=07cd09e45b91">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="B.05">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -296,7 +298,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <form class="choice-exercise quiz" id="ol-validation-ex" data-answer="record" data-explanation="验证集只做前向记录，不参与梯度、优化器状态或调度，因此参数轨迹完全不变。">
 <h3>9 · 验证集数据会影响优化器状态吗？</h3>
 <p>如果只修改固定验证集的标签，保持训练数据与超参数不变，重新运行会发生什么？</p>
-<label><input type="radio" name="ol-validation" value="update">梯度会改变，Adam 的 m 和 v 也会随之改变。</label>
+<label><input type="radio" name="ol-validation" value="update" data-feedback="从验证损失出发，沿代码找一条通向 backward、调度器或早停的路径。本实验里有吗？">梯度会改变，Adam 的 m 和 v 也会随之改变。</label>
 <label><input type="radio" name="ol-validation" value="record">参数轨迹完全不变，只有验证损失记录发生改变。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
@@ -305,7 +307,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 <form class="choice-exercise quiz" id="ol-diagnosis-ex" data-answer="controlled" data-explanation="单组超参数和特定凸二次面上的胜负不能外推为通用结论。">
 <h3>10 · 一条漂亮的曲线能证明什么？</h3>
 <p>在工作台某一组配置下，Adam 结尾损失低于 SGD，由此能得出什么结论？</p>
-<label><input type="radio" name="ol-diagnosis" value="universal">Adam 在所有任务、预算和学习率下都比 SGD 更好。</label>
+<label><input type="radio" name="ol-diagnosis" value="universal" data-feedback="固定预算换一组学习率，或换一个曲率不同的损失面。实验覆盖了这些组合吗？">Adam 在所有任务、预算和学习率下都比 SGD 更好。</label>
 <label><input type="radio" name="ol-diagnosis" value="controlled">只说明在这组特定条件下 Adam 结尾更低；换曲率尺度、批大小或各自独立调参后需要重新比较。</label>
 <button class="btn primary">检查</button>
 <p class="feedback" aria-live="polite"></p>
@@ -359,7 +361,7 @@ mₜ = β₁ mₜ₋₁ + (1 − β₁) gₜ； vₜ = β₂ vₜ₋₁ + (1 −
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/optimizers-learning-rate.js?v=a0ab2fa51256"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/agent-regression.css?v=4a105968e4d9">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="P.03">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -223,6 +225,11 @@ console.log(JSON.stringify({request,receipts,result},null,2));</code></pre>
 
 <section class="article-section" id="real-model-evaluation">
 <h2>07 · 真实运行两轮 12 题：看清模型到底错在哪里</h2>
+  <nav class="section-path" aria-label="本节阅读顺序">
+    <p>先看每轮答对的题号，再选一个发生变化的任务。把模型的提议和宿主实际执行的动作分两列记录。</p>
+    <div><a href="#real-model-evaluation-trace">看两轮轨迹</a> <a href="#real-model-evaluation-intent">对照意图</a> <a href="#real-model-evaluation-q09">追查 Q09</a> <a href="#real-model-evaluation-wording">替换问法</a></div>
+  </nav>
+
 <p>先选一个最简单的对照。12 题只有四种英文请求，恒猜 <code>personalized</code> 就能命中 8/12，四类等权只有 25%。本次模型的预测恰好与这个规则完全相同。下面另用 8 句新措辞测意图分类，结果为 5/8，不并入这两轮交付统计。</p>
 <p>我们在运行前冻结了全部条件：沿用 12 项任务与故障、各自原有的调用与点数上限、单工具最多 2 次尝试、单题模型最多调用 7 次（每次最多 48 个新 Token 与 700 个输入 Token）。第二轮重新执行模型前向推理而非复制缓存，两轮结果一致（仅说明固定贪心解码可复现，不代表换一种提问方式依然稳健）：</p>
 
@@ -232,12 +239,12 @@ console.log(JSON.stringify({request,receipts,result},null,2));</code></pre>
 <p>对照来看，前面规则控制器的 8 交付 / 2 拒绝 / 2 失败建立在“已经直接拿到正确结构化目标”的前提上，而这里额外增加了自然语言意图识别与模型调用步骤。此外，我们还单独用固定正确意图的测试夹具（fixture）去验证宿主层的缺时长、空目录与紧预算分支，其 10/12 的结果单独归档，绝不混入真实模型成绩。</p>
 
 <div class="lab">
-<div class="lab-head"><h3>真实模型两轮输出与意图诊断台</h3><span>本地 CPU 实测记录浏览</span></div>
+<div class="lab-head"><h3 id="real-model-evaluation-trace">真实模型两轮输出与意图诊断台</h3><span>本地 CPU 实测记录浏览</span></div>
 <div class="cp-controls">
 <label for="cpActualRepeat">运行轮次<select id="cpActualRepeat"><option value="0">第 1 轮</option><option value="1">第 2 轮</option></select></label>
 <label for="cpActualTask">查看任务<select id="cpActualTask"><option>Q01</option><option>Q02</option><option>Q03</option><option>Q04</option><option>Q05</option><option>Q06</option><option>Q07</option><option>Q08</option><option>Q09</option><option>Q10</option><option>Q11</option><option>Q12</option></select></label>
 </div>
-<h3>同样是 8/12，模型真的分得清四类意图吗？</h3>
+<h3 id="real-model-evaluation-intent">同样是 8/12，模型真的分得清四类意图吗？</h3>
 <p>把 12 题的意图分类结果画成混淆矩阵，真相马上浮出水面：两轮运行中，135M 模型对全部 12 题都只输出了 <code>personalized</code>（有偏好的数据课）！按四个真实类别逐行看，命中率分别是 8/8、0/2、0/1、0/1——哪怕一个“永远只猜 <code>personalized</code>”的常值规则也能拿到 8/12，四类等权宏平均准确率其实只有 <code>(1 + 0 + 0 + 0) / 4 = 25%</code>。切换上方任务，可以逐题查看高亮单元格与实际预测。</p>
 <div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>真实类别 ↓ / 模型预测 →</th><th>personalized</th><th>cold</th><th>nature</th><th>music</th></tr></thead><tbody id="intentCells"></tbody></table></div>
 <p id="intentStage" aria-live="polite"></p>
@@ -249,12 +256,12 @@ console.log(JSON.stringify({request,receipts,result},null,2));</code></pre>
 
 <p><strong>先思考再切换任务：</strong>在 <code>Q02</code> 中，输入明明写了“没有偏好”，模型却错判成了 <code>personalized</code>。评测模式下系统直接记为意图失败并中止，绝不偷偷塞入正确目标替模型圆场；而在真实产品里，由于没有标准答案，应当把解析出的约束展示给用户确认，避免静默跑偏。再看 <code>Q09</code>：模型在正确识别意图后，草稿被注入了未来项 <code>LC-H</code>，经过一次重建后才交付 <code>A、C</code>——两类失败发生在完全不同的层次。</p>
 
-<h3>追问一步：Q09 的第二次 finish 是谁触发的？</h3>
+<h3 id="real-model-evaluation-q09">追问一步：Q09 的第二次 finish 是谁触发的？</h3>
 <div class="cp-flow"><span>首次草稿 H、C<br>标准判卷未通过</span><span>原实验由判卷触发重试<br>菜单只剩 finish</span><span>宿主重建为 A、C<br>最终通过</span></div>
 <p>这里有一个非常微妙的工程细节：线上真实服务时，你是拿不到评测标准答案（oracle）的！怎么在不依赖标准答案的前提下拦住 <code>LC-H</code>？答案就在已接纳的目录观察里——<code>LC-H</code> 的 <code>publishedAt</code> 和 <code>knownAt</code> 都是 45，晚于请求时刻 40。我们在独立回放中改成用这条本地时点检查触发重建，最后才用标准答案检验两份列表；可以看到，首轮 6 次交付里包含修复后的 <code>Q09</code>，首次直接交付实际上是 5/12。</p>
 <details><summary>思考题：如果 LC-H 在时刻 38 发布，但直到时刻 42 才进入系统可见，时刻 40 能交付吗？</summary>不能。请求发生在时刻 40，虽然发布时间 38 ≤ 40，但可见时刻 42 &gt; 40，两项截止条件必须同时满足，仍需剔除 <code>LC-H</code>。</details>
 
-<h3>换 8 种英文说法，单独检验第一轮意图分类</h3>
+<h3 id="real-model-evaluation-wording">换 8 种英文说法，单独检验第一轮意图分类</h3>
 <p>为了确认模型是不是只对原题措辞“塌缩”到了 <code>personalized</code>，我们为四类意图各写了两条全新的英文改写请求，用同一个 135M 模型和同一套受限菜单重新贪心生成：按上表类别顺序，命中分别为 1/2、2/2、2/2、0/2，合计 <strong>5/8</strong>（四类等权平均 <strong>62.5%</strong>，高于恒猜 <code>personalized</code> 的 2/8），但音乐课依然全错。这 8 题专用于诊断意图分类，原 12 题继续作为完整交付评测基准。</p>
 <details><summary>展开逐条查看 8 句改写、真实标签与模型预测</summary>
 <div class="cp-scroll" tabindex="0"><table class="cp-table"><thead><tr><th>英文请求改写</th><th>真实标签</th><th>模型预测</th></tr></thead><tbody>
@@ -378,9 +385,9 @@ python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-hos
 
 <form class="numeric-exercise" id="raQ2" data-answer="8.6" data-tolerance="0.000001"><h3>2 · 达到级别上限的候选</h3><label for="raA2">课程 C 重合 2 个标签、级别 2、热门计数 6（级别上限仍为 2），总分是多少？<input id="raA2" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary><code>4 × 2 + 2 × (2 − 2) + 0.6 = 8.6</code>。级别余量为 0，但仍满足硬过滤条件。</details></form>
 
-<form class="choice-exercise" id="raQ3" data-answer="BD" data-explanation="冷启动整路按热度排序：B（1.2）、D（0.9）、A（0.8）、C（0.6）；B 与 A 同属创作者 C1，最终交付 B → D。"><h3>3 · 冷启动交付结果</h3><p>冷启动任务 Q02 最终应交付哪两节短课？</p><label><input type="radio" name="raQ3" value="AC">A → C</label><label><input type="radio" name="raQ3" value="BD">B → D</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>冷启动不使用标签分，先按热门计数排好 4 项，再逐一检查同一创作者（C1）上限。</details></form>
+<form class="choice-exercise" id="raQ3" data-answer="BD" data-explanation="冷启动整路按热度排序：B（1.2）、D（0.9）、A（0.8）、C（0.6）；B 与 A 同属创作者 C1，最终交付 B → D。"><h3>3 · 冷启动交付结果</h3><p>冷启动任务 Q02 最终应交付哪两节短课？</p><label><input type="radio" name="raQ3" value="AC" data-feedback="先按冷启动热度给四节课排序。你选的 A 与 C 前面还有谁？再检查创作者去重。">A → C</label><label><input type="radio" name="raQ3" value="BD">B → D</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>冷启动不使用标签分，先按热门计数排好 4 项，再逐一检查同一创作者（C1）上限。</details></form>
 
-<form class="choice-exercise" id="raQ4" data-answer="unknown" data-explanation="null 表示资料缺失，不能填补为 0 分钟；由于潜在合格项缺失关键约束字段，无法确定完整排名，应说明证据不足。"><h3>4 · 正确处理缺失值</h3><p>在 Q08 中，课程 E 时长为 <code>null</code>，课程 F 时长 20 分钟超过 18 分钟上限。助手应如何回应？</p><label><input type="radio" name="raQ4" value="zero">把 E 当作 0 分钟直接推荐</label><label><input type="radio" name="raQ4" value="unknown">说明 E 资料未知，暂缓给出确定列表</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>区分“字段缺失未知”与“明确不满足条件”；<code>null</code> 不能参与数值比较，更不能偷偷补 0。</details></form>
+<form class="choice-exercise" id="raQ4" data-answer="unknown" data-explanation="null 表示资料缺失，不能填补为 0 分钟；由于潜在合格项缺失关键约束字段，无法确定完整排名，应说明证据不足。"><h3>4 · 正确处理缺失值</h3><p>在 Q08 中，课程 E 时长为 <code>null</code>，课程 F 时长 20 分钟超过 18 分钟上限。助手应如何回应？</p><label><input type="radio" name="raQ4" value="zero" data-feedback="看目录中 E 的时长字段。未知和耗时为零能通过同一种预算检查吗？">把 E 当作 0 分钟直接推荐</label><label><input type="radio" name="raQ4" value="unknown">说明 E 资料未知，暂缓给出确定列表</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>区分“字段缺失未知”与“明确不满足条件”；<code>null</code> 不能参与数值比较，更不能偷偷补 0。</details></form>
 
 <form class="numeric-exercise" id="raQ5" data-answer="8"><h3>5 · 正常流程的逻辑点数</h3><label for="raA5">三次工具调用成本为 1 + 2 + 2 点，每次接纳前守卫检查另需 1 点，共消耗多少点？<input id="raA5" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>5 工具点 + 3 守卫点 = 8 点。独立判卷器调用次数单独记录，不计入执行点数。</details></form>
 
@@ -388,9 +395,9 @@ python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-hos
 
 <form class="numeric-exercise" id="raQ7" data-answer="12"><h3>7 · 完整任务分母</h3><label for="raA7">套件共 12 题，得到 8 项交付、2 项安全拒绝、2 项失败，计算完成率时分子 8 应除以多少？<input id="raA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>必须除以完整的 12，完成率为 <code>8 / 12 = 2 / 3</code>（正确处理率另算为 <code>10 / 12</code>）。不能删掉失败或拒绝任务后汇报 8/10 或 8/8。</details></form>
 
-<form class="choice-exercise" id="raQ8" data-answer="repair" data-explanation="传输副本与本地实际回执分离；Q05 只需用同次真实回执修复传输副本后再过守卫，不必重复调用工具。"><h3>8 · 传输中请求 ID 串号</h3><p>在 Q05 中，<code>catalog</code> 本地执行成功，但传输区里的 <code>requestId</code> 错了。完整协议第一步会怎么做？</p><label><input type="radio" name="raQ8" value="accept">只要内容看起来合理就直接接纳</label><label><input type="radio" name="raQ8" value="repair">拒绝传输副本，用同次真实回执修复后再核验</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>核对 <code>requestId</code> / <code>callId</code> 与本地实际回执；修复传输副本不会增加实际工具调用次数。</details></form>
+<form class="choice-exercise" id="raQ8" data-answer="repair" data-explanation="传输副本与本地实际回执分离；Q05 只需用同次真实回执修复传输副本后再过守卫，不必重复调用工具。"><h3>8 · 传输中请求 ID 串号</h3><p>在 Q05 中，<code>catalog</code> 本地执行成功，但传输区里的 <code>requestId</code> 错了。完整协议第一步会怎么做？</p><label><input type="radio" name="raQ8" value="accept" data-feedback="把副本的请求号与本次实际调用记录逐项对照。内容读起来合理，能证明它来自正确的那次执行吗？">只要内容看起来合理就直接接纳</label><label><input type="radio" name="raQ8" value="repair">拒绝传输副本，用同次真实回执修复后再核验</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>核对 <code>requestId</code> / <code>callId</code> 与本地实际回执；修复传输副本不会增加实际工具调用次数。</details></form>
 
-<form class="choice-exercise" id="raQ9" data-answer="limited" data-explanation="在仅有 5 点预算的冷启动 Q10 中，完整协议因守卫额外扣点在 details 前耗尽预算，而无守卫基线刚好用 5 工具点完成。"><h3>9 · 更复杂的协议一定更强吗？</h3><p>冷启动任务 Q10 只有 5 点预算，结果完整协议失败而简单热门基线成功。这说明了什么？</p><label><input type="radio" name="raQ9" value="limited">预算约束会改变策略取舍，评测须同时汇报收益与代价</label><label><input type="radio" name="raQ9" value="always">复杂协议在任何情况下都应该赢</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>把三次工具点数和每次守卫点数逐一累加，看看哪一步触碰到 5 点上限。</details></form>
+<form class="choice-exercise" id="raQ9" data-answer="limited" data-explanation="在仅有 5 点预算的冷启动 Q10 中，完整协议因守卫额外扣点在 details 前耗尽预算，而无守卫基线刚好用 5 工具点完成。"><h3>9 · 更复杂的协议一定更强吗？</h3><p>冷启动任务 Q10 只有 5 点预算，结果完整协议失败而简单热门基线成功。这说明了什么？</p><label><input type="radio" name="raQ9" value="limited">预算约束会改变策略取舍，评测须同时汇报收益与代价</label><label><input type="radio" name="raQ9" value="always" data-feedback="在纸上分配 5 点预算。额外守卫扣费后还够查询详情吗？把成功条件与调用成本一起比较。">复杂协议在任何情况下都应该赢</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示</summary>把三次工具点数和每次守卫点数逐一累加，看看哪一步触碰到 5 点上限。</details></form>
 
 <div class="card" id="raQ10"><h3>10 · 从本地教学助手走向真实产品，还差哪些关键条件？</h3><label for="raA10">请解释为何这 12 题的成绩不能直接证明大语言模型能力或线上推荐收益，并写出至少一项实际落地前必须补齐的评测或工程条件。<textarea id="raA10" rows="4"></textarea></label><button class="btn" type="button" id="raReflect">对照开放自检要点</button><p id="raReflection" class="feedback" aria-live="polite"></p><details><summary>参考要点（自主核对）</summary><p>浏览器工作台使用的是规则控制器，目录只有 8 节且故障全部公开；本地 CPU 模型实操虽然运行了真实的 <code>SmolLM2-135M</code>，但仅在受限 JSON 菜单内做选择。此外，按规则判卷通过不等于真实用户满意，安全拒绝不等于完成推荐，逻辑点数与时间单位也不能代替真实耗时与费用。走向真实产品时，需要补齐版本化的模型与工具规范、经授权的真实数据、未用于调参的独立评测集、成熟的反馈窗口、包含失败的完整分母与真实系统监控。</p><p>如果要评估线上推荐收益，还需结合 <a href="feedback-exploration.html">C.11 反馈循环与探索</a> 明确曝光、位置偏差、随机化分流单位与归因窗口——列表展示了不等于用户点击，未点击也不能直接当成不喜欢。</p></details></div>
 </div>
@@ -411,7 +418,7 @@ python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-hos
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script>
 <script src="assets/recommender-assistant-project.js?v=0d1017bf5ef3"></script>
 <script src="assets/capstone-projects-evidence.js"></script>

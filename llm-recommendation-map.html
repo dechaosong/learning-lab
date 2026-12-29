@@ -10,6 +10,8 @@
   <style>.lrf-extension{min-width:0;overflow-wrap:anywhere}.lrf-extension pre{max-width:100%;overflow:auto}.lrf-extension svg{display:block;width:100%;height:auto}.lrf-extension code{overflow-wrap:anywhere}.lrf-extension .table-scroll{display:block;max-width:100%;overflow:auto}.lrf-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="F.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -585,7 +587,7 @@ prefix_mass = 对共享前缀的叶子概率求和
         <h3>7 · 生成式检索不等于聊天模型</h3>
         <p>一个系统采用人工物品编码，并从零训练序列预测器来逐位生成编码，整个流程没有任何预训练文本编码器或语言模型。下面哪句话准确？</p>
         <label><input type="radio" name="lm-axes" value="separate">它可以属于生成式检索，同时并不使用预训练语言模型。</label>
-        <label><input type="radio" name="lm-axes" value="same">只要在生成物品编码，就一定是在调用预训练对话大模型。</label>
+        <label><input type="radio" name="lm-axes" value="same" data-feedback="拿一个只记录编码前缀次数的小程序，它能否逐位补全物品编号？找出用到对话模型的步骤。">只要在生成物品编码，就一定是在调用预训练对话大模型。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -593,7 +595,7 @@ prefix_mass = 对共享前缀的叶子概率求和
       <form class="choice-exercise quiz" id="lm-pool-ex" data-answer="pool" data-explanation="一旦某件物品被上游排除出候选池，后续仅在池内打分或受限解码就无法把它找回来。">
         <h3>8 · 上游召回遗漏</h3>
         <p>如果书目 C 没有进入当前候选池，只让语言模型对池内候选重新打分，一定能把 C 找回来吗？</p>
-        <label><input type="radio" name="lm-pool" value="magic">一定能，模型越强就越不受输入候选的限制。</label>
+        <label><input type="radio" name="lm-pool" value="magic" data-feedback="给模型列一张允许输出的 ID 表。目标 ID 被移走后，哪一条合法路径还能输出它？">一定能，模型越强就越不受输入候选的限制。</label>
         <label><input type="radio" name="lm-pool" value="pool">不能；必须先排查上游召回覆盖范围和检索接口。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -602,7 +604,7 @@ prefix_mass = 对共享前缀的叶子概率求和
       <form class="choice-exercise quiz" id="lm-valid-ex" data-answer="catalog" data-explanation="编码合法只证明它能唯一映射回当前目录，是否贴合用户需求仍需独立评测。">
         <h3>9 · 合法编码说明了什么</h3>
         <p>受限解码成功输出了一个在当前目录里合法的物品编码，这是否已经证明用户喜欢这件物品？</p>
-        <label><input type="radio" name="lm-valid" value="quality">已经证明，编码合法就等价于推荐质量高。</label>
+        <label><input type="radio" name="lm-valid" value="quality" data-feedback="随机返回一本在架的书，编码也能通过校验。它满足当前读者的偏好吗？">已经证明，编码合法就等价于推荐质量高。</label>
         <label><input type="radio" name="lm-valid" value="catalog">还没有；相关性、业务约束和推荐效果仍需独立验证。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -611,7 +613,7 @@ prefix_mass = 对共享前缀的叶子概率求和
       <form class="choice-exercise quiz" id="lm-evaluation-ex" data-answer="protocol" data-explanation="本实验只在同一分布下对比不同搜索策略，要评估真实推荐收益，必须先建立公平的评测规范。">
         <h3>10 · 下一步该怎样验证真实效果</h3>
         <p>本例中把束宽设为 2 成功找回了概率最高的叶子，接下来应该如何判断这套方法能否真正改善推荐效果？</p>
-        <label><input type="radio" name="lm-evaluation" value="business">直接宣布线上召回率和用户满意度都会提升。</label>
+        <label><input type="radio" name="lm-evaluation" value="business" data-feedback="这里改变了搜索过程，用户并没有看到列表。要支持线上结论还缺哪批观察？">直接宣布线上召回率和用户满意度都会提升。</label>
         <label><input type="radio" name="lm-evaluation" value="protocol">先按 F.02 的方法固定候选集、时间切分、标签定义和成本计算方式，再做公平对比。</label>
         <button class="btn primary">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -647,7 +649,7 @@ prefix_mass = 对共享前缀的叶子概率求和
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/llm-recommendation-core.js?v=1d0285268eb4"></script>
 <script src="assets/llm-recommendation-map.js?v=67b920f5d183"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

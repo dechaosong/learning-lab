@@ -230,7 +230,7 @@ function radioMain(app, args) {
           '<style>body{color:#23364b;background:#f6f8fc;max-width:620px;margin:auto;padding:20px;font:16px/1.65 system-ui}' +
           'article{background:white;border:1px solid #cddbed;border-radius:12px;padding:16px;margin:16px 0}' +
           'h2,p{margin:0 0 8px}h2{font-size:19px}button{font:inherit;background:#295bce;color:white;border:0;' +
-          'padding:9px 18px;border-radius:6px}button:disabled{background:#087563}a{color:#295bce}</style>' +
+          'padding:9px 18px;min-height:46px;border-radius:24px}button:disabled{background:#087563}a{color:#295bce}</style>' +
           '<h1>我的个人电台</h1><p>U1 · 已训练 ' + count + ' 行 · <a href="/feed">本屏曝光记录</a></p>' +
           '<p>从三期模拟节目中点选感兴趣的内容，再结算这一屏。</p>' + cards +
           '<form method="post" action="/next/' + page[0].at + '"><button>结算并重新训练</button></form></html>');

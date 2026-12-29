@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/agent-harness-lessons.css">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -205,7 +207,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="ma-format" data-answer="yes" data-explanation="字段合法只说明符合 JSON Schema；任务要求三件可用且价格不超过 20，而 D 单价为 30，独立核验器应拒绝。">
       <p><strong>1 · <code>finish</code> 返回了 A、B、D，且所有 JSON 字段都符合格式规范，可以宣布任务完成吗？</strong></p>
       <label><input type="radio" name="ma-format" value="yes">不能，D 的单价超过 20，独立核验器应当拒绝。</label>
-      <label><input type="radio" name="ma-format" value="no">可以，JSON Schema 校验已经通过。</label>
+      <label><input type="radio" name="ma-format" value="no" data-feedback="列出三件商品的实际可用性和单价，逐一对照任务限制。类型检查会核对这些事实吗？">可以，JSON Schema 校验已经通过。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>字段合法只证明输出形状符合接口规范，不证明业务答案正确。任务要求三件可用且单价不高于 20，D = 30 违反约束，因此必须由独立核验器拦截。</p></details>
@@ -214,7 +216,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <div class="quiz">
     <form class="choice-exercise" id="ma-stream" data-answer="yes" data-explanation="在响应完整结束、参数全部到达之前，动作尚未成型；强行执行会把猜测变成真实的业务副作用。">
       <p><strong>2 · 流式响应刚传出 <code>"tool":"submit"</code> 片段，网络连接就突然中断了，应该怎么处理？</strong></p>
-      <label><input type="radio" name="ma-stream" value="no">先按已经看到的片段补齐参数并尝试提交。</label>
+      <label><input type="radio" name="ma-stream" value="no" data-feedback="试着给当前片段补上两个不同的合法结尾。现在提交能保证用户授权的是哪一个吗？">先按已经看到的片段补齐参数并尝试提交。</label>
       <label><input type="radio" name="ma-stream" value="yes">记录为未完成响应或传输错误，不执行任何工具。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
@@ -225,7 +227,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="ma-replay" data-answer="yes" data-explanation="执行回放不调用在线模型，而是用录制好的原始响应重跑执行层；重新发起请求属于重新采样。">
       <p><strong>3 · 同样设置 <code>temperature = 0</code>，重新调用一次在线模型得到的文本和上次略有不同，这说明执行回放失败了吗？</strong></p>
       <label><input type="radio" name="ma-replay" value="yes">不是，那属于重新采样；执行回放应该读取事先录好的原始响应。</label>
-      <label><input type="radio" name="ma-replay" value="no">是的，只要恢复执行，真实模型每次必须吐出逐字相同的文本。</label>
+      <label><input type="radio" name="ma-replay" value="no" data-feedback="区分重读已保存的响应和重新抽样。哪一种过程会再次向模型发请求？">是的，只要恢复执行，真实模型每次必须吐出逐字相同的文本。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>执行回放用于验证运行框架和工具代码是否稳定，输入是已经录制下来的响应文本；重新请求在线模型属于重新采样，受底层推理调度与服务版本影响，即使温度设为 0 也不保证逐字相同。</p></details>
@@ -238,7 +240,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   </form>
   <form class="quiz choice-exercise" id="ma-transfer" data-answer="check" data-explanation="换服务不会抹去副作用。先按业务操作 O9 核对结果，再决定能否继续。">
     <h3>5 · 切换服务时，上一笔预留的回执丢了，怎么办？</h3>
-    <label><input type="radio" name="ma-transfer" value="repeat">重置预算，换个操作编号再预留。</label>
+    <label><input type="radio" name="ma-transfer" value="repeat" data-feedback="发生切换前，O9 可能已生效。查明原记录以前再次预留，最多会留下几笔效果？">重置预算，换个操作编号再预留。</label>
     <label><input type="radio" name="ma-transfer" value="check">暂停写入，先核对原操作。</label>
     <button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p>
   </form>
@@ -264,7 +266,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-harness-core.js"></script>
 <script src="assets/agent-harness-labs.js"></script>
 <script src="assets/agent-model-selection.js?v=69472aea13bc"></script>

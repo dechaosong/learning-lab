@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/transformer-paper.css?v=0841f94d1cfc">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="E.15">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -264,9 +266,9 @@ opt.step()</pre>
 
       <form class="quiz choice-exercise" id="pytorch-resume" data-answer="b" data-explanation="要等价恢复 AdamW 的下一次更新，还必须保存一阶矩 m、二阶矩 v、步数 step，以及数据采样与随机状态。">
         <h3>3 · 如果只保存模型的 <code>state_dict</code>（权重），下面哪件事做不到？</h3>
-        <label><input type="radio" name="pytorch-resume" value="a">重新实例化同配置模型并执行前向推理。</label>
+        <label><input type="radio" name="pytorch-resume" value="a" data-feedback="一次前向不会读取 AdamW 的历史矩。要发现它们丢失，至少还需要做哪一步？">重新实例化同配置模型并执行前向推理。</label>
         <label><input type="radio" name="pytorch-resume" value="b">从断点处等价恢复 AdamW 的下一次参数更新。</label>
-        <label><input type="radio" name="pytorch-resume" value="c">检查模型各层参数的张量形状。</label>
+        <label><input type="radio" name="pytorch-resume" value="c" data-feedback="即使两份动量张量的形状相同，内部数值也可能完全不同。比较下一次更新。">检查模型各层参数的张量形状。</label>
         <button class="btn primary" type="submit">检查判断</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
@@ -311,7 +313,7 @@ assert initial.config.width == 32 and initial.config.layers == 1</pre>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/transformer-paper.js?v=e7614db11fa7"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

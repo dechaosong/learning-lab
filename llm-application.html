@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/agent-foundations.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.01">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -58,7 +60,7 @@
           <form class="choice-exercise" id="la-precheck" data-answer="context" data-explanation="把价格表放入请求只是增加了本次可见的上下文资料；只有经过明确的训练更新，才能说模型参数发生了变化。">
             <p><strong>先猜一猜：</strong>在请求里附上价格表后，助手开始报对金额。由此可以直接推出什么？</p>
             <label><input type="radio" name="la-precheck" value="context">本次请求为模型提供了可见的价格资料。</label>
-            <label><input type="radio" name="la-precheck" value="trained">模型已经把这份价格表永久写进了权重参数里。</label>
+            <label><input type="radio" name="la-precheck" value="trained" data-feedback="从下一次请求中移除价格表，检查模型是否仍能读到更新后的报价。哪里执行了训练？">模型已经把这份价格表永久写进了权重参数里。</label>
             <button class="btn primary">检查理解</button>
             <p class="feedback" aria-live="polite"></p>
           </form>
@@ -340,8 +342,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="la-binding" data-answer="task" data-explanation="四个字段的名字、类型和范围全部合规，但书号写成了 QH02 而不是用户指定的 QH01，这属于第三层任务正确性错误。">
             <p><strong>4 · 错误定位。</strong>用户要买 QH01 两本，候选输出为 <code>{"book_id":"QH02","quantity":2,"total_fen":7800,"status":"quoted"}</code>。它最先在哪一层被拦下？</p>
-            <label><input type="radio" name="la-binding" value="syntax">JSON 语法层：这不是合法的 JSON。</label>
-            <label><input type="radio" name="la-binding" value="schema">字段 Schema 层：<code>book_id</code> 类型不合法。</label>
+            <label><input type="radio" name="la-binding" value="syntax" data-feedback="先把原文交给 JSON 解析器。结构能被读出后，再追查书号和请求是否匹配。">JSON 语法层：这不是合法的 JSON。</label>
+            <label><input type="radio" name="la-binding" value="schema" data-feedback="把两个合法书号互换。字段仍是字符串，哪一步会检查它是否正好指向用户要的书？">字段 Schema 层：<code>book_id</code> 类型不合法。</label>
             <label><input type="radio" name="la-binding" value="task">任务正确性层：书号与用户请求不一致。</label>
             <button class="btn primary">检查诊断</button>
             <p class="feedback" aria-live="polite"></p>
@@ -350,7 +352,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="la-unknown" data-answer="null" data-explanation="0 代表明确的零元报价，而 null 才代表信息缺失无法计算；同时应保留已知书号与数量，把 status 设为 need_info。">
             <p><strong>5 · 处理信息缺口。</strong>用户要买 QH03 两本，但目录未提供该书价格。哪种输出符合本章任务规则？</p>
-            <label><input type="radio" name="la-unknown" value="zero">写 <code>total_fen: 0</code>、<code>status: "quoted"</code>，没有价格就先按零元报价。</label>
+            <label><input type="radio" name="la-unknown" value="zero" data-feedback="如果用户看到 0 元，会理解成免单还是报价待查？先区分已知价格与缺失信息。">写 <code>total_fen: 0</code>、<code>status: "quoted"</code>，没有价格就先按零元报价。</label>
             <label><input type="radio" name="la-unknown" value="null">写 <code>total_fen: null</code>、<code>status: "need_info"</code>，并保留已知书号与数量。</label>
             <button class="btn primary">检查边界</button>
             <p class="feedback" aria-live="polite"></p>
@@ -359,7 +361,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="la-evidence" data-answer="rule" data-explanation="规则 B 是公开的查表规则，直接读取了六个公开案例的结构化标注字段；通过这六题只说明规则与检查链路正常，不代表真实 LLM 的自然语言理解或泛化能力。">
             <p><strong>6 · 解读评测边界。</strong>规则 B 在六道固定案例上全部通过，据此可以得出什么结论？</p>
-            <label><input type="radio" name="la-evidence" value="llm">真实大语言模型在书店报价任务上的成功率达到了 100%。</label>
+            <label><input type="radio" name="la-evidence" value="llm" data-feedback="看这一列的输出来自哪个程序，再检查六个案例是否独立于规则编写过程。">真实大语言模型在书店报价任务上的成功率达到了 100%。</label>
             <label><input type="radio" name="la-evidence" value="rule">本页查表规则在六个公开案例上通过了全部任务校验。</label>
             <button class="btn primary">检查结论</button>
             <p class="feedback" aria-live="polite"></p>
@@ -368,7 +370,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <div class="quiz">
           <form class="choice-exercise" id="la-next" data-answer="inventory" data-explanation="静态目录里不包含实时库存信息，延长提示词或换更强的模型都无法凭空变出实时库存，必须接入受控库存查询工具并核对返回书号。">
             <p><strong>7 · 判断升级方向。</strong>用户的新需求增加了“确认当前有货”，而静态目录里只有价格。此时最直接缺少的是什么？</p>
-            <label><input type="radio" name="la-next" value="long">让模型在提示词里写更长的自我解释。</label>
+            <label><input type="radio" name="la-next" value="long" data-feedback="价格表里找得到当前剩余本数吗？把同一句说明重复十遍，会增加哪一条库存证据？">让模型在提示词里写更长的自我解释。</label>
             <label><input type="radio" name="la-next" value="inventory">可靠的实时库存查询结果，以及结果与目标书号的核对逻辑。</label>
             <button class="btn primary">检查方案</button>
             <p class="feedback" aria-live="polite"></p>
@@ -390,7 +392,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/llm-application.js?v=72cb0c9564f7"></script>
   <script src="assets/agent-foundations-application.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

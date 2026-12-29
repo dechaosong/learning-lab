@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="assets/course-figures.css">
   <style>.shard-mode-pick{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#4a6074;margin-left:auto}.shard-mode-pick select{min-height:36px;padding:4px 10px;font-size:13px}.shard-anim-panel{margin:14px 0 18px;padding:16px 18px;border:1px solid #c9d9ee;border-radius:10px;background:#f8fbff}.shard-rank-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,.85fr) minmax(0,1fr);gap:12px;margin-top:12px;align-items:stretch}.shard-rank-card{background:#fff;border:1px solid #d5e2f0;border-radius:9px;padding:12px 13px;font-size:12.5px;min-width:0}.shard-rank-card h5{margin:0 0 8px;font-size:13px;color:#213d61;display:flex;justify-content:space-between;align-items:center}.shard-layer-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border-radius:6px;border:1px solid #dce6f3;background:#f7faff;margin:5px 0;font:11.5px/1.4 var(--mono)}.shard-layer-row.full{border-color:#188778;background:#e6f6f2;color:#115d52;font-weight:600}.shard-layer-row.opt-active{border-color:#3866d9;background:#e8f0ff;color:#1e4299;font-weight:600}.shard-stack-track{display:flex;height:14px;border-radius:999px;background:#e8eff7;overflow:hidden;margin:8px 0 4px}.shard-seg-p{background:#3866d9;transition:width .3s ease}.shard-seg-g{background:#c9733c;transition:width .3s ease}.shard-seg-o{background:#188778;transition:width .3s ease}.shard-bus{background:#fff;border:1px dashed #9cb5dc;border-radius:9px;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:8px;font-size:12.5px;color:#2b476b}.shard-bus.gather{background:#eef4ff;border-style:solid;border-color:#3866d9}.shard-bus.reduce{background:#fff5eb;border-style:solid;border-color:#c9733c;color:#874118}.shard-bus.local{background:#eaf6f2;border-style:solid;border-color:#188778;color:#115d52}.shard-packet{display:inline-block;padding:4px 10px;border-radius:999px;background:#3866d9;color:#fff;font:600 11.5px/1.4 var(--mono)}.shard-bus.reduce .shard-packet{background:#c9733c}.shard-bus.local .shard-packet{background:#188778}.shard-ledger-box{margin-top:12px;padding:12px 14px;background:#fff;border:1px solid #d5e2f0;border-radius:9px}.shard-ledger-box h5{margin:0 0 8px;font-size:13px;color:#213d61}.shard-ledger-row{display:grid;grid-template-columns:76px minmax(0,1fr) 74px;align-items:center;gap:8px;margin:5px 0;padding:3px 6px;border-radius:6px;font:12px/1.5 var(--mono)}.shard-ledger-row.active{background:#eef4ff;font-weight:700}.shard-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:#546a82;margin-top:6px}.shard-dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}@media(max-width:860px){.shard-rank-grid{grid-template-columns:1fr}.shard-mode-pick{margin-left:0}}#shardLab .shard-mode-pick{min-width:0;flex-wrap:wrap}#shardLab select{max-width:100%;min-width:0}#shardLab{overflow-wrap:anywhere}</style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="I.08">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -206,7 +210,29 @@
         <p>需要强调的是，DCP 负责把分布式张量按新拓扑重新切分并映射到对应分片，但它<strong>不会自动重建全部训练语义</strong>。真实大模型训练在更改卡数续训时，除了模型和优化器状态，还必须保存和恢复数据采样器进度、随机数生成器状态、学习率调度器（scheduler）以及梯度累积边界，并同步调整每卡批大小以维持全局有效批大小不变。此外，检查点通常只在完整的优化器更新边界保存；如果中途改动模型结构、参数命名或优化器参数组，也必须做字段完整性校验，不能只因为加载函数没报错就认为续训无误。</p>
       </section>
 
-      <section class="article-section" id="practice">
+      <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 分片越细，临时缓冲也越小吗？</h2>
+  <p>假设 168 MiB 的持久状态完全均分。某一时刻每个进程都要额外申请 6 MiB 收集一整层，申请期间原分片仍在。不计通信库、激活或对齐开销。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">在 2 和 4 个进程间切换。持久部分减半，整层缓冲仍在。若两层预取重叠，还需核对同时活跃的缓冲数量。这里没有把理想算式当成实际显存峰值。 <a href="single-device-training.html">I.06 · 回到峰值出现的时间点</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-i-08-count" data-answer="40" data-explanation="持久部分为 96 / 4 = 24 MiB，再加同时存活的两个 8 MiB 缓冲，共 40 MiB。">
+      <label for="transfer-i-08-value">持久状态 96 MiB，4 个进程均分。某时刻额外有两个各 8 MiB、同时存活的完整缓冲。仅计这些，每进程共占多少 MiB？</label>
+      <input type="text" inputmode="decimal" id="transfer-i-08-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>持久部分为 96 / 4 = 24 MiB，再加同时存活的两个 8 MiB 缓冲，共 40 MiB。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-i-08-why" data-answer="c" data-explanation="两个活跃区间不再重叠，峰值从 40 降到 32 MiB。这一推导没有评估串行化对吞吐的影响。">
+      <p>如果先释放第一个缓冲再申请第二个，其他条件不变，峰值怎样变化？</p>
+      <label><input type="radio" name="transfer-i-08" value="a" data-feedback="累计申请记录不能告诉你两个对象是否同时存活。">完全不变，因为累计申请量相同</label>
+      <label><input type="radio" name="transfer-i-08" value="b" data-feedback="串行使用仍要留一份可用的空间。">两个缓冲都不用计入</label>
+      <label><input type="radio" name="transfer-i-08" value="c">少了一个缓冲的大小</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
         <h2>05 · 动手在本地运行代码，并选对并行方案</h2>
         <p>你可以在仓库根目录运行以下命令，在本机重新跑一遍双进程 FSDP2 探测、单步剖析与跨进程数检查点恢复测试（需允许本机回环 loopback 通信）：</p>
         <pre class="architecture-code" tabindex="0">.venv/bin/python -m labs.parallel_systems.fsdp_probe
@@ -220,7 +246,7 @@
           <li>若较浅分片后整步峰值仍超预算，可评估 <strong>ZeRO-3 / FSDP</strong>，核算临时缓冲与新增通信，必要时与<a href="hybrid-parallelism.html">下一章（I.09 混合并行）</a>的张量并行或流水线并行组合使用。</li>
         </ul>
 
-        <form class="quiz numeric-exercise" id="shard-q1" data-answer="240">
+        <form class="quiz numeric-exercise" id="shard-q1" data-answer="240" data-mistakes='{"480":"这是未分片总量。题目问每个进程保留多少持久状态。"}'>
           <label for="shard-q1-answer">1 · 在本例 2 个 rank、30 个 FP32 参数的模型中，仅计参数、梯度和 Adam 一二阶矩，ZeRO-3 每进程的理想持久占用是多少字节？</label>
           <input id="shard-q1-answer" type="text" inputmode="decimal">
           <button class="btn primary" type="submit">检查答案</button>
@@ -230,7 +256,7 @@
 
         <form class="quiz choice-exercise" id="shard-q2" data-answer="b" data-explanation="按 Y = XW 记，算 dX = dY Wᵀ 要用 W，而 dW = XᵀdY 本身不需要 W。本例首层输入不求梯度，框架仍按模块在反向收集了两层的参数。">
           <h3>2 · 前向后重新分片。本次 FSDP2 记录里，反向又执行了哪些参数收集？</h3>
-          <label><input type="radio" name="shard-q2" value="a">首层输入无需梯度，框架只收集了第二层</label>
+          <label><input type="radio" name="shard-q2" value="a" data-feedback="区分输入梯度是否必需与框架实际收集了哪些参数。回看反向阶段的通信记录，按层数收集事件。">首层输入无需梯度，框架只收集了第二层</label>
           <label><input type="radio" name="shard-q2" value="b">先收集第二层（模块 2），再收集第一层（模块 0）</label>
           <button class="btn primary" type="submit">检查判断</button>
           <output class="feedback" aria-live="polite"></output>
@@ -258,7 +284,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/sharded-training-evidence.js?v=3b723d23d0a6"></script>
   <script src="assets/sharded-training.js?v=685587846380"></script>
   <script src="assets/architecture-results.js?v=55d573baf41b"></script>

@@ -42,6 +42,8 @@
     @media(max-width:600px){.c13-svg-box svg{min-width:480px}}
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="C.13">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -388,8 +390,8 @@
 
         <form class="quiz choice-exercise" id="c13-q5" data-answer="b" data-explanation="物品向量与偏置由用户点击反馈的梯度直接更新；码本桶中心则通过 EMA 平缓跟随桶内物品均值，并借助负载均衡防止码本坍缩。">
           <h3>5 · 学习型 VQ 训练中，物品向量与码本桶中心的更新职责如何区分？</h3>
-          <label><input type="radio" name="c13-a5" value="a">物品向量与码本中心都直接用同一步大步长点击梯度覆盖，不需要 EMA 或均衡机制</label>
-          <label><input type="radio" name="c13-a5" value="c">所有物品向量在训练期间完全冻结，只通过点击损失去移动桶中心</label>
+          <label><input type="radio" name="c13-a5" value="a" data-feedback="分别追踪一次点击和一个新入桶向量。两者都应该让整个桶的代表点立刻大幅移动吗？">物品向量与码本中心都直接用同一步大步长点击梯度覆盖，不需要 EMA 或均衡机制</label>
+          <label><input type="radio" name="c13-a5" value="c" data-feedback="中心只代表一组物品。若只移动中心，哪个参数能单独反映同桶两件物品的点击差异？">所有物品向量在训练期间完全冻结，只通过点击损失去移动桶中心</label>
           <label><input type="radio" name="c13-a5" value="b">物品向量（含静态偏置）由用户交互梯度更新；码本桶中心由分入该桶的物品向量通过 EMA 缓慢跟随，并结合负载均衡防止热点桶坍缩</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -399,8 +401,8 @@
         <form class="quiz choice-exercise" id="c13-q6" data-answer="a" data-explanation="调大 efSearch 会放宽底层搜索队列，降低被局部高峰困住的风险；图索引结构本身不会变动，但搜索步数和耗时可能上升。">
           <h3>6 · 在固定已建好的 HNSW 图索引上，在线查询时调大 <code>efSearch</code> 会产生什么直接权衡？</h3>
           <label><input type="radio" name="c13-a6" value="a">扩大底层候选队列宽度，降低被局部最优点困住而漏召回的风险，可能增加展开次数和耗时，图结构保持不变</label>
-          <label><input type="radio" name="c13-a6" value="b">会自动触发整张多层图在后台重新建图，并把内存占用直接减半</label>
-          <label><input type="radio" name="c13-a6" value="c">会直接修改物品向量与静态偏置，等价于重新训练双塔模型</label>
+          <label><input type="radio" name="c13-a6" value="b" data-feedback="只改变查询时的队列大小，再查看图的节点和连边数量。哪个步骤做了重建？">会自动触发整张多层图在后台重新建图，并把内存占用直接减半</label>
+          <label><input type="radio" name="c13-a6" value="c" data-feedback="查一次请求前后的模型版本。多访问一些邻居时，训练梯度来自哪里？">会直接修改物品向量与静态偏置，等价于重新训练双塔模型</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 a。在本例 8 本小图上，<code>efSearch</code> 取 2、3、6 时分别走了 7、10、11 步，去重打分依次为 5、8、8 次——宽度 3 时已经打完所有节点并找回 A2 和 B1，继续放宽到 6 只会多展开一次 B2。在大规模线上索引里，这对应着经典的召回率与延迟权衡。</p></details>
@@ -425,7 +427,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/ann-vq-retrieval.js?v=8224584a3fe9"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

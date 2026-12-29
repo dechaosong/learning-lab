@@ -41,6 +41,8 @@
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="C.14">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -380,9 +382,9 @@
 
         <form class="quiz choice-exercise" id="c14-q5" data-answer="b" data-explanation="未发送或未到达时并不知道用户“若收到会给几分”，不能伪造 0 分负样本；必须用观测掩码屏蔽条件价值头的缺失损失，把到达概率与条件价值分开建模。">
           <h3>5 · 训练机会预测模型时，若某用户在中午有触达机会但没有发送，缺失的点击/价值标签应如何处理？</h3>
-          <label><input type="radio" name="c14-a5" value="a">直接把缺失的条件价值标签填成 0，当成用户收到后明确拒绝来训练</label>
+          <label><input type="radio" name="c14-a5" value="a" data-feedback="区分没送达与送达后被拒绝。前一种情况有机会观察用户的条件反应吗？">直接把缺失的条件价值标签填成 0，当成用户收到后明确拒绝来训练</label>
           <label><input type="radio" name="c14-a5" value="b">用观测掩码（Mask）屏蔽该样本在条件价值头上的损失，只用真实发生观测的样本监督条件价值，同时独立训练到达概率头</label>
-          <label><input type="radio" name="c14-a5" value="c">把所有没在中午打开 App 的用户全天历史记录彻底删除</label>
+          <label><input type="radio" name="c14-a5" value="c" data-feedback="中午没打开的人仍可能在傍晚到达。删掉整天记录会怎样改变后续时段的样本？">把所有没在中午打开 App 的用户全天历史记录彻底删除</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 b。回想 C.01“未曝光不等于不喜欢”与 C.05 观测掩码：把缺失值硬填成 0 会严重拉低条件价值估计，导致规划器误判未来不值得等待。</p></details>
@@ -391,8 +393,8 @@
         <form class="quiz choice-exercise" id="c14-q6" data-answer="b" data-explanation="在时刻 t 利用 t+1..T 的真实到达结果违反了时间因果性，这样的回放指标属于线上不可能复现的 Oracle 事后上界，只能衡量理想预测空间，不能当作可上线收益。">
           <h3>6 · 策略 X 每天早晨读取当天中午、晚间实际到达结果，再选收益最高的时段。即使 D1 与在线策略动作相同，能据此判断什么？</h3>
           <label><input type="radio" name="c14-a6" value="b">该策略在离线回放中发生了未来信息泄漏，实质是线上无法实现的事后先知上界（Oracle），只能作理论天花板参考</label>
-          <label><input type="radio" name="c14-a6" value="a">该策略突破了 Bellman 最优方程的数学极限，可以直接全量发布到线上</label>
-          <label><input type="radio" name="c14-a6" value="c">说明只要离线指标足够高，就不再需要线上随机对照 A/B 实验</label>
+          <label><input type="radio" name="c14-a6" value="a" data-feedback="站在 t 时刻遮住未来到达记录，重新运行这个策略。它还知道该把预算留给谁吗？">该策略突破了 Bellman 最优方程的数学极限，可以直接全量发布到线上</label>
+          <label><input type="radio" name="c14-a6" value="c" data-feedback="先检查离线动作是否只使用线上当时能看到的信息。测试时偷看的变量能部署吗？">说明只要离线指标足够高，就不再需要线上随机对照 A/B 实验</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 b。策略 X 在 6 天中全部偷看了未来的到达记录，只是碰巧在 D1、D3、D6 与在线策略选出了相同动作，而在 D2、D4、D5 暴露出了动作差异。若单独把 D1 的晚间到达改成未到，在线策略早晨仍会等待，策略 X 却会立刻改成早晨发送。</p></details>
@@ -416,7 +418,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/timing-budget-decisions.js?v=ae3e671410cf"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

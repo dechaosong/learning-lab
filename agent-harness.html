@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/agent-harness-lessons.css">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -216,7 +218,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <div class="quiz">
     <form class="choice-exercise" id="ah-budget" data-answer="yes" data-explanation="预算是执行前的硬性门槛，不能先调用一次工具再事后报错。">
       <p><strong>1 · 当前工具预算为 0，控制器提议调用 <code>query</code>，此时实际的工具尝试次数应该是多少？</strong></p>
-      <label><input type="radio" name="ah-budget" value="no">1 次；先尝试查询一次，再判断是否超预算。</label>
+      <label><input type="radio" name="ah-budget" value="no" data-feedback="用零预算试走一遍。若先调用再判断，发出请求的瞬间剩余预算会变成多少？">1 次；先尝试查询一次，再判断是否超预算。</label>
       <label><input type="radio" name="ah-budget" value="yes">0 次；在执行前拦截停止，并返回 <code>budget_exhausted</code>。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
@@ -227,7 +229,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="ah-evidence" data-answer="yes" data-explanation="任务同时要求商品集合正确与具备对应版本的查询证据；仅靠猜对商品 ID 不能算通过。">
       <p><strong>2 · 控制器跳过查询步骤，直接提议 <code>finish</code> 并给出了 <code>A、B、C</code>，独立核验器应该怎么判？</strong></p>
       <label><input type="radio" name="ah-evidence" value="yes">拒绝通过，因为缺少对应版本的查询证据。</label>
-      <label><input type="radio" name="ah-evidence" value="no">商品集合恰好正确，直接判为成功。</label>
+      <label><input type="radio" name="ah-evidence" value="no" data-feedback="逐项在轨迹里找商品编号和对应版本的查询记录。只写出正确名单能通过证据检查吗？">商品集合恰好正确，直接判为成功。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>如果系统允许靠猜答案过关，一旦目录价格或库存发生变化就会出错。任务验收不仅检查最终结果，也检查是否拿到当前版本的真实观察证据。</p></details>
@@ -237,7 +239,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
     <form class="choice-exercise" id="ah-p03" data-answer="yes" data-explanation="面向固定规则基线的检查器（例如 P.03 的 validateAction / executionMatches）会要求每一步都与唯一规则完全一致；接真实大模型时，必须把规则一致检查、通用接口合法性校验和最终业务核验拆开。">
       <p><strong>3 · 如果把某个确定性规则基线（如 P.03 推荐助手项目）里的规则一致性检查器直接拿来验收真实大模型，可靠吗？</strong></p>
       <label><input type="radio" name="ah-p03" value="yes">不可靠；应当把“是否忠实于固定规则”“是否符合通用接口规范”和“最终业务结果是否正确”拆开评估。</label>
-      <label><input type="radio" name="ah-p03" value="no">可靠；凡是跟固定规则 <code>propose(view(state))</code> 不一样的动作都该直接判错。</label>
+      <label><input type="radio" name="ah-p03" value="no" data-feedback="让两条合法路径以不同次序检查同一批商品。任务规定的是最终证据，还是固定规则的每个中间动作？">可靠；凡是跟固定规则 <code>propose(view(state))</code> 不一样的动作都该直接判错。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>真实大模型可能采用多种同样合法且正确的调用路径。把“是否按某条死规则出牌”当成通用验收标准，会误判大量合理的模型路线；接口合法性与最终业务正确性应该各自独立检验。</p></details>
@@ -246,7 +248,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
   <form class="quiz choice-exercise" id="ah-correct" data-answer="rebuild" data-explanation="A、B、C 已有查验证据，超价的 D 只在最终草稿里出现。可用现有证据重建并独立复核，工具调用仍为 1 次。">
     <h3>4 · 查询预算已用完，证据完整但草稿混入 D，还能怎样纠正？</h3>
     <label><input type="radio" name="ah-correct" value="rebuild">根据已接纳证据重建并复核。</label>
-    <label><input type="radio" name="ah-correct" value="reset">把预算归零重新计算，重复查询。</label>
+    <label><input type="radio" name="ah-correct" value="reset" data-feedback="把 A、B、C 已有的回执与草稿逐项配对。剔除超价项还缺哪一次事实查询？">把预算归零重新计算，重复查询。</label>
     <button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p>
   </form>
   <h3>延伸设计题</h3>
@@ -271,7 +273,7 @@ python3 -m unittest discover -s labs/agent_harness -p 'test_*.py' -v</pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-harness-core.js"></script>
 <script src="assets/agent-harness-labs.js"></script>
 <script src="assets/agent-correction.js?v=35ca30ac75d5"></script>

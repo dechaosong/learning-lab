@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/random-variables-moments.css?v=1b7aaf384adc">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="M.07">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -166,6 +168,11 @@
 
     <section class="article-section" id="sampling">
       <h2>04 · 从已知分布到有限样本，再到组内优势</h2>
+  <nav class="section-path" aria-label="本节阅读顺序">
+    <p>先比较几组样本的波动，再把同一套均值与标准差用在多条回答上。最后检查当随机量变成梯度时，哪些结论还能保留。</p>
+    <div><a href="#sampling-samples">多次采样</a> <a href="#sampling-group">组内优势</a> <a href="#ms-m07-gradient">换成梯度</a></div>
+  </nav>
+
       <p>前面三节都在讨论<strong>已知分布</strong>的理论参数 μ = E[X] 和 σ² = Var(X)。但在真实世界里，我们往往拿不到完整分布，只能抽到 n 个具体观测值 x₁, …, x<sub>n</sub>。直接算出来的<strong>样本均值</strong> x̄ = Σxᵢ / n 与<strong>描述方差</strong> v<sub>n</sub> = Σ(xᵢ − x̄)² / n 只描述手里这组数据；如果想用这组样本去<strong>无偏估计</strong>未知总体的真实方差 σ²，在独立同分布（i.i.d.，每次抽样互不影响且服从同一分布）且 n &gt; 1 的前提下，必须把分母换成 <strong>n − 1</strong>，即无偏样本方差 s² = Σ(xᵢ − x̄)² / (n − 1)（当 n = 1 时分母为 0，无偏方差未定义，不能填 0）。反过来，对已知分布按概率算方差 Σ p(x)(x − μ)² 时，绝没有把分母改成 n − 1 的说法。</p>
       <p>为什么估计总体方差时分母要减 1？因为我们不知道真正的 μ，只能用样本自己的均值 x̄ 去替代它，而 x̄ 天生更贴近这批样本，导致偏差平方和整体偏小了一块。代数恒等式把这块系统性偏差写得明明白白：Σ(Xᵢ − X̄)² = Σ(Xᵢ − μ)² − n(X̄ − μ)²。两边取期望，第一项是 nσ²；在独立同分布抽样下 Var(X̄) = σ² / n，第二项期望恰好是 σ²，相减正好剩下 (n − 1)σ²——因此除以 n − 1 才能把期望拉回真正的 σ²。要注意，这个推导依赖独立同分布假设；样本之间存在相关性时，光除以 n − 1 并不能保证无偏。</p>
       <div class="formula">
@@ -181,7 +188,7 @@
 
       <div class="lab" id="rvSamplingLab">
         <div class="lab-head">
-          <h3>实验二 · 真实执行 20 组伪随机采样</h3>
+          <h3 id="sampling-samples">实验二 · 真实执行 20 组伪随机采样</h3>
           <p>这里直接按实验一当前的分布表抽签。建议先用默认 n = 8 跑完 20 组记下均值的分散程度，再把 n 改成 32 用同一种子重跑一遍，观察波动如何收窄。</p>
         </div>
         <div class="controls">
@@ -212,7 +219,7 @@
 
       <p>顺着这个视角，就能把后面很多机器学习概念串起来：在 <a href="generalization-regularization.html">A.07 泛化、偏差与方差</a> 里，随机性来自“重新抽取训练集再重新拟合模型”，随机变量变成了模型在同一个测试点上的预测值——预测期望、跨训练集的方差、数据本身的噪声和系统性偏差是四件不同的事，不能用单次训练误差一概代替。</p>
 
-      <h3>把均值和标准差用到同一道题的多个回答上（组内优势）</h3>
+      <h3 id="sampling-group">把均值和标准差用到同一道题的多个回答上（组内优势）</h3>
       <p>在现代大模型强化学习（例如 <a href="group-relative-policy.html">E.13 GRPO 组内相对策略优化</a>）里，模型会对同一道题生成一组回答并各自打分。假设 4 条回答的奖励为 r = [1, 2, 3, 4]。把这 4 条当作等权经验分布，组内均值 μ<sub>g</sub> = 2.5，中心化后是 [−1.5, −0.5, 0.5, 1.5]，描述方差 σ<sub>g</sub>² = (2.25 + 0.25 + 0.25 + 2.25) / 4 = 1.25，标准差 σ<sub>g</sub> = √1.25。于是每条回答的<strong>组内标准化优势</strong> Aᵢ = (rᵢ − μ<sub>g</sub>) / σ<sub>g</sub> 约为 [−1.341641, −0.447214, 0.447214, 1.341641]，衡量它在同组回答里相对好多少。</p>
       <p>但仔细看看标准化的代数性质：如果奖励整体平移成 [101, 102, 103, 104]，中心化结果丝毫不变；如果整体放大 10 倍成 [10, 20, 30, 40]，均值和标准差同时乘以 10，相除之后优势 Aᵢ 竟然也完全不变！换句话说，组内标准化把“整组答得好不好”以及“组内奖励差距到底有多大”的绝对量级全都抹掉了。不同难度的题组被强行拉到同一尺度比较，<strong>可能扭曲真实价值权重</strong>；标准化本身并不能修复错误的奖励设计，也不能消除重复回答带来的相关性。回到 <a href="rl-foundations.html">E.11 强化学习基础</a>、<a href="ppo-rlhf.html">E.12 PPO 与 RLHF</a> 与 <a href="group-relative-policy.html">E.13 GRPO</a> 时，还需要明确策略、基线（baseline，用来降低策略梯度方差的参考基准）与目标函数的设计。</p>
 
@@ -339,9 +346,9 @@
 
       <form class="quiz choice-exercise" id="rv-q-zero" data-answer="undefined" data-explanation="X 恒为常数时 σ_X = 0，相关系数的分母为 0；即便协方差为 0，相关系数也未定义。">
         <h3>09 · 若 X 恒为 2、Y 存在波动，相关系数 ρ(X, Y) 是多少？</h3>
-        <label><input type="radio" name="rv-zero" value="zero"> 等于 0</label>
+        <label><input type="radio" name="rv-zero" value="zero" data-feedback="协方差为 0 时还要除以两边的标准差。常数那一列的标准差是多少？"> 等于 0</label>
         <label><input type="radio" name="rv-zero" value="undefined"> 按本章定义未定义</label>
-        <label><input type="radio" name="rv-zero" value="one"> 等于 1</label>
+        <label><input type="radio" name="rv-zero" value="one" data-feedback="完全正相关要能标准化。常数列去均值后全是 0，再除以标准差会怎样？"> 等于 1</label>
         <button class="btn" type="submit">核对理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>解释</summary><p>Var(X) = 0，导致分母 σ<sub>X</sub> σ<sub>Y</sub> = 0；不能把未定义写成 0。</p></details>
@@ -349,8 +356,8 @@
 
       <form class="quiz choice-exercise" id="rv-q-copy" data-answer="same" data-explanation="把同一次观察复制 8 遍，平均值仍等于这个 X，两两协方差都是 Var(X)，方差不会除以 8。">
         <h3>10 · 从默认分布只抽 1 次，再复制成 8 条完全相同的记录，平均值的方差会怎样变化？</h3>
-        <label><input type="radio" name="rv-copy" value="divide"> 自动降为 1.25 / 8</label>
-        <label><input type="radio" name="rv-copy" value="zero"> 变为 0</label>
+        <label><input type="radio" name="rv-copy" value="divide" data-feedback="把同一份观测复制八遍，每两份的协方差是多少？方差除以 8 的推导用到了什么假设？"> 自动降为 1.25 / 8</label>
+        <label><input type="radio" name="rv-copy" value="zero" data-feedback="复制八次后的平均值仍是那一次抽到的数。换一次抽样，平均值会跟着变化吗？"> 变为 0</label>
         <label><input type="radio" name="rv-copy" value="same"> 仍为 1.25，因为这 8 条完全相关</label>
         <button class="btn" type="submit">核对理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -382,7 +389,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/random-variables-moments.js?v=cced03545fea"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

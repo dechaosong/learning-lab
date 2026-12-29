@@ -8,6 +8,10 @@
 <link rel="stylesheet" href="assets/training-loop.css?v=85e8b8a5b07f">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="B.04">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -278,11 +282,17 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <div class="tl-task"><h3>任务四：暂停与 <code>eval</code> 不会抹掉训练进度</h3><p>在连续运行中途点击“暂停”，记下当前步数和阶段，稍等片刻确认画面静止。再把模式切到 <code>eval</code>，观察当前预测保持不变且更新按钮禁用；切回 <code>train</code> 后可无缝继续。如果修改学习率，旧结果会立刻隐藏，避免把不同超参数的两段曲线拼在一起。</p></div>
 </section>
 
+<section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 只算一条路径，为什么也能碰巧对？</h2>
+  <p>把 f(a) = a × a + a 画成计算图。有人把乘法左右两条边当作同一条，只从一侧传回导数，再加上末尾加法的贡献。试试这个错误算法。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">把 a 改为 0，两种算法碰巧给出同一结果。换到 a = 3，再用 [f(3.01) − f(2.99)] / 0.02 做独立检查。单个测试点可能刚好让漏掉的一项为零。 <a href="chain-rule-jacobian.html">M.05 · 沿分支使用链式法则</a></p>
+</section>
 <section class="article-section" id="practice">
 <h2>练习 · 10 个独立检查点</h2>
 <p>前 5 题使用第 03 节的单样本手算例（x = 1、y = 1，w1 = b1 = w2 = b2 = c = 0，v1 = 1、v2 = 2，η = 0.1），与上方工作台当前状态无关。数值题容差为 10⁻⁵。</p>
 
-<form class="quiz numeric-exercise" id="tl-q1" data-answer="0.5" data-tolerance="0.00001" data-explanation="ŷ = 0，残差 e = −1，L = ½ × (−1)² = 0.5。">
+<form class="quiz numeric-exercise" id="tl-q1" data-answer="0.5" data-tolerance="0.00001" data-explanation="ŷ = 0，残差 e = −1，L = ½ × (−1)² = 0.5。" data-mistakes='{"1":"你已经平方了残差。检查这一章损失定义前面的系数。"}'>
 <h3>1 · 手算初始损失</h3>
 <label for="tl-q1-input">先算出两个隐藏单元的 tanh(0)，此时半平方损失 L 是多少？</label>
 <input id="tl-q1-input" inputmode="decimal" autocomplete="off">
@@ -309,7 +319,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <details><summary>提示 / 答案</summary><p>e × v2 × tanh′(0) × x = (−1) × 2 × 1 × 1 = −2。</p></details>
 </form>
 
-<form class="quiz numeric-exercise" id="tl-q4" data-answer="0.2" data-tolerance="0.00001" data-explanation="b2′ = 0 − 0.1 × (−2) = 0.2。">
+<form class="quiz numeric-exercise" id="tl-q4" data-answer="0.2" data-tolerance="0.00001" data-explanation="b2′ = 0 − 0.1 × (−2) = 0.2。" data-mistakes='{"-0.2":"梯度为负时，沿负梯度方向要往哪边走？把更新中的两个负号都写出来。"}'>
 <h3>4 · 同步更新偏置</h3>
 <label for="tl-q4-input">按 η = 0.1 执行一次 <code>step</code> 后，新参数 b2 是多少？</label>
 <input id="tl-q4-input" inputmode="decimal" autocomplete="off">
@@ -331,8 +341,8 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <h3>6 · 重复使用同一个叶子</h3>
 <p>当 a = 2、f = a · a + a 时，正确的 df/da 是多少？</p>
 <label><input type="radio" name="tl-q6" value="B"> 5，重复的乘法父边与加法路径全部累加</label>
-<label><input type="radio" name="tl-q6" value="A"> 2，只保留乘法最后一条父边的贡献</label>
-<label><input type="radio" name="tl-q6" value="C"> 3，只算一次乘法父边再加 1</label>
+<label><input type="radio" name="tl-q6" value="A" data-feedback="把乘法两端分别写作左 a 和右 a，再把末尾加法画作第三条边。你只沿其中一条回传了。"> 2，只保留乘法最后一条父边的贡献</label>
+<label><input type="radio" name="tl-q6" value="C" data-feedback="最后的 +a 已经计入了。检查 a · a 的左右两条边是否都回到了同一个叶子。"> 3，只算一次乘法父边再加 1</label>
 <button type="submit" class="btn primary">检查判断</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>提示 / 答案</summary><p>2 + 2 + 1 = 5；同一节点出现几次，就汇总几条路径的贡献。</p></details>
@@ -341,8 +351,8 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <form class="quiz choice-exercise" id="tl-q7" data-answer="C" data-explanation="叶子缓冲的累加规则为 g_buffer += g_fresh，因此 2 + (−0.5) = 1.5。">
 <h3>7 · 忘记 <code>zero_grad()</code> 会怎样？</h3>
 <p>上一批留在缓冲区的梯度 g = 2，本批新算出的梯度 g = −0.5。如果漏掉清零，<code>step</code> 实际读到的梯度是多少？</p>
-<label><input type="radio" name="tl-q7" value="A"> −0.5，新建计算图会自动替换旧缓冲</label>
-<label><input type="radio" name="tl-q7" value="B"> 2，本次 <code>backward</code> 会被直接忽略</label>
+<label><input type="radio" name="tl-q7" value="A" data-feedback="计算图可以重建，但参数还是那个叶子。检查它的 .grad 在第二次反传前是否显式归零。"> −0.5，新建计算图会自动替换旧缓冲</label>
+<label><input type="radio" name="tl-q7" value="B" data-feedback="第二批也做了 backward。把这次带符号的增量写在旧缓冲值旁，再按累加规则合并。"> 2，本次 <code>backward</code> 会被直接忽略</label>
 <label><input type="radio" name="tl-q7" value="C"> 1.5，旧缓冲与本批新梯度相加</label>
 <button type="submit" class="btn primary">检查判断</button>
 <p class="feedback" aria-live="polite"></p>
@@ -352,9 +362,9 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <form class="quiz choice-exercise" id="tl-q8" data-answer="B" data-explanation="train/eval 控制 Dropout、BatchNorm 等层的行为，是否记录计算图由 no_grad() 单独控制。">
 <h3>8 · <code>eval()</code> 与自动微分的关系</h3>
 <p>关于训练/评估模式与求导开关，下列哪项说法准确？</p>
-<label><input type="radio" name="tl-q8" value="A"> 调用 <code>eval()</code> 会自动关闭所有自动微分</label>
+<label><input type="radio" name="tl-q8" value="A" data-feedback="切到 eval 后，带 requires_grad 的张量依旧可能有 grad_fn。单独检查记录梯度的开关。"> 调用 <code>eval()</code> 会自动关闭所有自动微分</label>
 <label><input type="radio" name="tl-q8" value="B"> <code>train()</code> / <code>eval()</code> 控制特定层的行为，<code>no_grad()</code> 才是关闭梯度记录的独立开关</label>
-<label><input type="radio" name="tl-q8" value="C"> 即使没有 Dropout 或 BatchNorm，切到 <code>eval()</code> 也一定会改变预测值</label>
+<label><input type="radio" name="tl-q8" value="C" data-feedback="在参数固定的纯线性层上试一次。哪一行前向计算读取了训练标志？"> 即使没有 Dropout 或 BatchNorm，切到 <code>eval()</code> 也一定会改变预测值</label>
 <button type="submit" class="btn primary">检查判断</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>提示 / 答案</summary><p><code>train/eval</code> 与 <code>no_grad</code> 是互不干扰的两套独立开关；没有随机层或批统计层时，切换模式本身不改变预测结果。</p></details>
@@ -363,8 +373,8 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <form class="quiz choice-exercise" id="tl-q9" data-answer="C" data-explanation="几种求导方法会对着同一个错误目标得出一致的导数；梯度检查不能替代数据配对核查。">
 <h3>9 · 梯度检查全通过，却依然学错了</h3>
 <p>在“目标错位”故障下，自动微分、手算公式与有限差分三种梯度完全一致，这说明什么？</p>
-<label><input type="radio" name="tl-q9" value="A"> 证明样本和标签的配对完全正确</label>
-<label><input type="radio" name="tl-q9" value="B"> 证明整套训练代码没有任何 Bug</label>
+<label><input type="radio" name="tl-q9" value="A" data-feedback="故意打乱一次标签，再对同一错误损失做两种求导。两次结果还可能一致吗？"> 证明样本和标签的配对完全正确</label>
+<label><input type="radio" name="tl-q9" value="B" data-feedback="这里只核对局部导数。学习率应用了几次、优化器是否更新，都有被检查到吗？"> 证明整套训练代码没有任何 Bug</label>
 <label><input type="radio" name="tl-q9" value="C"> 只说明当前错误目标附近的求导一致，仍须检查样本 ID 与标签 y 的对应关系</label>
 <button type="submit" class="btn primary">检查判断</button>
 <p class="feedback" aria-live="polite"></p>
@@ -375,8 +385,8 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 <h3>10 · 解读小数据健康检查</h3>
 <p>在两个训练点上把训练误差压到接近 0，同时固定留出集误差仍大于 0，最合理的结论是什么？</p>
 <label><input type="radio" name="tl-q10" value="A"> 当前模型、起点与训练循环足以拟合这两个点，但尚未证明泛化能力或所有代码路径无误</label>
-<label><input type="radio" name="tl-q10" value="B"> 已经证明模型在任意新数据上都表现优异</label>
-<label><input type="radio" name="tl-q10" value="C"> 只要留出集误差不为 0，就说明反向传播一定写错了</label>
+<label><input type="radio" name="tl-q10" value="B" data-feedback="把训练样本原样复述出来也能得到接近零的训练误差。换一批数据还成立吗？"> 已经证明模型在任意新数据上都表现优异</label>
+<label><input type="radio" name="tl-q10" value="C" data-feedback="先比较手算与自动求导。就算梯度完全正确，陌生样本也可能带有噪声。"> 只要留出集误差不为 0，就说明反向传播一定写错了</label>
 <button type="submit" class="btn primary">检查判断</button>
 <p class="feedback" aria-live="polite"></p>
 <details><summary>提示 / 答案</summary><p>小数据过拟合是排查低级错误的健康体检，与新数据上的泛化表现是两回事。</p></details>
@@ -426,7 +436,7 @@ eₖ 是仅在第 k 维为 1 的单位向量；每次只扰动一个参数，其
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/training-loop.js?v=1b5ca2849bfe"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

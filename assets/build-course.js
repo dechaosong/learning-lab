@@ -43,10 +43,13 @@
     try {
       const id = localStorage.getItem(base + 'last');
       const passed = Number(localStorage.getItem(base + 'passed'));
-      const known = /^(p[1-9]|graduate)$/.test(id);
+      const known = /^(p[1-9]|x[1-3]|graduate)$/.test(id);
       start.hash = known ? id : 'p1';
-      start.textContent = !known ? '从空文件开始 →' : id === 'graduate' ? '继续项目验收 →' : '继续项目第 ' + id.slice(1) + ' 章 →';
+      start.textContent = !known ? '从空文件开始 →' : id === 'graduate' ? '继续项目验收 →' :
+        (id[0]==='x'?'继续进阶第 ':'继续项目第 ') + id.slice(1) + ' 章 →';
       list.querySelectorAll('a').forEach((a,i) => a.classList.toggle('complete',i < passed));
+      const extra = Number(localStorage.getItem(base + 'extraPassed'));
+      document.querySelectorAll('.extension-list a').forEach((a,i) => a.classList.toggle('complete',i < extra));
     } catch { unavailable(); }
   }
   projectProgress();

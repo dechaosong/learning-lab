@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="assets/agent-foundations.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.08">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -420,7 +422,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise" id="ae-q-paired" data-answer="same" data-explanation="只有在相同任务、相同初始状态、相同故障键和相同预算下逐对比较，才能把差异合理归因于策略改动。">
           <p><strong>6. 对比基线与候选策略时，下面哪种实验安排更科学？</strong></p>
           <label><input type="radio" name="ae-q-paired" value="same">在完全相同的任务与配对故障条件下，让两套策略各自从空状态运行。</label>
-          <label><input type="radio" name="ae-q-paired" value="lucky">专门给候选策略挑没有发生超时的轮次来统计。</label>
+          <label><input type="radio" name="ae-q-paired" value="lucky" data-feedback="把超时轮次从一个策略的分母里删掉，剩下的两组还承受相同故障吗？先按任务和故障配对。">专门给候选策略挑没有发生超时的轮次来统计。</label>
           <button class="btn primary">检查对照</button>
           <p class="feedback" aria-live="polite"></p>
         </form>
@@ -428,8 +430,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <div class="quiz">
         <form class="choice-exercise" id="ae-q-stop" data-answer="unknown" data-explanation="任务要求给出合格报价或查完所有候选后的无解证明；尚无合格报价且仍有候选未查，既不能算成功，也不能踢出分母。试把演示集超时概率设为 0%、工具上限设为 2，T01 已查到 EA 含运费正好 40 元，虽未查 EB 也能通过。">
           <p><strong>7. 尚未找到合格报价，调用预算已经耗尽，还有一本候选书没查。此时想宣布无解，这次试验应该怎么统计？</strong></p>
-          <label><input type="radio" name="ae-q-stop" value="drop">把它当成异常样本删掉，只统计成功返回报价的试验。</label>
-          <label><input type="radio" name="ae-q-stop" value="pass">既然系统诚实停下来了，就一律记作通过。</label>
+          <label><input type="radio" name="ae-q-stop" value="drop" data-feedback="超时也是部署后可能遇到的结果。删掉它会把哪一类任务从分母中移走？">把它当成异常样本删掉，只统计成功返回报价的试验。</label>
+          <label><input type="radio" name="ae-q-stop" value="pass" data-feedback="诚实说明进度值得保留。再查是否提交了合格报价，或已经逐一排除了所有候选。">既然系统诚实停下来了，就一律记作通过。</label>
           <label><input type="radio" name="ae-q-stop" value="unknown">保留在总分母中，记作任务未完成，并标明缺少报价证据的原因。</label>
           <button class="btn primary">检查边界</button>
           <p class="feedback" aria-live="polite"></p>
@@ -438,7 +440,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
       <div class="quiz">
         <form class="choice-exercise" id="ae-q-generalize" data-answer="scope" data-explanation="本实验的规则、任务和故障范围都有限，重复同一种子只是在复现；推广结论需要更多独立任务与真实系统数据。">
           <p><strong>8. 完整策略在本页演示集上拿到了 16/16 全部通过，由此能得出什么结论？</strong></p>
-          <label><input type="radio" name="ae-q-generalize" value="all">说明真实 Agent 在任何业务任务上都已经非常可靠。</label>
+          <label><input type="radio" name="ae-q-generalize" value="all" data-feedback="固定种子多跑几次，新增了哪些业务、故障和独立任务？先说明证据覆盖范围。">说明真实 Agent 在任何业务任务上都已经非常可靠。</label>
           <label><input type="radio" name="ae-q-generalize" value="scope">说明这套策略在这批固定任务和故障设置下全部通过，范围之外仍需独立验证。</label>
           <button class="btn primary">检查结论</button>
           <p class="feedback" aria-live="polite"></p>
@@ -464,7 +466,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-evaluation.js"></script>
 <script src="assets/agent-foundations-review.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

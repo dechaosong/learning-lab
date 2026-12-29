@@ -1,5 +1,22 @@
 # 课程实现约定
 
+## 全站阅读、图解与对照实验（2026-12-30）
+
+- [阅读界面](assets/interface.js)与[排版](assets/interface.css)在编号课程、专题、基础练习与项目工作区共用。旧的章节地址、阅读进度、收藏和草稿键保持原状。`learning-lab-reading-size-v1` 只保存读者主动选择的字号。预览时不读写该键。图解查看器使用当前页已有的本地 SVG，保留原来的单图链接。
+- [首页](index.html)的手机标签栏将数学、项目、学习方法汇入“资料”。宽屏保留各自的一级入口。`#comparisons` 打开对照实验清单，链接进入相应章节的 `#compare`。术语页原有的 `#compare` 仍指向易混概念。
+- [对照实验](assets/compare.js)用章节编号选择一组计算。图形和文字使用同一次计算，条形长度以固定的共用上限为准，四舍五入只用于展示。预测不记入答案。固定题面继续用 [公共判分](assets/lesson.js)。`data-mistakes` 是特定错误值与提示的 JSON 对照，只能在正常判分失败后命中，不能放宽容差或写入通过记录。
+- 长节中的 `.section-path` 使用原文锚点。不要给需要先运行代码才能出现的中间态添加静态直达链接。练习清单按当前表单的反馈显示本次状态，历史记录只用于区分做过和未做过。
+- 在原有全站检查之外，运行 `node --test tests/compare.test.cjs` 与 `node tools/check_interface.cjs`。后者用隔离的 Playwright Chromium 离线配置，包含 320 像素视口和 24 像素正文的组合。打包脚本的资源清单需要包含两份阅读界面文件。
+
+详见[逐篇复查及证据范围](docs/curriculum-v2/review-2026-12-30.md)。
+
+### 控件与跨章练习
+
+- 表单以 [interface.css](assets/interface.css) 统一尺寸。单行输入和单选下拉菜单用 16 像素字号、46 像素起的高度和 12 像素圆角。长选项在支持 `base-select` 的浏览器内换行。搜索图标和输入框共用一层外框。复选框和单选标记为 21 像素，点击区域按关联的 `label` 计算。标签中若还有 `output`，须显式将 `for` 指向要操作的输入。保留原生表单值、键盘行为与系统高对比度控件。
+- 公共选择题为每个干扰项设置 `data-feedback`，同题提示应指向不同的检查步骤。判分信息关联到输入框，改答和重置清除错误状态，历史通过记录保持不变。运行 `node tools/check_controls.cjs`，在离线 Chromium 中测量页面，逐项提交错误选项，并复测触摸、键盘、预览和跨章跳转。
+- 两门实战课的试用区和导出网页使用模板自带的控件样式。修改共享样式时一并复核 [主线](labs/from_zero/product.js)和[进阶](labs/from_zero/field.js)的模板。运行 `node tools/check_project_workshop.cjs`，在 320 和 1280 像素下复测作品中的控件。
+- [R07 计算与页面](assets/request-trace.js)由 C.07、C.10、C.15 共用。`pool`、`cost` 和 `late` 只在实验内跳转时随链接传递，未识别的值回到该章默认值。未把额外参数写进学习记录。R08 的三道题用另一套固定数据，按原有练习机制独立判分。运行 `node --test tests/request-trace.test.cjs` 核对 36 组开关和独立题答案。
+
 ## 编程实战课（2026-12-27）
 
 [个人电台](build-recommender.html)和[短课助手](build-agent.html)通过首页的“编程实战”进入。两页复用课内目录、普通练习和术语查找，独立于编号课程的 162 个单元。首页单列实战搜索结果与续读链接。原路线上的上次访问位置继续由 `study.js` 管理。
@@ -10,6 +27,13 @@
 - [电台函数](labs/from_zero/station.js)和[助手函数](labs/from_zero/mentor.js)各自提供分章实现、公开检查与换数据验收。[项目生成器](labs/from_zero/project.js)将这些函数导出为普通 JavaScript。逐章和整体验收都执行完整前缀，不能用参考代码填补缺失部分。图表只使用固定的参考输入。[运行容器](labs/from_zero/run-practice.js)由四页和导出的独立网页共用。终端检查器运行本机代码，无浏览器隔离。
 - [应用界面](labs/from_zero/product.js)只调用 `run`，按结构化结果渲染。内嵌试用与导出应用共用界面，只有独立网页能主动保存数据副本。更新输入输出时应同步检查课文、网页、CLI 和独立应用。助手的真实推理选修只替换动作函数，固定模型来自 `labs/rlvr/model.py`。第 9 章的回放保留该模型四字母条件分布的四位小数。
 - [独立测试](tests/project-workshop.test.cjs)从空目录逐章追加，检查换数据、重复构建、时间切分、手列命中位置、梯度、约束、错误证据和异常停止。[离线浏览器测试](tools/check_project_workshop.cjs)覆盖实验输入、两套代码执行、草稿恢复、下载、试用、重新导入和分享包。
+
+### 进阶项目与阅读指南
+
+- 保留原九章、成品与验收地址。[还原历史目录](station-workshop.html#x1)和[确认一份计划](mentor-workshop.html#x1)分别开启三章进阶。`#x1` 至 `#x3` 与主线共享最近阅读位置。`extraCode0` 至 `extraCode2`、`extraPassed`、`extraBase` 在原项目前缀下独立保存。选择自己的主线后，主线改动使进阶验收失效，进阶改动不影响主线。预览环境不读写这些键。
+- 第三章的[交互页](labs/from_zero/field.js)和导出文件使用同一套界面。公开算例和学习者代码通过隔离容器分别调用 `investigate`。进阶终端检查器只检查新增能力。构建时把选定的九章基础和三段进阶代码放在同一个文件中。命令行参数使用导出记录中的 `input`。
+- [独立复算](tests/workshop-field.test.cjs)覆盖 11 位听众的命中位置、目录可用时间、留出轮标签反转、最大相似度、写入前后超时、改目标、重复和错误引用。浏览器测试另查两版代码切换、预测锁定、批量判分、离线恢复、独立网页和下载一致性。
+- [阅读指南](workshop-reading.html)把课纲、目录与具体项目练习对应起来。完整站点只在主动打开外部链接时访问资料。分享包把地址转为纯文本，保留包内可到达的课程链接。
 
 ### 基础练习
 
@@ -23,7 +47,7 @@
 ```sh
 python3 -B tools/build_catalog.py
 python3 -B tools/check_course_sources.py
-node --test tests/build-courses.test.cjs tests/project-workshop.test.cjs
+node --test tests/build-courses.test.cjs tests/project-workshop.test.cjs tests/workshop-field.test.cjs
 mkdir -p lab-runs
 out="$(mktemp -d lab-runs/build-check.XXXXXX)"
 python3 -B tools/package_build_courses.py "$out/practice.zip"

@@ -7,8 +7,10 @@
   <meta name="description" content="调节训练遮挡率，追踪双向预测与逐轮写回，理解吸收式掩码扩散、分块去噪以及 KV Cache 的复用条件。">
   <link rel="stylesheet" href="assets/lesson.css">
   <link rel="stylesheet" href="assets/course-figures.css">
-  <link rel="stylesheet" href="assets/diffusion-language-models.css?v=eedbbc7788b0">
+  <link rel="stylesheet" href="assets/diffusion-language-models.css?v=51dc9f95c3a4">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="D.17">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -160,9 +162,9 @@
 
         <form class="quiz choice-exercise" id="dm-q3" data-answer="b" data-explanation="图示采用 DiffusionGemma §3。历史前缀经因果编码产生，只依赖本位置和更早的已提交位置，因此不会受后面活动块反复去噪的影响。">
           <h3>3. 在图示的 DiffusionGemma 推理中，当前活动块里的词还在反复修改，为什么前面已经提交的历史 KV Cache 可以直接复用？</h3>
-          <label><input type="radio" name="dm-q3" value="a">因为历史块与当前块共用同一个词表</label>
+          <label><input type="radio" name="dm-q3" value="a" data-feedback="两块即使使用相同的词表，历史块是否允许读取尚未生成的位置？先看可见性。">因为历史块与当前块共用同一个词表</label>
           <label><input type="radio" name="dm-q3" value="b">因为历史前缀采用因果编码，它的 K 和 V 不依赖后面尚在变化的活动块</label>
-          <label><input type="radio" name="dm-q3" value="c">因为模型每一轮固定只能修改一个位置</label>
+          <label><input type="radio" name="dm-q3" value="c" data-feedback="数一轮里参与去噪的候选位置。哪些历史位置已经固定，哪些位置仍可一起修改？">因为模型每一轮固定只能修改一个位置</label>
           <button class="btn" type="submit">核对</button>
           <output class="feedback" aria-live="polite"></output>
         </form>
@@ -184,7 +186,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/diffusion-language-models.js?v=f504126c1cb1"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

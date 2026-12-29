@@ -28,10 +28,18 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
     h2{font:600 23px/1.4 "Songti SC",serif;margin:0}h3{font-size:16px;line-height:1.5;margin:5px 0 8px}
     main>div{padding:20px 24px}p,h3,b,label,small,button,summary{overflow-wrap:anywhere}p{margin:8px 0}
     small{display:block;color:#506b83;font-size:13px}header span{font-size:12px;color:#e1f5ff}
-    input,button,select,textarea{font:inherit;font-size:14px;color:inherit;max-width:100%;min-width:0;background:white;padding:8px 11px;border:1px solid #becee0;border-radius:7px}
+    input,button,select,textarea{font:inherit;font-size:16px;line-height:1.5;color:inherit;max-width:100%;min-width:0;background:white;padding:10px 12px;border:1px solid #848995;border-radius:12px;min-height:46px;touch-action:manipulation}
+    :is(input,button,select,textarea,summary):focus-visible{outline:3px solid #005dcb;outline-offset:2px}
+    label:has(input[type=checkbox]){display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+    input[type=checkbox]{width:21px;height:21px;min-height:21px;margin:0;padding:0;flex:none;accent-color:#005dcb;cursor:pointer}
+    @media(forced-colors:none){
+      input[type=checkbox]{appearance:none;display:grid;place-items:center;border-radius:6px}
+      input[type=checkbox]:checked{background:#005dcb;border-color:#005dcb}
+      input[type=checkbox]:checked::before{content:"";width:10px;height:5px;transform:translateY(-1px) rotate(-45deg);border:solid white;border-width:0 0 2.5px 2.5px}
+    }
     #ask{width:100%}#user{width:118px}input:not([type=checkbox]),select{display:block;margin-top:3px}
-    button{cursor:pointer}button:hover{background:#eef5ff}button.go{background:#2058bf;color:white;border-color:#2058bf}button:disabled{opacity:.65}
-    label{display:block;color:#405c78;font-size:13px}form,.line{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
+    button{cursor:pointer;min-width:44px;font-size:15px;border-radius:24px}button:hover{background:#eef5ff}button.go{background:#005dcb;color:white;border-color:#005dcb}button:disabled{opacity:.65}
+    label{display:block;min-width:0;max-width:100%;color:#405c78;font-size:14px}form,.line{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
     .line{width:100%;align-items:center;margin:8px 0}.grow{flex:1 0 min(280px,100%);min-width:0}
     #status{font-size:13px;min-height:1.5em;color:#9f461e;margin:6px 0}
     .shelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:12px;margin:12px 0}
@@ -40,11 +48,11 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
     article button{margin-top:12px}b{color:#126959}summary{font-weight:600;font-size:14px;cursor:pointer}
     details{border-top:1px solid #e1e8f0;padding:14px 0 8px;margin-top:12px}
     pre,textarea{display:block;white-space:pre-wrap;overflow-wrap:anywhere;width:100%;font:13px/1.6 ui-monospace,monospace;padding:12px;background:#f6f9fd;max-height:350px;overflow:auto}
-    textarea{min-height:210px;margin:10px 0} .scroll{overflow:auto;margin:10px 0;max-height:330px}
+    textarea{font-size:16px;min-height:210px;margin:10px 0} .scroll{overflow:auto;margin:10px 0;max-height:330px}
     table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
     th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e4ebf4}th{background:#edf4fa}
     .trace{margin:10px 0;border-left:2px solid #b6cbed;padding-left:12px}.trace p{font-size:14px}
-    @media(max-width:510px){main>div,header{padding:15px}.grow{flex-basis:100%}article{padding:13px}input,textarea,select{font-size:16px}}
+    @media(max-width:510px){main>div,header{padding:15px}.grow{flex-basis:100%}article{padding:13px}}
   </style>
   <main><header><h2>${station?'声间 · 个人电台':'两节课 · 选课助手'}</h2><span>${station?'阅读节目短文 · 记录反馈':'本地分类器 · 只读工具'}</span></header>
   <div><form id="controls">${form}</form><p role="status" id="status"></p><div id="display"></div>

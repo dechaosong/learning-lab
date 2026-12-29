@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/rlvr.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="E.17">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -379,7 +381,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
 
       <form class="quiz choice-exercise" id="rlvr-zero-rewards" data-answer="momentum" data-explanation="整组优势全 0 只会让策略奖励项（actor）的梯度为 0；但参考惩罚 k₃ 和 AdamW 里的历史动量依然可以推动参数移动。">
         <h3>3 · 第 3 轮整组优势全为 0，参数 L2 位移却不是 0，下面哪种解释正确？</h3>
-        <label><input type="radio" name="rvZero" value="hidden">代码里暗中加了未记录的正确性奖励。</label>
+        <label><input type="radio" name="rvZero" value="hidden" data-feedback="将策略奖励项和参考惩罚项分开看。前者为零时，后者的梯度也消失了吗？">代码里暗中加了未记录的正确性奖励。</label>
         <label><input type="radio" name="rvZero" value="momentum">参考惩罚项和 AdamW 历史动量仍在生效。</label>
         <button class="btn" type="submit">核对</button>
         <p class="feedback" aria-live="polite"></p>
@@ -387,7 +389,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
 
       <form class="quiz choice-exercise" id="rlvr-heldout" data-answer="no" data-explanation="训练组全对但留出集仍是 0 / 4，每题只采一次，只能报告这批留出未见改善。三次输出 5 提示可能有偏好，仍需换题和重复采样。">
         <h3>4 · 训练末组 4 / 4 获奖，但留出集从 0 / 4 变成 0 / 4，应该怎样下结论？</h3>
-        <label><input type="radio" name="rvQuality" value="yes">模型数学能力已经明显提升。</label>
+        <label><input type="radio" name="rvQuality" value="yes" data-feedback="把训练题和留出题分列，再标每题采样次数。哪一列提供了新问题上的改善证据？">模型数学能力已经明显提升。</label>
         <label><input type="radio" name="rvQuality" value="no">训练流程执行成功，但本次留出集未观察到正确率提升。</label>
         <button class="btn" type="submit">核对</button>
         <p class="feedback" aria-live="polite"></p>
@@ -396,7 +398,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
       <form class="quiz choice-exercise" id="rlvr-resume" data-answer="state" data-explanation="在一轮多遍更新的第 1 遍结束后中断，恢复第 2 遍时必须复用同一批冻结的 old 响应与对数概率，并还原优化器和 RNG 状态。">
         <h3>5 · 在同一轮采样 2 遍优化的第 1 遍后中断，为什么只保存 LoRA 权重不够？</h3>
         <label><input type="radio" name="rvResume" value="state">第 2 遍更新还依赖 AdamW 状态、随机数状态，以及本轮冻结的 old 采样批次。</label>
-        <label><input type="radio" name="rvResume" value="weights">只要权重一样，重新跑出来的下一步必然完全相同。</label>
+        <label><input type="radio" name="rvResume" value="weights" data-feedback="第二遍应继续使用哪一批回答、旧概率和优势？若重新抽样，就已经更换了更新依据。">只要权重一样，重新跑出来的下一步必然完全相同。</label>
         <button class="btn" type="submit">核对</button>
         <p class="feedback" aria-live="polite"></p>
       </form>
@@ -407,7 +409,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
       </form>
       <form class="quiz choice-exercise" id="arl-mask" data-answer="none" data-explanation="工具超时后被宿主停止，模型没有进入第二步。即使有查询费用，b 的梯度仍为零。">
         <h3>7 · 所有查询均超时，第二步参数 b 如何变化？</h3>
-        <label><input type="radio" name="arl-mask" value="drop">减少，因为所有任务都失败了。</label>
+        <label><input type="radio" name="arl-mask" value="drop" data-feedback="先看超时轨迹执行到第几步。参数 b 若只控制第二次决策，这批记录里有它的调用吗？">减少，因为所有任务都失败了。</label>
         <label><input type="radio" name="arl-mask" value="none">不变，因为没有第二次决策。</label>
         <button class="btn" type="submit">核对</button><p class="feedback" aria-live="polite"></p>
       </form>
@@ -429,7 +431,7 @@ python3 labs/rlvr/audit.py --report labs/rlvr/evidence/rollout-log.json --output
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/rlvr-evidence.js"></script>
 <script src="assets/rlvr.js"></script>
 <script src="assets/agentic-rl.js?v=87cca869a7e0"></script>

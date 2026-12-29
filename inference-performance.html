@@ -10,6 +10,10 @@
   <link rel="stylesheet" href="assets/architecture-results.css?v=659aab8816c4">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="I.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -225,11 +229,33 @@
       <p>拿本节微型模型算一笔简单的 KV 搬运载荷：上下文上限 32，每个缓存位置占 <code>256 B</code>。对 R0 的 3 个提示 token，需要跨节点传递的提示 KV 逻辑载荷就是 <code>3 × 256 = 768 B</code>。换成百亿级真实大模型时，必须按层数、KV 头数和数据类型重新计算载荷，并把网络协议封装、张量分片与格式转换成本一并纳入考量——此外，权重量化并不意味着 KV Cache 也会自动量化。</p>
     </section>
 
-    <section class="article-section" id="practice">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 首词同样快，后面也一样快吗？</h2>
+  <p>单条请求在 0 ms 提交，第 1、2 个输出 token 分别于 4、7 ms 发出。只拖动第 3 个 token 的输出时刻。两个读数都用毫秒，分别回答“等多久才开始”和“开始后平均隔多久”。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">试试 12 ms。两项读数相同，实际相邻间隔却是 3 和 5 ms。只有一个输出时，平均间隔缺少分母，应标成不可计算。 <a href="inference-service-architecture.html">I.10 · 核对提交、接纳与完成事件</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-i-11-count" data-answer="5" data-explanation="从首个输出到末个共 15 ms，4 个输出有 3 个间隔，即 (27 − 12) / 3 = 5 ms。">
+      <label for="transfer-i-11-value">一条请求在 2 ms 提交，在 12、15、21、27 ms 输出。平均输出间隔是多少 ms？</label>
+      <input type="text" inputmode="decimal" id="transfer-i-11-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>从首个输出到末个共 15 ms，4 个输出有 3 个间隔，即 (27 − 12) / 3 = 5 ms。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-i-11-why" data-answer="a" data-explanation="首词时刻足以计算首词延迟。间隔数为 0，无法相除，汇总时需同时说明有效样本数。">
+      <p>另一条请求只产生 1 个 token 就完成。怎样汇总该请求？</p>
+      <label><input type="radio" name="transfer-i-11" value="a">保留首词延迟，平均输出间隔记为不可计算</label>
+      <label><input type="radio" name="transfer-i-11" value="b" data-feedback="没有相邻的一对输出，0 ms 会让读者误以为观测到两次同时发出。">把平均输出间隔填成 0</label>
+      <label><input type="radio" name="transfer-i-11" value="c" data-feedback="提交到首词与两个相邻输出之间的起点不同。">把首词延迟直接当成平均输出间隔</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
       <h2>05 · 保留未完成请求，避免被片面指标误导</h2>
       <p>如果压测只跑固定时长就强行截断，怎么算吞吐才不会欺骗自己？在配套的截断对照实验里，上限是 2 次单请求派发，两个槽各执行一次，共 1 轮便停机：6 条请求全部处于未完成（Unfinished）状态，但系统确实已经吐出了 2 个 token。此时，如果统计<strong>已完成请求的输出 token/s</strong>，分子为 0，吞吐为 <code>0 token/s</code>；而统计<strong>全部已发 token 吞吐</strong>，分子是 2，数值为正——两者分母都是同一段观测窗口时长，差别完全在分子定义上。同样，所有被取消、被入口拒绝或超时的请求，都必须按总提交请求数完整列出。</p>
 
-      <form class="quiz numeric-exercise" id="perf-tpot" data-answer="4">
+      <form class="quiz numeric-exercise" id="perf-tpot" data-answer="4" data-mistakes='{"8":"你算的是首尾时间差。三个输出之间有几个间隔？"}'>
         <label for="perf-tpot-answer">1 · 某请求在 0 ms 提交，先后在 4 ms、7 ms、12 ms 发出 3 个输出 token。它的平均 TPOT 是多少 ms？</label>
         <input id="perf-tpot-answer" type="text" inputmode="decimal">
         <button class="btn primary" type="submit">检查答案</button>
@@ -237,7 +263,7 @@
         <details><summary>核对推导</summary><p><code>TPOT = (12 − 4) / (3 − 1) = 8 / 2 = 4 ms</code>。首词延迟 TTFT（4 ms）不计入 TPOT 分子，且尽管平均间隔为 4 ms，两次实际单步间隔（ITL）其实是 3 ms 与 5 ms。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="perf-amdahl" data-answer="90">
+      <form class="quiz numeric-exercise" id="perf-amdahl" data-answer="90" data-mistakes='{"50":"只有指定内核变快了。把其他阶段的原始耗时原样保留。","10":"这是加速后内核自身占原总耗时的比例，还要加回没有优化的部分。"}'>
         <label for="perf-amdahl-answer">2 · 按阿姆达尔定律，某内核原本占端到端总耗时的 20%。如果只把该内核加速到原来的 2 倍，其余环节耗时不变，优化后的总耗时是原来的百分之多少？</label>
         <input id="perf-amdahl-answer" type="text" inputmode="decimal">
         <button class="btn primary" type="submit">检查答案</button>
@@ -260,7 +286,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/inference-service-evidence.js?v=80a6bfd2357d"></script>
 <script src="assets/inference-performance.js?v=471ddbe9434d"></script>
 <script src="assets/architecture-results.js?v=55d573baf41b"></script>

@@ -24,6 +24,8 @@
   </style>
   <link rel="stylesheet" href="assets/agent-knowledge.css?v=efca5ebf7ec5">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.18">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -492,9 +494,9 @@
       <form class="quiz choice-exercise" id="cep-q4" data-answer="b" data-explanation="自由文本周期摘要既可能压丢精确数值或否定类硬约束导致业务失败，又因为反复改写历史前缀而打断 KV 前缀缓存。">
         <h4>4 · 故障诊断：为什么“每 4 轮做一次自由摘要”可能两头吃亏？</h4>
         <p>相比带约束置顶与外置工件的上下文工程，单纯靠“每 4 轮把历史重新总结成一段话”最常见的双重隐患是什么？</p>
-        <label><input type="radio" name="cep-q4" value="a">必然让总 Token 数超过全量硬塞，且绝对不会丢失任何细节。</label>
+        <label><input type="radio" name="cep-q4" value="a" data-feedback="手工把一段对话压成一句话，再核对原来的金额和“不允许”是否都还在。">必然让总 Token 数超过全量硬塞，且绝对不会丢失任何细节。</label>
         <label><input type="radio" name="cep-q4" value="b">递归自由摘要容易压丢精确约束或 ID 导致验收失败，且频繁重写历史前缀会破坏 KV 前缀缓存命中率。</label>
-        <label><input type="radio" name="cep-q4" value="c">会导致 MCP 协议版本号自动降级。</label>
+        <label><input type="radio" name="cep-q4" value="c" data-feedback="消息摘要改变了被送进去的内容。查看连接协商记录，哪个步骤重新选择了协议版本？">会导致 MCP 协议版本号自动降级。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>选 B。压低单轮 Token 峰值，并不自动等于任务通过，也不一定更省推理计算。</p></details>
@@ -504,8 +506,8 @@
         <h4>5 · 架构辨析：MCP 与 Skill 在现代 Agent 协议栈里分别管什么？</h4>
         <p>关于 MCP（2025-11-25 规范）与 Skill 渐进披露的关系，下面哪一项表述最准确？</p>
         <label><input type="radio" name="cep-q5" value="a">MCP 负责标准化连接外部工具、资源与提示模板；Skill 负责按需披露具体场景的操作流程、避坑要点与验收标准。</label>
-        <label><input type="radio" name="cep-q5" value="b">有了 MCP 之后就不再需要任何上下文管理或权限检查。</label>
-        <label><input type="radio" name="cep-q5" value="c">Skill 必须在第一轮把全部正文与脚本一次性塞入系统提示才能生效。</label>
+        <label><input type="radio" name="cep-q5" value="b" data-feedback="连接成功之后，谁决定这次调用能访问哪些数据、结果要留多少？">有了 MCP 之后就不再需要任何上下文管理或权限检查。</label>
+        <label><input type="radio" name="cep-q5" value="c" data-feedback="先看技能目录里只读名称和描述是否足够选中技能。哪一步才需要展开完整步骤？">Skill 必须在第一轮把全部正文与脚本一次性塞入系统提示才能生效。</label>
         <button class="btn primary" type="submit">检查答案</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示与答案</summary><p>选 A。把连接能力与作业规范分层，再配合渐进披露，既能持续扩展工具生态，又能守住上下文信噪比。</p></details>
@@ -531,7 +533,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/context-engineering-protocols.js"></script>
 <script src="assets/agent-knowledge.js?v=b81cc0b4e31f"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

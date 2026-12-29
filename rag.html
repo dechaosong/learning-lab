@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="assets/sequence-state-bridges.css">
   <link rel="stylesheet" href="assets/agent-knowledge.css?v=efca5ebf7ec5">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.02">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -504,7 +506,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise quiz" id="rag-sparse-exercise" data-answer="no" data-explanation="稀疏词袋只按字面词项建立坐标，不包含同义词映射，“邮资”和“运费”在词项空间里彼此正交。">
           <h3>4 · 同义改写</h3>
           <p>用户把“运费”改写成“邮资”，而系统未配置同义词映射。本页的稀疏词袋检索是否保证还能找到同一条配送条款？</p>
-          <label><input type="radio" name="rag-sparse" value="yes">保证，余弦相似度会自动理解中文同义词。</label>
+          <label><input type="radio" name="rag-sparse" value="yes" data-feedback="给“邮资”和“运费”分别建词袋向量。没有共享词项时，点积能反映两者的近义关系吗？">保证，余弦相似度会自动理解中文同义词。</label>
           <label><input type="radio" name="rag-sparse" value="no">不保证；文本表示与分词方式决定了哪些词项能落在同一坐标上。</label>
           <button class="btn primary">检查判断</button>
           <p class="feedback" aria-live="polite"></p>
@@ -512,7 +514,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise quiz" id="rag-rerank-exercise" data-answer="candidate" data-explanation="重排只接收初检前 4 个片段作为输入；排第 7 的条款根本没进入重排池，调大重排权重也无济于事。">
           <h3>5 · 重排的边界</h3>
           <p>正确条款在初检中排在第 7 位，而送入重排的候选池固定只取前 4 名。单纯调大该条款在重排阶段的加分权重，能修复这次遗漏吗？</p>
-          <label><input type="radio" name="rag-rerank" value="weight">能，只要给它加足够大的权重就能顶到第一名。</label>
+          <label><input type="radio" name="rag-rerank" value="weight" data-feedback="列出真正送到重排器的四个编号。第七段能参与权重调整吗？">能，只要给它加足够大的权重就能顶到第一名。</label>
           <label><input type="radio" name="rag-rerank" value="candidate">不能，因为它根本没有进入重排输入集合。</label>
           <button class="btn primary">检查判断</button>
           <p class="feedback" aria-live="polite"></p>
@@ -520,7 +522,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise quiz" id="rag-citation-exercise" data-answer="version" data-explanation="引用编号确实指向旧版 SH1 并忠实支持 12 元，但 SH1 已经过期，因此回答并不符合当前生效的运费规则。">
           <h3>6 · 引用能点开就够了吗？</h3>
           <p>助手回答运费 12 元，并准确附上了旧版条款 <code>SH1</code> 的引用，“引用支持匹配”达到 100%。能否据此认定这是一次符合现行规定的回答？</p>
-          <label><input type="radio" name="rag-citation" value="enough">能，只要引用可定位且原文写着 12 元就算正确。</label>
+          <label><input type="radio" name="rag-citation" value="enough" data-feedback="在引用旁写上生效时间。旧版原文确实有这个金额，今天还按那个版本收费吗？">能，只要引用可定位且原文写着 12 元就算正确。</label>
           <label><input type="radio" name="rag-citation" value="version">不能，SH1 已经过期，“当前条款支持”依然失败。</label>
           <button class="btn primary">检查判断</button>
           <p class="feedback" aria-live="polite"></p>
@@ -528,8 +530,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
         <form class="choice-exercise quiz" id="rag-conflict-exercise" data-answer="abstain" data-explanation="面对同日、同级且没有规定优先级的冲突条款，绝不能擅自取平均或迷信检索分数，应当如实提示冲突并暂缓结论。">
           <h3>7 · 两份同级冲突资料</h3>
           <p>上下文里同时出现了两份同日发布、适用范围相同但运费分别写着 8 元与 10 元的条款，且未注明谁优先。最合理的做法是什么？</p>
-          <label><input type="radio" name="rag-conflict" value="average">取折中平均值 9 元，尽量减小误差。</label>
-          <label><input type="radio" name="rag-conflict" value="rank">采用检索排在更前面的那一份，把相似度分数当成权威。</label>
+          <label><input type="radio" name="rag-conflict" value="average" data-feedback="客户要按哪一条规定付款？在原文中找出授权取平均的条款。">取折中平均值 9 元，尽量减小误差。</label>
+          <label><input type="radio" name="rag-conflict" value="rank" data-feedback="交换两段原文的检索位置。业务条款的效力会随着相似度名次改变吗？">采用检索排在更前面的那一份，把相似度分数当成权威。</label>
           <label><input type="radio" name="rag-conflict" value="abstain">如实指出条款冲突、暂缓给出结论，交由人工或上游核实。</label>
           <button class="btn primary">检查判断</button>
           <p class="feedback" aria-live="polite"></p>
@@ -559,7 +561,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s labs/agent_foundations
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/rag.js"></script>
   <script src="assets/agent-foundations-rag.js"></script>
   <script src="assets/retrieval-objectives-core.js"></script>

@@ -55,6 +55,8 @@
     #irsShares svg,#irsLossPath svg{display:block;width:100%;height:auto;max-width:550px}
   </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="C.12">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -173,6 +175,11 @@
 
       <section class="article-section" id="scaling-paradigms">
         <h2>03 · 三种扩大模型规模的思路：HSTU、MTGR 与 RankMixer</h2>
+  <nav class="section-path" aria-label="本节阅读顺序">
+    <p>比较三种架构时，每读完一种，写下它保留了什么输入、把计算花在哪一步。最后比较三行答案。</p>
+    <div><a href="#scaling-paradigms-hstu">HSTU 的序列</a> <a href="#scaling-paradigms-mtgr">MTGR 的交叉特征</a> <a href="#scaling-paradigms-rankmixer">RankMixer 的计算</a> <a href="#scaling-up">核对扩大项</a></div>
+  </nav>
+
         <p>过去两年，工业界探索出三条极具代表性的精排扩展路线。阅读下面三项工作时，不妨各抓一条主线：看 HSTU 时重点追踪“行为序列里的次数强度怎么留下来”，看 MTGR 时留意“跨候选的用户历史怎么复用、人工交叉特征怎么保留”，看 RankMixer 时则亲手数一数“每组特征块的参数与乘加运算怎么把 GPU 喂饱”。</p>
 
         <figure class="irs-svg-box">
@@ -231,7 +238,7 @@
           <figcaption><strong>图 2</strong>　HSTU 处理序列中的行为强度，MTGR 融合交叉特征并复用用户历史，RankMixer 用多头混合与逐 Token 前馈网络处理特征。</figcaption>
         </figure>
 
-        <h3>1. HSTU：把推荐改写成统一序列转导（Meta, ICML 2024）</h3>
+        <h3 id="scaling-paradigms-hstu">1. HSTU：把推荐改写成统一序列转导（Meta, ICML 2024）</h3>
         <p><strong>HSTU（Hierarchical Sequential Transduction Unit，层级序列转导单元）</strong>的核心思路非常干脆：与其把用户画像、点击历史、点赞动作和时间戳拆成几百个零散特征域，不如全部拉平成一条按时间排列的异构动作序列，用统一的序列主干来完成生成式推荐与排序（见论文 <a href="https://arxiv.org/abs/2402.17152" target="_blank" rel="noopener">arXiv:2402.17152</a>）。</p>
         <p>为什么要改写标准 Transformer 里的 Softmax 注意力？因为 Softmax 会强制所有历史条目的权重之和恒等于 1。不妨用下面的小按钮做个思想实验：只看一个查询，假设每条历史的匹配打分都为 1，科普、故事的值向量分别为 [1,0,0]、[0,1,0]。先比较两种聚合与 LayerNorm 的结果（单位增益、零偏置、ε = 10⁻⁵，暂不门控和输出投影）。用户最初读过科普和故事各 1 次，科普占一半权重；如果现在把科普增加到 20 次，或者把整份历史等比例复制 20 倍，Softmax 归一化后的比例会怎样变化？</p>
         <div class="toolbar">
@@ -249,7 +256,7 @@
           <small>举例来说，当用户历史中有 2 条与候选高度匹配的正反馈（设每条打分 z = 1），SiLU(1) ≈ 0.7311，两条逐点累加的总权重约 1.462，而不是被 Softmax 强行压回总和 1.0。等比复制且权重不变，Z 会成倍增加。但若 k &gt; 0、方差相对 ε 足够大，LayerNorm(kZ) ≈ LayerNorm(Z)，不能据此推断最终输出也同比变大。</small>
         </div>
 
-        <h3>2. MTGR：不丢工业交叉特征的生成式精排主干（Meituan, 2025）</h3>
+        <h3 id="scaling-paradigms-mtgr">2. MTGR：不丢工业交叉特征的生成式精排主干（Meituan, 2025）</h3>
         <p><strong>MTGR（Meituan Generative Recommendation，美团生成式推荐架构）</strong>直面一个非常现实的工程落差：成熟业务往往沉淀了大量高价值的<strong>人工实时交叉特征</strong>（例如“用户近 1 小时对当前品类的点击次数”“同城晚间时段 × 已关注作者开播”）。如果一步到位换成纯序列 HSTU 并扔掉这些人工交叉特征，线上精排指标反而可能短期倒退（见论文 <a href="https://arxiv.org/abs/2505.18654" target="_blank" rel="noopener">arXiv:2505.18654</a>）。</p>
         <p><a href="https://arxiv.org/pdf/2505.18654v4#page=4">MTGR 图 2</a> 把物品特征和对应的交叉特征组合成每个候选自己的 Token，用分组层归一化（GLN）处理异构特征。训练按用户时间窗聚合并按时刻限制可见历史，推理按请求共享前缀。下方模拟的 64 个候选是教学设定。</p>
         <figure class="irs-svg-box" tabindex="0" aria-label="候选掩码，窄屏可横向滚动">
@@ -268,7 +275,7 @@
           <figcaption>推理时的简化掩码，省略静态特征。沿行读可见列，两个候选都能读共享历史和自身，彼此不可见。</figcaption>
         </figure><p>因此，同一请求换一批候选时，未变化的历史前缀可以复用。</p>
 
-        <h3>3. RankMixer：为 GPU 算力利用率而生的 Token Mixing 与稀疏 MoE（ByteDance, 2025）</h3>
+        <h3 id="scaling-paradigms-rankmixer">3. RankMixer：为 GPU 算力利用率而生的 Token Mixing 与稀疏 MoE（ByteDance, 2025）</h3>
         <p><strong>RankMixer</strong> 则把目光锁定在 GPU 硬件效率上：它用高度规则、易于并行的大矩阵运算，替代了传统精排里五花八门的手写交叉模块（见 <a href="https://arxiv.org/abs/2507.15551v1" target="_blank" rel="noopener">RankMixer 论文</a>）。其核心模块重复执行两步：第一步是<strong>多头特征块混合（Multi-Head Token Mixing）</strong>——把每组语义特征向量切分成多段、按头重排后再拼接，使每个位置都能融合来自其他特征域的信息，同时避开二次复杂度的注意力计算；第二步为每个特征位置配备独立的<strong>逐 Token 前馈网络（Per-Token FFN）</strong>，并在需要扩容时进一步扩展为<strong>稀疏混合专家（Sparse MoE，Mixture-of-Experts）</strong>。</p>
         <p>据<a href="https://arxiv.org/html/2507.15551v1#S4.T6" target="_blank" rel="noopener">论文 v1 表 6</a> 在作者服务集群上的对照数据，模型从 870 万参数的 DLRM 演进到 10 亿参数的 RankMixer 时，MFU 从 4.51% 跃升至 44.57%，而线上延迟反而从 16.12 毫秒微降到 14.3 毫秒。需要注意，这一对照同时改变了网络结构、参数规模、数值精度与执行方式；如果想把“模型扩规模”背后的计算量算明白，最好固定其他变量，动手算一个极简例子。</p>
 
@@ -665,9 +672,9 @@
 
         <form class="quiz choice-exercise" id="irs-q5" data-answer="b" data-explanation="人工实时交叉特征与序列 Token 数值分布尺度差异极大，MTGR 用 GLN 按特征组分别归一化，才能在不丢失高价值交叉特征的前提下稳定扩展。">
           <h3>5 · MTGR 为什么在 HSTU 主干上引入 Group-Layer Norm？</h3>
-          <label><input type="radio" name="irs-a5" value="a">为了把所有稀疏 ID 特征全部删除，让模型只剩下一个输入向量</label>
+          <label><input type="radio" name="irs-a5" value="a" data-feedback="先查输入里保留了哪些人工特征。分开处理不同尺度的信号，要求删除其中一类吗？">为了把所有稀疏 ID 特征全部删除，让模型只剩下一个输入向量</label>
           <label><input type="radio" name="irs-a5" value="b">为了在保留高价值 DLRM 人工交叉特征的同时，平衡不同特征域 Token 之间悬殊的分布尺度</label>
-          <label><input type="radio" name="irs-a5" value="c">为了把 GPU 算力强制降低到 4.5% 以下以节省电费</label>
+          <label><input type="radio" name="irs-a5" value="c" data-feedback="先读 4.5% 所在图表的纵轴。特征表示的变化是直接控制硬件功耗的开关吗？">为了把 GPU 算力强制降低到 4.5% 以下以节省电费</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
           <details><summary>提示 / 解析</summary><p>选 b。纯序列主干如果直接丢掉业务积累的高价值实时交叉特征，短期内往往难以超过强 DLRM；而把异构交叉特征塞进同一序列主干时，需要按语义域分组归一化来稳定梯度。</p></details>
@@ -675,8 +682,8 @@
 
         <form class="quiz choice-exercise" id="irs-q6" data-answer="c" data-explanation="SRM 触发提示样本比例显著偏离预期，原因仍需核查，任何指标上涨都可能是分流或丢日志造成的假象，必须暂停下结论并先排查链路。">
           <h3>6 · 线上 A/B 实验收益显著但触发 SRM，应该如何决策？</h3>
-          <label><input type="radio" name="irs-a6" value="a">既然点击率提升 +2.1% 且 p &lt; 0.01，立刻全量上线，SRM 以后再看</label>
-          <label><input type="radio" name="irs-a6" value="b">只对数据套用 CUPED 就能自动修复分流不均问题</label>
+          <label><input type="radio" name="irs-a6" value="a" data-feedback="如果某一类用户在实验组漏记了，点击率的分母还可比吗？先按分组追查丢失样本。">既然点击率提升 +2.1% 且 p &lt; 0.01，立刻全量上线，SRM 以后再看</label>
+          <label><input type="radio" name="irs-a6" value="b" data-feedback="CUPED 利用实验前信息降低波动。它能补回被错误分流或漏报的人吗？">只对数据套用 CUPED 就能自动修复分流不均问题</label>
           <label><input type="radio" name="irs-a6" value="c">暂不采信指标提升结论，优先排查分流哈希、上游过滤与客户端崩溃丢日志等根因，修复后重跑实验</label>
           <button class="btn primary" type="submit">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -702,7 +709,7 @@
     </main>
   </div>
   <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-  <script src="assets/lesson.js?v=3132333bcbae"></script>
+  <script src="assets/lesson.js?v=13e619e3e828"></script>
   <script src="assets/industrial-rec-scaling.js?v=fbc7daada894"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

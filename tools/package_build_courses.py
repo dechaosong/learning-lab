@@ -1,6 +1,7 @@
 """Create the two-course offline edition from a fixed allowlist, never from a workspace archive."""
 import argparse
 from hashlib import sha256
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 import re
@@ -8,8 +9,10 @@ from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ("build-recommender.html", "build-agent.html", "station-workshop.html", "mentor-workshop.html")
+PAGES = ("build-recommender.html", "build-agent.html", "station-workshop.html", "mentor-workshop.html",
+         "workshop-reading.html")
 ASSETS = (
+    "interface.css", "interface.js",
     "lesson.css", "lesson.js", "study.css", "ai-terms.js", "build-course.css",
     "build-course.js", "build-recommender.js", "build-agent.js",
     "small-recommender-project-core.js", "recommender-assistant-project-core.js",
@@ -17,21 +20,22 @@ ASSETS = (
 )
 LABS = (
     "workbook.js", "radio.js", "agent.js", "radio-checks.js", "agent-checks.js",
-    "run-practice.js", "station.js", "mentor.js", "project.js", "product.js", "create-project.cjs",
+    "run-practice.js", "station.js", "mentor.js", "project.js", "product.js", "field.js", "create-project.cjs",
 )
 
 HOME = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>学习实验室 · 编程实战</title><link rel="stylesheet" href="assets/lesson.css">
+<link rel="stylesheet" href="assets/interface.css">
 <style>main{max-width:900px;margin:auto;padding:24px}h1{font-family:var(--display)}
 .card a{display:block;font-size:18px;font-weight:600}input{width:100%}</style></head>
 <body><main id="build"><h1>从零写出自己的项目</h1>
 <p>解压后直接打开，选择一门开始。两门课的起步代码、参考实现、实验和验收都在本地。
-课程中的拓展阅读与真实模型选修需要完整仓库。分享包只含合成教学材料和术语表。</p>
+分享包附课程与图书阅读指南，延伸链接需联网，真实模型选修需要完整仓库。所有实验都使用合成教学材料。</p>
 <div class="cards">
-<div class="card"><a href="build-recommender.html">从零搭建一个推荐系统 →</a>9 章项目 + 9 节练习 · 训练、比较和更新个人电台</div>
-<div class="card"><a href="build-agent.html">从零制作一个 AI Agent →</a>9 章项目 + 8 节练习 · 让选课助手查证、追问和恢复</div>
+<div class="card"><a href="build-recommender.html">从零搭建一个推荐系统 →</a>9 章主线 + 3 章进阶 + 9 节练习 · 训练电台、逐人评估改版</div>
+<div class="card"><a href="build-agent.html">从零制作一个 AI Agent →</a>9 章主线 + 3 章进阶 + 8 节练习 · 查证选课、确认计划、超时后查账</div>
 </div>
 <h2 id="terms">术语速查</h2><label>搜索中英文名称或缩写<input type="search" placeholder="如 Agent、Skill、Embedding"></label>
 <div id="entries"></div></main><script src="assets/ai-terms.js"></script>
@@ -69,8 +73,10 @@ def course(name):
     html = html.replace('<div class="topbar">', '<div class="topbar"><a href="index.html#terms" target="_blank" rel="noopener">术语速查</a>')
 
     def link(match):
-        target = urlsplit(match[1]).path
-        return match[0] if target in ("", "index.html", *PAGES) else match[2]
+        ref = urlsplit(match[1])
+        if name == "workshop-reading.html" and ref.scheme == "https":
+            return '<b>' + match[2] + '</b><small class="address">' + escape(match[1]) + '</small>'
+        return match[0] if ref.path in ("", "index.html", *PAGES) else match[2]
 
     html = re.sub(r'<a href="([^"]+)"[^>]*>(.*?)</a>', link, html)
     return html.replace("分享教程时请保留完整课程文件夹", "分享教程时请转发原始压缩包").encode()

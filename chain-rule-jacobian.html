@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/chain-rule-jacobian.css?v=cb5af62edc72">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="M.05">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -247,9 +249,9 @@
       <form class="quiz choice-exercise" id="cj-q-shape" data-answer="3x2" data-explanation="3 个输出各占一行，2 个输入各占一列，因此 J_h 的形状是 (3, 2)。">
         <h3>3 · 非方形矩阵</h3>
         <p>本章的 J<sub>h</sub> 采用“行对应输出、列对应输入”的约定，它的形状是什么？</p>
-        <label><input type="radio" name="cj-shape" value="2x3"> (2, 3)</label>
+        <label><input type="radio" name="cj-shape" value="2x3" data-feedback="先写出第一个输出对两个输入的偏导数，把它们排成一行。这样的行一共有几组？"> (2, 3)</label>
         <label><input type="radio" name="cj-shape" value="3x2"> (3, 2)</label>
-        <label><input type="radio" name="cj-shape" value="2x2"> (2, 2)</label>
+        <label><input type="radio" name="cj-shape" value="2x2" data-feedback="每个输出都要对应一行。第三个输出的两个偏导数准备放在哪里？"> (2, 2)</label>
         <button class="btn primary" type="submit">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
         <details><summary>提示 / 解释</summary><p>J<sub>h</sub> 把二维输入小变化 ℝ² 映射到三维输出小变化 ℝ³，形状为 (3, 2)。</p></details>
@@ -303,8 +305,8 @@
       <form class="quiz choice-exercise" id="cj-q-overwrite" data-answer="12,3" data-explanation="每次用 = 覆盖会冲掉前面两路的贡献，最终只留下最后处理的 h₃ 路径 [12, 3]；即使 b 分量碰巧也是 3，整个向量仍然错误。">
         <h3>9 · 合法形状里的错误</h3>
         <p>依次处理 h₁、h₂、h₃ 的贡献 [−1, 2]、[−2, −2]、[12, 3] 时，如果把 <code>+=</code> 误写成 <code>=</code>，最终会得到什么？</p>
-        <label><input type="radio" name="cj-overwrite" value="9,3"> [9, 3]</label>
-        <label><input type="radio" name="cj-overwrite" value="-3,0"> [−3, 0]</label>
+        <label><input type="radio" name="cj-overwrite" value="9,3" data-feedback="这个向量来自三次相加。把三次操作改成覆盖赋值，最后一次赋值仍会读取前两次的总和吗？"> [9, 3]</label>
+        <label><input type="radio" name="cj-overwrite" value="-3,0" data-feedback="这是处理前两路后的和。题目中最后还有 h₃，它写入时会保留这个旧值吗？"> [−3, 0]</label>
         <label><input type="radio" name="cj-overwrite" value="12,3"> [12, 3]</label>
         <button class="btn primary" type="submit">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -314,8 +316,8 @@
       <form class="quiz choice-exercise" id="cj-q-zero" data-answer="masked" data-explanation="当 s = 0 时目标 Φ 恒为 0，所有路径贡献都是 0；该测试无法区分正确实现与错误实现，必须换用非零种子继续检查。">
         <h3>10 · 零种子为什么会误导诊断？</h3>
         <p>当输出种子 s = 0 时，“正确累加”“漏掉 h₃”“用 = 覆盖”三种模式都算出 [0, 0] 且与中心差分一致。据此能得出什么结论？</p>
-        <label><input type="radio" name="cj-zero" value="proved"> 三种实现都已经证明正确。</label>
-        <label><input type="radio" name="cj-zero" value="invalid"> 0 不是合法的上游种子，程序应该直接报错。</label>
+        <label><input type="radio" name="cj-zero" value="proved" data-feedback="把上游种子改成 1 再比较。全零输入能暴露漏掉一条非零路径的问题吗？"> 三种实现都已经证明正确。</label>
+        <label><input type="radio" name="cj-zero" value="invalid" data-feedback="目标乘以 0 后仍是合法函数。它对任意参数的导数是多少，能用于区分算法吗？"> 0 不是合法的上游种子，程序应该直接报错。</label>
         <label><input type="radio" name="cj-zero" value="masked"> 零目标掩盖了路径错误，需要恢复非零种子继续排查。</label>
         <button class="btn primary" type="submit">检查理解</button>
         <p class="feedback" aria-live="polite"></p>
@@ -348,7 +350,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/chain-rule-jacobian.js?v=2e30b7eb1263"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

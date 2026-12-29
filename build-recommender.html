@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/build-course.css?v=abd89b6503ea">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-project="radio" data-chapter="0.build-radio">
 <a class="skip-link" href="#main-content">跳到课程</a>
@@ -16,7 +18,7 @@
   <div class="topbar"><a href="index.html#build">← 编程实战</a><a href="build-agent.html">从零制作一个 AI Agent →</a></div>
   <header class="lesson-hero">
     <div>
-      <p class="eyebrow">9 章项目主线　/　9 节基础练习　/　JavaScript</p>
+      <p class="eyebrow">9 章主线　/　3 章进阶　/　9 节基础练习　/　JavaScript</p>
       <h1>从零搭建<span>一个推荐系统</span></h1>
       <p class="lede">从空白文件做一台个人电台。让不同听众看到不同的节目，打开一篇短文、结算这次曝光，再看两个模型怎样改变下一屏。</p>
       <div class="toolbar"><a class="btn primary" id="projectStart" href="station-workshop.html#p1">从空文件开始 →</a><a class="btn" href="station-workshop.html#app">先试成品</a></div>
@@ -56,6 +58,14 @@
       <a href="station-workshop.html#p9"><span>09</span><div><b>从反馈到下一屏</b><small>校验曝光、去重、结算和重训</small></div></a>
     </div>
     <a class="project-exam" href="station-workshop.html#graduate">毕业任务 · 换数据验收，导出可独立打开的网页 →</a>
+    <h3>进阶项目 · 这次改版值得保留吗？</h3>
+    <p>同一批听众，两套榜单。先写下你能接受的代价，最后交付一张能逐人查原因的评测页。可以接上自己的九章代码，也可以用参考主线直接起步。</p>
+    <div class="chapters extension-list">
+      <a href="station-workshop.html#x1"><span>+1</span><div><b>还原历史目录</b><small>新节目上架后，恢复过去的评测</small></div></a>
+      <a href="station-workshop.html#x2"><span>+2</span><div><b>向量多样性重排</b><small>手算第二位，再实现 MMR</small></div></a>
+      <a href="station-workshop.html#x3"><span>+3</span><div><b>逐人比较与复验</b><small>锁定参数，用下一轮检验改版</small></div></a>
+    </div>
+    <a class="project-exam" href="workshop-reading.html#station">带着一道题选课和读书 · 推荐系统阅读指南 →</a>
   </div>
   <div class="overview">
     <h2>基础练习 · 单独拆开难点</h2>
@@ -210,7 +220,7 @@
       <p class="small">固定 Q1，只把每路宽度从 3 改成 4。假定听众看见 C 或 E 就点击，看不到就不点。按每次请求的点击次数比较。这是位置影响的反例，不能当作线上实验结果。真实收益还要用随机分流、稳定曝光记录和足够样本检验。</p>
     </div>
     <form class="quiz choice-exercise" id="omitted" data-answer="recall" data-explanation="排序只遍历召回集。两项都缺时，给它们再高的离线分也进不了榜。">
-      <h3>如果正例 D、G 都没进候选，先改什么？</h3><label><input type="radio" name="fix" value="weight">增加点击率模型训练轮数</label><label><input type="radio" name="fix" value="recall">检查召回通道和每路数量</label><button class="btn" type="submit">核对</button><output class="feedback"></output>
+      <h3>如果正例 D、G 都没进候选，先改什么？</h3><label><input type="radio" name="fix" value="weight" data-feedback="把排序器的输入 ID 写出来。训练再多轮，缺席的两项会得到一次线上打分机会吗？">增加点击率模型训练轮数</label><label><input type="radio" name="fix" value="recall">检查召回通道和每路数量</label><button class="btn" type="submit">核对</button><output class="feedback"></output>
     </form>
     <div class="coding" data-code="metrics"><p>对 <code>list</code> 的前三名算召回率与归一化折扣累计增益，对 <code>all</code> 的所有正负对算 AUC。没有正例时三个值都返回 <code>null</code>，只有正例时 AUC 为 <code>null</code>。</p><p class="hint">计算理想列表只需要正例数量，最多取 3 个。AUC 枚举正负对时比较原始分数，不要比较重排后的 <code>value</code>。实际大样本要改用更高效的算法。</p></div>
     <details class="bridge"><summary>带到项目里 · 从一条漂亮结果到整批对照</summary>
@@ -266,14 +276,14 @@ node radio.cjs play</pre>
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 <script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script>
-<script src="labs/from_zero/radio.js?v=1a2ba6b201ad"></script>
+<script src="labs/from_zero/radio.js?v=5f12f48cff6a"></script>
 <script src="labs/from_zero/radio-checks.js?v=d47c357a008a"></script>
 <script src="labs/from_zero/workbook.js?v=f1825103363b"></script>
 <script src="assets/build-recommender.js?v=27d227387d31"></script>
 <script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
-<script src="assets/build-course.js?v=4c46a4ee3b01"></script>
+<script src="assets/build-course.js?v=051ccbf7ab2c"></script>
 </body>
 </html>

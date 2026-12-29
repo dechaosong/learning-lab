@@ -8,6 +8,10 @@
   <link rel="stylesheet" href="assets/long-running-agents.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
+<script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
 <body data-chapter="G.16">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -209,14 +213,36 @@ python3 labs/long_running_agents/oracle.py --root /tmp/long-work-manual</pre>
     </section>
 
     <aside class="note" id="reservation"><strong><a href="agent-trace-evaluation.html#reservation">接续 T19</a></strong>　重启前要存什么？记录任务 T19、原键 T19-R01-2、版本 2、36 元、已发一次、已取消、结果未知、已接纳回执为空。只写“用户取消”会漏掉哪次待查操作？<a href="typed-agent-decisions.html#reservation">去 G.17 判断能否自动补单</a>。</aside>
-    <section class="article-section" id="practice">
+    <section class="article-section compare-case" id="compare">
+  <h2>对照实验 · 一次发布，收到了三次成功回执</h2>
+  <p>发布服务只提交了一次。网络重传可能让同一个里程碑 ID 的成功回执到达多次。这里比较两种记账方式写下的记录数，重传次数从首次送达之后开始算。</p>
+  <div class="compare-lab"></div>
+  <p class="compare-reference">重传为零时，两种实现都能通过。把重传调大，再想想如果两条回执 ID 相同但内容不同，应该覆盖吗？需要先核对内容并报告冲突。记录去重本身不能保证远端只执行一次。 <a href="react-paper.html">G.P1 · 回到动作之后的观测</a></p>
+  <div class="quiz">
+    <h3>换一组数据，离开滑块再做一次</h3>
+    <form class="numeric-exercise" id="transfer-g-16-count" data-answer="3" data-explanation="逐项登记 A、B、C。后续看到相同 ID 就查原记录，不再追加。6 次回执只对应 3 次提交。">
+      <label for="transfer-g-16-value">三次提交的 ID 分别为 A、B、C，回执依次到达 A、B、A、C、B、B。相同 ID 的内容也一致。按 ID 去重后有几条有效提交记录？</label>
+      <input type="text" inputmode="decimal" id="transfer-g-16-value">
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+      <details><summary>核对推导</summary><p>逐项登记 A、B、C。后续看到相同 ID 就查原记录，不再追加。6 次回执只对应 3 次提交。</p></details>
+    </form>
+    <form class="choice-exercise" id="transfer-g-16-why" data-answer="b" data-explanation="同一标识和不同内容构成冲突。保留两份证据并核对，确认前不能把冲突算作一次有效交接。">
+      <p>这次重放中，同一 ID 带来了不同的文件摘要。宿主应该先做什么？</p>
+      <label><input type="radio" name="transfer-g-16" value="a" data-feedback="较晚到达只代表时间顺序。它提供了内容正确的独立证据吗？">保留最新回执并覆盖原记录</label>
+      <label><input type="radio" name="transfer-g-16" value="b">暂停自动推进，核对持久记录与文件摘要</label>
+      <label><input type="radio" name="transfer-g-16" value="c" data-feedback="换 ID 会绕过同一里程碑只能登记一次的约束。">给第二条回执换个 ID，当成新任务</label>
+      <button class="btn primary" type="submit">检查答案</button><p class="feedback" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="article-section" id="practice">
       <h2>练习与迁移思考</h2>
       <div class="quiz">
         <form class="choice-exercise" id="long-count" data-answer="b" data-explanation="第一次事务已经把 extract 提交进持久记录库；恢复时只需要根据已有记录重建缺失文件，不会再次登记 extract。加上后续 summary 和 delivery 各登记一次，总共是 3 条，不是 4 条。">
           <fieldset>
             <legend>手算 · <code>extract</code> 已提交到持久化记录库，但文件还没来得及写出就崩溃了；恢复并跑完全部任务后，一共应有几条发布记录？</legend>
             <label><input type="radio" name="long-count" value="b">3 条，恢复时直接从已有记录重建缺失文件，不重复登记同一里程碑。</label>
-            <label><input type="radio" name="long-count" value="a">4 条，因为重启后需要把 <code>extract</code> 重新发布一遍。</label>
+            <label><input type="radio" name="long-count" value="a" data-feedback="区分持久化提交和文件写出。重建文件前，先查已提交里程碑的唯一标识是否还在记录库里。">4 条，因为重启后需要把 <code>extract</code> 重新发布一遍。</label>
           </fieldset>
           <button class="btn primary">检查</button>
           <p class="feedback" aria-live="polite"></p>
@@ -240,7 +266,7 @@ python3 labs/long_running_agents/oracle.py --root /tmp/long-work-manual</pre>
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/long-running-agents.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
 </body>

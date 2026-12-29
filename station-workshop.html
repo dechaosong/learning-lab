@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>从零搭建一个推荐系统 · 项目主线</title>
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
-<link rel="stylesheet" href="assets/project-workshop.css?v=92cf317f9d10">
+<link rel="stylesheet" href="assets/project-workshop.css?v=66d55654e41b">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-workshop="station">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -150,6 +152,18 @@ console.log(pool.map(r=&gt;r.id+' '+r.sources.join('/')))
 console.log(view.features('U1','D'))</div>
     <p>把宽度改成 1，U1 三路只剩同一个 A。改成 4，主题路没有新增候选，但保留了新的解释。再把 U1 改成一个从未出现过的名字，核对来源。</p>
     <details class="challenge"><summary>排错题 · 为什么先合并再截断会饿死某一路？</summary><p>若把热门全榜放在最前面，合并后再拿四项，后面两路可能一项新内容都进不来。每路先截断再合并，才能控制每路占用的检索预算。</p></details>
+    <h3>试着删掉一路，能省下多少排序工作？</h3>
+    <p>一条路命中 4 项，其中 3 项也被其他路召回。删掉它，只会少排 1 项。那一项若恰好被点击，代价就很大。先固定其余两路的预算，用第 1、2 轮做特征，第 3 轮的点击只在最后核对。</p>
+    <div data-probe data-extra>const d=sample(), user='U10'
+const view=snapshot(d.items,d.events.filter(e=&gt;e.at&lt;3))
+const pool=retrieve(view,user,4)
+const truth=d.events.filter(e=&gt;e.user===user &amp;&amp; e.at===3 &amp;&amp; e.y)
+for (const off of ['保留全部','热门','协同向量','主题']) {
+  const ids=pool.filter(r=&gt;r.sources.some(s=&gt;s!==off)).map(r=&gt;r.id)
+  console.log(off,ids.length,truth.filter(e=&gt;ids.includes(e.id)).map(e=&gt;e.id))
+}</div>
+    <details class="challenge"><summary>把听众换成 U11，再判断主题路值不值得保留</summary>
+      <p>U10 的正例是 D、K。原来 7 项里只有 D，删主题后剩 6 项，连 D 也没了。U11 的 H 还有协同路兜底，删掉主题独有的 K 不影响 H，L 一直在池外。只凭一位听众做删路决定会漏掉另一种情况。这里的候选数只估算待排序条数，不能直接当作请求耗时。</p></details>
     <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step5">对照三路合并与漏召回 →</a></p>
   </article>
 
@@ -173,6 +187,7 @@ console.log(rows.length,rows.every((r,i)=&gt;r.x.join()===alt[i].x.join()))
 console.log(fit(rows),fit(alt))</div>
     <p>应看到 <code>288 true</code>。原始权重约为 [−2.8522, 1.8866, 2.6884, −0.9996]。热门分系数为负，描述的是其他特征给定后这批样本的拟合结果，不能解释成热门导致用户少点。</p>
     <details class="challenge"><summary>排错题 · 只把小于号改成小于等于，会发生什么？</summary><p>当前曝光进入了自己的历史。U1 × D 在预测第二轮时，本来只该看第一轮。把第二轮也加进去，主题分从 0.6667 变成 0.7。先检查单行特征，比只盯着最终指标更容易发现这种泄漏。</p></details>
+    <p class="lablink">再想一层。即使所有点击都在过去，今天的目录还会泄漏未来吗？<a href="#x1">重建当时的节目单 →</a></p>
     <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step6">手算点击率模型的第一步 →</a></p>
   </article>
 
@@ -192,6 +207,7 @@ for (const p of [0,0.08,0.4,1]) {
 }</div>
     <p>检查第一位是否一直是 A。把 U1 换成 U2，对比同参数下的榜。把用户改为“访客”，宽度调为 2，页面只能展示两期。</p>
     <details class="challenge"><summary>排错题 · 多样性提高了，为什么还需要评测？</summary><p>把惩罚拉满时，低预测分的新主题也可能压过高分项。名单看起来更丰富，却可能少命中两项。还需要分别看命中、位置、主题分布，并说明你愿意牺牲多少。</p></details>
+    <p class="lablink">两期科学节目一定很像吗？<a href="#x2">用第 4 章学出的向量替代主题扣分 →</a></p>
     <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step7">逐轮核对候选的入选分 →</a></p>
   </article>
 
@@ -221,7 +237,25 @@ for (const width of [1,2,4,8]) {
 }</div>
     <p>宽度 4 → 8，候选覆盖从 0.9091 到 1.0000，最终召回却都为 0.5000。既然漏项已经在池里，下一步应看分数和位置。去成品页把宽度设为 4，扣分改成 0.4，观察重排前后的差别。</p>
     <details class="challenge"><summary>排错题 · 把未展示的九项都标 0，为什么热门榜看起来可能更好？</summary><p>之前的策略决定了哪些节目能得到真实点击。给其他节目一律补 0 会惩罚尝试新内容的方案。这里特意用全目录的合成轮次作对照。真实在线收益还要依赖可信的曝光机制和对照实验。</p></details>
-    <p class="lablink">需要先拆开练习？<a href="build-recommender.html#step8">比较 →</a></p>
+    <details class="deep-dive"><summary>再做一次评测 · AUC 一样，为什么首页会少命中一期？</summary>
+      <p>先不截断候选。每路取 12 项，让 U4 的全部节目按原始分排队。把一个点击项和一个没点的节目配对。前者分数较高记 1 分，同分记半分，较低记 0 分。所有配对的平均分是这里的 AUC，表示在这一位听众的正负样本中区分两者的能力。缺少任一类时没有配对，返回 null。</p>
+      <p>U4 的前四名是 A、G、D、J，点击 G 和 D。两个正例分别胜过 9 个负例，所以 AUC 为 18/20。现在只把四个位置的原分数重新分给 G、A、J、D，后八位保持原样。先猜 AUC 和前三位的召回率各是多少。</p>
+      <div data-probe data-extra>const d=sample(), user='U4'
+const m=train({items:d.items,events:d.events.filter(e=&gt;e.at&lt;3)})
+const {pool}=recommend(m,user,12,0)
+const truth=new Set(d.events.filter(e=&gt;e.at===3 &amp;&amp; e.user===user &amp;&amp; e.y).map(e=&gt;e.id))
+function compare(rows) {
+  const pos=rows.filter(r=&gt;truth.has(r.id)), neg=rows.filter(r=&gt;!truth.has(r.id))
+  const pairs=pos.flatMap(p=&gt;neg.map(n=&gt;p.score===n.score ? 0.5 : Number(p.score&gt;n.score)))
+  const auc=pairs.length?pairs.reduce((a,b)=&gt;a+b,0)/pairs.length:null
+  console.log(rows.slice(0,4).map(x=&gt;x.id),auc,metrics(rows,truth))
+}
+compare(pool)
+const swaps=[1,0,3,2]
+compare(pool.map((r,i)=&gt;({id:pool[swaps[i] ?? i].id,score:r.score})))</div>
+      <p>反事实榜中 G 胜 10 次，D 胜 8 次。两版都是 0.9，Recall@3 却从 1 降到 0.5。两两比较并不特别看重第 3 与第 4 名的分界。本实验只交换前两对位置的节目编号，让分值留在原位置。用 U12 试试没有正例的情形。不要把这里按人算的 AUC 和混合所有人的 AUC 直接比较。</p>
+    </details>
+    <p class="lablink">想解释平均数背后的差别？<a href="#x3">找出改版后得益和受损的听众 →</a>　<a href="build-recommender.html#step8">拆开练习指标 →</a></p>
   </article>
 
   <article class="article-section" data-unit="接住点击并重新训练" id="p9" hidden>
@@ -289,6 +323,7 @@ console.log('实际展示',r.receipt.ids)</div>
     <button class="btn primary" id="exam">用我的代码验收新听众</button>
     <output id="examOutput" role="status"></output>
     <details><summary>检查程序怎样判断冷启动和历史评测</summary><pre id="examCode"></pre></details>
+    <a href="#x1" class="bridge">进阶项目 · 该把新榜单交给听众吗？ →<small>接着解决 Z 的上架时间，再写向量重排和第二轮检验。可直接使用九章参考代码。</small></a>
     <h3>继续做工程验证</h3>
     <p>这份应用会重放历史并全量重训，单机小数据用起来方便。记录增加后，按轮构造多个历史快照会越来越慢。下一步可以只缓存旧轮次的特征，比较改造前后的逐行输入、权重和榜单。再到 <a href="small-recommender-project.html">P.01</a> 检查训练中断和恢复。</p>
     <h3>从空目录构建，交给另一台电脑</h3>
@@ -302,12 +337,116 @@ node dist/app.cjs</pre>
     <p>把 dist 中的 <code>index.html</code> 单独移到另一目录，断网打开，重复刚才的试验。网页含你的源代码和界面，使用代码内的初始数据。修改后的数据需单独导出。只分享自己有权公开的材料，转发前检查代码和数据。</p>
     <a href="build-recommender.html#finish">回到基础练习，核对另一个算例 →</a>
   </article>
+  <article class="article-section" data-extension="还原历史目录" id="x1" hidden>
+    <div class="eyebrow">进阶项目　/　改版评测　01</div>
+    <h2>今天上架的节目，让昨天的成绩消失了？</h2>
+    <p>同事刚加上第 13 期节目 Z。没有人修改过第 3 轮的收听记录，旧报告却从 11 人可比变成 0 人。先别重训。你要查清那天究竟有多少期可以选。</p>
+    <details id="extraSetup"></details>
+    <div class="pipeline"><div>第 1、2 轮<b>288 条历史</b>用来训练</div><div>第 3 轮<b>12 期 × 12 人</b>只拿本轮点击评分</div><div>第 4 轮开始<b>Z 才上架</b>不能出现在旧候选里</div></div>
+    <h3>给目录加一个时间维度</h3>
+    <p>本项目假设节目上架后不会下架，标题和主题也不变。给节目加可选的正整数 <code>from</code>，缺省从第 1 轮可选。回看第 t 轮时，目录用 <code>from ≤ t</code>，训练用 <code>at &lt; t</code>，判分用 <code>at = t</code>。三个条件的等号位置都要由业务时间决定。这里先上架，再展示，轮末统一结算。</p>
+    <div class="walk">如果 Z 在第 3 轮就能播放，却没有它的曝光，第 3 轮确实不完整。只有可靠的上架记录才能恢复这份报告。不能为了拿回旧分数而猜一个上架时间。</div>
+    <div data-probe>const d=sample()
+d.items.push({id:'Z',title:'海风',topic:'自然',text:'潮声',from:4})
+console.log('按今天目录',evaluate(d,3,4,0).partial)
+for (const from of [3,4]) {
+  d.items.at(-1).from=from
+  const h=historyAt(d,3)
+  console.log(from,h.items.length,h.past.length,h.cases.length,h.partial.length,h.empty)
+}</div>
+    <p>同样的 432 条记录，from 为 3 时 12 人曝光不全。改成 4 时，11 人可比，U12 已看全却没点。再给 Z 加一行第 2 轮的曝光，验证程序会拒绝这对相互矛盾的时间。</p>
+    <h3>手写取样函数</h3>
+    <ol>
+      <li>调用 <code>validate(data)</code> 检查目录、标签和重复曝光。用 Map 记住每期的上架轮次。拒绝无效轮次和上架前的曝光。</li>
+      <li>返回 <code>{items,past,cases,partial,empty}</code>。items 是可用节目数组，past 是训练历史。只遍历目标轮实际出现的听众。没有任何记录的人无法据此识别。</li>
+      <li>按人分组。看得不全，把编号记入 partial。看全却没点，记入 empty。其余在 cases 里放 <code>{user,truth}</code>，truth 为点击编号数组。已知没有重复和非法节目后，才能用行数判断看全。</li>
+    </ol>
+    <details class="challenge"><summary>为什么两类人都不计入均值，还要分开记？</summary><p>第一类缺少标签，不能确定没点。第二类有全部标签，正例数为零，Recall 分母和理想折损增益都为零。第 8 章约定排除这类请求。若关心无人点击的比例，分母应是曝光完整的 12 人，本例为 1/12。此处的排名结论只适用于有点击且曝光完整的人。</p></details>
+    <p class="lablink">先修　<a href="#p2">唯一曝光</a> · <a href="#p6">特征的时间边界</a> · <a href="#graduate">重现 Z 的故障</a></p>
+  </article>
+
+  <article class="article-section" data-extension="向量多样性重排" id="x2" hidden>
+    <div class="eyebrow">进阶项目　/　改版评测　02</div>
+    <h2>第二个位置，给高分的 B 还是不同的 C？</h2>
+    <p>两期节目标签不同，喜欢它们的人却高度重合。第 7 章的主题扣分发现不了这件事。现在把第 4 章学出的节目向量再用一次，让每个位置照顾已经选进榜单的内容。</p>
+    <div class="pipeline"><div>模型给出原始分<b>A .90　B .80　C .50</b></div><div>已选 A 后<b>B 更像 A</b>相似度 .60 对 .00</div><div>λ = 0.60<b>C 排到第二位</b>调整分 .30 对 .24</div></div>
+    <h3>先用两维做一次纸笔推演</h3>
+    <p>用 A = (1, 0)、B = (3, 4)、C = (0, 1) 代表节目。向量长度分别是 1、5、1。A 与 B 的点积是 3，除以两个长度的乘积得到余弦 0.6。换成 B 与 C 呢？</p>
+    <div class="walk">
+      <strong>最大边际相关性（MMR）的课堂版本</strong>
+      <div class="numbers">相似度 = max(0, 点积 / 两个向量长度的乘积)<br>重复度 = 与已选各项相似度中的最大值<br>调整分 = λ × 原始分 − (1 − λ) × 重复度</div>
+      <p>λ 在 0 到 1 之间，越大越看重原始分。向量缺失、长度为零、列表为空时，相应惩罚取零。负余弦也截为零，避免把相反方向额外奖励成高相关。实际项目用同一次历史训练得到的四维节目向量。</p>
+    </div>
+    <ol>
+      <li>第一位没有重复项。λ = 0.6，A 的得分为 0.54，胜出。</li>
+      <li>第二位 B 的 0.48 要减 0.24，C 的 0.30 不扣分，选 C。</li>
+      <li>第三位 B 与 C 的余弦是 4/5。现在扣 0.4 × max(0.6, 0.8)，得 0.16。若一直用第一位的相似度，就会错算成 0.24。</li>
+    </ol>
+    <div data-probe>const pool=['A','B','C'].map((id,i)=&gt;({id,score:[.9,.8,.5][i]}))
+const shows=new Map([['A',[1,0]],['B',[3,4]],['C',[0,1]]])
+for (const lambda of [.6,.7,1]) {
+  const out=diversify(pool,shows,lambda)
+  console.log(lambda,out.map(r=&gt;[r.id,r.value.toFixed(2)]))
+}</div>
+    <details class="challenge"><summary>不运行代码，能算出 B 和 C 哪一刻交换吗？</summary><p>选入 A 后，两者打平需要 0.8λ − 0.6(1 − λ) = 0.5λ，解为 λ = 2/3。大于它时 B 在前。相等时按原始分再按编号破平，浮点数非常接近边界时可能有舍入差。不要先把分数四舍五入再比较。</p></details>
+    <h3>把推演写成两个函数</h3>
+    <p><code>overlap(a,b)</code> 复用 dot 求点积，结果约束到 [0,1]。<code>diversify(pool,shows,lambda)</code> 每轮只给没选过的节目重新计算，按调整分降序，再用 <code>order</code>。最多选三项，返回 <code>{id,score,similarity,value}</code> 的数组，不修改原池。λ = 0 时首位全打平，仍由原始分破平。λ = 1 应恢复原榜。</p>
+    <p>这种贪心方法只保证当前一步拿到最高调整分。向量相似度是基于行为的替代信号，不能保证内容语义不同，更不能保证用户满意。下一节还要在真实算出来的候选上检验它。</p>
+    <p class="lablink">方法来源　<a href="https://www.cs.cmu.edu/afs/cs/Web/People/jgc/publication/MMR_DiversityBased_Reranking_SIGIR_1998.pdf">Carbonell 与 Goldstein 的 MMR 论文</a> · <a href="multi-objective-reranking.html">多目标重排</a></p>
+  </article>
+
+  <article class="article-section" data-extension="逐人比较与复验" id="x3" hidden>
+    <div class="eyebrow">进阶项目　/　改版评测　03</div>
+    <h2>谁的榜单变好了，谁失去了喜欢的节目？</h2>
+    <p>先给改版订一条可以被推翻的标准。每屏平均多至少 0.15 个主题，平均 NDCG@3 最多下降 0.03，目录覆盖率不能下降。这个教学标准是事先约定的取舍，你可以另写一版并说明代价。</p>
+    <p>用下面的参考实现先看 U4 和 U6，再把 λ 设为 1 做对照。接着固定每路 4 项，从 0.6、0.7、0.8 中选一个，选出你对第 4 轮的预测，再锁定参数。下载记录会带上预测、第 3 轮摘要和第 4 轮逐人结果。为了练习先做决定，请暂时别往下看留出数据和答案。</p>
+    <div id="field"></div>
+    <button class="btn" id="extraExample">下载独立评测页 · 参考实现</button>
+    <h3>算明白才做决定</h3>
+    <p>两版都使用同一个候选池。A 直接按原始分取前三，B 只增加向量重排。这里把第 7 章按主题扣分的系数设成 0，避免一次改两个变量。相同模型、相同用户、相同标签，逐人相减后再求平均。</p>
+    <div class="walk"><strong>第 3 轮 · 每路 4 项 · λ = 0.60</strong>
+      <p>U4 点击 D 和 G。A 给出 A、G、D，命中第 2、3 位，NDCG 为 (0.6309 + 0.5) / (1 + 0.6309) ≈ 0.6934。B 给出 A、J、C，两个正例都还在候选里，最后却一个没进榜。差值为 −0.6934。</p>
+      <p>U6 点击 C 和 I。C 从第 3 位升到第 2 位，Recall 仍为 1/2，NDCG 多了 (0.6309 − 0.5) / 1.6309 ≈ 0.0803。再看 U10 的 K，调整 λ 能找回来吗？</p>
+    </div>
+    <details class="challenge"><summary>两种覆盖与一项容易忽略的反例</summary><p>候选覆盖是每位听众的正例有多少进入候选池，再按人平均。U10 的 K 根本不在池中。目录覆盖率是这批人最终听单中不同节目数除以可用节目总数。第 3 轮把 λ 降到 0.4，每屏能有 3 个主题，全体却只看到 6/12 的节目。让每屏更丰富和让更多节目有机会出现是两个目标。</p></details>
+    <h3>写出你的评测器</h3>
+    <ol>
+      <li>写 <code>fourth()</code>。在新的 sample() 副本上追加 144 条全目录曝光。U1 至 U12 的点击依次为 <code>AG BK CI AJ EK FL DG BH CL AK CH DI</code>。这是另编的第 4 轮测试集，和主线个人点选产生的三条反馈分开使用。</li>
+      <li>写 <code>investigate({data,at,width,lambda})</code>，默认 fourth()、3、4、0.6。用 historyAt 取历史，<code>train({items,events:past})</code> 建模。用相同顺序、相同初始化再跑 <code>factors(past).shows</code> 取得节目向量。小样本这里允许重复训练，实际系统应复用同一快照。</li>
+      <li>对每个人从 <code>recommend(model,user,width,0).pool</code> 取一次候选。A、B 各保留 ids、主题数 topics 和 metrics 返回的 recall、ndcg。picks 留下 B 逐位理由。差值 delta 取 B 减 A。零人可比时 summary 必须为 null。</li>
+    </ol>
+    <details><summary>网页和命令行约定的返回字段</summary><pre>{at, width, lambda, partial, empty, training, available,
+ rows: [{user, truth, candidates, covered, a, b, picks, delta}],
+ summary: {a, b, covered, delta, wins, ties, losses}}</pre>
+      <p>partial、empty 为编号数组，training 为历史曝光数，available 为节目数。每行 candidates 为编号数组。汇总里的 a、b 各含 ndcg、recall、topics 的人均值和全组目录覆盖率 reach。covered、delta 也按人平均，胜平负按 delta 的正、零、负计数。</p></details>
+    <div data-probe>for (const at of [3,4]) {
+  const r=investigate({at,width:4,lambda:.7})
+  const s=r.summary
+  console.log(at,r.training,r.rows.length,s)
+}</div>
+    <details class="challenge"><summary>锁定参数后再核对 · 一份改版结论应该怎样写？</summary>
+      <p>每路 4 项，λ = 0.7。第 3 轮 11 人，主题数从 1.0909 增到 1.2727，NDCG 差值 −0.0279，目录覆盖率不变。达到初筛要求。第 4 轮只用前 432 条历史重训，12 人，差值约 −0.0766，目录覆盖率从 1 降到 0.75。按事先写好的条件，保留 A。</p>
+      <p>轮次之间训练数据和入选人群都有变化，不能把两轮的绝对分数之差归因于改版。多次查看第 4 轮再改参数，便失去了留出检验的意义。新一轮验证要重新留数据。本实验用固定点击标签，不能预测换榜后用户会怎么点，也没有估计统计显著性。</p>
+      <p>换成真实电台，先明确按听众随机分组、观察周期和目标，例如一周内人均有效收听分钟数。现有数据只有点击，缺播放时长和真实分组，无法计算这一指标。</p>
+    </details>
+    <section id="extraFinish">
+      <h3>交付 · 拿一份目录不完整的日志复验</h3>
+      <p>第 4 轮新增 Z，全员都缺它的曝光。现在只给 U4 补一条有依据的记录。先写下两轮各能评多少人，再用你的程序核对。终端用 <code>node check-extra.cjs exam</code>。</p>
+      <button class="btn primary" id="extraExam">验收并运行我的评测页</button>
+      <output id="extraOutput" role="status"></output>
+      <details><summary>看新目录的检查程序</summary><pre id="extraExamCode"></pre></details>
+      <div id="extraDelivery" hidden><div class="toolbar"><button class="btn primary" id="extraHtml">下载我的评测网页</button><button class="btn" id="extraCli">下载 app.cjs</button></div><div id="extraMine"></div></div>
+      <p>终端把 <code>{"at":4,"width":4,"lambda":0.7}</code> 写入 input.json，运行 <code>node app.cjs input.json</code>。从下载的实验记录中取 input 对象也可以复现。</p>
+      <p class="lablink">继续研究　<a href="feedback-exploration.html">曝光与探索</a> · <a href="online-experiment-diagnostics.html">在线实验诊断</a> · <a href="workshop-reading.html#station">课程与图书阅读指南</a> · <a href="#x1">回进阶起点</a></p>
+    </section>
+  </article>
 </main>
 </div>
 <script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
-<script src="labs/from_zero/project.js?v=5823db2dd9f3"></script>
-<script src="labs/from_zero/product.js?v=ae00912f1faf"></script>
-<script src="labs/from_zero/station.js?v=f3846dddd4c2"></script>
-<script src="assets/project-workshop.js?v=2914d7c4cba3"></script>
+<script src="labs/from_zero/project.js?v=3355745065e2"></script>
+<script src="labs/from_zero/product.js?v=b933e99c68ed"></script>
+<script src="labs/from_zero/field.js?v=1179d75803d2"></script>
+<script src="labs/from_zero/station.js?v=8400b97e896b"></script>
+<script src="assets/project-workshop.js?v=bf6866e637eb"></script>
 </body>
 </html>

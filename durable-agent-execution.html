@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="assets/agent-harness-lessons.css">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="G.12">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -191,7 +193,7 @@ python3 labs/agent_harness/oracle.py --trace /tmp/g12-harness-demo/recovered.jso
   <div class="quiz">
     <form class="choice-exercise" id="de-count" data-answer="yes" data-explanation="前置 query 消耗 1 次只读尝试；第一次 submit 消耗 1 次并已提交；同键重试消耗 1 次并直接重放原回执。总计 3 次工具尝试、1 笔业务效果。">
       <p><strong>1 · 完整流程中发生 1 次 <code>query</code>、1 次已提交但回执丢失的 <code>submit</code>、以及 1 次同键 <code>submit</code> 恢复重试，最终的工具尝试数和业务效果数各是多少？</strong></p>
-      <label><input type="radio" name="de-count" value="no">3 次工具尝试，2 笔业务效果。</label>
+      <label><input type="radio" name="de-count" value="no" data-feedback="画两栏，左边记工具调用，右边记去重后的业务记录。只读操作和重复取回回执各新增几笔？">3 次工具尝试，2 笔业务效果。</label>
       <label><input type="radio" name="de-count" value="yes">3 次工具尝试，1 笔业务效果。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
@@ -201,7 +203,7 @@ python3 labs/agent_harness/oracle.py --trace /tmp/g12-harness-demo/recovered.jso
   <div class="quiz">
     <form class="choice-exercise" id="de-unknown" data-answer="yes" data-explanation="沿用原键和参数才能取回原回执。网页反例允许新键重复写入，Python 服务则拒绝新键。">
       <p><strong>2 · 崩溃重启后，发现客户端检查点停在 <code>executing</code>，而服务端数据库里其实已经存有该笔回执。客户端应该怎么做？</strong></p>
-      <label><input type="radio" name="de-unknown" value="no">生成一个新的幂等键重新提交，免得旧请求状态不清楚。</label>
+      <label><input type="radio" name="de-unknown" value="no" data-feedback="假设原请求已成功，只在回程时超时。新键和旧键怎样才能指向同一笔已发生的写入？">生成一个新的幂等键重新提交，免得旧请求状态不清楚。</label>
       <label><input type="radio" name="de-unknown" value="yes">从检查点读出原来的幂等键与参数，按幂等规则发起恢复，不让模型重新创建意图。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
@@ -212,7 +214,7 @@ python3 labs/agent_harness/oracle.py --trace /tmp/g12-harness-demo/recovered.jso
     <form class="choice-exercise" id="de-budget" data-answer="yes" data-explanation="客户端因预算耗尽而停止，不会回滚服务端已经提交的事务；遗留的 unknown 操作必须明确上报。">
       <p><strong>3 · 处于 <code>unknown</code> 状态时工具预算耗尽，运行框架最终报告 <code>failed</code>。这是否说明业务一定没有发生？</strong></p>
       <label><input type="radio" name="de-budget" value="yes">不是；任务终止不代表服务端未提交，遗留的 <code>unknown</code> 必须列出并交由后续查证或人工处理。</label>
-      <label><input type="radio" name="de-budget" value="no">是的，只要报告 <code>failed</code> 就代表服务端是 0 笔效果。</label>
+      <label><input type="radio" name="de-budget" value="no" data-feedback="对照客户端日志和服务端账本。停止继续尝试时，谁执行了撤销操作？">是的，只要报告 <code>failed</code> 就代表服务端是 0 笔效果。</label>
       <button class="btn primary">检查判断</button>
       <p class="feedback" aria-live="polite"></p>
       <details><summary>推理与答案</summary><p>客户端任务状态与服务端业务事实分属两处：客户端停在 <code>failed</code> 只能说明本次尝试耗尽了预算，并不能撤销已经落库的事务。</p></details>
@@ -240,7 +242,7 @@ python3 labs/agent_harness/oracle.py --trace /tmp/g12-harness-demo/recovered.jso
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/agent-harness-core.js"></script>
 <script src="assets/agent-harness-labs.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>

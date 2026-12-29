@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="assets/llm-optimizer-recipes.css">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+<script defer src="assets/interface.js?v=2909d69e958b"></script>
 </head>
 <body data-chapter="E.18">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -235,7 +237,7 @@
 
       <form id="lrQuiz2" class="choice-exercise" data-answer="b" data-explanation="Muon 仅用于隐藏层二维权重矩阵；词嵌入和输出头通常划归辅助 AdamW，且每个参数张量只能归入一个优化器组。">
         <p>2 · 在 Muon 组合配方中，二维词嵌入矩阵（Embedding）通常应该怎么分配？</p>
-        <label><input type="radio" name="lr2" value="a">只要是二维矩阵就一律放进 Muon</label>
+        <label><input type="radio" name="lr2" value="a" data-feedback="在参数名旁标出它属于嵌入、隐藏层还是输出头。只看到两个维度，还缺哪一项分组条件？">只要是二维矩阵就一律放进 Muon</label>
         <label><input type="radio" name="lr2" value="b">按明确的参数分组交由辅助 AdamW 负责，并确保不被重复更新</label>
         <button type="submit" class="btn">核对</button>
         <output class="feedback" aria-live="polite"></output>
@@ -244,7 +246,7 @@
       <form id="lrQuiz3" class="choice-exercise" data-answer="a" data-explanation="选型标准必须在查看实验结果前锁定，避免事后挑指标；同时可以把准确率与 NLL 的分歧写进误差分析。">
         <p>3 · Adafactor 某个候选学习率的验证正确率更高，但验证 NLL 更差；如果实验前已约定按验证 NLL 选型，应该怎么做？</p>
         <label><input type="radio" name="lr3" value="a">遵守预定规则按验证 NLL 选型，并在分析中解释两项指标为何走向相反</label>
-        <label><input type="radio" name="lr3" value="b">临时改用验证正确率作为选型标准，让该候选入选</label>
+        <label><input type="radio" name="lr3" value="b" data-feedback="把两项指标的排序互换一次。若总能事后挑有利的指标，验证集还能公平比较候选吗？">临时改用验证正确率作为选型标准，让该候选入选</label>
         <button type="submit" class="btn">核对</button>
         <output class="feedback" aria-live="polite"></output>
       </form>
@@ -268,7 +270,7 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=3132333bcbae"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
 <script src="assets/llm-optimizer-evidence.js"></script>
 <script src="assets/llm-optimizer-recipes.js"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
