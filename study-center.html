@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="继续学习、按错因重练、查看项目代码进度。只在本地备份与合并学习记录。">
+  <title>学习中心 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+  <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+  <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+  <link rel="stylesheet" href="assets/study-center.css?v=cb9aa47a282f">
+</head>
+<body>
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="center-shell">
+  <header class="topbar">
+    <a class="brand" href="index.html"><span class="brandmark" aria-hidden="true">∂</span>学习实验室</a>
+    <a href="index.html#start">选路线</a>
+  </header>
+  <main id="main-content" class="lesson-main">
+    <h1>学习中心</h1>
+    <p id="mode">学习记录只保存在当前浏览器，离开这台设备前可以备份。</p>
+    <nav class="jump" aria-label="学习中心"><a href="#resume">进度</a><a href="#retry">错题本</a><a href="#practice">加练</a><a href="#projects">实战</a><a href="#backup">备份</a></nav>
+    <section id="resume" aria-label="当前学习进度">
+      <div class="resume-sheet">
+        <div>
+          <strong id="currentRoute"></strong>
+          <h2 id="currentLesson"></h2>
+          <p id="currentTask"></p>
+          <a class="btn primary" id="resumeLesson" href="index.html#start">继续学习</a>
+        </div>
+        <div class="review-total">
+          <svg viewBox="0 0 124 124" aria-hidden="true">
+            <circle cx="62" cy="62" r="53" stroke="#dbebff" fill="none" stroke-width="10"/>
+            <circle id="readArc" cx="62" cy="62" r="53" fill="none" stroke="#0066d6" stroke-width="10" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 62 62)" stroke-linecap="round"/>
+          </svg>
+          <span id="readCount"></span>
+        </div>
+      </div>
+      <details class="plain"><summary id="routeSummary">五条路线</summary><div id="routes"></div>
+        <p>各路线会用到相同章节。H.06 基础和扩展在路线中分别计步，整章读完后只计一个单元。专题与实战另列。</p>
+      </details>
+    </section>
+    <section id="retry">
+      <div class="section-title"><h2>错题本</h2><span id="openCount"></span></div>
+      <p>公共练习提交错误答案时加入，重新答对原题后移出。历史通过记录仍保留。这里只记题目和提示，不保存你填的内容。</p>
+      <label class="filter" hidden>按课程筛选<select id="subject"></select></label>
+      <div id="corrections"></div>
+      <button id="more" class="btn" type="button" hidden>再看 6 道</button>
+    </section>
+    <section id="practice">
+      <h2>换组数据，再算一次</h2>
+      <p>先独立作答，再展开推导。加练只用于自测，不影响原题的记录。</p>
+      <div class="work">
+        <label>练习主题<select id="topic"></select></label>
+        <form id="drill">
+          <p id="question"></p>
+          <label for="answer" id="answerUnit">你的结果</label>
+          <div class="answer-row"><input type="text" id="answer" inputmode="decimal" autocomplete="off" aria-describedby="question drillFeedback"><button class="btn primary" type="submit">检查</button></div>
+          <div id="drillFeedback" role="status"></div>
+        </form>
+        <details id="solution"><summary>分步推导</summary><ol></ol></details>
+        <div class="actions"><button id="another" class="btn" type="button">换一题</button><a id="lessonLink" href="index.html#catalog">回课内实验 →</a></div>
+      </div>
+    </section>
+    <section id="projects">
+      <h2>我的实战项目</h2>
+      <p>按项目检查器通过的章数计，进阶独立记录。换过代码后，要重新验收受到影响的章节。</p>
+      <div class="rows" id="workshops"></div>
+    </section>
+    <section id="extras">
+      <h2>实验、专题和收藏</h2>
+      <div class="rows" id="supplements"></div>
+      <details class="plain"><summary id="savedTitle">收藏的术语</summary><div id="terms"></div><a href="ai-glossary.html">去术语速查 →</a></details>
+    </section>
+    <section id="backup">
+      <h2>备份与迁移</h2>
+      <p>把阅读进度、上次位置、错题、收藏和字号保存成 JSON。在另一台电脑或手机打开同一版课程，选择这个文件并核对后再导入。请只使用自己的备份。</p>
+      <div class="work">
+        <label class="switch"><input type="checkbox" id="withCode">包括三门项目和基础练习的代码草稿与验收记录</label>
+        <p>草稿是明文。备份前请移除个人资料和密钥，不要随课程分享。导入仅存储文本，不执行代码。</p>
+        <div class="actions">
+          <button class="btn primary" id="exportData" type="button">下载备份</button>
+          <button class="btn" type="button" id="loadData">选择备份文件</button>
+          <input type="file" accept=".json,application/json" hidden id="backupFile" aria-label="选择 JSON 学习备份">
+        </div>
+        <p id="backupStatus" role="status"></p>
+        <div id="confirmation" hidden>
+          <h3>请核对将要合并的内容</h3>
+          <p id="previewStats"></p>
+          <p>合并已读、答对与收藏记录，保留两边待重练的题。相同错题保留较新的提示。本机已有的位置和字号优先。已有草稿的项目整门跳过，以免拼接两套代码。</p>
+          <div class="actions"><button class="btn primary" type="button" id="applyBackup">确认合并</button><button class="btn" id="cancel" type="button">取消</button></div>
+        </div>
+      </div>
+    </section>
+    <footer><a href="index.html">← 返回学习实验室</a><a href="#main-content">回到顶部 ↑</a></footer>
+  </main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/study-routes.js?v=263b4288e3ef"></script>
+<script src="assets/ai-terms.js?v=e7e5333b7a66"></script>
+<script src="assets/llm-history-data.js?v=6b74c7c7c85f"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
+<script src="assets/learning-records.js?v=8edc21c0c6da"></script>
+<script src="assets/review-practice.js?v=8538213c104e"></script>
+<script src="assets/study-center.js?v=5df7a1d5e7e8"></script>
+</body>
+</html>

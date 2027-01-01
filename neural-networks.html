@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="assets/neural-networks.css?v=cc0d2cd680d0">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="B.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -260,7 +260,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <h2>练习 · 先亲手算一遍，再核对答案</h2>
 <p>以下 10 道题涵盖参数计数、前向计算、分类边界和训练概念。数值题容差为 10⁻⁵。</p>
 
-<form class="quiz numeric-exercise" id="nn-q1" data-answer="9" data-tolerance="0.00001" data-explanation="4 个 W、2 个 b、2 个 v、1 个 c，共 9 个可训练参数。">
+<form class="quiz numeric-exercise" id="nn-q1" data-answer="9" data-tolerance="0.00001" data-explanation="4 个 W、2 个 b、2 个 v、1 个 c，共 9 个可训练参数。" data-mistakes='{"6":"连接的权重已经数完。再数每个隐藏单元和输出单元各自的偏置。"}'>
 <h3>1 · 2 → 2 → 1 网络有多少参数？</h3>
 <label for="nn-q1-input">输入 2 维、隐藏层 2 个神经元、输出 1 个 logit，各层均带偏置，共有多少个可训练参数？</label>
 <input id="nn-q1-input" inputmode="decimal" autocomplete="off">
@@ -278,7 +278,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <details><summary>逐步提示 / 答案</summary><p>z₁ = 1 × 1 + 1 × 0 − 0.2 = 0.8。</p></details>
 </form>
 
-<form class="quiz numeric-exercise" id="nn-q3" data-answer="0" data-tolerance="0.00001" data-explanation="ReLU(−0.2) = max(0, −0.2) = 0；隐藏激活值不是概率。">
+<form class="quiz numeric-exercise" id="nn-q3" data-answer="0" data-tolerance="0.00001" data-explanation="ReLU(−0.2) = max(0, −0.2) = 0；隐藏激活值不是概率。" data-mistakes='{"-0.2":"这是激活前的输入。ReLU 在输入和零之间取较大值。","0.2":"这里没有取绝对值。画出 ReLU 的负半轴，输出一直贴着横轴。"}'>
 <h3>3 · ReLU 会截掉哪一半？</h3>
 <label for="nn-q3-input">ReLU(−0.2) 等于多少？</label>
 <input id="nn-q3-input" inputmode="decimal" autocomplete="off">
@@ -296,7 +296,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <details><summary>逐步提示 / 答案</summary><p>0.8 × 0.8 − 1.1 × 0 − 0.1 = 0.54。</p></details>
 </form>
 
-<form class="quiz numeric-exercise" id="nn-q5" data-answer="0.7310585786300049" data-tolerance="0.00001" data-explanation="p = 1 / (1 + exp(−1)) ≈ 0.731059。">
+<form class="quiz numeric-exercise" id="nn-q5" data-answer="0.7310585786300049" data-tolerance="0.00001" data-explanation="p = 1 / (1 + exp(−1)) ≈ 0.731059。" data-mistakes='{"1":"这是模型给出的分数。用 Sigmoid 把它映射到概率。"}'>
 <h3>5 · 从 logit 到预测概率</h3>
 <label for="nn-q5-input">XOR 见证参数在 x = [1, 0] 处得到 o = 1，对应的预测概率 p 约是多少？</label>
 <input id="nn-q5-input" inputmode="decimal" autocomplete="off">
@@ -305,7 +305,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <details><summary>逐步提示 / 答案</summary><p>p = 1 / (1 + exp(−1)) ≈ 0.731059。</p></details>
 </form>
 
-<form class="quiz numeric-exercise" id="nn-q6" data-answer="0.31326168751822286" data-tolerance="0.00001" data-explanation="−ln(sigmoid(1)) = ln(1 + exp(−1)) ≈ 0.313262。">
+<form class="quiz numeric-exercise" id="nn-q6" data-answer="0.31326168751822286" data-tolerance="0.00001" data-explanation="−ln(sigmoid(1)) = ln(1 + exp(−1)) ≈ 0.313262。" data-mistakes='{"0.731059":"这是正确类的概率。损失要取它的负自然对数。"}'>
 <h3>6 · 手算单样本损失</h3>
 <label for="nn-q6-input">接上一题，若该样本真实标签 y = 1，它的单样本二元交叉熵（自然对数）约是多少？</label>
 <input id="nn-q6-input" inputmode="decimal" autocomplete="off">
@@ -314,7 +314,7 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 <details><summary>逐步提示 / 答案</summary><p>−ln(sigmoid(1)) = ln(1 + exp(−1)) ≈ 0.313262。</p></details>
 </form>
 
-<form class="quiz numeric-exercise" id="nn-q7" data-answer="-1" data-tolerance="0.00001" data-explanation="(p − y) h₁ = (0.5 − 1) × 2 = −1；全批梯度还需累加全部样本后取平均。">
+<form class="quiz numeric-exercise" id="nn-q7" data-answer="-1" data-tolerance="0.00001" data-explanation="(p − y) h₁ = (0.5 − 1) × 2 = −1；全批梯度还需累加全部样本后取平均。" data-mistakes='{"-0.5":"这是对输出分数的导数。权重 v1 通过隐藏激活 h₁ 影响分数，再乘 h₁。"}'>
 <h3>7 · 误差梯度传到输出权重</h3>
 <label for="nn-q7-input">某单个样本满足 p = 0.5、y = 1、h₁ = 2，它对输出权重 v1 的单样本梯度是多少？</label>
 <input id="nn-q7-input" inputmode="decimal" autocomplete="off">
@@ -393,8 +393,8 @@ h₁ = φ(z₁)，h₂ = φ(z₂)； o = v1·h₁ + v2·h₂ + c； p = 1 / (1 +
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/neural-networks.js?v=db9ab7aed40d"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

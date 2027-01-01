@@ -17,6 +17,13 @@
     return { correct: false, message: '还没有对上。检查公式中的乘加顺序、归一化范围和小数精度，再试一次。' };
   }
   const KEY = 'learning-lab-progress-v1';
+  const REVIEW = 'learning-lab-review-v1';
+  function openQuestions() {
+    try {
+      const entries = JSON.parse(root.localStorage.getItem(REVIEW));
+      return entries && typeof entries === 'object' && !Array.isArray(entries) ? entries : {};
+    } catch { return {}; }
+  }
   function readProgress(fallback = {}) {
     try { const raw = root.localStorage.getItem(KEY); if (raw === null) return fallback; const data = JSON.parse(raw); return data && typeof data === 'object' && !Array.isArray(data) ? data : fallback; } catch (_) { return fallback; }
   }
@@ -111,7 +118,7 @@
     sync();
     return { play, stop, sync, element: bar, isPlaying: () => playing };
   }
-  root.Lesson = { checkNumber, readProgress, escape, attachPlayer };
+  root.Lesson = { checkNumber, readProgress, openQuestions, escape, attachPlayer };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.Lesson;
   if (typeof document === 'undefined') return;
   const chapter = document.body.dataset.chapter;
@@ -134,6 +141,8 @@
     ? route.findIndex(step => step.code === chapter && (!step.part || step.part === part)) : -1;
   const explicitPart = chapter === 'H.06' && (rawPart === 'basic' || rawPart === 'extended') ? rawPart : undefined;
   const stepPart = routeIndex >= 0 ? route[routeIndex]?.part : explicitPart;
+  const basicQuestions = ['eval-gap','eval-leak','eval-group'];
+  if (stepPart) document.body.dataset.lessonPart = stepPart;
   const partTitle = stepPart === 'basic' ? '评估基础' : '评估扩展';
   let memory = preview ? {} : readProgress();
   function markedRead(state) {
@@ -165,6 +174,7 @@
   });
   // A grade describes the last submitted value. Editing does not undo past practice.
   document.querySelectorAll('form.numeric-exercise, form.choice-exercise').forEach(form => {
+    if (chapter === 'H.06') form.dataset.evalPart = basicQuestions.includes(form.id) ? 'basic' : 'extended';
     const out = form.querySelector('.feedback');
     if (!out) return;
     out.setAttribute('aria-live', 'polite');
@@ -185,6 +195,45 @@
     form.addEventListener('change', edited);
     form.addEventListener('reset', edited);
   });
+  // The lifetime pass mark is independent of the last attempt. Keep only authored
+  // prompts and hints in the retry list, never the learner's input or source code.
+  function rememberAttempt(form, result) {
+    if (preview || !chapter || !form.id) return;
+    const key = chapter + '/' + form.id;
+    const open = openQuestions();
+    if (result.correct) {
+      if (!open[key]) return;
+      delete open[key];
+    } else {
+      const prompt = form.querySelector('legend,h3,h4,p,label,strong');
+      const title = prompt?.textContent.trim().replace(/\s+/g,' ').slice(0,128) || '回到题目';
+      const part = form.dataset.evalPart || '';
+      open[key] = {title, part, hint:result.message.slice(0,280), at:Date.now(), misses:(open[key]?.misses || 0)+1};
+    }
+    try {
+      if (Object.keys(open).length) root.localStorage.setItem(REVIEW, JSON.stringify(open));
+      else root.localStorage.removeItem(REVIEW);
+    } catch {
+      const info = document.getElementById('lessonProgress');
+      if (info) info.textContent += ' · 无法更新错题本';
+    }
+  }
+  // The first two interactive chapters submit on option clicks. Keep their original grade IDs.
+  root.Lesson.recordChoice = (question, correct, message) => {
+    question.dataset.answerState = correct ? 'correct' : 'incorrect';
+    if (correct) record('exercise', question.id, true);
+    rememberAttempt(question, {correct, message});
+  };
+  function answerHelp(form, title) {
+    const help = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    const reason = document.createElement('p');
+    reason.textContent = form.dataset.explanation;
+    help.append(summary, reason);
+    form.append(help);
+    return help;
+  }
   function feedback(form, result) {
     const out = form.querySelector('.feedback');
     if (!out) return;
@@ -196,8 +245,11 @@
     const submitted = form.querySelector('input:checked, input:not([type=radio])');
     if (submitted) submitted.ariaInvalid = result.correct ? null : 'true';
     if (form.id && result.correct) record('exercise', form.id, true);
+    if (submitted?.value.trim()) rememberAttempt(form,result);
   }
   document.querySelectorAll('.numeric-exercise').forEach(form => {
+    if (form.dataset.explanation && !form.querySelector('details') && form.nextElementSibling?.tagName!=='DETAILS'
+        && typeof form.append==='function') answerHelp(form,'核对本题算式');
     form.addEventListener('submit', event => {
       event.preventDefault();
       const input = form.querySelector('input');
@@ -205,27 +257,16 @@
       const result = checkNumber(input ? input.value : '', Number(form.dataset.answer), tolerance, 0);
       if (result.correct && form.dataset.explanation) result.message = '计算正确。' + form.dataset.explanation;
       if (!result.correct && form.dataset.mistakes) {
-        const raw = input?.value.trim().replace(/\u2212/g, '-');
-        if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) {
-          const match = Object.entries(JSON.parse(form.dataset.mistakes))
-            .find(([value]) => Math.abs(Number(raw) - Number(value)) <= tolerance);
-          if (match) result.message = match[1];
-        }
+        const match = Object.entries(JSON.parse(form.dataset.mistakes))
+          .find(([value]) => checkNumber(input?.value, Number(value), tolerance, 0).correct);
+        if (match) result.message = match[1];
       }
       feedback(form, result);
     });
   });
   document.querySelectorAll('.choice-exercise').forEach(form => {
     let help = form.querySelector('details');
-    if (!help && form.dataset.explanation) {
-      help = document.createElement('details');
-      const title = document.createElement('summary');
-      title.textContent = '查看本题解析';
-      const reason = document.createElement('p');
-      reason.textContent = form.dataset.explanation;
-      help.append(title, reason);
-      form.append(help);
-    }
+    if (!help && form.dataset.explanation) help = answerHelp(form,'查看本题解析');
     form.addEventListener('submit', event => {
       event.preventDefault();
       const selected = form.querySelector('input[type=radio]:checked');
@@ -288,6 +329,11 @@
     const label = document.getElementById('lessonProgress');
     const read = markedRead(state);
     if (label) label.textContent = `${stepPart ? partTitle+' · ' : ''}${read ? '已标记阅读' : '尚未标记阅读'} · ${stepPart ? '本章累计 ' : ''}${count} 项练习已通过`;
+    if (stepPart && label) {
+      const tasks = [...document.querySelectorAll('[data-eval-part="'+stepPart+'"]')];
+      const passed = tasks.filter(form=>state.exercises?.[form.id]).length;
+      if (tasks.length) label.textContent += ' · 本阶段已通过 '+passed+' / '+tasks.length;
+    }
     if (finish) finish.querySelector('span').textContent = label.textContent + (preview ? ' · 预览不会保存' : '');
     for (const button of [markReadButton, finishButton]) {
       if (!button) continue;
@@ -493,7 +539,7 @@
         const h3 = document.createElement('h3');
         h3.textContent = '基础自测（3 题，完成后即可继续 D.03）';
         box.append(h3);
-        for (const qid of ['eval-gap', 'eval-leak', 'eval-group']) {
+        for (const qid of basicQuestions) {
           const form = document.getElementById(qid);
           if (form) box.appendChild(form);
         }

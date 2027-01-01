@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从零训练一个小语言模型 · 学习实验室</title>
+<meta name="description" content="从字符编号开始，手写能训练、续写和恢复的单头 Transformer。只需浏览器，九章主线和一章进阶可断网完成。">
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<link rel="stylesheet" href="assets/project-workshop.css?v=66d55654e41b">
+<link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<link rel="stylesheet" href="assets/model-workshop.css?v=991aa045bcd7">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
+</head>
+<body data-workshop="model">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="项目目录" data-expanded="false">
+  <a class="brand" href="index.html#build"><span class="brandmark">∂</span>学习实验室</a>
+  <button class="btn nav-mobile-toggle" id="toggle" aria-expanded="false" aria-controls="lessonToc">项目目录</button>
+  <a class="glossary-link" href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a>
+  <div class="nav-chapter">编程实战 · 信号灯<b>从零训练一个小语言模型</b></div>
+  <nav class="lesson-toc" id="lessonToc" aria-label="分章阅读"></nav>
+  <div class="nav-bottom"><span id="progress"></span><div class="reading-track"><i id="bar"></i></div>
+    <a href="index.html#build">回到编程实战</a><span id="storage">草稿只保存在当前浏览器，换设备前请下载代码。</span></div>
+</aside>
+<main class="lesson-main" id="main-content">
+  <div class="topbar"><strong id="position"></strong><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
+  <noscript>请启用浏览器本地 JavaScript，以便运行实验和检查自己的代码。</noscript>
+  <article class="article-section" id="app" hidden>
+    <div class="eyebrow">参考实现 · 随时可换语料</div>
+    <h2>同一个“灯”后面，应该接什么字？</h2>
+    <p>先训练 80 步。再把前缀改成“绿灯”、步数改成 0，点“接着训练并续写”。注意灰条和蓝条分别发生了什么变化。打开下方语料设置，还能用自己写的短句训练。</p>
+    <div class="toolbar"><a id="continue" class="btn primary" href="#p1">开始写项目</a><button id="exampleExport" class="btn">下载参考网页</button></div>
+    <div id="example"></div>
+    <p>这里只运行课程参考代码。刷新前请下载恢复文件。在<a href="#graduate">毕业任务</a>中可以生成只使用你自己代码的作品。</p>
+  </article>
+  <article class="article-section" id="p1">
+    <div class="eyebrow">信号灯　/　第 1 章　·　9 章主线 + 1 章进阶</div>
+    <h1><span>从零训练</span><span>一个小语言模型</span></h1>
+    <p>做一个能续写信号短句的程序。见到“红灯”接“停”，见到“绿灯”接“行”。如果只给最后一个字，模型能区分这两种情况吗？先<a href="#app">试试训练成品</a>，再从一个空白文件开始。</p>
+    <div class="pipeline" aria-label="项目路线"><div>第 1、2 章<b>分句和计数</b></div><div>第 3 至 6 章<b>前向与求导</b></div><div>第 7 至 9 章<b>训练、续写、恢复</b></div></div>
+    <p>你将亲手实现一个简化的 Transformer 解码器。默认模型有 180 个可训练参数，浏览器在本地计算真实梯度。没有在线接口，也不需要显卡。几句短文只能训练出很窄的续写能力。第 10 章再改造它，尝试微调和增量推理。</p>
+    <details><summary>第一次写 JavaScript？从这里试一行</summary>
+      <p>变量存一个值。函数接收输入，<code>return</code> 交还输出。数组下标从 0 开始。<code>map</code> 逐个变换，<code>reduce</code> 逐个累加，<code>new Set</code> 按首次出现顺序保留不同元素。</p>
+      <pre>function lengths(rows) {
+  return rows.map(text =&gt; Array.from(text).length)
+}
+lengths(['红灯停', '看红旗停'])  // [3,4]</pre>
+      <p>每章可先插入起步代码，里面的辅助函数能直接读。把抛出错误的一行替换成你的实现。看到 <code>is not defined</code> 先检查函数名和前面的章节。看不懂矩阵时，回到<a href="matrix-shapes.html">矩阵乘法</a>，再试<a href="backpropagation.html">反向传播</a>。</p>
+    </details>
+    <details><summary>浏览器与终端各怎样跟写？</summary>
+      <p>本页实验可以修改选项，图和数字取自同一次计算。编辑区每章只写新增函数。按 Ctrl 或 ⌘ 加回车，从第一章累计验收。“用我的代码跑”与“验收”都只使用你填入的各章代码。不会把你空着的函数自动替换成参考答案。</p>
+      <p>终端用 Node.js 18 或更新版本。新建一个空目录，放入空白的 <code>main.js</code> 和下面的检查器。依次追加本章函数，然后运行对应命令。或者从完整仓库按<a href="labs/model_workshop/README.md">终端说明</a>创建项目。只运行信任的代码，不要写入私人语料或密钥。</p>
+      <div class="toolbar"><button class="btn" id="checker">下载 check.cjs</button><button class="btn" id="answer">下载参考源码</button></div>
+      <pre>node check.cjs 1
+node check.cjs 2
+node check.cjs exam
+node check.cjs build</pre>
+    </details>
+    <h2>先让“红灯停”变成一道预测题</h2>
+    <p>一行是一篇小文。前六句训练，后两句只用于验证。最后两句把“看”和“旗”放到一起，这种组合在训练里没出现过。</p>
+    <div class="data-grid"><div><b>训练 · 6 句</b><p>红灯停　绿灯行<br>红旗停　绿旗行<br>看红灯停　看绿灯行</p></div><div><b>验证 · 2 句</b><p>看红旗停　看绿旗行</p></div></div>
+    <p>用 <code>^</code> 开头、<code>$</code> 结尾，占编号 0 和 1。按训练中首次出现的顺序给普通字符编号。句子“红灯停”变为 <code>[0,2,3,4,1]</code>。把同一行错开一格，预测目标比字符多一个。</p>
+    <div class="shift" aria-label="每个输入只预测紧邻的下一个词元"><span>输入</span><b>^</b><b>红</b><b>灯</b><b>停</b><span>目标</span><b>红</b><b>灯</b><b>停</b><b>$</b></div>
+    <p><strong>动手写</strong>　让 <code>corpus({train,dev})</code> 返回 <code>{vocab,train,dev}</code>。两组句子都要从文本变成编号数组的数组。用 <code>lines</code> 验证行数与长度，拒绝两组重复句，普通字符最多 22 个。用 <code>encode</code> 拒绝验证生词。字符按 Unicode 码点切分，组合字符可能占多格。</p>
+    <details><summary>提示 · 点完“插入起步代码”，下一行怎么写？</summary>
+      <p>先把选中的报错语句换成下面这几行。变量 a 是训练句数组，b 是验证句数组。展开运算符 <code>...</code> 把集合里的字依次放到数组中。</p>
+      <pre>const a = lines(train), b = lines(dev)
+const vocab = ['^', '$', ...new Set(a.join(''))]
+const doc = row =&gt; [0, ...encode(vocab, row), 1]
+return {vocab, train:a.map(doc), dev:b.map(doc)}</pre>
+      <p>试“用我的代码跑”，前两组选项都能编号。切到“训练与验证重叠”，这里还会错误地通过。在 return 之前用 <code>a.some(row =&gt; b.includes(row))</code> 检查重复句，再检查 <code>vocab.length</code> 是否超过 24。条件成立时用 <code>throw Error('原因')</code> 中断，重新验收。</p>
+    </details>
+    <details><summary>排错 · 为什么不能把两组文本合起来建词表？</summary><p>验证里独有的字会改变模型的输出宽度。先冻结训练词表。本课遇到生词会明确报错。要处理更多输入时，可以去<a href="tokenizer.html">D.03</a>了解别的切分方式。</p></details>
+  </article>
+
+  <article class="article-section" id="p2" hidden>
+    <div class="eyebrow">信号灯　/　第 2 章</div>
+    <h2>只看紧挨着的前一个字，能走多远？</h2>
+    <p>先写一个两字计数模型，叫作 Bigram。在六句训练文本里，“灯”后两次接“停”、两次接“行”。这个模型看到“红灯”和“绿灯”会给出同一张概率表。以后每次加入复杂结构，都可以回来问一次，结果有没有变好？</p>
+    <div class="walk">P(停 | 灯) = (2 + 1) ÷ (4 + 9) = 3/13 ≈ 23.08%<br>上面的 9 是词表大小，包含两个边界标记。加一平滑给每个候选留一票，没见过的组合也能有正概率。</div>
+    <p><strong>动手写</strong>　<code>bigram(data,last)</code> 输入上一章得到的数据和最后的编号。建一行全为 1 的票数，逐句查相邻两格。左格是 last 时给右格加票。最后每项除以总票数，按词表顺序返回概率数组。</p>
+    <details><summary>排错 · 为什么“停”之后的句尾票数不对？</summary><p>每句自己的结束符会成为最后一次预测目标。循环条件是 <code>i &lt; doc.length - 1</code>。不要把所有句子首尾相连，否则会额外学到 $ 后面接 ^。</p></details>
+  </article>
+
+  <article class="article-section" id="p3" hidden>
+    <div class="eyebrow">信号灯　/　第 3 章</div>
+    <h2>怎样让同一个字带上位置？</h2>
+    <p>编号只是查表地址，编号 4 和 2 的关系不代表意义的远近。让每个字、每个位置各有 4 个可训练的数，这就有了嵌入向量（Embedding）。</p>
+    <div class="pipeline"><div>字表 E · 9 × 4<b>第 2 行的“红”</b></div><div>位置 P · 7 × 4<b>第 1 行</b></div><div>对应坐标相加<b>输入向量 x₁</b></div></div>
+    <p>输入的第一格是句首，所以“红”在位置 1。默认种子 18 下，第一坐标约为 0.16465 + (−0.08975) = 0.07490。试着只改位置，看看哪一行保持原值。</p>
+    <p><strong>动手写</strong>　<code>embed(net,id,t)</code> 返回 <code>plus(net.E[id],net.P[t])</code> 的新向量。按起步代码给出的顺序，用同一个可复现的伪随机数生成器创建各矩阵。每格初值在 −0.5 到 0.5 之间，不含右端点。各行必须独立。</p>
+    <details><summary>参数怎么数？为什么是 180？</summary><p>词表大小记为 S。E 和输出头 O 一共 8S 个数，7 个输入位置给 P 留 28 个数。注意力的 Q、K、V 与前馈的 U、W 共 5 张 4 × 4 矩阵，另有 80 个数。合计 8S + 108。默认 S = 9。这里没有偏置、归一化或单独的注意力输出投影。</p></details>
+  </article>
+
+  <article class="article-section" id="p4" hidden>
+    <div class="eyebrow">信号灯　/　第 4 章</div>
+    <h2>“灯”这一行要回头读哪个字？</h2>
+    <p>把当前位置变成查询 q，已经出现的位置各有一把键 k 和一份值 v。查询和键的点积决定读多少，值决定读回什么。每行 4 个数，打分除以 √4 = 2。</p>
+    <div class="walk">取 q = [2,0,0,0]，两把键的首坐标分别是 1 和 0。打分为 [1,0]，第一项权重为 e/(e+1) ≈ 0.7311。若两份值是 [0,2]、[3,2]，汇总后得到 [0.8068,2]。为了方便手算，这个小例子的值只有两维。</div>
+    <p><strong>动手写</strong>　<code>attend(q,keys,values)</code> 只接收截至当前的行。对每把键算打分，减去全行最大值后取指数，再除以指数和得到权重 a。把它当作行向量，乘以按行排好的 values。返回 <code>{a,context}</code>。下一章每读一个字才追加一把键，这一步保证看不到未来。</p>
+    <details><summary>排错 · 把未来位置的打分写成 0 可以吗？</summary><p>零的指数为 1，仍会占走一部分读出权重。只让可见位置进入分母。可以回到<a href="attention-masks.html">D.07 的遮罩实验</a>修改未来词，验证更早的输出。</p></details>
+  </article>
+
+  <article class="article-section" id="p5" hidden>
+    <div class="eyebrow">信号灯　/　第 5 章</div>
+    <h2>怎样把注意力读出的四个数接到词表？</h2>
+    <p>先把读出的信息与输入相加，再逐行过一个前馈网络并加回残差。最后乘一次输出矩阵。默认词表有 9 格，得到的 9 个打分经 Softmax 转为下一字概率。</p>
+    <div class="pipeline"><div>注意力残差<b>r = x + context</b></div><div>前馈与残差<b>h = tanh(rU)<br>z = r + hW</b></div><div>输出头<b>p = softmax(zO)</b></div></div>
+    <p>所有向量都按行写。矩阵相乘可以先用第一列试算，如 <code>q[0] = Σᵢ x[i] × Q[i][0]</code>。生成时只需要最后一行。训练时每一行都要参加下一字预测。</p>
+    <p><strong>动手写</strong>　<code>forward(net,ids)</code> 依次查 x，算 q、k、v，将 k、v 追加到本句的两张表。用 <code>attend</code> 和 <code>readout</code> 接起来。每行保存 <code>{x,q,k,v,a,r,h,z,logits,p}</code>，返回所有行，供下一章反向传播使用。</p>
+    <details><summary>排错 · 初值已经碰巧让“停”排第一，能说明什么？</summary><p>默认初始化下，“红灯”之后“停”和“行”的概率只差约 0.00068。单看一次猜中无法判断它学会了颜色。切换前缀，再比较训练前后的分布以及验证损失。</p></details>
+  </article>
+
+  <article class="article-section" id="p6" hidden>
+    <div class="eyebrow">信号灯　/　第 6 章　·　建议分两次做</div>
+    <h2>猜错一个字，哪几张表要负责？</h2>
+    <p>对“红灯停”，输入是 <code>^ 红 灯 停</code>，目标是 <code>红 灯 停 $</code>。按行查看目标 y 的概率 p[y]。损失取 −ln p[y]，再除以全部有效目标数 N。四句三字和两句四字共 <strong>4 × 4 + 2 × 5 = 26</strong> 个目标。实现中用等价的对数求和公式避免概率下溢。</p>
+    <div class="walk">先练线性层 y = xM。假设下游送来 dy = [5,6]，x = [1,2]，M 的两行分别为 [1,2] 和 [3,4]。<br>传给输入的梯度 dx = [1×5+2×6, 3×5+4×6] = [17,39]。<br>给 M 的梯度为外积，第一行是 [5,6]，第二行是 [10,12]。</div>
+    <h3>上半程 · 从答案倒回两次残差</h3>
+    <ol>
+      <li>输出打分的梯度为 <code>(p[j] − Number(j === y)) / N</code>。用 <code>back(z,O,dl,g.O)</code> 累加输出头的梯度，得到 dz。</li>
+      <li>z 的直通路径把 dz 原样给 r，另一条路径用 <code>back(h,W,dz,g.W)</code> 求 dh。tanh 的每个导数为 1 − h²，将 dh 逐项乘上去，再传过 U。两路相加得到 dr。</li>
+      <li>r 也是加法，dr 同时传给当前 x 和注意力读出的 context。把前一路送到当前位置的 E 与 P，后一路继续往下算。</li>
+    </ol>
+    <h3>下半程 · 从一个位置倒回所有可见位置</h3>
+    <ol>
+      <li>每个值向量的梯度为 <code>a[j] × dr</code>。每项权重的梯度 <code>da[j] = dot(dr,v[j])</code>。</li>
+      <li>Softmax 的各项共用分母。先算 <code>mean = dot(a,da)</code>，再算点积的梯度 <code>ds = a[j] × (da[j] − mean) / 2</code>。这里的 2 来自前向缩放。</li>
+      <li>分别让 <code>ds × k[j]</code> 和 <code>ds × q</code> 通过 Q 和 K 反传。查询源在当前 t，键和值的源在 j。所有路径按源位置累加到 E 与 P。一个字出现两次，仍然更新同一行 E。</li>
+    </ol>
+    <p><strong>动手写</strong>　起步代码提供 <code>zeros</code>、<code>back</code> 和遍历所有句子的 <code>loss</code>。先把传过两次残差的部分写入 <code>backward</code>，再补完注意力分支。传入的 g 已在外面清零，不能每读一个词就重置。</p>
+    <details><summary>排错 · 怎样独立检查手写的反向传播？</summary><p>把某一格权重单独加减 ε = 0.00001，各算一次完整损失。中心差分为 (L右 − L左) ÷ (2ε)。它只用于核对，不参与训练。如果相差恰好 26 倍，先核对分母。若只有 Q 和 K 不符，检查缩放。如果多次出现的字不符，检查是否覆盖了旧梯度。</p></details>
+  </article>
+
+  <article class="article-section" id="p7" hidden>
+    <div class="eyebrow">信号灯　/　第 7 章</div>
+    <h2>全模型走一步，为什么要等所有句子算完？</h2>
+    <p>每步都用同一份参数，读遍六句训练语料。所有位置都反传完才更新。以学习率 0.4 为例，若输出头第 0 行第 3 列的梯度为 −0.112743，这一格就会增加约 0.045097。</p>
+    <div class="pipeline"><div>新建零表<b>g = zeros(net)</b></div><div>前向与反传<b>loss(net,docs,g)</b></div><div>统一更新<b>θ ← θ − ηg</b></div></div>
+    <p><strong>动手写</strong>　<code>train(net,docs,steps,rate,names)</code> 原地修改指定矩阵，默认是全部。单次允许 0 至 160 个整数步，学习率必须大于 0 且不超过 0.5。每步保留更新前损失，最后再记一次更新后的值。0 步也要返回含初始损失的一项数组。返回前检查损失有没有无穷大或 NaN，遇到就报错。</p>
+    <p>默认第一步应从 2.0937 降到 2.0394。试着比较 40 与 80 步，注意验证集的变化。这里用的是没有动量的全批量梯度下降。验证只做前向计算。</p>
+    <details><summary>排错 · 训练损失越低，模型一定越好吗？</summary><p>验证集包含“看…旗”的新组合。默认种子下训练 40 步时验证损失约 1.1040，80 步时反而升至 1.1715。每个词的完整概率都会影响损失。看过这两句后再调参数，就不能用它们作独立的最终评测。</p></details>
+  </article>
+
+  <article class="article-section" id="p8" hidden>
+    <div class="eyebrow">信号灯　/　第 8 章</div>
+    <h2>有了概率，怎样真正写出一句话？</h2>
+    <p>先把句首和前缀一起送入模型。只取最后一行打分，排除 ^。温度为 0 时取最大值，并列选较小的编号。温度大于 0 时，先将打分减去最大值，除以温度，再做 Softmax。把概率首尾相接，用介于 0 和 1 之间的随机数选择一个区间。</p>
+    <div class="walk">若三个候选的概率是 0.2、0.5、0.3，抽到 0.63，先扣掉 0.2。余下的 0.43 落在第二项里。区间左闭右开，抽到 0.2 也会进入第二项。</div>
+    <p><strong>动手写</strong>　<code>generate(net,vocab,prompt,temperature,seed)</code> 每次调用用给定种子初始化一次随机数流。先用 <code>encode</code> 检查前缀，最多 6 个字符，温度 0 至 3。把新字追加到前缀，再完整前向。返回 <code>{text,trace,stop}</code>，其中 text 含前缀，trace 只记新选出的字符，包含被选中的 $。</p>
+    <p>如果选中 $，返回“句尾”。模型只有 7 个位置。最后一格仍能给出下一字，但不能再把这个字送回模型，此时写“位置用尽”。达到上限不能记成模型主动结束。</p>
+    <details><summary>排错 · 为什么开始出现句首或每次抽到同一个词？</summary><p>打分数组去掉第 0 项后，候选下标要加 1 才是词表编号。若每轮都创建相同种子的随机函数，消耗的总是它的第一个数。把创建动作移到循环之前。更多采样方式见<a href="generation-sampling.html">D.13</a>。</p></details>
+  </article>
+
+  <article class="article-section" id="p9" hidden>
+    <div class="eyebrow">信号灯　/　第 9 章</div>
+    <h2>训练到一半合上电脑，明天还能接着做吗？</h2>
+    <p>拿一份没有训练过的网络分两路走。一路训练 5 步，另一路先走 3 步，把完整状态写成 JSON，再解析后走 2 步。比较全部参数和验证损失。只比较生成的字，可能让两份不同的参数蒙混过关。</p>
+    <div class="pipeline"><div>保存<b>版本、步数、学习率</b></div><div>绑定<b>词表、分组和参数</b></div><div>交叉检查<b>第 5 步全部权重</b></div></div>
+    <p>这套训练每步都用全部数据，更新没有动量，不需要保存洗牌位置、优化器历史或训练随机数状态。采样使用单独的随机数流，每次从前缀重新开始。同一运行环境内可以逐项比对。浏览器与终端的数学函数可能在末位有差别，跨环境比较要给浮点数留一点误差。换成带动量或随机批次的模型，要像<a href="tiny-language-model-project.html">P.02</a>那样保存更多信息。两门课的快照格式不同。</p>
+    <p><strong>动手写</strong>　<code>run(input={})</code> 从 <code>sample()</code> 取默认语料。默认前缀“红灯”，种子 18，学习率 0.4，温度 0，训练 80 步。有 state 时先调用 <code>restore</code> 校验版本、步数、语料和各矩阵。全程在新对象中计算，失败时保留旧状态。</p>
+    <pre>输入  {train,dev,prompt,steps,rate,temperature,seed,state}
+快照  {version:'lamp-1',step,rate,data,net}
+返回  {history,before,after,checkpoint,result,p,base}</pre>
+    <p>before 与 after 为更新前后的验证损失。p 是当前前缀后全部词元的原始概率，base 是同一位置的 Bigram 概率。result 来自 <code>generate</code>，checkpoint 由累计步数和训练结束后的 net 组成。用 <code>restore</code> 复核一次再交付。教学快照最多 100000 步，每个参数绝对值不超过 10。</p>
+    <details><summary>排错 · 词表大小没变，为什么也不能直接恢复？</summary><p>若交换两句的顺序，编号 2 可能从“红”变成“绿”。相同形状并不能保证相同的含义。这道题要求语料、编号、分组和学习率完全一致。结构检查无法判定权重是否来自可信来源。</p></details>
+  </article>
+
+  <article class="article-section" id="p10" hidden>
+    <div class="eyebrow">信号灯　/　第 10 章　·　进阶</div>
+    <h2>只改最后一层，再减少重复计算</h2>
+    <p>把目标换成复述颜色，训练“红灯红”和“绿灯绿”。先复制原网络，冻结除了 O 之外的参数，在两句上微调输出头，再看旧验证集。另做一个不涉及训练的实验，检查同一网络如何在生成时少算几行。</p>
+    <h3>任务一 · 改变模型会答什么</h3>
+    <p>只将 <code>['O']</code> 交给第七章的 <code>train</code>。默认有 36 个参数会变，另外 144 个必须逐项不变。这里依旧计算完整梯度，只限制更新范围。微调语料整句参与损失，不属于仅在回答位置监督的指令微调。</p>
+    <h3>任务二 · 保持输出，改变计算方式</h3>
+    <p>前八章每增加一个字，都从头计算前缀。现在写一个函数 <code>const next = cached(net)</code>。每调用一次 <code>next(id)</code>，只追加当前字的 k、v。位置取追加前的缓存长度。当前 q 仍要和全部可见的键做点积。返回当前行的完整词表概率。</p>
+    <div class="walk">依次输入 ^、红、灯。逐步重算要投影 1 + 2 + 3 = 6 行键和值，增量方式只投影 3 行。这里数的是 K/V 成对的行数。缓存需要额外空间，少算几行不等于墙钟时间按同样比例缩短。</div>
+    <p><strong>动手写</strong>　用闭包保留两张表。每句开始或权重改变后都重新创建函数。逐步对照 <code>forward(net,ids.slice(0,t+1)).at(-1).p</code>。通过后在毕业页下载进阶版，比较每个前缀最后一行的概率误差。</p>
+    <details><summary>排错 · 只有第二次调用开始不一致</summary><p>先核对位置是不是一直传 0。再检查是否先追加本行，最后检查是否误存了读出后的隐藏向量。这个单层模型缓存的是输入 x 分别乘 K 和 V。多层模型每层都要单独保存。</p></details>
+  </article>
+
+  <article class="article-section" id="graduate" hidden>
+    <div class="eyebrow">信号灯　/　毕业任务</div>
+    <h2>把信号灯换成帆船，你的程序还能跑吗？</h2>
+    <p>这次训练“风起船行、风停船停、风起舟行、风停舟停”，验证“舟停、船行”。先算出有效目标数量，再比较连续训练 9 步和从第 8 步恢复后走 1 步的结果。只有程序能在不同词表宽度下重复计算，才有理由相信你没有把演示数字写死。</p>
+    <div class="walk">交付时写下语料、验证损失、恢复是否一致和一个失败例。验收会重跑所有前置函数。通过意味着这些样本的数值与恢复行为符合约定，不能证明模型理解了语言。</div>
+    <p id="graduateStatus"></p>
+    <div class="toolbar"><button class="btn primary" id="exam">验收并打开我的应用</button><button class="btn" id="save">下载我的 main.js</button><button class="btn" id="terminal">下载检查器</button></div>
+    <output id="examOutput" role="status"></output>
+    <details><summary>展开毕业任务检查程序</summary><pre id="examCode"></pre></details>
+    <div id="delivery" hidden>
+      <h3>下载刚才验收通过的程序</h3>
+      <div class="toolbar"><button class="btn primary" id="saveWeb">独立网页</button><button class="btn" id="saveCli">命令行程序</button></div>
+      <p>独立网页里有你的实现。请检查源码后再分享。它会从默认配置启动，训练结果另存为 JSON。命令行可运行 <code>node app.cjs</code> 或 <code>node app.cjs input.json</code>。</p>
+      <div id="mine"></div>
+    </div>
+    <p class="lablink"><a href="#p1">回第 1 章</a> · <a href="#p10">做进阶</a> · <a href="tiny-language-model-project.html">P.02 对照另一套实现</a></p>
+  </article>
+</main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
+<script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
+<script src="labs/model_workshop/program.js?v=b501c6aaa7cd"></script>
+<script src="labs/model_workshop/app.js?v=dfd6b858cfce"></script>
+<script src="labs/model_workshop/kit.js?v=cba623d0a6bc"></script>
+<script src="assets/model-workshop.js?v=10cb472beb9e"></script>
+</body>
+</html>

@@ -13,10 +13,15 @@ test('publication validates files, preserves all existing units and generates st
   const status=JSON.parse(fs.readFileSync(path.join(repo,'chapter-status.json'),'utf8'));
   for(const code of ['P.01','P.02','P.03'])delete status[code];
   for(const entry of Object.values(status))if(entry.status==='ready')fs.writeFileSync(path.join(temp,entry.href),'<script src="assets/curriculum.js"></script><script src="assets/lesson.js"></script>');
+  const guide=path.join(temp,'learning-guide.html');
+  fs.appendFileSync(guide,'<span id="publishedCount">0</span>');
+  const checkCount=()=>assert.ok(fs.readFileSync(guide,'utf8').includes('<span id="publishedCount">'+
+    Object.values(status).filter(s=>s.status==='ready').length+'</span>'));
   const save=()=>fs.writeFileSync(path.join(temp,'chapter-status.json'),JSON.stringify(status));
   const run=()=>cp.spawnSync('python3',['-X','utf8',path.join(temp,'tools/build_catalog.py')],{cwd:temp,encoding:'utf8'});
   const read=()=>{const c={};vm.runInNewContext(fs.readFileSync(path.join(temp,'assets/curriculum.js'),'utf8'),c);return JSON.parse(JSON.stringify(c.COURSE));};
   save();let buildResult=run();assert.equal(buildResult.status,0,buildResult.stderr);let course=read();
+  checkCount();
   assert.deepEqual(course.projects.map(p=>p.code),['P.01','P.02','P.03']);assert.ok(course.projects.every(p=>p.status==='planned'&&!p.href));
   const designs=JSON.parse(fs.readFileSync(path.join(repo,'docs/curriculum-v2/outline.json'),'utf8'));
   const publishedCodes=[...course.modules.flatMap(m=>m.chapters),...course.guides,...course.mathematicsPages,...course.projects].map(c=>c.code);
@@ -66,6 +71,7 @@ test('publication validates files, preserves all existing units and generates st
   }
   buildResult=run();assert.equal(buildResult.status,0,buildResult.stderr);course=read();
   assert.equal(course.projects[0].href,'project-one.html');assert.equal(course.projects[1].status,'building');assert.equal(course.projects[2].status,'planned');
+  checkCount();
   const projectRow=fs.readFileSync(path.join(repo,'CURRICULUM_PLAN.md'),'utf8').split('\n').find(line=>line.startsWith('| P.01 '));
   assert.ok(projectRow);assert.equal(course.projects[0].assessment,projectRow.split('|')[3].trim());
   const catalog=fs.readFileSync(path.join(temp,'assets/curriculum.js'),'utf8'),html=fs.readFileSync(path.join(temp,'project-one.html'),'utf8');

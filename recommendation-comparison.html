@@ -10,8 +10,8 @@
   <style>.lrf-extension{min-width:0;overflow-wrap:anywhere}.lrf-extension pre{max-width:100%;overflow:auto}.lrf-extension svg{display:block;width:100%;height:auto}.lrf-extension code{overflow-wrap:anywhere}.lrf-extension .table-scroll{display:block;max-width:100%;overflow:auto}.lrf-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="F.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -299,7 +299,7 @@ frozen = {"selection_time": 35, "alpha": chosen,
 
     <section class="article-section" id="practice">
       <h2>练习 · 先确认规则，再手算结果</h2>
-      <form class="numeric-exercise quiz" id="rc-q-recall" data-answer="0.5" data-tolerance="0.000001" data-explanation="命中 1 个正例除以 2 个完整正例：1 / 2 = 0.5。">
+      <form class="numeric-exercise quiz" id="rc-q-recall" data-answer="0.5" data-tolerance="0.000001" data-explanation="命中 1 个正例除以 2 个完整正例：1 / 2 = 0.5。" data-mistakes='{"0.333333":"这是精确率。召回率的分母应取所有正例的数量。"}'>
         <h3>1 · 计算 Recall@3</h3>
         <label for="rc-a-recall">默认行为基线给出的 Top-3 是 A、B、C，完整正例为 C 和 E。Recall@3 是多少？</label>
         <input id="rc-a-recall" inputmode="decimal">
@@ -308,7 +308,7 @@ frozen = {"selection_time": 35, "alpha": chosen,
         <details><summary>逐步提示与答案</summary><p>Top-3 命中了 C，未命中 E，完整正例数为 2，因此 Recall@3 = 1 / 2 = 0.5。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="rc-q-ndcg" data-answer="0.3065735963827292" data-tolerance="0.001" data-explanation="0.5 / 1.630930 ≈ 0.306574。排在第 3 位的 C 折扣为 1 / log₂(4) = 0.5。">
+      <form class="numeric-exercise quiz" id="rc-q-ndcg" data-answer="0.3065735963827292" data-tolerance="0.001" data-explanation="0.5 / 1.630930 ≈ 0.306574。排在第 3 位的 C 折扣为 1 / log₂(4) = 0.5。" data-mistakes='{"0.5":"这是实际排序的折扣增益。还需要用理想排序的增益归一化。"}'>
         <h3>2 · 计算 NDCG@3</h3>
         <label for="rc-a-ndcg">同一默认基线，已知 DCG@3 = 0.5，IDCG@3 = 1 + 1 / log₂(3)。NDCG@3 是多少？（保留三位小数即可）</label>
         <input id="rc-a-ndcg" inputmode="decimal">
@@ -335,7 +335,7 @@ frozen = {"selection_time": 35, "alpha": chosen,
         <details><summary>逐步提示与答案</summary><p>0.6 × 1 + 0.4 × (1 / 9) ≈ 0.644444，比合法使用 E1 时的 0.224444 高出 0.42。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="rc-q-missing" data-answer="0.5" data-tolerance="0.000001" data-explanation="只能命中 C，完整正例分母仍为 2，故 Recall@6 = 1 / 2 = 0.5。">
+      <form class="numeric-exercise quiz" id="rc-q-missing" data-answer="0.5" data-tolerance="0.000001" data-explanation="只能命中 C，完整正例分母仍为 2，故 Recall@6 = 1 / 2 = 0.5。" data-mistakes='{"1":"召回漏掉的正例仍在评估真值中。请以完整正例集为分母。"}'>
         <h3>5 · 漏召回时的完整分母</h3>
         <label for="rc-a-missing">假设上游召回漏掉了 E，完整任务正例仍为 C 和 E；排序器返回剩余全部 5 本书，端到端 Recall@6 是多少？</label>
         <input id="rc-a-missing" inputmode="decimal">
@@ -362,7 +362,7 @@ frozen = {"selection_time": 35, "alpha": chosen,
         <details><summary>逐步提示与答案</summary><p>6000 / 1000 = 6 工作毫秒/请求。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="rc-q-work" data-answer="20" data-tolerance="0.000001" data-explanation="14 + 6 = 20 工作毫秒/请求；注意在线 p95 仍然是 35 ms，不是 41 ms。">
+      <form class="numeric-exercise quiz" id="rc-q-work" data-answer="20" data-tolerance="0.000001" data-explanation="14 + 6 = 20 工作毫秒/请求；注意在线 p95 仍然是 35 ms，不是 41 ms。" data-mistakes='{"14":"这是在线平均耗时。计算总工作量时还要计入分摊的离线工作。"}'>
         <h3>8 · 核算单请求总工作量</h3>
         <label for="rc-a-work">缓存增强方案的在线平均耗时为 14 ms，离线摊销为 6 工作毫秒/请求。平均每请求的总工作量是多少？</label>
         <input id="rc-a-work" inputmode="decimal">
@@ -417,8 +417,8 @@ frozen = {"selection_time": 35, "alpha": chosen,
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/recommendation-comparison.js?v=035fde03f9ff"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

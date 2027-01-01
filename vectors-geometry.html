@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="assets/vectors-geometry.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 <link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
 <script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
@@ -228,6 +228,21 @@
             </table>
           </div>
           <p id="vgComparison" class="note vg-comparison"></p>
+          <details class="vg-bridge" id="vgAttention">
+            <summary>把两支箭头当成查询和键，方向相同就会得到相同的注意力吗？</summary>
+            <p>让 a 查询两个键。第一个键是图上的 b，第二个键固定在原点，两者都可见。先换成一对容易口算的向量，再把 b 拉长。观察哪一步开始不同。</p>
+            <div class="vg-presets">
+              <button class="btn" id="vgShort" type="button">a = [1, 1]，b = [1, 0]</button>
+              <button class="btn" id="vgLong" type="button">把同一支 b 拉长 3 倍</button>
+              <button class="btn" id="vgReverse" type="button">让 b 反向</button>
+            </div>
+            <p>下表随上方坐标、旋转和缩放更新。最后一行假设先把非零的 a 和 b 各自归一化，再与分数为 0 的另一项比较。</p>
+            <ol class="vg-reason">
+              <li id="vgReason"></li><li id="vgScore"></li><li id="vgWeight"></li><li id="vgContrast"></li>
+            </ol>
+            <p>第二个键的分数是 0，指数为 1，仍会分走权重。若用遮罩完全排除它，第一个键的权重才恒为 1。把 a 归零再看看，为什么原始点积仍可计算，而单位方向无法比较？</p>
+            <a href="trace-lab.html#token">在四个词元里逐行核对遮罩与旋转 →</a>
+          </details>
         </div>
       </div>
       <ol class="step-list">
@@ -266,7 +281,7 @@
         <details><summary>提示 / 答案</summary><p>√((−3)² + (−4)²) = √25 = 5，长度不带负号。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-dot-ex" data-answer="12" data-tolerance="0.00001" data-explanation="3 × 4 + 4 × 0 = 12；点积输出一个标量。">
+      <form class="quiz numeric-exercise" id="vg-dot-ex" data-answer="12" data-tolerance="0.00001" data-explanation="3 × 4 + 4 × 0 = 12；点积输出一个标量。" data-mistakes='{"20":"这是模长乘积。向量方向不同，点积还要乘夹角余弦。"}'>
         <h3>3 · 点积</h3>
         <label for="vg-dot-answer">[3, 4] 与 [4, 0] 的点积是多少？</label>
         <input id="vg-dot-answer" inputmode="decimal">
@@ -275,7 +290,7 @@
         <details><summary>提示 / 答案</summary><p>3 × 4 + 4 × 0 = 12；点积是一个数。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-unit-ex" data-answer="0.6" data-tolerance="0.00001" data-explanation="先算长度 5，再算 3 / 5 = 0.6，完整单位向量是 [0.6, 0.8]。">
+      <form class="quiz numeric-exercise" id="vg-unit-ex" data-answer="0.6" data-tolerance="0.00001" data-explanation="先算长度 5，再算 3 / 5 = 0.6，完整单位向量是 [0.6, 0.8]。" data-mistakes='{"0.12":"这是除以模长的平方。归一化时分母要先开平方。"}'>
         <h3>4 · 归一化</h3>
         <label for="vg-unit-answer">[3, 4] 归一化后，第 1 个坐标是多少？</label>
         <input id="vg-unit-answer" inputmode="decimal">
@@ -284,7 +299,7 @@
         <details><summary>提示 / 答案</summary><p>先算长度 5，再算 3 / 5 = 0.6，完整结果为 [0.6, 0.8]。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-cos-ex" data-answer="-0.6" data-tolerance="0.00001" data-explanation="点积为 −12，两向量长度分别为 5 和 4，所以 −12 / 20 = −0.6，对应钝角。">
+      <form class="quiz numeric-exercise" id="vg-cos-ex" data-answer="-0.6" data-tolerance="0.00001" data-explanation="点积为 −12，两向量长度分别为 5 和 4，所以 −12 / 20 = −0.6，对应钝角。" data-mistakes='{"0.6":"两向量横坐标符号相反，纵坐标的乘积是零。请保留点积的负号。"}'>
         <h3>5 · 负余弦</h3>
         <label for="vg-cos-answer">[3, 4] 与 [−4, 0] 的余弦相似度是多少？</label>
         <input id="vg-cos-answer" inputmode="decimal">
@@ -293,7 +308,7 @@
         <details><summary>提示 / 答案</summary><p>点积 −12，两长度分别为 5 和 4，所以 −12 / 20 = −0.6，夹角为钝角。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-angle-ex" data-answer="90" data-tolerance="0.00001" data-explanation="点积 −12 + 12 = 0，且两个向量都非零，因此余弦为 0、夹角为 90°。">
+      <form class="quiz numeric-exercise" id="vg-angle-ex" data-answer="90" data-tolerance="0.00001" data-explanation="点积 −12 + 12 = 0，且两个向量都非零，因此余弦为 0、夹角为 90°。" data-mistakes='{"0":"这是点积或余弦的值。哪一个角度的余弦为零？"}'>
         <h3>6 · 垂直但非零</h3>
         <label for="vg-angle-answer">[3, 4] 与 [−4, 3] 的夹角是多少度？</label>
         <input id="vg-angle-answer" inputmode="decimal">
@@ -302,7 +317,7 @@
         <details><summary>提示 / 答案</summary><p>点积 −12 + 12 = 0，两者都非零，所以余弦为 0、夹角为 90°。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-projection-ex" data-answer="3" data-tolerance="0.00001" data-explanation="a · b̂ = [3, 4] · [1, 0] = 3；完整投影向量为 [3, 0]。">
+      <form class="quiz numeric-exercise" id="vg-projection-ex" data-answer="3" data-tolerance="0.00001" data-explanation="a · b̂ = [3, 4] · [1, 0] = 3；完整投影向量为 [3, 0]。" data-mistakes='{"12":"这是点积。方向向量长度为 4，先将它归一化再取点积。","0.75":"这是乘在原方向向量上的系数。投影长度还要乘回方向向量的长度。"}'>
         <h3>7 · 投影的长度</h3>
         <label for="vg-projection-answer">a = [3, 4] 沿非零向量 b = [4, 0] 方向的带符号投影长度是多少？</label>
         <input id="vg-projection-answer" inputmode="decimal">
@@ -311,7 +326,7 @@
         <details><summary>提示 / 答案</summary><p>a · b̂ = [3, 4] · [1, 0] = 3；完整投影向量为 [3, 0]。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="vg-rotation-ex" data-answer="-4" data-tolerance="0.00001" data-explanation="逆时针转 90° 把 [x, y] 变成 [−y, x]，所以 [3, 4] 变为 [−4, 3]，第 1 个坐标是 −4。">
+      <form class="quiz numeric-exercise" id="vg-rotation-ex" data-answer="-4" data-tolerance="0.00001" data-explanation="逆时针转 90° 把 [x, y] 变成 [−y, x]，所以 [3, 4] 变为 [−4, 3]，第 1 个坐标是 −4。" data-mistakes='{"4":"这是顺时针转动后的横坐标。逆时针四分之一圈会把原正 y 轴转向负 x 轴。"}'>
         <h3>8 · 旋转坐标</h3>
         <label for="vg-rotation-answer">[3, 4] 逆时针旋转 90° 后，第 1 个坐标是多少？</label>
         <input id="vg-rotation-answer" inputmode="decimal">
@@ -365,8 +380,8 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
-<script src="assets/vectors-geometry.js?v=985363f6db57"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
+<script src="assets/vectors-geometry.js?v=c279a5896729"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

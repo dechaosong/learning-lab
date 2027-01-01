@@ -10,8 +10,8 @@
 <link rel="stylesheet" href="assets/project-delivery.css?v=1e50af33046c">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/course-figures.css">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="P.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -207,19 +207,19 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <section class="article-section" id="exercises">
 <h2>练习 · 逐项核对语言模型训练与恢复</h2>
 <div class="p02-quiz">
-<form class="numeric-exercise" id="p02-q1" data-answer="2" data-tolerance="0"><h3>1 · 短句也要预测结束</h3><label for="p02-a1">训练短文 T5 = <code>[&lt;BOS&gt;, 猫, &lt;EOS&gt;]</code> 包含几个有效预测目标？<input id="p02-a1" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>逐位置配对是 <code>&lt;BOS&gt; → 猫</code> 和 <code>猫 → &lt;EOS&gt;</code>，共 2 个；<code>&lt;EOS&gt;</code> 必须参与监督，否则模型学不会什么时候停下来。</details></form>
+<form class="numeric-exercise" id="p02-q1" data-answer="2" data-tolerance="0" data-mistakes='{"1":"请把结束符也当作预测目标。起始符只出现在输入端。"}'><h3>1 · 短句也要预测结束</h3><label for="p02-a1">训练短文 T5 = <code>[&lt;BOS&gt;, 猫, &lt;EOS&gt;]</code> 包含几个有效预测目标？<input id="p02-a1" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>逐位置配对是 <code>&lt;BOS&gt; → 猫</code> 和 <code>猫 → &lt;EOS&gt;</code>，共 2 个；<code>&lt;EOS&gt;</code> 必须参与监督，否则模型学不会什么时候停下来。</details></form>
 
 <form class="choice-exercise" id="p02-q2" data-answer="next" data-explanation="第 2 行（从 0 计）的输入是“喜欢”，对应的下一词标签是“猫”；如果多 shift 一次就会跳过它。"><h3>2 · 第 t 行预测第 t+1 个词元</h3><p>在 T1 中，输入序列第 2 行（从 0 开始计数）为“喜欢”，这一行对应的正确标签是什么？</p><label><input type="radio" name="p02-q2" value="same" data-feedback="把输入与目标错开一格后上下对齐。你取到的是这一行已经读入的词。">喜欢</label><label><input type="radio" name="p02-q2" value="twice" data-feedback="从“喜欢”向右只走一步。到结束符之前，是否还有一个尚未预测的词？">&lt;EOS&gt;</label><label><input type="radio" name="p02-q2" value="next">猫</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>输入 <code>X = [&lt;BOS&gt;, 我, 喜欢, 猫]</code>，标签 <code>Y = [我, 喜欢, 猫, &lt;EOS&gt;]</code>，按同一位置一一对应比较。</details></form>
 
-<form class="numeric-exercise" id="p02-q3" data-answer="0.34064445862564363" data-tolerance="0.001"><h3>3 · 变长批次的损失平均</h3><label for="p02-a3">一个批次中有 1 个目标概率为 0.5，另 3 个目标概率各为 0.8，按有效 Token 平均的 NLL 是多少？（至少保留 3 位小数）<input id="p02-a3" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>(−ln(0.5) − 3 ln(0.8)) / 4 ≈ 0.340644</code>。先算各文档均值再平均会得到 <code>0.458145</code>，那优化的是另一套权重。</details></form>
+<form class="numeric-exercise" id="p02-q3" data-answer="0.34064445862564363" data-tolerance="0.001" data-mistakes='{"0.458145":"你对两条样本分别求均值再等权平均了。这里四个目标需要逐个计数。"}'><h3>3 · 变长批次的损失平均</h3><label for="p02-a3">一个批次中有 1 个目标概率为 0.5，另 3 个目标概率各为 0.8，按有效 Token 平均的 NLL 是多少？（至少保留 3 位小数）<input id="p02-a3" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>(−ln(0.5) − 3 ln(0.8)) / 4 ≈ 0.340644</code>。先算各文档均值再平均会得到 <code>0.458145</code>，那优化的是另一套权重。</details></form>
 
-<form class="numeric-exercise" id="p02-q4" data-answer="3" data-tolerance="0"><h3>4 · 数清因果注意力范围</h3><label for="p02-a4">长度为 4 的输入序列，第 2 行（从 0 开始计数）允许读取几列输入？<input id="p02-a4" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>允许读取列 0、1、2 共 3 列；列 3 属于未来位置被遮挡，对应掩码行为 <code>1 1 1 0</code>。</details></form>
+<form class="numeric-exercise" id="p02-q4" data-answer="3" data-tolerance="0" data-mistakes='{"2":"从零开始编号，第 2 行是第三个位置。因果注意力允许看见自身。"}'><h3>4 · 数清因果注意力范围</h3><label for="p02-a4">长度为 4 的输入序列，第 2 行（从 0 开始计数）允许读取几列输入？<input id="p02-a4" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>允许读取列 0、1、2 共 3 列；列 3 属于未来位置被遮挡，对应掩码行为 <code>1 1 1 0</code>。</details></form>
 
-<form class="numeric-exercise" id="p02-q5" data-answer="0.01875" data-tolerance="0.00000001"><h3>5 · 学习率预热（Warmup）</h3><label for="p02-a5">默认配置 <code>rate = 0.025</code>、<code>warmup = 4</code>，第 3 次参数更新时实际使用的学习率 η 是多少？<input id="p02-a5" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>0.025 × 3 / 4 = 0.01875</code>；注意 checkpoint 中的 <code>step</code> 记录的是已经完成的更新次数。</details></form>
+<form class="numeric-exercise" id="p02-q5" data-answer="0.01875" data-tolerance="0.00000001" data-mistakes='{"0.025":"这是预热结束后的学习率。第 3 次更新还在四步预热内。"}'><h3>5 · 学习率预热（Warmup）</h3><label for="p02-a5">默认配置 <code>rate = 0.025</code>、<code>warmup = 4</code>，第 3 次参数更新时实际使用的学习率 η 是多少？<input id="p02-a5" inputmode="decimal"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>0.025 × 3 / 4 = 0.01875</code>；注意 checkpoint 中的 <code>step</code> 记录的是已经完成的更新次数。</details></form>
 
 <form class="choice-exercise" id="p02-q6" data-answer="atomic" data-explanation="导入应先在候选对象上做完所有校验，全部通过后再替换；解析失败绝不能破坏当前最后一份有效状态。"><h3>6 · 遇到损坏的 checkpoint</h3><p>准备导入的 checkpoint 里动量数组少了一个数值，正确的处理方式是什么？</p><label><input type="radio" name="p02-q6" value="pad" data-feedback="构造一个缺少优化器状态的快照。补零后虽能运行，下一步更新还能保证与未中断时一致吗？">自动补 0 后继续训练，并宣称完整恢复</label><label><input type="radio" name="p02-q6" value="atomic">拒绝导入，原样保留当前有效的权重、步数和采样器</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>动量直接影响下一步更新方向；静默“补零修补”会悄悄改变优化轨迹，不能冒充完整恢复。</details></form>
 
-<form class="numeric-exercise" id="p02-q7" data-answer="6" data-tolerance="0"><h3>7 · 导入旧快照不会退还预算</h3><label for="p02-a7">本页会话已尝试 234 次梯度更新，此时导入第 10 步的旧快照，距离 240 次会话上限还剩几次？<input id="p02-a7" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>240 − 234 = 6</code> 次。模型的当前步数与会话已消耗的计算预算是两回事；此时如果再请求训练 10 步，应整批拒绝。</details></form>
+<form class="numeric-exercise" id="p02-q7" data-answer="6" data-tolerance="0" data-mistakes='{"230":"旧快照恢复的是参数和训练步号。本页已尝试的更新次数仍按会话累计。"}'><h3>7 · 导入旧快照不会退还预算</h3><label for="p02-a7">本页会话已尝试 234 次梯度更新，此时导入第 10 步的旧快照，距离 240 次会话上限还剩几次？<input id="p02-a7" inputmode="numeric"></label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary><code>240 − 234 = 6</code> 次。模型的当前步数与会话已消耗的计算预算是两回事；此时如果再请求训练 10 步，应整批拒绝。</details></form>
 
 <form class="choice-exercise" id="p02-q8" data-answer="budget" data-explanation="max_new_tokens 是程序设定的外部生成上限；只有模型自己选中了 <EOS> 才能记为自然结束。"><h3>8 · 输出为何突然中断</h3><p>生成了 2 个新 Token 后还没出现 <code>&lt;EOS&gt;</code>，却因达到 <code>max_new_tokens = 2</code> 而停止，这说明什么？</p><label><input type="radio" name="p02-q8" value="budget">外部生成预算耗尽，输出可能尚未结束</label><label><input type="radio" name="p02-q8" value="done" data-feedback="把输出预算设得很短，让它在句中停止。检查最后一个词是否真的是模型发出的结束符。">模型已经确认回答完整</label><button type="submit" class="btn primary">检查</button><p class="feedback" aria-live="polite"></p><details><summary>提示 / 答案</summary>排查时要同时看生成轨迹里最后选中的 Token ID 和 <code>stop</code> 字段，把“自然输出结束符”和“触顶截断”分开。</details></form>
 
@@ -323,13 +323,13 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/decoder-core.js?v=966595704140"></script>
 <script src="assets/pretraining-core.js?v=ef686371b217"></script>
 <script src="assets/tiny-language-model-project-core.js?v=83f1ebed690a"></script>
 <script src="assets/tiny-language-model-project.js?v=a84d3ee08c93"></script>
 <script src="assets/project-delivery-evidence.js?v=5e3862be1b02"></script>
 <script src="assets/project-delivery.js?v=7036e5e5e563"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

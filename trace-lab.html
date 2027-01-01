@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="读书会改到周五。跟踪一个词元怎样获得上下文，比较训练目标和参数更新，复算排队与超时，再检验一份模型报告。">
+  <title>一条请求的四次实验 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+  <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+  <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+  <link rel="stylesheet" href="assets/trace-lab.css?v=b3b7af83714d">
+  <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
+</head>
+<body data-chapter="0.trace-lab">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="实验导航"></aside>
+<main class="lesson-main" id="main-content">
+  <header class="lesson-hero">
+    <p class="eyebrow">语言模型　/　跨章实验</p>
+    <h1>一条请求的四次实验</h1>
+    <p class="lede">输入“读书会改到”，训练后“周五”的概率升高了。它就会成为下一个词吗？先看它读了哪些词，再看训练教了什么。等请求排进队列，还要问用户能否准时拿到结果。</p>
+    <nav class="tl-links" aria-label="实验入口">
+      <a href="#token">01　追踪词元</a><a href="#training">02　改变训练</a>
+      <a href="#service">03　查看排队</a><a href="#paper">04　核查报告</a>
+    </nav>
+    <noscript>请启用浏览器本地 JavaScript 操作实验。所有计算均可断网运行。</noscript>
+  </header>
+
+  <section class="article-section" id="token">
+    <h2>01 · 预测“周五”时，模型看见它了吗？</h2>
+    <p>把句子分成下面四个词元，从 0 编号。默认选中第 1 行“改到”，用它预测下一词。训练时整句都进了计算机，注意力必须拦住未来的内容。</p>
+    <div class="lab tl-work">
+      <div class="tl-line"><strong>点词元，切换查询行 i</strong><button class="btn" id="resetToken" type="button">复位</button></div>
+      <div class="tl-tokens" id="queries" role="group" aria-label="查询行"></div>
+      <div class="tl-beams" id="arcs" aria-hidden="true"></div>
+      <div class="tl-weights" id="weights"></div>
+      <p class="tl-caption" id="readWeights"></p>
+      <div class="tl-options">
+        <label>引入一个故障<select id="fault">
+          <option value="none">正常计算</option><option value="future">整句偷看未来</option>
+          <option value="restart">续写位置归零</option>
+        </select></label>
+        <label>每前进一格旋转<select id="angle"><option value="45">45°</option><option value="0">0°</option><option value="90">90°</option></select></label>
+      </div>
+      <label class="tl-toggle"><input type="checkbox" id="replaceDay">只把第 2 行换成“周六”</label>
+      <div class="tl-stats" id="tokenStats" aria-live="polite"></div>
+      <p class="tl-result" id="tokenReason"></p>
+      <details class="tl-more">
+        <summary>整句与缓存应该怎样对齐？</summary>
+        <p>整句计算让四个词同时参与运算，再只读第 i 行。增量计算从前 i 个词的缓存开始，追加第 i 个词。缓存存放过去旋转好的键 K 和原始值 V，当前词用自己的绝对位置旋转查询 Q 和键 K。输出差取两个坐标绝对误差的最大值。</p>
+        <p>先留在第 1 行。正常时把周五换成周六，两个输出都不动。再试“整句偷看未来”，只有整句输出会跟着变。最后试“续写位置归零”，把每格旋转调为 0°。两条路径即使相等，也可能只是这次输入让故障失效。</p>
+      </details>
+
+      <h3>选一个量，跟一行算式</h3>
+      <p class="tl-caption">把整句的第 i 行拆成六步。点下方变量，同时检查蓝色的矩阵格、公式和伪代码。点词名切换被读取的来源 j。</p>
+      <div class="tl-steps" id="variables" role="group" aria-label="选择计算步骤"></div>
+      <div class="tl-matrix" id="matrix"></div>
+      <div class="tl-explain">
+        <div><p class="tl-title" id="mathTitle"></p><div id="mathLine"></div></div>
+        <div class="tl-code" id="codeLine" aria-label="逐行伪代码"></div>
+      </div>
+      <div class="tl-line"><button id="prevStep" type="button" class="btn">上一步</button>
+        <span id="stepCount" role="status"></span><button id="nextStep" type="button" class="btn primary">下一步</button>
+      </div>
+      <details class="tl-more">
+        <summary>从形状推到默认结果</summary>
+        <p>词表按序收录“读书会”“改到”“周五”“。”“周六”五项，词向量表 E 的形状为 5 × 2。查出四行 X，形状为 4 × 2。这里用一个头，Q、K、V 的投影矩阵都取单位矩阵。只对 Q、K 旋转，V 保持 X。省略归一化、残差和前馈网络。角度为便于手算的设定。</p>
+        <p>旋转角 θ 时，向量 [x, y] 变为 [x cos θ − y sin θ, x sin θ + y cos θ]。第 1 行的 [0, 1] 旋转 45° 后变为 [−√2/2, √2/2]。矩阵 QKᵀ 的形状是 (4 × 2)(2 × 4) → 4 × 4。</p>
+        <p>取第 1 行，与第 0、1 个键分别点积，再除以 √2，得到 −0.5 和约 0.7071。第 2、3 列先设为 −∞。前两项取指数并除以指数和，得到约 0.2302、0.7698。再乘 V 的两行 [1, 0]、[0, 1] 相加，输出为 [0.2302, 0.7698]。这是上下文向量，还需要输出层才能预测下一个词。</p>
+      </details>
+    </div>
+    <nav class="tl-links" aria-label="词元实验相关章节">
+      <a href="vectors-geometry.html">M.02 点积</a><a href="matrix-shapes.html">M.03 形状</a>
+      <a href="tokenizer.html">D.03 分词</a><a href="text-representations.html">D.04 词向量</a><a href="attention.html">D.05 注意力</a>
+      <a href="attention-masks.html">D.07 遮罩</a><a href="positional-encoding.html">D.08 位置</a><a href="kv-cache.html">H.01 缓存</a>
+    </nav>
+    <h3>换个前缀，独立验算</h3>
+    <form class="quiz numeric-exercise" id="trace-keys" data-answer="6" data-tolerance="0" data-mistakes='{"5":"5 是当前行的下标。当前词本身的键也能参与。","2":"这是追加的词数。之前缓存的键还在。","4":"这是旧缓存的行数。还要算上本次追加的可见行。"}' data-explanation="第二个新词位于第 5 行，可以读取第 0 至 5 行，共 6 个键。">
+      <label for="traceKeys">已有 4 个词的缓存，再连续追加 2 个词。没有填充或滑动窗口，第二个新词能读到多少个键（含自身，每头计）？</label>
+      <input id="traceKeys" type="text" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="trace-causal" data-answer="future" data-explanation="固定权重和前缀，后文变化传回了前面的位置。先定位哪一层允许读取未来。">
+      <p>固定参数并关闭随机性。只改第 8 行，整句的第 5 行随之改变，缓存路径的第 5 行不动。最该先查哪里？</p>
+      <label><input type="radio" name="trace-causal" value="future">整句计算的可见范围</label>
+      <label><input type="radio" name="trace-causal" value="restart" data-feedback="给定同样的前缀，固定的位置偏移错误无法解释整句路径为什么响应第 8 行变化。">缓存续写的位置偏移</label>
+      <label><input type="radio" name="trace-causal" value="loss" data-feedback="此处没有反向传播。仅改变损失的平均方式不会重算前向的注意力。">训练损失的平均分母</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+  <section class="article-section" id="training">
+    <h2>02 · 训练时，哪几个词在教模型？</h2>
+    <p>把“读书会改到周五。”和“读书会改到周六。”放进同一批数据。两句共用提示“读书会改到”，各自的回答包含日期和句号。现在指定偏好周五，观察同一批材料能怎样用。这里的偏好由我们给定，无法证明真实会议是哪天。</p>
+    <p>每次从实验 01 的正常设定重新算起，每格旋转 45°。用第 i 行的输出预测第 i + 1 个词。我们冻结注意力和词表，只训练把二维向量变成五个打分的输出层，用小例子复算不同的<strong>训练目标</strong>和<strong>可更新参数</strong>。</p>
+    <div class="lab tl-work">
+      <div class="tl-line"><strong>选择训练目标</strong><button id="resetTraining" type="button" class="btn">复位</button></div>
+      <div class="tl-switch" id="goals" role="group" aria-label="训练目标">
+        <button data-mode="text" type="button">预训练目标</button>
+        <button data-mode="sft" type="button">SFT 示范</button>
+        <button data-mode="dpo" type="button">DPO 偏好</button>
+      </div>
+      <div id="supervision"></div>
+      <p class="tl-caption" id="goalHelp"></p>
+      <div class="tl-options">
+        <label>更新方式<select id="param"><option value="head">整个输出层</option><option value="adapter">LoRA 秩 1</option></select></label>
+        <label>指定更好的回答<select id="day"><option value="0">周五。</option><option value="1">周六。</option></select></label>
+      </div>
+      <label class="tl-range" for="updates">从相同初值训练 <output id="updateLabel" for="updates"></output></label>
+      <input id="updates" type="range" min="0" max="12" value="4" step="1">
+      <div class="tl-stats" id="trainStats" aria-live="polite"></div>
+      <div id="compareTrain"></div>
+      <p class="tl-caption">条长共用 0 至 100% 刻度，比较给定“读书会改到”时下一个词选中“周五”的概率。小数只在显示时舍入。每行从同一个初始模型独立训练。</p>
+      <p class="tl-caption" id="trainReason"></p>
+      <h3>按最高概率接一个词，结果是什么？</h3>
+      <p class="tl-result" id="prediction"></p>
+      <details class="tl-more">
+        <summary>写出当前目标的损失与一次参数更新</summary>
+        <p>用列向量 h 表示实验 01 的一行输出。五行权重 W 各长 2，经过 z = Wh 和 Softmax 得到五个候选词的概率 p。每个目标词的负对数似然为 −ln p(目标词)。循环使用同一批样本，每步梯度下降的学习率 η 为 0.3，没有正则或动量。</p>
+        <div id="lossMath"></div>
+        <p>把每个位置的梯度相加得到 G。若更新整个输出层，则 W ← W − ηG。若用 LoRA，固定 W₀，实际权重 W = W₀ + BA，比例取 1。B 为 5 × 1，初始全零，A 为 1 × 2，初值 [0.5, 1]。此时 B 的梯度为 GAᵀ，A 的梯度为 BᵀG。用同一步更新前的值同时计算，所以第一步 A 不动，B 仍可学习。</p>
+        <div class="tl-code" id="headMath"></div>
+      </details>
+    </div>
+    <p>先切换日期。预训练目标会读两段文本，偏好标签不起作用。监督微调（SFT）模仿指定回答，提示词仍参与计算。直接偏好优化（DPO）比较两个回答相对参考模型的变化。再单独切换 LoRA，观察目标位置是否改变。不同目标的损失含义不同，不要直接比较高低。</p>
+    <nav class="tl-links" aria-label="训练实验相关章节">
+      <a href="chain-rule-jacobian.html">M.05 链式法则</a><a href="pretraining.html">E.02 预训练</a>
+      <a href="sft-samples.html">E.05 样本</a><a href="sft-loss.html">E.06 监督位置</a>
+      <a href="lora.html">E.07 LoRA</a><a href="dpo.html">E.10 DPO</a><a href="generation-sampling.html">D.13 生成与采样</a>
+    </nav>
+    <h3>改变形状，再选一遍更新方式</h3>
+    <form class="quiz numeric-exercise" id="trace-rank" data-answer="20" data-tolerance="0" data-mistakes='{"24":"6 × 4 是冻结的原矩阵。要分别数两个新增矩阵。","48":"两个矩阵分别连接到秩 2。可训练数要相加。","10":"你算到了两端维度之和，还要乘上秩。","44":"原矩阵保留但不参与更新。只数两个新增矩阵。"}' data-explanation="B 有 6 × 2 项，A 有 2 × 4 项，合计 20 项。">
+      <label for="traceRank">冻结一个 6 × 4 的原矩阵，加入秩 2 的 LoRA。忽略偏置，只训练 A 和 B，共有几个可训练参数？</label>
+      <input id="traceRank" type="text" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="trace-objective" data-answer="keep" data-explanation="SFT 的监督范围由标签给出。换成低秩更新后，同一组标签可以原样保留。">
+      <p>一个翻译项目原本只在译文上计算 SFT 损失。团队希望改用 LoRA 并保持训练目标。怎么做？</p>
+      <label><input type="radio" name="trace-objective" value="keep">保留译文标签，冻结原矩阵并训练低秩增量</label>
+      <label><input type="radio" name="trace-objective" value="pair" data-feedback="指定低秩更新不要求提供偏好对。改成 DPO 还会改变优化目标。">必须补一份劣质译文，换成 DPO</label>
+      <label><input type="radio" name="trace-objective" value="remove" data-feedback="不计算原文位置的直接损失，仍应保留原文作为翻译条件。">把原文从注意力里也去掉</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="service">
+    <h2>03 · 为何删掉超时请求，报表就变快了？</h2>
+    <p>请求 A 采用上一组的默认训练设置，限制第一个词只能是日期，再按格式补句号，得到“周五。”两个词。这次在“读书会改到”前放入旧通知，把它和另外三个任务排在同一台模拟服务器上。这里只模拟长度和排队，改用下面的服务配置，不把两维教学模型当作真实部署。</p>
+    <div class="lab tl-work">
+      <div class="tl-line"><strong>同一批到达请求</strong><button id="resetService" type="button" class="btn">复位</button></div>
+      <div class="tl-options">
+        <div><label class="tl-range" for="budget">KV 显存 <output for="budget" id="budgetLabel"></output></label>
+          <input id="budget" type="range" min="8" max="64" step="8" value="32"></div>
+        <div><label class="tl-range" for="slots">并发上限 <output for="slots" id="slotsLabel"></output></label>
+          <input id="slots" type="range" min="1" max="4" step="1" value="2"></div>
+        <label>A 的附加词元<select id="archive"><option>0</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option></select></label>
+        <label>完成时限（毫秒）<select id="deadline"><option>15</option><option>25</option><option selected>40</option><option>50</option><option>80</option></select></label>
+      </div>
+      <p class="tl-caption" id="capacity"></p>
+      <div class="tl-stats" id="serviceStats" aria-live="polite"></div>
+      <div class="tl-line"><strong>点一行，还原请求</strong>
+        <div class="tl-legend"><span>排队</span><span>等首词</span><span>后续生成</span></div>
+      </div>
+      <div id="timeline" role="group" aria-label="从到达到完成，按行选择查看计算"></div>
+      <div class="tl-result" id="detailJob"></div>
+      <p id="denominator"></p>
+      <details class="tl-more" open>
+        <summary>怎样从到达表复算时间线？</summary>
+        <p>KV 显存指扣除权重与运行开销后的可用缓存。每个词要存键和值，各有 16 层、4 个 KV 头、每头 64 个数，每数 2 字节，共 2 × 16 × 4 × 64 × 2 = 16,384 字节。每 1 MiB 可放 64 个词元。</p>
+        <p>每项保守预留“输入 + 输出上限”个位置。单项超过总容量就直接拒收。其余按到达先后排队，队首同时等到并发空位和足够显存时才开工。后来的小任务不能插队。完成时一次释放占用。</p>
+        <p>开始后等 2 + ⌈输入词数 ÷ 64⌉ 毫秒出首词。⌈ ⌉ 表示向上取整。剩下每词 5 毫秒。首词延迟与总延迟都从到达算起。超过时限仍继续跑完并占资源，恰好到点算按时。每条请求速度固定，不模拟硬件竞争、动态合批或提前取消。</p>
+        <p>把延迟升序排列，P95 取第 ⌈0.95 × 样本数⌉ 小的值。本例最多四条，因此等于最大值。拒收没有生成完成时间，单列在分母说明中。在线上估计尾部延迟要用更多有代表性的请求。</p>
+      </details>
+    </div>
+    <p>试一试。保持并发为 2，把显存从 32 调到 24 MiB。请求 B 为什么要等 A？再把 A 的附加词元调为 2,048，观察拒收后余下请求的延迟。报告这个变化时，还应写出哪条请求彻底没得到结果。</p>
+    <nav class="tl-links" aria-label="服务实验相关章节">
+      <a href="inference-service-architecture.html">I.10 推理服务</a><a href="inference-performance.html">I.11 推理性能</a><a href="architecture-capstone.html">I.12 架构综合练习</a>
+    </nav>
+    <h3>给另一台服务器算预算</h3>
+    <form class="quiz numeric-exercise" id="trace-kv" data-answer="48" data-tolerance="0" data-mistakes='{"24":"检查是否漏了键和值中的一份。","16":"这是一个请求的容量。三份请求要同时驻留。","96":"新配置只有 8 层。别沿用上面服务器的每词字节数。","49152":"这里的单位是 MiB。1 MiB = 1024 KiB。"}' data-explanation="每个词 2 × 8 × 4 × 64 × 2 = 8192 字节。三份共 8192 × 2048 × 3 ÷ 1024² = 48 MiB。">
+      <label for="traceKv">8 层、每层 4 个 KV 头、每头宽度 64、每数 2 字节。三份请求各预留 2,048 个词元，不共享前缀。只算 KV，合计多少 MiB？</label>
+      <input id="traceKv" type="text" inputmode="decimal" autocomplete="off"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="trace-requests" data-answer="all" data-explanation="问题问的是所有到达的请求。按时交付 10 − 2 − 3 = 5 份，分母仍是 10。">
+      <p>10 个到达请求，2 个拒收，3 个超时后才完成，其余按时。对所有到达请求，按时完成率是多少？</p>
+      <label><input type="radio" name="trace-requests" value="finish" data-feedback="5/8 只检查已接纳的请求。问的是所有到达用户的体验。">5/8</label>
+      <label><input type="radio" name="trace-requests" value="late" data-feedback="8/10 把超时返回也算进了成功。再核对“按时”。">8/10</label>
+      <label><input type="radio" name="trace-requests" value="all">5/10</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+  <section class="article-section" id="paper">
+    <h2>04 · 读完报告，你愿意复述哪一句？</h2>
+    <p>假设有人宣布，新模型既能把日期答对，又能让更多请求准时完成。沿着下图选一个问题，找到能检验它的证据。连线表示研究问题的联系，不代表模型的继承关系。点论文名可联网读原文，下面的练习不需要联网。</p>
+    <div class="tl-tree">
+      <strong>读书会改到　____</strong>
+      <div>
+        <article>
+          <h3>模型读了什么？</h3>
+          <a href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener noreferrer">Transformer · 2017 ↗</a>
+          <p>第 3.2 节核对打分和遮罩。生成时能看到右侧日期吗？</p>
+          <a href="https://arxiv.org/abs/2104.09864" target="_blank" rel="noopener noreferrer">RoFormer · 2021 ↗</a>
+          <p>把 Q、K 按位置旋转，点积带上相对位置。试着让缓存续写的位置归零。</p>
+          <a href="#token">回到词元实验 ↑</a>
+        </article>
+        <article>
+          <h3>训练改了什么？</h3>
+          <a href="https://arxiv.org/abs/2106.09685" target="_blank" rel="noopener noreferrer">LoRA · 2021 ↗</a>
+          <p>在冻结的权重旁学习低秩变化。先数更新了几个参数。</p>
+          <a href="https://arxiv.org/abs/2305.18290" target="_blank" rel="noopener noreferrer">DPO · 2023 ↗</a>
+          <p>第 4 节式 (7) 比较偏好对。保持相同的低秩更新方式，看看能否更换目标。</p>
+          <a href="#training">回到训练实验 ↑</a>
+        </article>
+        <article>
+          <h3>服务节省了什么？</h3>
+          <a href="https://arxiv.org/abs/2309.06180" target="_blank" rel="noopener noreferrer">PagedAttention · 2023 ↗</a>
+          <p>按块管理 KV 缓存，减少浪费。上面的模拟器一次预留整份空间，不能用它重现论文中的吞吐提升。</p>
+          <p>要比较两种分配方式，应固定到达请求、硬件、生成长度和完成时限，再记录峰值占用。</p>
+          <a href="#service">回到排队实验 ↑</a>
+        </article>
+      </div>
+    </div>
+    <h3>从一页资料能走多远？</h3>
+    <p><a href="https://arxiv.org/pdf/2303.08774#page=2" target="_blank" rel="noopener noreferrer">GPT-4 技术报告第 2 页</a>说明了未披露的细节，包括模型规模。<a href="https://arxiv.org/abs/2402.00838" target="_blank" rel="noopener noreferrer">OLMo 论文摘要</a>明确列出了额外提供的训练数据及训练、评估代码。前者不能据此填入参数量，后者能继续查训练过程。两者都未替你在这四条请求上做同条件测试。</p>
+    <div class="lab tl-work">
+      <div class="tl-line"><strong>匿名资料 · 合成练习</strong><button class="btn" id="resetPaper" type="button">复位</button></div>
+      <p>请给编辑写一句经得起核对的话。切换资料，勾选它能直接支持的全部主张。不要补充材料没写过的条件。</p>
+      <div class="tl-switch" id="sources" role="group" aria-label="挑选匿名资料">
+        <button type="button" data-doc="0">系统甲</button><button type="button" data-doc="1">模型乙</button><button type="button" data-doc="2">模型丙</button>
+      </div>
+      <p id="reportText"></p>
+      <fieldset class="tl-claims">
+        <legend>哪些结论有证据？</legend>
+        <label><input type="checkbox" value="answer">在给出的样例中，输出确实是“周五。”</label>
+        <label><input type="checkbox" value="local">资料列有可下载的权重与本地推理代码</label>
+        <label><input type="checkbox" value="train">可以追查训练数据、训练脚本和中间状态</label>
+        <label><input type="checkbox" value="deadline">可以复核全部到达请求的按时率</label>
+      </fieldset>
+      <button id="verifyPaper" type="button" class="btn primary">按原文核对</button>
+      <div id="paperResult" role="status"></div>
+    </div>
+    <p>“可下载权重”“便于复核训练”和“符合某一开源定义”分别需要不同的证据。核查具体版本的代码、权重许可与数据信息。不凭一次样例断定泛化能力，也不能把能检查训练过程等同于已复现结果。</p>
+    <nav class="tl-links" aria-label="继续阅读原始证据">
+      <a href="llm-history.html#timeline">模型里程碑</a><a href="transformer-paper.html">D.P1 精读原始 Transformer</a>
+      <a href="llm-history.html#openness">开放程度怎么查</a><a href="llm-evaluation.html?part=extended#extended">H.06 评估</a>
+    </nav>
+    <h3>独立审稿</h3>
+    <form class="quiz choice-exercise" id="trace-release" data-answer="weight" data-explanation="原材料只说明能下载该版本的权重与推理程序。复查训练、确定使用权限各需更多证据。">
+      <p>新模型丁提供了权重、推理脚本、10 条示例和脚本许可。哪一句能保留？</p>
+      <label><input type="radio" name="trace-release" value="all" data-feedback="脚本的许可未必适用于权重。还要分别查模型和数据的条款。">所有文件都采用相同的开放许可</label>
+      <label><input type="radio" name="trace-release" value="redo" data-feedback="试用示例不能还原训练语料、顺序和优化器设置。">任何读者都已具备复现训练的全部条件</label>
+      <label><input type="radio" name="trace-release" value="weight">可以下载该版本的权重与推理脚本</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="trace-report" data-answer="hold" data-explanation="先固定任务、时限、统计起点和请求集合。拒收与超时要在相同口径下单列。">
+      <p>旧服务报告所有完成请求的 P95，新服务只报按时返回请求的 P95，后者更低。可以宣布整体提速吗？</p>
+      <label><input type="radio" name="trace-report" value="fast" data-feedback="删掉尾部请求本身就会改变分位数。回到实验 03，比较同一批的两个 P95。">可以，两个数都叫 P95</label>
+      <label><input type="radio" name="trace-report" value="hold">暂时不能，先对同一批请求按一致规则重算</label>
+      <label><input type="radio" name="trace-report" value="mean" data-feedback="即使改算平均数，两边统计的请求仍然不同。">两边只要都改报平均数即可</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <nav class="tl-links" aria-label="回到课程"><a href="#token">重新实验 ↑</a><a href="index.html#llmStart">LLM 学习路线</a></nav>
+  </section>
+</main></div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
+<script src="assets/positional-encoding.js?v=b3b3cc06b6c6"></script>
+<script src="assets/attention-masks.js?v=6818bb30e1fb"></script>
+<script src="assets/trace-lab-core.js?v=50d5a099d3c2"></script>
+<script src="assets/trace-lab.js?v=4d1ee56b7ce2"></script>
+</body>
+</html>
