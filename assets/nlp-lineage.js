@@ -18,6 +18,7 @@ const api={represent,compare};root.NLPLineage=api;
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id);let reversed=false;
+if ($('historyGuide') && new URLSearchParams(root.location.search).get('preview')==='1') $('historyGuide').search='?preview=1';
 const box=(x,y,w,label,kind='')=>`<g class="nl-node ${kind}"><rect x="${x}" y="${y}" width="${w}" height="50" rx="9"/><text x="${x+w/2}" y="${y+31}" text-anchor="middle">${label}</text></g>`;
 function render(){
  const mode=$('nlMode').value,words=sentences[Number(reversed)],counts=represent(words,mode),result=compare(mode);

@@ -1,5 +1,12 @@
 # 课程实现约定
 
+## 模型史选读（2027-01-01）
+
+- [专题](llm-history.html)和首页搜索共用[模型与出处](assets/llm-history-data.js)。每个 `id` 同时用于 `#model-` 深链接和续读，更新时保持稳定。年月对应所列事件，区分论文首版、权重发布与产品预览。授权说明只适用于引用的具体版本，代码与模型分列许可时要分别写明。
+- [交互](assets/llm-history.js)从同一份数据读取对照、课内链接和参数量。估算训练量时注明近似条件，计算完整权重存储使用总参数量。教学示例不调用外部服务。
+- `0.llm-history` 沿用公共练习判分，不计入编号单元。`learning-lab-llm-history-last-v1` 只保存最近阅读的模型标识，`?preview=1` 跳过读写并传给课内链接。
+- 更新后运行 `python3 -B tools/build_catalog.py` 刷新资源版本，运行 `node --test tests/llm-history.test.cjs` 和 `node tools/check_llm_history.cjs` 验证资料结构、计算、离线交互及续读。检查外部资料内容时仍需人工核对原文。
+
 ## 全站阅读、图解与对照实验（2026-12-30）
 
 - [阅读界面](assets/interface.js)与[排版](assets/interface.css)在编号课程、专题、基础练习与项目工作区共用。旧的章节地址、阅读进度、收藏和草稿键保持原状。`learning-lab-reading-size-v1` 只保存读者主动选择的字号。预览时不读写该键。图解查看器使用当前页已有的本地 SVG，保留原来的单图链接。
