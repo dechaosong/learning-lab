@@ -62,7 +62,21 @@
       const step=read(p.prefix+'last');
       const point=p.valid.test(step)?step:'p1';
       const main=Number(read(p.prefix+'passed'))||0,extra=Number(read(p.prefix+'extraPassed'))||0;
-      return row(p.title,'主线 '+main+'/9　进阶 '+extra+'/'+p.extras,p.id+'-workshop.html#'+point);
+      const container=el('div','','project-record');
+      const extension=records.extensions.find(x=>x.id===p.id);
+      const lastTask=read(extension.prefix+'last');
+      const passed=[0,1].filter(i=>read(extension.prefix+'code'+i+'-ok')==='1' &&
+        read(extension.prefix+'code'+i)?.trim()).length;
+      const course=LabStudy.workshops.find(x=>x.id===p.id);
+      const exercise=LabStudy.extensions.find(x=>x.id===p.id);
+      const challenge=COURSE.projects.find(x=>x.code===course.codes.split(' ')[0]);
+      container.append(
+        row(p.title,'主线 '+main+'/9　进阶 '+extra+'/'+p.extras,p.id+'-workshop.html#'+point),
+        row(exercise.title,'拓展 '+passed+'/2',exercise.href+(extension.valid.test(lastTask)?'#'+lastTask:''))
+      );
+      if(challenge?.href) container.append(row(challenge.code+' '+challenge.title,
+        grades[challenge.code]?.read?'已读':'独立挑战',challenge.href));
+      return container;
     }));
     const bookmark=read(records.history);
     const lastModel=LLMHistory.entries.find(e=>e.id===bookmark);

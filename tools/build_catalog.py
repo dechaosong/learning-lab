@@ -207,7 +207,7 @@ agent_steps = route(
     ('检索、调用工具并检查结果', 'G.02 G.03 G.04 H.01 H.06/extended H.07 G.P1 H.05 G.05 G.06 G.07 G.08'),
     ('从协作到持续执行', 'G.09 G.10 G.11 G.12 G.13 G.14 G.15 G.16 G.17 G.18'),
     ('处理异步事件、修改代码与持续改进', 'G.19 G.20 G.21'),
-    ('选做 · 把推荐助手交给真实任务检验', 'P.01 P.03'),
+    ('独立挑战 · 核验 Agent 的任务与回执', 'P.03'),
 )
 systems_steps = route(
     ('读配置，跟一次请求走过缓存', 'I.01 D.09 D.13 H.01 D.10 D.11 D.15 H.05 I.02 I.03'),
@@ -223,7 +223,7 @@ route_meta = [
     dict(key='llmrec', label='LLM4Rec', shortLabel='LLM4Rec 路线', stepsKey='llmrecSteps', panelId='llmrecStart',
          summary='以推荐下一本书为例。学完 F.01–F.03 后，按目标选表示、重排或生成。每个分支都可以单独展开。'),
     dict(key='agent', label='Agent 工程', shortLabel='Agent 路线', stepsKey='agentSteps', panelId='agentStart',
-         summary='从书店报价开始，练习编排、分层护栏和异步恢复，再用代码修改和推荐助手检验改进。'),
+         summary='从书店报价开始，练习检索、工具调用与故障恢复，再用 12 个任务核验 Agent 的交付。'),
     dict(key='systems', label='LLM 系统架构', shortLabel='系统架构路线', stepsKey='systemsSteps', panelId='systemsStart',
          summary='第一次读配置只跟踪序列长度和层数。看懂缓存后再比较模型架构，按需深入显存、分布式训练和服务调度。'),
 ]

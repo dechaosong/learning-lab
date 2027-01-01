@@ -319,7 +319,8 @@
       selected.scrollIntoView({block:'nearest',behavior:'instant'});
     if (current===$('app') && !$('example').children.length) {
       const frame=document.createElement('div');$('example').append(frame);
-      mountProduct(frame,name,reference,runPractice);
+      const planner=station?null:{mount:mountField,stage:$('planStage'),code:fullReference};
+      mountProduct(frame,name,reference,runPractice,false,planner);
     }
     if (current===extras.at(-1) && !$('field').shadowRoot) mountField($('field'),name,fullReference,runPractice);
     document.title=current.querySelector('h2').textContent+' · '+$('projectTitle').textContent;
@@ -337,7 +338,7 @@
   window.addEventListener('hashchange',show);
   $('checker').onclick=()=>download('check.cjs',kit.checker());
   $('reference').onclick=()=>download('reference.js',reference+'\n');
-  $('referenceApp').onclick=()=>download(name+'-example.html',kit.html(reference));
+  $('referenceApp').onclick=()=>download(name+'-example.html',station?kit.html(reference):kit.html(fullReference,mountField));
   $('saveFile').onclick=saveCode;
   $('finalCheck').onclick=async()=>{
     $('delivery').hidden=true;
@@ -392,6 +393,7 @@ node field/app.cjs</pre>
     $('extraMine').replaceChildren(frame);
     mountField(frame,name,code,runPractice);
     $('extraDelivery').hidden=false;
+    if (!station) $('combinedHtml').onclick=()=>download('mentor-plan.html',kit.html(code,mountField));
     $('extraHtml').onclick=()=>download(name+'-field.html',kit.extra.html(code));
     $('extraCli').onclick=()=>download('app.cjs',kit.extra.cli(code));
   };

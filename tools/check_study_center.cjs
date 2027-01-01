@@ -163,11 +163,11 @@ const catalog=require('../chapter-status.json');
     assert.match(await get('#openCount').innerText(),/^0 /);
     assert.equal(await read(R.position),visit);
     assert.match(await get('#resumeLesson').getAttribute('href'),/part=basic#basics/);
-    const draft=R.projects[2].prefix;
+    const draft=R.projects.find(p=>p.id==='model').prefix;
     await seed(p,{[draft+'code0']:'globalThis.draftExecuted=true',[draft+'last']:'p10',
       [R.saved]:'["llm"]',[R.history]:'r1',[R.size]:'24',other:'never include'});
     await p.reload();
-    assert.match(await get('#workshops a').last().getAttribute('href'),/model-workshop\.html#p10/);
+    assert.match(await get('#workshops a[href^="model-workshop.html"]').getAttribute('href'),/model-workshop\.html#p10/);
     assert.match(await get('#supplements').textContent(),/DeepSeek/);
     assert.equal(await get('#terms a').count(),1);
     const download=async()=>{
@@ -197,7 +197,7 @@ const catalog=require('../chapter-status.json');
     await other.locator('#applyBackup').tap();
     assert.deepEqual(await all(other),JSON.parse(complete).records);
     assert.equal(await other.evaluate(()=>globalThis.draftExecuted),undefined);
-    await other.locator('#workshops a').last().tap();
+    await other.locator('#workshops a[href^="model-workshop.html"]').tap();
     await other.locator('#p10').waitFor();
     assert.equal(await other.evaluate(()=>globalThis.draftExecuted),undefined);
     await other.goto(new URL('study-center.html#backup',base).href);

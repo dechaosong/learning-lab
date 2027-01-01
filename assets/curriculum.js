@@ -4258,11 +4258,8 @@ globalThis.COURSE = {
         "code": "G.21"
       },
       {
-        "code": "P.01",
-        "phase": "选做 · 把推荐助手交给真实任务检验"
-      },
-      {
-        "code": "P.03"
+        "code": "P.03",
+        "phase": "独立挑战 · 核验 Agent 的任务与回执"
       }
     ],
     "systemsSteps": [
@@ -4383,7 +4380,7 @@ globalThis.COURSE = {
         "shortLabel": "Agent 路线",
         "stepsKey": "agentSteps",
         "panelId": "agentStart",
-        "summary": "从书店报价开始，练习编排、分层护栏和异步恢复，再用代码修改和推荐助手检验改进。"
+        "summary": "从书店报价开始，练习检索、工具调用与故障恢复，再用 12 个任务核验 Agent 的交付。"
       },
       {
         "key": "systems",
@@ -4465,9 +4462,9 @@ globalThis.COURSE = {
   "projects": [
     {
       "code": "P.01",
-      "title": "综合项目：可复现的小型推荐系统",
-      "description": "固定八音频快照与信息时点 → 热门/ItemCF → ID-MF向量召回 → 曝光BCE排序 → MMR重排 → 独立消融",
-      "assessment": "六请求可回放列表、完整正例分母、失败分析与分项成本；C.07特征双塔及F篇方案为可选扩展",
+      "title": "查清一档节目为何落榜",
+      "description": "固定 8 档节目和 6 次请求，逐步核对召回、排序与重排",
+      "assessment": "保留漏召回的正例，逐项移除组件，复现榜单并解释变化。",
       "status": "ready",
       "prerequisites": [
         "C.01至C.10",
@@ -4481,9 +4478,9 @@ globalThis.COURSE = {
     },
     {
       "code": "P.02",
-      "title": "一个语言模型怎样学习",
-      "description": "D.02 / H.06 基础与基线 → D.03 分词 → D.09/D.12 小模型 → E.01–E.02 预训练 → E.04 方案选择 → E.05–E.07 SFT/LoRA → H.06 扩展 / H.07 对照",
-      "assessment": "输入、标签与损失位置一一对应；固定评测；收益和退化都有记录；详细分阶段规格见 LLM 配套文档",
+      "title": "复现训练，检验微调得失",
+      "description": "使用独立的 212 参数模型，检查标签、续训和固定测试题",
+      "assessment": "保存并恢复下一次更新，报告微调后改善与退步的题目。",
       "status": "ready",
       "prerequisites": [
         "D.02",
@@ -4502,12 +4499,11 @@ globalThis.COURSE = {
     },
     {
       "code": "P.03",
-      "title": "综合项目：有证据、可恢复的推荐助手",
-      "description": "8 节短课、12 个任务，完成推荐、只读工具调用、恢复、独立判卷与持续改进",
-      "assessment": "对照 5 种规则模式共 60 条记录和两轮真实模型运行，保留拒绝、失败和 Q10 预算反例，另用新题验收规则改动",
+      "title": "核验 Agent 的任务与回执",
+      "description": "在只读目录上完成 12 个选课任务，追查证据、超时与错误回执",
+      "assessment": "区分成功交付、合理拒绝和失败，比较规则与真实模型记录，用新题复验改动。",
       "status": "ready",
       "prerequisites": [
-        "P.01（基础概念）",
         "G.03",
         "G.08",
         "G.10",

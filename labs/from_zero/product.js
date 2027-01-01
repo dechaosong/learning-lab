@@ -2,10 +2,24 @@
 
 // A small, visible UI adapter shared by the embedded tryout and the exported HTML.
 // User functions always run in a fresh sandbox. Only structured data goes into the view.
-function mountProduct(root,name,code,sandbox,standalone=false) {
+function mountProduct(root,name,code,sandbox,standalone=false,planner=null) {
   const station=name==='station', key='ll-product-v1-'+name+'-'+location.pathname;
   const app=root.shadowRoot || root.attachShadow({mode:'open'});
   const get=id=>app.getElementById(id);
+  // A changed request always ends the previous local trial and its consent.
+  function stagePlan(request) {
+    if (!planner) return;
+    const {stage,mount}=planner;
+    const host=stage.querySelector('#planRun');
+    stage.hidden=!request;
+    host.replaceChildren();
+    if (!request) return;
+    const trial=document.createElement('div');
+    host.append(trial);
+    mount(trial,name,planner.code || code,sandbox,false,request);
+    stage.focus({preventScroll:true});
+    stage.scrollIntoView({block:'start'});
+  }
   const esc=x=>String(x).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const format=x=>x===null?'—':Number(x).toFixed(4);
   const dump=obj=>JSON.stringify(obj,null,2);
@@ -15,10 +29,16 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
     <label>每路取几期<select id="width"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>12</option></select></label>
     <label>重复主题扣分<select id="penalty"><option>0</option><option selected>0.08</option><option>0.4</option><option>1</option></select></label>
     <button type="submit" class="go">换一屏</button>` :
-    `<label class="grow">需求或追问<input id="ask" autocomplete="off" value="帮我选两节数据课，每节不超过25分钟，喜欢图解和实操"></label>
+    `<label class="grow">需求或追问<textarea id="ask" rows="2" autocomplete="off">帮我选两节数据课，每节不超过25分钟，喜欢图解和实操</textarea></label>
     <button class="go" type="submit">发送</button>
-    <div class="line"><button data-prompt="总共只有30分钟" type="button">总共 30 分钟</button><button type="button" data-prompt="摄影课，每节20分钟">换摄影课</button>
-    <button type="button" id="forget">清除记忆</button><label><input type="checkbox" id="follow" checked> 追问沿用上次目标</label></div>
+    <div class="line"><button data-prompt="总共只有25分钟" type="button">总共 25 分钟</button><button data-prompt="总共只有30分钟" type="button">总共 30 分钟</button><button type="button" data-prompt="摄影课，每节20分钟">换摄影课</button>
+    <button type="button" id="forget">清除本轮记忆</button><label><input type="checkbox" id="follow" checked> 追问沿用上次目标</label></div>
+    <details id="preferences"><summary>偏好记忆 · 只保存我选的学习方式</summary>
+      <p>最多保留一项偏好。下次需要时点“带入需求”，发送前可以修改。不会保存时长、聊天内容、授权或工具回执。</p>
+      <div class="line"><label>学习方式<select id="style"><option>图解</option><option>实操</option><option>故事</option></select></label>
+        <button type="button" id="remember">记住偏好</button><button type="button" id="recall">带入需求</button><button type="button" id="erase">忘记偏好</button></div>
+      <small role="status" id="memory"></small>
+    </details>
     <label>工具异常<select id="fault"><option value="">无</option><option value="once">首次超时</option><option value="always">持续超时</option><option value="mismatch">回执错配</option></select></label>
     <label>执行预算<select id="limit"><option selected>3</option><option>2</option><option>1</option><option>0</option></select></label>`;
   app.innerHTML=`<style>
@@ -37,7 +57,7 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
       input[type=checkbox]:checked{background:#005dcb;border-color:#005dcb}
       input[type=checkbox]:checked::before{content:"";width:10px;height:5px;transform:translateY(-1px) rotate(-45deg);border:solid white;border-width:0 0 2.5px 2.5px}
     }
-    #ask{width:100%}#user{width:118px}input:not([type=checkbox]),select{display:block;margin-top:3px}
+    #ask{width:100%;min-height:70px;resize:vertical;line-height:1.5;background:white;margin:3px 0 0;font-family:inherit;padding:10px 12px}#user{width:118px}input:not([type=checkbox]),select{display:block;margin-top:3px}
     button{cursor:pointer;min-width:44px;font-size:15px;border-radius:24px}button:hover{background:#eef5ff}button.go{background:#005dcb;color:white;border-color:#005dcb}button:disabled{opacity:.65}
     label{display:block;min-width:0;max-width:100%;color:#405c78;font-size:14px}form,.line{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px}
     .line{width:100%;align-items:center;margin:8px 0}.grow{flex:1 0 min(280px,100%);min-width:0}
@@ -51,10 +71,14 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
     textarea{font-size:16px;min-height:210px;margin:10px 0} .scroll{overflow:auto;margin:10px 0;max-height:330px}
     table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
     th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e4ebf4}th{background:#edf4fa}
+    details#preferences{width:100%;margin:0}summary{min-height:44px;line-height:1.6;padding:10px 0}
+    .receipt{background:#edf6f6;border-radius:12px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
+    #track{max-width:100%}#comparison{color:#26596b}#timeline{border:0;margin:4px 0}
+    #lookup{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}#lookup b{font-variant-numeric:tabular-nums}
     .trace{margin:10px 0;border-left:2px solid #b6cbed;padding-left:12px}.trace p{font-size:14px}
     @media(max-width:510px){main>div,header{padding:15px}.grow{flex-basis:100%}article{padding:13px}}
   </style>
-  <main><header><h2>${station?'声间 · 个人电台':'两节课 · 选课助手'}</h2><span>${station?'阅读节目短文 · 记录反馈':'本地分类器 · 只读工具'}</span></header>
+  <main><header><h2>${station?'声间 · 个人电台':'两节课 · 学习计划助手'}</h2><span>${station?'阅读节目短文 · 记录反馈':'本地动作模型 · 查课与制订计划'}</span></header>
   <div><form id="controls">${form}</form><p role="status" id="status"></p><div id="display"></div>
   <details id="dataset"><summary>更换数据与导出</summary>
     <p>${station?'保留 items 目录和 events 曝光数组。at 是结算轮次，y 为 0 或 1。新节目可以没有曝光。':'修改课程数组，可添加新主题。每行包含 id、title、topic、minutes、author、tags 和 heat。时长未知填 null。'}</p>
@@ -77,7 +101,7 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
     if (!r.ok) throw Error(r.text);
     return r.value;
   }
-  function radio(r) {
+  function radio(r,prior) {
     const {feed,pool,weights,receipt,report}=r;
     const all=report.rows;
     const mean=f=>all.length?format(all.reduce((s,a)=>s+f(a),0)/all.length):'无可比请求';
@@ -92,6 +116,21 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
         <button data-index="${i}">打开节目</button><p hidden>${esc(x.text)}</p></article>`).join('')}</div>
       <div class="line"><button class="go" id="next">结算这一屏并重新训练</button><small id="clicks">未打开的节目记 0</small></div>
       <small>结算沿用本屏的听众和参数。直接换一屏会放弃未结算的点选。</small>
+      ${prior?`<div class="receipt" id="feedbackReceipt"><b>第 ${esc(prior.receipt.at)} 轮已结算</b>
+        <p>节目单　${esc(prior.receipt.ids.join('、'))} → ${esc(receipt.ids.join('、'))}</p>
+        <p>训练样本　${prior.n} → ${r.n} 行。点击与未点击都进入下一轮训练。</p>
+        ${table(['节目','点击','原始分（前）','原始分（后）'],prior.feed.map(f=>{
+          const after=pool.find(p=>p.id===f.id);
+          return [f.id,Number(chosen.includes(f.id)),format(f.score),after?format(after.score):'未召回'];
+        }))}
+        <small>展示的是两次实际排序的分数。样本、特征和权重一起变化，不能由此断定点击的因果效果。</small></div>`:''}
+      <details id="timeline" open><summary>追踪一期节目 · 从候选到上榜</summary>
+        <label>选一档节目<select id="track">${r.data.items.map((item,i)=>`<option value="${i}">${esc(item.id)} · ${esc(item.title)}</option>`).join('')}</select></label>
+        <div class="receipt" id="lookup" aria-live="polite"></div>
+        <button id="expand">只把召回范围扩大到全部节目</button>
+        <p id="comparison" role="status"></p>
+        <small>对照只重算当前请求，不换屏、不记曝光。原始分在去重后的候选内排序，最后才对重复主题扣分。</small>
+      </details>
       <details><summary>为什么是这几期？查分数和训练记录</summary>
         <p>${esc(r.n)} 行排序样本 · 权重 ${esc(weights.map(format).join(' / '))}</p>
         <small>四列依次为常数项、协同向量分、听众的主题点击率、节目热门分。重复主题扣分只影响入选分。</small>
@@ -103,6 +142,45 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
         ${reportTable}<details><summary>逐个听众核对</summary>
         ${table(['听众','正例','候选覆盖','最终召回','NDCG'],all.map(x=>[x.user,x.truth.join('、'),format(x.covered),format(x.final.recall),format(x.final.ndcg)]))}</details>
       </details>`;
+  }
+  function followItem(r,input) {
+    const track=get('track'), lookup=get('lookup'), compare=get('comparison');
+    const rank=(list,id)=>list.findIndex(item=>item.id===id)+1;
+    const selected=()=>r.data.items[Number(track.value)].id;
+    const render=()=>{
+      const id=selected(), item=r.pool.find(item=>item.id===id), position=rank(r.feed,id);
+      compare.textContent='';
+      if (!item) {
+        lookup.textContent=id+' 没被任何一路召回。即使去掉全部主题扣分，它也进不了这一屏。';
+        return;
+      }
+      const before=rank(r.pool,id);
+      const destination=position?'最终第 '+position+' 名，入选分 '+format(r.feed[position-1].value):
+        before<=3?'原本在前三，重排后落榜':'排在前三之外，重排后仍未入选';
+      lookup.innerHTML=`<b>${esc(id)} · ${esc(item.sources.join('、'))}召回</b>
+        <span>原始第 ${before} / ${r.pool.length} 名 · ${format(item.score)}</span>
+        <span>${destination}</span>`;
+      if (!r.cold && r.n) {
+        const terms=r.weights.map((w,i)=>w*item.x[i]);
+        const note=document.createElement('small');
+        note.textContent='常数、协同、主题、热门四项贡献依次为 '+terms.map(format).join('、')+
+          '。总和 '+format(terms.reduce((a,b)=>a+b,0))+' 经 sigmoid 得原始分。';
+        lookup.append(note);
+      }
+    };
+    track.onchange=render;
+    get('expand').onclick=async()=>{
+      const id=selected();
+      compare.textContent='使用同一份历史重算…';
+      try {
+        const all=await compute({user:r.receipt.user,data:r.data,width:r.data.items.length,penalty:input.penalty});
+        if (id!==selected()) return;
+        const pos=rank(all.feed,id), raw=rank(all.pool,id);
+        compare.textContent='召回范围覆盖全部 '+all.pool.length+' 期。'+id+' 的原始名次为 '+raw+
+          '，'+(pos?'最终第 '+pos+' 名。':'已在候选中，但仍未上榜。')+' 对照节目单为 '+all.receipt.ids.join('、')+'。';
+      } catch(error) { compare.textContent=error.message; }
+    };
+    render();
   }
   function mentor(r) {
     const {goal,result,trace,ledger,spent}=r.report;
@@ -118,8 +196,10 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
       return `<div class="trace"><p>${esc(s.turn)}　${esc(names[action]||s.raw)}　${esc(s.status || '')}</p>
         <small>${esc(s.x.join(' '))}　${esc(Object.entries(s.scores||{}).map(([k,v])=>names[k]+' '+(100*v).toFixed(1)+'%').join('　'))}</small></div>`;
     }).join('');
-    return `<small id="goal">${esc(line)}</small><h3><b>${esc(r.grade)}</b> · ${esc(result.why || '共 '+result.minutes+' 分钟')} · 执行 ${esc(spent)} 次</h3>
+    const label=r.grade==='交付'?(result.kind==='none'?'已核实无解，计划正确停止':'选课答复交付'):r.grade;
+    return `<small id="goal">${esc(line)}</small><h3><b>${esc(label)}</b> · ${esc(result.why || '共 '+result.minutes+' 分钟')} · 执行 ${esc(spent)} 次</h3>
       <div class="shelf">${cards}</div>
+      ${planner && r.grade==='交付' && result.kind==='pair' ? '<button id="stagePlan" class="go">核对这份计划并演练保存</button><small>下一步重新核对当前请求。只有确认后才能写入模拟账本。</small>' : ''}
       <details open><summary>逐轮查看决策与工具结果</summary>${steps}
       <small>每轮显示状态向量和动作分布。分数只用于挑选动作，能否交付由独立检查决定。</small></details>
       <details><summary>核对目标、原回执和引用</summary><pre>${esc(dump({goal,ledger,result}))}</pre></details>`;
@@ -131,16 +211,18 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
   }
   async function submit(extra={}) {
     if (busy) return;
+    stagePlan(null);
     busy=true;
     showError('正在本机计算…');
     app.querySelectorAll('button,select,input,textarea').forEach(el=>el.disabled=true);
     try {
       const input={data:current?.data,...inputs(),...extra};
       const r=await compute(input);
-      const out=station?radio(r):mentor(r);
+      const out=station?radio(r,extra.receipt && current):mentor(r);
       current=r;
       get('display').innerHTML=out;
       if (station) {
+        followItem(r,input);
         chosen=[];
         get('user').value=input.user;
         get('width').value=input.width;
@@ -155,6 +237,10 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
         };
         get('next').onclick=()=>submit({...input,data:r.data,receipt:r.receipt,clicked:chosen});
       } else {
+        if (get('stagePlan')) get('stagePlan').onclick=()=>{
+          stagePlan({...input,data:r.data});
+          get('stagePlan').disabled=true;
+        };
         if (Object.hasOwn(extra,'data')) previous=null;
         if (!r.report.goal.issue && r.grade==='交付') previous=r.report.goal;
       }
@@ -169,10 +255,57 @@ function mountProduct(root,name,code,sandbox,standalone=false) {
   }
   get('controls').onsubmit=e=>{e.preventDefault();submit();};
   if (!station) {
+    const preview=new URLSearchParams(location.search).get('preview')==='1';
+    get('ask').onkeydown=event=>{
+      if (event.key==='Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        submit();
+      }
+    };
+    const prefKey=key+'-preference';
+    const memory=get('memory'), style=get('style');
+    let preference='';
+    function showPreference(){
+      memory.textContent=(preference?'已记住“'+preference+'”。':'还没有保存偏好。')+
+        (preview?'预览时仅本页有效。':'只有主动带入时才会影响需求。');
+    }
+    if (!preview) {
+      try {
+        const stored=localStorage.getItem(prefKey);
+        if ([...style.options].some(x=>x.value===stored)) preference=style.value=stored;
+      } catch { memory.textContent='无法读取本地偏好。'; }
+    }
+    if (!memory.textContent) showPreference();
+    function setPreference(value) {
+      try {
+        if (!preview) {
+          if (value) localStorage.setItem(prefKey,value);
+          else localStorage.removeItem(prefKey);
+        }
+        preference=value;
+        showPreference();
+      } catch { memory.textContent='操作未完成，请检查浏览器是否允许本地存储。'; }
+    }
+    get('remember').onclick=()=>setPreference(style.value);
+    get('erase').onclick=()=>setPreference('');
+    function resetProposal() {
+      stagePlan(null);
+      if (get('stagePlan')) get('stagePlan').hidden=true;
+    }
+    for (const id of ['ask','follow','fault','limit']) get(id).addEventListener('input',resetProposal);
+    get('recall').onclick=()=>{
+      if (!preference) { memory.textContent='请先记住一种学习方式。'; return; }
+      if (/实操|图解|故事/.test(get('ask').value)) {
+        memory.textContent='这次已明确偏好，保留你的原话。若要用旧偏好，请先删掉本轮的偏好。';return;
+      }
+      get('ask').value+='，喜欢'+preference;
+      memory.textContent='已带入“'+preference+'”，请核对后发送。';
+      resetProposal();
+    };
     for (const btn of app.querySelectorAll('[data-prompt]')) btn.onclick=()=>{
       get('ask').value=btn.dataset.prompt;submit();
     };
-    get('forget').onclick=()=>{previous=null;get('status').textContent='已清除上次目标，下一次请写出主题。';};
+    get('forget').onclick=()=>{resetProposal();previous=null;get('status').textContent='已清除上次目标，下一次请写出主题。已存学习方式可单独删除。';};
   }
   get('json').oninput=()=>{edited=true;};
   get('upload').onchange=async e=>{

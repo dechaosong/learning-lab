@@ -6,6 +6,12 @@
     if (!visit) return null;
     const plan = plans.find(p => p.key === visit.route);
     if (visit.route && !plan) return null;
+    // Older Agent routes had a recommendation detour just before P.03.
+    if (plan?.key==='agent' && visit.code==='P.01' && !plan.steps.some(s=>s.code==='P.01')) {
+      const prior=returnPoint({...visit,route:''},plans,units,progress);
+      const challenge=plan.steps.find(s=>s.code==='P.03');
+      return prior?.read && challenge ? {...prior,plan,step:challenge,advance:true} : prior;
+    }
     const steps = plan ? plan.steps : units;
     const i = steps.findIndex(s => s.code === visit.code && (!s.part || s.part === visit.part));
     if (i < 0 || !steps[i].href) return null;
@@ -24,10 +30,15 @@
   // Supplemental activities share one index on the home page and in quick search.
   // The associated lessons remain the owners of their numbering and route state.
   const workshops = [
-    ['station','从零搭建一个推荐系统','个人电台 召回 排序模型 点击率 重训 协同过滤 多样性 AUC Recall NDCG MMR 向量重排 历史目录 节目向量 改版','build-recommender.html','P.01'],
-    ['mentor','从零制作一个 AI Agent','选课助手 智能体 幂等 追问 证据 工具调用 回执丢失 状态恢复 授权 动作分类器 独立判分 批量评测','build-agent.html','P.03'],
-    ['model','从零训练一个小语言模型','手写 Transformer Decoder 小模型 语言模型训练 Bigram 词表 语料 续写 采样 注意力 反向传播 保存恢复 微调','model-workshop.html','P.02 E.02 E.15 D.09 D.12 D.13']
-  ].map(([id,title,tags,href,codes])=>({id,title,tags,href,codes,group:'编程实战'}));
+    ['station','从零搭建一个推荐系统','推荐系统实战 个人电台 召回 排序模型 点击率 重训 协同过滤 多样性 AUC Recall NDCG MMR 向量重排 历史目录 节目向量 改版','build-recommender.html','P.01'],
+    ['model','从零训练一个小语言模型','LLM 实战 手写 Transformer 真实模型 微调 SmolLM2 Decoder 小模型 语言模型训练 Bigram 词表 语料 续写 采样 注意力 反向传播 保存恢复 微调','model-workshop.html','P.02 E.02 E.15 D.09 D.12 D.13'],
+    ['mentor','从零构建一个 AI Agent','学习计划助手 选课助手 推荐助手 从零制作一个 AI Agent 长期记忆 智能体 幂等 追问 证据 工具调用 回执丢失 状态恢复 授权 动作分类器 独立判分 批量评测','build-agent.html','P.03']
+  ].map(([id,title,tags,href,codes])=>({id,title,tags:'编程实战 '+tags,href,codes,group:'项目实战'}));
+  const extensions = [
+    ['station','用语言模型重排节目','LLM4Rec 电台 自然语言 推荐 融合 位置偏差','C.16 F.01 F.04 F.09 F.10'],
+    ['model','部署模型与加速推理','本地推理服务 推理优化 KV Cache 缓存 延迟 HTTP','H.01 I.10 I.11 I.12'],
+    ['mentor','搭建个人知识库 RAG','检索增强生成 笔记 资料 分块 引用 证据 学习计划','G.02 G.03 G.08']
+  ].map(([id,title,tags,codes])=>({id,title,tags,href:id+'-extension.html',codes,group:'实战拓展'}));
   const clinics = [
     ['shift','模型没改，误报代价为什么变了？','分布变化 阈值 验证集 机器学习','A.01 A.02 A.04 A.06 A.07 A.08 A.13 M.06'],
     ['gradient','从第一次异常更新找出训练故障','梯度消失 梯度清零 发散 反向传播 优化器 深度学习','B.01 B.02 B.04 B.05 B.06 B.08 B.10 B.11 B.14 M.04'],
@@ -50,7 +61,7 @@
     const q=query.trim().toLowerCase();
     if (!q || /^(?:[a-ipm0])\.(?:\d{2}|p\d)$/.test(q)) return [];
     const words=q.split(/\s+/);
-    const results=[center,...workshops,...labs].filter(item=>words.every(w=>
+    const results=[center,...workshops,...extensions,...labs].filter(item=>words.every(w=>
       [item.group,item.title,item.tags].join(' ').toLowerCase().includes(w)));
     const moments=history?.find(q) || [];
     if (moments.length || /^(llm\s*的?发展(史|之路)?|模型史|模型发展史|里程碑|开源模型|闭源模型)$/i.test(q)) {
@@ -63,7 +74,7 @@
   function withPreview(href,preview) {
     return preview ? href.replace(/(?=#|$)/,href.includes('?')?'&preview=1':'?preview=1') : href;
   }
-  const api={returnPoint,findActivities,withPreview,workshops,labs};
+  const api={returnPoint,findActivities,withPreview,workshops,extensions,labs};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
   const params = new URLSearchParams(location.search);
@@ -97,13 +108,13 @@
     }
   }
   if (preview) {
-    for (const a of document.querySelectorAll('a[href^="trace-lab.html"],a[href^="case-lab.html"],a[href^="model-workshop.html"],a[href^="study-center.html"]')) {
+    for (const a of document.querySelectorAll('a[href^="index.html#module-projects"],a[href^="trace-lab.html"],a[href^="case-lab.html"],a[href^="model-workshop.html"],a[href$="-extension.html"],a[href^="study-center.html"]')) {
       const dest=new URL(a.href);
       dest.searchParams.set('preview','1');
       a.href=dest.href;
     }
   }
-  const related = [...labs,...workshops].filter(item=>item.codes.split(' ').includes(code));
+  const related = [...labs,...workshops,...extensions].filter(item=>item.codes.split(' ').includes(code));
   const hero = document.querySelector('main .lesson-hero,main .chapter-hero');
   if (related.length && hero) {
     const line=document.createElement('div');

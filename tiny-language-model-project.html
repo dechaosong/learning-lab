@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>P.02 一个可训练、可恢复、可评估的小语言模型 · 学习实验室</title>
+<title>P.02 复现训练，检验微调得失 · 学习实验室</title>
 <meta name="description" content="在独立小语料上从零真实训练 212 参数语言模型，逐位置核对标签与因果掩码，实践完整 checkpoint 恢复、当前权重采样、SFT/LoRA 对比与PyTorch 交付包重建。">
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
 <link rel="stylesheet" href="assets/tiny-language-model-project.css?v=7eac75310dc1">
@@ -18,12 +18,12 @@
 <div class="lesson-shell">
 <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
 <main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-projects">学习实验室 / 综合项目</a><span>P.02 · 从输入到可复核交付</span></div>
+<div class="topbar"><a href="index.html#module-projects">学习实验室 / 项目实战</a><span>P.02 · 从输入到可复核交付</span></div>
 
 <header class="lesson-hero">
-<p class="eyebrow">P.02 · 把一次学习过程交付出来</p>
-<h1>一个可训练、可恢复、<br>可评估的小语言模型</h1>
-<p class="lede">“训练成功”远不只是损失曲线一路向下。要让别人放心复现你的实验，你必须交代清楚：模型读了哪些文本、每个位置在预测什么词、中途断掉后怎么精准接续，以及生成文本时究竟用了哪一份权重。本项目把数据规则、全参数训练、断点恢复和有限能力评估串成一条完整链路，并提供 PyTorch 交付包的重建脚本和验证记录。源码不附二进制包。</p>
+<p class="eyebrow">LLM 实战 · 独立挑战 P.02</p>
+<h1>复现训练，检验微调得失</h1>
+<p class="lede">请另一位同学接着你的模型训练一步。他能得到相同的结果吗？这次使用独立的 212 参数模型。先复现下一次更新，再比较微调前后的留出题和生成样例。主线 180 参数模型的恢复文件不能混用。</p>
 <ul class="objectives">
 <li>冻结分词、语料与下一词标签规则，能够逐位置手算有效 Token 损失。</li>
 <li>从零真实训练全部 212 个参数，在完整更新边界保存 checkpoint，并证明恢复后的下一步与连续训练完全一致。</li>
@@ -322,14 +322,14 @@ console.log(JSON.stringify({format:report.format,step:report.checkpoint.state.st
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=632ac44dcecc"></script>
+<script src="assets/curriculum.js?v=5dd5f610fe88"></script>
+<script src="assets/lesson.js?v=ee2a565731f3"></script>
 <script src="assets/decoder-core.js?v=966595704140"></script>
 <script src="assets/pretraining-core.js?v=ef686371b217"></script>
 <script src="assets/tiny-language-model-project-core.js?v=83f1ebed690a"></script>
 <script src="assets/tiny-language-model-project.js?v=a84d3ee08c93"></script>
 <script src="assets/project-delivery-evidence.js?v=5e3862be1b02"></script>
 <script src="assets/project-delivery.js?v=7036e5e5e563"></script>
-<script src="assets/study.js?v=8fffb84dc8bb"></script>
+<script src="assets/study.js?v=680320f66747"></script>
 </body>
 </html>

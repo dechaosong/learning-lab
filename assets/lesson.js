@@ -276,7 +276,7 @@
       feedback(form, {correct, message: !selected ? '先选择一个答案，再检查。' : correct ? '判断正确。' + (form.dataset.explanation || detail || '') : detail || retry});
     });
   });
-  const chapters = course ? [...course.modules.flatMap(m => m.chapters.map(c => ({...c, moduleId:m.id, moduleTitle:m.title}))), ...(course.guides || []).map(c=>({...c,moduleId:'guides',moduleTitle:'学习导学'})), ...(course.mathematicsPages || []).map(c=>({...c,moduleId:'mathematics',moduleTitle:'数学工具箱'})), ...(course.projects || []).map(c=>({...c,moduleId:'projects',moduleTitle:'综合项目'}))] : [];
+  const chapters = course ? [...course.modules.flatMap(m => m.chapters.map(c => ({...c, moduleId:m.id, moduleTitle:m.title}))), ...(course.guides || []).map(c=>({...c,moduleId:'guides',moduleTitle:'学习导学'})), ...(course.mathematicsPages || []).map(c=>({...c,moduleId:'mathematics',moduleTitle:'数学工具箱'})), ...(course.projects || []).map(c=>({...c,moduleId:'projects',moduleTitle:'独立挑战'}))] : [];
   const current = chapters.find(c => c.code === chapter);
   const sections = [...document.querySelectorAll('.article-section[id]')].filter(s => s.querySelector('h2'));
   // An unnumbered preface, lab or appendix must not renumber the author's sections.

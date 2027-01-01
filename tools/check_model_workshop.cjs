@@ -54,7 +54,8 @@ const prefix='learning-lab-project-v1-model-';
     }
     await goto('p1',true);
     assert.ok(await page.evaluate(()=>document.querySelector('.topbar').getBoundingClientRect().top>=0));
-    assert.equal(await el('.lesson-toc a').count(),11);
+    assert.deepEqual(await el('.lesson-toc a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),
+      [...Array.from({length:10},(_,i)=>'#p'+(i+1)),'#graduate','#pretrained']);
     await click('#toggle');await click('#lessonToc a[href="#p4"]');await el('#p4').waitFor();
     assert.equal(await el('#toggle').getAttribute('aria-expanded'),'false');
     await el('#draft4').fill('preview only');

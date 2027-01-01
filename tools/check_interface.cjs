@@ -39,7 +39,10 @@ const base = pathToFileURL(path.resolve(__dirname,'../index.html'));
       await width(w);
       await fits('home');
       const nav=await layout('.site-nav nav a');
-      assert.equal(nav.length,w<=900?5:7);
+      const expected=['#overview','#start','#build','#catalog','#mathematics'];
+      if(w>900) expected.push('#method');
+      assert.equal(nav.length,expected.length);
+      assert.deepEqual(await page.locator('.site-nav nav a:visible').evaluateAll(links=>links.map(a=>a.hash)),expected);
       if(w<=900) {
         assert.equal(new Set(nav.map(x=>x.top)).size,1);
         assert(nav.every(d=>d.width>=44 && d.height>=44));

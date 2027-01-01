@@ -19,9 +19,9 @@
 - **想知道从哪学起**，在首页选择目标，勾选已有基础。也可以做 [8 道先修自测](learning-guide.html#selftest)，看看需要补哪些代数、概率、矩阵或 Python 知识。
 - **想弄清 AI 工具怎么配合**，打开 [术语速查里的书店助手](ai-glossary.html#bookshop)，切换界面，再关掉库存工具。观察哪一步改变了助手能给出的答案。
 - **想先试一道题**，打开 [书店实验](bookstore.html#sample)。100 次展示有 10 次点击，为什么训练样本里的点击率却能达到 50%？
-- **想亲手做个项目**，进入[编程实战](index.html#build)，先试用电台、选课助手或小语言模型，再从空文件写出自己的版本。
+- **想亲手做个项目**，进入[项目实战](index.html#build)，先试用电台、小语言模型或学习计划助手，再从空文件写出自己的版本。
 
-手机底栏的“资料”可以进入数学工具箱、综合项目和学习方法。读课时点 **Aa** 调整正文大小或专注阅读，点 **练习** 跳到自动判分题。图解下方可以放大、切换同组图片，点“完成”返回原处。按 ⌘K 或 Ctrl+K 查章节、术语、模型、实战课和专题。
+手机底栏点“实战”进入项目，点“资料”查数学工具箱和学习方法。读课时点 **Aa** 调整正文大小或专注阅读，点 **练习** 跳到自动判分题。图解下方可以放大、切换同组图片，点“完成”返回原处。按 ⌘K 或 Ctrl+K 查章节、术语、模型、实战课和专题。
 
 ## 复习与换设备
 
@@ -29,7 +29,7 @@
 
 [学习中心](study-center.html)显示上次阅读位置、五条路线和三门项目的进度。H.06 的基础和扩展各有三题。原题曾经答对、后来又答错时，会保留通过记录，并加入[错题本](study-center.html#retry)。答对原题后移出。也可以在[加练区](study-center.html#practice)换组数据，先独立作答，再展开推导。这里的 15 个主题各有五组数值，结果不计入原题。
 
-换设备前用[备份与迁移](study-center.html#backup)下载 JSON。只有主动勾选才会带上代码和项目验收记录。代码是明文，自己保管。导入前先核对页面列出的范围。两边的已读、曾答对、待重练及收藏记录会合并，本机位置和字号优先。若某项目已有本地草稿，该项目整门跳过。模型权重请在作品中单独下载恢复文件。
+换设备前用[备份与迁移](study-center.html#backup)下载 JSON。只有主动勾选才会带上代码和项目验收记录。代码是明文，自己保管。导入前先核对页面列出的范围。两边的已读、曾答对、待重练及收藏记录会合并，本机位置和字号优先。主线、拓展和基础练习分别合并，已有本地草稿的那一组会整组跳过。个人笔记和助手偏好不随备份转移。模型权重请在作品中单独下载恢复文件。
 
 学习记录取决于浏览器能否为这些本地页面共享存储。固定使用同一个浏览器和课程目录。若浏览器阻止存储，仍可阅读和做实验，请另存代码。给别人分享课程时只发原始课程包。
 
@@ -51,25 +51,23 @@
 
 ## 三门编程实战课
 
-| 项目 | 第一次动手 | 最后能做什么 |
-| --- | --- | --- |
-| [从零搭建一个推荐系统](build-recommender.html) · 9 章主线 + 3 章进阶 | [写一个按编号查节目的函数](station-workshop.html#p1)，让重复编号报错 | [试用电台](station-workshop.html#app)，用 432 条合成曝光训练协同向量与点击率模型，检查三路候选、排序和重排，点开短文并重训。再[评估一次改版](station-workshop.html#x3)，跟踪每个听众的得失 |
-| [从零制作一个 AI Agent](build-agent.html) · 9 章主线 + 3 章进阶 | [把短课建成可查询的表](mentor-workshop.html#p1)，找出缺失的时长 | [试用选课助手](mentor-workshop.html#app)，训练动作分类器，编写工具循环、权限检查、追问记忆与独立判分。再[模拟写入计划](mentor-workshop.html#x3)，亲自确认，查明超时后有没有重复保存 |
-| [从零训练一个小语言模型](model-workshop.html) · 9 章主线 + 1 章进阶 | [把“红灯停”切成输入和预测目标](model-workshop.html#p1)，用计数法作对照 | [训练和续写](model-workshop.html#app)，保存并恢复模型，再做[输出头微调和增量推理](model-workshop.html#p10) |
+从[项目实战](index.html#build)选择一个方向。每门都有 9 章主线，在浏览器中从空白的 `main.js` 起步，写一段、跑一次检查。独立验收后，可以下载网页成品和 Node.js 命令行程序。
 
-每门课从一个空白的 `main.js` 开始，页面、数据示例和检查器已经备好。先改实验里的输入，再到编辑区实现本章函数。每一章都会重新运行你写过的部分。完成毕业验收后，能把自己的程序导出成独立网页和 Node.js 命令行程序。浏览器可用本地存储时会记住草稿、验收进度和位置。
+![三个项目的主线、选修拓展与独立挑战](docs/images/learning-lab-projects.png)
 
-完成九章后，电台从[还原当时的节目单](station-workshop.html#x1)开始，接着手算并实现向量多样性重排，先预测再用下一轮数据检验。助手从[确认一份计划](mentor-workshop.html#x1)开始，模拟写入前后两种超时，独立核对账本，批量评测六道题。也能直接接上九章参考代码，进阶验收单独计数。两门课均可导出实验记录。想深入某个问题，参见[同类课程和图书阅读指南](workshop-reading.html)。
+| 项目 | 第一章 | 试用成品和进阶 | 选修拓展 |
+| --- | --- | --- | --- |
+| [推荐系统 · 个人电台](build-recommender.html) | [检查 12 期节目的编号](station-workshop.html#p1) | [打开一档节目再训练](station-workshop.html#app)，追踪召回、排序、重排和点击。进阶 3 章，用下一轮数据[评估改版](station-workshop.html#x3)。 | [语言模型重排](station-extension.html)中先把候选倒序，再试语言召回。判断模型在听用户的请求，还是在挑第一项。 |
+| [LLM · 训练小语言模型](model-workshop.html#app) | [把“红灯停”变成预测题](model-workshop.html#p1) | 从计数法写到 180 个参数的单头 Transformer，保存、续训并生成。进阶 1 章，做[输出头微调与增量推理](model-workshop.html#p10)。另有[开放权重模型微调评测](model-workshop.html#pretrained)。 | [本地部署与推理优化](model-extension.html)中比较两条计算路径，启动本机服务，复核输出、耗时和空间。 |
+| [AI Agent · 学习计划助手](build-agent.html) | [查目录并区分时长缺失和错误](mentor-workshop.html#p1) | [比较“每节”和“总共”](mentor-workshop.html#app)，训练动作分类器，写工具循环。进阶 3 章，加入确认、超时恢复和[独立判分](mentor-workshop.html#x3)，导出完整助手。 | [个人知识库 RAG](mentor-extension.html)中只用计划里的标题查笔记，核对引文，检查模型草稿。 |
 
-原有的[电台 9 节基础练习](build-recommender.html#step1)和[助手 8 节基础练习](build-agent.html#step1)仍可逐节选做，数据、题目和进度与项目主线分开。电台展示的是节目短文。助手使用受限中文语法，网页会训练小型动作分类器，也可对照语言模型的录制结果。真实语言模型推理属于完整仓库的选修。原有 162 个单元的编号和路线保持不变。
+三项拓展各有两道可编辑的练习、参考实现和可下载的检查器，均可单独开始。点主线卡片下的 P.01、P.02 或 P.03 可以换一批数据[独立挑战](#三个独立挑战)。原有[电台 9 节基础练习](build-recommender.html#step1)和[助手 8 节基础练习](build-agent.html#step1)也保留各自进度。Agent 工程路线现在从 G.21 直接进入 P.03。
 
-小语言模型课从单字计数写到 180 个参数的单头 Transformer。用默认的合成信号灯短句比较训练 40 步与 80 步的验证损失。和 [P.02 的 212 参数模型](tiny-language-model-project.html)各自使用独立语料、参数和恢复文件。详见[模型跟写与验收](labs/model_workshop/README.md)。
-
-浏览器可以离线完成全部必修练习。想在空目录里写程序、启动本机电台、试用已有的小模型或制作三门课的分享包，请看[实战课运行说明](labs/from_zero/README.md)。
+网页默认离线运行。推荐和手写模型会在本机计算，助手以受限中文语法解析目标，由学到的动作分类器提议下一步，账本使用合成数据。SmolLM2 的课堂记录可离线回放。自行复跑需另备完整仓库、Python 环境和公开权重。阅读[实战课运行说明](labs/from_zero/README.md)、[模型验收说明](labs/model_workshop/README.md)或[课程和图书阅读指南](workshop-reading.html)。
 
 ## 五条学习路线
 
-全站 **162 个单元**，包括 4 节导学、9 篇主课的 141 个单元、14 个数学专题和 3 个综合项目。不同路线会复用同一章。沿路线进入后，页底的“下一章”会按所选路线继续。
+全站 **162 个单元**，包括 4 节导学、9 篇主课的 141 个单元、14 个数学专题和 3 个独立挑战。不同路线会复用同一章。沿路线进入后，页底的“下一章”会按所选路线继续。
 
 第一次学语言模型，可以先试 [D.02 条件概率](language-model-probability.html#warm-probability)、[D.05 注意力读出](attention.html#warm-attention)、[D.12 梯度方向](language-model-training.html#warm-gradient) 三个短练习。复习时可选 [从词元到梯度](language-model-training.html#token-journey)、[证据在哪一步丢了](llm-evaluation.html?part=extended#trace-evidence) 或 [A.13 上线后为什么变差](distribution-shift.html)。[按问题查找实验和论文](docs/curriculum-v2/review-2026-12-26.md)。
 
@@ -102,7 +100,7 @@ G 篇有 21 个编号章节和一篇 ReAct 论文精读。下列实验都能离�
 | 什么时候需要检索、记忆或换模型？ | [G.02 主动补查](rag.html#agentic-rag) · [G.05 跨会话记忆](context-state-memory.html#cross-session-memory) · [G.10 选型](model-adapters.html#selection) · [G.18 状态与缓存](context-engineering-protocols.html#status-bar) |
 | 如何处理超时、取消和回执丢失？ | [G.11 有限纠正](agent-harness.html#correction) · [G.19 异步事件重放](async-agent-events.html#lab) |
 | 改完程序或策略，怎么验收？ | [G.14 轨迹前缀](agent-trace-evaluation.html#prefix-regression) · [G.20 Coding Agent](coding-agent.html#lab) · [G.21 版本与回滚](agent-improvement.html#versions) |
-| 如何利用失败记录继续改进？ | [P.03 推荐助手第二阶段](recommender-assistant-project.html#assistant-improvement) · [E.17 多轮强化学习选修实验](generative-rlvr.html#agentic-rl) |
+| 如何利用失败记录继续改进？ | [P.03 任务复验与改进](recommender-assistant-project.html#assistant-improvement) · [E.17 多轮强化学习选修实验](generative-rlvr.html#agentic-rl) |
 
 ## 术语速查
 
@@ -137,13 +135,15 @@ G 篇有 21 个编号章节和一篇 ReAct 论文精读。下列实验都能离�
 | 换一套评测条件，模型排名会变吗？ | [枚举六本书的候选组合](recommendation-benchmark.html) |
 | JEPA 预测的是什么？ | [改变小车的编码，观察零损失和表示坍塌](jepa.html) |
 
-## 三个综合项目
+## 三个独立挑战
+
+这三个编号和原有链接继续有效。每个挑战都有独立数据和检查。可从对应项目进入，也可以直接复现。
 
 | 项目 | 要完成的任务 | 本地代码与复现说明 |
 | --- | --- | --- |
-| [P.01 小型推荐系统](small-recommender-project.html) | 用同一批音频和请求比较热门推荐、协同过滤、向量召回与重排，找出哪一步改变了榜单。 | [用 Node.js 训练、中断和恢复](labs/capstone_recommendation/README.md) |
-| [P.02 一个语言模型怎样学习](tiny-language-model-project.html) | 从分词和标签位置开始，训练小模型，在固定题目上对照微调前后的结果。 | [训练小型 Transformer](labs/transformer/README.md) · [打包与验证](labs/language_model_project/README.md) |
-| [P.03 能行动的推荐助手](recommender-assistant-project.html) | 让助手查询目录、根据结果调整行动，再用独立规则检查 12 个任务的结果和成本。 | [回放已有记录或运行本地模型](labs/capstone_assistant/README.md) |
+| [P.01 查清一档节目为何落榜](small-recommender-project.html) | 用同一批音频和请求比较热门推荐、协同过滤、向量召回与重排，找出哪一步改变了榜单。 | [用 Node.js 训练、中断和恢复](labs/capstone_recommendation/README.md) |
+| [P.02 复现训练，检验微调得失](tiny-language-model-project.html) | 从分词和标签位置开始，训练小模型，在固定题目上对照微调前后的结果。 | [训练小型 Transformer](labs/transformer/README.md) · [打包与验证](labs/language_model_project/README.md) |
+| [P.03 核验 Agent 的任务与回执](recommender-assistant-project.html) | 让助手查询目录、根据结果调整行动，再用独立规则检查 12 个任务的结果和成本。 | [回放已有记录或运行本地模型](labs/capstone_assistant/README.md) |
 
 ## 本地实验
 

@@ -43,15 +43,17 @@ function programKit(name, units, mount, sandbox, advanced) {
       "  const input = process.argv[2] ? JSON.parse(require('node:fs').readFileSync(process.argv[2],'utf8')) : {};\n"+
       '  console.log(JSON.stringify('+entry+'(input),null,2));\n}\n';
   }
-  function html(code) {
+  function html(code,planner) {
     // All authored code remains a quoted worker payload, including literal closing script tags.
     const title=advanced?(name==='station'?'声间 · 改版评测':'两节课 · 计划执行'):
-      (name==='station'?'声间 · 我的电台':'两节课 · 我的选课助手');
+      (name==='station'?'声间 · 我的电台':'两节课 · 我的学习计划助手');
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'+
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title></head>'+
       '<body style="background:#f4f7fb;margin:0"><main id="app" style="max-width:980px;margin:auto;padding:16px"></main>'+
+      (planner?'<section id="planStage" tabindex="-1" hidden style="max-width:980px;margin:auto;padding:16px"><div id="planRun"></div></section>':'')+
       '<script>('+mount.toString()+')(document.getElementById("app"),"'+name+'",'+
-      JSON.stringify(code).replace(/</g,'\\u003c')+','+sandbox.toString()+',true);<\/script></body></html>';
+      JSON.stringify(code).replace(/</g,'\\u003c')+','+sandbox.toString()+',true'+
+      (planner?',{stage:document.getElementById("planStage"),mount:'+planner.toString()+'}':'')+');<\/script></body></html>';
   }
   function harness(tests,buildCli,buildPage) {
     const fs=require('node:fs');

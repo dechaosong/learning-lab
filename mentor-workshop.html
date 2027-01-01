@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>从零制作一个 AI Agent · 项目主线</title>
+<title>从零构建一个 AI Agent · 项目主线</title>
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
-<link rel="stylesheet" href="assets/project-workshop.css?v=66d55654e41b">
+<link rel="stylesheet" href="assets/project-workshop.css?v=162981d6b869">
 <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
 <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
@@ -16,24 +16,31 @@
   <a class="brand" href="index.html#build"><span class="brandmark">∂</span>学习实验室</a>
   <button class="btn nav-mobile-toggle" id="toggle" aria-expanded="false" aria-controls="lessonToc">项目目录</button>
   <a class="glossary-link" href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a>
-  <div class="nav-chapter">编程实战 · 项目主线<b id="projectTitle">从零制作一个 AI Agent</b></div>
+  <div class="nav-chapter">AI Agent 实战 · 学习计划助手<b id="projectTitle">从零构建一个 AI Agent</b></div>
   <nav class="lesson-toc" id="lessonToc" aria-label="按章学习"></nav>
   <div class="nav-bottom"><span id="progress"></span><div class="reading-track"><i id="bar"></i></div>
     <a href="build-agent.html">返回课程总览</a><span id="storage">草稿保存在本浏览器。换设备前请下载代码。</span></div>
 </aside>
 <main class="lesson-main" id="main-content">
-  <div class="topbar"><strong id="position"></strong><a href="build-agent.html">课程总览</a><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
+  <div class="topbar"><strong id="position"></strong><a href="build-agent.html">课程总览</a><a href="mentor-extension.html">选修拓展</a><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
   <article class="article-section" id="app" hidden>
     <div class="eyebrow">参考实现 · 可换数据</div>
-    <h2>把“每节”改成“总共”，再追问一次</h2>
-    <p>先看两节共 42 分钟的答复。按“总共 30 分钟”，看它如何重新组合。再把详情改成持续超时，观察调用次数和最终判定。</p>
+    <h2>25 分钟是每节还是总共？</h2>
+    <p>默认两节课合计 42 分钟。点“总共 25 分钟”，查明哪两节课加起来最短，为什么仍不能写入。改到 30 分钟，再点“核对这份计划并演练保存”。如果保存后没拿到回执，直接重试会怎样？</p>
+    <div class="pipeline" aria-label="任务流程"><div>识别目标<b>每节还是总共</b></div><div>只读工具<b>查目录与时长</b></div><div>用户确认<b>写入并查账</b></div></div>
     <div class="toolbar"><a class="btn primary" id="continue" href="#p1">开始写项目</a><button class="btn" id="referenceApp">下载可独立打开的示例网页</button></div>
     <div id="example"></div>
-    <p class="small muted">这里运行公开的参考实现。想试自己的成品，请到<a href="#graduate">验收与导出</a>。重新加载页面会清空试用记录，需要保留目录时请先导出 JSON。</p>
+    <section id="planStage" hidden tabindex="-1">
+      <h3>从一份答复到实际执行</h3>
+      <p>下方用同一份请求、目录和故障设置重新核验，再开启一次独立演练。先确认，选择“模拟写后超时”，最后按任务编号查账。改动上方需求会退出这次演练，确认不能沿用。</p>
+      <div id="planRun"></div>
+      <p>交付后展开“带去知识库查笔记”，用两条标题到<a href="mentor-extension.html#connect">个人知识库</a>查复习资料。写入只发生在本页的模拟账本中。</p>
+    </section>
+    <p class="small muted">这里运行公开的参考实现。想试自己的成品，请到<a href="#graduate">验收与导出</a>。重新加载会清空对话和模拟账本，只有主动记住的学习方式可以跨次保留。</p>
   </article>
 
   <article class="article-section" data-unit="从一条可核实的回答开始" id="p1" data-fixture="courses">
-    <div class="eyebrow">选课助手　/　项目第 1 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 1 章</div>
     <h2>先验一条答案，再动手做助手</h2>
     <p>“推荐两节数据课，每节不超过 25 分钟。”一个助手能立刻回复两个听起来很好的标题。你怎么知道这些课真的存在，时间没有编造，而且来自不同作者？</p>
     <details id="begin"><summary>从空文件开始 · 在浏览器写，或在自己的目录写</summary>
@@ -66,7 +73,7 @@ console.log([...db.values()].filter(r=&gt;r.author==='林').map(r=&gt;r.id))</di
   </article>
 
   <article class="article-section" data-unit="读懂目标和追问" id="p2" hidden>
-    <div class="eyebrow">选课助手　/　项目第 2 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 2 章</div>
     <h2>“每节 25 分钟”和“总共 25 分钟”差在哪？</h2>
     <p>读者追问“改成总共只有 30 分钟”。这句话没有重复主题和偏好，却改了时间限制。如果把两轮文字原样拼起来，程序可能只匹配第一个数字。我们只保留能说清含义的字段。</p>
     <div class="pipeline"><div>第一轮<b>数据 · 每节 25</b></div><div>下一句<b>改成总共 30</b></div><div>合并后的目标<b>数据 · 总共 30</b></div></div>
@@ -74,7 +81,7 @@ console.log([...db.values()].filter(r=&gt;r.author==='林').map(r=&gt;r.id))</di
     <p>支持一个目录主题、两节课。时长写 1 到 999 的阿拉伯数字。例子有“推荐两门数据课，每节课不超过25分钟，喜欢图解和实操”“摄影课，合计28分钟”。“每节”和“每节课”意思相同。只有“25分钟”、多主题、没识别的限定词都要求澄清。没有给时间条件可以不设上限。偏好支持图解、实操、故事。</p>
     <pre>{topic:"数据", each:25, total:null, tags:["实操","图解"]}
 {topic:"数据", each:null, total:30, tags:["实操","图解"]}</pre>
-    <p><code>parse</code> 是一套明确的语法规则，便于你逐项检查。时间条件只要在新消息里出现，就用本轮明确说出的整组时间条件替换旧的。两种条件也能在一句话里同时出现。没有新偏好时保留旧偏好。应用只会传入上次成功交付的目标，按“清除记忆”可以重新开始。</p>
+    <p><code>parse</code> 是一套明确的语法规则，便于你逐项检查。时间条件只要在新消息里出现，就用本轮明确说出的整组时间条件替换旧的。两种条件也能在一句话里同时出现。没有新偏好时保留旧偏好。应用只会自动传入上次成功交付的目标，按“清除本轮记忆”可以重新开始。</p>
     <ol><li>从目录现有主题中找命中的词，命中多个就返回带 <code>issue</code> 的对象。未命中时仅在有历史主题时承接。</li><li>先匹配“每节”“单节”“合计”“总共”等限定词，再读数字和“分钟”。每类上限最多出现一次。用 <code>replace</code> 的回调同时记录数值和移除已处理的词。</li><li>剩余文字中还出现不认识的内容，就把它放在澄清问题里。不要无声忽略“不要林老师”这样的新限制。</li></ol>
     <div data-probe>const topics=['数据','自然','摄影']
 const g=parse('两节数据课，每节25分钟，喜欢图解',topics)
@@ -86,7 +93,7 @@ console.log(parse('摄影课25分钟',topics))</div>
   </article>
 
   <article class="article-section" data-unit="写两个真的只读工具" id="p3" hidden>
-    <div class="eyebrow">选课助手　/　项目第 3 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 3 章</div>
     <h2>模型提议查详情，谁来决定能查哪些编号？</h2>
     <p>把所有课程一次性塞进提示词很方便，却很难判断某个结论到底从哪里来。我们把一张表拆成两个明确的读取接口。搜索回答“有哪些候选”，详情回答“时长与作者是什么”。</p>
     <div class="pipeline"><div>search<b>摄影</b></div><div>返回目录<b>H、I、J</b></div><div>read<b>只读这三个编号</b></div></div>
@@ -120,7 +127,7 @@ catch(e) { console.log(e.message) }</div>
   </article>
 
   <article class="article-section" data-unit="训练下一步动作模型" id="p4" hidden>
-    <div class="eyebrow">选课助手　/　项目第 4 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 4 章</div>
     <h2>先让模型学会四个动作，再看它选错时会怎样</h2>
     <p>目标明确时先搜索，看到结果才能读详情。单用条件判断就能写出这套流程。这里特意把“建议做什么”做成一个能被替换和测错的模型，把“允许做什么”留给下一章的宿主。</p>
     <div class="pipeline"><div>观察<b>5 个数</b></div><div>权重矩阵<b>4 行 × 5 列</b></div><div>四个动作<b>询问、搜索、读取、结束</b></div></div>
@@ -152,7 +159,7 @@ for (const n of [0,1,10,240]) {
   </article>
 
   <article class="article-section" data-unit="校验消息与回执" id="p5" hidden>
-    <div class="eyebrow">选课助手　/　项目第 5 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 5 章</div>
     <h2>模型选得再有把握，宿主也要验两次</h2>
     <p>如果有人把上次请求的详情回执发给当前请求，内容仍然可能是一门真实存在的课。对答案做事实核对很重要，但更早要解决的是“这是不是我刚才发出的这次调用”。</p>
     <div class="pipeline"><div>模型消息<b>只允许一个 action</b></div><div>工具执行<b>留下原件 #2</b></div><div>收到的副本<b>核对编号和内容</b></div></div>
@@ -175,7 +182,7 @@ console.log(accepted({error:'timeout'},receipt))</div>
   </article>
 
   <article class="article-section" data-unit="做约束求解与引用" id="p6" hidden>
-    <div class="eyebrow">选课助手　/　项目第 6 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 6 章</div>
     <h2>为什么不能先挑分数最高的那节？</h2>
     <p>现在手里有真实查询得到的摘要和详情。要求两节课、不同作者、总共 30 分钟。A 的个人得分最高，如果先固定 A，再找第二节，很容易错报“没找到”。这里有四个可选项，可以先在纸上列出所有组合。</p>
     <div class="pipeline"><div>第一选择<b>A · 18 分钟</b></div><div>剩余 12 分钟<b>只有 B，但作者相同</b></div><div>换一对<b>D + B · 28 分钟</b></div></div>
@@ -200,11 +207,13 @@ console.log(solve(g,{search,read}))</div>
   </article>
 
   <article class="article-section" data-unit="把工具接进决策循环" id="p7" hidden>
-    <div class="eyebrow">选课助手　/　项目第 7 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 7 章</div>
     <h2>慢了一次，为什么时长要引用第 3 次调用？</h2>
     <p>终于可以把模型和工具接在一起了。上一章的两个调用由你亲手按顺序写出。这次让模型逐轮提出动作，让程序检查建议，成功后才改变已知事实。模型先说 finish 也不代表任务已经完成。</p>
     <div class="pipeline"><div>第 1 次<b>查到编号</b></div><div>第 2 次<b>读详情，超时</b></div><div>第 3 次<b>重新读，核实成功</b></div></div>
     <h3>一张账本，两种记忆</h3>
+    <p>试用成品时，先记住“故事”偏好。清除本轮记忆，输入“摄影课，总共28分钟”，点“带入需求”。核对文本新增了“喜欢故事”，但没带入之前的时间限制。再试一句已明确喜欢图解的需求，旧偏好不会覆盖这句话。</p>
+    <p>短期上下文只传上一次交付的结构化目标。长期偏好由宿主在本浏览器保存一个经选择的标签，要使用时才写回输入框。模型没有读写本机存储或代替用户确认的权限。点“忘记偏好”会删除保存值，不会改写输入框已有的文字。</p>
     <p><code>ledger</code> 保存所有实际执行过的回执，包括超时那次。<code>seen</code> 只保存送达且核实成功的结果。<code>trace</code> 记录每轮状态、模型建议和执行情况。一次结束决策也占一轮，但不花工具预算。</p>
     <pre>第 1 轮　11000　search　#1 成功
 第 2 轮　11110　read　　#2 超时，seen 不变
@@ -247,7 +256,7 @@ for (const text of ['数据课，每节25分钟，喜欢图解和实操',
   </article>
 
   <article class="article-section" data-unit="独立判分与破坏测试" id="p8" hidden>
-    <div class="eyebrow">选课助手　/　项目第 8 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 8 章</div>
     <h2>一条看似正确的答案，能骗过检查程序吗？</h2>
     <p>让助手自己宣布“已完成”非常容易。你需要另外写一个读不到它内部判断的程序。给核验者原目录、已确认的目标和本次报告。先在纸上验一条，再把判定写成可重复运行的检查。</p>
     <div class="pipeline"><div>助手<b>给出结果和账本</b></div><div>核验者<b>从原目录重算</b></div><div>对比<b>约束、顺序和证据</b></div></div>
@@ -267,7 +276,7 @@ console.log(r.result,audit(data,g,r))</div>
   </article>
 
   <article class="article-section" data-unit="从单次任务到可复用应用" id="p9" hidden>
-    <div class="eyebrow">选课助手　/　项目第 9 章</div>
+    <div class="eyebrow">学习计划助手　/　项目第 9 章</div>
     <h2>换一个从没教过的主题，助手还能工作吗？</h2>
     <p>现在你有了四个能分别测试的部件。解析器读需求，模型选动作，宿主执行工具，核验者检查答案。最后一步只负责组装，并允许替换目录和决策函数。整个公共接口里不应该再有题号。</p>
     <div class="pipeline"><div>输入<b>中文需求与目录</b></div><div>本轮状态<b>目标、动作、观察</b></div><div>交付<b>结果、引用、判定</b></div></div>
@@ -317,7 +326,7 @@ for (const tape of [english,digits]) {
   </article>
 
   <article class="article-section" id="graduate" hidden>
-    <div class="eyebrow">独立交付 · 选课助手</div>
+    <div class="eyebrow">学习计划助手 · 主线验收</div>
     <h2>换一份输入，让自己的程序交付结果</h2>
     <a href="#x1" class="bridge">进阶项目 · 把选好的两节课加入学习计划 →<small>接上九章主线，写确认、查账和故障恢复。练习只操作本地模拟记录。</small></a>
     <p>把九段代码依次拼进同一个文件。从第一条检查开始执行，你的代码负责全部业务逻辑，课程只提供运行环境和页面控件。完成公开检查后，再做下面的迁移任务。</p>
@@ -370,6 +379,7 @@ node dist/app.cjs</pre>
     <p>查看 report.result，应是 J、H，共 26 分钟，引用第 1 和第 3 次执行。再加 data 字段，填入你自己的课程数组。</p>
     <p>把 dist 中的 <code>index.html</code> 单独移到另一目录，断网打开，重复刚才的试验。网页含你的源代码和界面，使用代码内的初始数据。修改后的数据需单独导出。只分享自己有权公开的材料，转发前检查代码和数据。</p>
     <a href="build-agent.html#finish">回到基础练习，核对另一个算例 →</a>
+    <p class="lablink"><a href="mentor-extension.html">选修拓展 · 搭建个人知识库 RAG →</a> · <a href="recommender-assistant-project.html">独立挑战 P.03 · 核验 Agent 的任务与回执 →</a></p>
   </article>
   <article class="article-section" data-extension="确认一份计划" id="x1" hidden>
     <div class="eyebrow">进阶项目　/　学习计划　01</div>
@@ -466,12 +476,15 @@ for (const actions of [['取消'],['确认','写后超时'],
       <p>每题再保存经过、写入次数和真实记录，帮助找原因。用这套方法复查<a href="build-agent.html#step8">原来的 12 道只读任务</a>时沿用各自的判分规则，不能把两组题的成功数相加当作一个模型分数。</p>
     </details>
     <section id="extraFinish">
+      <p class="lablink"><a href="mentor-extension.html">选修拓展 · 搭建个人知识库 RAG →</a> · <a href="recommender-assistant-project.html">独立挑战 P.03 · 核验 Agent 的任务与回执 →</a></p>
       <h3>交付 · 一次任务连续遇到读写超时</h3>
       <p>用户要两门摄影课，总共不超过 28 分钟。第一次读详情超时，写计划也丢了回执。先猜出证据编号、真实总时长和最终记录数。验收会再悄悄改一处引用，检查判分程序能否发现。</p>
       <button class="btn primary" id="extraExam">验收并运行我的计划助手</button>
       <output id="extraOutput" role="status"></output>
       <details><summary>看读写联合检查程序</summary><pre id="extraExamCode"></pre></details>
-      <div id="extraDelivery" hidden><div class="toolbar"><button class="btn primary" id="extraHtml">下载我的演练网页</button><button class="btn" id="extraCli">下载 app.cjs</button></div><div id="extraMine"></div></div>
+      <div id="extraDelivery" hidden>
+        <p>完整助手把所选的九章主线和这三章的代码放进同一个文件。先发一条新需求，再把答复交给模拟账本。改变需求后须重新确认。另存演练页可以只练固定故障。两种网页均可断网运行。</p>
+        <div class="toolbar"><button class="btn primary" id="combinedHtml">下载完整学习计划助手</button><button class="btn" id="extraHtml">下载固定任务演练页</button><button class="btn" id="extraCli">下载 app.cjs</button></div><div id="extraMine"></div></div>
       <p>终端把下面的内容存为 input.json，运行 <code>node app.cjs input.json</code>。J 和 H 共 26 分钟，证据 #1、#3，只有一次写入尝试和一份计划。删掉最后的“查账”，判分应该变化。</p>
       <pre>{"request":{"text":"摄影课，总共28分钟","fault":"once"},
  "key":"photo","actions":["确认","写后超时","查账"]}</pre>
@@ -481,10 +494,10 @@ for (const actions of [['取消'],['确认','写后超时'],
 </main>
 </div>
 <script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
-<script src="labs/from_zero/project.js?v=3355745065e2"></script>
-<script src="labs/from_zero/product.js?v=b933e99c68ed"></script>
-<script src="labs/from_zero/field.js?v=1179d75803d2"></script>
+<script src="labs/from_zero/project.js?v=f549bdab6b29"></script>
+<script src="labs/from_zero/product.js?v=a9d4250ca598"></script>
+<script src="labs/from_zero/field.js?v=d94c9336667b"></script>
 <script src="labs/from_zero/mentor.js?v=bfda6a175c5d"></script>
-<script src="assets/project-workshop.js?v=bf6866e637eb"></script>
+<script src="assets/project-workshop.js?v=842aa6689103"></script>
 </body>
 </html>

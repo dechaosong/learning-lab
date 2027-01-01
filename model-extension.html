@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本地模型部署与推理优化 · 学习实验室</title>
+<meta name="description" content="把训练过的信号灯模型启动为本机服务。逐字检查 KV 缓存的输出、运算量、耗时和空间预算。">
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<link rel="stylesheet" href="assets/project-extension.css?v=592f64d61b4f">
+<link rel="stylesheet" href="assets/model-extension.css?v=c83b7c3b30e4">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
+<script defer src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
+<script defer src="assets/project-extension.js?v=f2f0d76ef247"></script>
+<script defer src="labs/model_workshop/program.js?v=b501c6aaa7cd"></script>
+<script defer src="assets/model-extension.js?v=a2ba2a61f428"></script>
+</head>
+<body data-extension="model">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<main class="lesson-main extension-main" id="main-content">
+  <div class="topbar"><a href="index.html#build">← 项目实战</a><a href="model-workshop.html#p1">回到主线</a></div>
+  <header class="lesson-hero">
+    <p class="eyebrow">LLM 实战 · 选修拓展</p>
+    <h1>本地模型部署与推理优化</h1>
+    <p class="lede">模型读到“红灯”，写出“停”。为了决定该不该停笔，还要从头读一遍吗？先让同一份权重跑两条路，查清省下了哪些计算，再把模型交给另一个程序调用。</p>
+  </header>
+  <noscript>请启用本地 JavaScript 来运行对照实验和练习。终端步骤可独立完成。</noscript>
+
+  <section class="article-section" id="principle">
+    <h2>第二轮用得上什么？</h2>
+    <p>沿用<a href="model-workshop.html#p10">第十章</a>的单头 Transformer。每个位置产生一个查询 Q、一把键 K 和一个值 V。新位置的 Q 和可见位置的 K 逐一打分，分数经 softmax 变成权重，再对 V 加权求和。旧位置看不见后来写的字，所以追加新字时，旧的 K 和 V 仍然有效。</p>
+    <figure class="kv-diagram">
+      <figcaption>同一请求内的两轮预测 · 每格代表一行 K 和一行 V</figcaption>
+      <div><b>首轮 · 读入前缀</b><span class="kv-cells"><i>^</i><i>红</i><i>灯</i> → 停</span></div>
+      <div><b>第二轮 · 全部重算</b><span class="kv-cells"><i>^</i><i>红</i><i>灯</i><i>停</i> → $</span></div>
+      <div><b>第二轮 · KV 缓存</b><span class="kv-cells"><i class="old">^</i><i class="old">红</i><i class="old">灯</i><i>停</i> → $</span></div>
+      <p>实线格要新算，虚线格直接读。^ 表示句首，$ 表示句尾。两路的“停”都要和四个位置做注意力计算。</p>
+    </figure>
+    <p>首轮处理整个输入并给出第一个预测，叫预填充（prefill）。之后每轮把刚选出的字送回模型，叫逐步解码（decode）。缓存路径把 K 和 V 留在内存中，新位置仍要读以前的内容。每个新请求都从空缓存开始，权重可以共用。</p>
+    <p>主线曾分别检查 <code>^</code>、<code>^红</code>、<code>^红灯</code>，所以重算为 1 + 2 + 3 行。这里第一轮直接读 <code>^红灯</code>，第二轮再读 <code>^红灯停</code>，共 3 + 4 行。预测到句尾就结束，无需把它再送回去。</p>
+  </section>
+
+  <section class="article-section" id="compare">
+    <h2>同一份权重跑两遍</h2>
+    <p>浏览器用<a href="model-workshop.html#app">主线默认配方</a>在本机训练 80 步。180 个参数，6 句合成训练文本，种子 18，学习率 0.4。每步预测时排除句首，取剩余打分最高的一项。网页不连接任何模型服务。</p>
+    <p>先把生成上限设为 1，猜哪条路会少算。再改成 7，试试只输入“看”。可用字为红、绿、灯、旗、停、行、看，也能把前缀清空。</p>
+    <div class="lab">
+      <form id="model-form" novalidate>
+        <div class="kv-controls">
+          <label>前缀（最多 6 字）<input id="model-prompt" type="text" value="红灯" autocomplete="off"></label>
+          <label>生成上限（1 至 7 次）<input id="model-limit" type="number" min="1" max="7" value="7"></label>
+          <label>模拟预算（0 至 448 字节）<input id="model-budget" type="number" min="0" max="448" value="256"></label>
+        </div>
+        <div class="toolbar">
+          <button type="submit" class="btn primary" id="model-run">对照生成</button>
+          <button type="submit" class="btn" id="model-measure">重复计时</button>
+          <button type="button" class="btn" id="model-reset">重置实验</button>
+        </div>
+      </form>
+      <p role="status" id="model-status"></p>
+      <div id="model-output">
+        <div class="kv-results">
+          <div><b>逐轮重算</b><span id="model-full"></span></div>
+          <div><b>保留 KV</b><span id="model-cache"></span></div>
+        </div>
+        <ol id="model-steps"></ol>
+        <p id="model-cost"></p>
+        <p id="model-time" aria-live="polite"></p>
+      </div>
+    </div>
+    <h3>怎么读这四项结果？</h3>
+    <ul>
+      <li><strong>输出。</strong>核对每轮选出的字及停止原因，再比较同一输入下全部 9 项原始概率，取绝对差最大值，容差为 10⁻¹²。只核对最后的字会漏掉概率变化。</li>
+      <li><strong>计算量。</strong>设 p 是含句首的前缀长度，n 是实际预测次数。完整重算处理 p + (p + 1) + … + (p + n − 1) 行，缓存处理 p + n − 1 行。每行的注意力长度可能不同，行数只衡量 K/V 投影的工作量。</li>
+      <li><strong>空间。</strong>按每个数 8 字节估算。一层一头的 K 和 V 各有 4 个数，合计每位置 64 字节。只算保留的数值，不含数组、模型和临时计算。预算只是模拟，调低到 255 仍会完成对照。实际进程占用要另测。</li>
+      <li><strong>时间。</strong>两路各预热一组，随后交替先后顺序测 7 组。每组连续生成 32 次，取每组平均耗时的中位数。计入编码、前向、选字与记录，排除训练、网页绘制和网络。浏览器时钟精度、代码优化和垃圾回收都能影响小模型的结果。少算几行不能保证更快。</li>
+    </ul>
+    <details><summary>反例 · 只生成一个字或输入已经很长</summary>
+      <p>上限为 1 时，两条路都只做预填充。输入“红灯红灯红灯”时，句首加六字已经用完七个位置，仍能选出下一字，但无法送回模型继续算。输入“红灯停”则第一轮就选到句尾。观察两次停止原因的区别。</p>
+    </details>
+  </section>
+
+  <section class="article-section" id="deploy">
+    <h2>在本机启动和调用服务</h2>
+    <p>这一步选做。准备 Node.js 18 或更新版本和 curl，打开两个终端，都切到含 <code>index.html</code> 的课程目录。命令按 macOS 或 Linux 编写，无需联网或额外依赖。浏览器实验可以独立运行。</p>
+    <h3>1 · 让服务加载一次权重</h3>
+    <p>在<a href="model-workshop.html#app">主线试用区</a>用默认值点“从头训练并续写”，再点“下载恢复文件”。把自己生成的 <code>lamp-step-80.json</code> 放到课程根目录，在终端一运行下方命令。文件含全部语料和参数，只用合成数据，保留原件。</p>
+    <pre><code>node labs/model_workshop/serve.cjs lamp-step-80.json</code></pre>
+    <p>服务检查语料、词表、学习率和矩阵，恢复后更新 0 步。看到“已恢复，累计 80 步”再继续。没有恢复文件时，省略文件名即可在启动时按默认配方训练一次。服务只监听本机回环地址 <code>127.0.0.1</code>，由系统分配空闲端口。</p>
+    <h3>2 · 用同一请求查两次</h3>
+    <p>把终端一打印的整条 <code>curl</code> 命令复制到终端二运行。它把下面的 JSON 通过 HTTP POST 发到 <code>/generate</code>。请求只指定前缀、预测次数上限和推理方式。</p>
+    <pre><code>{"prompt":"红灯","limit":7,"mode":"cache"}</code></pre>
+    <p>默认 80 步模型应返回下面的结果。<code>text</code> 包含前缀，<code>tokens</code> 只列新预测，<code>rows</code> 表示处理的位置数。</p>
+    <pre><code>{"step":80,"mode":"cache","text":"红灯停","tokens":["停","$"],"stop":"句尾","rows":4}</code></pre>
+    <p>把命令中的 <code>cache</code> 改成 <code>full</code>，其余不变。应只改变模式和行数，4 变成 7。再换成“绿灯”，核对“绿灯行”。如果使用自己的语料或训练步数，请用同一份恢复文件在主线把温度设为 0、更新步数设为 0 再比对。</p>
+    <h3>3 · 试一次失败，确认能继续服务</h3>
+    <p>默认词表下，把“红灯”换成“蓝灯”，应收到词表错误。再发原来的请求，确认还能得到原结果。在终端一按 <kbd>Ctrl+C</kbd> 停止。这个教学服务没有身份验证，同机其他进程也可能调用它，请勿对外开放或用它传输私人数据。</p>
+    <details><summary>排错 · 服务没启动、连不上、结果不同</summary>
+      <ul>
+        <li>找不到文件时先检查当前目录和下载文件名。快照错误时使用主线导出的完整 JSON，最多 128 KiB。P.02 的模型有 212 个参数，恢复格式不同。</li>
+        <li>连接失败时确认终端一仍在运行。每次重启端口可能改变，重新复制它刚打印的命令。浏览器地址栏发的是 GET，服务只接受终端的 JSON POST。</li>
+        <li>若两个模式都和预期不同，检查训练步数、词表、生成上限和温度。若只有缓存路径不同，找到第一次分歧，检查是否为新请求重建了缓存，新位置编号是否从已缓存长度开始。</li>
+      </ul>
+    </details>
+  </section>
+
+  <section class="article-section" id="practice">
+    <h2>动手写两个检查函数</h2>
+    <p>第一次用已经生成的记录复算。第二次要在收到请求时就决定要不要接，事先不知道何时会遇到句尾。试想同一个“红灯”请求，给足 7 次预测机会，只有 256 字节时该怎么做？</p>
+    <div data-exercise></div>
+    <div data-exercise></div>
+    <details><summary>复盘 · 为什么事后放得下，事前却可能拒绝？</summary>
+      <p>“红灯”实际只算了 4 个位置，256 字节刚好。事前按最坏情况要预留 min(7, 3 + 7 − 1) = 7 个位置，共 448 字节。可以先把上限调为 2，再看是否能接。这里练的是保守准入规则，终端服务没有启用这条规则。</p>
+    </details>
+  </section>
+
+  <section class="article-section" id="next">
+    <h2>从单条请求走向队列</h2>
+    <p>打开<a href="labs/model_workshop/serve.cjs">本机服务源码</a>，从 <code>createService</code> 找到 <a href="assets/model-extension.js">infer</a>，再对照<a href="labs/model_workshop/program.js">主线参考程序</a>里的 <code>forward</code> 和 <code>cached</code>。这里为了与主线的贪心生成一致，增量路径也保留归一化前的打分来选字。</p>
+    <p>服务按请求同步推理，生成完成后一次性返回。想测排队、首字时间与取消释放，继续读<a href="inference-service-architecture.html">I.10 服务架构</a>和<a href="inference-performance.html">I.11 推理性能</a>。那组实验使用另一套 PyTorch 模型，测量范围和这里不同。</p>
+    <p><a href="model-workshop.html#p9">回到主线保存与恢复</a> · <a href="tiny-language-model-project.html">P.02 对照另一种恢复方案</a> · <a href="index.html#build">项目实战</a></p>
+  </section>
+</main>
+</body>
+</html>
