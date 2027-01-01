@@ -1,6 +1,8 @@
-# 从零做两个可以带走的项目
+# 从空文件开始做三个项目
 
-直接打开[推荐系统](../../build-recommender.html)或[AI Agent](../../build-agent.html)。可以先点“先试成品”，换一次请求，再点“从空文件开始”。每门课有 9 章主线和 3 章进阶，在浏览器中可断网完成。两门课的程序、数据和进度相互独立。
+打开[项目实战](../../index.html#build)，任选[推荐系统](../../build-recommender.html)、[小语言模型](../../model-workshop.html#app)或[学习计划助手](../../build-agent.html)。可以先试成品，换一次请求，再回第一章跟写。三门课各有 9 章主线，代码、数据与进度独立。电台和助手各有 3 章进阶。模型另有 1 章进阶，跟写命令和验收见[模型课说明](../model_workshop/README.md)。
+
+以下先介绍电台和助手的开发流程。也可以从[三个选修拓展](#三个选修拓展)直接开始。
 
 ## 从空白文件写出应用
 
@@ -76,6 +78,30 @@ PYTHON=.venv/bin/python node labs/from_zero/try-policy.cjs --bits '两节数据�
 ```
 
 每轮将状态转换为英文描述或二进制数字，读取四个候选字母的相对概率，再交给同一个宿主核验。没有网络请求，缺少本地模型会报错。录制时第一种写法完成两次工具调用，第二种第一步便错误地要求澄清，判为失败并以非零状态退出。所有可达状态都已给过示范，不能用这个例子推断开放任务表现。
+
+## 三个选修拓展
+
+每页都可以直接用合成示例。先改一个变量，写下对结果的预测。再做下方两道编程题，点“运行检查”，遇到困难时才打开参考实现。也可下载每道题，运行 `node 文件名.cjs`。拓展草稿和主线代码分开保存。
+
+- [电台点播](../../station-extension.html)沿用主线参考数据。默认 U1 的候选没有 F、L。先把模型看到的简介次序反过来，再打开语言召回。检查相关项在哪一步出现，别把语言分直接解读成点击概率。
+- [部署手写模型](../../model-extension.html)沿用默认 80 步模型。先核对全量和缓存推理得到相同的字符和停止位置，再看处理的位置数、内存预算和计时。可直接在课程根目录运行 `node labs/model_workshop/serve.cjs`。详见[模型课运行说明](../model_workshop/README.md)。
+- [个人知识库](../../mentor-extension.html)沿用课程标题。[试用助手](../../mentor-workshop.html#app)时保持默认需求，核对计划，点确认、模拟写后超时，再按编号查账。确认成功后展开“带去知识库查笔记”，把两条标题的 JSON 粘贴到[接入学习计划](../../mentor-extension.html#connect)。重新检索，核对当前版本和引文位置。页面不保存笔记。可下载的证据文件会含原文，请只分享合成示例。
+
+完成助手[进阶验收](../../mentor-workshop.html#x3)后，选择“下载完整学习计划助手”，用一个离线网页完成查课、确认、模拟写入和查账。网页使用本次选择的九章代码和三章进阶代码。修改需求会清空上一份演练。选择“下载固定任务演练页”则能保存并重放固定场景。点击“记住偏好”只在本浏览器记住一种学习方式。点击“带入需求”后才应用。用“忘记偏好”删除它。
+
+### 在完整仓库复跑公开权重模型
+
+复用 [E.16 本机环境与模型](../pretrained_adaptation/README.md)，首次准备需联网。下面的命令只读本机权重，使用 CPU，不需 API Key。请为每次训练选一个未使用的输出目录。最后一条命令需要先把知识库默认示例下载的 `mentor-evidence.json` 放在仓库根目录。在该目录没有同名输出时运行。
+
+```sh
+.venv/bin/python -B -m labs.from_zero.station-inference --request "What happens to footprints on the Moon?"
+.venv/bin/python -B -m labs.pretrained_adaptation.run --output lab-runs/my-llm-review
+.venv/bin/python -B -m labs.from_zero.mentor_generate mentor-evidence.json --item 1 > draft.json
+```
+
+1. 在电台拓展中，先自行标注相关编号 D，再粘贴第一条命令的 JSON，检查简介排列对语言打分的影响。去掉 `--request` 和句子可复现三条课堂请求的六次推理。
+2. 在[微调评测页](../../model-workshop.html#pretrained)导入第二条命令生成的 `report.json`。先用验证损失检查学习率选择，再对 8 道测试题和 6 道保留题逐条核对。固定小题集只适合教学。
+3. 在知识库的“实际调用语言模型”中导入 `draft.json`。模型只收到抄写要求和一条引文。网页按当前资料重新核对引用和逐字输出。回复添加了内容就退回原文。改动原文、重新检索，再导入旧草稿，检查错配能否被拦截。
 
 ## 需要拆开练习时
 
@@ -175,4 +201,4 @@ mkdir -p lab-runs
 python3 -B tools/package_build_courses.py lab-runs/learning-lab-practice.zip
 ```
 
-把生成的 ZIP 发给读者，解压后打开其中的 `learning-lab/index.html`。包内保留电台、选课助手和[小语言模型](../model_workshop/README.md)三门课、进阶项目、术语速查、实验、起步文件、参考程序和阅读指南。外部资料地址在包里显示为可复制的文字。完整课程的其他章节和真实模型选修留在仓库内。打包器只读取明确列出的课程文件，不打包浏览器草稿、自己的项目目录、模型缓存或运行日志。
+把生成的 ZIP 发给读者，解压后打开其中的 `learning-lab/index.html`。包内保留电台、[小语言模型](../model_workshop/README.md)和学习计划助手三门课、进阶项目、三个选修拓展、术语速查、实验、起步文件、参考程序和阅读指南。外部资料地址在包里显示为可复制的文字。独立挑战、其余章节、预训练模型的 Python 运行环境和权重需另备。打包器只读取明确列出的课程文件，不打包浏览器草稿、自己的项目目录、模型缓存或运行日志。

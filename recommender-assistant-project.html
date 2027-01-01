@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="把透明推荐打分、只读工具回执、异常恢复、独立结果判卷与本地真实小语言模型接成完整项目，重放全部 12 项固定任务并验证持久化恢复。">
-<title>P.03 一个能行动的推荐助手 · 学习实验室</title>
+<title>P.03 核验 Agent 的任务与回执 · 学习实验室</title>
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
 <link rel="stylesheet" href="assets/recommender-assistant-project.css?v=7c065194cd18">
 <link rel="stylesheet" href="assets/capstone-projects.css">
@@ -19,13 +19,12 @@
 <div class="lesson-shell">
 <aside class="lesson-nav" id="lessonNav" aria-label="章节导航"></aside>
 <main class="lesson-main" id="main-content">
-<div class="topbar"><a href="index.html#module-projects">学习实验室 / 综合项目</a><span>P.03 · 把推荐交付变成证据链</span></div>
+<div class="topbar"><a href="index.html#module-projects">学习实验室 / 项目实战</a><span>P.03 · 追查工具回执与执行结果</span></div>
 
 <header class="lesson-hero">
-<p class="eyebrow">P.03 · 目标、工具、列表、判卷</p>
-<h1>一个能行动的<br>推荐助手</h1>
-<p class="lede">用户说“给我两节适合的短课”。一个助手回答得头头是道，并不意味着它真的查过资料、算对了排名，或者遵守了原来的筛选条件。这个压轴项目将带你亲手交付一张可追溯的推荐列表，并留下别人能独立重放核验的完整证据链。</p>
-<p class="small">想亲手编程？在<a data-practice href="index.html#build">首页的编程实战</a>从第一课开始，或继续上次写到的函数。</p>
+<p class="eyebrow">AI Agent 实战 · 独立挑战 P.03</p>
+<h1>核验 Agent 的任务与回执</h1>
+<p class="lede">用户说“给我两节适合的短课”。怎样证明助手真的查过资料、核对了时长，而且没用错请求的回执？这里换成一份只读的八节短课目录和 12 个固定任务。先重放失败，再分别统计交付、合理拒绝和失败。无需先做个人电台。</p>
 <ul class="objectives">
 <li>冻结结构化用户目标，实际执行三种只读工具，把“工具调用建议”和“已核验的客观事实”严格分开。</li>
 <li>从目录数据透明计算候选分数与约束，让每一条推荐理由都指向本次请求的真实观察字段。</li>
@@ -34,7 +33,7 @@
 <li>在<a href="#assistant-improvement">第二阶段</a>从失败记录提出改法，把规则实验、微调样本和真实模型成绩分开验收。</li>
 </ul>
 <div class="lesson-meta"><span>建议 110–140 分钟</span><span>两阶段项目 ＋ 真实模型实践 · 十道练习</span><span>浏览器工作台 ＋ 本地 CPU 模型实操</span></div>
-<p class="small muted">建议先修：<a href="small-recommender-project.html">P.01 小型推荐系统</a> 以及 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-workflows.html">G.04 智能体循环</a>、<a href="agent-evaluation.html">G.08 智能体评估</a>；按需回看 <a href="rag.html">G.02 检索证据</a>、<a href="context-state-memory.html">G.05 上下文与状态</a>、<a href="agent-verification.html">G.06 核验</a>、<a href="agent-recovery.html">G.07 恢复</a>、<a href="multi-agent-collaboration.html">G.09 协作成本</a>（无需先学完 H.04 蒸馏、H.05 长上下文或 H.08 多模态）。</p>
+<p class="small muted">建议先读 <a href="tool-calling.html">G.03 工具调用</a>、<a href="agent-workflows.html">G.04 智能体循环</a>、<a href="agent-evaluation.html">G.08 智能体评估</a>；按需回看 <a href="rag.html">G.02 检索证据</a>、<a href="context-state-memory.html">G.05 上下文与状态</a>、<a href="agent-verification.html">G.06 核验</a>、<a href="agent-recovery.html">G.07 恢复</a>、<a href="multi-agent-collaboration.html">G.09 协作成本</a>（无需先学完 H.04 蒸馏、H.05 长上下文或 H.08 多模态）。</p>
 <aside class="note"><strong>实现说明：</strong>前半部分的浏览器工作台用公开的规则控制器来演示状态流转，目录查询、数值推荐、异常恢复与独立判卷均在本地真实运行；所有工具都是只读查询，不涉及下单、写库或在线 API。后半部分会进一步接入本地 CPU 上的真实小语言模型（<code>SmolLM2-135M-Instruct</code>）与 SQLite 持久化记录，对比分析真实模型会带来哪些新问题。</aside>
 </header>
 
@@ -417,17 +416,14 @@ python3 labs/capstone_assistant/mechanism_checks.py --output lab-runs/my-p03-hos
 <nav class="chapter-pagination" id="chapterPagination" aria-label="章节切换"></nav>
 </main>
 </div>
-<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=632ac44dcecc"></script>
+<script src="assets/curriculum.js?v=5dd5f610fe88"></script>
+<script src="assets/lesson.js?v=ee2a565731f3"></script>
 <script src="assets/recommender-assistant-project-core.js?v=2c906fb08d0f"></script>
 <script src="assets/recommender-assistant-project.js?v=0d1017bf5ef3"></script>
 <script src="assets/capstone-projects-evidence.js"></script>
 <script src="assets/capstone-projects.js"></script>
 <script src="assets/assistant-intent.js"></script>
 <script src="assets/agent-regression.js?v=f31db5a681af"></script>
-<script src="assets/study.js?v=8fffb84dc8bb"></script>
-<script>
-if (new URLSearchParams(location.search).get('preview') === '1') document.querySelector('[data-practice]').href = 'index.html?preview=1#build';
-</script>
+<script src="assets/study.js?v=680320f66747"></script>
 </body>
 </html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>推荐系统 × LLM · 让电台听懂这次点播</title>
+<link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<link rel="stylesheet" href="assets/project-extension.css?v=592f64d61b4f">
+<link rel="stylesheet" href="assets/station-extension.css?v=a41223e57623">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
+<script defer src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
+<script defer src="assets/project-extension.js?v=f2f0d76ef247"></script>
+<script defer src="labs/from_zero/station.js?v=8400b97e896b"></script>
+<script defer src="assets/station-extension.js?v=865e0e2efa64"></script>
+</head>
+<body data-extension="station">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<main class="lesson-main extension-main" id="main-content">
+<div class="topbar"><a href="index.html#build">← 项目实战</a><a href="station-workshop.html#p1">回到主线</a></div>
+<header class="lesson-hero">
+<p class="eyebrow">推荐系统实战 · 选修拓展</p>
+<h1>推荐系统 × LLM<br>让电台听懂这次点播</h1>
+<p class="lede">U1 平常爱听科学，今天却想听植物如何生长和传播。节目单里明明有《森林的来信》和《风中的种子》，为什么连一集都没推给他？你要找出是哪一步漏掉了节目，再用代码验证自己的判断。</p>
+</header>
+<section class="article-section" id="path">
+<h2>一句点播怎样进榜</h2>
+<p>接着用主线的 12 期节目和 432 条合成曝光。先做个预测。假如排队等分的节目里根本没有植物故事，把大语言模型（LLM）的打分权重拉到最高能救回来吗？</p>
+<figure class="station-path">
+  <div class="station-branches">
+    <div><strong>平常喜欢什么</strong><span>历史曝光和点击</span><b>↓</b>主线模型估计点击率</div>
+    <div><strong>这次想听什么</strong><span>请求和 12 期英文简介</span><b>↓</b>LLM 为节目编号打分</div>
+  </div>
+  <div class="station-junction">↓　每路取前几名，按编号合并　↓</div>
+  <div class="station-out"><strong>候选池</strong> → 融合两种分数 → 逐项重排 → 最多播三期</div>
+  <figcaption>召回决定谁有机会入选。语言分可以只参与池内排序，也可以再开一路召回，把新节目送进池子。</figcaption>
+</figure>
+<p class="note">浏览器用主线参考代码现场训练推荐模型，计算候选和榜单。LLM 部分回放本机 SmolLM2-135M-Instruct 的 6 次真实推理，无需联网。下方可用完整仓库<a href="#offline">为自己的句子运行模型</a>。</p>
+</section>
+
+<section class="article-section" id="listen">
+<h2>调一份三期节目单</h2>
+<p>先保留默认设置，只拖动语言权重。再勾选倒序，最后打开语言召回。每一步都看一眼 F 和 L 是否进池。实验独立于你的主线草稿。</p>
+<div class="lab station-lab">
+<div class="lab-head"><h3>点播台</h3><button type="button" class="btn" id="station-reset">重置实验</button></div>
+<div class="station-controls controls" id="station-controls">
+  <label>听众的点播<select id="station-request">
+    <option value="0">想听植物生长或传播</option>
+    <option value="1">讲讲城市里的公共交通</option>
+    <option value="2">阳光怎样传播或转向</option>
+    <option value="3" hidden disabled>自己导入的请求</option>
+  </select></label>
+  <label>历史偏好<select id="station-user">
+    <option value="U1">U1 · 常听科学</option>
+    <option value="U2">U2 · 常听城市</option>
+    <option value="U3">U3 · 常听自然</option>
+    <option value="new">新听众 · 没有历史</option>
+  </select></label>
+  <label for="station-width"><span>每路取前 <output id="station-width-value">3</output> 期</span><input type="range" min="1" max="12" value="3" id="station-width"></label>
+  <label for="station-alpha"><span>语言权重 α　<output id="station-alpha-value">0.85</output></span><input type="range" min="0" max="1" step="0.05" value="0.85" id="station-alpha"></label>
+  <label for="station-penalty"><span>重复主题扣分　<output id="station-penalty-value">0.00</output></span><input type="range" min="0" max="0.3" step="0.01" value="0" id="station-penalty"></label>
+  <div>
+    <label class="inline"><input type="checkbox" id="station-reverse">倒序给模型看节目</label>
+    <label class="inline"><input type="checkbox" id="station-language">加一路语言召回</label>
+  </div>
+</div>
+<p id="station-prompt" class="small"></p>
+<div class="station-inspect">
+  <div><strong>① 历史召回</strong><span id="station-history"></span></div>
+  <div><strong>② 语言打分</strong><span id="station-llm"></span></div>
+</div>
+<div id="station-verdict" class="note" role="status"></div>
+<div id="station-feed"></div>
+<h3>同一个候选池，换三种排法</h3>
+<div class="station-metrics" id="station-metrics"></div>
+<p class="small">相关节目由课程预先标注，和听众以前的点击分开。Recall@3 是前三命中的相关期数除以全部相关期数。NDCG@3 还奖励靠前的命中。只比较同一请求、同一标注下的结果。</p>
+<details>
+<summary>逐期查分，找出被漏掉的节目</summary>
+<p class="small">★ 表示本次标注的相关节目。语言份额始终在完整 12 期上计算。池外节目列出两路原始分数供诊断，不参与融合排序。</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="十二期节目分数，可横向滚动">
+<table class="matrix-table">
+<thead><tr><th>节目</th><th>召回来源</th><th>历史分</th><th>语言份额</th><th>融合分</th><th>最终名次</th></tr></thead>
+<tbody id="station-rows"></tbody>
+</table>
+</div>
+</details>
+<details>
+<summary>核查本次输入、词元与原始分数</summary>
+<p class="small">模型接收两段消息。下方展示套用聊天模板前的文本。两种排列的输出数组都按 A 到 L 保存，与输入排列无关。logps 为自然对数概率。</p>
+<pre id="station-evidence"></pre>
+</details>
+</div>
+
+<h3>三个单独排查的故障</h3>
+<ol class="step-list">
+<li><strong>相关节目没进池。</strong> 重置后 F、L 都缺席。保持默认权重，勾倒序，模型首选变成 L，但它依然不能上榜。再开语言召回，L 才有机会。加大每路宽度也能扩大候选池。</li>
+<li><strong>节目进池了，顺序却很差。</strong> 重置后换 U3，语言权重从 0 调到 1。F、L 都还在池内，前三却从 C、F、L 变成 A、C、F。此时再加宽召回无法直接修好排序。试着只换输入顺序，看看首选是否稳定。</li>
+<li><strong>新听众没有历史。</strong> 改选新听众，关掉语言召回，每路取 2。主线只剩热门一路，最多只能播两期。语言权重再高也只会重排这两期。开启语言召回后，再看新增候选和命中是否一起增加。</li>
+</ol>
+</section>
+
+<section class="article-section" id="math">
+<h2>沿着 A 的分数算一遍</h2>
+<p>重置到植物请求。我们把点播和节目简介手工写成英文，让模型只回答一个编号。程序先核实 A 到 L 在回答开头各占一个不同的词元，再用一次前向计算读取下一个词元的概率。模型没有生成整张榜单或推荐理由。</p>
+<ol class="step-list">
+<li><strong>语言份额 q。</strong> A 的原始概率约 0.2417，12 个合法编号的概率之和约 0.8372。其余概率落在其他词元上。限定答案只能是编号，A 就占 0.2417 ÷ 0.8372 ≈ 0.289。若合法编号合计概率很小，即使份额很高也要谨慎。</li>
+<li><strong>融合分 s。</strong> 用主线的历史分 h 和语言份额 q 算 <code>s = (1 − α) × h + α × q</code>。A 的 h 约 0.515，默认 α 为 0.85，所以 s 约 0.323。这是教学用的排序规则。两路分数含义不同，混合后不能解释成点击概率。</li>
+<li><strong>重排。</strong> 逐个选出当前最高分。已经选过同主题的节目时，从对应候选的融合分扣一次设定值。当前分打平就先看融合分，再按编号升序。这样可以增加主题种类，也可能把第二期相关节目挤掉。</li>
+</ol>
+<details>
+<summary>手算题 · F 和 L 相关，前三为 C、F、L，两个指标各是多少？</summary>
+<p>Recall@3 为 2 ÷ 2 = 1。第 r 名相关时得 1 ÷ log₂(r + 1)，否则得 0。把实际得分除以理想榜单的得分，NDCG@3 = (0.631 + 0.500) ÷ (1 + 0.631) ≈ 0.693。漏掉的相关节目也计入理想榜单，最多计三期。没有标注时两个指标都不计算。</p>
+</details>
+<p class="warning"><strong>该相信这个模型吗？</strong> 三句请求在正序下都把 A 排在语言分第一，倒序都选 L。换了顺序就换首选，说明这批结果对排列敏感。仅凭两种排列无法分离所有位置和上下文影响。正式比较时应固定候选、多换排列和请求，并在独立样本上评估。</p>
+<p>模型每次都看全 12 期。拖动宽度只改变浏览器里的筛选，无法预测模型只看缩小后的候选会怎样回答。大目录通常要先低成本召回，再把短名单交给模型。要验证那种做法，需要用对应的短名单重新推理。</p>
+</section>
+
+<section class="article-section" id="code">
+<h2>动手实现两步</h2>
+<p>下面两题分别检查语言分和重排，参考实现和点播台使用同一套函数。练习独立运行，点播台始终使用参考实现。</p>
+<div data-exercise></div>
+<div data-exercise></div>
+</section>
+
+<section class="article-section" id="offline">
+<h2>把自己的句子交给模型</h2>
+<p>选做。完整仓库需先备好 F.10 的本地环境和固定权重。先从上面逐期查分的表里选出符合请求的编号，记下答案后再看模型表现。例如想听月球上的痕迹，可以先标 D。</p>
+<pre><code>.venv/bin/python -B -m labs.from_zero.station-inference --request "What happens to footprints on the Moon?"</code></pre>
+<p>在仓库根目录运行，把引号中的内容换成自己的请求，建议用简短英文。脚本核对本地快照后用 CPU 分别跑正序和倒序，只打印结果，不联网。去掉 <code>--request</code> 和句子即可复跑全套 6 条课堂记录。离线分享版可直接回放，另跑模型需要完整仓库。</p>
+<div class="controls">
+<label>相关节目编号，连续填写，留空时不计指标<input id="station-truth" type="text" maxlength="12" placeholder="例如 D" autocomplete="off"></label>
+<label>单条请求的 JSON 记录<textarea id="station-raw" rows="4" spellcheck="false" autocomplete="off" placeholder="粘贴带 --request 运行时打印的 JSON 对象"></textarea></label>
+<button class="btn primary" type="button" id="station-import">校验并在点播台试用</button>
+<p id="station-message" role="status"></p>
+</div>
+<p class="small">只在本页内存使用，重置实验可清除。页面核对版本字段、目录、排列和数值格式，无法证明粘贴的内容确实来自模型。导入后沿用当前听众和参数，按自己的标注计分。</p>
+<h3>接着读</h3>
+<p><a href="station-workshop.html#p7">主线第 7 章 · 推荐列表</a>　<a href="small-recommender-project.html">P.01 · 查清节目为何落榜</a>　<a href="text-recommendation-lab.html">F.09 · 真实文本推荐</a>　<a href="llm-reranking-lab.html">F.10 · 固定候选的 LLM 重排</a></p>
+<p class="small">源码依据为 <code>labs/from_zero/station.js</code>、<code>labs/from_zero/station-inference.py</code> 和 <code>labs/text_recommendation/rerank.py</code>。本页新增的 6 条记录使用电台目录，与 F.10 的候选和结果分别保存。</p>
+</section>
+</main>
+</body>
+</html>

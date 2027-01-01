@@ -49,9 +49,9 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
         await page.screenshot({path: path.join(output, 'home-' + width + '.png')});
       }
     }
-    const entries = await page.locator('#catalogList .chapter-row, #mathCards h3 a, #projectCards h3 a, #module-guides b a')
-      .evaluateAll(es => es.map(e => e.getAttribute('href')).sort());
-    assert.deepEqual(entries, published.map(([, c]) => c.href).sort());
+    const entries = await page.locator('#catalogList .chapter-row, #mathCards h3 a, #projectCards a.challenge, #module-guides b a')
+      .evaluateAll(es => es.map(e => e.href).sort());
+    assert.deepEqual(entries, published.map(([code, c]) => new URL(c.href + (code.startsWith('P.') ? '?preview=1' : ''),base).href).sort());
     assert.match(await page.locator('#heroSummary').innerText(), new RegExp('9 篇主线 · '+published.length+' 个单元'));
     assert.equal(await page.locator('.map-node').count(), 9);
     assert.equal(await page.locator('#mathCards article').count(), 14);
@@ -77,7 +77,7 @@ const hash = file => crypto.createHash('sha256').update(fs.readFileSync(path.joi
     assert.equal(await page.locator('.status-filter').isHidden(),allReady);
     if (!allReady) await page.click('[data-filter="ready"]');
     else await page.click('#expandAll');
-    const readySelector = allReady ? '#catalogList .chapter-row:visible, #module-guides b a:visible, #mathCards h3 a:visible, #projectCards h3 a:visible'
+    const readySelector = allReady ? '#catalogList .chapter-row:visible, #module-guides b a:visible, #mathCards h3 a:visible, #projectCards a.challenge:visible'
       : '#catalogList .chapter-row:visible, #extraRows .chapter-row:visible';
     assert.equal(await page.locator(readySelector).count(), published.length);
     if (!allReady) await page.click('[data-filter="all"]');

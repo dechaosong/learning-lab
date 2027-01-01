@@ -1,5 +1,13 @@
 # 课程实现约定
 
+## 三个项目、选修拓展和独立挑战（2027-01-01）
+
+- 首页 `#build` 按个人电台、小语言模型、学习计划助手排列。旧锚点 `#projects` 和 `#module-projects` 仍可定位。P.01–P.03 各自有编号和独立数据。Agent 路线由 G.21 进入 P.03。旧路线中 P.01 未读完时仍回到原小节，已读完则续到 P.03。路线源在 [build_catalog.py](tools/build_catalog.py)，项目标题和先修在 [outline.json](docs/curriculum-v2/outline.json)。
+- [三门拓展](assets/project-extension.js)使用同一套预览、保存、撤销、隔离执行和导出逻辑。每个方向以 `learning-lab-extension-v1-<项目名>-` 记录两题代码、验收结果和最后位置。主线草稿、进阶和拓展分开。跨机迁移仍双端主动选择代码，遇到已有代码的组整组跳过。浏览器可选的学习方式不进入迁移文件。知识库内容、模拟确认和回执不写入学习记录。
+- [试用与导出](labs/from_zero/product.js)共用相同的前端。电台扩大候选时使用原历史，结算才写入合成反馈。助手把刚执行的需求、目录、原有目标和故障设置传给[写入演练](labs/from_zero/field.js)，后者重新计算计划，每次从空账本开始。只在模拟账本写入且核对成功后提供两条标题的 JSON。助手完整网页可从进阶验收导出，主线验收仍仅使用九章已写代码。
+- [微调评测](assets/model-review.js)基于 E.16 的监督审计和实测回复，逐条重判，不采用文件里原有的分数。更新固定题集时同步更新题干和测试。电台点播、真实模型评测和知识库都支持离线回放。复跑和导入方法见[实战课说明](labs/from_zero/README.md#三个选修拓展)。[本机服务](labs/model_workshop/serve.cjs)只接受教学模型的恢复文件，浏览器无需连接服务。
+- 更新脚本后，重建目录并运行全站检查。另运行 `node tools/check_project_paths.cjs`、`node tools/check_project_workshop.cjs`、`node tools/check_model_workshop.cjs`、`node tools/check_build_courses.cjs` 和三个 `tools/check_*_extension.cjs`。解压新生成的项目包后，这七个脚本均可追加解压目录参数。完整的路径检查还可附加 E.16 的 `report.json` 与合成示例第一条的 `draft.json`。
+
 ## 学习中心、跨章实验与第三门实战课（2027-01-01）
 
 - [学习入口](assets/study.js)向首页与快捷搜索提供同一份补充索引。`workshops` 是三门实战课，`labs` 的 `codes` 指定哪些章节显示相关实验。按完整编号搜索时优先匹配原课。导学开放数由 [生成器](tools/build_catalog.py) 统计实际 `ready` 条目。新页面独立于编号课程，原有 162 个单元的编号和读完条件不变。
@@ -47,7 +55,7 @@ node tools/check_model_workshop.cjs
 
 ## 编程实战课（2026-12-27）
 
-[个人电台](build-recommender.html)和[短课助手](build-agent.html)通过首页的“编程实战”进入。两页复用课内目录、普通练习和术语查找，独立于编号课程的 162 个单元。首页单列实战搜索结果与续读链接。原路线上的上次访问位置继续由 `study.js` 管理。
+[个人电台](build-recommender.html)和[学习计划助手](build-agent.html)通过首页的“项目实战”进入。两页复用课内目录、普通练习和术语查找，独立于编号课程的 162 个单元。首页单列实战搜索结果与续读链接。原路线上的上次访问位置继续由 `study.js` 管理。
 
 ### 项目主线
 

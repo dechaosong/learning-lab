@@ -1,0 +1,57 @@
+.kb-flow, #kb-sources, .kb-options {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));
+  gap:12px;
+  padding:0;
+  list-style:none;
+}
+.kb-flow > li, .kb-source {
+  margin:0;
+  padding:14px;
+  border-radius:12px;
+  background:var(--paper);
+  border:1px solid var(--line);
+  font-size:15px;
+}
+.kb-flow strong { display:block; color:var(--blue); margin-bottom:6px }
+.kb-flow li:last-child { background:var(--teal-soft) }
+.kb-flow li:last-child strong { color:#176f60 }
+.kb-lab h3 { margin:18px 0 12px }
+.kb-lab h3:first-child { margin-top:0 }
+.kb-lab label { display:block; font-size:15px; font-weight:540 }
+.kb-lab :is(input:not([type=checkbox]),textarea,select) {
+  display:block;
+  width:100%;
+  margin-top:6px;
+  font:16px/1.6 var(--body);
+  color:var(--ink);
+  padding:9px;
+  border:1px solid #a9b9ce;
+  background:white;
+  border-radius:12px;
+}
+.kb-lab textarea { resize:vertical }
+@supports (appearance:base-select) {
+  .kb-lab select { display:flex }
+}
+#kb-sources { counter-reset:source }
+.kb-source { counter-increment:source }
+.kb-source > label::before { content:"D" counter(source) " · "; color:var(--blue) }
+.kb-lab .toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:16px 0 }
+.kb-source .toolbar { margin-bottom:0; justify-content:space-between }
+.kb-lab .toolbar label { margin:0; min-height:44px }
+.kb-lab .btn { white-space:normal; min-height:44px }
+.kb-lab .btn:disabled { opacity:.6; cursor:default }
+.kb-lab [role=status] { color:#2c5079; margin:12px 0; font-size:15px }
+.kb-record { padding:16px 0; border-top:1px solid var(--line) }
+.kb-answer { color:#176f60; font-weight:600 }
+.kb-quote, .kb-trace { font-size:15px; padding:14px; background:var(--paper); border-radius:10px; margin:10px 0 }
+.kb-quote p, .kb-snippet { white-space:pre-wrap }
+.kb-trace p, .kb-quote p { margin-block:6px }
+.kb-trace { margin:8px 12px; background:white }
+.kb-lab details { font-size:15px }
+.kb-lab :is(summary,button,input,textarea,select):focus-visible { outline:3px solid var(--blue); outline-offset:2px }
+@media (max-width:520px) {
+  .kb-quote,.kb-trace,.kb-source { padding:10px }
+  .kb-trace { margin:6px }
+}

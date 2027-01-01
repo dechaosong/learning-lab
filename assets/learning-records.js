@@ -7,7 +7,7 @@
   const size='learning-lab-reading-size-v1', history='learning-lab-llm-history-last-v1';
   const common=[progress,review,saved,position,size,history];
   const projects=[
-    ['station','个人电台',3],['mentor','选课助手',3],['model','小语言模型',1]
+    ['station','个人电台',3],['model','小语言模型',1],['mentor','学习计划助手',3]
   ].map(([id,title,extras])=>{
     const prefix='learning-lab-project-v1-'+id+'-';
     const fields=['last','passed','extraPassed', ...Array.from({length:9},(_,i)=>'code'+i),
@@ -16,7 +16,11 @@
     const valid=id==='model'? /^(p[1-9]|p10|graduate)$/ : /^(p[1-9]|x[1-3]|graduate)$/;
     return {id,title,extras,prefix,fields,valid};
   });
-  const groups=projects.concat([
+  const extensions=projects.map(({id,title})=>({
+    id,title:title+'拓展',prefix:'learning-lab-extension-v1-'+id+'-',valid:/^task[12]$/,
+    fields:['last','code0','code0-ok','code1','code1-ok']
+  }));
+  const groups=projects.concat(extensions,[
     ['radio','电台基础练习','samples snapshot neighbors embedding merge fit rerank metrics feedback'],
     ['agent','助手基础练习','choose context authorize inspect pair cite loop judge']
   ].map(([id,title,list])=>({
@@ -156,7 +160,7 @@
       throw Error('未能保存，已撤销本次写入。'+e.message);
     }
   }
-  const api={progress,review,saved,size,position,history,projects,snapshot,plan,commit,maxBytes};
+  const api={progress,review,saved,size,position,history,projects,extensions,snapshot,plan,commit,maxBytes};
   if (typeof module!=='undefined' && module.exports) module.exports=api;
   else root.LearningRecords=api;
 })(globalThis);

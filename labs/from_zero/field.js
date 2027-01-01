@@ -1,7 +1,7 @@
 'use strict';
 
 // Kept self-contained so the same experiment can run from one offline HTML file.
-function mountField(root,name,code,sandbox,standalone=false) {
+function mountField(root,name,code,sandbox,standalone=false,handoff=null) {
   const station=name==='station';
   const app=root.attachShadow({mode:'open'});
   const get=id=>app.getElementById(id);
@@ -58,6 +58,11 @@ function mountField(root,name,code,sandbox,standalone=false) {
     ${!station && standalone?'<button id="pause">保存演练进度</button><button id="resume">恢复演练</button>':''}</footer>
     <small id="hint"></small>
   </section>`;
+  if (handoff) {
+    requests.push(handoff);
+    get('task').add(new Option('来自刚才的对话 · 重新核验'));
+    get('task').selectedIndex=requests.length-1;
+  }
   let round=3, selected='U4', actions=[], version=0, report, validation, batch;
   const result=get('result'), message=get('message');
   const passes=s=>s.b.topics-s.a.topics>=0.15 && s.delta>=-0.03 && s.b.reach>=s.a.reach;
@@ -104,6 +109,9 @@ function mountField(root,name,code,sandbox,standalone=false) {
       <ol class="steps">${plan.items.map(c=>`<li>${esc(c.id)}　${esc(c.title)}<small>${esc(c.author)} · ${esc(c.minutes)} 分钟 · 证据 #${esc(c.source.join('、#'))}</small></li>`).join('')}</ol>`:''}
       <div class="line">${r.next.map((action,i)=>`<button data-action="${esc(action)}" class="${i?'':'primary'}">${esc(names[action])}</button>`).join('')}</div>
       <div class="paper">${esc(({待确认:'核对约束、时长和证据后再确认。',待写入:'已取得确认。选一次提交情形，观察宿主能知道什么。',待核对:'不知道写入是否生效。先预测账本里有几行，再查账。',可重试:'已查明没有记录，可用同一编号再写一次。',已存:'任务完成，核对下面的工具端原件。',确认过期:'目标改变，旧确认失效。重新演练后再授权。',已取消:'已撤回确认，不再执行。',无方案:'没有可写入的两节课，写工具不可用。',次数耗尽:'已确认两次都未写入。达到上限，任务失败。'})[r.status])}</div>
+      ${plan && r.verdict==='交付'?`<details id="shareTitles"><summary>带去知识库查笔记</summary>
+      <p>只复制两条标题即可。打开知识库的“接入学习计划”，粘贴下面的 JSON。它只用来查资料，不能代替保存回执。</p>
+      <pre>${esc(JSON.stringify({items:plan.items.map(({title})=>({title}))},null,2))}</pre></details>`:''}
       <h3>宿主看见的经过</h3><ol class="steps">${r.log.map(x=>`<li>${esc(x.action.includes('超时')?'提交超时':names[x.action])} → ${esc(x.status)}<small>累计尝试写入 ${esc(x.attempts)} 次</small></li>`).join('')}</ol>
       <details id="ledger"><summary>旁观者查看工具端原件</summary><p>共 ${r.rows.length} 份计划。调用者需要通过回执或查账得知结果。</p><pre>${esc(JSON.stringify(r.rows,null,2))}</pre></details>`;
     result.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>{
@@ -152,7 +160,7 @@ function mountField(root,name,code,sandbox,standalone=false) {
       get('freeze').hidden=round===4;
       get('freeze').disabled=true;
       get('weight').textContent=input.lambda.toFixed(2);
-    } else get('task').disabled=actions.length>0;
+    } else get('task').disabled=!!handoff || actions.length>0;
     get('save').disabled=true;
     get('hint').textContent='';
     result.querySelectorAll('button').forEach(b=>b.disabled=true);
@@ -204,7 +212,7 @@ function mountField(root,name,code,sandbox,standalone=false) {
       validation=undefined;round=3;selected='U4';
       get('lambda').value='0.6';get('width').value='4';get('predict').selectedIndex=0;
     }
-    else {actions=[];get('task').selectedIndex=0;}
+    else {actions=[];get('task').selectedIndex=handoff?requests.length-1:0;}
     draw();
   };
   get('save').onclick=()=>{

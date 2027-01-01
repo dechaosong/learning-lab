@@ -422,6 +422,8 @@ async function field(page,temp,dir,[name,overview,legacy]) {
   await page.waitForSelector('#extraMine .stats');
   const html=await download(page,'#extraHtml');
   assert.equal(html,kit.extra.html(reference));
+  const combined=station?null:await download(page,'#combinedHtml');
+  if (!station) assert.equal(combined,kit.html(reference,require('../labs/from_zero/field.js')));
   assert.equal(await download(page,'#extraCli'),kit.extra.cli(reference));
   await layout(page);
   await page.setViewportSize({width:1280,height:820});
@@ -498,6 +500,29 @@ async function field(page,temp,dir,[name,overview,legacy]) {
   await page.goto(target(temp,saved));
   await page.setViewportSize({width:320,height:780});
   await fieldControls(page,'#app',station,true);
+  if (combined) {
+    const assistant=saved.replace('-field.html','-assistant.html');
+    fs.writeFileSync(assistant,combined,{flag:'wx'});
+    await page.goto(target(temp,assistant));
+    await page.waitForSelector('#app #stagePlan');
+    await page.fill('#app #ask','摄影课，总共28分钟');
+    await page.selectOption('#app #fault','once');
+    await page.press('#app #ask','Enter');
+    await page.locator('#app #display').filter({hasText:'共 26 分钟'}).waitFor();
+    await page.click('#app #stagePlan');
+    const plan=page.locator('#planRun');
+    await plan.locator('[data-action="确认"]').click();
+    await plan.locator('.stats').filter({hasText:'待写入'}).waitFor();
+    assert.match(await plan.locator('#result').innerText(),/证据 #1、#3/);
+    assert.ok(await plan.locator('#task').isDisabled());
+    for(const action of ['写后超时','查账']) await plan.locator('[data-action="'+action+'"]').click();
+    await plan.locator('#shareTitles summary').click();
+    const record=JSON.parse(await plan.locator('#shareTitles pre').textContent());
+    assert.deepEqual(record.items.map(x=>x.title),['认识快门','窗边的光']);
+    assert.match(await plan.locator('#ledger').textContent(),/共 1 份计划/);
+    await page.fill('#app #ask','总共 20 分钟');
+    assert.equal(await plan.locator('.stats').count(),0);
+  }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
   console.log(name,packed?'分享包':'完整站点','进阶三章、对照执行、故障演练、进度隔离与独立网页通过');
 }

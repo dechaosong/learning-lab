@@ -10,16 +10,19 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ("build-recommender.html", "build-agent.html", "station-workshop.html", "mentor-workshop.html",
-         "workshop-reading.html", "model-workshop.html")
+         "workshop-reading.html", "model-workshop.html",
+         "station-extension.html", "model-extension.html", "mentor-extension.html")
 ASSETS = (
-    "interface.css", "interface.js",
+    "interface.css", "interface.js", "favicon.svg",
     "lesson.css", "lesson.js", "study.css", "ai-terms.js", "build-course.css",
     "build-course.js", "build-recommender.js", "build-agent.js",
     "small-recommender-project-core.js", "recommender-assistant-project-core.js",
     "capstone-projects-evidence.js", "project-workshop.js", "project-workshop.css",
-    "model-workshop.js", "model-workshop.css",
+    "model-workshop.js", "model-workshop.css", "pretrained-adaptation-evidence.js", "model-review.js",
+    "project-extension.js", "project-extension.css", "station-extension.js", "station-extension.css",
+    "model-extension.js", "model-extension.css", "mentor-extension.js", "mentor-extension.css",
 )
-MODEL = ("program.js", "kit.js", "app.js", "create.cjs", "README.md")
+MODEL = ("program.js", "kit.js", "app.js", "create.cjs", "serve.cjs", "README.md")
 LABS = (
     "workbook.js", "radio.js", "agent.js", "radio-checks.js", "agent-checks.js",
     "run-practice.js", "station.js", "mentor.js", "project.js", "product.js", "field.js", "create-project.cjs",
@@ -28,18 +31,23 @@ LABS = (
 HOME = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>学习实验室 · 编程实战</title><link rel="stylesheet" href="assets/lesson.css">
+<title>学习实验室 · 项目实战</title><link rel="stylesheet" href="assets/lesson.css">
 <link rel="stylesheet" href="assets/interface.css">
-<style>main{max-width:900px;margin:auto;padding:24px}h1{font-family:var(--display)}
-.card a{display:block;font-size:18px;font-weight:600}input{width:100%}</style></head>
-<body><main id="build"><h1>从零写出自己的项目</h1>
-<p>解压后直接打开，选择一门开始。三门课的起步代码、参考实现、实验和验收都在本地。
-分享包附课程与图书阅读指南，延伸阅读需联网，助手的外部模型选修需要完整仓库。默认实验都使用合成教学材料。</p>
+<style>main{max-width:940px;margin:auto;padding:clamp(16px,4%,38px)}h1{font-family:var(--display)}
+.cards{display:grid;gap:14px;margin:24px 0 32px}
+.cards .card{padding:16px 20px}.card b{display:block;color:var(--muted);font-size:14px}.card a{display:inline-flex;align-items:center;min-height:44px;margin-right:15px}
+.card a:first-of-type{display:flex;font-size:20px;font-weight:650}input{width:100%}</style></head>
+<body><main id="build"><h1>项目实战</h1>
+<p>每门课都能从空文件写到独立应用。选择一门，先试成品或直接开始。三项拓展均可离线练习。</p>
 <div class="cards">
-<div class="card"><a href="build-recommender.html">从零搭建一个推荐系统 →</a>9 章主线 + 3 章进阶 + 9 节练习 · 训练电台、逐人评估改版</div>
-<div class="card"><a href="build-agent.html">从零制作一个 AI Agent →</a>9 章主线 + 3 章进阶 + 8 节练习 · 查证选课、确认计划、超时后查账</div>
-<div class="card"><a href="model-workshop.html">从零训练一个小语言模型 →</a>9 章主线 + 1 章进阶 · 写注意力、训练模型、从断点恢复并续写</div>
+<div class="card"><b>推荐系统实战 · 9 章主线 + 3 章进阶</b><a href="build-recommender.html">搭建个人电台 →</a>
+<a href="station-workshop.html#app">先试成品</a><a href="station-workshop.html#p1">开始编程</a><a href="station-extension.html">拓展 · 语言模型重排</a></div>
+<div class="card"><b>LLM 实战 · 9 章主线 + 1 章进阶</b><a href="model-workshop.html">训练一个小语言模型 →</a>
+<a href="model-workshop.html#app">先试成品</a><a href="model-workshop.html#p1">开始编程</a><a href="model-workshop.html#pretrained">微调评测</a><a href="model-extension.html">拓展 · 本地推理服务</a></div>
+<div class="card"><b>AI Agent 实战 · 9 章主线 + 3 章进阶</b><a href="build-agent.html">制作学习计划助手 →</a>
+<a href="mentor-workshop.html#app">先试成品</a><a href="mentor-workshop.html#p1">开始编程</a><a href="mentor-extension.html">拓展 · 个人知识库</a></div>
 </div>
+<p>示例使用合成资料。默认随包回放公开权重模型在本机的运行记录。运行预训练模型和 P.01–P.03 独立挑战需完整课程。包内小模型服务使用 Node.js 18 或更新版本。</p>
 <h2 id="terms">术语速查</h2><label>搜索中英文名称或缩写<input type="search" placeholder="如 Agent、Skill、Embedding"></label>
 <div id="entries"></div></main><script src="assets/ai-terms.js"></script>
 <script>
@@ -61,7 +69,7 @@ function render() {
 input.addEventListener('input',render);
 render();
 if (new URLSearchParams(location.search).get('preview')==='1')
-  document.querySelectorAll('.card a').forEach(a=>a.href+='?preview=1');
+  document.querySelectorAll('.card a').forEach(a=>a.search='?preview=1');
 </script></body></html>
 """
 
@@ -79,6 +87,8 @@ def course(name):
         ref = urlsplit(match[1])
         if name == "workshop-reading.html" and ref.scheme == "https":
             return '<b>' + match[2] + '</b><small class="address">' + escape(match[1]) + '</small>'
+        if ref.path.endswith("-project.html") and match[2].startswith("独立挑战"):
+            return match[2].rstrip(" →") + "（完整课程）"
         return match[0] if ref.path in ("", "index.html", *PAGES) else match[2]
 
     html = re.sub(r'<a [^>]*?\bhref="([^"]+)"[^>]*>(.*?)</a>', link, html)

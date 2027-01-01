@@ -73,12 +73,6 @@
 .toolbox-card h3{font-size:13px;font-weight:600;margin:0 0 8px}
 .toolbox-card p{font-size:11px;color:var(--muted);line-height:1.9;margin:0 0 10px}
 .toolbox-card .used-by{font-size:10px;color:#8a9cb2;border-top:1px solid #edf0f6;padding-top:9px}
-.project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.project-card{padding:21px;background:white;border:1px solid var(--line);border-radius:10px}
-.project-meta{display:flex;justify-content:space-between;align-items:center;font:10px var(--mono);color:#8b9cb0}
-.project-card h3{font:600 19px/1.6 var(--display);margin:16px 0 10px}
-.project-card p{font-size:12px;color:var(--muted);line-height:1.95;margin:0 0 14px}
-.project-goal{font-size:11px;color:#587696;border-top:1px solid var(--line);padding-top:12px;line-height:1.9}
 .method-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:10px;background:white;overflow:hidden}
 .method-step{padding:20px}
 .method-step+.method-step{border-left:1px solid var(--line)}
@@ -101,12 +95,7 @@
 .chapter-description{font-size:12px}}
 @media(max-width:1100px){
 .toolbox-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.project-grid{grid-template-columns:1fr}
-.project-card{display:grid;grid-template-columns:1fr 1.4fr;gap:0 20px}
-.project-meta{grid-column:1/-1}
-.project-card h3{grid-column:1;grid-row:2}
-.project-card p{grid-column:2;grid-row:2;margin-top:16px}
-.project-goal{grid-column:1/-1}}
+}
 @media(max-width:800px){
 .module-summary{padding:16px}
 .module-body{padding:0 16px 12px}
@@ -143,8 +132,6 @@
 .toolbox-card h3{font-size:12px}
 .toolbox-card p{font-size:10px}
 .toolbox-card .used-by{font-size:9px}
-.project-card{display:block}
-.project-card p{margin-top:0}
 .section-head{align-items:flex-start}
 .site-footer{display:block}
 .site-footer>span{display:block;margin:6px 0}
@@ -250,23 +237,6 @@
 .map-node .code { font-size:12px; }
 .map-node:last-child text:not(.code) { font-size:13px; }
 #catalogTools { padding-top:0; padding-bottom:10px; }
-.build-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.build-choices article { display:flex; flex-direction:column; align-items:flex-start; padding:22px 24px; border:1px solid #cddbed; background:white; border-radius:12px; }
-.build-choices article>span { color:#295bce; font-weight:600; font-size:13px; }
-.build-choices article+article>span { color:#087563; }
-.build-choices h3 { margin:9px 0; font-size:19px; }
-.build-choices h3 a { color:var(--ink); }
-.build-choices h3 a:hover { color:var(--blue); text-decoration:underline; }
-.build-choices p { flex:1; margin:0; color:var(--muted); font-size:14px; }
-.project-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px; margin-top:18px; font-size:14px; }
-.project-actions .project-go { background:var(--blue); color:white; padding:9px 14px; border-radius:7px; font-weight:600; }
-.project-actions .project-go:hover { background:#1746ad; }
-.build-resume:not([hidden]) { display:inline-block; margin-top:14px; font-weight:550; }
-@media(max-width:760px) {
-  .build-choices { grid-template-columns:1fr; }
-  .build-choices article { padding:16px; }
-  .build-choices h3 { font-size:17px; }
-}
 .demo-head, .demo-stats, .slope-control { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 #demoLoss { color:#047565; font:600 16px var(--mono); }
 #demoReset { background:transparent; color:var(--blue); border:0; padding:7px 0 7px 5px; font-size:14px; }
@@ -336,7 +306,7 @@
 .study-start { margin:8px 2px 12px; align-items:center; color:var(--muted); gap:0 20px }
 .study-start label, .study-start legend { min-height:44px; display:flex; align-items:center; font-size:14px; color:var(--muted) }
 .route-grid { gap:20px }
-.home-main :is(.llm-start,.learning-map,.module,.toolbox-card,.project-card,.method-grid,.build-choices article,.guide-strip div) { background:white; border:none; border-radius:22px; box-shadow:var(--elevation) }
+.home-main :is(.llm-start,.learning-map,.module,.toolbox-card,.method-grid,.build-choices article,.guide-strip div) { background:white; border:none; border-radius:22px; box-shadow:var(--elevation) }
 .llm-start, .learning-map { padding:23px; max-width:none }
 .route-grid h3, .build-choices h3 { color:var(--ink); font-size:21px; line-height:1.4; letter-spacing:-.015em; font-weight:680 }
 .llm-start p, .build-choices p { font-size:15px; color:var(--muted) }
@@ -348,9 +318,6 @@
 .map-title b { font-size:18px; color:var(--ink) }
 .map-hint { font-size:14px; line-height:1.55; color:var(--muted); margin:0 4px 14px }
 .map-node.route-member rect { stroke-width:1.6; stroke-dasharray:5 2 }
-.build-choices article>span { display:flex; gap:10px; align-items:center }
-.build-choices article>span::before { content:""; width:34px; height:34px; border-radius:10px; background:repeating-linear-gradient(90deg,white 0 2px,transparent 2px 5px) center / 17px 13px no-repeat,linear-gradient(#57acff,#0764e9) }
-.build-choices article+article>span::before { background:radial-gradient(circle at 41% 50%,#087866 1.6px,transparent 2px),radial-gradient(circle at 59% 50%,#087866 1.6px,transparent 2px),linear-gradient(white,white) center / 20px 13px no-repeat,linear-gradient(#1dc9ab,#048175) }
 .home-main .search-field { border:none; border-radius:16px; background:var(--fill); min-height:48px }
 .search-field input { font-size:16px }
 .catalog-controls button,.status-filter button { min-height:44px; color:var(--blue) }
@@ -362,11 +329,11 @@
 .module-number { font:650 18px var(--body); background:var(--blue-soft); color:var(--blue); width:40px; height:40px; border-radius:12px }
 .module:nth-child(3n + 2) .module-number { background:#efeafd; color:#6940c7 }
 .module:nth-child(3n) .module-number { background:#def6ee; color:#057361 }
-.module-title h3,.toolbox-card h3,.project-card h3,.method-step h3 { font-size:18px; font-weight:650; line-height:1.5 }
-.module-title p,.toolbox-card p,.project-card p,.method-step p,.chapter-description,.chapter-info p,.module-description { font-size:14px; color:var(--muted) }
+.module-title h3,.toolbox-card h3,.method-step h3 { font-size:18px; font-weight:650; line-height:1.5 }
+.module-title p,.toolbox-card p,.method-step p,.chapter-description,.chapter-info p,.module-description { font-size:14px; color:var(--muted) }
 .chapter-title { color:var(--ink); font-size:16px }
 .chapter-row { border-color:var(--line) }
-.module-count,.chapter-code,.catalog-note,.toolbox-card .used-by,.badge.ready,.project-goal,.site-footer,.site-footer a { font-size:13px; color:var(--muted) }
+.module-count,.chapter-code,.catalog-note,.toolbox-card .used-by,.badge.ready,.site-footer,.site-footer a { font-size:13px; color:var(--muted) }
 .badge.ready { color:#036656; border-radius:9px }
 @media(max-width:1160px) {
   .home-main { padding-inline:20px }
@@ -478,15 +445,43 @@
 .home-shelf small { display:block;font-size:13px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums }
 .home-shelf a:hover { color:var(--blue);text-decoration:none }
 .history-route,#historyMatches a,#labMatches a { display:inline-flex;align-items:center;min-height:44px;font-size:14px }
-.build-choices article[data-project=model]>span { color:#6541ac }
-.build-choices article[data-project=model]>span::before { background:linear-gradient(135deg,#8461cd,#52339b);content:'Aa';color:white;display:grid;place-items:center;font:650 16px/1 var(--body);flex:none }
-@media(min-width:1281px) {
-  .build-choices { grid-template-columns:repeat(3,minmax(0,1fr)) }
-  .build-choices article { padding:20px }
-  .build-choices article>span { flex-wrap:wrap }
+/* One entry point per project. Keep the two old section fragments usable. */
+#build { position:relative }
+.section-alias { position:absolute; top:0; left:0 }
+.build-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; container-type:inline-size }
+.build-choices article {
+  --tint:#007364; --wash:#e1f6f0;
+  display:flex; flex-direction:column; min-width:0; padding:22px; scroll-margin-top:16px
 }
-@media(min-width:761px) and (max-width:1280px) {
-  .build-choices article:last-child { grid-column:1/-1 }
+.build-choices [data-project=model] { --tint:#6740ac; --wash:#f0eafd }
+.build-choices [data-project=agent] { --tint:var(--blue); --wash:var(--blue-soft) }
+.project-type { display:flex; align-items:center; gap:10px; color:var(--tint); font-size:15px; font-weight:650 }
+.project-type svg { width:38px; height:38px; padding:7px; border-radius:12px; background:var(--wash); stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+.build-choices h3 { margin:16px 0 8px }
+.build-choices h3 a { color:inherit }
+.build-choices h3 a:hover,.project-more:hover { color:var(--blue) }
+.build-choices p { flex:1; margin:0; line-height:1.75; text-wrap:pretty }
+.project-size { margin-top:14px; color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums }
+.project-actions { display:flex; flex-wrap:wrap; align-items:center; gap:5px 16px; margin:14px 0 17px; font-size:15px }
+.project-actions a,.build-resume:not([hidden]) { display:inline-flex; align-items:center; min-height:44px; font-weight:550 }
+.project-actions .project-go { background:var(--blue); color:white; line-height:1.35; text-align:center }
+.project-actions .project-go:hover { background:#0049ae; text-decoration:none }
+.build-resume:not([hidden]) { margin:-10px 0 10px }
+.project-more:not([hidden]) { display:grid; grid-template-columns:3.2em 1fr auto; align-items:center; min-height:49px; padding:9px 0; border-top:1px solid var(--line); color:var(--ink); font-size:15px; line-height:1.45 }
+.project-more span { font:600 13px/1.5 var(--body); color:var(--tint) }
+.project-more.challenge span { font:13px var(--mono); color:var(--muted) }
+.project-more::after { content:'›'; color:var(--muted); padding-left:6px; font-size:19px }
+.build-choices article { padding-bottom:10px }
+@container (max-width:950px) {
+  .build-choices article { padding:16px 16px 6px }
+  .build-choices h3 { font-size:19px }
+  .project-actions { gap:6px 12px }
+  .project-actions .project-go { padding:10px 13px }
+}
+@media(max-width:1110px) and (min-width:901px), (max-width:830px) {
+  .build-choices { grid-template-columns:1fr; gap:12px }
+  .build-choices h3 { margin:10px 0 6px }
+  .project-size { margin-top:8px }
 }
 @media(max-width:1250px) {
   .home-shelf { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px }

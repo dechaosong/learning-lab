@@ -6,10 +6,10 @@
 <title>从零训练一个小语言模型 · 学习实验室</title>
 <meta name="description" content="从字符编号开始，手写能训练、续写和恢复的单头 Transformer。只需浏览器，九章主线和一章进阶可断网完成。">
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
-<link rel="stylesheet" href="assets/project-workshop.css?v=66d55654e41b">
+<link rel="stylesheet" href="assets/project-workshop.css?v=162981d6b869">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
-<link rel="stylesheet" href="assets/model-workshop.css?v=991aa045bcd7">
+<link rel="stylesheet" href="assets/model-workshop.css?v=39431467f74c">
 <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-workshop="model">
@@ -19,13 +19,13 @@
   <a class="brand" href="index.html#build"><span class="brandmark">∂</span>学习实验室</a>
   <button class="btn nav-mobile-toggle" id="toggle" aria-expanded="false" aria-controls="lessonToc">项目目录</button>
   <a class="glossary-link" href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a>
-  <div class="nav-chapter">编程实战 · 信号灯<b>从零训练一个小语言模型</b></div>
+  <div class="nav-chapter">LLM 实战 · 信号灯<b>从零训练一个小语言模型</b></div>
   <nav class="lesson-toc" id="lessonToc" aria-label="分章阅读"></nav>
   <div class="nav-bottom"><span id="progress"></span><div class="reading-track"><i id="bar"></i></div>
-    <a href="index.html#build">回到编程实战</a><span id="storage">草稿只保存在当前浏览器，换设备前请下载代码。</span></div>
+    <a href="index.html#build">回到项目实战</a><span id="storage">草稿只保存在当前浏览器，换设备前请下载代码。</span></div>
 </aside>
 <main class="lesson-main" id="main-content">
-  <div class="topbar"><strong id="position"></strong><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
+  <div class="topbar"><strong id="position"></strong><a href="#app">试用成品</a><a href="#graduate">验收与导出</a><a href="#pretrained">真实模型</a><a href="model-extension.html">部署与推理</a></div>
   <noscript>请启用浏览器本地 JavaScript，以便运行实验和检查自己的代码。</noscript>
   <article class="article-section" id="app" hidden>
     <div class="eyebrow">参考实现 · 随时可换语料</div>
@@ -41,6 +41,7 @@
     <p>做一个能续写信号短句的程序。见到“红灯”接“停”，见到“绿灯”接“行”。如果只给最后一个字，模型能区分这两种情况吗？先<a href="#app">试试训练成品</a>，再从一个空白文件开始。</p>
     <div class="pipeline" aria-label="项目路线"><div>第 1、2 章<b>分句和计数</b></div><div>第 3 至 6 章<b>前向与求导</b></div><div>第 7 至 9 章<b>训练、续写、恢复</b></div></div>
     <p>你将亲手实现一个简化的 Transformer 解码器。默认模型有 180 个可训练参数，浏览器在本地计算真实梯度。没有在线接口，也不需要显卡。几句短文只能训练出很窄的续写能力。第 10 章再改造它，尝试微调和增量推理。</p>
+    <p class="lablink">想接着做工程实验？<a href="#pretrained">用开放权重模型做微调评测</a>，或<a href="model-extension.html">把手写模型变成本地服务</a>。两项选修可以分别完成。还可以<a href="workshop-reading.html#model">带着题目选课和读书</a>。</p>
     <details><summary>第一次写 JavaScript？从这里试一行</summary>
       <p>变量存一个值。函数接收输入，<code>return</code> 交还输出。数组下标从 0 开始。<code>map</code> 逐个变换，<code>reduce</code> 逐个累加，<code>new Set</code> 按首次出现顺序保留不同元素。</p>
       <pre>function lengths(rows) {
@@ -196,16 +197,59 @@ return {vocab, train:a.map(doc), dev:b.map(doc)}</pre>
       <p>独立网页里有你的实现。请检查源码后再分享。它会从默认配置启动，训练结果另存为 JSON。命令行可运行 <code>node app.cjs</code> 或 <code>node app.cjs input.json</code>。</p>
       <div id="mine"></div>
     </div>
-    <p class="lablink"><a href="#p1">回第 1 章</a> · <a href="#p10">做进阶</a> · <a href="tiny-language-model-project.html">P.02 对照另一套实现</a></p>
+    <p class="lablink"><a href="#p1">回第 1 章</a> · <a href="#p10">做进阶</a> · <a href="tiny-language-model-project.html">独立挑战 P.02 · 复现训练与评测</a> · <a href="#pretrained">复跑真实模型</a> · <a href="model-extension.html">部署与推理</a></p>
+  </article>
+  <article class="article-section" id="pretrained" hidden>
+    <div class="eyebrow">LLM 实战　/　真实模型选修</div>
+    <h2>颜色题全对就能交付吗？</h2>
+    <p>刚写的模型只有 180 个参数。现在切换到已经过指令训练的开放权重模型 SmolLM2-135M-Instruct，要求它读取目录，只回答目标物品的颜色。两套模型的词表、参数、恢复文件都不同。</p>
+    <pre>Catalog: K70: red; Z70: blue.
+What color is K70? Reply with only the lowercase color word.</pre>
+    <p>先写下你认可的输出。若模型多说一句解释，下游只接受单个颜色词的程序还能用吗？本实验只去掉回复首尾的空白，再与标准答案逐字比较。你可以在下方逐题复核。</p>
+    <div class="pipeline"><div>底座推理<b>记录原始回复</b></div><div>16 条训练样本<b>8 条验证选学习率</b></div><div>固定评测<b>8 题测试 + 6 题保留</b></div></div>
+    <h3>先订条件，再看每题输出</h3>
+    <p>约定 8 道颜色题必须全对。另用 6 道英语问题检查模型能否按指定格式作答。试着收紧参数预算和保留题要求。页面在本地对已保存的回复重新判分，不会在浏览器加载大模型。</p>
+    <div class="review-form">
+      <label>允许更新的参数<select id="reviewBudget"><option value="300000">最多 30 万</option><option value="135000000">最多 1.35 亿</option><option value="0">保持冻结</option></select></label>
+      <label>至少答对几道保留题<select id="reviewMinimum"><option>4</option><option>0</option><option>2</option><option>5</option><option>6</option></select></label>
+      <label>题集<select id="reviewSplit"><option value="test">颜色测试题</option><option value="retention">保留能力题</option></select></label>
+      <label>题号<select id="reviewTask"></select></label>
+    </div>
+    <p class="walk" role="status" id="reviewDecision"></p>
+    <pre id="reviewQuestion" lang="en" tabindex="0"></pre>
+    <p id="reviewTarget"></p>
+    <div id="reviewCards"></div>
+    <p class="small">引号标出实际回复的边界。只因格式不符而失分，和事实答错是两种不同的失败。例如保留题 00 问 2 + 2，底座的完整句包含正确数字，但不符合“只答数字”的要求。</p>
+    <details><summary>检查学习率是怎样选出来的</summary>
+      <p>训练 32 步后，在验证集逐个有效词元计算平均负对数似然，越小越好。两种方法各试两个学习率，各自选出损失更小的一次，再计算最终成绩。</p>
+      <ul id="reviewSelection"></ul>
+      <p>全参数微调会更新整个底座。LoRA 在每层注意力的 Q、V 投影旁训练小矩阵，保持原有参数冻结。省下的是更新和优化器状态的开销，推理时仍然需要底座。</p>
+    </details>
+    <h3>在自己的电脑上复跑</h3>
+    <ol>
+      <li>使用完整仓库，按 <a href="environment-setup.html">0.03</a> 和 <a href="labs/pretrained_adaptation/README.md">E.16 实验说明</a> 准备 Python 环境及固定版本的公开权重。首次准备需联网。分享包只含网页回放和报告分析，默认不下载模型。</li>
+      <li>在项目根目录执行下方命令。输出必须是 <code>lab-runs</code> 下的新目录。程序先加载本机底座，保存贪心生成记录，再分别训练全参数和 LoRA，重新加载选中的权重复核。使用 CPU，训练需要额外内存和磁盘空间。</li>
+    </ol>
+    <pre>.venv/bin/python -m labs.pretrained_adaptation.run --output lab-runs/my-llm-review</pre>
+    <p>完成后导入输出目录里的 <code>report.json</code>。试着复制一份报告，删去一次失败的生成记录再导入。核对错误原因，并检查上一份正常结果是否仍可查看。</p>
+    <div class="toolbar"><label>导入本次复跑报告<input id="reviewFile" type="file" accept=".json,application/json"></label><button type="button" class="btn" id="reviewReset">恢复课程示例</button></div>
+    <p role="status" id="reviewSource">正在回放课程内置的 CPU 实测记录。</p>
+    <details class="challenge"><summary>验收 · 什么情况下一个方案都不能选？</summary>
+      <p>恢复示例，最多更新 30 万个参数，保留题至少答对 4 道。LoRA 更新 230,400 个参数，两组分别通过 8/8 和 4/6。要求提到 5 道后没有方案达标。全参数方案虽然颜色题也全对，保留题只通过 2/6。</p>
+      <p>测试与训练共享模板和颜色，只换了物品编号。六道探针也不足以判断通用能力。看过结果再改门槛只能用于探索，正式结论需要事先确定指标并换新题。</p>
+    </details>
+    <p class="lablink"><a href="pretrained-adaptation.html">E.16 复算监督位置和训练成本</a> · <a href="model-extension.html">将手写小模型部署到本机 →</a></p>
   </article>
 </main>
 </div>
-<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/study.js?v=8fffb84dc8bb"></script>
+<script src="assets/curriculum.js?v=5dd5f610fe88"></script>
+<script src="assets/study.js?v=680320f66747"></script>
 <script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
 <script src="labs/model_workshop/program.js?v=b501c6aaa7cd"></script>
 <script src="labs/model_workshop/app.js?v=dfd6b858cfce"></script>
 <script src="labs/model_workshop/kit.js?v=cba623d0a6bc"></script>
-<script src="assets/model-workshop.js?v=10cb472beb9e"></script>
+<script src="assets/pretrained-adaptation-evidence.js?v=54cc5487ea48"></script>
+<script src="assets/model-review.js?v=ec98d76f0460"></script>
+<script src="assets/model-workshop.js?v=321e38e5b95f"></script>
 </body>
 </html>

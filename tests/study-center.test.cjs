@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path');
 const records=require('../assets/learning-records.js');
 const {topics}=require('../assets/review-practice.js');
 const {checkNumber}=require('../assets/lesson.js');
-const {findActivities,withPreview,labs,workshops}=require('../assets/study.js');
+const {findActivities,withPreview,labs,workshops,extensions}=require('../assets/study.js');
 const history=require('../assets/llm-history-data.js');
 const geometry=require('../assets/vectors-geometry.js');
 const catalog=require('../chapter-status.json');
@@ -20,7 +20,7 @@ function storage(entries={}) {
 }
 const {snapshot,plan,commit,progress,position,review,size,saved}=records;
 const pack=values=>snapshot(storage(values),true);
-const model=records.projects[2].prefix, station=records.projects[0].prefix;
+const model=records.projects.find(p=>p.id==='model').prefix, station=records.projects[0].prefix;
 const retry=(at=7)=>JSON.stringify({'H.06/eval-gap':{at,title:'正确率差多少个百分点？',part:'basic',hint:'再核对分母。',misses:1}});
 
 test('backup is an allowlist, drafts and project grades travel together only on request',()=>{
@@ -147,7 +147,7 @@ test('activity lookup links real pages and does not shadow exact chapter searche
   assert(findActivities('DeepSeek R1',history).some(a=>a.href.endsWith('#model-r1')));
   assert(findActivities('模型史',history).some(a=>a.href.endsWith('#timeline')));
   assert.equal(withPreview('x.html?q=1#test',true),'x.html?q=1&preview=1#test');
-  for(const entry of [...labs,...workshops]) {
+  for(const entry of [...labs,...workshops,...extensions]) {
     const [name,hash]=entry.href.split('#');
     const page=read(name);
     if(hash) assert(page.includes('id="'+hash+'"'),entry.href);

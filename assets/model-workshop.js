@@ -269,6 +269,9 @@
   }
   kit.lessons.forEach((_,i)=>build(i));
   const graduate=element('a','','毕业任务与导出');graduate.href='#graduate';$('lessonToc').append(graduate);
+  const real=element('a','','选修 · 真实模型微调与评测');
+  real.href='#pretrained';
+  $('lessonToc').append(real);
   $('examCode').textContent=kit.exam;
   $('exam').onclick=()=>{
     if (passed<9) {output($('examOutput'),'先验收到第 9 章。','error');return;}
@@ -289,14 +292,14 @@
   function show() {
     const id=location.hash.slice(1), last=read('last');
     const current=known(id)?id:known(last)?last:'p1';
-    if (current!=='app') write('last',current);
-    for (const a of [...links,graduate]) {
+    if (current!=='app' && current!=='pretrained') write('last',current);
+    for (const a of [...links,graduate,real]) {
       const active=a.hash==='#'+current;
       a.classList.toggle('active',active);
       if (active) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
     }
     articles.forEach(a=>{a.hidden=a.id!==current;});
-    const title=current==='app'?'试用成品':current==='graduate'?'毕业任务':current==='p10'?'第 10 章 · 进阶':'第 '+current.slice(1)+' 章 / 共 9 章';
+    const title=current==='pretrained'?'真实模型选修':current==='app'?'试用成品':current==='graduate'?'毕业任务':current==='p10'?'第 10 章 · 进阶':'第 '+current.slice(1)+' 章 / 共 9 章';
     $('position').textContent=title;
     document.title=title+' · 从零训练一个小语言模型';
     expand(false);

@@ -14,6 +14,7 @@
   h1,h2,h3{line-height:1.4;color:var(--ink)}h1,h2{font-family:var(--display);margin:0 0 16px}
   h1{font-size:clamp(28px,4vw,44px)}h2{font-size:clamp(23px,3vw,32px)}h3{font-size:18px;margin-top:22px}
   section{border-top:1px solid var(--line);margin-top:36px;padding-top:32px;--accent:#136b62;--wash:#e8f5f1}
+  #model{--accent:#6744aa;--wash:#f1edfd}
   #mentor{--accent:#2254b2;--wash:#ebf1fd}
   .choice{padding:16px 20px;background:var(--wash);border-left:4px solid var(--accent);margin:18px 0}
   .choice a,b,.tag{color:var(--accent)}.choice a{font-weight:600;text-decoration:underline;text-underline-offset:4px}
@@ -30,11 +31,11 @@
 <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body>
-<header class="course-nav"><nav aria-label="阅读指南"><a href="index.html#build">∂　学习实验室</a><a href="#station">推荐系统</a><a href="#mentor">AI Agent</a></nav></header>
+<header class="course-nav"><nav aria-label="阅读指南"><a href="index.html#build">∂　学习实验室</a><a href="#station">推荐系统</a><a href="#model">LLM</a><a href="#mentor">AI Agent</a></nav></header>
 <main>
-  <div class="eyebrow">实战课延伸阅读　/　2026 年 12 月 30 日</div>
+  <div class="eyebrow">实战课延伸阅读　/　2027 年 1 月 1 日</div>
   <h1>做完项目，再读什么？</h1>
-  <p>电台能出榜，为什么还要保留旧版？助手看起来已经完成，为什么还得查账？下面按这两个问题对照中英文课程和图书。每项阅读都配一个能回到项目验证的任务。初学者先做每节开头的练习，遇到困难再选一份材料。</p>
+  <p>电台能出榜，为什么还要保留旧版？语言模型答对了，怎样检查它有没有忘掉别的题？助手看起来已经完成，为什么还得查账？下面按这三个问题对照中英文课程和图书。每项阅读都配一个能回到项目验证的任务。初学者先做每节开头的练习，遇到困难再选一份材料。</p>
   <small>调研依据为公开课纲、作业说明、作者介绍、出版社目录、论文与官方文档。没有把未公开的付费内容当作已读资料，也没有按销量、口碑或学习效果排名。实验数据和程序由本项目独立编写。项目可离线完成，外部材料需联网，部分正文需另行购买或注册。</small>
 
   <section id="station">
@@ -63,11 +64,31 @@
       <li><a href="https://developers.google.com/machine-learning/recommendation/dnn/re-ranking">Google 的重排课</a>列举了多样性、新鲜度等目标。加入新鲜度前，要先知道上架时间。只拿一个全局常数去扣所有节目的分，顺序会变吗？</li>
     </ol>
     <p><b>学习成果</b>　导出两轮记录，附一份改版意见。列明可比人群、同一候选池、两位受影响的听众、一个不能从现有日志回答的问题。判断线上收益还需要<a href="online-experiment-diagnostics.html">单独设计在线实验</a>。</p>
-    <a href="build-recommender.html">查看推荐系统完整路线 →</a>
+    <a href="build-recommender.html">查看推荐系统完整路线 →</a>　<a href="station-extension.html">用点播请求试语言模型重排 →</a>
+  </section>
+
+  <section id="model">
+    <span class="tag">02　/　从零训练一个小语言模型</span>
+    <h2>模型答对了，证据够吗？</h2>
+    <div class="choice">先试<a href="model-workshop.html#app">红灯和绿灯</a>。用相同的权重，温度设为 0，分别要求续写。再改成只看前一个字的计数法。为什么它们对“灯”的看法不同？</div>
+    <div class="pair">
+      <div>
+        <h3>想自己把训练写对</h3>
+        <article><small>配套代码和图书</small><a href="https://github.com/rasbt/LLMs-from-scratch">Build a Large Language Model (From Scratch)</a><p>读一段训练代码时，先标出预测位置和目标，再回<a href="model-workshop.html#p1">第 1 章</a>把“红灯停”的输入和标签各写一行。试着去掉句尾，看模型少学到哪条信息。</p></article>
+        <article><small>课程</small><a href="https://cs336.stanford.edu/spring2025/">Stanford CS336 · Spring 2025</a><p>从模型实现里挑一层，标出输入和输出的形状。再到<a href="model-workshop.html#p6">第 6 章</a>用中心差分检查一个权重。若两边梯度符号相反，先查损失的方向和目标位置。</p></article>
+      </div>
+      <div>
+        <h3>想判断改动值不值</h3>
+        <article><small>课程</small><a href="https://huggingface.co/learn/llm-course/chapter1/1">Hugging Face LLM Course</a><p>带着两个问题读微调部分。哪些参数收到了更新？凭什么选择这次训练？回到<a href="model-workshop.html#pretrained">真实模型评测</a>，找一条全参数和 LoRA 回复不同的保留题，核对原文。</p></article>
+        <article><small>本机复验</small><a href="model-extension.html">同一份权重跑两遍</a><p>先比较字符与停止位置，再检查每步每个词的分数。把缓存预算降到容不下前缀，解释为什么少算几行也未必能缩短耗时。</p></article>
+      </div>
+    </div>
+    <p><b>学习成果</b>　交出同一个模型在中断前后的两份记录、一道微调后仍答错的题，以及一组推理对照。前后两项使用手写模型，中间一项使用独立的开放权重模型。</p>
+    <a href="model-workshop.html#p1">从第一章训练小语言模型 →</a>
   </section>
 
   <section id="mentor">
-    <span class="tag">02　/　从零制作一个 AI Agent</span>
+    <span class="tag">03　/　从零构建一个 AI Agent</span>
     <h2>让一次工具调用留下可核实的结果</h2>
     <div class="choice">先做<a href="mentor-workshop.html#x3">计划写入演练</a>。分别制造写前和写后超时，先猜工具里有几条，再查账。刚开始写代码可以从<a href="mentor-workshop.html#p1">第一份课程目录</a>起步。</div>
     <p>入门材料会追踪模型如何依据工具观察决定下一步。带有写入能力的项目还要处理人的确认、中断后的恢复、对真实结果的独立检查。这里保留本地动作分类器的只读工具范围，把写入交给看得见每个状态的宿主。</p>
@@ -91,7 +112,7 @@
       <li><a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">Anthropic 的智能体评测文章</a>区分执行轨迹和环境最终状态。给助手一段看似完美的回复，工具端却放两份计划，看看<a href="mentor-workshop.html#x3">判分函数</a>能否拦住。</li>
     </ol>
     <p><b>学习成果</b>　交付一份能人工重放的记录，指出谁提出动作、谁确认、谁执行、谁独立验收。分开报告需要写入的任务与应当停止的任务。这里的模拟账本没有并发、延迟副本或真实账号，尚不能据此判断生产系统的可靠性。</p>
-    <a href="build-agent.html">查看 AI Agent 完整路线 →</a>
+    <a href="build-agent.html">查看 AI Agent 完整路线 →</a>　<a href="mentor-extension.html">给学习计划查笔记 →</a>
   </section>
 </main>
 <script>

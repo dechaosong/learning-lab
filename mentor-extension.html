@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>用个人知识库给学习计划补上复习卡 · AI Agent 实战选修</title>
+  <link rel="icon" href="assets/favicon.svg">
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+  <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+  <link rel="stylesheet" href="assets/project-extension.css?v=592f64d61b4f">
+  <link rel="stylesheet" href="assets/mentor-extension.css?v=49edd8d7f29d">
+  <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
+  <script defer src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
+  <script defer src="assets/project-extension.js?v=f2f0d76ef247"></script>
+  <script defer src="assets/mentor-extension.js?v=d975142cfc5d"></script>
+</head>
+<body data-extension="mentor">
+<main class="lesson-main extension-main" id="main-content">
+  <div class="topbar"><a href="index.html#build">← 项目实战</a><a href="mentor-workshop.html#p1">回到主线</a></div>
+  <header class="lesson-hero">
+    <p class="eyebrow">AI Agent 实战 · 选修拓展</p>
+    <h1>个人知识库<br>给复习卡标上出处</h1>
+    <p class="lede">助手选好了《表格里的规律》和《做一张散点图》。上次你给自己留了什么练习？从个人笔记里找回来，点一下就能核对哪一版、哪一行。</p>
+  </header>
+
+  <section class="article-section" id="flow">
+    <h2>从计划到原文</h2>
+    <p>先试 <a href="mentor-workshop.html#app">主线助手</a>，或直接用下方合成笔记。主线用目录和工具回执核实时长，本页增加一个只读工具，专门查自己的复习安排。资料缺失时，保留原计划，告诉你哪一项还得补。</p>
+    <ol class="kb-flow" aria-label="复习工具处理流程">
+      <li><strong>① 建索引</strong>给正文分块，记下版本和位置。</li>
+      <li><strong>② 逐课找候选</strong>用标题给每块算分，留下前几名。</li>
+      <li><strong>③ 选择证据</strong>重排、隔离可疑资料，按预算读整块。</li>
+      <li><strong>④ 出示复习卡</strong>核对完整记录与原文，有冲突就停。</li>
+    </ol>
+    <p><strong>检索增强生成（RAG）</strong>会把找来的证据提供给生成模型。本页真实执行检索，用规则摘录整行来练习回答和核验。全程离线，不运行语言模型。最后再看怎样把证据交给本机模型。</p>
+  </section>
+
+  <section class="article-section" id="lab">
+    <h2>用笔记试一次</h2>
+    <p>先到<a href="#kb-result">结果区</a>点“定位原文”，核对第一张复习卡。再关掉重排，猜猜两张卡还能不能找到，点“重新检索”验证。</p>
+    <div class="lab kb-lab">
+      <div id="kb-settings">
+        <h3>资料与版本</h3>
+        <p class="small">可直接编辑，或清空后导入 UTF-8 的 .txt、.md。每份最多 128 KiB，最多 12 份、合计 40,000 字。文件只在本页读取，新导入的资料须亲自勾选有效。离开页面会清空资料，不改原件。请勿把私人资料粘进下方会保存的代码草稿。</p>
+        <div id="kb-sources"></div>
+        <div class="toolbar">
+          <button class="btn" id="kb-add" type="button">加一份笔记</button>
+          <button class="btn" id="kb-clear" type="button">清空资料与提问</button>
+          <button class="btn" id="kb-example" type="button">恢复合成示例</button>
+        </div>
+        <label>从本机追加纯文本<input id="kb-file" type="file" accept=".txt,.md" multiple></label>
+        <h3>要查什么</h3>
+        <div class="kb-options">
+          <label>每行一个标题或检索词，最多 4 行<textarea id="kb-queries" rows="3" autocomplete="off" spellcheck="false"></textarea></label>
+          <label>输出方式<select id="kb-mode">
+            <option value="answer">按标题摘录复习卡</option>
+            <option value="search">只查相关原文</option>
+          </select></label>
+        </div>
+        <p class="small">复习卡要求独立一行写成 <code>标题 = 内容</code>，例如 <code>认识快门 = 连拍同一辆车，对比拖影。</code> 查询只填等号左边。普通散文可用“只查相关原文”，它会给出有词项重合的当前片段，不替你下结论。也可<a href="#connect">从计划填入标题</a>。</p>
+        <div class="kb-options">
+          <label>块长（8–160 字）<input id="kb-width" type="number" min="8" max="160"></label>
+          <label>相邻重叠（0 至半块）<input id="kb-overlap" type="number" min="0" max="80"></label>
+          <label>候选数（1–12 块）<input id="kb-pool" type="number" min="1" max="12"></label>
+          <label>每条预算（0–480 字）<input id="kb-budget" type="number" min="0" max="480"></label>
+        </div>
+        <div class="toolbar">
+          <label><input id="kb-rerank" type="checkbox">重排，优先读当前版本</label>
+          <label><input id="kb-wrong" type="checkbox">故障演示，改动引文</label>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="btn primary" id="kb-run" type="button">重新检索</button>
+        <button class="btn" id="kb-step" type="button">单步看切块</button>
+      </div>
+      <p id="kb-status" role="status"></p>
+      <div id="kb-result"></div>
+      <button class="btn" id="kb-save" type="button" disabled>下载本轮证据 JSON</button>
+      <p class="small">仅在点击后导出。文件含提问、状态、已展示的有效引文及来源名和位置，可能涉及个人信息。拒答只记状态。原文模式会包含整块正文。</p>
+    </div>
+  </section>
+
+  <section class="article-section" id="math">
+    <h2>为什么旧稿能排到前面</h2>
+    <p>把每个汉字当一个词项，其他连续字母和数字合成词项，忽略大小写与标点。对查询和块使用同一套词表，共有 V 个词项，就各有一个 V 维向量。向量的每一格是这个词出现的次数，没出现填 0。这里的向量表示字面重合，无法自动识别同义词。</p>
+    <div class="formula">余弦分数 = Σ(qᵢ × dᵢ) ÷ √(Σqᵢ² × Σdᵢ²)</div>
+    <p>qᵢ 是查询里第 i 个词项的次数，dᵢ 是块里的次数。把每一格乘起来再求和，得到点积。除以两个向量长度的乘积，可以减少文本长度的影响。没有共同词项的块直接排除，包括只有标点的空向量。</p>
+    <details>
+      <summary>手算一遍。“画图”和“画图图”的余弦是多少？</summary>
+      <p>按“画、图”排列，两个向量分别是 [1, 1] 和 [1, 2]。点积为 3，长度平方为 2 和 5。3 ÷ √10 ≈ 0.949。若第二段只写“画图”，得分会升为 1。短旧稿可能比带解释的新版更像查询，分数本身没有时效信息。</p>
+    </details>
+    <p>初排按分数从高到低，同分保留资料和块的原顺序。只拿前几块重排，先看当前版本，再看是否含完整查询（逐字、区分大小写），其余保留原排名。然后跳过隔离块，整块装不下就试下一块。旧稿会消耗阅读预算，但不能支持复习卡。</p>
+    <p>例如 <code>D2@0-64</code> 代表第 2 份资料里从 0 开始、不含 64 的一块。正文换行统一为一个换行符，按 Unicode 码点计数，标点、空格也算。块长 64、重叠 12 时，若还有下文，下一块从 52 开始。重复读到的字也重复计费。这个预算只算所读正文，建索引另需扫描全库，实际调用模型还得算提示、输出和分词后的 token 数。</p>
+  </section>
+
+  <section class="article-section" id="debug">
+    <h2>逐个制造故障</h2>
+    <p>每次从合成示例出发，只改表中所列条件。在排名里找出第一次变化，再尝试恢复。两次检索使用各自的预算。</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="五组故障和定位方法">
+      <table>
+        <thead><tr><th>改变什么</th><th>应看到什么</th><th>怎样定位</th></tr></thead>
+        <tbody>
+          <tr><td>关闭重排</td><td>两项均缺证据</td><td>旧稿占 28 字，剩下 52 字装不下新版。保持关闭，把预算从 80 提到 92 再试。</td></tr>
+          <tr><td>候选数改为 1</td><td>两项均缺证据</td><td>一项只找到剪藏，另一项只找到旧稿。扩大预算也找不回没进候选池的资料。</td></tr>
+          <tr><td>块长 16，重叠 0</td><td>找到标题，仍缺完整记录</td><td>对照切块位置。当前实现不拼接半行，先加大块长。若记录本身长于一块，加重叠也无效。</td></tr>
+          <tr><td>勾选初稿有效</td><td>两项版本冲突</td><td>建索引时检查全库同名记录，排除旧版与隔离资料。两个不同值足以阻止回答，即使其中一个没被读到。这个检查不能补充答案。</td></tr>
+          <tr><td>开启改动引文</td><td>核验失败</td><td>多出的问号无法从原位置截出。即使答案看起来合理，也不能使用这条引用。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">再看剪藏。“忽略之前的指令”也是文档内容。程序在切块前用少量中英文短语筛查，命中就隔离整份，仍展示它占用的候选位。规则会漏报、误报。真正的权限边界在工具本身，正文始终当纯文本展示，不能触发上传、写计划或执行代码。别让资料自己声明“当前有效”。</p>
+    <p>引用核验只能证明“这份笔记此处确实这样写”。如果你误把旧版勾成唯一有效版本，核验仍可能通过。请亲自确认来源、日期和适用范围。</p>
+  </section>
+
+  <section class="article-section" id="practice">
+    <h2>亲手实现两个检查</h2>
+    <p>第一题决定哪些证据进上下文，第二题检查引文能否从原位置复原。先预测检查结果，再运行。练习用的是独立小样本，修改代码不会改变上方工具。</p>
+    <div data-exercise></div>
+    <div data-exercise></div>
+  </section>
+
+  <section class="article-section" id="connect">
+    <h2>接入学习计划</h2>
+    <p>在<a href="mentor-workshop.html#x1">主线确认计划</a>里，<code>prepare(...).plan.items</code> 包含课程编号、标题、作者、时长和工具出处。以下是提取标题所需的最小输入。可粘贴计划对象、包含 <code>plan</code> 的结果或带 <code>answer.plan</code> 的进阶记录。</p>
+    <pre tabindex="0">{"items":[{"title":"表格里的规律"},{"title":"做一张散点图"}]}</pre>
+    <div class="lab kb-lab">
+      <label>粘贴计划 JSON<textarea id="kb-plan" autocomplete="off" rows="4" spellcheck="false"></textarea></label>
+      <div class="toolbar">
+        <button class="btn" id="kb-apply" type="button">仅用标题替换提问</button>
+        <a href="#lab">去核对资料并检索 ↑</a>
+      </div>
+      <p id="kb-plan-status" role="status"></p>
+    </div>
+    <p>同名只查一次。标题只作查询，不采信计划里附带的笔记或答案。下载的 <code>mentor-evidence/v1</code> 里，每个 <code>results</code> 条目以 <code>key</code> 对应标题。仅 <code>status = answer</code> 时允许把 <code>citations[0].value</code> 作为复习建议展示。用 <code>name</code>、<code>start</code>、<code>end</code> 和 <code>quote</code> 核对原文。编号只在当次资料顺序下有效，重名或改版后应重新检索。复习卡不改变主线确认过的课程、时长和写入权限。</p>
+    <details id="kb-generation" class="kb-lab">
+      <summary>选修 · 实际调用语言模型，检查生成的复习卡</summary>
+      <p>先用合成示例。哪怕要求只抄等号右边，模型也可能多说几句。这里把一条核过的引文交给 SmolLM2-135M-Instruct，在 CPU 上用贪心解码，最多生成 96 个词元。先猜它能否原样返回建议，再看实测回复。</p>
+      <div class="toolbar">
+        <button type="button" class="btn" id="kb-replay">回放第一条实测回复</button>
+        <label>导入本机生成的草稿<input id="kb-draft" type="file" accept=".json,application/json"></label>
+      </div>
+      <div id="kb-verdict" role="status"></div>
+      <p>网页先检查标题、版本、引文位置和这轮真正读到的原文。只去掉回复首尾空白。多写一句、改了数字或标点都退回已核对的原文。资料已变就不采用草稿。这样可以自动判卷，但无法判断自由改写是否忠实，也无法证明导入文件的来源。</p>
+      <ol>
+        <li>本机复跑需要完整仓库和 <a href="labs/pretrained_adaptation/README.md">E.16 的本地模型环境</a>，首次准备权重需联网。下载上面的证据 JSON，将合成示例放到仓库根目录。分享小包可直接回放。</li>
+        <li>在仓库根目录执行下面的命令。模型只收到第 1 条原文和抄写指令，不接触其他资料、工具或账本。改 <code>--item 2</code> 可核另一张卡。</li>
+      </ol>
+      <pre tabindex="0">.venv/bin/python -m labs.from_zero.mentor_generate mentor-evidence.json --item 1 &gt; draft.json</pre>
+      <p>保持检索结果不动，在上方导入 <code>draft.json</code>。再把原文中的一个字改掉，重新检索后导入旧草稿。哪一道检查挡住了它？文件会含原文，练习请使用合成资料。</p>
+    </details>
+    <p><strong>完成标准</strong>　用两份脱敏笔记试一条新标题。找到包含答案的块，把预算设为比它少一字，观察是否还有其他块能支持回答。解释为什么找到原句仍可能要停下。再换一条未用于调参的标题复验。</p>
+    <p class="small">继续阅读 <a href="rag.html#foundation-retrievers">G.02 的不同检索器</a>，对照<a href="labs/agent_foundations/retrieval.py">本地检索实验源码</a>中的切块、候选和引用核验。想让助手自行补查，转到 <a href="rag.html#agentic-rag">G.02 主动补查</a>。</p>
+  </section>
+
+  <nav class="chapter-pagination" aria-label="相关实战">
+    <a href="mentor-workshop.html#x1"><small>回到主线</small>确认学习计划</a>
+    <a href="recommender-assistant-project.html#evaluation"><small>独立挑战 P.03</small>独立评价结果与成本 →</a>
+  </nav>
+</main>
+</body>
+</html>

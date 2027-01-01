@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>从零搭建一个推荐系统 · 项目主线</title>
 <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
-<link rel="stylesheet" href="assets/project-workshop.css?v=66d55654e41b">
+<link rel="stylesheet" href="assets/project-workshop.css?v=162981d6b869">
 <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
 <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
@@ -16,19 +16,23 @@
   <a class="brand" href="index.html#build"><span class="brandmark">∂</span>学习实验室</a>
   <button class="btn nav-mobile-toggle" id="toggle" aria-expanded="false" aria-controls="lessonToc">项目目录</button>
   <a class="glossary-link" href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a>
-  <div class="nav-chapter">编程实战 · 项目主线<b id="projectTitle">从零搭建一个推荐系统</b></div>
+  <div class="nav-chapter">推荐系统实战 · 个人电台<b id="projectTitle">从零搭建一个推荐系统</b></div>
   <nav class="lesson-toc" id="lessonToc" aria-label="按章学习"></nav>
   <div class="nav-bottom"><span id="progress"></span><div class="reading-track"><i id="bar"></i></div>
     <a href="build-recommender.html">返回课程总览</a><span id="storage">草稿保存在本浏览器。换设备前请下载代码。</span></div>
 </aside>
 <main class="lesson-main" id="main-content">
-  <div class="topbar"><strong id="position"></strong><a href="build-recommender.html">课程总览</a><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
+  <div class="topbar"><strong id="position"></strong><a href="build-recommender.html">课程总览</a><a href="station-extension.html">选修拓展</a><a href="#app">试用成品</a><a href="#graduate">验收与导出</a></div>
   <article class="article-section" id="app" hidden>
     <div class="eyebrow">参考实现 · 可换数据</div>
     <h2>给两位听众开一台电台</h2>
-    <p>先看 U1 的首屏，再把听众改为 U2。输入一个从没出现过的名字，试着打开两期，并结算这一屏。每路只取 1 项时，有时凑不齐三期。</p>
+    <p>先用 U1 的默认参数打开 A，结算这一屏。A 仍然排第一，分数也一定会上升吗？看完回执，换 U2 或一位从未出现的听众再试。</p>
     <div class="toolbar"><a class="btn primary" id="continue" href="#p1">开始写项目</a><button class="btn" id="referenceApp">下载可独立打开的示例网页</button></div>
     <div id="example"></div>
+    <details class="challenge"><summary>复核两次请求 · 分数和排名会一起变化吗？</summary>
+      <p>用初始数据、U1、每路 4 期、扣分 0.08，第一屏是 A、J、G。只点 A 并结算，样本从 288 变成 291 行。第二屏是 A、D、J。A 的分数从 0.5152 降到 0.4420，但依然最高。别只看一个点击，所有节目都在同一份更新后的数据上重训。</p>
+      <p>刷新回初始数据，把每路改为 1 再换屏。追踪 J，它在打分之前就没进候选。只扩大召回范围复算，J 能进第二位。改重排扣分无法找回池外节目。</p>
+    </details>
     <p class="small muted">这里运行公开的参考实现。想试自己的成品，请到<a href="#graduate">验收与导出</a>。重新加载页面会清空试用记录，需要保留时请先导出 JSON。</p>
   </article>
 
@@ -336,6 +340,7 @@ node dist/app.cjs</pre>
     <p>查看 receipt，应是 E、B、H。再加 data 字段，填入你的完整目录和已结算事件对象，即可换数据。</p>
     <p>把 dist 中的 <code>index.html</code> 单独移到另一目录，断网打开，重复刚才的试验。网页含你的源代码和界面，使用代码内的初始数据。修改后的数据需单独导出。只分享自己有权公开的材料，转发前检查代码和数据。</p>
     <a href="build-recommender.html#finish">回到基础练习，核对另一个算例 →</a>
+    <p class="lablink"><a href="station-extension.html">选修拓展 · 用语言模型重排节目 →</a> · <a href="small-recommender-project.html">独立挑战 P.01 · 查清一档节目为何落榜 →</a></p>
   </article>
   <article class="article-section" data-extension="还原历史目录" id="x1" hidden>
     <div class="eyebrow">进阶项目　/　改版评测　01</div>
@@ -430,6 +435,7 @@ for (const lambda of [.6,.7,1]) {
       <p>换成真实电台，先明确按听众随机分组、观察周期和目标，例如一周内人均有效收听分钟数。现有数据只有点击，缺播放时长和真实分组，无法计算这一指标。</p>
     </details>
     <section id="extraFinish">
+      <p class="lablink"><a href="station-extension.html">选修拓展 · 用语言模型重排节目 →</a> · <a href="small-recommender-project.html">独立挑战 P.01 · 查清一档节目为何落榜 →</a></p>
       <h3>交付 · 拿一份目录不完整的日志复验</h3>
       <p>第 4 轮新增 Z，全员都缺它的曝光。现在只给 U4 补一条有依据的记录。先写下两轮各能评多少人，再用你的程序核对。终端用 <code>node check-extra.cjs exam</code>。</p>
       <button class="btn primary" id="extraExam">验收并运行我的评测页</button>
@@ -443,10 +449,10 @@ for (const lambda of [.6,.7,1]) {
 </main>
 </div>
 <script src="labs/from_zero/run-practice.js?v=c88dc67879ef"></script>
-<script src="labs/from_zero/project.js?v=3355745065e2"></script>
-<script src="labs/from_zero/product.js?v=b933e99c68ed"></script>
-<script src="labs/from_zero/field.js?v=1179d75803d2"></script>
+<script src="labs/from_zero/project.js?v=f549bdab6b29"></script>
+<script src="labs/from_zero/product.js?v=a9d4250ca598"></script>
+<script src="labs/from_zero/field.js?v=d94c9336667b"></script>
 <script src="labs/from_zero/station.js?v=8400b97e896b"></script>
-<script src="assets/project-workshop.js?v=bf6866e637eb"></script>
+<script src="assets/project-workshop.js?v=842aa6689103"></script>
 </body>
 </html>
