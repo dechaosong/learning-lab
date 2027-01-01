@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#edf2f8">
 <meta name="description" content="从机器学习、推荐系统到大语言模型（LLM）与智能体（Agent），用概念讲解、可视化实验、逐步推导和手算练习学懂模型。">
 <title>学习实验室 · 交互式机器学习教程</title>
-<link rel="stylesheet" href="assets/home.css?v=0810023b569a">
+<link rel="stylesheet" href="assets/home.css?v=7979da9e360d">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
 <link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
 <script defer src="assets/interface.js?v=2909d69e958b"></script>
@@ -75,6 +75,12 @@
     </div>
   </section>
 
+  <a class="history-feature" id="historyStart" href="llm-history.html">
+    <svg aria-hidden="true" viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="13" fill="#e6f1ff"/><path d="M12 13h16a6 6 0 0 1 0 12h-8a5 5 0 0 0 0 10h15" stroke="#005dcb" stroke-width="2.5"/><g stroke="#005dcb" fill="#fff" stroke-width="2.5"><circle cx="13" cy="13" r="3"/><circle cx="24" cy="25" r="3"/><circle cx="35" cy="35" r="3" fill="#005dcb"/></g></svg>
+    <span><b>LLM 的发展之路</b><small>从预测下一个词到调用工具，查阅开放权重与闭源模型的关键转折。</small></span>
+    <span class="history-years">2003 — 2026</span><span aria-hidden="true">›</span>
+  </a>
+
   <section class="home-section" id="start" data-nav-section><div class="section-head"><div><h2>选一条学习路线</h2><p>拿不准从哪里开始？先做 <a href="learning-guide.html#selftest">8 道基础自测</a>。</p></div></div>
     <div class="route-tabs" id="routeTabs" role="tablist" aria-label="学习路线切换"></div>
     <fieldset class="study-start" id="studyStart">
@@ -132,6 +138,7 @@
     <div class="catalog-tools" id="catalogTools" hidden><div class="search-field"><span class="search-icon" aria-hidden="true">⌕</span><label class="sr-only" for="courseSearch">搜索课程主题或术语</label><input id="courseSearch" type="search" placeholder="搜课程或术语，如 SFT、梯度、CLI" autocomplete="off"><button class="clear-search" id="clearSearch" type="button" aria-label="清空搜索" hidden>×</button></div><div class="status-filter" role="group" aria-label="按开放状态筛选"><button type="button" data-filter="all" aria-pressed="true">全部主题</button><button type="button" data-filter="ready" aria-pressed="false">可学习</button><button type="button" data-filter="planned" aria-pressed="false">规划中</button></div></div>
     <div class="catalog-controls" id="catalogControls" hidden><span class="result-count" id="resultCount" role="status" aria-live="polite"></span><button type="button" class="text-button" id="expandAll">展开全部</button><button type="button" class="text-button" id="collapseAll">收起全部</button></div>
     <div class="term-matches" id="buildMatches" aria-label="匹配的实战课" hidden></div>
+    <div class="term-matches" id="historyMatches" aria-label="匹配的模型里程碑" hidden></div>
     <div class="term-matches" id="termMatches" aria-label="匹配的术语" hidden></div>
     <div class="guide-strip" id="module-guides"></div>
     <div class="catalog-list" id="catalogList"></div><div id="catalogMatches" hidden><h3>导学、数学与综合项目</h3><div id="extraRows"></div></div><div class="catalog-empty" id="catalogEmpty" hidden><p id="emptyMessage"></p><button class="button" type="button" id="resetFilters">清除筛选，查看全部主题</button></div>
@@ -186,6 +193,7 @@
   </div>
 </dialog>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/llm-history-data.js?v=6b74c7c7c85f"></script>
 <script src="assets/study-routes.js?v=263b4288e3ef"></script>
 <script src="assets/ai-terms.js?v=e7e5333b7a66"></script>
 <script src="assets/study.js?v=52f1afed62d1"></script>
@@ -226,6 +234,8 @@
     catch { return {}; }
   }
   const preview=new URLSearchParams(location.search).get('preview')==='1';
+  const historyPage='llm-history.html'+(preview?'?preview=1':'');
+  $('historyStart').href=historyPage;
   const library=$('comparisonLibrary');
   if (location.hash === '#comparisons') library.showModal();
   window.addEventListener('hashchange',()=>{
@@ -334,7 +344,7 @@
     const panel = $(panelId);
     panel.setAttribute('aria-labelledby','tab-'+key);
     panel.innerHTML = `<div class="llm-start-head"><div><h3>${titles[key]}</h3><p>${escape(summary)}</p></div>
-      <div class="route-panel-head-actions"><a class="button primary" href="${escape(routeHref(steps[0],key,preview))}">从第 1 步开始</a></div></div>
+      <div class="route-panel-head-actions"><a class="button primary" href="${escape(routeHref(steps[0],key,preview))}">从第 1 步开始</a>${key==='llm'?'<a class="history-route" href="'+historyPage+'">选读 · 模型发展史</a>':''}</div></div>
       <div class="route-entry" aria-live="polite"></div>${review}${phaseHtml}`;
   }
   plans.forEach(renderRoutePanel);
@@ -488,6 +498,22 @@
       terms.every(word => (card.textContent+' '+card.dataset.keywords).toLowerCase().includes(word))) : [];
     $('buildMatches').hidden = !practical.length;
     $('buildMatches').replaceChildren('编程实战', ...practical.map(card => card.querySelector('h3 a').cloneNode(true)));
+    const moments=query && !exactCode && filter!=='planned' ? LLMHistory.find(query) : [];
+    const historyHit=moments.length>0 || (query && filter!=='planned' && /^(llm\s*的?发展(史|之路)?|模型史|模型发展史|里程碑|开源模型|闭源模型)$/i.test(query));
+    $('historyMatches').hidden=!historyHit;
+    $('historyMatches').replaceChildren();
+    if (historyHit) {
+      const overview=document.createElement('a');
+      overview.href=historyPage+'#timeline';
+      overview.textContent='LLM 的发展之路';
+      $('historyMatches').append(overview);
+      for (const item of moments.slice(0,4)) {
+        const link=document.createElement('a');
+        link.href=historyPage+'#model-'+item.id;
+        link.textContent=item.name;
+        $('historyMatches').append(link);
+      }
+    }
     $('termMatches').hidden=!matches.length;
     $('termMatches').textContent='术语速查';
     for (const term of matches.slice(0,4)) {
@@ -515,7 +541,8 @@
     $('resultCount').textContent=isFiltered()?`找到 ${count} 个单元 · ${readyCount} 个可学习`:`${curriculum.length} 篇主线 · 含导学、数学和项目共 ${totalUnits} 个单元`;
     $('module-guides').hidden = isFiltered();
     if (practical.length) $('resultCount').textContent += ' · 另有 ' + practical.length + ' 门实战课';
-    $('catalogEmpty').hidden=count!==0 || practical.length>0;
+    if (historyHit) $('resultCount').textContent+=' · 模型史选读';
+    $('catalogEmpty').hidden=count!==0 || practical.length>0 || historyHit;
     $('emptyMessage').textContent='没有匹配的课程。可以搜索章节编号或主题，也可以清除筛选。';
     $('clearSearch').hidden=!query;$('expandAll').disabled=mainMatches===0;$('collapseAll').disabled=mainMatches===0;
     document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));

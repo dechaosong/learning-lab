@@ -79,6 +79,7 @@
   const vector = values => '[' + values.map(v=>Number(v.toFixed(4))).join(', ') + ']';
   const count = control => Number(control.value);
   const papers = [...document.querySelectorAll('.paper')];
+  if ($('historyGuide') && new URLSearchParams(location.search).get('preview')==='1') $('historyGuide').search='?preview=1';
   const search = $('paperSearch');
   const subject = $('subject');
   const index = papers.map(paper => ({

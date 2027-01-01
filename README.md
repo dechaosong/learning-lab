@@ -10,6 +10,7 @@
 
 ## 第一次打开
 
+- **想梳理大语言模型的发展**，打开[模型里程碑](llm-history.html#timeline)，勾选“只看 12 个入门节点”。也可以在首页课程总目录搜索模型名，直接读一次发布。
 - **想用一个反例弄懂概念**，点首页的[对照实验](index.html#comparisons)。试试[召回只找到一本书](recommendation-evaluation.html#compare)、[两条路径只算了一条](training-loop.html#compare)或[首词时间相同，生成速度也一样吗](inference-performance.html#compare)。先猜，再拖动滑块复算。这里的预测不计分。
 - **想把三节课连起来做**，从[书店请求 R07](two-tower-retrieval.html#request-walk)开始。将候选数改到 3，点实验下的“C.10 重排”，将同主题扣分从 10 调到 15，最后到“C.15 曝光”打开超时。观察书 C 何时入选、何时没能展示。每节再用 R08 的新数据独立算一次。
 - **想动手调一个模型**，在首页拖动斜率，试着让五个样本的均方误差变小。橙色虚线越短，那个点的预测就越接近真实值。点“带入 A.01”，再试着调整截距。
@@ -68,6 +69,12 @@
 | [LLM 系统架构](index.html#systemsStart) | [I.01 跟踪一次请求](llm-architecture-overview.html) | 计算一段对话占用的缓存，比较生成首个词元和整段回答分别要等多久。 |
 
 遇到数学问题可以随时查 [向量与点积](vectors-geometry.html)、[张量形状](matrix-shapes.html)、[条件概率](probability-bayes.html)或[交叉熵](entropy-cross-entropy-kl.html)，再回到原来的实验。
+
+### LLM 的发展之路
+
+[从一条读书会改期通知开始](llm-history.html#notice)，分别试试填空、续写、照例子提取新日期和改日历。沿着 2003 至 2026 年的 44 个节点，看看模型能读到的信息、训练目标和工具使用方式怎样改变。每项都标明具体事件、原始资料和相关课程。原文链接需要联网，专题与练习可以离线使用。
+
+[对照两次发布](llm-history.html#compare)，试着解释为什么人会更喜欢较小模型的回答，或为什么拿到权重后仍难以复核训练。再[动手算训练预算和权重大小](llm-history.html#budget)，用 [6 道练习](llm-history.html#practice)检查自己的判断。专题单独记住上次展开的模型，保留原有 162 个单元的进度。
 
 ### Agent 工程专题
 

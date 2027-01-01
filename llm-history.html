@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="从神经语言模型到推理与工具使用。按年份、模型和开放资料查论文与发布记录，动手比较训练预算、激活参数和任务回执。">
+  <title>LLM 的发展之路 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+  <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+  <link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
+  <link rel="stylesheet" href="assets/llm-history.css?v=ea7a36f8fb0f">
+  <script defer src="assets/interface.js?v=2909d69e958b"></script>
+</head>
+<body data-chapter="0.llm-history">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="专题导航"></aside>
+<main class="lesson-main" id="main-content">
+  <header class="lesson-hero">
+    <p class="eyebrow">模型史选读　/　2003 — 2026</p>
+    <h1>LLM 的发展之路</h1>
+    <p class="lede">从补出一个词到替人改日历，大语言模型经历了哪些转折？沿着 44 个研究与发布节点，追踪训练方法、开放程度和工具使用的变化。</p>
+    <figure class="history-map">
+      <figcaption>近五年的两种发布方式 <span>点模型看原始资料</span></figcaption>
+      <div id="releaseMap"></div>
+      <small>每年各选一例，按所列事件归年。权重可取得的模型仍可能附带使用条件。</small>
+    </figure>
+    <nav class="history-jumps" aria-label="选择一种读法">
+      <a href="#timeline">按年份查模型</a><a href="#compare">对照两次发布</a><a href="#budget">动手算训练量</a>
+    </nav>
+    <a id="returnModel" hidden></a>
+  </header>
+
+  <section class="article-section" id="notice">
+    <h2>01 · 同一条通知，四种任务</h2>
+    <p>读书会从周四改到周五，地点仍是 B 室。先切换任务，再看蓝色位置。哪些字是输入已经给的，哪些需要模型预测，哪些必须由外部系统确认？</p>
+    <div class="notice-demo">
+      <div class="task-tabs" role="group" aria-label="改期通知的处理方法">
+        <button type="button" data-task="mask" aria-pressed="true">填空</button>
+        <button type="button" data-task="next" aria-pressed="false">续写</button>
+        <button type="button" data-task="few" aria-pressed="false">仿例</button>
+        <button type="button" data-task="act" aria-pressed="false">改日历</button>
+      </div>
+      <div id="taskGraph"></div>
+      <label id="receiptRow" hidden>模拟日历返回的证据
+        <select id="receipt">
+          <option value="pending">没有执行权限</option>
+          <option value="timeout">提交后超时</option>
+          <option value="wrong">另一场活动的成功回执</option>
+          <option value="ok">本场活动的成功回执</option>
+        </select>
+      </label>
+      <p id="taskResult" role="status"></p>
+      <div class="task-foot"><span>手写例子 · 不调用模型或真实日历</span><a id="taskLink" href="#timeline">看对应的里程碑</a></div>
+    </div>
+    <p>把填空里的右半句拿走，猜测就会更难。仿例时示范留在提示里，换一次对话就可能消失。改日历还多了一步，程序必须有权限执行并带回相符的回执。三种变化分别发生在<strong>可见信息、任务说明和外部执行</strong>上。</p>
+  </section>
+
+  <section class="article-section" id="timeline">
+    <h2>02 · 模型里程碑</h2>
+    <p>第一次读，先看每个时期提出的问题。展开模型可以查关键变化、原始出处和对应的课内实验。按所列事件的月份排列，同月不区分先后，年代相邻也未必有继承关系。</p>
+    <label class="intro-only"><input id="introOnly" type="checkbox">只看 12 个入门节点</label>
+    <p class="history-key" id="introHint" hidden>先看 Transformer 怎样读信息，再比较 GPT 和 BERT 的训练目标。读到聊天助手后，追问谁能拿到权重、计算花在哪里、怎样确认任务已经完成。</p>
+    <div class="history-filters">
+      <label>搜索模型或问题<input type="search" id="findModel" placeholder="如 DeepSeek、中文、长上下文" autocomplete="off"></label>
+      <label>时期<select id="period"><option value="">全部时期</option></select></label>
+      <label>发布方式<select id="access"><option value="">全部方式</option></select></label>
+    </div>
+    <div class="history-count"><span role="status" id="modelCount"></span><button type="button" class="btn" id="resetModels">清除筛选</button></div>
+    <details class="history-key"><summary>开放权重就等于开源吗？怎样读标签？</summary>
+      <p>“全部可取权重”同时包含开放权重和另有条款的版本。后者特指此处列出的社区许可、定制许可或其他模型协议。所有版本都要核对具体条款。初代 LLaMA 按研究申请记录。闭源一栏也包含仅发表研究、未公开相应权重的模型。<a href="#openness">看开源判据与实例</a></p>
+    </details>
+    <nav id="yearLinks" aria-label="跳至一个时期"></nav>
+    <div id="milestones"></div>
+    <noscript>请启用浏览器本地 JavaScript 阅读模型条目。下方的计算原理和资料说明可直接阅读。</noscript>
+  </section>
+
+  <section class="article-section" id="compare">
+    <h2>03 · 两次发布，改变了什么？</h2>
+    <p>挑一组容易混淆的模型，先猜区别落在训练、推理还是产品上。展开原始证据时，优先找能推翻自己判断的那一行。</p>
+    <label class="pair-label">选择一组对照<select id="pair"></select></label>
+    <div id="pairResult" aria-live="polite"></div>
+    <details class="history-source" id="openness" open>
+      <summary>开源、开放权重、闭源服务怎样区分？</summary>
+      <p><strong>只想试用</strong>，先看产品或接口能接收什么输入。<strong>要在本机运行</strong>，再查权重、分词器、推理实现与许可。<strong>要从头复核训练</strong>，继续找训练代码、数据来源与处理过程、超参数和检查点。</p>
+      <p>按 <a href="https://opensource.org/ai/open-source-ai-definition" target="_blank" rel="noopener noreferrer">OSI《开源 AI 定义》1.0</a>，还要核对使用、研究、修改、分享的自由，以及足够详细的数据信息、完整代码和模型参数。数据信息有明确要求，并不一概要求重发全部原始数据。</p>
+      <p>本页只记录所列版本能查到的材料，不给整个品牌作开源认证。比如 GPT‑4 技术报告说明了图文输入，却没有披露参数量。DeepSeek‑V3 的代码和首版模型分列许可。OLMo 则能继续查到训练数据与中间结果。实际使用前请回到具体文件核对当期条款。</p>
+    </details>
+  </section>
+
+  <section class="article-section" id="budget">
+    <h2>04 · 参数变少，训练反而更多？</h2>
+    <p>先把两个单位分清。1B 是十亿，1T 是一万亿。<strong>N</strong> 表示参数总量，<strong>D</strong> 表示训练中读过的词元总数，重复读取也计入。读 <a href="https://arxiv.org/pdf/2203.15556#page=3" target="_blank" rel="noopener noreferrer">Chinchilla 论文表 1 和第 4 节</a>，可以取出两组历史数字。</p>
+    <div class="budget-facts">
+      <div><b>Gopher · 2021</b><strong>280B × 300B</strong><span>参数 × 训练词元</span></div>
+      <div><b>Chinchilla · 2022</b><strong>70B × 1,400B</strong><span>参数 × 训练词元</span></div>
+    </div>
+    <p>把稠密 Transformer 的训练计算量粗估为 <strong>C ≈ 6ND</strong> 次浮点运算。一次权重乘加约算两次，前向和反向合计约是前向的三倍。模型结构、序列长度和硬件会影响实际开销。详见 <a href="https://arxiv.org/pdf/2001.08361#page=7" target="_blank" rel="noopener noreferrer">缩放定律论文的计算近似</a>。</p>
+    <div class="lab history-budget">
+      <h3>若把 70B 变成 280B，能读多少词元？</h3>
+      <p>锁定第二组的近似计算预算。先预测，再拖动参数量。下图两条横线共用 0 到 1,400B 的词元刻度。</p>
+      <label for="size">假设参数量 N <output id="sizeLabel" for="size"></output></label>
+      <input type="range" id="size" min="70" max="280" step="10" value="140">
+      <div class="history-buttons"><button class="btn" type="button" data-size="70">70B</button><button class="btn" type="button" data-size="140">140B</button><button class="btn" type="button" data-size="280">280B</button></div>
+      <div id="volume"></div>
+      <p class="answer-line" id="trainingResult" role="status"></p>
+      <details><summary>为什么 280B 时算出来和 Gopher 不一样？</summary>
+        <p>固定 70 × 1,400 的乘积后，280B 只能配 350B 词元。历史上的 Gopher 用了约 300B。<a href="https://arxiv.org/pdf/2203.15556#page=9" target="_blank" rel="noopener noreferrer">论文第 4 节</a>说明两次训练的浮点运算预算相同。6ND 忽略了部分注意力等运算，代入取整的参数量也有误差。它适合估量级，不能用来反推精确的历史训练量。</p>
+      </details>
+    </div>
+    <h3>到了混合专家模型，哪个参数量该用来算内存？</h3>
+    <p>想象一套有许多分册的工具书。每次查几册，和把整套放进书架，需要不同的数字。选择一个混合专家（MoE）模型，按<strong>每个参数 2 字节</strong>估算，把全部权重存一份需要多少空间。</p>
+    <div class="lab history-budget">
+      <label>查看论文或模型卡中的约数<select id="moe"></select></label>
+      <div id="moeBars"></div>
+      <p class="answer-line" id="memoryResult" role="status"></p>
+      <p class="history-key">同一张图以该模型总量为上限。按十进制 GB 算，不含缓存、运行时开销与副本。激活占比不等于显存占比或加速倍数。<a id="moeSource" href="#timeline">查看该模型资料</a></p>
+    </div>
+    <p>继续做 <a href="scaling-compute-budget.html">E.03 计算预算</a> 和 <a href="moe-systems.html">I.04 专家通信</a>，试着解释为什么少做几次乘法，也可能多等一次网络传输。</p>
+  </section>
+
+  <section class="article-section" id="practice">
+    <h2>05 · 用证据检验判断</h2>
+    <p>以下题目不随上面滑块变化。先独立作答，再看解析。答对记录单独保存在本专题，不改变主线完成度。</p>
+    <form class="quiz choice-exercise" id="history-context" data-answer="example" data-explanation="提示示例和新问题一起进入上下文，论文中的少样本设置没有用示例更新参数。">
+      <p>1. GPT-3 看到三条示例后按格式给出了第四条。按原论文的少样本设置，改变了什么？</p>
+      <label><input type="radio" name="context" value="tune" data-feedback="若发生微调，应该能找到损失计算和参数更新。论文明确排除了这一步。">做了三次梯度更新</label>
+      <label><input type="radio" name="context" value="example">这次输入的上下文</label>
+      <label><input type="radio" name="context" value="permanent" data-feedback="新开一段不带示例的对话，格式还一定保留吗？这次答对没有提供持久存储的证据。">模型永久记住了格式</label>
+      <button type="submit" class="btn primary">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="history-access" data-answer="check" data-explanation="代码、模型与数据可能各自有许可。应在所用版本的模型卡和权重条款中核对。">
+      <p>2. 看到首版 DeepSeek-V3 代码仓库标有 MIT，可以确认什么？</p>
+      <label><input type="radio" name="license" value="same" data-feedback="在仓库的许可一节找 Base 和 Chat 的那句话。它另指向模型许可。">首版模型权重也自动沿用 MIT</label>
+      <label><input type="radio" name="license" value="all" data-feedback="查找数据清单和处理配方。一个代码许可标识没有列出这些材料。">原始训练语料已经全部公开</label>
+      <label><input type="radio" name="license" value="check">确认了代码许可，还须查权重条款</label>
+      <button type="submit" class="btn primary">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz numeric-exercise" id="history-training" data-answer="600" data-tolerance="0.001" data-mistakes='{"150":"参数减少了一半。要保持乘积不变，另一个因子该向哪边变？","300":"只固定了计算量，训练词元数可以变化。"}' data-explanation="原乘积为 80 × 300。新参数量 40B，训练词元量为 80 × 300 ÷ 40 = 600B。">
+      <label for="trainingAnswer">3. 合成对照中，80B 稠密模型训练了 300B 词元。按相同的 6ND 预算，换成 40B 可训练多少 B 词元？</label>
+      <input id="trainingAnswer" inputmode="decimal" type="text" autocomplete="off"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz numeric-exercise" id="history-capacity" data-answer="240" data-tolerance="0.001" data-mistakes='{"24":"12B 是单个词元的激活量。下一次可能换一批专家，所有权重都要保存。","120":"题面指定每个参数需要两个字节。"}' data-explanation="要存全部 120B 参数。120 × 2 = 240 GB，按十进制单位计算。">
+      <label for="capacityAnswer">4. 假设某个 MoE 共 120B 参数，每词元激活 12B。按每参数 2 字节完整存一份权重，需要多少 GB？</label>
+      <input id="capacityAnswer" inputmode="decimal" type="text" autocomplete="off"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="history-reason" data-answer="cold" data-explanation="R1-Zero 的实验从预训练底座直接进入强化学习。R1 的流程还在强化学习前加入冷启动样本。">
+      <p>5. 阅读 DeepSeek-R1 论文时，哪句话保留了实验条件？</p>
+      <label><input type="radio" name="reason" value="base" data-feedback="先定位强化学习从哪个检查点出发。预训练底座已经存在。">R1-Zero 从随机参数开始，完全没用预训练</label>
+      <label><input type="radio" name="reason" value="cold">R1 在强化学习前使用了冷启动样本</label>
+      <label><input type="radio" name="reason" value="o1" data-feedback="相近的成绩无法唯一确定训练步骤，还需要另一方的训练证据。">o1 和 R1 的训练流程完全相同</label>
+      <button type="submit" class="btn primary">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="history-receipt" data-answer="verify" data-explanation="超时后可能已经写入。应先按原活动编号查最终日程，再决定是否需要重试。">
+      <p>6. 助手请求修改活动 A17，提交后超时，随后收到 A18 的成功回执。下一步怎么办？</p>
+      <label><input type="radio" name="receipt" value="done" data-feedback="逐字核对目标编号。成功的是 A18，不能据此宣告 A17 已改期。">告诉用户 A17 改期成功</label>
+      <label><input type="radio" name="receipt" value="retry" data-feedback="请求超时可能发生在写入之后。再次提交前，先核查原记录，避免重复操作。">立即新建同一活动</label>
+      <label><input type="radio" name="receipt" value="verify">按 A17 查日历，核对日期和地点</label>
+      <button type="submit" class="btn primary">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="reading">
+    <h2>06 · 下一份模型报告怎么读？</h2>
+    <p>拿一份新报告做三行笔记。第一行写明具体版本、日期与事件。第二行写清可取得的权重、代码、数据说明和工具。第三行选一项主张，列出对照条件和能推翻结论的结果。</p>
+    <details class="history-source"><summary>试写一条结论 · 百万词元窗口能证明什么？</summary>
+      <p>2024 年 2 月，Gemini 1.5 Pro 面向部分开发者预览百万词元窗口。公告能证明当时公布的容量与范围。要检验能否找准改期通知，固定文本长度、问题和判分，把相同证据轮流放到开头、中间与结尾，另加没有证据的对照。记录日期答对率和没有证据时的误答率。这里给出实验设计，未调用该模型。</p>
+      <a href="long-context.html">去 H.05 看长上下文的实验</a>
+    </details>
+    <p class="history-key">资料核对至 2026 年 12 月，选取能解释技术变化或开放方式的公开记录。论文按所列首版月份，公告按发布方标注月份。权重可得性按所引版本的公开材料说明，不承诺旧地址或旧接口今天仍能使用。原文链接需联网，专题阅读与练习均可离线完成。</p>
+    <nav class="history-jumps" aria-label="继续学习"><a href="llm-introduction.html#nl-history">从 NLP 到 LLM</a><a href="model-families.html#nh-transfer">模型家族图解</a><a href="index.html#llmStart">回到 LLM 入门路线</a></nav>
+  </section>
+</main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/llm-history-data.js?v=6b74c7c7c85f"></script>
+<script src="assets/llm-history.js?v=c0cd885dabba"></script>
+</body>
+</html>
