@@ -204,7 +204,8 @@ async function checkPage(page, name, href) {
   await go('index.html','?preview=1');
   const before = await storage();
   await get('#courseSearch').fill('从零');
-  assert.equal(await get('#buildMatches a').count(),2);
+  assert.equal(await get('#buildMatches a').count(),3);
+  assert.equal(await get('#buildMatches a[href="model-workshop.html?preview=1"]').count(),1);
   await click('#buildMatches a[href*="'+href+'"]');
   await page.waitForURL(url(href)+'?preview=1');
   assert.ok(await get('#resume').isHidden());

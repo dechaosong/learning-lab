@@ -10,8 +10,8 @@
   <style>.lrf-extension{min-width:0;overflow-wrap:anywhere}.lrf-extension pre{max-width:100%;overflow:auto}.lrf-extension svg{display:block;width:100%;height:auto}.lrf-extension code{overflow-wrap:anywhere}.lrf-extension .table-scroll{display:block;max-width:100%;overflow:auto}.lrf-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="F.01">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -529,7 +529,7 @@ prefix_mass = 对共享前缀的叶子概率求和
 
     <section class="article-section" id="practice">
       <h2>练习 · 先认清接口，再手算路径概率</h2>
-      <form class="numeric-exercise quiz" id="lm-fusion-a-ex" data-answer="0.8" data-tolerance="0.000001" data-explanation="0.5 × 0.9 + 0.5 × 0.7 = 0.8；这是融合打分，不等于点击率（CTR）。">
+      <form class="numeric-exercise quiz" id="lm-fusion-a-ex" data-answer="0.8" data-tolerance="0.000001" data-explanation="0.5 × 0.9 + 0.5 × 0.7 = 0.8；这是融合打分，不等于点击率（CTR）。" data-mistakes='{"1.6":"两项相加前都需要乘以对应权重。请检查权重之和是否为一。"}'>
         <h3>1 · 融合两种信息</h3>
         <label for="lm-fusion-a-answer">书目 A 的语义分为 0.9、行为分为 0.7，权重 α = 0.5，它的融合分是多少？</label>
         <input id="lm-fusion-a-answer" inputmode="decimal">
@@ -547,7 +547,7 @@ prefix_mass = 对共享前缀的叶子概率求和
         <details><summary>逐步提示与答案</summary><p>0.5 × 1 + 0.5 × 0.8 = 0.5 + 0.4 = 0.9，高于书目 A 的 0.8。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="lm-prefix-ex" data-answer="0.55" data-tolerance="0.000001" data-explanation="前缀 0 包含 A 和 B 两片叶子，概率相加为 0.30 + 0.25 = 0.55。">
+      <form class="numeric-exercise quiz" id="lm-prefix-ex" data-answer="0.55" data-tolerance="0.000001" data-explanation="前缀 0 包含 A 和 B 两片叶子，概率相加为 0.30 + 0.25 = 0.55。" data-mistakes='{"0.3":"还有另一条物品路径以 0 开头，同一前缀下的概率都要相加。"}'>
         <h3>3 · 前缀概率质量</h3>
         <label for="lm-prefix-answer">另设一个三本书的小例子：A（00）概率 0.30，B（01）概率 0.25，C（10）概率 0.45。首位编码为 0 的前缀概率是多少？</label>
         <input id="lm-prefix-answer" inputmode="decimal">
@@ -556,7 +556,7 @@ prefix_mass = 对共享前缀的叶子概率求和
         <details><summary>逐步提示与答案</summary><p>共享前缀 0 的所有叶子概率相加：0.30 + 0.25 = 0.55，而不是取两者的最大值 0.30。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="lm-conditional-ex" data-answer="0.5454545454545454" data-tolerance="0.001" data-explanation="条件概率 = 0.30 / 0.55 = 6/11 ≈ 0.545455。">
+      <form class="numeric-exercise quiz" id="lm-conditional-ex" data-answer="0.5454545454545454" data-tolerance="0.001" data-explanation="条件概率 = 0.30 / 0.55 = 6/11 ≈ 0.545455。" data-mistakes='{"0.3":"这是物品 A 的完整概率。已知首位后，用前缀 0 的概率重新归一化。"}'>
         <h3>4 · 条件概率的分母</h3>
         <label for="lm-conditional-answer">沿用上一题的三本书例子：已经选中前缀 0 后，第二位选 0（即选中 A）的条件概率是多少？</label>
         <input id="lm-conditional-answer" inputmode="decimal">
@@ -565,7 +565,7 @@ prefix_mass = 对共享前缀的叶子概率求和
         <details><summary>逐步提示与答案</summary><p>已知首位为 0 时，分母缩小为前缀 0 的总质量 0.55，分子是 A 的概率 0.30，因此条件概率为 0.30 / 0.55 = 6/11 ≈ 0.545455。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="lm-joint-ex" data-answer="0.3" data-tolerance="0.000001" data-explanation="0.55 × (6/11) = 0.30，还原出完整叶子的概率。">
+      <form class="numeric-exercise quiz" id="lm-joint-ex" data-answer="0.3" data-tolerance="0.000001" data-explanation="0.55 × (6/11) = 0.30，还原出完整叶子的概率。" data-mistakes='{"0.545455":"这是第二步的条件概率。还要乘上走到这个前缀的概率。"}'>
         <h3>5 · 从条件概率回到完整物品</h3>
         <label for="lm-joint-answer">已知 P(首位为 0) = 0.55，P(次位为 0 | 首位为 0) = 6/11，完整编码 00 的概率是多少？</label>
         <input id="lm-joint-answer" inputmode="decimal">
@@ -649,9 +649,9 @@ prefix_mass = 对共享前缀的叶子概率求和
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/llm-recommendation-core.js?v=1d0285268eb4"></script>
 <script src="assets/llm-recommendation-map.js?v=67b920f5d183"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

@@ -51,7 +51,16 @@
     if (!Number.isFinite(x)) return '超出浮点范围';
     return Math.abs(x) < .0001 || Math.abs(x) >= 1e6 ? x.toExponential(6) : Number(x.toPrecision(7)).toString();
   }
-  const api = { coordinate, vector, norm, unit, analyze, rotate, transform, format };
+  // Two visible keys, one at the origin. Subtract the larger logit before exp.
+  function weights({dot, cosine}) {
+    const first = s => {
+      const hi = Math.max(s, 0), x = Math.exp(s-hi);
+      return x / (x + Math.exp(-hi));
+    };
+    const score = dot / Math.SQRT2;
+    return {score, raw:first(score), normalized:cosine===null ? null : first(cosine / Math.SQRT2)};
+  }
+  const api = { coordinate, vector, norm, unit, analyze, rotate, transform, format, weights };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.VectorsGeometry = api;
   if (typeof document === 'undefined' || !document.getElementById('vgPlot')) return;
@@ -113,6 +122,17 @@
       }
       const base = transformed.baseline;
       text('vgComparison', '旋转前（已将 b 缩放）：点积 = ' + f(base.dot) + '，范数 = (' + f(base.normA) + ', ' + f(base.normB) + ')，余弦 = ' + f(base.cosine) + '；旋转后：点积 = ' + f(r.dot) + '，范数 = (' + f(r.normA) + ', ' + f(r.normB) + ')，余弦 = ' + f(r.cosine) + '。' + (mode === 'both' ? '双方同角旋转：这些量在理论上保持不变，末位微小差异来自浮点舍入。' : '只旋转一方：长度保持不变，但夹角与点积通常会改变（特殊角度下可能碰巧不变）。'));
+      const w = weights(r);
+      const pct = probability => {
+        const rounded = (100 * probability).toFixed(2);
+        return rounded==='100.00'?'超过 99.99%':rounded==='0.00'?'低于 0.01%':rounded+'%';
+      };
+      text('vgReason', r.cosine===null?'有零向量，无法定义夹角。按坐标计算的点积仍为 0。':
+        '点积 = ‖a‖ × ‖b‖ × cos θ ≈ '+f(r.normA)+' × '+f(r.normB)+' × '+operand(r.cosine)+' ≈ '+f(r.dot)+'。');
+      text('vgScore', '每个键有两个坐标。第一个分数 s = '+f(r.dot)+' ÷ √2 ≈ '+f(w.score)+'，第二个为 0。');
+      text('vgWeight', '第一个键的权重 exp(s) ÷ (exp(s) + 1) 约为 '+pct(w.raw)+'。');
+      text('vgContrast', w.normalized===null?'无法把零向量变成单位向量，跳过归一化对照。':
+        '先归一化，分数变成 cos θ ÷ √2，第一项权重约为 '+pct(w.normalized)+'。正倍数缩放不改变这个值。');
       draw(r.a, r.b, r.projection);
     } catch (e) {
       current = null; stage = 0; panels.forEach(p => p.hidden = true); $('vgView').hidden = true; text('vgError', e.message); text('vgStage', '输入无效：已隐藏旧图、对照与推导。修正后可以重新计算。'); $('vgNext').disabled = true; $('vgAll').disabled = true;
@@ -127,6 +147,9 @@
   $('vgZero').addEventListener('click', () => preset([0, 0], [4, 0]));
   $('vgNegative').addEventListener('click', () => preset([3, 4], [-4, 0]));
   $('vgParallel').addEventListener('click', () => preset([3, 4], [3, 4]));
+  for (const [id,x] of [['vgShort',1],['vgLong',3],['vgReverse',-1]]) {
+    $(id).addEventListener('click', () => { preset([1,1], [x,0]); stage=5; render(); });
+  }
   function setEndpoint(name, point) {
     if (!current) return;
     let base = point.slice();

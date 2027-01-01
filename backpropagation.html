@@ -64,15 +64,15 @@ html{scroll-behavior:smooth;scroll-padding-top:85px}body{background:#f6f8fc;font
 @media(max-width:420px){.reading-shell{padding-left:16px;padding-right:16px}.course-top{align-items:flex-start}.course-breadcrumb{font-size:9px}.course-quicklinks{font-size:9px}.course-quicklinks a:first-child{display:none}.course-back{font-size:10px;padding-left:9px;padding-right:9px}.chapter-hero h1{font-size:29px}}
 </style>
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="B.02">
 <div class="course-shell">
 <aside class="course-nav" aria-label="本章目录"><a class="brand" href="index.html" aria-label="学习实验室首页"><span class="brandmark" aria-hidden="true">∂</span><span>学习实验室</span></a><a class="course-back" href="index.html#catalog">← 课程总目录</a><div class="nav-caption">第二篇 · 深度学习</div><div class="chapter-name">把错误<br>一步一步传回来</div><nav>
 <a class="active" href="#idea"><span>01</span>反向传播在做什么</a><a href="#chain"><span>02</span>从局部到整体</a><a href="#graph"><span>03</span>走一遍计算图</a><a href="#branch"><span>04</span>分支为什么相加</a><a href="#practice"><span>05</span>轮到你手算</a><a href="#verify"><span>06</span>验证与参数更新</a><a href="#recap"><span>07</span>检验与回顾</a>
 </nav><div class="nav-foot"><span id="readingPosition">阅读位置 · 1 / 7</span><div class="read-track"><i id="readingProgress"></i></div><span id="lessonProgress" style="display:block;margin:8px 0 6px;font-size:10px;line-height:1.5"></span><button class="btn" id="markRead" type="button" style="width:100%;margin-bottom:10px;font-size:11px;padding:6px 10px">标记本章已阅读</button><a href="#glossary">本章术语速查 ↗</a><p><a href="linear-regression.html">回顾 · 线性回归 ↗</a></p></div></aside>
-<div class="reading-shell"><header class="course-top"><div class="course-breadcrumb"><a href="index.html">课程首页</a><span>/</span><a href="index.html#module-dl">深度学习</a><span>/ 反向传播</span></div><div class="course-quicklinks"><a href="index.html#catalog">总目录</a><a href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a><a href="#practice">进入手算练习 ↗</a></div></header><main>
+<div class="reading-shell"><header class="course-top"><div class="course-breadcrumb"><a href="index.html">课程首页</a><span>/</span><a href="index.html#module-dl">深度学习</a><span>/ 反向传播</span></div><div class="course-quicklinks"><a href="index.html#catalog">总目录</a><a href="ai-glossary.html" target="_blank" rel="noopener">术语速查</a><a href="#practice">手算练习 ↗</a></div></header><main>
 <div id="fd-prerequisites" class="reading"><p><strong>阅读建议：</strong>先读懂 <a href="neural-networks.html">B.01 神经元、MLP 与激活函数</a>（如需回顾预测、损失与梯度下降，可先看 <a href="linear-regression.html">A.01</a>）。本章主线完全用标量手算展开，只需要理解偏导数和四条基本求导规则（如想系统补习偏导与梯度，可参考 <a href="derivatives-gradients.html">M.04</a>）。选读末尾的 <a href="#fd-b02-vjp">向量形式（VJP）</a> 之前，建议先了解 <a href="matrix-shapes.html">M.03 矩阵形状与转置</a> 和 <a href="chain-rule-jacobian.html">M.05 Jacobian 与反向累加</a>；页末的 <a href="#fd-B02-practice">PyTorch 本地实操</a> 可配合 <a href="environment-setup.html">0.03 实验环境配置</a> 完成。</p></div>
 <section class="chapter-hero"><div class="eyebrow">B.02 · 反向传播与链式法则</div><h1>把错误，<br>一步一步传回来。</h1><p class="lead">模型的答案错了，前面的参数该怎么改？让我们沿着一个小网络，先向前算出预测，再从损失出发，把每一个梯度亲手推回来。</p><div class="chapter-meta"><span>先修 B.01 · 可回顾 A.01</span><span>标量手算 · 局部导数逐项展开</span><span>逐步演示 · 手算练习 · 数值验证</span></div><div class="intro-route"><div class="route-stop"><b>→</b> 前向计算<small>每个节点算出了什么</small></div><div class="route-stop"><b>×</b> 链式法则<small>把局部变化连起来</small></div><div class="route-stop"><b>←</b> 反向传播<small>让梯度回到参数</small></div><div class="route-stop"><b>✓</b> 亲手验证<small>独立计算并检查答案</small></div></div></section>
 
@@ -362,15 +362,31 @@ const BackpropMath = (() => {
     ['ReLU 的输入 z < 0，且 g_a = −10。传回 z 的梯度是多少？',['−10','0','无法计算'],1,'局部导数 ReLU′(z) = 0，所以 g_z = g_a × 0 = 0。上游梯度非零并不保证继续传下去的梯度非零。'],
     ['同一个参数经过两条路径影响损失，梯度怎么合并？',['只选较大的一个','把两条路径贡献相乘','把两条路径贡献相加'],2,'同一输入的变化会同时通过两条路径影响损失，因此贡献相加。每条路径内部的局部导数相乘。']
   ];
-  $('conceptQuiz').innerHTML=questions.map((q,i)=>`<div class="bp-question"><h3>${i+1}. ${q[0]}</h3><div class="bp-options">${q[1].map((text,j)=>`<button data-question="${i}" data-option="${j}" aria-pressed="false">${text}</button>`).join('')}</div><p class="response" id="quizResponse${i}" role="status" aria-live="polite">选择一个答案，查看解释。</p></div>`).join('');
-  $('conceptQuiz').addEventListener('click',e=>{const b=e.target.closest('[data-question]');if(!b)return;const i=Number(b.dataset.question),j=Number(b.dataset.option),q=questions[i];b.closest('.bp-options').querySelectorAll('button').forEach(el=>{el.classList.toggle('selected',el===b);el.setAttribute('aria-pressed',String(el===b));});$('quizResponse'+i).textContent=(j===q[2]?'✓ 正确。':'再想一想。')+q[3];if(j===q[2]&&window.Lesson&&typeof window.Lesson.recordExercise==='function')window.Lesson.recordExercise('bp-q'+i,true);});
+  $('conceptQuiz').innerHTML=questions.map((q,i)=>`<div class="bp-question" id="bp-q${i}" data-quick-quiz><h3>${i+1}. ${q[0]}</h3><div class="bp-options">${q[1].map((text,j)=>`<button data-question="${i}" data-option="${j}" aria-pressed="false">${text}</button>`).join('')}</div><p class="response" id="quizResponse${i}" role="status" aria-live="polite">选择一个答案，查看解释。</p></div>`).join('');
+  const hints=[
+    [null,'先计算梯度，再由优化器按学习率调整参数。','标签来自样本。回传要找的是损失对参数的导数。'],
+    ['这是上游给的梯度。还要乘 ReLU 在负半轴的导数。',null,'只有折点需要另作约定。z 严格小于零时图像是水平线。'],
+    ['同一个参数的变化同时影响两条路径。只选一条会漏掉另一份贡献。','同一路径内的局部导数相乘。两条并行路径在共享参数处要合并贡献。',null]
+  ];
+  $('conceptQuiz').addEventListener('click',event=>{
+    const button=event.target.closest('[data-question]');
+    if(!button)return;
+    const i=Number(button.dataset.question), j=Number(button.dataset.option), q=questions[i];
+    const correct=j===q[2], feedback=correct?q[3]:hints[i][j];
+    button.closest('.bp-options').querySelectorAll('button').forEach(el=>{
+      el.classList.toggle('selected',el===button);
+      el.setAttribute('aria-pressed',String(el===button));
+    });
+    $('quizResponse'+i).textContent=(correct?'✓ 正确。':'再想一想。')+feedback;
+    window.Lesson.recordChoice(button.closest('.bp-question'),correct,feedback);
+  });
   const sections=[...document.querySelectorAll('[data-lesson]')], links=[...document.querySelectorAll('.course-nav nav a')];
   let queued=false;function readingPosition(){queued=false;let index=0;sections.forEach((el,i)=>{if(el.getBoundingClientRect().top<window.innerHeight*.4)index=i;});links.forEach((a,i)=>{a.classList.toggle('active',i===index);if(i===index)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});$('readingPosition').textContent=`阅读位置 · ${index+1} / 7`;$('readingProgress').style.width=((index+1)/7*100)+'%';}
   window.addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(readingPosition);}},{passive:true});readingPosition();
 })();
 </script>
-<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script><script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script id="chapter-link-preview">if(new URLSearchParams(location.search).get("preview")==="1"){document.querySelectorAll(".chapter-links a[href$=\".html\"]").forEach(a=>{a.href+="?preview=1";});}</script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

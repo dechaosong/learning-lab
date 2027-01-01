@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="assets/derivatives-gradients.css?v=aa1d4e2052b6">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="M.04">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -233,7 +233,7 @@
       <h2>练习 · 先固定“在哪一点、往哪边、走多远”</h2>
       <p>以下 10 题均按题干给出的函数和点独立手算，与上方实验面板当前输入无关；数值题允许误差 10⁻⁵。</p>
 
-      <form class="quiz numeric-exercise" id="dg-q-value" data-answer="0" data-tolerance="0.00001" data-explanation="1 − 2 + 1 = 0；函数值描述当前高度，不是变化率。">
+      <form class="quiz numeric-exercise" id="dg-q-value" data-answer="0" data-tolerance="0.00001" data-explanation="1 − 2 + 1 = 0；函数值描述当前高度，不是变化率。" data-mistakes='{"1":"这是该点的导数。求函数值直接代入三次多项式，记得加常数项。"}'>
         <h3>1 · 函数值不是导数</h3>
         <label for="dg-a-value">对于 f(x) = x³ − 2x + 1，f(1) 是多少？</label>
         <input id="dg-a-value" inputmode="decimal" autocomplete="off">
@@ -242,7 +242,7 @@
         <details><summary>逐步提示 / 答案</summary><p>1 − 2 + 1 = 0；这描述的是当前高度，不是变化率。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-forward" data-answer="2.75" data-tolerance="0.00001" data-explanation="(1.375 − 0) / 0.5 = 2.75，前向差分的分母是 h。">
+      <form class="quiz numeric-exercise" id="dg-q-forward" data-answer="2.75" data-tolerance="0.00001" data-explanation="(1.375 − 0) / 0.5 = 2.75，前向差分的分母是 h。" data-mistakes='{"1.375":"已经得到函数值之差。斜率还要除以横坐标的变化量。"}'>
         <h3>2 · 前向割线</h3>
         <label for="dg-a-forward">同一个 f，在 x = 1、h = 0.5 时，已知 f(1.5) = 1.375、f(1) = 0，前向差分是多少？</label>
         <input id="dg-a-forward" inputmode="decimal" autocomplete="off">
@@ -251,7 +251,7 @@
         <details><summary>逐步提示 / 答案</summary><p>(1.375 − 0) / 0.5 = 2.75，分母为 h。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-central" data-answer="1.25" data-tolerance="0.00001" data-explanation="(1.375 − 0.125) / (2 × 0.5) = 1.25，中心差分的分母是 2h。">
+      <form class="quiz numeric-exercise" id="dg-q-central" data-answer="1.25" data-tolerance="0.00001" data-explanation="(1.375 − 0.125) / (2 × 0.5) = 1.25，中心差分的分母是 2h。" data-mistakes='{"2.5":"两端各离中心 h。端点之间的距离是两个步长。"}'>
         <h3>3 · 中心分母是 2h</h3>
         <label for="dg-a-central">已知 f(0.5) = 0.125、f(1.5) = 1.375，在 x = 1、h = 0.5 时中心差分是多少？</label>
         <input id="dg-a-central" inputmode="decimal" autocomplete="off">
@@ -260,7 +260,7 @@
         <details><summary>逐步提示 / 答案</summary><p>(1.375 − 0.125) / (2 × 0.5) = 1.25。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-derivative" data-answer="1" data-tolerance="0.00001" data-explanation="3 × 1² − 2 = 1，与区间前向差分 2.75 不同。">
+      <form class="quiz numeric-exercise" id="dg-q-derivative" data-answer="1" data-tolerance="0.00001" data-explanation="3 × 1² − 2 = 1，与区间前向差分 2.75 不同。" data-mistakes='{"0":"这是函数在该点的值。把 x 代入导数公式检查斜率。"}'>
         <h3>4 · 解析公式</h3>
         <label for="dg-a-derivative">已知解析导数 f′(x) = 3x² − 2，它在 x = 1 处的导数值是多少？</label>
         <input id="dg-a-derivative" inputmode="decimal" autocomplete="off">
@@ -269,7 +269,7 @@
         <details><summary>逐步提示 / 答案</summary><p>3 × 1² − 2 = 1，不是前向差分 2.75。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-partial-u" data-answer="3" data-tolerance="0.00001" data-explanation="固定 v 对 u 求偏导得 4u + v = 4 − 1 = 3。">
+      <form class="quiz numeric-exercise" id="dg-q-partial-u" data-answer="3" data-tolerance="0.00001" data-explanation="固定 v 对 u 求偏导得 4u + v = 4 − 1 = 3。" data-mistakes='{"4":"平方项对 u 的贡献算完了。交叉项 uv 对 u 的导数还会贡献 v。"}'>
         <h3>5 · 固定 v</h3>
         <label for="dg-a-partial-u">对于 q(u, v) = 2u² + uv + v²，在点 [1, −1] 处的 ∂q / ∂u 是多少？</label>
         <input id="dg-a-partial-u" inputmode="decimal" autocomplete="off">
@@ -278,7 +278,7 @@
         <details><summary>逐步提示 / 答案</summary><p>4u + v = 4 − 1 = 3，求偏导时把 v 当常数。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-partial-v" data-answer="-1" data-tolerance="0.00001" data-explanation="固定 u 对 v 求偏导得 u + 2v = 1 − 2 = −1。">
+      <form class="quiz numeric-exercise" id="dg-q-partial-v" data-answer="-1" data-tolerance="0.00001" data-explanation="固定 u 对 v 求偏导得 u + 2v = 1 − 2 = −1。" data-mistakes='{"-2":"这是 v² 的导数在该点的值。还要加上交叉项 uv 的贡献。"}'>
         <h3>6 · 固定 u</h3>
         <label for="dg-a-partial-v">同一点 [1, −1] 处的 ∂q / ∂v 是多少？</label>
         <input id="dg-a-partial-v" inputmode="decimal" autocomplete="off">
@@ -287,7 +287,7 @@
         <details><summary>逐步提示 / 答案</summary><p>u + 2v = 1 − 2 = −1。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-direction" data-answer="-1" data-tolerance="0.00001" data-explanation="点积 3 × 0 + (−1) × 1 = −1。">
+      <form class="quiz numeric-exercise" id="dg-q-direction" data-answer="-1" data-tolerance="0.00001" data-explanation="点积 3 × 0 + (−1) × 1 = −1。" data-mistakes='{"3":"这是梯度的第一分量。方向向量只在第二个坐标上非零。"}'>
         <h3>7 · 单位方向导数</h3>
         <label for="dg-a-direction">在梯度为 [3, −1] 的点处，沿单位方向 d = [0, 1] 的方向导数是多少？</label>
         <input id="dg-a-direction" inputmode="decimal" autocomplete="off">
@@ -296,7 +296,7 @@
         <details><summary>逐步提示 / 答案</summary><p>点积 3 × 0 + (−1) × 1 = −1。</p></details>
       </form>
 
-      <form class="quiz numeric-exercise" id="dg-q-step-u" data-answer="0.7" data-tolerance="0.00001" data-explanation="u 新 = 1 − 0.1 × 3 = 0.7；同步可得 v 新 = −0.9。">
+      <form class="quiz numeric-exercise" id="dg-q-step-u" data-answer="0.7" data-tolerance="0.00001" data-explanation="u 新 = 1 − 0.1 × 3 = 0.7；同步可得 v 新 = −0.9。" data-mistakes='{"1.3":"已经给出了负梯度。直接把它乘以步长后加到旧位置，避免重复取负。"}'>
         <h3>8 · 一次同步更新</h3>
         <label for="dg-a-step-u">从 [1, −1] 出发，沿负梯度 [−3, 1] 迈出步长系数 η = 0.1，新的 u 坐标是多少？</label>
         <input id="dg-a-step-u" inputmode="decimal" autocomplete="off">
@@ -350,8 +350,8 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/derivatives-gradients.js?v=5a0379bce62e"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="assets/learning-guide.css?v=94775c72f17a">
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="0.02">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -83,7 +83,7 @@
   <div class="guide-group" id="algebra-check">
     <h3>代数 · 读懂乘加与均值</h3>
     <p>变量代表可以变化的量，系数决定它对输出的影响幅度；括号决定运算先后，而求平均时一定要先看清分母是谁。如果这两题拿不准，可以先看 <a href="linear-regression.html">A.01 线性回归</a> 里的函数与损失算例，再回来重做。</p>
-    <form class="quiz numeric-exercise" id="guide-a1" data-answer="7" data-explanation="先乘后加：2 × 3 + 1 = 7；这里变的是输入 x，系数 2 没有改变。">
+    <form class="quiz numeric-exercise" id="guide-a1" data-answer="7" data-explanation="先乘后加：2 × 3 + 1 = 7；这里变的是输入 x，系数 2 没有改变。" data-mistakes='{"8":"括号会改变结果。先把 2 和 x 相乘，再加常数项。"}'>
       <h4>A1 · 已知 y = 2x + 1，当 x = 3 时，y 是多少？</h4>
       <label for="guide-a1-input">你的数值答案</label>
       <input id="guide-a1-input" inputmode="decimal" autocomplete="off">
@@ -91,7 +91,7 @@
       <p class="feedback" aria-live="polite"></p>
       <details><summary>提示与推导</summary><p>先乘后加：2 × 3 + 1 = 7；这里代入的是输入 x，系数 2 保持不变。</p></details>
     </form>
-    <form class="quiz numeric-exercise" id="guide-a2" data-answer="4" data-explanation="三项之和是 12，除以样本数 3，得到平均损失 4；别把总和直接当成均值。">
+    <form class="quiz numeric-exercise" id="guide-a2" data-answer="4" data-explanation="三项之和是 12，除以样本数 3，得到平均损失 4；别把总和直接当成均值。" data-mistakes='{"12":"这是三项之和。每条样本等权，还要除以样本数。"}'>
       <h4>A2 · 三条样本的损失分别是 2、4、6，平均损失是多少？</h4>
       <label for="guide-a2-input">你的数值答案</label>
       <input id="guide-a2-input" inputmode="decimal" autocomplete="off">
@@ -105,7 +105,7 @@
   <div class="guide-group" id="probability-check">
     <h3>概率 · 先圈定样本空间，再看分母</h3>
     <p>“全部 8 本书里有几本科普书”和“已经知道抽到薄书时，其中有几本科普书”，两者的分母完全不同。算条件概率时，第一步是把范围缩小到条件成立的那部分集合。想巩固这方面直觉，可以参考 <a href="language-model-probability.html">D.02 语言模型与概率</a> 里的计数与概率树，以及 <a href="recommendation-feedback.html">C.01 推荐系统中的反馈</a> 对曝光分母的讨论。</p>
-    <form class="quiz numeric-exercise" id="guide-p1" data-answer="0.75" data-explanation="分母是 4 次已曝光且反馈已成熟的记录：3 / 4 = 0.75；未曝光的物品不应算进分母。">
+    <form class="quiz numeric-exercise" id="guide-p1" data-answer="0.75" data-explanation="分母是 4 次已曝光且反馈已成熟的记录：3 / 4 = 0.75；未曝光的物品不应算进分母。" data-mistakes='{"75":"单位用小数。把百分数除以 100 再填写。"}'>
       <h4>P1 · 在同一统计窗口内，一本书获得 4 次曝光、3 次点击，它的点击率（CTR，Click-Through Rate）是多少（填小数）？</h4>
       <label for="guide-p1-input">你的数值答案</label>
       <input id="guide-p1-input" inputmode="decimal" autocomplete="off">
@@ -113,7 +113,7 @@
       <p class="feedback" aria-live="polite"></p>
       <details><summary>提示与推导</summary><p>点击率的分母是 4 次已曝光记录：3 ÷ 4 = 0.75；未展示给用户的物品不应算进分母。</p></details>
     </form>
-    <form class="quiz numeric-exercise" id="guide-p2" data-answer="0.4" data-explanation="已知抽到薄书后，样本空间就缩小到了这 5 本薄书，其中 2 本是科普：2 / 5 = 0.4。">
+    <form class="quiz numeric-exercise" id="guide-p2" data-answer="0.4" data-explanation="已知抽到薄书后，样本空间就缩小到了这 5 本薄书，其中 2 本是科普：2 / 5 = 0.4。" data-mistakes='{"0.25":"这是同时抽到薄书和科普书的概率。已知是薄书后，样本空间里还剩几本？"}'>
       <h4>P2 · 从 8 本书中均匀随机抽一本，其中有 5 本薄书，薄书里有 2 本科普书。已知抽到的是薄书，它是科普书的概率是多少？</h4>
       <label for="guide-p2-input">你的数值答案</label>
       <input id="guide-p2-input" inputmode="decimal" autocomplete="off">
@@ -127,7 +127,7 @@
   <div class="guide-group" id="matrix-check">
     <h3>矩阵 · 先核对形状，再做乘加</h3>
     <p>向量点积就是把对应位置上的数字两两相乘，再把结果加起来。矩阵乘法中，结果里的每一个格子都来自“左边的一行”和“右边的一列”做点积——因此左边矩阵的列数必须等于右边矩阵的行数（这两个相邻的维度通常叫<strong>内维</strong>），结果保留剩下的外维。想看具体例子，可以随时翻看 <a href="attention.html">D.05 注意力机制</a> 的逐格计算或 <a href="text-representations.html">D.04 文本向量表示</a>。</p>
-    <form class="quiz numeric-exercise" id="guide-m1" data-answer="11" data-explanation="对应位置相乘再相加：1 × 3 + 2 × 4 = 3 + 8 = 11。">
+    <form class="quiz numeric-exercise" id="guide-m1" data-answer="11" data-explanation="对应位置相乘再相加：1 × 3 + 2 × 4 = 3 + 8 = 11。" data-mistakes='{"10":"这是四个坐标直接相加。先把同一位置的两个数相乘，再将两个乘积相加。"}'>
       <h4>M1 · 向量 [1, 2] 与 [3, 4] 的点积是多少？</h4>
       <label for="guide-m1-input">你的数值答案</label>
       <input id="guide-m1-input" inputmode="decimal" autocomplete="off">
@@ -154,7 +154,7 @@
 b = a
 b[0] = 9
 # 现在读取 a[0]</code></pre>
-    <form class="quiz numeric-exercise" id="guide-c1" data-answer="5" data-explanation="Python 列表从 0 开始编号：a[0] = 3、a[1] = 5、a[2] = 8。">
+    <form class="quiz numeric-exercise" id="guide-c1" data-answer="5" data-explanation="Python 列表从 0 开始编号：a[0] = 3、a[1] = 5、a[2] = 8。" data-mistakes='{"3":"这是列表的首项。Python 列表从下标 0 开始计数。"}'>
       <h4>C1 · 在 Python 中，已知 a = [3, 5, 8]，那么 a[1] 是多少？</h4>
       <label for="guide-c1-input">你的数值答案</label>
       <input id="guide-c1-input" inputmode="decimal" autocomplete="off">
@@ -273,7 +273,7 @@ b[0] = 9
       </tbody>
     </table>
   </div>
-  <p>全课程 161 个单元都已开放，完整清单见 <a href="index.html#catalog">课程目录</a>，你可以按自己需要的深度随时回访。比如 G.01–G.09 首次阅读时先重点吃透概念和规则演示，等学完 G.10–G.14 后再回头对接真实模型，还可以在 <a href="async-agent-events.html">G.19</a> 至 <a href="agent-improvement.html">G.21</a> 练习异步恢复、代码验收和持续改进；D.11 的完整 Decoder 部件可以在 E.15 之后再动手替换；E.14 的训练框架实测则与 I.06 遥相呼应。每次回访都是给同一个问题补充更扎实的一层理解，不需要机械重复劳动。</p>
+  <p>目前已开放 <span id="publishedCount">162</span> 个单元。完整清单见 <a href="index.html#catalog">课程目录</a>，你可以按自己需要的深度随时回访。比如 G.01–G.09 首次阅读时先重点吃透概念和规则演示，等学完 G.10–G.14 后再回头对接真实模型，还可以在 <a href="async-agent-events.html">G.19</a> 至 <a href="agent-improvement.html">G.21</a> 练习异步恢复、代码验收和持续改进；D.11 的完整 Decoder 部件可以在 E.15 之后再动手替换；E.14 的训练框架实测则与 I.06 遥相呼应。每次回访都是给同一个问题补充更扎实的一层理解，不需要机械重复劳动。</p>
   <h3>怎样配合阅读原论文与官方文档？</h3>
   <p>建议先顺着正文主线把机制学透，再带着明确的问题去翻原资料：看原论文重点核对作者要解决什么问题、公式怎么写、对照实验怎么做以及结论有哪些边界；看官方文档主要查清楚框架接口与版本差异；做本地代码实验则用来训练独立实现能力。读论文时随手记下两件事——“原作者验证了什么”和“本课为了便于理解简化了什么”。六篇精读可以按问题选读。想看模型怎样算，读 <a href="transformer-paper.html">Transformer</a> 和 <a href="moe-paper.html">稀疏 MoE</a>。想看怎样改模型或使用工具，读 <a href="lora-paper.html">LoRA</a> 和 <a href="react-paper.html">ReAct</a>。想看怎样加速，读 <a href="speculative-decoding.html">推测解码</a> 和 <a href="flash-attention-paper.html">FlashAttention</a>。</p>
   <details>
@@ -323,7 +323,7 @@ b[0] = 9
 </main></div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
 <script src="assets/study-routes.js?v=263b4288e3ef"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/learning-guide.js?v=69cb6ff91473"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body></html>

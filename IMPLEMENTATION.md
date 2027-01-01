@@ -1,5 +1,26 @@
 # 课程实现约定
 
+## 学习中心、跨章实验与第三门实战课（2027-01-01）
+
+- [学习入口](assets/study.js)向首页与快捷搜索提供同一份补充索引。`workshops` 是三门实战课，`labs` 的 `codes` 指定哪些章节显示相关实验。按完整编号搜索时优先匹配原课。导学开放数由 [生成器](tools/build_catalog.py) 统计实际 `ready` 条目。新页面独立于编号课程，原有 162 个单元的编号和读完条件不变。
+- [练习](assets/lesson.js)保留 `learning-lab-progress-v1` 中的通过记录，另用 `learning-lab-review-v1` 按“章节/题号”记录最后一次未订正的题干、提示、阶段、时间和次数。只记录已提交的非空答案对应的课程提示，不保存答案内容。答对原题后移除待办。A.01 与 B.02 的按钮题复用原成绩键。H.06 按具体题号区分两次访问，跳转时传递 `part`。`review=1` 回看原题不改变主路线位置。预览模式不读写正式学习记录。
+- [加练](assets/review-practice.js)使用独立输入、答案、步骤和常见误算。练习成绩不替代原题。更新提示或容差时，同时核对该值能触发指定提示、不会误判正确，也不会与另一个错误值的容差区间重叠。
+- [备份工具](assets/learning-records.js)只读明确列出的键。两端都要勾选才能迁移草稿。读取文件先验格式，确认合并前再查浏览器是否发生了其他写入。保留本机位置，合并已读、答对、收藏和仍待重练的条目。有草稿时跳过整组项目，导入时不求值或执行。写入失败时按相反顺序恢复已写入的键。浏览器本地存储没有跨标签页事务，操作前先下载备份并暂停其他页面的编辑。
+- [六组排障](case-lab.html)从日志选择原因，再改参数验证。C 篇沿用 [R07](assets/request-trace.js)，F 篇模型列表为手写回放，G 篇账本为内存数据。H 篇让题目污染、分母和难度占比独立变化。[联动实验](trace-lab.html)在小矩阵上计算，服务部分使用合成到达时间和固定耗时，匿名报告与论文原文分开标注。两页的独立题分别使用 `0.case-lab` 和 `0.trace-lab`。
+- [模型实战](model-workshop.html)的默认教学网络有 180 个参数。程序、分章起步代码、检查器与导出入口见[实验说明](labs/model_workshop/README.md)。浏览器编辑区使用 `learning-lab-project-v1-model-` 前缀。进阶是 `#p10`，主线和进阶分开计数。恢复文件和 P.02 不通用。
+
+修改后先重新生成资源版本，再依次核对本地链接、数值和离线交互。分享包另按本页“基础练习”一节验收。
+
+```sh
+python3 -B tools/build_catalog.py
+python3 -B tools/check_course_sources.py
+node --test tests/*.test.cjs
+node tools/check_study_center.cjs
+node tools/check_case_lab.cjs
+node tools/check_trace_lab.cjs
+node tools/check_model_workshop.cjs
+```
+
 ## 模型史选读（2027-01-01）
 
 - [专题](llm-history.html)和首页搜索共用[模型与出处](assets/llm-history-data.js)。每个 `id` 同时用于 `#model-` 深链接和续读，更新时保持稳定。年月对应所列事件，区分论文首版、权重发布与产品预览。授权说明只适用于引用的具体版本，代码与模型分列许可时要分别写明。
@@ -47,7 +68,7 @@
 - [编辑器](assets/build-course.js)按项目和函数保存草稿与当前通过状态，键名前缀为 `learning-lab-build-v1-`。修改代码会清除该函数和整体验收的当前反馈，保留公共练习的历史成绩。预览模式不写入学习记录。仅在用户主动运行时，在无同源权限的临时 iframe 中启动 Worker 执行代码，禁用网络连接，超时终止。下载到本机的程序具有本机进程权限。
 - [代码生成](labs/from_zero/workbook.js)从项目函数取得原文，按课替换起步或学习者函数。单课用参考实现补齐其他函数，整体验收使用全部草稿。终端和浏览器执行同一套公开检查。改动函数名、参数、编号或检查时同步核对网页实验、说明和导出程序。目录生成器也会刷新两页中 `labs/from_zero/` 下的版本化引用。
 - [独立测试](tests/build-courses.test.cjs)用 P.01 标签、手算的特征、另一种梯度累加方式和秩和 AUC 复核电台。助手按 P.03 对照工具执行、答案与用量，另用手列组合核对时间边界和损坏回执。评分与答题逻辑分开。
-- [分享包生成器](tools/package_build_courses.py)只选取两门课需要的文件，为独立版本生成入口并检查离线引用。不能把完整工作目录直接打包。分享时的操作步骤见[运行说明](labs/from_zero/README.md)。
+- [分享包生成器](tools/package_build_courses.py)只选取三门课需要的文件，为独立版本生成入口并检查离线引用。不能把完整工作目录直接打包。分享时的操作步骤见[运行说明](labs/from_zero/README.md)。
 
 在已有 Playwright 和 Chromium 的环境里，从项目根目录执行以下验证。最后一个参数可省略，提供时会另开一个空白浏览器环境验收解压后的课程。
 
@@ -61,6 +82,7 @@ python3 -B tools/package_build_courses.py "$out/practice.zip"
 python3 -B -m zipfile -e "$out/practice.zip" "$out/unpacked"
 node tools/check_build_courses.cjs "$out/unpacked/learning-lab"
 node tools/check_project_workshop.cjs "$out/unpacked/learning-lab"
+node tools/check_model_workshop.cjs "$out/unpacked/learning-lab"
 ```
 
 ## 阅读宽度与对照图（2026-12-26）

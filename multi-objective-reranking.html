@@ -9,10 +9,10 @@
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 <link rel="stylesheet" href="assets/request-trace.css?v=f3a1dcd2e71e">
-<script defer src="assets/request-trace.js?v=f4bdef3e2bc9"></script>
+<script defer src="assets/request-trace.js?v=46538964b47c"></script>
 </head>
 <body data-chapter="C.10">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -229,7 +229,7 @@
     <section class="article-section" id="request-walk">
   <h2>同一笔推荐 2/3 · C 已入池，为什么还看不见？</h2>
   <p>沿用 R07。点积顺序是 A、B、C、D。改用另一套固定的排序分，先选最高分，再对同主题的剩余书扣分，取净分最高的一本。A 和 B 都写山野，C 写观星，D 写城市。只展示两本。</p>
-  <p>设 K=3，暂时关闭超时。先算 B 和 C 的基础分差，再把扣分从 10 调到 15。把 K 改成 2 后，同样的扣分还有用吗？最后带上 K=3、扣 15 分的结果进入 C.15。</p>
+  <p>设 K=3，暂时关闭超时。先算 B 和 C 的基础分差，再分别试扣 0、10、15 分，观察第二位在哪一步换了书。把 K 改成 2 后，同样的扣分还有用吗？最后带上 K=3、扣 15 分的结果进入 C.15。</p>
   <div class="request-lab"></div>
   <p class="small">独立合成案例。每个开关只改变当前环节，后续按新输入重算。K 决定候选范围，扣分只作用于第二个位置，超时只替换实际曝光。没有训练新模型或发起线上请求。</p>
   <form class="quiz numeric-exercise" id="transfer-r08-2" data-answer="2" data-tolerance="0.0001" data-mistakes="{&quot;13&quot;: &quot;13 是未扣分时 P 领先的分数，第一本选中后需要重新比较。&quot;, &quot;-13&quot;: &quot;P 与已经入选的 Q 同主题。第二轮应先扣分。&quot;, &quot;15&quot;: &quot;扣分与最终分差是两个量。两本书的起点相同吗？&quot;}" data-explanation="先选 Q。P 剩 76 − 15 = 61，R 仍为 63，因此 R 领先 2 分。">
@@ -243,7 +243,7 @@
 </section>
 <section class="article-section" id="practice">
       <h2>练习 · 把收益、代价和分母一起算清楚</h2>
-      <form class="numeric-exercise quiz" id="mr-quality-ex" data-answer="0.875" data-tolerance="0.000001" data-explanation="(4.5 − 1) / 4 = 0.875；按固定星级区间缩放，不随本批候选的最大最小值浮动。">
+      <form class="numeric-exercise quiz" id="mr-quality-ex" data-answer="0.875" data-tolerance="0.000001" data-explanation="(4.5 − 1) / 4 = 0.875；按固定星级区间缩放，不随本批候选的最大最小值浮动。" data-mistakes='{"0.9":"除以五星隐含起点为零。这里一星对应零，先平移再除以量程。"}'>
         <h3>1 · 固定尺度缩放</h3>
         <label for="mr-quality-answer">书 A 为 4.5 星，按固定公式 q = (stars − 1) / 4 映射后，q 是多少？</label>
         <input id="mr-quality-answer" inputmode="decimal">
@@ -270,7 +270,7 @@
         <details><summary>逐步提示 / 答案</summary><p>0.65 × 0.854 − (1 − 0.65) × 1 = 0.5551 − 0.35 = 0.2051。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="mr-diversity-ex" data-answer="0.13333333333333333" data-tolerance="0.000001" data-explanation="三对的不相似度分别为 0、0.2、0.2，除以配对数 3 得 0.4 / 3 ≈ 0.133333。">
+      <form class="numeric-exercise quiz" id="mr-diversity-ex" data-answer="0.13333333333333333" data-tolerance="0.000001" data-explanation="三对的不相似度分别为 0、0.2、0.2，除以配对数 3 得 0.4 / 3 ≈ 0.133333。" data-mistakes='{"0.866667":"这是平均相似度。多样性使用每对书的距离 1 减相似度。"}'>
         <h3>4 · 两两多样性分母</h3>
         <label for="mr-diversity-answer">列表 A / B / C 三对书籍的相似度分别是 1、0.8、0.8，平均两两多样性是多少？（请保留至少 6 位小数）</label>
         <input id="mr-diversity-answer" inputmode="decimal">
@@ -279,7 +279,7 @@
         <details><summary>逐步提示 / 答案</summary><p>n = 3，无序配对数为 3 × 2 / 2 = 3；平均两两多样性为 (0 + 0.2 + 0.2) / 3 ≈ 0.133333。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="mr-coverage-ex" data-answer="0.3333333333333333" data-tolerance="0.001" data-explanation="过滤只改变可选集合，主题覆盖率的分母仍应保持原始候选池的 3 个主题，因此是 1 / 3 ≈ 0.333333。">
+      <form class="numeric-exercise quiz" id="mr-coverage-ex" data-answer="0.3333333333333333" data-tolerance="0.001" data-explanation="过滤只改变可选集合，主题覆盖率的分母仍应保持原始候选池的 3 个主题，因此是 1 / 3 ≈ 0.333333。" data-mistakes='{"1":"分母要沿用原候选中的主题全集。过滤后留存的主题只影响分子。"}'>
         <h3>5 · 过滤后覆盖率分母变不变</h3>
         <label for="mr-coverage-answer">设相关性下限 τ = 0.8，过滤后只剩科普书，最终选出的列表也全是科普主题。此时主题覆盖率是多少？（至少保留 3 位小数）</label>
         <input id="mr-coverage-answer" inputmode="decimal">
@@ -297,7 +297,7 @@
         <p class="feedback" aria-live="polite"></p>
       </form>
 
-      <form class="numeric-exercise quiz" id="mr-short-ex" data-answer="4" data-tolerance="0" data-explanation="6 本候选书共涉及松、竹、梅、兰 4 家出版社，每家至多 1 本，最大可行长度是 4。">
+      <form class="numeric-exercise quiz" id="mr-short-ex" data-answer="4" data-tolerance="0" data-explanation="6 本候选书共涉及松、竹、梅、兰 4 家出版社，每家至多 1 本，最大可行长度是 4。" data-mistakes='{"6":"这是候选总数。每家出版社只能留一本，请按出版社去重。"}'>
         <h3>7 · 硬约束下的最大可行长度</h3>
         <label for="mr-short-answer">在 6 本候选书上设 K = 6、τ = 0、每出版社至多 1 本，最多能返回几本书？</label>
         <input id="mr-short-answer" inputmode="numeric">
@@ -334,8 +334,8 @@
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/multi-objective-reranking.js?v=5db6924a6fdf"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

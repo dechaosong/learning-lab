@@ -1,0 +1,91 @@
+/* Diagnostic records stay readable in the same type settings as the lesson. */
+.lesson-main { overflow-wrap:anywhere }
+.case-index { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px }
+.case-index a { background:var(--paper); padding:13px 17px; border-radius:16px; color:var(--ink); line-height:1.65;
+  font-size:calc(var(--reading) - 1px); min-height:44px }
+.case-index b { display:block; color:var(--blue); font-size:calc(var(--reading) - 3px); margin-bottom:1px }
+.case-index a:hover { background:var(--blue-soft); text-decoration:none }
+.case-meta { color:var(--muted); font-size:calc(var(--reading) - 2px); margin:15px 0 0; line-height:1.7 }
+.case-workbench { scroll-margin-top:72px; font-variant-numeric:tabular-nums; font-size:calc(var(--reading) - 1px); line-height:1.65 }
+.case-workbench :where(div,select,label) { min-width:0 }
+.case-head,.case-links,.case-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.case-head { justify-content:space-between; margin-bottom:15px }
+.case-head strong { font-size:calc(var(--reading) + 1px) }
+.case-actions .btn { color:var(--blue); padding-inline:14px }
+.case-replay>.case-actions { margin-top:14px; justify-content:flex-end }
+.case-links { column-gap:20px }
+.case-links a { display:inline-flex; min-height:44px; align-items:center; font-size:calc(var(--reading) - 2px); font-weight:550; line-height:1.5 }
+.case-bars { margin:0 0 14px; background:var(--paper); padding:14px 16px; border-radius:16px }
+.case-bars figcaption { font-size:calc(var(--reading) - 3px); color:var(--muted); margin:0 0 10px }
+.case-bar { display:grid; align-items:center; grid-template-columns:minmax(72px,6em) minmax(15px,1fr) 7ch; gap:8px; margin-top:6px }
+.case-bar b { min-width:2ch; text-align:right }
+.case-track { background:#e1e5ec; border-radius:6px; height:12px; display:block }
+.case-track i { background:var(--blue); display:block; border-radius:6px; height:100% }
+.case-bar:last-child .case-track i { background:repeating-linear-gradient(125deg,#087969 0 4px,#2c9a85 4px 7px) }
+.case-log p,.case-replay p { margin:10px 0 }
+.case-flow { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:14px }
+.case-actions .btn[aria-pressed=true] { color:#045443; background:var(--teal-soft); border-color:var(--teal) }
+.case-flow>div { background:var(--paper); border-radius:13px; padding:12px 16px; min-width:0 }
+.case-flow>div:last-child { background:var(--blue-soft) }
+.case-flow b { display:block; font-size:calc(var(--reading) + 1px); color:var(--blue) }
+.case-flow span { color:var(--muted) }
+.case-table { font-size:calc(var(--reading) - 2px); border-collapse:collapse; line-height:1.65; width:100%; margin:12px 0 }
+.case-table caption { color:var(--muted); text-align:left; font-size:calc(var(--reading) - 3px); padding-bottom:8px }
+.case-table :is(td,th) { padding:8px 9px; border-bottom:1px solid var(--line); text-align:left }
+.case-table th { font-weight:600; color:var(--ink); background:var(--paper) }
+.case-table tbody th { background:none }
+.case-table tbody tr:last-child th { border-bottom:0 }
+.case-pick { display:flex; align-items:end; flex-wrap:wrap; gap:10px; margin-top:14px }
+.case-field { flex:1 1 194px; min-width:0; display:grid; gap:6px; color:#414b5d }
+.case-field select { width:100% }
+.case-pick .btn { min-height:46px; padding-inline:18px }
+.case-note { background:var(--paper); border-radius:15px; padding:13px 16px; margin-top:14px }
+.case-note[data-result=retry] { background:#fff3e7; color:#753209 }
+.case-note[data-result=pass] { background:var(--teal-soft); color:#045443 }
+.case-note > p:last-child { margin-bottom:0 }
+.case-note .case-table { color:var(--ink); margin-bottom:10px }
+.case-replay { border-top:1px solid var(--line); margin-top:20px; padding-top:14px }
+.lesson-main .case-replay h3 { font-size:var(--reading); margin:0 }
+.case-rules { list-style:disc; padding-left:1.4em; margin-bottom:22px }
+.case-rules li+li { margin-top:10px }
+.case-rules li::marker { color:var(--blue) }
+.article-section details p { color:var(--ink); font-size:calc(var(--reading) - 1px); line-height:1.75 }
+.case-custom { background:white; padding:14px; border-radius:14px; margin-block:14px; font-size:calc(var(--reading) - 1px); font-variant-numeric:tabular-nums }
+.case-custom output { font-weight:650; color:var(--blue); margin-left:4px }
+.case-errors { margin:10px 0; font-size:calc(var(--reading) - 2px) }
+.case-errors figcaption { color:var(--muted); margin-bottom:10px }
+.case-error { display:grid; grid-template-columns:4em 1fr 10ch; gap:6px; align-items:center }
+.case-error b { text-align:right }
+.case-axis { position:relative; height:100% }
+.case-axis::after { content:''; position:absolute; left:50%; top:0; height:100%; width:1px; background:var(--muted) }
+.case-axis i { position:absolute; height:12px; top:calc(50% - 6px) }
+.case-axis .negative { right:50%; background:var(--blue); border-radius:7px 0 0 7px }
+.case-axis .positive { left:50%; background:var(--teal); border-radius:0 7px 7px 0 }
+.case-workbench { container:diagnosis / inline-size }
+@container diagnosis (max-width:650px) {
+  .case-table { display:block }
+  .case-table caption { display:block; text-align:left }
+  .case-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .case-table tbody { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); gap:8px }
+  .case-table tr { display:flex; flex-direction:column; padding:10px 13px; border-radius:12px; background:var(--paper); min-width:0 }
+  .case-table :is(td,th) { display:block; background:none; padding:2px 0; border:0 }
+  .case-table td { display:flex; justify-content:space-between; gap:8px; text-align:right; flex-wrap:wrap }
+  .case-table td::before { content:attr(data-label); text-align:left; color:var(--muted) }
+  .case-table tbody th { color:var(--blue); margin-bottom:4px }
+  .case-flow { grid-template-columns:1fr }
+  .case-flow>div { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; justify-content:space-between }
+}
+@media(max-width:1000px){
+  .case-index { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@media(max-width:500px){
+  .case-index { gap:7px }
+  .case-index a { padding:10px 11px; font-size:calc(var(--reading) - 2px) }
+  .case-pick .btn { width:100% }
+  .case-bar { grid-template-columns:minmax(0,1fr) auto }
+  .case-track { grid-row:2; grid-column:1 / -1 }
+  .case-error { grid-template-columns:1fr auto }
+  .case-axis { grid-row:2; grid-column:1 / -1; height:18px }
+  .case-links { gap:4px 14px }
+  .case-actions .btn { padding-inline:12px }
+}

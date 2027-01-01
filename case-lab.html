@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="六组能离线复算的排障实验。查日志、判断原因、只改一个条件再验证，从分类和梯度到推荐、Agent 和模型评测。">
+  <title>从现象到证据 · 六组排障实验 · 学习实验室</title>
+  <link rel="stylesheet" href="assets/lesson.css?v=eea4e559d281">
+  <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
+  <link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+  <link rel="stylesheet" href="assets/case-lab.css?v=b962669bc59a">
+  <script defer src="assets/interface.js?v=99a6be02ee9f"></script>
+</head>
+<body data-chapter="0.case-lab">
+<a class="skip-link" href="#main-content">跳到正文</a>
+<div class="lesson-shell">
+<aside class="lesson-nav" id="lessonNav" aria-label="实验导航"></aside>
+<main class="lesson-main" id="main-content">
+  <header class="lesson-hero">
+    <p class="eyebrow">跨章实验　/　从现象到证据</p>
+    <h1>同一个结果，问题出在哪一步？</h1>
+    <p class="lede">书店连续三次只展示了 A、B。要找回 C，有时该扩大候选池，有时改了排序也没用。先看<a href="#request">第三组的三份请求</a>，找出能排除另外两种解释的记录。</p>
+    <nav class="case-index" aria-label="选择一组排障任务">
+      <a href="#shift"><b>01　分类</b>成本怎么涨了？</a>
+      <a href="#gradient"><b>02　训练</b>哪一步更新错了？</a>
+      <a href="#request"><b>03　推荐</b>谁挡住了书 C？</a>
+      <a href="#rank"><b>04　语言模型推荐</b>换序后谁会变？</a>
+      <a href="#agent"><b>05　Agent</b>预留成功了吗？</a>
+      <a href="#evaluation"><b>06　评估</b>领先能复现吗？</a>
+    </nav>
+    <p class="case-meta">每组任选一例。读记录，提交判断，再试一个改动核对推断。点“换一例”重新排查。实验用合成数据与手写回放，不调用外部模型或真实服务。每组末尾两道新题单独计入练习。</p>
+    <noscript>请启用浏览器本地 JavaScript 运行实验与自动判分。下方的推导和题目可直接阅读。</noscript>
+  </header>
+
+  <section class="article-section" id="shift">
+    <h2>01 · 每天都是 50 位读者，代价怎么涨了？</h2>
+    <p>青禾书店给可能喜欢某本书的人推送通知。错发一条记 1 分，漏掉一位感兴趣的读者记 2 分。实验中每位读者都给出了独立的兴趣标签，包括没有收到推送的人。总成本 = 误报数 + 2 × 漏报数。</p>
+    <p>先训练一个查表模型。按阅读相似度把训练样本分为高、中、低三档，每档 10 人，分别有 8、5、1 人感兴趣。用各档的正例比例作分数，分数达到阈值就推送。在独立验证集上从 0.5 和 0.8 中选成本低的，冻结后查看两天的日志。</p>
+    <div class="lab case-workbench" data-desk="shift"></div>
+    <details><summary>怎样从一组 10 人复算到全天？</summary>
+      <p>三列依次表示高、中、低三档里的“感兴趣人数 / 不感兴趣人数”。阈值 0.5 时，高、中档的不感兴趣者都算误报，低档感兴趣者算漏报。例如常客每组的记录是 3 / 0、2 / 1、0 / 4，代价为 1 + 2 × 0 = 1。若有四组常客，代价就乘 4。</p>
+      <p>本例验证集与昨天的组数和组内统计相同，样本彼此分开。对照实验只替换一项分布或阈值。真实日志里多个因素可以一起变化，按旧比例重算还要求每个需要比较的组都有样本。不能用看过标签的两天再给上线效果作独立背书。</p>
+    </details>
+    <details class="case-extra"><summary>自己定成本 · 当误报比漏报还贵</summary>
+      <p>独立实验。沿用昨天的验证分布，漏报固定为 2 分。每次先在验证集选阈值，平局取 0.5，再把它用于一批有 10 位常客、40 位访客的模拟流量。把误报代价从 1 调到 3，预测漏报数会怎么变。</p>
+      <div class="case-custom" id="threshold-test">
+        <label for="fpCost">每次误报的代价 <output for="fpCost"></output></label>
+        <input id="fpCost" type="range" min="1" max="5" value="1">
+        <div class="case-data" role="status"></div>
+        <button class="btn" type="button">恢复成本</button>
+      </div>
+      <p>两份验证账单分别是 9 次误报加 1 次漏报，与 1 次误报加 9 次漏报。代价改动就可能让阈值跳变。下方独立题使用最初的计费规则。</p>
+    </details>
+    <nav class="case-links" aria-label="分类相关章节"><a href="classification-metrics.html#protocol">A.06 选阈值</a><a href="distribution-shift.html#decomposition">A.13 拆分变化</a></nav>
+    <h3>换数据独立做 · 一天 40 人</h3>
+    <form class="quiz numeric-exercise" id="case-cost" data-answer="21" data-tolerance="0" data-mistakes='{"9":"这是两组各取一次的成本，也恰好等于全天的误报数。先把各组换算到实际人数。","15":"误报和漏报的代价不同。把每次漏报多出的 1 分也计入。"}' data-explanation="常客 1 组花 3 分，访客 3 组各花 2 + 2 × 2 = 6 分。合计 3 + 3 × 6 = 21 分。">
+      <label for="case-cost-value">常客 10 人中误报 3、漏报 0。访客每 10 人误报 2、漏报 2，今天有 30 位访客。沿用误报 1 分、漏报 2 分，全天成本多少分？</label>
+      <input id="case-cost-value" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="case-unseen" data-answer="unknown" data-explanation="缺少昨天的组内结果，需要补数据或说明额外假设，才能估计旧规则在这组上的代价。">
+      <p>今天新增团购读者。昨天没有这类样本，能否只换昨天各组的权重，就算出旧模型在今天所有组的预期成本？</p>
+      <label><input type="radio" name="unseen" value="zero" data-feedback="昨天没有这类人。缺少观察和实测零成本有不同的含义。">能，给团购读者填 0 分</label>
+      <label><input type="radio" name="unseen" value="unknown">不能，旧记录没有给出这组的代价</label>
+      <label><input type="radio" name="unseen" value="guest" data-feedback="团购客户与访客的错误率是否相同？需要支持这一假设的证据。">能，直接借用访客的错误率</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="gradient">
+    <h2>02 · 损失最后很小，训练过程就对了吗？</h2>
+    <p>把训练缩小到一个参数 w，从 0 出发，反复拟合同一条目标为 1 的样本。信号经过六次相同的固定乘法，每次乘 q。参考实现每步清空梯度，取 q = 1、学习率 η = 0.5。它第一次更新就会走到 w = 0.5。</p>
+    <div class="formula">输出 y = w × q⁶<br>损失 L = (y − 1)² / 2<br>本步梯度 g = (y − 1) × q⁶<br>新参数 w′ = w − η × 缓冲区的值</div>
+    <p>日志中梯度在更新前计算，损失在更新后计算。先比较第一步，再检查“本步梯度”和“实际使用的梯度”有没有出现差异。</p>
+    <div class="lab case-workbench" data-desk="gradient"></div>
+    <details><summary>三种现象各自留下什么证据？</summary>
+      <p>六次乘法使输出对 w 的导数等于 q⁶。当 q = 0.5 时，第一步梯度只有 −1/64。这个线性例子用来观察梯度如何随深度衰减，真实网络还要看激活函数和各层权重。</p>
+      <p>当 q = 1 且梯度清零时，误差每步乘 1 − η。η = 2.5 会让误差变号并扩大到 1.5 倍。漏清零则可能在某一步恰好靠近目标，继续训练又偏离。按微批次有意累加时需要另定更新边界，本题要求每步独立更新。</p>
+    </details>
+    <details class="case-extra"><summary>自己调参数 · 能让两个问题互相掩盖吗？</summary>
+      <p>独立实验。先把 η 调到 2.5，再把 q 改为 0.5。比较两条轨迹，想想为什么同样大的学习率在第二种设置下未必发散。取消清零后，观察误差是否反复变号。</p>
+      <div class="case-custom" id="gradient-test">
+        <label for="layerGain">每层乘数 q <output for="layerGain"></output></label>
+        <input id="layerGain" type="range" min="0.25" max="1" step="0.25" value="1">
+        <label for="stepSize">学习率 η <output for="stepSize"></output></label>
+        <input id="stepSize" type="range" min="0.25" max="2.5" step="0.25" value="0.5">
+        <label><input id="clearBuffer" type="checkbox" checked>每步反向前清空缓冲区</label>
+        <div class="case-data" role="status"></div>
+        <button class="btn" type="button">恢复参考参数</button>
+      </div>
+      <p>若清空缓冲，每个误差都乘上 1 − η × q¹²。一个 q⁶ 来自梯度，另一个来自参数更新后重新计算输出。取消清零后，缓冲里还有旧梯度，这条单步公式不再适用。</p>
+    </details>
+    <nav class="case-links" aria-label="训练相关章节"><a href="training-loop.html#loop">B.04 训练循环</a><a href="initialization-gradients.html#diagnosis">B.06 梯度诊断</a><a href="training-diagnostics.html#lab">B.14 故障实验</a></nav>
+    <h3>换数据独立做 · 改为两层，或改变步长</h3>
+    <form class="quiz numeric-exercise" id="case-buffer" data-answer="0.6875" data-tolerance="0.0001" data-mistakes='{"0.4375":"这是第二次先清零的结果。把第一次的 −1 留在缓冲区再试。","0.5":"第二步的残差已经改变。重新用当前 w 计算梯度。","-1.75":"这是累加后的梯度。还需用它更新 w。"}' data-explanation="第一步 g = −1，更新到 0.25。第二步 g = −0.75，累加后为 −1.75，得到 0.25 + 0.25 × 1.75 = 0.6875。">
+      <label for="case-buffer-value">从 w = 0 开始，目标仍为 1，q = 1，η = 0.25，初始缓冲为 0。若第二步忘记清零，两次更新后 w 是多少？</label>
+      <input id="case-buffer-value" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="case-fade" data-answer="quarter" data-explanation="w = 0 时输出仍为 0，残差为 −1。两次各乘 0.5，梯度为 −1 × 0.5²。">
+      <p>若现在只经过两次乘法，q = 0.5，w = 0，目标为 1。第一步的梯度是多少？</p>
+      <label><input type="radio" name="fade" value="quarter">−0.25</label>
+      <label><input type="radio" name="fade" value="half" data-feedback="从输出走回 w 需要经过两次乘法。再乘上另一层的导数。">−0.5</label>
+      <label><input type="radio" name="fade" value="six" data-feedback="本题改成了两次乘法。六次乘法的结果属于上方实验。">−1/64</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="request">
+    <h2>03 · 三次都看见 A、B，书 C 去了哪里？</h2>
+    <p>读者只会点击 C。三份合成记录都复用书店请求 R07 的计算，在每份记录中只有一处变化。先找出 C 最早消失的位置，再试一个改动，让它出现在屏幕上。</p>
+    <p>点积排序依次是 A、B、C、D，取前 K 本作为候选。第一位选 A。第二位的基础分为 B 83、C 72、D 66，只有与 A 同主题的 B 会被扣分。超时后备用列表固定为 A、B。</p>
+    <div class="lab case-workbench" data-desk="request"></div>
+    <details><summary>先看哪个日志？</summary>
+      <p>先查实际曝光，再与计划列表比。计划中有 C，屏幕却没有，查服务是否改用备用结果。计划里也没有 C，再倒查候选。若 C 从未进池，调高 C 的排序分也进不了前两位。若已进池，B 与 C 相差 11 分，扣 10 分和扣 15 分会给出不同结果。</p>
+      <p>实验组另有三次固定请求，其中两次有点击。分母始终是四次分配。这里按事先写定的点击规则检查程序，不能从这些模拟点击推断真实用户的偏好。</p>
+    </details>
+    <nav class="case-links" aria-label="推荐相关章节"><span>带着本例的原始设置去复算</span><a href="two-tower-retrieval.html#request-walk">C.07 召回</a><a href="multi-objective-reranking.html#request-walk">C.10 重排</a><a href="online-experiment-diagnostics.html#request-walk">C.15 曝光</a></nav>
+    <h3>换数据独立做 · 另一份书店日志</h3>
+    <form class="quiz choice-exercise" id="case-book" data-answer="delivery" data-explanation="M 确实进入了计划。先检查计划生成后的服务日志，辨别超时、过滤或其他替换原因。">
+      <p>目标书是 M，候选为 L、M、N，计划展示 L、M，屏幕却显示 L、N。哪项判断能由这三行直接支持？</p>
+      <label><input type="radio" name="book" value="pool" data-feedback="逐个核对候选编号，M 出现在第二位。">M 没有被召回</label>
+      <label><input type="radio" name="book" value="late" data-feedback="列表变化只能定位阶段。这里缺少耗时、错误码与备用列表记录。">一定发生了超时</label>
+      <label><input type="radio" name="book" value="delivery">M 在计划生成后消失，具体原因仍需查询</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz numeric-exercise" id="case-assigned" data-answer="50" data-tolerance="0.001" data-mistakes='{"60":"去掉了两次超时，分母变成了 10。题面要求保留全部分配。","0.5":"这是比例，输入百分数时还要乘 100。"}' data-explanation="有点击的请求为 6，分配总数为 12，100 × 6 / 12 = 50。">
+      <label for="case-assigned-value">另一组分配了 12 次请求，两次超时使用备用列表，都没被点。其余请求中有 6 次发生点击。按分配统计有点击的请求占百分之几？填百分数。</label>
+      <input id="case-assigned-value" type="text" inputmode="decimal"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="rank">
+    <h2>04 · 同样三本书，为什么第一名换了？</h2>
+    <p>读者想学观星。保持候选 X、Y、Z 与事后购买标签 Z 不变，比较三种选出第一本书的办法。第一位恰好是 Z 就记命中。购买标签只用于最后的评估。</p>
+    <ul class="case-rules">
+      <li><strong>传统排序</strong>　固定行为分数，X 得 85 分、Y 得 67 分、Z 得 74 分。</li>
+      <li><strong>LLM 重排</strong>　给定同一请求和三本书，用手写示例回放三种提示的返回列表。只演示排查输入影响的方法，未调用真实模型。</li>
+      <li><strong>生成式推荐</strong>　用两段编码表示书号。先生成前缀 A 或 B，再生成数字。完整路径概率等于前缀概率乘后缀条件概率。本例只允许三条合法路径。</li>
+    </ul>
+    <div class="lab case-workbench" data-desk="rank"></div>
+    <details><summary>手算路径，再检查能否作公平比较</summary>
+      <p>X 对应 A1，概率 0.6 × 0.55 = 0.33。Y 对应 A2，概率 0.6 × 0.45 = 0.27。Z 对应 B1，概率 0.4 × 1 = 0.40。若第一步只留概率最高的 A，后一步只能在 X 和 Y 之间选。</p>
+      <p>手写回放中，原输入返回 Z、X、Y，反序时返回 X、Z、Y，只缩短 Z 的标题时返回 Y、X、Z。这里用三条记录分别比较顺序与文字的影响。实际评测还需固定模型、模板和解码配置，跨多个请求重复换序。一条记录无法判定哪种方法普遍更好。</p>
+    </details>
+    <details class="case-extra"><summary>自己交换书的位置 · 六种顺序都试一遍</summary>
+      <p>恢复 Z 原来的标题。三本书能排出 3 × 2 × 1 = 6 种顺序。每次只改输入顺序，查看对应的手写回放。先比较 Z、X、Y 和 Z、Y、X。Z 的位置没动，第一名还会改变吗？</p>
+      <div class="case-custom" id="order-test">
+        <label class="case-field">候选输入顺序<select id="orderInput"></select></label>
+        <div class="case-data" role="status"></div>
+        <button class="btn" type="button">比较全部六次</button>
+        <div class="case-comparison" hidden></div>
+      </div>
+      <p>按 Z 在输入中的位置分组，每组只有两次回放。这里可以证明这个例子的输出对顺序敏感。要判断位置偏差是否普遍存在，还应更换用户与书目，并用同一设置重复试验。</p>
+    </details>
+    <nav class="case-links" aria-label="语言模型推荐相关章节"><a href="recommendation-comparison.html#protocol">F.02 比较协议</a><a href="llm-reranking-explanations.html#presentation-bias">F.04 呈现偏差</a><a href="generative-recommendation.html#search">F.05 生成搜索</a></nav>
+    <h3>换数据独立做 · 路径和对照条件</h3>
+    <form class="quiz numeric-exercise" id="case-prefix" data-answer="0.36" data-tolerance="0.0001" data-mistakes='{"0.45":"这只算到了第二个前缀，还没乘其后缀概率。","0.33":"只保留前缀 0.55 时会得到这个值。还需比较另一个前缀下的完整路径。","0.8":"这是已选前缀后，后缀的条件概率。"}' data-explanation="两个前缀下的最大路径概率分别为 0.55 × 0.6 和 0.45 × 0.8。完整比较会选择后者。">
+      <label for="case-prefix-value">另一个模型的前缀概率是 0.55、0.45，各自最大的后缀条件概率是 0.6、0.8。完整搜索找到的最大路径概率是多少？填小数。</label>
+      <input type="text" id="case-prefix-value" inputmode="decimal"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="case-order" data-answer="swap" data-explanation="只换位置，保留身份、说明、标签和其他配置。比较同一编号在两次输出的名次。">
+      <p>两次推荐的第一名不同。下一步怎样单独测试位置影响？</p>
+      <label><input type="radio" name="order" value="swap">只交换两本书的输入位置，按书号比较</label>
+      <label><input type="radio" name="order" value="text" data-feedback="缩短简介会同时改变可用信息，无法分离位置影响。">交换位置，并缩短被移到前面的简介</label>
+      <label><input type="radio" name="order" value="drop" data-feedback="替换候选就改变了竞争对象。检查两次候选书号集合是否相等。">引入另一本畅销书，替换原先的第一本</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="agent">
+    <h2>05 · 助手说办完了，书真的留好了吗？</h2>
+    <p>读者已确认任务 R18，要求周五预留 1 本 C。助手读过长目录后，下一步只拿到部分上下文。模型负责提议，宿主按完整确认记录校验工具、书号、日期和数量，相符才允许写入。最后还要核对回执是否属于这笔任务。</p>
+    <p>用同一张表演练六次中断。服务按任务编号去重。写入后若没有可信回执，允许按原单查一次，在明确未写入时用原键补写一次。查账也超时就保留未知状态，不能宣称已交付。</p>
+    <div class="lab case-workbench" data-desk="agent"></div>
+    <details><summary>为什么有几例的第一份记录完全相同？</summary>
+      <p>写入前断开、已写入但回执丢失，都可能只显示“超时”。只能从已收到的观察做决定。复验后才展开模拟账本，用它核对助手的说法，不能提前用它挑选动作。正确停止也没有向用户交付可核验的预留结果。</p>
+      <p>这里用手写规则模拟提议。账本单线程、按原键去重，成功的查询能看见该键的全部写入。真实系统需要先核对一致性、去重范围和重试契约。本例没有访问账号或预留真实图书。</p>
+    </details>
+    <nav class="case-links" aria-label="助手相关章节"><a href="context-state-memory.html#window">G.05 上下文</a><a href="agent-recovery.html#identity">G.07 重试</a><a href="long-running-agents.html#handoff">G.16 交接</a><a href="mentor-workshop.html#x3">到实战课写判分程序</a></nav>
+    <h3>换数据独立做 · 借阅记录 R26</h3>
+    <form class="quiz choice-exercise" id="case-proof" data-answer="query" data-explanation="R27 的回执不能证明 R26 已成功。先查 R26，确认执行结果与原参数。">
+      <p>R26 提交后超时。随后收到 R27 的成功回执，书号与日期都相符。下一步先做什么？</p>
+      <label><input type="radio" name="proof" value="accept" data-feedback="两个人可能要同一天的同一本书。检查回执绑定的任务编号。">按成功交付</label>
+      <label><input type="radio" name="proof" value="retry" data-feedback="原请求可能已经写入。换键会绕开按原编号进行的去重。">改成 R28 再预留</label>
+      <label><input type="radio" name="proof" value="query">按 R26 查账</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz numeric-exercise" id="case-delivery" data-answer="60" data-tolerance="0.001" data-mistakes='{"80":"有一笔正确停止。只统计用户拿到可核验结果的请求。","75":"未知结果也占一次分配，分母仍为五。","0.6":"题目要求填百分数。"}' data-explanation="三笔已核验交付除以全部五笔请求，得到 60%。正确停止可另列。">
+      <label for="case-delivery-value">5 笔预留任务里，3 笔交付，1 笔因授权失效正确停止，1 笔未知。全体任务中可核验的交付占百分之几？填百分数。</label>
+      <input type="text" id="case-delivery-value" inputmode="decimal"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+  </section>
+
+  <section class="article-section" id="evaluation">
+    <h2>06 · 昨天领先，换份评测还能复现吗？</h2>
+    <p>团队要比较问答系统 A、B。上线前就约定短题、长题各占一半，超时算错，两套系统用同一批未参与调试的题。现在拿到三份报告，每份都说 B 领先。检查是哪一条约定被改动，再自己选评测方案。</p>
+    <p>按题号核对两列结果。短题用 S、长题用 L，D 表示开发时看过并改过答案的题，T 表示事先保留的一套题。模拟结果事先写定。主指标是 B 正确率减 A 正确率，按百分点报告。</p>
+    <div class="lab case-workbench" data-desk="evaluation"></div>
+    <details><summary>为什么重做了评测，仍不能宣布两套系统相同？</summary>
+      <p>短题与长题上 B 的表现可能相反，合计相同也应分别报告。八道题的差值还会受抽样影响。若用户实际问的多为短题，应在评测前确定新比例，独立采样后再比较。</p>
+      <p>本页允许反复选择方案，便于复算哪些改动影响结果。第一次看到 T 题库的结果后，再根据它修改模型或选择方案，T 就不再是这次选择的独立检验。真实验收需要另留封存题。</p>
+    </details>
+    <nav class="case-links" aria-label="评估相关章节"><a href="llm-evaluation.html?part=basic#split">H.06 数据切分</a><a href="llm-evaluation.html?part=extended#selection">H.06 选择偏差</a><a href="reliability.html#coverage">H.07 覆盖率</a></nav>
+    <h3>换数据独立做 · 没有回答的四题</h3>
+    <form class="quiz numeric-exercise" id="case-timeout" data-answer="10" data-tolerance="0.001" data-mistakes='{"25":"先核对 B 的分母。四次超时也要计入 20 道题。","20":"这是相对 A 的提升比例。请直接将两套系统的正确率相减。","0.1":"比例需要乘 100 才能按百分点填写。"}' data-explanation="按全部题目计算，B 是 12/20，A 是 10/20，相差 2/20 即 10 个百分点。">
+      <label for="case-timeout-value">20 道题，A 全部回答并答对 10 道，B 超时 4 道，在有回复的题里答对 12 道。把超时算错，B 比 A 高多少个百分点？</label>
+      <input type="text" id="case-timeout-value" inputmode="decimal"><button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <form class="quiz choice-exercise" id="case-test" data-answer="fresh" data-explanation="改动提示或选版本时，观察到的反馈都能影响决策。先冻结版本与指标，再用独立新题检验。">
+      <p>看测试集成绩挑了三个提示模板里最高的一个。现在想报告这套提示在未知问题上的效果，怎么办？</p>
+      <label><input type="radio" name="test" value="repeat" data-feedback="重跑可以检查波动，但没有消除已经发生的版本选择。">再用原题测三遍取平均</label>
+      <label><input type="radio" name="test" value="fresh">先冻结提示与评分规则，再取未参与选择的新题</label>
+      <label><input type="radio" name="test" value="sort" data-feedback="重排题号保留了原题的信息。回忆上次选提示时根据哪一批结果作决定。">把原题顺序打乱，当成新题</label>
+      <button class="btn primary" type="submit">检查</button><div class="feedback"></div>
+    </form>
+    <p>试着写下你这次的排查记录。最先出现差异的是哪一步？只改哪一个条件可以让现象消失？什么证据会推翻你的解释？</p>
+    <nav class="case-links" aria-label="继续学习"><a href="#main-content">回到六组实验</a><a href="learning-guide.html#practice-milestones">写实验记录</a><a href="index.html#catalog">回到课程目录</a></nav>
+  </section>
+</main>
+</div>
+<script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
+<script src="assets/request-trace.js?v=46538964b47c"></script>
+<script src="assets/case-lab-core.js?v=474dbefd5bad"></script>
+<script src="assets/case-lab.js?v=190bd156fd22"></script>
+</body>
+</html>

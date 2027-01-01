@@ -9,8 +9,8 @@
   <style>.rm-extension{min-width:0;overflow-wrap:anywhere}.rm-extension pre{max-width:100%;overflow:auto}.rm-extension svg{display:block;width:100%;height:auto}.rm-extension code{overflow-wrap:anywhere}.rm-extension .formula{overflow-wrap:anywhere}.rm-extension input{max-width:100%}</style>
   <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 </head>
 <body data-chapter="C.11">
 <a class="skip-link" href="#main-content">跳到正文</a>
@@ -256,7 +256,7 @@ clipped = ips_estimate(logs, clip=10)
 
     <section class="article-section" id="practice">
       <h2>练习 · 给每一个结论配上分母与前提</h2>
-      <form class="numeric-exercise quiz" id="fe-position-ex" data-answer="0.1" data-tolerance="0.000001" data-explanation="0.25 × 0.4 = 0.1；点击前必须先被查看。">
+      <form class="numeric-exercise quiz" id="fe-position-ex" data-answer="0.1" data-tolerance="0.000001" data-explanation="0.25 × 0.4 = 0.1；点击前必须先被查看。" data-mistakes='{"0.4":"这是被看见之后的条件概率。还要乘以该位置被查看的概率。"}'>
         <h3>1 · 位置查看率与真实吸引力</h3>
         <label for="fe-position-answer">某位置的查看率为 0.25，某书被看见后的点击率为 0.4，它的期望观测点击率是多少？（请填小数）</label>
         <input id="fe-position-answer" inputmode="decimal">
@@ -265,7 +265,7 @@ clipped = ips_estimate(logs, clip=10)
         <details><summary>逐步提示 / 答案</summary><p>按检验假设，点击需先被看见：0.25 × 0.4 = 0.1。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="fe-epsilon-ex" data-answer="0.1" data-tolerance="0.000001" data-explanation="两臂均匀探索时，非贪心项的选中概率为 ε / 2 = 0.2 / 2 = 0.1。">
+      <form class="numeric-exercise quiz" id="fe-epsilon-ex" data-answer="0.1" data-tolerance="0.000001" data-explanation="两臂均匀探索时，非贪心项的选中概率为 ε / 2 = 0.2 / 2 = 0.1。" data-mistakes='{"0.2":"这是进入探索分支的概率，探索时两臂平分概率质量。"}'>
         <h3>2 · 探索也会抽到贪心项</h3>
         <label for="fe-epsilon-answer">在两臂 ε-greedy 策略中，设探索率 ε = 0.2，当前非贪心项被选中的真实概率是多少？</label>
         <input id="fe-epsilon-answer" inputmode="decimal">
@@ -274,7 +274,7 @@ clipped = ips_estimate(logs, clip=10)
         <details><summary>逐步提示 / 答案</summary><p>非贪心项只能通过均匀探索被抽中，概率为 0.2 / 2 = 0.1；贪心项则为 (1 − 0.2) + 0.1 = 0.9。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="fe-ips-ex" data-answer="1" data-tolerance="0.000001" data-explanation="仅有一条记录命中 B 并点击，加权贡献为 1 / 0.25 = 4，再除以全部 4 条日志得到 1。">
+      <form class="numeric-exercise quiz" id="fe-ips-ex" data-answer="1" data-tolerance="0.000001" data-explanation="仅有一条记录命中 B 并点击，加权贡献为 1 / 0.25 = 4，再除以全部 4 条日志得到 1。" data-mistakes='{"4":"命中日志的逆概率权重算对了。接下来对所有日志求均值。"}'>
         <h3>3 · IPS 的分母是谁</h3>
         <label for="fe-ips-answer">共有 4 条日志，每轮策略选 B 的概率均为 0.25；其中只有 1 条选了 B 且点击为 1，其余 3 条都选了 A。评估“总选 B”的 IPS 估计值是多少？</label>
         <input id="fe-ips-answer" inputmode="decimal">
@@ -283,7 +283,7 @@ clipped = ips_estimate(logs, clip=10)
         <details><summary>逐步提示 / 答案</summary><p>加权总和为 1 / 0.25 = 4，除以全部日志条数 T = 4，得 4 / 4 = 1（切忌只除以命中 B 的 1 条）。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="fe-delta-ex" data-answer="0.06" data-tolerance="0.000001" data-explanation="52 / 200 − 40 / 200 = 0.06，即 6 个百分点；相对提升另为 30%。">
+      <form class="numeric-exercise quiz" id="fe-delta-ex" data-answer="0.06" data-tolerance="0.000001" data-explanation="52 / 200 − 40 / 200 = 0.06，即 6 个百分点；相对提升另为 30%。" data-mistakes='{"0.3":"这是相对提升。绝对差只需要实验组减去对照组。","6":"这是百分点数。请按题目要求换成小数。"}'>
         <h3>4 · 百分点差与相对提升</h3>
         <label for="fe-delta-answer">对照组点击率为 40 / 200，实验组为 52 / 200。“实验组 − 对照组”的绝对率差是多少？（请填小数）</label>
         <input id="fe-delta-answer" inputmode="decimal">
@@ -292,7 +292,7 @@ clipped = ips_estimate(logs, clip=10)
         <details><summary>逐步提示 / 答案</summary><p>0.26 − 0.20 = 0.06（即 6 个百分点）；而 0.06 / 0.20 = 30% 是相对提升幅度。</p></details>
       </form>
 
-      <form class="numeric-exercise quiz" id="fe-repeat-ex" data-answer="0.5" data-tolerance="0.000001" data-explanation="在错误的独立样本假设下，SE 按 1 / √4 = 0.5 缩小，但真实独立证据丝毫未增。">
+      <form class="numeric-exercise quiz" id="fe-repeat-ex" data-answer="0.5" data-tolerance="0.000001" data-explanation="在错误的独立样本假设下，SE 按 1 / √4 = 0.5 缩小，但真实独立证据丝毫未增。" data-mistakes='{"0.25":"这是错误地假设独立时方差的比例。标准误还要对方差开平方。"}'>
         <h3>5 · 复制记录制造的虚假精度</h3>
         <label for="fe-repeat-answer">若把同一批用户结果机械复制 4 份，再错误地按独立样本套用标准误公式，算出来的 SE 会变成正确值的几倍？</label>
         <input id="fe-repeat-answer" inputmode="decimal">
@@ -356,8 +356,8 @@ clipped = ips_estimate(logs, clip=10)
   </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/feedback-exploration.js?v=28c7b7bf30f5"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 </body>
 </html>

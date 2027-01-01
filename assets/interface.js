@@ -35,7 +35,10 @@
 
   const nav = document.querySelector('.lesson-nav');
   const legacy = document.querySelector('.course-shell .course-quicklinks, .workshop > .topbar, body > .course-nav nav');
-  const forms = Array.from(document.querySelectorAll('form.numeric-exercise, form.choice-exercise'));
+  const allForms = Array.from(document.querySelectorAll('form.numeric-exercise, form.choice-exercise, [data-quick-quiz]'));
+  const part = document.body.dataset.lessonPart;
+  const forms = part ? allForms.filter(f=>f.dataset.evalPart===part) : allForms;
+  const sectionName = part === 'basic' ? '评估基础' : '评估扩展';
   const setting = 'learning-lab-reading-size-v1';
   const sizes = [15,17,19,21,24];
   let size = 17;
@@ -46,6 +49,31 @@
     } catch { /* Private browsing can disable storage. */ }
   }
   const applySize = () => document.documentElement.style.setProperty('--reading',size+'px');
+  // Focus mode lasts only on this page. Keep the text being read in view when the rail goes away.
+  let strip;
+  function focusReading(on) {
+    const anchor = document.elementsFromPoint(innerWidth/2, innerHeight/3)
+      .find(el=>el.closest('main') && el !== document.querySelector('main'));
+    const top = anchor?.getBoundingClientRect().top;
+    document.documentElement.classList.toggle('focus-reading',on);
+    if (on) {
+      strip = make('div','focus-strip');
+      strip.append(button('退出专注',()=>focusReading(false)),button('Aa',showType,'正文字号'));
+      if (forms.length) strip.append(button('练习',showExercises,'本章练习'));
+      document.body.prepend(strip);
+    } else strip?.remove();
+    if (anchor) window.scrollBy({top:anchor.getBoundingClientRect().top-top,behavior:'instant'});
+    (on ? strip.firstChild : document.querySelector('.type-trigger'))?.focus({preventScroll:true});
+  }
+  document.addEventListener('keydown',event=>{
+    if (event.key === 'Escape' && strip?.isConnected && !document.querySelector('dialog[open]')) focusReading(false);
+  });
+  function centerLink(panel) {
+    if (!window.LabStudy) return;
+    const link = make('a','reader-center','学习中心 · 错题与进度 →');
+    link.href = 'study-center.html'+(preview?'?preview=1':'')+'#retry';
+    panel.append(link);
+  }
   function showType() {
     const panel = sheet('正文字号', 'type-panel');
     const example = make('p','type-example','从一条直线开始，看看模型是怎样学会预测的。');
@@ -72,35 +100,59 @@
     }
     line.append(smaller, value, larger);
     panel.append(example, line, reset, note);
+    if (document.querySelector('.lesson-shell .lesson-main, .course-shell .reading-shell') && !document.body.dataset.workshop) {
+      const on = Boolean(strip?.isConnected);
+      const toggle = button(on?'退出专注':'专注阅读',()=>{
+        panel.close();
+        focusReading(!on);
+      });
+      const row = make('div','focus-option');
+      row.append(toggle);
+      panel.append(row);
+    }
+    centerLink(panel);
     update();
     panel.showModal();
   }
   function showExercises() {
     const panel = sheet('本章练习', 'exercise-panel');
     const list = make('div','exercise-list');
-    const previous = !preview && window.Lesson?.readProgress?.()[document.body.dataset.chapter]?.exercises;
+    const chapter = document.body.dataset.chapter;
+    const previous = !preview && window.Lesson?.readProgress?.()[chapter]?.exercises;
+    const open = !preview && window.Lesson?.openQuestions?.();
     let passed = 0;
     for (const [index, form] of forms.entries()) {
-      const state = form.querySelector('.feedback')?.dataset.state;
+      const state = form.dataset.answerState || form.querySelector('.feedback')?.dataset.state;
       const correct = state === 'correct';
       if (correct) passed++;
-      const status = correct ? '本次答对' : state === 'incorrect' ? '再试一次' :
+      const status = correct ? '本次答对' : state === 'incorrect' || open?.[chapter+'/'+form.id] ? '再试一次' :
         previous?.[form.id] ? '曾经答对' : '待作答';
       const prompt = form.querySelector('legend, p, label, h3, h4, strong');
       const title = prompt?.textContent.trim().replace(/\s+/g,' ') || form.closest('section')?.querySelector('h2')?.textContent || '练习';
+      const label = part ? title.replace(/^\d+\.\s*/,'') : title;
       const row = button('', () => {
         panel.close();
         for (let el = form.parentElement; el; el = el.parentElement) {
           if (el.tagName === 'DETAILS') el.open = true;
         }
-        const field = form.querySelector('input:checked, input:not([type="radio"])') || form.querySelector('input');
+        const field = form.querySelector('input:checked, input:not([type="radio"]),[aria-pressed=true]') || form.querySelector('input,button[data-question]');
         field?.focus({preventScroll:true});
         form.scrollIntoView({block:'start'});
-      }, (index+1) + ' · ' + title + '，' + status);
-      row.append(make('b','',String(index+1)),make('span','',title),make('small',state,status));
+      }, (index+1) + ' · ' + label + '，' + status);
+      row.append(make('b','',String(index+1)),make('span','',label),make('small',status==='再试一次'?'incorrect':state,status));
       list.append(row);
     }
-    panel.append(make('p','','本次答对 ' + passed + ' / ' + forms.length + ' 道自动判分题。点击题目回到原文。'),list);
+    panel.append(make('p','',(part ? sectionName+' · ' : '')+'本次答对 ' + passed + ' / ' + forms.length + ' 道自动判分题。点击题目回到原文。'),list);
+    if (part) {
+      const other = part === 'basic' ? 'extended' : 'basic';
+      const jump = make('a','reader-center',(other==='extended'?'评估扩展':'评估基础')+' · 另有 '+(allForms.length-forms.length)+' 题 →');
+      const url = new URL(location.href);
+      url.searchParams.set('part',other);
+      url.hash = other==='extended'?'extended':'basics';
+      jump.href = url.href;
+      panel.append(jump);
+    }
+    centerLink(panel);
     panel.showModal();
   }
 
@@ -118,13 +170,6 @@
         glossary.setAttribute('aria-label','术语速查');
         glossary.textContent = '术语';
         tools.prepend(glossary);
-      }
-      if (forms.length) {
-        const exercises = button('练习',showExercises,'本章练习');
-        exercises.append(make('span','',String(forms.length)));
-        exercises.setAttribute('aria-haspopup','dialog');
-        exercises.className = 'exercise-trigger';
-        tools.append(exercises);
       }
       const brand = nav.querySelector('.brand');
       brand?.setAttribute('aria-label','返回学习实验室');
@@ -149,6 +194,13 @@
         crumb.classList.add('reader-duplicate');
       }
     } else legacy.append(tools);
+    if (forms.length) {
+      const exercises = button('练习',showExercises,'本章练习');
+      exercises.append(make('span','',String(forms.length)));
+      exercises.setAttribute('aria-haspopup','dialog');
+      exercises.className = 'exercise-trigger';
+      tools.append(exercises);
+    }
   }
 
   function showGraph(originals, initial, caption) {

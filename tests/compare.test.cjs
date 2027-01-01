@@ -73,7 +73,7 @@ test('transfer questions have independent answer keys, explanations and feedback
   };
   for(const [code,[number,choice]] of Object.entries(answers)) {
     const s=read(chapters[code].href);
-    const forms=Array.from(s.matchAll(/<form [^>]*id="transfer-[^"]+" data-answer="([^"]+)" data-explanation="([^"]+)">([\s\S]*?)<\/form>/g));
+    const forms=Array.from(s.matchAll(/<form [^>]*id="transfer-[^"]+" data-answer="([^"]+)" data-explanation="([^"]+)"(?: data-mistakes='[^']+')?>([\s\S]*?)<\/form>/g));
     assert.equal(forms.length,2,code);
     assert.equal(Number(forms[0][1]),number);
     assert.equal(forms[1][1],choice);
@@ -85,7 +85,8 @@ test('transfer questions have independent answer keys, explanations and feedback
 test('a known error cannot receive credit or shadow a second explanation', () => {
   const mistakes=[];
   for(const {href} of Object.values(chapters)) {
-    for (const [form,encoded] of read(href).matchAll(/<form [^>]*data-mistakes='([^']+)'[^>]*>/g)) {
+    for (const [form,single,double] of read(href).matchAll(/<form [^>]*data-mistakes=(?:'([^']+)'|"([^"]+)")[^>]*>/g)) {
+      const encoded = single || double.replaceAll('&quot;','"');
       const number = Number(form.match(/data-answer="([^"]+)"/)[1]);
       const tolerance = Number(form.match(/data-tolerance="([^"]+)"/)?.[1] ?? .001);
       const seen=[];
@@ -97,5 +98,5 @@ test('a known error cannot receive credit or shadow a second explanation', () =>
       mistakes.push(href);
     }
   }
-  assert.equal(mistakes.length,29);
+  assert.equal(mistakes.length,181);
 });

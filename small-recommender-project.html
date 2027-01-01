@@ -10,8 +10,8 @@
 <link rel="stylesheet" href="assets/capstone-projects.css">
 <link rel="stylesheet" href="assets/course-figures.css">
 <link rel="stylesheet" href="assets/study.css?v=9e62b0a04e22">
-<link rel="stylesheet" href="assets/interface.css?v=56171aaa0787">
-<script defer src="assets/interface.js?v=2909d69e958b"></script>
+<link rel="stylesheet" href="assets/interface.css?v=787f3edf74dc">
+<script defer src="assets/interface.js?v=99a6be02ee9f"></script>
 <link rel="stylesheet" href="assets/compare.css?v=b6a4d8bb73fe">
 <script defer src="assets/compare.js?v=279cff220b8d"></script>
 </head>
@@ -288,7 +288,7 @@ node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resum
 
 <form class="numeric-exercise" id="pQ7" data-answer="0.6131471927654584" data-tolerance="0.000001" data-mistakes='{"1":"理想列表按完整标注构造。召回漏掉的 E 在理想列表中仍有贡献。"}'><h3>7 · 正例丢了，分母不丢</h3><p>Q1 的完整正例是 C 和 E；若召回漏掉了 E，最终列表只命中了排在第 1 位的 C（此时 Recall@3 = 0.5）。</p><label for="pA7">此时的 NDCG@3 是多少？<input id="pA7" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>实际 DCG = 1，理想 IDCG 仍按完整 2 个正例计算：<code>1 + 1 / log₂ 3</code>，相除得 <code>0.6131471927654584</code>。误答 1 通常是因为把漏召回的正例从 IDCG 里也删掉了。</details></form>
 
-<form class="numeric-exercise" id="pQ8" data-answer="0.06656861691744633" data-tolerance="0.00000001"><h3>8 · 单项特征贡献</h3><p>默认排序器训练完成后的 ItemCF 权重为 <code>0.13313723383489265</code>；假设某条样本的标准化 ItemCF 特征值为 <code>0.5</code>。</p><label for="pA8">这一项对 logit 的贡献是多少？<input id="pA8" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>权重 × 标准化特征 = <code>0.06656861691744633</code>；完整 logit 还要加上截距和另外三项贡献。标准化均值与标准差必须来自训练集，不能用回放集替换。</details></form>
+<form class="numeric-exercise" id="pQ8" data-answer="0.06656861691744633" data-tolerance="0.00000001" data-mistakes='{"0.133137":"这是权重本身。单项贡献还要乘上该条样本的标准化特征。"}'><h3>8 · 单项特征贡献</h3><p>默认排序器训练完成后的 ItemCF 权重为 <code>0.13313723383489265</code>；假设某条样本的标准化 ItemCF 特征值为 <code>0.5</code>。</p><label for="pA8">这一项对 logit 的贡献是多少？<input id="pA8" inputmode="decimal"></label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p><details><summary>逐步提示 / 答案</summary>权重 × 标准化特征 = <code>0.06656861691744633</code>；完整 logit 还要加上截距和另外三项贡献。标准化均值与标准差必须来自训练集，不能用回放集替换。</details></form>
 
 <form class="choice-exercise" id="pQ9" data-answer="F" data-explanation="C 先入选后，A 与 C 同主题会被扣除 1 − λ = 0.2，增量约 0.006428；F 不同主题无惩罚，增量约 0.158553，因此第 2 步选 F。这是列表重排规则的取舍，不是又训练了一步。"><h3>9 · Q3 第二步重排</h3><p>在 Q3 中 C 已先入选。候选 A 的效用为 <code>0.2580346985</code> 且与 C 同主题，候选 F 的效用为 <code>0.1981908233</code> 且不同主题；设 <code>λ = 0.8</code>、<code>cap = 2</code>。下一项应该选谁？</p><label><input type="radio" name="pQ9" value="A" data-feedback="先算 0.8×0.2580346985，再扣同主题的 0.2。把结果与 F 的未惩罚增量比较，别只看基分。">A</label><label><input type="radio" name="pQ9" value="F">F</label><button class="btn" type="submit">检查</button><p class="feedback" aria-live="polite"></p></form>
 
@@ -312,12 +312,12 @@ node labs/capstone_recommendation/run.cjs --output lab-runs/my-p01-crash --resum
 </main>
 </div>
 <script src="assets/curriculum.js?v=0bb7ca9c08e6"></script>
-<script src="assets/lesson.js?v=13e619e3e828"></script>
+<script src="assets/lesson.js?v=632ac44dcecc"></script>
 <script src="assets/small-recommender-project-core.js?v=52fa6cdbeafb"></script>
 <script src="assets/small-recommender-project.js?v=3213948864a4"></script>
 <script src="assets/capstone-projects-evidence.js"></script>
 <script src="assets/capstone-projects.js"></script>
-<script src="assets/study.js?v=52f1afed62d1"></script>
+<script src="assets/study.js?v=8fffb84dc8bb"></script>
 <script>
 if (new URLSearchParams(location.search).get('preview') === '1') document.querySelector('[data-practice]').href = 'index.html?preview=1#build';
 </script>

@@ -31,7 +31,9 @@
     return {retrieved, pool:pool.map(b=>b.id), recall:pool.filter(b=>['C','D'].includes(b.id)).length/2,
       first,next,ranked,shown,hit,clicks:2+hit,assigned:4,served:late ? 3 : 4};
   }
-  if (typeof module!=='undefined' && module.exports) module.exports={trace,settings};
+  const api={trace,settings};
+  if (typeof module!=='undefined' && module.exports) module.exports=api;
+  else root.RequestTrace=api;
   if (typeof document==='undefined') return;
   const host=document.querySelector('#request-walk .request-lab');
   if (!host) return;
@@ -118,7 +120,7 @@
       add('p',state.late?'错算示范：删除超时请求后成了 2/3 ≈ 66.7%。同样两次点击，表面上多出 16.7 个百分点。':'四次请求都按计划返回。打开超时开关，再比较分母为 4 和只数按时返回的区别。','',detail);
     }
     verdict.textContent= !r.pool.includes('C') ? 'C 在召回时落选。把 K 调到 3，观察重排能否选中它。'
-      : !r.ranked.includes('C') ? 'C 已入池，但第二位仍是 B。把同主题扣分从 10 改成 15，再算一次。'
+      : !r.ranked.includes('C') ? 'C 已入池，但第二位仍是 B。把同主题扣分从 '+state.penalty+' 改成 15，再算一次。'
       : state.late ? 'C 在计划里，却因超时没有曝光。只看计划列表就会高估效果。'
       : 'C 进入第二位并展示。切换超时，看看实际曝光是否仍然相同。';
     jumps.forEach((a,i)=>{
@@ -127,6 +129,9 @@
       url.searchParams.set('pool',state.depth);
       url.searchParams.set('cost',state.penalty);
       url.searchParams.set('late',Number(state.late));
+      const route=params.get('route');
+      if(root.COURSE?.routes.routeMeta.some(m=>m.key===route && root.COURSE.routes[m.stepsKey].some(s=>s.code===stages[i][0])))
+        url.searchParams.set('route',route);
       if (params.get('preview')==='1') url.searchParams.set('preview','1');
       url.hash='request-walk';
       a.href=url.href;

@@ -16,7 +16,9 @@ const toc=id=>'#lessonToc a[href="#'+id+'"]';
 
 async function download(page,selector) {
   const pending=page.waitForEvent('download');
-  await page.click(selector);
+  // Eleven report downloads in under a second can lose the last download in Chromium.
+  // Pace the pointer presses, keeping the real download event and byte checks.
+  await page.click(selector,{delay:110});
   const item=await pending;
   return fs.readFileSync(await item.path(),'utf8');
 }
